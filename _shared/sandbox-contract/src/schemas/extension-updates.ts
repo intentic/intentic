@@ -377,9 +377,7 @@ export const ExtensionsListSchema = z.object({
         .describe(
             "When updates were last looked for. Absent until the first check has run. Sent so a screen can say checked an hour ago rather than presenting staleness as certainty.",
         ),
-    updateDefaults: ExtensionUpdatePolicySchema.optional().describe(
-        "The sandbox's answer for every extension installed from a repository that has none of its own. Absent from a sandbox that predates it.",
-    ),
+    updateDefaults: ExtensionUpdatePolicySchema.describe("The sandbox's answer for every extension installed from a repository that has none of its own."),
 });
 // Persisted at .intentic/config/extension-settings.json, keyed by extension id so a re-clone never loses them. Secret
 // values are stripped from `settings`; `secretsSet` names which ones are set.

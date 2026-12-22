@@ -5,6 +5,7 @@ const owner = "owner@example.com";
 const roster: Member[] = [
     { email: "collab@example.com", tier: "collaborator", credentials: { capabilities: ["ssh-main"], secrets: [] } },
     { email: "viewer@example.com", tier: "viewer" },
+    { email: "keeper@example.com", tier: "maintainer" },
 ];
 const facts = (reader: ReachFacts["caller"]): ReachFacts => ({
     caller: reader,
@@ -13,11 +14,7 @@ const facts = (reader: ReachFacts["caller"]): ReachFacts => ({
     sandboxId: "sbx-local",
     runsOn: { host: "workstation", os: "wsl:archlinux" },
     org: { id: "org-1", name: "Example" },
-    linksOut: [
-        { card: "link-answering", host: "one.example", answer: "answering", terms: { tasks: true, records: false, operate: false, approve: true } },
-        { card: "link-revoked", host: "two.example", answer: "revoked" },
-        { card: "link-silent", host: "three.example", answer: "silent" },
-    ],
+    linksOut: [{ card: "c-one", host: "one.example", answer: "answering", terms: { tasks: true, records: false, operate: false, approve: true } }],
     linksIn: [{ id: "in-1", label: "Remote", sandboxId: "sbx-remote", host: "remote.example", terms: { tasks: true, records: false, operate: false, approve: false }, waiting: 0 }],
     devices: [{ card: "device-main", kind: "computer", label: "Main PC", grants: ["shell"] }],
     servers: [{ card: "ssh-main", host: "server.example", user: "deploy", admin: false }],
@@ -30,16 +27,13 @@ test("owner sees the complete access graph and other people's allowed use", () =
     expect(reach).toEqual({
         self: { sandboxId: "sbx-local", runsOn: { host: "workstation", os: "wsl:archlinux" }, org: { id: "org-1", name: "Example" } },
         reader: { tier: "owner", agents: true },
-        linksOut: [
-            { card: "link-answering", host: "one.example", answer: "answering", terms: { tasks: true, records: false, operate: false, approve: true }, yours: true, others: 0 },
-            { card: "link-revoked", host: "two.example", answer: "revoked", yours: true, others: 0 },
-            { card: "link-silent", host: "three.example", answer: "silent", yours: true, others: 0 },
-        ],
+        // A contact of the sandbox's is used by turns acting for the owner or a maintainer: the keeper, not the collaborator.
+        linksOut: [{ card: "c-one", host: "one.example", answer: "answering", terms: { tasks: true, records: false, operate: false, approve: true }, yours: true, others: 1 }],
         linksIn: [{ id: "in-1", label: "Remote", sandboxId: "sbx-remote", host: "remote.example", terms: { tasks: true, records: false, operate: false, approve: false }, waiting: 0 }],
-        devices: [{ card: "device-main", kind: "computer", label: "Main PC", grants: ["shell"], yours: true, others: 0 }],
-        servers: [{ card: "ssh-main", host: "server.example", user: "deploy", admin: false, yours: true, others: 1 }],
-        fleet: { yours: true, others: 0 },
-        people: 2,
+        devices: [{ card: "device-main", kind: "computer", label: "Main PC", grants: ["shell"], yours: true, others: 1 }],
+        servers: [{ card: "ssh-main", host: "server.example", user: "deploy", admin: false, yours: true, others: 2 }],
+        fleet: { yours: true, others: 1 },
+        people: 3,
         readAt: 1234,
     });
 });
@@ -51,11 +45,17 @@ test("collaborator sees only their own agent reach, without Full access or peopl
     expect(reach.devices[0]).toEqual({ card: "device-main", kind: "computer", label: "Main PC", grants: ["shell"], yours: false });
     expect(Object.hasOwn(reach, "linksIn")).toBe(false);
     expect(Object.hasOwn(reach, "people")).toBe(false);
-    expect(reach.linksOut.map(({ answer }) => answer)).toEqual(["answering", "revoked", "silent"]);
+    // The sandbox's contacts are the owner's and maintainers' to use.
+    expect(reach.linksOut).toEqual([{ card: "c-one", host: "one.example", answer: "answering", terms: { tasks: true, records: false, operate: false, approve: true }, yours: false }]);
 });
 
 test("viewer agents are off and no card is theirs", () => {
     const reach = buildSandboxReach(facts({ email: "viewer@example.com", tier: "viewer" }));
     expect(reach.reader.agents).toBe(false);
-    expect([...reach.linksOut.map(({ yours }) => yours), ...reach.devices.map(({ yours }) => yours), ...reach.servers.map(({ yours }) => yours), reach.fleet?.yours]).toEqual([false, false, false, false, false, false]);
+    expect([...reach.linksOut.map(({ yours }) => yours), ...reach.devices.map(({ yours }) => yours), ...reach.servers.map(({ yours }) => yours), reach.fleet?.yours]).toEqual([false, false, false, false]);
+});
+
+test("a maintainer's own agents use the sandbox's contacts", () => {
+    const reach = buildSandboxReach(facts({ email: "keeper@example.com", tier: "maintainer", agents: "run" }));
+    expect(reach.linksOut.map(({ yours }) => yours)).toEqual([true]);
 });

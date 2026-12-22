@@ -20,7 +20,7 @@ const short = demoMode.id === `full`;
 
 // Every process once: the running agents', and what no conversation accounts for (the daemon, the shared language
 // servers and translators, and one unstamped program), which the panel lists under the cards and adds up with them.
-const restOf = (now: number, daemonCpu: number): NonNullable<SandboxMetrics[`unattributed`]> => ({
+const restOf = (now: number, daemonCpu: number): SandboxMetrics[`unattributed`] => ({
     daemon: { processes: 1, rssBytes: 320 * MIB, swapBytes: 0, cpuPercent: daemonCpu },
     shared: { processes: 46, rssBytes: Math.round(1.6 * GIB), swapBytes: Math.round(0.2 * GIB), cpuPercent: tenth(4 + swing(now, 7)) },
     unstamped: {
@@ -34,7 +34,7 @@ const restOf = (now: number, daemonCpu: number): NonNullable<SandboxMetrics[`una
 
 type Group = { readonly processes: number; readonly rssBytes: number; readonly swapBytes?: number; readonly cpuPercent?: number };
 
-const totalOf = (groups: readonly Group[]): NonNullable<SandboxMetrics[`processTotal`]> => ({
+const totalOf = (groups: readonly Group[]): SandboxMetrics[`processTotal`] => ({
     processes: groups.reduce((sum, group) => sum + group.processes, 0),
     rssBytes: groups.reduce((sum, group) => sum + group.rssBytes, 0),
     swapBytes: groups.reduce((sum, group) => sum + (group.swapBytes ?? 0), 0),
@@ -65,7 +65,7 @@ export const demoMetrics = (now: number, roster: readonly AgentSummary[]): Sandb
             cores: 8,
             memoryBytes: Math.round(((short ? 15.2 : 9.4) + swing(now, 1) * 0.5) * GIB),
             memoryLimitBytes: 16 * GIB,
-            ...(short && { memoryRoom: { freeBytes: Math.round(0.4 * GIB), reservedBytes: 0, personNeedBytes: GIB, stallPercent: 4, stallLimitPercent: 20 } }),
+            memoryRoom: { freeBytes: Math.round((short ? 0.4 : 6.6) * GIB), reservedBytes: 0, personNeedBytes: GIB, stallPercent: short ? 4 : 0, stallLimitPercent: 20 },
             // Sample cache-heavy cgroup accounting, separate from the process RSS groups below.
             memoryBreakdown: {
                 anonymousBytes: Math.round(4.6 * GIB),

@@ -83,9 +83,6 @@ export const PlacementSchema = z.object({
     judgedAt: z.number().describe("The sandbox's clock when it was asked, in epoch milliseconds."),
     narrowed: z
         .literal(true)
-        .optional()
-        .describe(
-            "The answer is the turn the asker would send: placed on the loop asked about, among the accounts the asker may run on (Access ▸ People). Absent from a daemon from before `loop`, whose answer is the sandbox-wide pick on the default loop.",
-        ),
+        .describe("The answer is the turn the asker would send: placed on the loop asked about, among the accounts the asker may run on (Access ▸ People)."),
 });
 export type Placement = z.infer<typeof PlacementSchema>;

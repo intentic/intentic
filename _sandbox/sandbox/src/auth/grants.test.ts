@@ -209,7 +209,6 @@ test("the panel grant reaches the daemon broadly but never a route that returns 
         ["POST", "/members"],
         ["DELETE", "/members"],
         ["POST", "/system/control/tokens"],
-        ["POST", "/system/links"],
         ["POST", "/system/hosts/pair"],
         ["POST", "/system/runners/pair"],
         ["POST", "/system/passkeys/policy"],

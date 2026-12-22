@@ -20,7 +20,6 @@ import type {
     ProjectCreated,
     ProjectPreview,
     SandboxStatus,
-    SetupArgs,
     UpdateStage,
 } from "../src/desktop";
 import { ACCOUNT, PLAN, TOKENS } from "./devAccount";
@@ -29,6 +28,7 @@ import { followCopy } from "./devCopy";
 import { keyringVerb } from "./devKeyring";
 import { CHECK_CANT_RUN, CHECK_NEEDS_SETUP, CHECK_READY, CHECK_UNKNOWN } from "./devOnboarding";
 import { choosePicker, PICKER_CASES, pickVerb } from "./devPicker";
+import { handedSetupAnswer } from "./devSetup";
 
 // Dev-server-only Tauri IPC fixtures let the real host/store run in a plain browser; production builds exclude this module.
 // ?machine=fresh|host|setup chooses the PC; ?sandbox=creating|docker|waiting|failed|behind drives folder setup and first copy.
@@ -191,26 +191,6 @@ const reportOf = (machine: Machine): string | null =>
                   capturedAt: Date.now(),
               },
           });
-
-// The phases the setup scripts print (src/setupPlan.ts), as far as a download of the sandbox's image.
-const SETUP_STEPS = [
-    [`fetching-ic`, `Fetching the installer`],
-    [`checking-docker`, `Docker is running`],
-    [`preflight`, `This device can run a sandbox`],
-    [`claiming-code`, `Setup code redeemed`],
-    [`pulling-image`, `Downloading ghcr.io/intentic/sandbox:stable`],
-] as const;
-
-// A setup's run as the app streams it (scripts.rs `desktop://run`): a step every few seconds, for the page's plan.
-const runSetup = async (): Promise<void> => {
-    await emit(`desktop://run`, { kind: `started`, run: `setup`, log: `${HOME}\\AppData\\Local\\intentic\\setup.log` });
-    for (const [phase, said] of SETUP_STEPS) {
-        await emit(`desktop://run`, { kind: `line`, run: `setup`, stream: `stdout`, text: `intentic: [${phase}] ${said}` });
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-    }
-    // Held here: a dev machine's setup never finishes, so the page can be looked at mid-run.
-    await new Promise(() => undefined);
-};
 
 /* A FOLDER'S OWN SANDBOX (src-tauri/src/folder_setup.rs), made on its press (project.rs). */
 
@@ -410,7 +390,7 @@ type Answer =
     | UpdateStage
     | SandboxStatus[]
     | MachineEnvironment[]
-    | SetupArgs
+    | ReturnType<typeof handedSetupAnswer>
     | OnboardingSnapshot
     | ProjectPreview
     | readonly FolderSetup[]
@@ -674,7 +654,8 @@ const ANSWERS = new Map<string, (machine: Machine) => Answer>([
     // A PC whose WSL distro runs its own agent beside Windows', keeping the third sandbox of `?machine=host`.
     [`machine_agents`, (machine) => (machine === `host` ? ENVIRONMENTS : [])],
     [`machine_report`, reportOf],
-    [`take_pending_setup`, (machine) => (machine === `setup` ? { code: `dev`, name: `shop` } : null)],
+    [`handed_setup`, (machine) => handedSetupAnswer(machine === `setup`, HOME)],
+    [`handed_setup_words`, () => null],
     // The app's process list (src/processes.ts): nothing running here, and every report or answer taken.
     ...[`process_report`, `process_clear`, `process_act`].map((command): [string, (machine: Machine) => Answer] => [command, () => null]),
     [`processes_list`, () => []],
@@ -683,7 +664,6 @@ const ANSWERS = new Map<string, (machine: Machine) => Answer>([
     [`take_pending_recreate`, () => null],
     [`take_pending_sync`, () => null],
     [`take_pending_fix`, () => null],
-    [`resumable_setup`, () => null],
     [`project_preview`, projectPreview],
     [`folder_setups`, () => records],
     [`sandbox_logs`, () => `intentic: sandbox up\nlistening on :7777\n`],
@@ -721,10 +701,6 @@ const answer = (machine: Machine, command: string, args: InvokeArgs | undefined)
     const verb = pickVerb(command, args) ?? keyringVerb(command, args) ?? folderVerb(command, args) ?? onboardingVerb(machine, command, args) ?? agentsVerb(command);
     if (verb !== undefined) {
         return verb;
-    }
-    if (command === `setup_run`) {
-        // A setup handed over from the workspace holds mid-run, to be looked at.
-        return runSetup();
     }
     // Every verb the page sends and does not read back (point, open, sign in, the workspace, a sandbox's power…): said on
     // the console, which is where a dev server's reader looks for it.

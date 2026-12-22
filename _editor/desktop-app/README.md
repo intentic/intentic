@@ -265,13 +265,13 @@ flowchart LR
   workspace's. Between the masthead and the list stand the Docker engine the sandboxes run in and the app's own work here, which leads while it runs: a
   setup handed over from the workspace, with its requirements and its plan, and a sync enrollment. A folder's own
   sandbox being made is said in that folder's window, not here (below). Its state is a store
-  (`src/device/useDevice.ts`) rather than the page's, so a setup keeps running and reporting while the reader is on
-  their files, and the rail's tile carries it (`src/device/badge.ts`: the running mark for a setup, a folder's sandbox
+  (`src/device/useDevice.ts`) rather than the page's, so a sync enrollment keeps running while the reader is on
+  their files (a setup is run by the app itself, below), and the rail's tile carries it (`src/device/badge.ts`: the running mark for a setup, a folder's sandbox
   being made or a Docker start, a warning mark for one that stopped for the reader, a dot for an update). A computer that runs no sandbox is told what
   one is for and offered one, made in this window (its "Set one up" opens the local shell's `/sandbox-new`, which asks
   `new_sandbox_offers` and `new_sandbox_create`: this computer, or a machine of ours followed until it reports in,
   `src-tauri/src/new_sandbox.rs`; until 2026-10-26 it opened the workspace's setup page), and nothing about Docker. Only the main window takes the work the app parks
-  for its face (a setup, a recreate, a sync, a sleeping engine); every local window draws the same view and runs its
+  for its face (a recreate, a sync, a sleeping engine); every local window draws the same view and runs its
   verbs. The machine is read when the page opens and every 30 seconds while it is on screen. At its foot stands which
   build of the app this is ("Intentic 0.x.y", `src/device/AppBuild.vue`), with a copy of the app's version, its OS and
   the machine agent's build in one line for a bug report. It is there because this page is the one the main window
@@ -381,27 +381,30 @@ flowchart LR
   `println!`, panicked on the broken pipe half way through a recreate or a removal; now it finishes, and its files are the
   record of the rest, which its transcript names. The transcripts used to be kept for good._
 - **A Windows setup across restarts.** A setup that needs Windows to end the session (exit 4) is parked in
-  `resume-setup.json` with the time its code was minted (the link's arrival, since a link does not say), and the
+  `handed-setup.json` (`src-tauri/src/handed_setup/park.rs`) with the time its code was minted (the link's arrival,
+  since a link does not say), let go of before its run starts, so no launch finds a setup that has already run; and the
   `HKCU\…\CurrentVersion\Run` value `IntenticResumeSetup` starts the app at the next sign-in with `--resume-setup`
   (`src-tauri/src/resume.rs`). Windows keeps a Run value until the app takes it away: when that setup's run ends,
   however it ends, when the setup is given up, and at any launch that finds nothing parked (this PC's own setup parked
   for a restart that has not come yet counts as parked, below). So a launch that crashed
   gets another, and a finished setup never starts the app again. A resumed setup whose code is older than 20 minutes
-  runs on a fresh code the app mints itself with the workspace's session (`setup_fresh_code`, as for this computer's
+  runs on a fresh code the app mints itself with the workspace's session (`handed_setup.rs` `renew`, as for a folder's
   own sandbox), and so does a run whose claim the platform refused as invalid or expired. The card says the code ran
-  out, with the way to a fresh one, only when none can be had. A run with consent on a Windows machine whose Docker is
+  out, with the way to a fresh one, only when none can be had, or when the setup was parked over six hours ago
+  (`handed_setup/rules.rs`). A setup parked by a release from before 2026-12-22 (`resume-setup.json`) is taken in at the
+  first launch, and its file removed once that is written. A run with consent on a Windows machine whose Docker is
   not listening yet also starts `ic image prefetch` (`src-tauri/src/prefetch.rs`): the `ic` beside the app, else
   `~/.intentic/ic/bin/ic.exe`, with no window, one at a time, logging to `~/.intentic/logs/prefetch-<stamp>.log`, and
   left running when the setup ends. The sandbox image downloads while Docker is installed, and `ic sandbox connect`
-  loads it instead of pulling. Devices reports each step's and each requirement's time
-  (`desktop_install_step`, `desktop_install_requirement`, `src/device/installTelemetry.ts`) and a failed run's last
+  loads it instead of pulling. The app reports each step's and each requirement's time
+  (`desktop_install_step`, `desktop_install_requirement`, `src-tauri/src/install_funnel.rs`) and a failed run's last
   error line, scrubbed of the home folder, the account, addresses and the code (`desktop_install_finished.reason`).
   `desktop_install_finished.outcome` is `done`, `failed`, `needsYou` (ic stopped for consent, exit 3, or a restart,
   exit 4; `needs` says which) or `stopped`, and `ok` is there only for `done` (true) and `failed` (false). A failure
   also carries its stop block's `problem` and `fix` (every item of a "2 things are in the way:" list, numbered),
   `problemCount` for a list, `blockedBy: security-software` with `securityProduct` when a script says security
-  software refused a program, and a `cause` for the failures counted by kind (`src/device/failure/failureDetail.ts`; the
-  onboarding and recreate failure events carry the same keys).
+  software refused a program, and a `cause` for the failures counted by kind (`src-tauri/src/failure_facts.rs`; the
+  onboarding and recreate failure events carry the same keys, from `src/device/failure/failureDetail.ts`).
 
   _(2026-10-08) The entry was a RunOnce value, which Windows deletes before the launch it makes, and a resumed setup
   never got a new code: two restarts outlast a code's thirty minutes, and "Try again" ran the dead one again._
@@ -782,8 +785,8 @@ flowchart LR
   grace ran out._
 
   The app makes the folder's sandbox, not the window (`src-tauri/src/folder_setup.rs`). A thread started at launch runs
-  every folder's setup, one at a time on this docker (a folder in line says whose goes first), and a handed-over setup
-  and a folder's each wait for the other. A setup makes the platform row (named after the folder) and mints its setup
+  every folder's setup, one at a time on this docker (a folder in line says whose goes first), and gives a setup handed
+  over from the web its turn too, ahead of the folders' (`handed_setup.rs`): each waits for the other. A setup makes the platform row (named after the folder) and mints its setup
   code with the workspace's session (`account.rs` `platform_post`, fixed paths, never a page's), then runs the connect
   script as the run `folder-setup:<key>` with the folder as its project (`SYNC_DIR`, `SYNC_REMOTE_DIR=/work/<name>`,
   `SYNC_PROJECT=1`, `commands.rs` `setup_script`, which also passes `INTENTIC_PC_READY=1` on a Windows PC its check
@@ -1174,7 +1177,7 @@ With…"'s other apps (and KDE's application list) and becomes a default only wh
 
 | Link | Accepted from | Does |
 | --- | --- | --- |
-| `setup?code=…[&sandbox=…][&name=…][&syncDir=…][&stay=1]` | anywhere; outside asks first | The main window runs that sandbox's setup here, out of sight (built hidden when it is not up yet): the run is `sandbox-setup:<id>` on both faces' rails, answered there (`windows/links.rs` `park_setup`). `cfToken`, `platform` and `project` count only from the app. `stay=1` is read and changes nothing since 2026-10-26: every setup stays out of sight. A run parked behind this PC's own setup tells the page `consent` while that setup waits on the reader's press, and `pcSetup` only while it runs by itself (`pcSetup/pcGate.ts` `parkedWaitingFor`). |
+| `setup?code=…[&sandbox=…][&name=…][&syncDir=…][&stay=1]` | anywhere; outside asks first | The app runs that sandbox's setup here, out of sight (`handed_setup.rs`), after one already running: the run is `sandbox-setup:<id>` on both faces' rails, answered there, and a card on Devices. `cfToken`, `platform` and `project` count only from the app. `stay=1` is read and changes nothing since 2026-10-26: every setup stays out of sight. A run parked behind this PC's own setup tells the page `consent` while that setup waits on the reader's press, and `pcSetup` only while it runs by itself (`handed_setup/rules.rs` `parked_waiting_for`). |
 | `signin[?switch=1]` | anywhere | Opens platform sign-in in the default browser; `switch` asks for the account chooser. |
 | `auth?handoff=…&state=…[&profile=…]` | anywhere | Completes a sign-in this app started: the workspace's page is told `/desktop-auth/complete` where it stands, in place when it is up, built out of sight when it is not, and nothing is put in front of the reader (`windows.rs` `tell_workspace`). A sign-in pressed in a local window carries `back=agent` on that path, and the page sends `launcher?to=agent` once it is redeemed. While it waits in the browser it is `sign-in:app` on both faces' rails. |
 | `sync?url=…&pair=…[&name=…][&takeover=1][&mirror=1]` | app windows | Enrolls this device in desktop sync: the folder is picked in the picker (`picker.rs`) over the window the reader pressed in, and the run is `sync:enrollment` on both faces' rails. |
@@ -1182,7 +1185,7 @@ With…"'s other apps (and KDE's application list) and becomes a default only wh
 | `recreate?slug=…[&hash=…][&rollback=1]` | app windows | Moves the sandbox to the `:stable` base, a pinned overlay, or its previous image, run by the main window out of sight as `recreate:<slug>`. |
 | `fix?slug=…[&code=…]` | app windows | Runs `ic sandbox fix` for that sandbox here, out of sight, as `fix:<slug>` (a check `ic` can close on a yes is one of its needs); `code` is the recovery panel's fix code, which `ic` claims so the panel follows the run. A slug or code that is not a plain token drops the link. |
 | `update` | app windows | Installs the downloaded update and restarts. |
-| `setup-stop?sandbox=<id>` | app windows | Stops the setup Devices runs for that sandbox, as its card's Stop does, and shows nothing: the setup page sends it when the reader takes a slow download's offer of a machine of ours, which takes over the sandbox's address. A setup for another sandbox, or none running, is left alone; an id that is not a plain token drops the link. |
+| `setup-stop?sandbox=<id>` | app windows | Stops the setup the app runs for that sandbox, as its card's Stop does, and shows nothing: the setup page sends it when the reader takes a slow download's offer of a machine of ours, which takes over the sandbox's address. A setup for another sandbox, or none running, is left alone; an id that is not a plain token drops the link. |
 | `launcher[?to=files\|agents\|agent]` | app windows | The reader's press that names This computer: the main window in the workspace's place, at Devices, at its folder with `to=files` (the sandbox switcher's "This computer"), or at its Agents with `to=agents` (Home's first run's "Open This computer", 2026-12-08), each wearing the workspace's rail when `&rail=unrolled\|folded` says it. An app that predates `to=agents` reads it as a word it does not know, which is Devices. `to=agent` moves nobody: it is the page saying a sign-in begun in a local window is redeemed, so a folder waiting on it goes on (2026-10-26; until then it brought that window forward on its folder's way to a sandbox). An app that predates a `to` reads the bare link, which is Devices. |
 | `process?report=<JSON>\|clear=<id>\|hello=1` | the workspace window | A run only the workspace's page holds (a machine of ours, a connected machine), kept as the workspace's so This computer draws it too; that run gone; the page starting to listen, answered with the whole list at once (`processes.rs`). A report out of shape drops the link; one under the id of a run of the app's own is ignored. |
 | `process-act?id=…&act=…[&need=…]` | the workspace window | The reader's answer to a run, given on the page it is drawn on, sent to the run's owner (`processes.rs` `act`). An id, act or need out of shape drops the link. |
@@ -1229,7 +1232,8 @@ Nothing is returned over a link. The app answers with DOM events it dispatches i
 | `intentic:drop-copy` | workspace, floating (Windows) | `{ id, kind, … }` for a drop the page handed over: `received`, `declined` (`reason`), `scanning`, `copying`, `progress` and `finished`. See "A big drop" below. |
 
 A local window also hears the app's Tauri events, which Devices listens on: `desktop://run` (a script run's
-`started`, `line` and `exit`), `desktop://pending-setup`, `desktop://setup-stop` (a sandbox id),
+`started`, `line` and `exit`), `desktop://handed-setup` (the card of the setup handed over from the web as it stands,
+`handed_setup/told.rs` `View`, or null; `handed_setup` answers it with everything the run has said, for a window that opened later),
 `desktop://pending-recreate`, `desktop://pending-sync`, `desktop://update`, `desktop://folder-setups` (every folder's
 own sandbox's setup, the whole list on every change), `desktop://roster` (who is signed in), `desktop://presence` (how
 the account's sandboxes stand, the whole list on every change), `desktop://processes` (the
@@ -1342,11 +1346,12 @@ reloaded onto their new address and token.
 - [src-tauri/src/agent_install.rs](src-tauri/src/agent_install.rs) — the machine agent put on a computer that has none, at launch, so a first folder's sync does not wait on its download; and the one process that says an antivirus refused it.
 - [src-tauri/src/project.rs](src-tauri/src/project.rs) — a folder and its sandbox: what its dialog draws, the folder asked for a sandbox of its own, and the project verbs its window runs.
 - [src-tauri/src/folder_setup.rs](src-tauri/src/folder_setup.rs) — each folder's own sandbox: the records every window hears, the thread that makes them one at a time, and each first copy followed in.
+- [src-tauri/src/handed_setup.rs](src-tauri/src/handed_setup.rs) — a sandbox's setup handed over from the web: its turn, its run, its fresh code, and the restart it is kept across; what its card, the workspace's page and its process are told.
 - [src-tauri/src/setup_progress.rs](src-tauri/src/setup_progress.rs) — a setup's own lines read into a step, a percent, what it asks for and why it stopped.
 - [explorer-menu](explorer-menu) — "Open with Intentic" in Windows 11's own context menu: the menu command and the identity package it needs.
 - [src-tauri/cli](src-tauri/cli) — `intentic .` in a terminal on Windows: the launchers for cmd/PowerShell and for WSL/Git Bash that the installer puts on PATH.
 - [src/host.ts](src/host.ts) — this app's half of the local shell: its places, the account and its sandboxes, and the Devices view it adds to the rail.
-- [src/device/useDevice.ts](src/device/useDevice.ts) — Devices' store: the machine's sandboxes, agent and engine, and the setups, recreates and syncs the app runs here.
+- [src/device/useDevice.ts](src/device/useDevice.ts) — Devices' store: the machine's sandboxes, agent and engine, the setup the app runs here, and the recreates and syncs this window does.
 - [src-tauri/src/engine.rs](src-tauri/src/engine.rs) and [src/components/EngineCard.vue](src/components/EngineCard.vue) — which engine this PC's sandboxes run on (Docker Desktop or Intentic's own), and the move between them (`ic engine move`), step by step on the card.
 - [src-tauri/src/engine_keeper.rs](src-tauri/src/engine_keeper.rs) — Intentic's engine started again when it stops while this app runs.
 - [src-tauri/src/windows/system_settings.rs](src-tauri/src/windows/system_settings.rs) and [src/systemSettings/SystemSettings.vue](src/systemSettings/SystemSettings.vue) — Intentic OS: System settings, the window every setting of this computer's own is in, a pane for each section beside it.

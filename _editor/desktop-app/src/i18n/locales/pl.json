@@ -230,7 +230,6 @@
         "setUpFolderSync": "Skonfiguruj synchronizację folderu",
         "startSandbox": "Uruchom swój sandbox",
         "stepOf": "Krok {index} z {total}",
-        "useSandboxImage": "Użyj obrazu sandboxa, który już tu jest",
         "waitToComeUp": "Poczekaj, aż wstanie",
         "downloadedOf": "Pobrano {done} z {total}",
         "loadingImage": "Wczytywanie obrazu do Dockera…"

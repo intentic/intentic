@@ -17,7 +17,7 @@ import DiagramGlyph from "./DiagramGlyph.astro";
 import RoleMark from "./RoleMark.astro";
 
 const CLUSTER_ORDER: readonly AccessClusterKey[] = ["people", "programs", "sandboxes"];
-// A person is their face; a control token its key, a linked sandbox its link, as the app's rows draw them.
+// A person is their face; a control token its key, another sandbox its link, as the app's rows draw them.
 const CLUSTER_GLYPHS = { programs: "key", sandboxes: "link" } as const satisfies Record<Exclude<AccessClusterKey, "people">, MapGlyphName>;
 // The app's GROUP_ICONS (`mapWords.ts`).
 const GROUP_GLYPHS = {

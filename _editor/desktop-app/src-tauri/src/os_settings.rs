@@ -997,7 +997,7 @@ pub async fn os_sound_set_input(
 ) -> Result<Option<SoundInputs>, String> {
     intentic_os()?;
     let args = sound_set_input_args(volume, muted)?;
-    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.stdout))).await
+    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.answer))).await
 }
 
 /* THE SCREENS, THE KEYBOARD AND THE POINTER: none on the server edition, where ic exits IC_OS_NO_SCREEN_EXIT and the page
@@ -1070,7 +1070,7 @@ pub async fn os_pointer_set(
 ) -> Result<Option<PointerStatus>, String> {
     intentic_os()?;
     let args = pointer_set_args(device, tap, natural_scroll, speed)?;
-    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.stdout))).await
+    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.answer))).await
 }
 
 /* THE CLOCK, set from the network; the time zone it is shown in is the reader's. */

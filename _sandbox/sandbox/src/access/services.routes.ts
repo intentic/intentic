@@ -8,7 +8,7 @@ import type { Services } from "../composition.js";
 // The services unattended work runs as (docs/architecture/access.md). A maintainer writes automations, so a maintainer may
 // name who they run as (the contract's floor); whoever writes one, its runs never reach more than its steward may.
 
-export type ServicesRoutesDeps = Pick<Services, "services" | "accessProfiles" | "members" | "ownerEmail" | "automations" | "inboundLinks" | "controlTokens">;
+export type ServicesRoutesDeps = Pick<Services, "services" | "accessProfiles" | "members" | "ownerEmail" | "automations" | "s2s" | "controlTokens">;
 
 const lower = (email: string): string => email.trim().toLowerCase();
 
@@ -31,12 +31,12 @@ const stewardRefusal = async (services: ServicesRoutesDeps, steward: string): Pr
 
 // Everything still running as a service, named, so a deletion that would leave them reaching nothing says who.
 const runningAs = async (services: ServicesRoutesDeps, id: string): Promise<string[]> => {
-    const [automations, links, tokens] = await Promise.all([services.automations.list(), services.inboundLinks.list(), services.controlTokens.list()]);
+    const [automations, contacts, tokens] = await Promise.all([services.automations.list(), services.s2s.contacts.list(), services.controlTokens.list()]);
     return [
         ...automations
             .filter((automation) => automation.runAs === id || (automation.senders?.rules.some((rule) => rule.runAs === id) ?? false))
             .map((automation) => `the automation "${automation.id}"`),
-        ...links.filter((link) => link.terms.runAs === id).map((link) => `the link "${link.label}"`),
+        ...contacts.filter((row) => row.grants.task?.runAs === id).map((row) => `the contact "${row.name ?? row.document.name}"`),
         ...tokens.filter((token) => token.runAs === id).map((token) => `the control token "${token.label}"`),
     ];
 };

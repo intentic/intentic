@@ -6,7 +6,7 @@ import { capabilitiesOf, limitationsOf, loopOf, loopsOf, termsOf } from "@intent
 // `loops`), never more, since a loop it does not run would be refused or silently run as its default. The functions
 // taking `offered` are pure; `offeredLoops` reads this sandbox's own listing.
 
-/** The listing's `loops` field as it arrived, or undefined from a daemon older than the field. */
+/** The listing's `loops` field as it arrived, or undefined until the listing has answered. */
 export type AdvertisedLoops = Readonly<Record<string, readonly string[]>> | undefined;
 
 // A value this build's enum knows; a newer daemon's loop is skipped rather than offered under no name.
@@ -14,9 +14,8 @@ const knownLoop = (value: string): value is AgentLoop => value !== `native` && A
 
 /** The loops a provider is offered on, its default first; more than one is a choice. */
 export const offeredLoopsFrom = (advertised: AdvertisedLoops, provider: AgentProvider): readonly AgentLoop[] => {
-    // compat(daemon<1.335.0): providers.list `loops`
     if (advertised === undefined) {
-        // Every daemon before the field ran each provider natively and through Claude Code, and nothing else.
+        // Unlisted yet, only what every build runs a provider on: its own loop, and Claude Code.
         const [own, ...rest] = loopsOf(provider);
         return own === undefined ? [loopOf(provider, `native`)] : [own, ...rest.filter((loop) => loop === `claude-code`)];
     }

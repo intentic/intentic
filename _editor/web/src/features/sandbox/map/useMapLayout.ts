@@ -1,6 +1,6 @@
 import { nextTick, onBeforeUnmount, onMounted, type Ref, shallowRef, watch } from "vue";
 import { type Rect, within } from "../../../lib/geometry/mapGeometry";
-import type { GroupKey, PrincipalKind } from "./reachModel";
+import { type GroupKey, PRINCIPAL_KINDS, type PrincipalKind } from "./reachModel";
 
 // WHERE THE STAGE'S CARDS LANDED. The stage lays them out with CSS, which is what keeps the map readable at any width;
 // this reads the result back so the lines can be drawn between them. Read again whenever the stage changes size (a
@@ -24,8 +24,8 @@ const read = (stage: HTMLElement): MapLayout => {
     const box = stage.querySelector(`[data-map-box]`);
     const principals = new Map<string, { rect: Rect; kind: PrincipalKind }>();
     for (const element of stage.querySelectorAll<HTMLElement>(`[data-principal]`)) {
-        const kind = element.dataset[`kind`];
-        if (kind === `person` || kind === `token` || kind === `link`) {
+        const kind = PRINCIPAL_KINDS.find((known) => known === element.dataset[`kind`]);
+        if (kind !== undefined) {
             principals.set(element.dataset[`principal`] ?? ``, { rect: rectOf(element), kind });
         }
     }

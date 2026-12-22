@@ -9,7 +9,8 @@ const box = (slug: string, over: Partial<DeviceSandbox> = {}): DeviceSandbox => 
 
 const holding = (key: string, over: Partial<Device> = {}): Device =>
     listedDevice({ key, label: key, hostId: key, online: true, sandboxes: [box(SLUG)], ...over });
-const empty = (key: string, over: Partial<Device> = {}): Device => listedDevice({ key, label: key, hostId: key, online: true, sandboxes: [], ...over });
+const empty = (key: string, over: Partial<Device> = {}): Device =>
+    listedDevice({ key, label: key, hostId: key, online: true, manages: true, sandboxes: [], ...over });
 
 describe(`sandboxDoor`, () => {
     it(`finds the machine through the sandbox open, as before`, () => {
@@ -74,8 +75,8 @@ describe(`machinesLooked`, () => {
 describe(`setupDoors`, () => {
     // A PC seen as its Windows side and the distro on it: one engine, two doors, and one of them should make the sandbox.
     const pc = (windowsBoxes: DeviceSandbox[], linuxBoxes: DeviceSandbox[]): Device[] => [
-        listedDevice({ key: `rog`, label: `rog`, hostId: `rog`, machineId: `m-rog`, online: true, platform: `windows`, sandboxes: windowsBoxes }),
-        listedDevice({ key: `rog:wsl`, label: `Arch Linux`, hostId: `rog::wsl:archlinux`, machineId: `m-rog`, online: true, platform: `linux`, sandboxes: linuxBoxes }),
+        listedDevice({ key: `rog`, label: `rog`, hostId: `rog`, machineId: `m-rog`, online: true, manages: true, platform: `windows`, sandboxes: windowsBoxes }),
+        listedDevice({ key: `rog:wsl`, label: `Arch Linux`, hostId: `rog::wsl:archlinux`, machineId: `m-rog`, online: true, manages: true, platform: `linux`, sandboxes: linuxBoxes }),
     ];
 
     it(`adds to the side that already keeps the owner's sandboxes there`, () => {
@@ -92,17 +93,17 @@ describe(`setupDoors`, () => {
     // Listing its containers is the proof that ic and an engine answer there; a machine that could not is no offer.
     it(`offers only machines that are online and listed their containers, once each across sandboxes`, () => {
         const relays = [
-            { sandboxId: `here`, devices: [empty(`omen`), listedDevice({ key: `air`, label: `air`, hostId: `air`, online: true }), empty(`mini`, { online: false })] },
+            { sandboxId: `here`, devices: [empty(`omen`), listedDevice({ key: `air`, label: `air`, hostId: `air`, online: true, manages: true }), empty(`mini`, { online: false })] },
             { sandboxId: `other`, devices: [empty(`omen`)] },
         ];
         expect(setupDoors(relays).map((door) => [door.machineLabel, door.relay])).toEqual([[`omen`, `here`]]);
     });
 
     // "Run commands" alone lists the containers; making one needs "Manage sandboxes on this device", so a machine whose
-    // card says it is off is no offer, and a daemon too old to say leaves the machine offered.
+    // card says it is off is no offer.
     it(`leaves out a machine whose card refuses to make a sandbox there`, () => {
-        const relays = [{ sandboxId: `here`, devices: [empty(`omen`, { manages: false }), empty(`rog`, { manages: true }), empty(`air`)] }];
-        expect(setupDoors(relays).map((door) => door.machineLabel)).toEqual([`rog`, `air`]);
+        const relays = [{ sandboxId: `here`, devices: [empty(`omen`, { manages: false }), empty(`rog`)] }];
+        expect(setupDoors(relays).map((door) => door.machineLabel)).toEqual([`rog`]);
     });
 
     it(`makes it on the side of a PC that lets it, when only one does`, () => {

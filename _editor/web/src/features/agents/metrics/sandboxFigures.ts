@@ -134,9 +134,9 @@ export interface SandboxReadout {
     readonly smallSessions: readonly SessionRow[];
     readonly smallSessionsBytes: number;
     // What no card counts (the daemon, shared services, unstamped processes, conversations this reader is not shown), and
-    // every process, which the rows and it add up to; undefined from a daemon that does not split its reading so.
-    readonly rest: SumRow | undefined;
-    readonly total: SumRow | undefined;
+    // every process, which the rows and it add up to.
+    readonly rest: SumRow;
+    readonly total: SumRow;
     // Figures past a limit, besides the gauges: what the bar names on its own so nobody has to open the panel to see it.
     readonly alerts: readonly Figure[];
     // What is running short, one entry a resource, worst first; empty while all is well.
@@ -242,17 +242,15 @@ const totalRow = (t: TypedT, total: Held): SumRow => ({
 });
 
 // Warned exactly when the daemon would hold a person's turn: the same figures and the same thresholds, read off one
-// reading. A reading without `memoryRoom` (a daemon older than it) warns of nothing: no threshold is guessed here.
-// compat(daemon<1.313.0): `memoryRoom` on the metrics reading
+// reading.
 export const memoryShort = (sandbox: SandboxMetrics[`sandbox`]): boolean => {
     const room = sandbox.memoryRoom;
     return (
-        room !== undefined &&
-        ((room.freeBytes !== undefined && room.freeBytes < room.personNeedBytes) ||
-            room.stallPercent >= room.stallLimitPercent ||
-            (room.stallSustainedPercent !== undefined &&
-                room.stallSustainedLimitPercent !== undefined &&
-                room.stallSustainedPercent >= room.stallSustainedLimitPercent))
+        (room.freeBytes !== undefined && room.freeBytes < room.personNeedBytes) ||
+        room.stallPercent >= room.stallLimitPercent ||
+        (room.stallSustainedPercent !== undefined &&
+            room.stallSustainedLimitPercent !== undefined &&
+            room.stallSustainedPercent >= room.stallSustainedLimitPercent)
     );
 };
 
@@ -498,8 +496,6 @@ export function useSandboxReadout(metrics: () => SandboxMetrics, cards?: () => C
         const [roles, smallRoles] = splitRoles(rolesOf(reading));
         const [sessions, smallSessions] = splitSessions(sessionsOf(reading));
         const gauges = gaugesOf(reading);
-        const rest = restOf(reading);
-        const total = allProcessesOf(reading);
         return {
             gauges,
             memoryRows: memoryRowsOf(t, reading.sandbox),
@@ -510,8 +506,8 @@ export function useSandboxReadout(metrics: () => SandboxMetrics, cards?: () => C
             sessions,
             smallSessions,
             smallSessionsBytes: smallSessions.reduce((sum, session) => sum + session.bytes, 0),
-            rest: rest === undefined ? undefined : restRow(t, rest),
-            total: total === undefined ? undefined : totalRow(t, total),
+            rest: restRow(t, restOf(reading)),
+            total: totalRow(t, allProcessesOf(reading)),
             alerts: figures.filter((figure) => figure.warn),
             strains: strainsOf(reading, gauges),
         };

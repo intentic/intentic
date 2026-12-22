@@ -109,6 +109,7 @@ const runScenario = async (harness: Harness, machine: Machine, scenario: Scenari
             [`settings.json`, JSON.stringify({ appUrl: scenario.appUrl, platformUrl: OUTAGE_PLATFORM_URL }, undefined, 2)],
             [`last-face.json`, JSON.stringify(`workspace`)],
             [`hosts-sandboxes.json`, JSON.stringify(false)],
+            [`handed-setup.json`, undefined],
             [`resume-setup.json`, undefined],
             // A sandbox listed, so the launch opens the workspace window this tier reads (hermetic.ts says why).
             [`roster.json`, ROSTER_WITH_A_SANDBOX],

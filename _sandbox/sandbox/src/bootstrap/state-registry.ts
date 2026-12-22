@@ -7,8 +7,6 @@ import type { DocumentSpec } from "../store/evolution/documents.js";
 import type { StructuralStep } from "../store/evolution/state-steps.js";
 import { accountOutboxDocument, accountOutboxOffWorkspaceStep } from "../account-routing/account-outbox.js";
 import { dropsIntoThreadsStep } from "../account-routing/messages/drop-threads.js";
-import { accountPairingsDocument } from "../account-routing/pairings-store.js";
-import { routeSecretsDocument } from "../account-routing/route-secrets.js";
 import { activityLogDocument } from "../activity/activity-store.js";
 import { claudeSeatsDocument } from "../agent/providers/claude/claude-seats.js";
 import { burnRatesDocument } from "../agent/run/spend/burn-rates.js";
@@ -81,9 +79,7 @@ import { gpuPauseDocument, gpuPauseStep } from "../hosts/gpu/gpu-pause.js";
 import { hostSetupSeededDocument } from "../hosts/host-seed.js";
 import { connectionHubDocument } from "../hub/hub-store.js";
 import { contactTasksDocument, contactTasksStep } from "../links/contacts/contact-tasks-store.js";
-import { inboundLinksDocument } from "../links/inbound-links.js";
 import { linkedChildrenDocument } from "../links/linked-children-store.js";
-import { personTasksDocument } from "../links/person-tasks-store.js";
 import { loopDesignsDocument, loopsDocument } from "../loops/loops-store.js";
 import { needsDocument } from "../needs/needs-store.js";
 import { commandProfilesDocument } from "../offload/command-profiles.js";
@@ -148,6 +144,7 @@ import { borrowedAccountsLeftoversStep } from "../store/evolution/steps/borrowed
 import { deployLedgersLeftoversStep } from "../store/evolution/steps/deploy-ledgers-leftovers.js";
 import { fieldNotesLeftoversStep } from "../store/evolution/steps/field-notes-leftovers.js";
 import { landCheckLeftoversStep } from "../store/evolution/steps/land-check-leftovers.js";
+import { oldCarriersLeftoversStep } from "../store/evolution/steps/old-carriers-leftovers.js";
 import { projectsHostLeftoversStep } from "../store/evolution/steps/projects-host-leftovers.js";
 import { pushChecksLeftoversStep } from "../store/evolution/steps/push-checks-leftovers.js";
 import { stateRegroupStep } from "../store/evolution/steps/state-regroup.js";
@@ -184,8 +181,6 @@ import { dependencyRequestsDocument } from "../workspace/deps/reconcile-deps.js"
 
 const documentsPart1 = (): readonly DocumentSpec[] => [
     accountOutboxDocument,
-    accountPairingsDocument,
-    routeSecretsDocument,
     activityLogDocument,
     claudeSeatsDocument,
     burnRatesDocument,
@@ -244,10 +239,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     enginePolicyDocument,
     engineStateDocument,
     runtimeInstallsDocument,
+    extensionFiresDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    extensionFiresDocument,
     extensionSettingsDocument,
     extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
@@ -268,9 +263,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     hostSetupSeededDocument,
     connectionHubDocument,
     contactTasksDocument,
-    inboundLinksDocument,
     linkedChildrenDocument,
-    personTasksDocument,
     loopDesignsDocument,
     loopsDocument,
     needsDocument,
@@ -308,11 +301,11 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     identityAttestationsDocument,
     identityDomainsDocument,
     sandboxIdentityDocument,
+    s2sOutboxDocument,
+    s2sThreadsDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    s2sOutboxDocument,
-    s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
     safetyLogDocument,
@@ -403,6 +396,7 @@ export const stateSteps = (): readonly StructuralStep[] =>
         deployLedgersLeftoversStep,
         fieldNotesLeftoversStep,
         landCheckLeftoversStep,
+        oldCarriersLeftoversStep,
         projectsHostLeftoversStep,
         pushChecksLeftoversStep,
         stateRegroupStep,

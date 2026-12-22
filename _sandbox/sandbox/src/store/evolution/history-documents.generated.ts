@@ -5,7 +5,6 @@ import type { StateFile } from "@intentic/sandbox-contract/state/state-portabili
 
 export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "account-outbox/", portability: "carry" },
-    { path: "account-pairings.json", portability: "secret" },
     { path: "account-usage.json", portability: "carry" },
     { path: "activity.jsonl", portability: "carry" },
     { path: "agent-envelopes.json", portability: "carry" },
@@ -44,7 +43,6 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "identity/access-requests.json", portability: "identity", note: "People ask for access again from where they were refused." },
     { path: "identity/account-connectors.json", portability: "identity", note: "People connect their own AI accounts again on the target, which records them as theirs." },
     { path: "identity/control-tokens.json", portability: "identity", note: "Mint fresh control tokens, the old ones authenticate against the source sandbox." },
-    { path: "identity/links.json", portability: "identity", note: "Pair the sandboxes that hand this one tasks again from its Access tab: their links name the source sandbox." },
     { path: "identity/members.json", portability: "identity", note: "Re-invite collaborators from the Access tab, a grant is the platform's record, and the target enforces its own copy." },
     { path: "identity/owner.json", portability: "identity", note: "The target is bound by its own owner's first sign-in." },
     { path: "identity/passkeys.json", portability: "identity", note: "Passkeys are bound to the sandbox they were registered with: add them again on the new one from its Access tab." },
@@ -52,7 +50,6 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "identity/services.json", portability: "identity", note: "Write the services again on the target's Access page; automations that run as one are skipped until it exists there." },
     { path: "kept-jobs/", portability: "derived" },
     { path: "links/linked-children.json", portability: "carry" },
-    { path: "links/person-tasks.json", portability: "carry" },
     { path: "listener-reply-outbox.json", portability: "carry" },
     { path: "member-ai-literacy.json", portability: "carry" },
     { path: "member-audience.json", portability: "carry" },

@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-use crate::setup_link::{RecreateArgs, Roster, RosterEntry, SetupArgs, SyncArgs};
+use crate::setup_link::{RecreateArgs, Roster, RosterEntry, SyncArgs};
 
 /* `APP_URL` is the SPA origin the daemon must allow through CORS. */
 pub const APP_URL: &str = "https://app.intentic.dev";
@@ -51,27 +51,6 @@ pub struct Settings {
 pub enum SessionEnd {
     Restart,
     SignOut,
-}
-
-impl SessionEnd {
-    /// What a parked setup that predates `how` ended with: a restart, the only kind there was.
-    fn before_how() -> SessionEnd {
-        SessionEnd::Restart
-    }
-}
-
-/// A setup parked across a Windows restart. See [`AppState::park_setup`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ParkedSetup {
-    pub args: SetupArgs,
-    /// Unix seconds. The point of writing it down: after a restart there is nothing else left that knows how
-    /// long ago this was, and the setup code inside expires.
-    pub saved_at: u64,
-    /// Which way the session ended on this setup's behalf. A file written before 2026-09-15 has none: every
-    /// setup parked then was parked across a restart, the only way a session ended on its behalf.
-    #[serde(default = "SessionEnd::before_how")]
-    pub how: SessionEnd,
 }
 
 /// The colour scheme the workspace is in, as its page last announced it — the one fact the app's own faces
@@ -180,10 +159,10 @@ fn face_or_first(stored: Option<Face>, os_screen: bool) -> Face {
 
 /// Where a bare "open the app" puts the reader: a launch, a bare second launch, the tray's "Open Intentic" (windows.rs
 /// `show_last_face`). The face they last chose, and nothing a process would rather show: a setup parked across a restart
-/// and an engine asleep under a sandbox of this computer are processes like any other, which the main window runs out of
-/// sight and both faces' rails draw (processes.rs, windows/present.rs). _(2026-10-26) Either one opened This device
-/// instead, and an engine that woke then handed over to the workspace by itself. (2026-12-08) This was lib.rs's, for a
-/// launch alone; a second launch and the tray read the last face bare._
+/// and an engine asleep under a sandbox of this computer are processes like any other, run out of sight, which both
+/// faces' rails draw (processes.rs, windows/present.rs). _(2026-10-26) Either one opened This device instead, and an
+/// engine that woke then handed over to the workspace by itself. (2026-12-08) This was lib.rs's, for a launch alone; a
+/// second launch and the tray read the last face bare._
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opening {
     /// The workspace, as it was left: an install last used through it, whose account has a sandbox to open.
@@ -302,10 +281,9 @@ pub struct AppState {
     config_dir: PathBuf,
     pub settings: Mutex<Settings>,
     /* A request waiting for This device, in the main window, to pick up. */
-    pub pending: Mutex<Option<SetupArgs>>,
     pub pending_recreate: Mutex<Option<RecreateArgs>>,
     /// A desktop-sync enrollment the SPA handed over (`intentic://sync`), waiting for This device to ask for the
-    /// folder and run it. Same taken-not-read contract as the two above.
+    /// folder and run it. Same taken-not-read contract as the one above.
     pub pending_sync: Mutex<Option<SyncArgs>>,
     /// slug → display name, ours to remember: docker knows only container names, and the name the user typed
     /// into the SPA never reaches the machine any other way.
@@ -412,7 +390,6 @@ impl AppState {
         Ok(AppState {
             config_dir,
             settings: Mutex::new(settings),
-            pending: Mutex::new(None),
             pending_recreate: Mutex::new(None),
             pending_sync: Mutex::new(None),
             names: Mutex::new(names),
@@ -646,33 +623,6 @@ impl AppState {
 
     pub fn remember_quit_busy(&self, busy: QuitBusy) {
         write_json(&self.config_dir.join(QUIT_BUSY), &busy);
-    }
-
-    /* A SETUP THAT A RESTART INTERRUPTED — the one piece of this app's state that has to outlive the process by design rather than by accident. */
-    pub fn park_setup(&self, args: &SetupArgs, how: SessionEnd) {
-        let parked = ParkedSetup {
-            args: args.clone(),
-            saved_at: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|since| since.as_secs())
-                .unwrap_or(0),
-            how,
-        };
-        write_json(&self.parked_setup_path(), &parked);
-    }
-
-    pub fn parked_setup(&self) -> Option<ParkedSetup> {
-        read_json(&self.parked_setup_path())
-    }
-
-    /// Taken rather than left: a resume that has been offered has been offered, and a file that survives it
-    /// would re-open the same card on every launch from here on.
-    pub fn clear_parked_setup(&self) {
-        let _ = std::fs::remove_file(self.parked_setup_path());
-    }
-
-    fn parked_setup_path(&self) -> PathBuf {
-        self.config_dir.join("resume-setup.json")
     }
 
     /* THE FOLDERS IN A SANDBOX: the machine agent's pairings as last read (bindings.rs). */
@@ -919,7 +869,6 @@ mod tests {
         AppState {
             config_dir: config_dir.to_path_buf(),
             settings: Mutex::new(Settings::default()),
-            pending: Mutex::new(None),
             pending_recreate: Mutex::new(None),
             pending_sync: Mutex::new(None),
             names: Mutex::new(BTreeMap::new()),
@@ -1032,44 +981,6 @@ mod tests {
         );
         assert_eq!(read_json::<BTreeMap<String, String>>(&path), Some(names));
         assert!(!dir.join("sandboxes.json.tmp").exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /* THE FILE A RESTART LEAVES BEHIND has to say which way the session ended. */
-    #[test]
-    fn a_parked_setup_remembers_how_the_session_ended() {
-        let dir = std::env::temp_dir().join(format!("intentic-parked-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("temp config dir");
-        let args = SetupArgs {
-            code: "abc".into(),
-            sandbox_id: None,
-            name: None,
-            cf_token: None,
-            sync_dir: None,
-            platform_url: None,
-            project: None,
-            slug: None,
-            minted_at: Some(1_790_000_000),
-            profile: None,
-        };
-        state_in(&dir).park_setup(&args, SessionEnd::SignOut);
-        let parked = state_in(&dir).parked_setup().expect("parked");
-        assert_eq!(parked.how, SessionEnd::SignOut);
-        assert_eq!(parked.args.code, "abc");
-        // When the code was minted outlives the park: the next restart's resume measures the code, not the park.
-        assert_eq!(parked.args.minted_at, Some(1_790_000_000));
-
-        // A file written before `how` existed still resumes, as the restart every setup was parked across then.
-        std::fs::write(
-            dir.join("resume-setup.json"),
-            r#"{"args":{"code":"old","name":null,"cfToken":null,"syncDir":null,"platformUrl":null},"savedAt":1}"#,
-        )
-        .expect("write");
-        let older = state_in(&dir).parked_setup().expect("older file parses");
-        assert_eq!(older.how, SessionEnd::Restart);
-        assert_eq!(older.args.code, "old");
-        assert_eq!(older.args.minted_at, None);
-        assert!(!dir.join("resume-setup.json.unreadable").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

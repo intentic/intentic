@@ -65,8 +65,15 @@ flowchart LR
 ## Key files
 
 - [intentic-extension.json](intentic-extension.json) — the card, pairing guide, listener event, gateway process and `bin`.
-- [src/client.ts](src/client.ts) — the only file that imports Baileys: pairing, reconnects, sending, contact recovery.
-- [src/store.ts](src/store.ts) — the session store: contacts, the `@lid` map, chats, the bounded message log, name search.
+- [src/client.ts](src/client.ts) — the only file that loads Baileys: pairing, reconnects, sending.
+- [src/contact-book.ts](src/contact-book.ts) — the one-time recovery of the address book.
+- [src/phone-history.ts](src/phone-history.ts) — asking the phone for a chat's older messages, and waiting for them.
+- [src/store.ts](src/store.ts) — the session store, over one SQLite file ([store-db.ts](src/store-db.ts)): contacts, the
+  `@lid` map and chats ([store-people.ts](src/store-people.ts)), the bounded message log
+  ([store-messages.ts](src/store-messages.ts)), and people and chats read back as one list
+  ([store-directory.ts](src/store-directory.ts)).
+- [src/name-search.ts](src/name-search.ts) — the person or group a typed name or number means.
+- [src/sync.ts](src/sync.ts) — Baileys' account events, written into the store.
 - [src/listener.ts](src/listener.ts) — incoming messages to dispatched events, sender identity, typing indicator.
 - [src/routes.ts](src/routes.ts) — the CLI's control routes and the text each one answers with.
 - [src/cli.ts](src/cli.ts) — the agent's `whatsapp` CLI, a forwarder to the gateway's control surface.

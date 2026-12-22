@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
-import { LINK_MAX_HOPS } from "@intentic/sandbox-contract/schemas/links";
+import { LINK_MAX_HOPS, LinkTermsSchema } from "@intentic/sandbox-contract/schemas/links";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { type LiveRun, RUNS } from "../../conversations/actor/conversation-holdings.js";
@@ -10,7 +10,7 @@ import type { Said } from "../../seams/turn-starter.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { opt } from "../../opt.js";
 import { unstubbed } from "@intentic/testing";
-import { fileInboundLinks, inboundLinksDocument, type ResolvedLink } from "../inbound-links.js";
+import { contactTasksDocument, fileContactTasks } from "../contacts/contact-tasks-store.js";
 import {
     answerTask,
     askTask,
@@ -21,35 +21,38 @@ import {
     noteLinkCardSettled,
     noteLinkTurnAwaiting,
     noteLinkTurnSettled,
+    PERSON_TERMS,
     startUnstartedTasks,
     statusAfter,
     statusOf,
     stopTask,
 } from "../link-tasks.js";
+import type { TaskOrigin } from "../task-book.js";
 import { fileStartWindow, turnStartsDocument } from "../../store/start-window.js";
 
-// The taking side of a link: what a task becomes here, held to the terms this sandbox's owner wrote on the link. The model
-// turns are the suite's: every `say` is recorded, and the run a task parks in is held the way the turn engine holds it.
+// The taking side of a handed-over task: what it becomes here, held to the terms this sandbox's owner wrote on the contact's
+// grant, or to a person's access here. The model turns are the suite's: every `say` is recorded, and the run a task parks in
+// is held the way the turn engine holds it.
 
 const quiet = { info: () => undefined, warn: () => undefined };
 
 interface Daemon {
     // The history volume this daemon's stores live on; a second daemon on the same one is the first after a restart.
     readonly history?: string;
-    // The link the earlier daemon minted, whose token it presented; a fresh daemon mints its own.
-    readonly token?: string;
     // What the turn port answers each say with: started, unless a test makes it die before answering.
     readonly say?: (words: Said) => Promise<{ readonly delivered: "started"; readonly run: string }>;
 }
 
-const setup = async (terms: { readonly approve?: boolean; readonly turnsPerHour?: number; readonly actsAs?: string } = {}, daemon: Daemon = {}) => {
+const contactOf = (terms: { readonly approve?: boolean; readonly turnsPerHour?: number; readonly actsAs?: string }): TaskOrigin => ({
+    id: "c-dev",
+    label: "dev",
+    terms: LinkTermsSchema.parse(terms),
+    contact: { address: "dev.example" },
+});
+
+const setup = async (terms: Parameters<typeof contactOf>[0] = {}, daemon: Daemon = {}) => {
     const history = daemon.history ?? mkdtempSync(join(tmpdir(), "link-tasks-"));
-    const links = fileInboundLinks(join(history, inboundLinksDocument.path));
-    const token = daemon.token ?? (await links.mint("dev", { terms })).token;
-    const resolved = await links.resolve(token);
-    if (resolved === undefined) {
-        throw new Error("a minted link must resolve");
-    }
+    const links = fileContactTasks(join(history, contactTasksDocument.path));
     const { conversations } = memoryFleet();
     const said: Said[] = [];
     const replies: unknown[] = [];
@@ -82,7 +85,7 @@ const setup = async (terms: { readonly approve?: boolean; readonly turnsPerHour?
         const run = unstubbed<LiveRun>("run", { id: `run-${conversationId}`, rows, done: false, expired: () => false });
         conversations.holdings(RUNS).hold(conversationId, conversationId, run);
     };
-    return { deps, link: resolved, links, said, replies, stops, notices, parkIn, history, token };
+    return { deps, link: contactOf(terms), links, said, replies, stops, notices, parkIn, history };
 };
 
 const asked = (requestId: string, extra: { readonly hops?: number; readonly tainted?: string } = {}) => ({
@@ -100,35 +103,35 @@ const ok = <T extends object>(value: T | LinkRefusal): T => {
     return value;
 };
 
-test("a task starts at once, unattended, isolated, in the link's role, as a program's words that carry outside content", async () => {
+test("a task starts at once, unattended, isolated, in the grant's role, as a program's words that carry outside content", async () => {
     const { deps, link, said } = await setup({ actsAs: "ops" });
     const status = ok(await askTask(deps, link, asked("r1", { tainted: "a Slack message" })));
     expect(status).toMatchObject({ state: "running", title: "check r1" });
     expect(status.conversationId.startsWith("link-")).toBe(true);
     const [words] = said;
     expect(words?.voice).toBe("agent");
-    expect(words?.outside).toBe('the linked sandbox "dev", whose own turn had taken in a Slack message');
+    expect(words?.outside).toBe('the contact "dev" (dev.example), whose own turn had taken in a Slack message');
     expect(words?.turn).toMatchObject({
         conversationId: status.conversationId,
         unattended: true,
         isolated: true,
         actsAs: "ops",
-        speaker: { kind: "program", token: "dev (linked sandbox)" },
+        speaker: { kind: "program", token: "dev (contact)" },
     });
-    expect(words?.turn.prompt).toContain('Task from the linked sandbox "dev"');
+    expect(words?.turn.prompt).toContain('Task from "dev" (dev.example), a sandbox this one keeps as a contact');
     expect(words?.turn.prompt).toContain("Check the error rate for r1.");
     // Asked again under the same id: the first ask's answer, and nothing said twice.
     expect(ok(await askTask(deps, link, asked("r1"))).conversationId).toBe(status.conversationId);
     expect(said).toHaveLength(1);
 });
 
-test("a link whose terms want the owner holds each task, tells the owner, and runs it only on their yes", async () => {
+test("a contact whose terms want the owner holds each task, tells the owner, and runs it only on their yes", async () => {
     const { deps, link, said, notices } = await setup({ approve: true });
     const held = ok(await askTask(deps, link, asked("r1")));
     expect(held.state).toBe("held");
     expect(said).toHaveLength(0);
-    // Answered on the Messages page, under Older sandboxes, where the editor's router takes this older address.
-    const url = `/sandbox/messages?${new URLSearchParams({ section: "contacts", open: `link:${link.id}` }).toString()}`;
+    // Answered on the Messages page, on the contact it came from.
+    const url = `/sandbox/messages?${new URLSearchParams({ section: "contacts", open: link.id }).toString()}`;
     expect(notices[0]).toMatchObject({ title: "dev asks to run a task here", url, requireInteraction: true });
     const started = await decideTask(deps, link, "r1", true);
     expect(started).toMatchObject({ state: "running" });
@@ -141,14 +144,14 @@ test("a link whose terms want the owner holds each task, tells the owner, and ru
     expect(said).toHaveLength(1);
 });
 
-test("a task that has crossed as many links as allowed is refused before anything is filed", async () => {
+test("a task that has crossed as many sandboxes as allowed is refused before anything is filed", async () => {
     const { deps, link, links, said } = await setup();
     expect(await askTask(deps, link, asked("deep", { hops: LINK_MAX_HOPS }))).toMatchObject({ refused: 409 });
     expect(await links.task(link.id, { requestId: "deep" })).toBeUndefined();
     expect(said).toHaveLength(0);
-    // One link short of the ceiling is still taken, and its turn is told how far the work has come.
+    // One hand-over short of the ceiling is still taken, and its turn is told how far the work has come.
     ok(await askTask(deps, link, asked("near", { hops: LINK_MAX_HOPS - 1 })));
-    expect(said[0]?.turn.prompt).toContain("1 link before this one");
+    expect(said[0]?.turn.prompt).toContain("1 hand-over before this one");
 });
 
 test("the hourly allowance stops new turns; words into a turn already running are not counted", async () => {
@@ -197,7 +200,7 @@ test("a parked question reads as blocked with the question, which the asking sid
     expect(await answerTask(deps, task, { requestId: "p1", answers: {} })).toMatchObject({ refused: 409 });
 });
 
-test("a linked turn's ending is its report; a task its asker stopped stays stopped", async () => {
+test("a task's turn ending is its report; a task its asker stopped stays stopped", async () => {
     const { deps, link, stops } = await setup();
     const status = ok(await askTask(deps, link, asked("r1")));
     await noteLinkTurnSettled(deps, { conversationId: status.conversationId, run: "run-1", actor: undefined, speaker: undefined, failure: undefined, closing: "p99 is 210ms" });
@@ -212,7 +215,7 @@ test("a linked turn's ending is its report; a task its asker stopped stays stopp
     expect(stops).toEqual([{ conversationId: other.conversationId, live: true }]);
     await noteLinkTurnSettled(deps, { conversationId: other.conversationId, run: "run-2", actor: undefined, speaker: undefined, failure: undefined, closing: "half done" });
     expect(await deps.links.task(link.id, { requestId: "r2" })).toMatchObject({ state: "stopped", report: "half done" });
-    // A conversation no link opened is none of this module's business.
+    // A conversation no contact opened is none of this module's business.
     await noteLinkTurnSettled(deps, { conversationId: "brave-otter-1", run: "run-3", actor: undefined, speaker: undefined, failure: undefined, closing: "x" });
 });
 
@@ -297,13 +300,33 @@ describe("held status reads", () => {
     });
 });
 
-test("a link reaches only its own tasks, by the store's own key", async () => {
+test("a contact reaches only its own tasks, by the store's own key", async () => {
     const { deps, link, links } = await setup();
     const status = ok(await askTask(deps, link, asked("r1")));
-    const other = await links.mint("other", {});
-    const otherLink: ResolvedLink | undefined = await links.resolve(other.token);
-    expect(otherLink).toMatchObject({ id: other.id, label: "other" });
-    expect(await links.task(other.id, { conversationId: status.conversationId })).toBeUndefined();
+    expect(await links.task(link.id, { conversationId: status.conversationId })).toMatchObject({ requestId: "r1" });
+    expect(await links.task("c-other", { conversationId: status.conversationId })).toBeUndefined();
+});
+
+test("a person's contact's task is that person's work: theirs, inside their areas, held for a maintainer to land, drawn as the sandbox's words", async () => {
+    const { deps, link, said } = await setup();
+    const ada: TaskOrigin = { ...link, terms: PERSON_TERMS, person: { email: "ada@acme.test", name: "Ada", tier: "collaborator", agents: "run", areas: ["web"] } };
+    const status = ok(await askTask(deps, ada, asked("r1")));
+    expect(status.conversationId.startsWith("route-")).toBe(true);
+    expect(said[0]).toMatchObject({
+        voice: "agent",
+        outside: 'the sandbox "dev", acting for ada@acme.test',
+        turn: {
+            messageId: "route-r1",
+            owner: { email: "ada@acme.test", name: "Ada" },
+            areas: ["web"],
+            unattended: true,
+            isolated: true,
+            conversationAutoLand: false,
+            speaker: { kind: "program", token: "dev for ada@acme.test" },
+        },
+    });
+    expect(said[0]?.turn.runAs).toBeUndefined();
+    expect(said[0]?.turn.prompt).toContain("You work for ada@acme.test here");
 });
 
 // A RESTART is a second daemon on the same history volume: every store opened afresh, nothing of the first one's memory.
@@ -312,7 +335,7 @@ test("the hourly allowance still counts the turns started before a restart", asy
     const before = await setup({ turnsPerHour: 2 });
     ok(await askTask(before.deps, before.link, asked("r1")));
     ok(await askTask(before.deps, before.link, asked("r2")));
-    const after = await setup({}, { history: before.history, token: before.token });
+    const after = await setup({ turnsPerHour: 2 }, { history: before.history });
     expect(await askTask(after.deps, after.link, asked("r3"))).toMatchObject({ refused: 429 });
     expect(after.said).toHaveLength(0);
     expect(await after.links.task(after.link.id, { requestId: "r3" })).toBeUndefined();
@@ -324,10 +347,10 @@ test("a task filed but never started before a restart starts at boot, once, with
     await expect(askTask(before.deps, before.link, asked("r1"))).rejects.toThrow("the daemon stopped");
     expect(await before.links.task(before.link.id, { requestId: "r1" })).toMatchObject({ state: "running", task: "Check the error rate for r1." });
 
-    const after = await setup({}, { history: before.history, token: before.token });
+    const after = await setup({ turnsPerHour: 1 }, { history: before.history });
     expect(await startUnstartedTasks(after.deps, async () => after.link)).toBe(1);
     // Said under the first try's message id, which the turn engine answers as a duplicate had that try got through.
-    expect(after.said.map((words) => [words.turn.messageId, words.turn.prompt.includes("Check the error rate for r1.")])).toEqual([["link-r1", true]]);
+    expect(after.said.map((words) => [words.turn.messageId, words.turn.prompt.includes("Check the error rate for r1.")])).toEqual([["contact-r1", true]]);
     const started = await after.links.task(after.link.id, { requestId: "r1" });
     expect(started).toMatchObject({ state: "running", version: 2 });
     expect(started?.task).toBeUndefined();
@@ -336,6 +359,18 @@ test("a task filed but never started before a restart starts at boot, once, with
     expect(after.said).toHaveLength(1);
     // Its turn was booked when it was filed: the hour is still spent.
     expect(await askTask(after.deps, after.link, asked("r2"))).toMatchObject({ refused: 429 });
+});
+
+test("a task filed before a restart by a contact no longer let in fails at boot with the reason, and starts nothing", async () => {
+    const before = await setup({}, { say: async () => { throw new Error("the daemon stopped"); } });
+    await expect(askTask(before.deps, before.link, asked("r1"))).rejects.toThrow("the daemon stopped");
+    const after = await setup({}, { history: before.history });
+    expect(await startUnstartedTasks(after.deps, async () => ({ refused: 409, message: "eve@acme.test is not a member of this sandbox any more." }))).toBe(0);
+    expect(after.said).toEqual([]);
+    expect(await after.links.task(after.link.id, { requestId: "r1" })).toMatchObject({
+        state: "failed",
+        error: "It could not start here: eve@acme.test is not a member of this sandbox any more.",
+    });
 });
 
 test("a task held for the owner is not started by a boot, and a started one forgets its words", async () => {

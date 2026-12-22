@@ -166,6 +166,7 @@ pub fn watch(window: &Window) {
         WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
             if matches!(event, WindowEvent::Focused(true)) {
                 MINIMIZED.lock().unwrap().remove(&label);
+                crate::handed_setup::app::reader_back(&app);
             }
             if let Some(window) = app.get_window(&label) {
                 for page in window.webviews() {

@@ -121,8 +121,8 @@ const onButtonClick = (): void => {
 const logPath = computed(() => devRebuildLogPath(props.slug));
 
 // WHEN THE RESTART LANDS. Read off the machine (the hold file) and the sandbox (an idle-wait it keeps), so every tab and
-// every reload says the same thing; a choice on its way is drawn at once. No hold mark at all is a daemon with no gate
-// to hold a restart at, where the card says what it always said instead of offering a choice it cannot keep.
+// every reload says the same thing; a choice on its way is drawn at once. No choice is offered
+// until the first read says whether the restart is held.
 const idleSwap = useDevSwapWhenIdle();
 const policyBusy = computed(() => levers.policy.busy.value);
 const policyTrouble = computed(() => leverTrouble(levers.policy.failure.value));
@@ -134,7 +134,6 @@ const policy = computed((): SwapPolicy | undefined => {
     if (idleSwap.wait.value?.phase === `waiting`) {
         return `idle`;
     }
-    // compat(daemon<1.364.0): the hold mark in dev-rebuild-log's read
     if (run.hold === undefined) {
         return undefined;
     }

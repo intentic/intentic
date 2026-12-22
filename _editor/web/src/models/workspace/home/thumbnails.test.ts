@@ -247,18 +247,6 @@ describe(`what a home tile draws`, () => {
         expect(originalArt({ ...shot, size: undefined })).toBeUndefined();
     });
 
-    it(`takes the viewer's rendition, as the largest edge, where a sandbox does not know the edges`, async () => {
-        const { tileArt } = await load();
-        blob.mockImplementation(async (route) => {
-            if (route.includes(`size=e768`)) {
-                throw refusal(400);
-            }
-            return new Blob([`x`]);
-        });
-        expect(await tileArt(shot, `picture`, 768)).toEqual({ url: `blob:picture`, as: `picture`, edge: 2048, bytes: 1 });
-        expect(sizesAsked()).toEqual([`e768`, `view`]);
-    });
-
     it(`asks once for a burst of tiles wanting one picture at one edge, and again for another edge`, async () => {
         const { tileArt } = await load();
         await Promise.all([tileArt(shot, `picture`), tileArt(shot, `picture`), tileArt(shot, `picture`, 768)]);

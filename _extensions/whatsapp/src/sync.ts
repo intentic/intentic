@@ -1,6 +1,9 @@
 import { bareJid, contentOf, isGroupJid, isLidJid, isPhoneJid, looksLikePhone, phoneJidOf, PROTOCOL_EDIT, PROTOCOL_REVOKE, secondsOf, toSeconds, unwrap } from "./content.js";
-import type { ContactInput, MessageRow, Resolution, StoredMessage, WaStore } from "./store.js";
-import type { WaRawMessage } from "./types.js";
+import type { Resolution } from "./name-search.js";
+import type { WaStore } from "./store.js";
+import type { MessageRow, StoredMessage } from "./store-messages.js";
+import type { ContactInput } from "./store-people.js";
+import type { WaMessageContent, WaRawMessage } from "./types.js";
 
 // Baileys' account events, written into the store. Structural (no baileys import) so a test can replay them: client.ts
 // registers each handler on the socket's event emitter.
@@ -61,52 +64,72 @@ const addressPair = (address: string | null | undefined, alt: string | null | un
     return undefined;
 };
 
+// Both of the address pairs a message key can carry, its chat's and its author's, taught to the store.
+const learnAddresses = (store: WaStore, key: WaRawMessage["key"]): void => {
+    for (const pair of [addressPair(key.remoteJid, key.remoteJidAlt), addressPair(key.participant, key.participantAlt)]) {
+        if (pair !== undefined) {
+            store.mapLid(pair.lid, pair.phone);
+        }
+    }
+};
+
+// An edit or a delete, applied to the message it names. Any other bookkeeping, or one naming no message, changes nothing.
+const applyProtocol = (store: WaStore, chat: string, protocol: NonNullable<WaMessageContent["protocolMessage"]>): void => {
+    const target = protocol.key?.id;
+    if (target === undefined || target === null) {
+        return;
+    }
+    if (protocol.type === PROTOCOL_EDIT) {
+        const text = contentOf(unwrap(protocol.editedMessage));
+        if (text !== "") {
+            store.editMessage(chat, target, `${text} [edited]`);
+        }
+    } else if (protocol.type === PROTOCOL_REVOKE) {
+        store.deleteMessage(chat, target);
+    }
+};
+
+// An emoji someone put on a message, or took off it, as a line of the chat.
+const reactionLine = ({ text, key }: NonNullable<WaMessageContent["reactionMessage"]>): string => {
+    const target = key?.id ?? "a message";
+    return text === undefined || text === null || text === "" ? `[removed a reaction from ${target}]` : `[reacted ${text} to ${target}]`;
+};
+
+// Raw JID of who wrote the message: a group's participant, a DM's other side, nobody for our own sends.
+const authorOf = (key: WaRawMessage["key"], chat: string): string | undefined => {
+    if (key.fromMe === true) {
+        return undefined;
+    }
+    const author = isGroupJid(chat) ? key.participant : chat;
+    return author === undefined || author === null || author === "" ? undefined : bareJid(author);
+};
+
 export const createStoreSync = (store: WaStore, serialize: Serialize): StoreSync => {
     // The row a message becomes, or undefined for bookkeeping (an edit or delete is applied to its target instead).
     const toStored = (raw: WaRawMessage): StoredMessage | undefined => {
-        const chat = raw.key.remoteJid;
-        const id = raw.key.id;
+        const { remoteJid: chat, id } = raw.key;
         if (chat === undefined || chat === null || id === undefined || id === null || chat === "status@broadcast") {
             return undefined;
         }
-        for (const pair of [addressPair(raw.key.remoteJid, raw.key.remoteJidAlt), addressPair(raw.key.participant, raw.key.participantAlt)]) {
-            if (pair !== undefined) {
-                store.mapLid(pair.lid, pair.phone);
-            }
-        }
+        learnAddresses(store, raw.key);
         const content = unwrap(raw.message);
         const protocol = content?.protocolMessage;
-        const target = protocol?.key?.id;
         if (protocol !== undefined && protocol !== null) {
-            if (target !== undefined && target !== null && protocol.type === PROTOCOL_EDIT) {
-                const text = contentOf(unwrap(protocol.editedMessage));
-                if (text !== "") {
-                    store.editMessage(chat, target, `${text} [edited]`);
-                }
-            }
-            if (target !== undefined && target !== null && protocol.type === PROTOCOL_REVOKE) {
-                store.deleteMessage(chat, target);
-            }
+            applyProtocol(store, chat, protocol);
             return undefined;
         }
         const reaction = content?.reactionMessage;
-        const text =
-            reaction === undefined || reaction === null
-                ? contentOf(content)
-                : reaction.text === undefined || reaction.text === null || reaction.text === ""
-                  ? `[removed a reaction from ${reaction.key?.id ?? "a message"}]`
-                  : `[reacted ${reaction.text} to ${reaction.key?.id ?? "a message"}]`;
+        const text = reaction === undefined || reaction === null ? contentOf(content) : reactionLine(reaction);
         if (text === "") {
             return undefined;
         }
         const fromMe = raw.key.fromMe === true;
-        const author = fromMe ? undefined : isGroupJid(chat) ? (raw.key.participant ?? undefined) : chat;
         return {
             chat,
             id,
             fromMe,
-            ...(author === undefined || author === "" ? {} : { author: bareJid(author) }),
-            ...(raw.pushName === undefined || raw.pushName === null || raw.pushName === "" ? {} : { authorName: raw.pushName }),
+            author: authorOf(raw.key, chat),
+            authorName: raw.pushName === "" ? undefined : (raw.pushName ?? undefined),
             text,
             ts: secondsOf(raw),
             raw: serialize(raw, fromMe),

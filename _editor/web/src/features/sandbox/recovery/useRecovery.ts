@@ -38,9 +38,9 @@ export interface RecoveryDeps {
     readonly ticket: (sandboxId: string) => Promise<AdoptionTicket>;
     // A daemon bearer for this sandbox, signing in with Google if need be; undefined when the reader declined.
     readonly bearer: (entry: RememberedSandbox) => Promise<string | undefined>;
-    // The daemon's answer to a Reconnect, or `unsupported` from one too old to serve it.
-    readonly relink: (entry: RememberedSandbox, bearer: string, request: RelinkRequest) => Promise<RelinkAnswer | `unsupported`>;
-    // Records the sandbox by its address alone (the setup screen's attach): the fallback for an old daemon.
+    // The daemon's answer to a Reconnect.
+    readonly relink: (entry: RememberedSandbox, bearer: string, request: RelinkRequest) => Promise<RelinkAnswer>;
+    // Records the sandbox by its address alone (the setup screen's attach): the fallback on a platform that vouches for none.
     readonly attach: (entry: RememberedSandbox) => Promise<void>;
     readonly refreshList: () => Promise<readonly SandboxSummary[]>;
     // Lets go of a sandbox this account no longer has (deleted, someone else's, or the reader's Forget).
@@ -123,11 +123,6 @@ export const useRecovery = (deps: RecoveryDeps) => {
             request.image = entry.image;
         }
         const answer = await deps.relink(entry, bearer, request);
-        if (answer === `unsupported`) {
-            await deps.attach(entry);
-            await deps.refreshList();
-            return { kind: `reconnected`, byAddress: true };
-        }
         if (answer.announce.state === `registered`) {
             await deps.refreshList();
             return { kind: `reconnected`, byAddress: false };

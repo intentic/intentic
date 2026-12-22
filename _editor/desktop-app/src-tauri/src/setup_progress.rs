@@ -1,7 +1,7 @@
 //! A SETUP'S OWN LINES, FOLDED (2026-10-21, out of the one-per-computer sandbox's supervisor): the steps, downloads and
 //! requirements a run says, into a step, a percent that never falls, what the setup asks for and why it stopped. A
-//! folder's own setup reads its run with it (folder_setup.rs), whichever window is open, since no window need be there.
-//! Pure.
+//! folder's own setup reads its run with it (folder_setup.rs), and a handed-over one through the clock laid over it
+//! (setup_bar.rs), whichever window is open, since no window need be there. Pure.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +18,26 @@ pub enum WaitingFor {
     Consent,
     Restart,
     SignOut,
+    /// This PC's own setup (Docker, WSL): a setup handed over carries on by itself once that is done (handed_setup.rs).
+    PcSetup,
+}
+
+impl WaitingFor {
+    /// The word a page reads it as.
+    pub fn word(self) -> &'static str {
+        match self {
+            WaitingFor::Consent => "consent",
+            WaitingFor::Restart => "restart",
+            WaitingFor::SignOut => "signOut",
+            WaitingFor::PcSetup => "pcSetup",
+        }
+    }
+}
+
+/// A command's last word, only where stderr says outright that the command failed.
+pub fn command_failure(stream: Stream, text: &str) -> Option<&str> {
+    let failure = text.trim().strip_prefix("Command failed,")?.trim();
+    (stream == Stream::Stderr && !failure.is_empty()).then_some(failure)
 }
 
 /// The requirement the agent's bootstrap says when security software will not let `intentic-machine` onto this
@@ -48,11 +68,11 @@ pub fn blocked_words(requirement: &Requirement) -> Option<String> {
 /// folder's setup installs no Docker and always syncs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Progress {
-    plan: Vec<SetupStep>,
-    index: Option<usize>,
+    pub(crate) plan: Vec<SetupStep>,
+    pub(crate) index: Option<usize>,
     /// How far through the running step its download is, 0 to 1: ic's bytes when it counts them, else docker's layers.
     inside: f32,
-    layers: BTreeMap<String, f32>,
+    pub(crate) layers: BTreeMap<String, f32>,
     pub phase: Option<String>,
     pub step: Option<String>,
     /// Never falls, and never reaches 100 before the run says it is done.
@@ -80,8 +100,13 @@ pub fn plan(image_ready: bool) -> Vec<SetupStep> {
 
 impl Progress {
     pub fn new(image_ready: bool) -> Progress {
+        Progress::on(plan(image_ready))
+    }
+
+    /// A run about to go through `plan`.
+    pub fn on(plan: Vec<SetupStep>) -> Progress {
         Progress {
-            plan: plan(image_ready),
+            plan,
             index: None,
             inside: 0.0,
             layers: BTreeMap::new(),
@@ -142,17 +167,15 @@ impl Progress {
             }
             _ => {}
         }
-        match line.text.trim().strip_prefix("Command failed,") {
-            Some(failure) if stream == Stream::Stderr => {
-                self.command_failure = Some(failure.trim().to_string());
-            }
-            _ => self.stopped.hear(line, stream == Stream::Stderr),
+        match command_failure(stream, &line.text) {
+            Some(failure) => self.command_failure = Some(failure.to_string()),
+            None => self.stopped.hear(line, stream == Stream::Stderr),
         }
         self.percent = self.percent.max(self.percent_now());
         before != (self.phase.clone(), self.step.clone(), self.percent)
     }
 
-    fn total(&self) -> u32 {
+    pub(crate) fn total(&self) -> u32 {
         self.plan.iter().map(|step| step.weight).sum()
     }
 
@@ -193,7 +216,7 @@ impl Progress {
 }
 
 /// What a designed stop waits for (exit 3: a yes nobody could give in a terminal; exit 4: a restart or a sign-out),
-/// read as a handed-over setup's card reads it (setup.ts `waitingFor`); none for any other exit.
+/// read as a handed-over setup's card reads it (handed_setup/rules.rs `asks`); none for any other exit.
 pub fn waiting_for(code: Option<i32>, requirements: &[Requirement]) -> Option<WaitingFor> {
     let code = code.filter(|code| *code == 3 || *code == 4)?;
     let asks = |action: &str| {
@@ -224,6 +247,23 @@ mod tests {
 
     fn fail(progress: &mut Progress, said: &str) {
         progress.hear(Stream::Stderr, &Line::read(said));
+    }
+
+    #[test]
+    fn a_commands_last_word_is_read_only_where_stderr_says_outright_that_it_failed() {
+        let reported = r"Command failed, intentic-launch.exe did not answer within 10000ms. Details: C:\Users\radar\machine.log";
+        assert_eq!(
+            command_failure(Stream::Stderr, reported),
+            Some(
+                r"intentic-launch.exe did not answer within 10000ms. Details: C:\Users\radar\machine.log"
+            )
+        );
+        assert_eq!(command_failure(Stream::Stdout, reported), None);
+        assert_eq!(
+            command_failure(Stream::Stderr, "enrolling: retrying (1/5)"),
+            None
+        );
+        assert_eq!(command_failure(Stream::Stderr, "Command failed,"), None);
     }
 
     #[test]

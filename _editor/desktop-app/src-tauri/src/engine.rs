@@ -229,6 +229,14 @@ fn read_status() -> Result<Value, String> {
         .ok_or_else(|| "ic engine status said nothing this app can read".to_string())
 }
 
+/// The engine `ic engine status` last named, for the events this side sends (launch.rs `Report::Install`): every page
+/// asks for the status as it starts, and after each move.
+static KNOWN: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn known() -> Option<String> {
+    KNOWN.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 /// `ic engine status --json`, as ic printed it: which engine the sandboxes run on, whether a move is possible or worth
 /// offering, a move under way and the copies earlier ones left. Null where there is no answer: on a computer that is not
 /// a Windows PC, which has one engine and nothing to move between, and where ic is missing or did not answer, which the
@@ -240,6 +248,8 @@ pub async fn engine_status() -> Option<Value> {
     }
     tauri::async_runtime::spawn_blocking(|| match read_status() {
         Ok(mut status) => {
+            *KNOWN.lock().unwrap_or_else(PoisonError::into_inner) =
+                status["engine"].as_str().map(str::to_string);
             with_wsl_readings(&mut status);
             Some(status)
         }

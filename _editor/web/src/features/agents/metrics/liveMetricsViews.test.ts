@@ -62,7 +62,16 @@ const reading = (patch: { sandbox?: Partial<SandboxMetrics[`sandbox`]>; daemon?:
         browser: { processes: 20, rssBytes: 1.2 * GIB },
         other: { processes: 3, rssBytes: 0 },
     },
+    unattributed: {
+        daemon: { processes: 1, rssBytes: 412 * MIB },
+        shared: { processes: 0, rssBytes: 0 },
+        unstamped: { processes: 0, rssBytes: 0, programs: [] },
+    },
+    processTotal: { processes: 14, rssBytes: 864 * MIB },
 });
+
+// The two lines the session list always ends on, as `reading()` draws them.
+const EVERYTHING_ELSE = [`Everything else 412 MiB –`, `All processes 864 MiB –`];
 
 let app: App | undefined;
 // Icon and v-tooltip are registered app-wide by installUi; stand-ins keep the whole UI plugin out.
@@ -424,7 +433,7 @@ describe("the sandbox panel", () => {
             },
         });
         expect(wordsOf(el.querySelector(`[data-section="sessions"] h4`)!)).toBe(`Memory by session`);
-        expect(figuresOf(el, `sessions`)).toEqual([`Translate the notes 1.3 GiB 179%`, `Wire the checkout 412 MiB 37%`, `fresh 40 MiB –`]);
+        expect(figuresOf(el, `sessions`)).toEqual([`Translate the notes 1.3 GiB 179%`, `Wire the checkout 412 MiB 37%`, `fresh 40 MiB –`, ...EVERYTHING_ELSE]);
         const rows = [...el.querySelectorAll<HTMLElement>(`[data-section="sessions"] [data-figure]`)];
         expect(rows[0]!.querySelector<HTMLElement>(`button`)!.dataset[`tip`]).toBe(
             `Session usage · CPU 179% · Memory (resident + swap) 1.3 GiB · Processes 27 · 100% = 1 core`,
@@ -452,7 +461,7 @@ describe("the sandbox panel", () => {
             cardOf: { c1: `a1`, s1: runCardKey(`r1`) },
             runs: { [runCardKey(`r1`)]: { title: `Nightly review`, opens: `s1` } },
         });
-        expect(figuresOf(el, `sessions`)).toEqual([`Wire the checkout 1.2 GiB 81%`, `Nightly review 200 MiB 10%`]);
+        expect(figuresOf(el, `sessions`)).toEqual([`Wire the checkout 1.2 GiB 81%`, `Nightly review 200 MiB 10%`, ...EVERYTHING_ELSE]);
         [...el.querySelectorAll<HTMLElement>(`[data-section="sessions"] [data-figure] button`)][1]!.click();
         await nextTick();
         expect(opened).toHaveBeenCalledWith(`s1`, undefined);
@@ -518,24 +527,20 @@ describe("the sandbox panel", () => {
             Array.from({ length: 7 }, (_, at) => [`s${at + 1}`, { processes: 2, rssBytes: (700 - at * 100) * MIB, cpuPercent: 10 }]),
         );
         const el = mount(SandboxMetricsDetails, { metrics: { ...reading(), sessions } });
-        expect(figuresOf(el, `sessions`).map((row) => row.split(` `)[0])).toEqual([`s1`, `s2`, `s3`, `s4`, `s5`]);
+        expect(figuresOf(el, `sessions`).map((row) => row.split(` `)[0])).toEqual([`s1`, `s2`, `s3`, `s4`, `s5`, `Everything`, `All`]);
         const fold = el.querySelector<HTMLButtonElement>(`[data-small-sessions]`)!;
         expect(wordsOf(fold)).toBe(`2 more sessions · 300 MiB`);
         fold.click();
         await nextTick();
-        expect(figuresOf(el, `sessions`)).toHaveLength(7);
+        expect(figuresOf(el, `sessions`)).toHaveLength(7 + EVERYTHING_ELSE.length);
         expect(fold.getAttribute(`aria-expanded`)).toBe(`true`);
     });
 
-    it("folds nothing when only one session would go, and draws no list while nothing runs", () => {
+    it("folds nothing when only one session would go", () => {
         const six = Object.fromEntries(Array.from({ length: 6 }, (_, at) => [`s${at + 1}`, { processes: 2, rssBytes: (700 - at * 100) * MIB }]));
         const el = mount(SandboxMetricsDetails, { metrics: { ...reading(), sessions: six } });
-        expect(figuresOf(el, `sessions`)).toHaveLength(6);
+        expect(figuresOf(el, `sessions`)).toHaveLength(6 + EVERYTHING_ELSE.length);
         expect(el.querySelector(`[data-small-sessions]`)).toBeNull();
-        app?.unmount();
-
-        const idle = mount(SandboxMetricsDetails, { metrics: { ...reading(), sessions: {} } });
-        expect(idle.querySelector(`[data-section="sessions"]`)).toBeNull();
     });
 
     it("tints only the figures near their limit", () => {

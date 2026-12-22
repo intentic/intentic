@@ -1,6 +1,6 @@
 import type { AudioWatchFrame } from "@intentic/sandbox-contract/schemas/audio-sessions";
 import type { ShallowRef } from "vue";
-import { createWatchStore, followWatch, retryDelay, sharedWatch, type WatchSeams, type WatchStore } from "../live/watchStream";
+import { createWatchStore, retryDelay, sharedWatch, type WatchSeams, type WatchStore } from "../live/watchStream";
 import { audioApi } from "./audioApi";
 
 // WHAT THE SANDBOX IS HEARING, KEPT LIVE (2026-12-01): one `audio.watch` stream to a sandbox for as long as anything on
@@ -10,10 +10,6 @@ import { audioApi } from "./audioApi";
 export type ListeningSeams = WatchSeams<AudioWatchFrame>;
 export type ListeningStore = WatchStore<AudioWatchFrame>;
 export { retryDelay };
-
-/** Follows the audio watch until `signal` ends (live/watchStream.ts `followWatch`). */
-export const followListening = (seams: ListeningSeams, signal: AbortSignal, onFrame: (frame: AudioWatchFrame | undefined) => void): Promise<void> =>
-    followWatch(seams, signal, onFrame);
 
 /** A store over its seams: `follow(key)` with a sandbox's key starts following it, with undefined stops. */
 export const createListeningStore = (seams: ListeningSeams): ListeningStore => createWatchStore(seams);

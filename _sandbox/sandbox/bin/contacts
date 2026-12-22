@@ -8,8 +8,7 @@
 //   platform says which of the sandboxes they are in is meant, and it goes over their own contact there, or raises
 //   their card asking for one). `--wake` goes over a person's contact alone.
 // - `task`: work over there (`POST /children/delegate`). The daemon picks the carrier: a contact giving this sandbox
-//   tasks, under that grant; else an older sandbox's link card; else the person's own contact there. The grant over there, never
-//   this command, decides the role, the approval, the rate, and whether it runs as the person or as a service.
+//   tasks, under that grant; else the person's own contact there. The grant over there, never this command, decides the role, the approval, the rate, and whether it runs as the person or as a service.
 // - `report`: a problem to whichever of the owner's sandboxes claims a project (`POST /account/outbox`).
 // - `forward`: a person's message that reached the wrong sandbox, offered on to the right one on their card.
 // - `add`, `accept`, `find`: making contacts, which only a person's press does (needs-cli.mjs `raise`).
@@ -33,8 +32,7 @@ const MAX_TEXT = 60_000;
 const USAGE = `contacts — every other sandbox this one reaches: send it words and files, hand it work, report a problem
 
   contacts                       each contact: its id, name, address, state, whom it speaks for (the sandbox, or one
-                                 person), what it may do here and what it lets this sandbox do there; then any older
-                                 sandbox (a build from before contacts) this conversation may hand tasks to
+                                 person), what it may do here and what it lets this sandbox do there
   contacts send <contact> [files…] --text "…" [--subject "…"] [--thread <id>] [--reply-to <message id>]
                                  words and up to 20 files (10 MB in all), by its id, address or name. A sandbox the
                                  person you act for is in and that is no contact yet is reached as them: the first time a
@@ -138,34 +136,15 @@ const describeContact = (contact) => {
     }
 };
 
-// An older sandbox's link card, as `GET /children/links` answers it: tasks only, no messages.
-const describeOlder = (link) => {
-    const terms = link.online
-        ? [
-              link.role === undefined ? "no role" : `wears ${link.role}`,
-              link.approve ? "each task waits for its owner" : "starts at once",
-              `${link.turnsPerHour} turns/h`,
-              link.records ? "shares records (--on)" : "shares no records",
-              link.operate ? "may be operated (mcp__<name>__run_command)" : "may not be operated",
-          ].join(" · ")
-        : `offline: ${link.why ?? "no answer"}`;
-    out(`${link.to}  ${oneLine(link.sandbox)}  older build: tasks only, no messages  ${terms}`);
-};
-
 const list = async () => {
     const { contacts } = await getJson("/s2s/contacts");
-    // The older sandboxes only a turn that may hand work on reaches; any other is told so by the daemon, and lists none.
-    const older = await call(COMMAND, "GET", "/children/links").then(({ status, text }) => (status === 200 ? (JSON.parse(text).links ?? []) : []));
-    if (contacts.length === 0 && older.length === 0) {
+    if (contacts.length === 0) {
         out("No contacts yet. `contacts add <address>` asks a person to add one; `contacts find` searches the directory.");
         out("A sandbox the person you act for is in needs no contact first: `contacts send` and `contacts task` reach it as them.");
         return;
     }
     for (const contact of contacts) {
         describeContact(contact);
-    }
-    for (const link of older) {
-        describeOlder(link);
     }
 };
 
@@ -422,12 +401,11 @@ const add = async (args) => {
     }
     const { note, ...raising } = flags;
     if (!isAddress(target)) {
-        // One of the owner's own: their editor, signed in to both, pairs the two at once (the `link` card's pairing,
-        // which makes a contact wherever both builds speak s2s).
+        // One of the owner's own: their editor, signed in to both, pairs the two at once.
         if (note !== undefined) {
             return die("--note goes with a request to an address; one of the owner's own sandboxes is paired with no request");
         }
-        return raise(COMMAND, { kind: "capability", entry: "link", target }, raising);
+        return raise(COMMAND, { kind: "contact-pair", sandbox: target }, raising);
     }
     await raise(COMMAND, { kind: "contact", action: "add", address: target, ...(note === undefined ? {} : { note }) }, raising);
 };

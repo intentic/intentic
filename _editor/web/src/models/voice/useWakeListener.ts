@@ -554,8 +554,7 @@ export const pageWakeDeps = (): WakeDeps => ({
     claim: (device, holdMs) =>
         sandboxRpc.speech.claimWake({ device, holdMs }).then(
             ({ granted }) => granted,
-            // A daemon from before the claim has nobody to share a wake with but its own devices: act on it.
-            // compat(daemon<1.338.0): POST /speech/wake
+            // A claim that could not be asked is held against nobody: act on the wake rather than drop what was said.
             () => true,
         ),
     lock: pageLock,

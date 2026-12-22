@@ -648,8 +648,7 @@ export class TurnClient {
 
     // Asks the daemon to carry the conversation on (agent.run `continues`): it re-runs a turn it holds after all, or goes
     // on in the session with a note of its own, recorded as its own line. So nothing is drawn here, and this window follows
-    // the run that starts. A daemon from before the field takes the continuation words instead, as it always did, and its
-    // own row draws them.
+    // the run that starts.
     private async carryOn(): Promise<void> {
         if (this.unwinding) {
             await this.afterEnding();
@@ -665,7 +664,7 @@ export class TurnClient {
         host.selection.apply({ kind: `sent` });
         const body = turnRequestBody({
             messageId: uuid(),
-            // compat(daemon<1.323.0): agent.run `continues`
+            // Never read beside `continues`; a turn has to carry some words to be taken at all.
             text: continuationFor(host.transcript.messages.value),
             conversationId: host.conversationId,
             title: host.title.value,

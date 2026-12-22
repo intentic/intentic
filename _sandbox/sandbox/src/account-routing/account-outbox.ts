@@ -2,9 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
 import { normalizeProjectId } from "@intentic/sandbox-contract/project-id";
-import { type AccountProblem, AccountProblemSchema, type AccountReport } from "@intentic/sandbox-contract/schemas/issues";
-import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
-import { SANDBOX_PASS_HEADER } from "@intentic/sandbox-contract/sandbox-pass";
+import { type AccountProblem, AccountProblemSchema } from "@intentic/sandbox-contract/schemas/issues";
 import { parseJsonOr } from "@intentic/base/json";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -17,7 +15,7 @@ import { defineStep } from "../store/evolution/state-steps.js";
 import { openDirectory } from "../store/open-document.js";
 import { fingerprintOf } from "./report-fingerprint.js";
 import { queuedDropAsMessage } from "./messages/drop-as-message.js";
-import { type ReportOverS2s, reportOverS2s } from "./messages/report-over-s2s.js";
+import { reportOverS2s } from "./messages/report-over-s2s.js";
 
 export type { Delivery } from "./route-client.js";
 
@@ -25,8 +23,8 @@ export type { Delivery } from "./route-client.js";
 // here until the platform has said where it goes (account-routing/route-client.ts, a directory and a notary, never a
 // mailbox) and that sandbox has it. Until the platform answers there is no contact to queue it for, which is why the
 // messages outbox alone cannot hold it: one file per report, a repeated one folding into a count rather than another file,
-// each retried with a growing wait until it lands or a week has passed. A report to a sandbox that is a contact, or can be
-// introduced as one, goes on as a message (messages/report-over-s2s.ts), and the messages outbox keeps it from there.
+// each retried with a growing wait until it lands or a week has passed. A report goes on as a message to the sandbox's
+// contact, which the first one introduces (messages/report-over-s2s.ts), and the messages outbox keeps it from there.
 //
 // On the history volume since 2026-11-24, out of every turn's reach. In the workspace (`.intentic/records/outbox/`) an
 // agent could rewrite a queued entry before it drained, and the drain sent whatever the file said under this sandbox's
@@ -81,7 +79,6 @@ const stagedDirOf = (historyRoot: string, staged: string): string => join(histor
 export const OUTBOX_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const RETRY_FIRST_MS = 60_000;
 const RETRY_MAX_MS = 60 * 60_000;
-const DELIVER_MS = 15_000;
 // Bounded like the issues inbox: a loop reporting a fresh problem each time cannot fill the disk.
 const OUTBOX_MAX = 500;
 
@@ -99,7 +96,7 @@ type Tried =
 
 // One try at the far side for each kind of entry.
 export interface OutboxDeliverers {
-    readonly report: (target: RouteTarget, body: AccountReport, entry: ReportEntry) => Promise<Delivery>;
+    readonly report: (target: RouteTarget, entry: ReportEntry) => Promise<Delivery>;
     readonly drop: (target: RouteTarget, entry: DropEntry) => Promise<Delivery>;
 }
 
@@ -112,38 +109,6 @@ export interface OutboxDeps {
     readonly removed?: (id: string, entry: OutboxEntry) => Promise<void>;
     readonly now?: () => number;
 }
-
-const AnswerSchema = z.object({ id: z.string().optional(), error: z.string().optional(), code: z.string().optional() });
-
-// compat(daemon<1.437.0): a report to a sandbox from before contacts, at its account door through the edge. A redirect is
-// refused, so the pass never travels anywhere else.
-const postReport = async (target: RouteTarget, body: AccountReport): Promise<Delivery> => {
-    try {
-        const response = await fetch(new URL(rawRouteUrl("POST /account/report"), target.address), {
-            method: "POST",
-            headers: { "content-type": "application/json", [SANDBOX_PASS_HEADER]: target.pass },
-            body: JSON.stringify(body),
-            redirect: "error",
-            signal: AbortSignal.timeout(DELIVER_MS),
-        });
-        const text = await response.text();
-        const answer = AnswerSchema.safeParse(parseJsonOr(text, undefined)).data;
-        if (answer === undefined) {
-            return { status: response.status, error: text.includes("no-tunnel") ? "it is not online" : `it answered ${response.status}` };
-        }
-        return { status: response.status, ...answer };
-    } catch {
-        // allow(silent-catch): a sandbox that does not answer at all is the commonest case here, said as status 0.
-        return { status: 0, error: "it did not answer" };
-    }
-};
-
-// A report goes as a message where the target is a contact or takes the introduction (messages/report-over-s2s.ts), and to
-// its account door otherwise.
-export const reportDeliveryOf =
-    (overS2s: ReportOverS2s | undefined): OutboxDeliverers["report"] =>
-    async (target, body, entry) =>
-        (await overS2s?.(target, entry)) ?? postReport(target, body);
 
 // Whether a try that did not land is worth another later, or the far side refused this entry for good.
 const retryable = (delivery: Delivery): boolean =>
@@ -169,19 +134,11 @@ const waitAfter = (attempts: number): number => Math.min(RETRY_FIRST_MS * 2 ** M
 const requestOf = (entry: OutboxEntry): RouteRequest =>
     entry.kind === "report" ? { scope: "report", project: entry.project, person: entry.person } : { scope: "drop", sandbox: entry.target, person: entry.person };
 
-const reportBody = (entry: ReportEntry): AccountReport => {
-    const body: AccountReport = { report: entry.report, times: entry.times };
-    if (entry.conversationId !== undefined) {
-        body.conversationId = entry.conversationId;
-    }
-    return body;
-};
-
 // One try through the route client, which asks for a fresh pass once when the far side refuses the one it got.
 const attempt = async (deps: Pick<OutboxDeps, "route" | "deliver">, entry: OutboxEntry): Promise<Tried> => {
     const { report, drop } = deps.deliver;
     const routed = await deps.route.deliverRouted(requestOf(entry), (target) =>
-        entry.kind === "report" ? report(target, reportBody(entry), entry) : drop(target, entry),
+        entry.kind === "report" ? report(target, entry) : drop(target, entry),
     );
     if (!routed.routed) {
         const { status, message } = routed.answer;
@@ -196,7 +153,7 @@ const waitingBecause = (entry: OutboxEntry, tried: Exclude<Tried, { kind: "refus
         return entry.kind === "report" ? `the platform could not say who claims ${entry.project}: ${tried.reason}` : `the platform could not say where ${entry.target} is: ${tried.reason}`;
     }
     return tooOld(tried.delivery)
-        ? `${tried.target.name} runs a build too old to take reports: updating that sandbox brings it`
+        ? `${tried.target.name} runs a build from before contacts, which takes no reports: update that sandbox`
         : `${tried.target.name}: ${tried.delivery.error ?? "did not take it"}`;
 };
 
@@ -375,7 +332,7 @@ export const accountOutboxOf = (services: Services): AccountOutbox => {
         logger: services.logger,
         route: routeClientOf(services),
         deliver: {
-            report: reportDeliveryOf(reportOverS2s({ s2s: services.s2s, fetch: (url, init) => fetch(url, init), logger: services.logger })),
+            report: reportOverS2s({ s2s: services.s2s, fetch: (url, init) => fetch(url, init), logger: services.logger }),
             drop: (target, entry) => queuedDropAsMessage({ s2s: services.s2s }, target, entry, entry.staged === undefined ? undefined : stagedDirOf(historyRoot, entry.staged)),
         },
         removed: async (_id, entry) => {

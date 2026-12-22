@@ -382,7 +382,7 @@ describe(`the real sandbox contract`, () => {
     // The other half of the surface. Unfingerprinted and unnamed, these were the routes no version check could see:
     // a browser calling one an older daemon predates got a bare 404 and nothing to say about it.
     it(`names every hand-written route beside the procedures, and keeps the two sets apart`, () => {
-        expect(RAW_ROUTE_NAMES).toContain(`GET /system/links`);
+        expect(RAW_ROUTE_NAMES).toContain(`GET /s2s/identity`);
         expect(RAW_ROUTE_NAMES.filter((name) => SANDBOX_ROUTE_NAMES.includes(name))).toEqual([]);
         expect(new Set(RAW_ROUTE_NAMES).size).toBe(RAW_ROUTE_NAMES.length);
     });
@@ -397,8 +397,8 @@ describe(`the real sandbox contract`, () => {
 
     it(`fingerprints a route by what it carries, so a changed field is a different print`, () => {
         const prints = rawRouteFingerprints();
-        expect(prints[`GET /system/links`]).toEqual(expect.any(String));
-        expect(prints[`GET /system/links`]).not.toBe(prints[`GET /link`]);
+        expect(prints[`GET /s2s/identity`]).toEqual(expect.any(String));
+        expect(prints[`GET /s2s/identity`]).not.toBe(prints[`GET /s2s/card`]);
         // A body of bytes has no input schema, and the answer alone decides its print.
         expect(prints[`POST /workspace/upload`]).toBe(prints[`POST /workspace/upload-archive`]);
     });

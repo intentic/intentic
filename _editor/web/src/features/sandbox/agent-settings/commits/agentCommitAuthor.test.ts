@@ -55,7 +55,6 @@ const identityHolding = (identity: GitPerson | undefined, refuse = false) => {
         return answer;
     });
     const model: CommitIdentityModel = {
-        supported: computed(() => true),
         state,
         setIdentity: async (next) => {
             writes.push(next);

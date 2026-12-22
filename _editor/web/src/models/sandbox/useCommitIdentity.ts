@@ -7,7 +7,6 @@ import { useMutation } from "@tanstack/vue-query";
 import { computed, type InjectionKey, type Ref } from "vue";
 import { rpcQuery } from "../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
-import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { rpcKey } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
@@ -19,14 +18,9 @@ import { queryClient } from "../../lib/queryPersistence";
 
 const QUERY_KEY = rpcKey(`settings.commitIdentity`);
 
-// A daemon older than these routes keeps no commit identity, so it is never asked and the fields are not offered.
-// compat(daemon<1.395.0): the settings.commitIdentity and settings.setCommitIdentity routes
-const daemonKeeps = (): boolean => supportsRoute(`settings.commitIdentity`) && supportsRoute(`settings.setCommitIdentity`);
-
 // The reader's commit identity as a component reads it, and the seam it is injected through with useCommitIdentity as the
 // default, so a suite hands the row a fake through provide instead of replacing the daemon client by path.
 export interface CommitIdentityModel {
-    readonly supported: Readonly<Ref<boolean>>;
     readonly state: Readonly<Ref<CommitIdentityState | undefined>>;
     /** Whether it was kept, so an editor can close on a save and stay open, with its words, on a refusal (said by `saveRefusal`). */
     readonly setIdentity: (identity: GitPerson | null) => Promise<boolean>;
@@ -38,8 +32,7 @@ export interface CommitIdentityModel {
 export const COMMIT_IDENTITY_KEY: InjectionKey<CommitIdentityModel> = Symbol(`commitIdentity`);
 
 export function useCommitIdentity(): CommitIdentityModel {
-    const supported = computed(daemonKeeps);
-    const { query, error } = useSandboxQuery({ ...rpcQuery(`settings.commitIdentity`), enabled: supported });
+    const { query, error } = useSandboxQuery(rpcQuery(`settings.commitIdentity`));
 
     const save = useMutation(
         {
@@ -72,7 +65,6 @@ export function useCommitIdentity(): CommitIdentityModel {
     });
 
     return {
-        supported,
         state: computed<CommitIdentityState | undefined>(() => query.data.value),
         setIdentity: (identity: GitPerson | null): Promise<boolean> => save.mutateAsync(identity).then(
             () => true,

@@ -17,7 +17,7 @@ export const RUNNER_TASK_NAME = `GitHub Actions Runner`;
 export const SETUP_LINK = `${SCHEME}://setup?code=windows-smoke-code&name=WindowsSmoke`;
 
 // Titles matched on their distinctive half so a copy reword doesn't break these. A confirmed setup opens no screen of
-// its own: it runs out of sight and the window the reader was on stays (desktop-app windows/links.rs `park_setup`).
+// its own: it runs out of sight and the window the reader was on stays (desktop-app windows/links.rs `hand_over`).
 export const CONFIRM_TITLE = `Set up a sandbox on this device`;
 export const CONFIRM_BUTTON = `Set up`;
 export const WORKSPACE_TITLE = `Intentic`;

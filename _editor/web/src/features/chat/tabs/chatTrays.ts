@@ -80,7 +80,7 @@ export const useChatTrays = (host: ChatTraysHost) => {
     };
     // An in-process one: its transcript, in its parent's column.
     const openSubagent = (card: FleetAgent, subagent: SubagentSession): void => {
-        // A task handed to a linked sandbox opens where it runs, in that sandbox.
+        // A task handed to another sandbox opens where it runs, in that sandbox.
         if (openLinkedSubagent(subagent)) {
             return;
         }

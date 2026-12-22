@@ -57,8 +57,8 @@ export interface LiveSocketOptions<Address, Out> {
     readonly onUnreachable?: () => void;
     // The current channel closed by itself. Calling `end()` here is how a close that means "never again" says so.
     readonly onDrop?: (code: number, reason: string) => void;
-    // `once-ponged` holds a socket to the silence clock only after it heard a pong (`ponged()`): for a route a daemon
-    // from before its ping existed answers with nothing, whose still picture would otherwise read as half-open.
+    // `once-ponged` holds a socket to the silence clock only after it heard a pong (`ponged()`): for a route that answers
+    // no ping, whose silence would otherwise read as half-open.
     readonly staleCheck?: `always` | `once-ponged`;
     readonly reachable?: Ref<boolean>;
     readonly timing?: Partial<LiveTiming>;

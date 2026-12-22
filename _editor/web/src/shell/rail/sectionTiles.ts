@@ -19,7 +19,7 @@ import { usePanels } from "../../models/extensions/usePanels";
 import { agentsBadge } from "../../models/fleet/board/agentsTile";
 import { RUNS_RAIL_POLL_MS } from "../../models/runs/useRunTargets";
 import { useSyncHealth } from "../../models/sandbox/devices/useDevices";
-import { messagesServed, useMessagesBadges } from "../../models/messages/useMessages";
+import { useMessagesBadges } from "../../models/messages/useMessages";
 import { outgoingMark, outgoingSummary } from "../../models/workspace/push/outgoingWork";
 import {
     type ActiveExtension,
@@ -121,14 +121,13 @@ export function useConnectionsBadge(): ComputedRef<ViewBadge | undefined> {
 // THE CONVERSATIONS WITH OTHER SANDBOXES AND PEOPLE (features/messages/), a messenger's tile for a reader the daemon shows
 // threads to, badged with what waits on them, unread messages, contact requests and contacts' tasks waiting for an Allow,
 // as one count. A signal tile (registry.ts): kept by a pin, and on the rail by itself while that count is above zero. A
-// guest is shown no thread, and a daemon from before contacts serves none: no tile then.
+// guest is shown no thread: no tile then.
 function useMessagesTile(): ComputedRef<SectionTile | undefined> {
     const t = useT();
     const { isGuest } = useTier();
     const { tab } = useMessagesBadges();
     return computed<SectionTile | undefined>(() => {
-        // compat(daemon<1.433.0): GET /s2s/threads; without it the page still lists the links' tasks waiting for a yes.
-        if (isGuest.value || (!messagesServed() && tab.value === 0)) {
+        if (isGuest.value) {
             return undefined;
         }
         const tile: SectionTile = { id: MESSAGES_VIEW_ID, to: here(page.messages()), label: t(`sandbox.messages.view.title`), icon: `users` };

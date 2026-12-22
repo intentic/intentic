@@ -1,8 +1,7 @@
 <!-- WHETHER THE COMPUTER THIS SANDBOX RUNS ON MAY PUT IT TO SLEEP (settings `sleepWhenUnused`, read by the daemon's quiet
      watch: off, it never tells its host's keeper it is unneeded). A row of the Overview's facts, beside its share of the
      machine, since both are about the machine it stands on. Drawn only for a sandbox on somebody's own machine, as a
-     hosted one's idle stop is its plan's, and only once the daemon's settings carry the field, since an older daemon
-     would drop it. Changing it is a settings write, maintainer and up at the daemon, so a member below reads it. -->
+     hosted one's idle stop is its plan's, and only once the settings have answered. Changing it is a settings write, maintainer and up at the daemon, so a member below reads it. -->
 <script setup lang="ts">
 import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -21,7 +20,6 @@ const { settings, patch, refusal, save } = useSandboxSettings();
 
 const hosted = computed(() => (sandbox.active.value?.hosted ?? null) !== null);
 const on = computed(() => settings.value?.sleepWhenUnused);
-// compat(daemon<1.342.0): `sleepWhenUnused` in settings
 const shown = computed(() => !hosted.value && on.value !== undefined);
 const id = useId();
 </script>

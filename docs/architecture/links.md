@@ -23,7 +23,7 @@ An agent reaches every contact with one command, `contacts` ([`bin/contacts`](..
 | Verb | What goes | Carried as |
 | --- | --- | --- |
 | `contacts send` | words and up to 20 files | a message into a thread over there; to a sandbox the person is in and that is no contact by that name, over their own contact there, which their card asks for once |
-| `contacts task` | work, run in a conversation of its own over there | `task.*` messages under the contact's `task` grant; else an older sandbox's link card; else the person's own contact there |
+| `contacts task` | work, run in a conversation of its own over there | `task.*` messages under the contact's `task` grant; else the person's own contact there |
 | `contacts report` | a problem, for whichever of the owner's sandboxes claims a project | a `report` message, the platform naming the claimant ([account-routing.md](account-routing.md)) |
 | `contacts forward` | a person's message that reached the wrong sandbox | nothing from here: a card, and their own press from their editor |
 
@@ -36,16 +36,16 @@ grants allow (`delegate`, the records tools, the shared files' tools, `run_comma
 may be operated) plus `about` ([`contact-mounts.ts`](../../_sandbox/sandbox/src/s2s/contacts/contact-mounts.ts)).
 Sending, reporting and forwarding are the command's alone, so a contact adds no tools beyond what it grants.
 
-In the editor a contact is a conversation on the Messages page, and what it may do here is its Info. An older sandbox
-(below) is listed there too, under its own heading, with its terms in the same switches.
+In the editor a contact is a conversation on the Messages page, and what it may do here is its Info.
 
-**Contacts first (2026-11-27).** Between two sandboxes that take contacts (each answers `GET /s2s/identity`), what a link
-carried is a contact's grants: its terms under their own names, its tasks as `task.*`
-messages with their status pushed, its records and operating as calls. A link already proves both sandboxes to each
-other, so an existing one becomes such a contact by itself, with no pairing again
-([`links/upgrade/`](../../_sandbox/sandbox/src/links/upgrade)), and the editor's pairing makes a contact instead of
-minting a link toward such a sandbox. Since 2026-12-21 the daemon refuses to mint one toward it too. The `/link/*` doors
-are kept only for daemons from before contacts, until [v1.437.0 is the floor](#retiring-links).
+**Contacts only (2026-12-22).** Until contacts, a sandbox handed tasks to another over a **link**: a token its owner
+minted, kept as a card on the asking side and polled for the task's status. Contacts replaced it from 2026-11-27, and a
+link between two sandboxes that both took contacts became one by itself. Links, their doors and that upgrade went when the
+oldest supported daemon became v1.437.0
+([`daemon-floor.ts`](../../_shared/sandbox-contract/src/state/daemon-floor.ts)): contacts began in v1.433.0, but v1.433.0 to
+v1.436.0 speak only their first protocol (`s2s/1`), which every daemon since refuses. A link that never became a contact
+is paired again as one, and a task still open over it ends as failed at the next boot, saying why
+([`linked-children.ts`](../../_sandbox/sandbox/src/links/linked-children.ts)).
 
 **Said into a running conversation (2026-12-21).** `contacts send --wake <conversation>` names one of the person's own
 conversations over there. The message carries it (`wake` on the `message` payload), is filed as any other, and is also said
@@ -57,32 +57,8 @@ message and says it nowhere.
 **One model (2026-12-19).** Until then an agent learned eight ways to reach another sandbox (`sandboxes send`,
 `messages send`, `inbox`, a link card's `delegate`, `agents delegate --to`, a contact's task grant, `projects report`,
 `agents redirect`), though the code already carried all of them as contacts' messages. The command, the seeded skill and
-the editor now say one noun. The older names stay as quiet aliases that run `contacts`; the link card left the Devices
-page and the catalog, and the Linked sandboxes section left Access ▸ Programs, both for Messages.
-
-## Older sandboxes
-
-A sandbox running a build from before contacts takes tasks only, over a **link**: a token its owner minted, held as a
-`link` capability card on the asking side and as an inbound link on the taking side, with the same terms a task grant
-holds. A link toward a sandbox that takes contacts becomes one by itself and is retired. Until then:
-
-- the asking side's card is a row under Older sandboxes on Messages, with its state, and `contacts task` reaches it by its
-  name, as `mcp__<card>__delegate` does;
-- the taking side's inbound link is a row there too, its terms in the switches a contact's grants use and a waiting task's
-  Allow and Decline under them;
-- one minted by hand, for a sandbox the editor cannot pair from here, is made in Add contact ▸ Older sandboxes, which shows
-  its address and token once, and a token from another owner is pasted the same way.
-
-### Retiring links
-
-Links end when the daemon floor (`OLDEST_SUPPORTED_DAEMON`) reaches **v1.437.0** (2026-12-03), announced on 2026-12-21 as
-`NEXT_DAEMON_FLOOR` ([`daemon-floor.ts`](../../_shared/sandbox-contract/src/state/daemon-floor.ts)). Contacts began in
-v1.433.0, but v1.433.0 to v1.436.0 speak only their first protocol (`s2s/1`), which every daemon since refuses, so a floor
-there would leave those four with neither. Until the raise, the update card tells the owner of an older daemon that support
-for it is ending. The raise deletes every branch tagged `compat(daemon<1.437.0)`, which
-[`compat-floor-plan.mjs`](../../_tools/scripts/release/compat-floor-plan.mjs) lists: the `/link/*` and `/system/links` doors
-and their store, the link card and its tool server, the follower that polls a link, the upgrade into contacts, and Older
-sandboxes in the editor. An unupgraded link stops working then; the two sandboxes are paired again as contacts.
+the editor now say one noun. The older names stay as quiet aliases that run `contacts`; everything
+about another sandbox left the Devices page and Access ▸ Programs for Messages.
 
 ## Shared files
 
@@ -127,9 +103,9 @@ shapes and limits [`s2s-files.ts`](../../_shared/sandbox-contract/src/schemas/s2
 
 Since 2026-11-24 work can also go to another sandbox as the person the asking conversation acts for
 ([account-routing.md](account-routing.md)); since 2026-11-27 that person's one-time pairing is their own person-scoped
-contact. `contacts task <name>` looks, in order, for a contact this conversation may use, an older sandbox's link card, and
-a sandbox the person is in, by the platform's word on which one they mean, over their contact there
-([`linked-destinations.ts`](../../_sandbox/sandbox/src/links/linked-destinations.ts) `cardOrPersonDestination`):
+contact. `contacts task <name>` looks, in order, for a contact this conversation may use and for a sandbox the person is
+in, by the platform's word on which one they mean, over their contact there
+([`linked-destinations.ts`](../../_sandbox/sandbox/src/links/linked-destinations.ts)):
 
 - **A sandbox-scoped contact** is for unattended work under a role the taking sandbox's owner chose, for a sandbox the
   person is not in, and for operating or reading a sandbox (`operate`, `records`). Its tasks are that owner's, held to
@@ -186,21 +162,21 @@ comes back as the task's own messages (2026-12-20):
 
 ## What a task costs
 
-A task opens a conversation, and its first turn carries the taking sandbox's whole turn context: the project map, the instructions, the skills and the tools. The spike on 2026-10-13 drove this sandbox from outside, through its public address, with a control token: authenticate 0.43 s, start 0.30 s, the whole turn about 7 s. Its one-word answer (`pong`) ran on a 98,747-token context, nearly all of it written to the prompt cache on that first turn. So a link is for work worth a turn of its own, not for one-line lookups: batch small questions into one task, and a role with a lean prompt makes every task through its link cheaper.
+A task opens a conversation, and its first turn carries the taking sandbox's whole turn context: the project map, the instructions, the skills and the tools. The spike on 2026-10-13 drove this sandbox from outside, through its public address, with a control token: authenticate 0.43 s, start 0.30 s, the whole turn about 7 s. Its one-word answer (`pong`) ran on a 98,747-token context, nearly all of it written to the prompt cache on that first turn. So a task is for work worth a turn of its own, not for one-line lookups: batch small questions into one, and give the `task` grant a role with a lean prompt, which makes every task from that contact cheaper.
 
 ## Decisions
 
-- **Accounts links withdrawn** (2026-11-11). From 2026-10-29 a link could also carry model accounts: static keys were copied across it, and a Claude sign-in was lent turn by turn, with the lending sandbox keeping the refresh token. It put a lender branch in the Claude token path and made one sandbox's turns depend on another sandbox answering, while connector cards could not travel at all. Static credentials now go through the connections hub on the owner's computer ([capabilities.md](capabilities.md#connections-hub)); a sign-in whose refresh token rotates is signed in on each sandbox. Upgrading retires the accounts-link cards, the links minted only to lend, and the borrowed list.
-- **The editor pairs, the platform never does** (2026-10-13). The platform never holds a credential that drives a daemon ([topology.md](topology.md#trust-model)). The owner's editor is the one party already signed in to both sandboxes, so it mints the link on the taking side under the owner's own session there, and fills the card on the asking side ([`linkPairing.ts`](../../_editor/web/src/components/linkPairing.ts)). It offers only the sandboxes the reader owns or maintains, the tier the taking side's `POST /system/links` floor asks for, each with the machine it runs on and whether it answers. Since 2026-11-11 the press that makes the link also adds the card, as the chat card's did: nothing is left to copy. Since 2026-11-27 the same press makes a contact holding the terms as its grants wherever this daemon serves contact pairing and the far one answers it ([`contactPairing.ts`](../../_editor/web/src/components/contactPairing.ts)), and mints a link only toward a daemon from before; an agent's card for a link is then met by that contact. A link another owner minted can still be pasted by hand, in Add contact ▸ Older sandboxes. An agent's `capabilities request link --target <sandbox>` raises the same pairing inside its card in the chat, with the named sandbox chosen, so one press links them and saves the card (2026-10-15).
-- **A waiting task points at its Allow** (2026-10-15). A task that waits for the taking sandbox's owner has no conversation to read yet, so its row on the asking side opens that sandbox's Messages page ([`linkedSubagent.ts`](../../_editor/web/src/models/fleet/linkedSubagent.ts)), switched to it, rather than an empty transcript: the contact's conversation holds its Allow, and an older sandbox's link is listed there with its own (2026-12-19; before, a link's Allow was on Access ▸ Programs).
-- **A link of its own, not a control token.** A `drive` control token would reach the taking sandbox's whole fleet, every transcript and every file. Its prompts would also read as the owner's own words. A link reaches only what it opened, and its words are always marked as outside content.
-- **Not a runner.** A runner is the asking sandbox's own container: the conversation, credentials and landing stay with its parent, and runner mode rewrites `/work` from the parent. A linked task is the other way round. It belongs to the taking sandbox, and only its report comes back.
-- **Device-like, not a device** (2026-10-13). To the owner, another sandbox is another place their agent can act, held to what that side allows, as a computer is: a role picks a link card on the same devices list, and its tools are named after it. It is not the `device` kind: a device dials in and enforces shell and screen switches on its own machine, while a link is dialled out to, and its terms are a role, an approval and an hourly limit. The first cut was a `delegate(to)` tool in the subagents server, gated by the delegate shelf alone; the owner asked for this instead.
-- **On Messages, not Devices** (2026-12-19). Once links became contacts, a link card on the Devices page and an inbound link on Access ▸ Programs were the same relationship in three places under two nouns. They are listed with the contacts now, an older sandbox under its own heading. A role still picks a link card on its devices list, since that is where it reaches what the turn may use.
+- **Accounts links withdrawn** (2026-11-11). From 2026-10-29 a link could also carry model accounts: static keys were copied across it, and a Claude sign-in was lent turn by turn, with the lending sandbox keeping the refresh token. It put a lender branch in the Claude token path and made one sandbox's turns depend on another sandbox answering, while connector cards could not travel at all. Static credentials now go through the connections hub on the owner's computer ([capabilities.md](capabilities.md#connections-hub)); a sign-in whose refresh token rotates is signed in on each sandbox.
+- **The editor pairs, the platform never does** (2026-10-13). The platform never holds a credential that drives a daemon ([topology.md](topology.md#trust-model)). The owner's editor is the one party already signed in to both sandboxes, so one press there makes the contact on both sides, under the owner's own session on each, with the grants they chose ([`contactPairing.ts`](../../_editor/web/src/components/contactPairing.ts)). It offers only the sandboxes the reader owns or maintains, each with the machine it runs on and whether it answers ([`ownSandboxes.ts`](../../_editor/web/src/components/ownSandboxes.ts)). An agent's `contacts add <own sandbox>` raises the same pairing inside its card in the chat, with the named sandbox chosen (2026-12-22; from 2026-10-15 a link's card did).
+- **A waiting task points at its Allow** (2026-10-15). A task that waits for the taking sandbox's owner has no conversation to read yet, so its row on the asking side opens that sandbox's Messages page ([`linkedSubagent.ts`](../../_editor/web/src/models/fleet/linkedSubagent.ts)), switched to it, rather than an empty transcript: the contact's conversation holds its Allow.
+- **Grants of its own, not a control token.** A `drive` control token would reach the taking sandbox's whole fleet, every transcript and every file. Its prompts would also read as the owner's own words. A contact's tasks reach only what they opened, and their words are always marked as outside content.
+- **Not a runner.** A runner is the asking sandbox's own container: the conversation, credentials and landing stay with its parent, and runner mode rewrites `/work` from the parent. A handed-over task is the other way round. It belongs to the taking sandbox, and only its report comes back.
+- **Device-like, not a device** (2026-10-13). To the owner, another sandbox is another place their agent can act, held to what that side allows, as a computer is, and its tools are named after it. It is not the `device` kind: a device dials in and enforces shell and screen switches on its own machine, while a contact is dialled out to, and the terms of its tasks are a role, an approval and an hourly limit. The first cut was a `delegate(to)` tool in the subagents server, gated by the delegate shelf alone; the owner asked for this instead.
+- **On Messages, not Devices** (2026-12-19). Once links became contacts, a link card on the Devices page and an inbound link on Access ▸ Programs were the same relationship in three places under two nouns. Messages is the one place that lists other sandboxes.
 - **Not `spawn`.** `spawn` promises the child's work comes back into the parent's checkout. A handed-over task's work never does, so it gets its own verb (`contacts task`, `delegate` on a contact's server) and its own row kind (`linked`). It shares the lifecycle verbs because supervising it is the same job.
 - **Send, report and forward stay out of the tool servers** (2026-12-19). One server per contact holds only what its grants allow, since every tool rides every turn's context; the verbs that need no grant over there are the command's.
 - **No model setting of its own.** A task runs on the model its grant's role names, else the taking sandbox's default. Everything about what a contact's tasks are is set on its grant, on the contact's Info in Messages, not on a second page.
-- **Unattended on purpose.** Nobody on the taking side is watching, so the task gets no signed-in account unless the link's role carries one, and anything needing consent waits for that sandbox's owner.
+- **Unattended on purpose.** Nobody on the taking side is watching, so the task gets no signed-in account unless the role its grant names carries one, and anything needing consent waits for that sandbox's owner.
 - **Two hops at most** (`LINK_MAX_HOPS`). A task that came in from another sandbox, by any carrier, may be handed on once more. Past that, both sides refuse, so two sandboxes cannot pass one task back and forth for ever. The asking side counts hops from the root of the parent's family.
 - **Records and operating, each off until the taking owner turns it on.** Records let a problem the owner met in one
   sandbox be looked into from another without starting a turn there. They read every conversation but a private one,
@@ -223,7 +199,7 @@ A task opens a conversation, and its first turn carries the taking sandbox's who
   had settled it as failed and ignored every later `task.update`: the parent never heard the report, and its notes
   said the batch was never made. Only a newer version reopens a settled task, since a live task's version may step back
   by its parking bit.
-- **Speaker, not schema.** A linked task is drawn as the existing `program` speaker, not a new speaker kind. A newer daemon would otherwise send a speaker kind an older editor cannot parse, and the whole transcript would fail with it.
+- **Speaker, not schema.** A handed-over task is drawn as the existing `program` speaker, not a new speaker kind. A newer daemon would otherwise send a speaker kind an older editor cannot parse, and the whole transcript would fail with it.
 
 ## Between owners
 

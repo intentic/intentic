@@ -5,11 +5,7 @@
 import type { DaemonRawRouteKey } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import type { Services } from "./composition.js";
 import { mergeRawRoutes, type RawRouteTable } from "./http/raw-route-server.js";
-import { accountRawRoutes } from "./account-routing/account.routes.js";
-import { dropRawRoutes } from "./account-routing/drop.routes.js";
 import { contactBootstrapRawRoutes } from "./account-routing/messages/contact-bootstrap.routes.js";
-import { pairingUpgradeRawRoutes } from "./account-routing/messages/pairing-upgrade.js";
-import { accountReadRawRoutes } from "./account-routing/read.routes.js";
 import { pageMediaRawRoutes } from "./agent/pages/page-media.routes.js";
 import { translatorGatewayRawRoutes } from "./agent/providers/translator-gateway.routes.js";
 import { childrenRawRoutes } from "./agent/subagents/children.routes.js";
@@ -48,11 +44,6 @@ import { deviceFileRawRoutes } from "./hosts/device-files.routes.js";
 import { lentRawRoutes } from "./hosts/lent/lent.routes.js";
 import { deviceRunRawRoutes } from "./hosts/runs/device-runs.routes.js";
 import { streamMuxRawRoutes } from "./http/stream-mux/stream-mux.routes.js";
-import { linkOperateRawRoutes } from "./links/link-operate.js";
-import { linkRecordsRawRoutes } from "./links/link-records.js";
-import { linkRawRoutes } from "./links/links.routes.js";
-import { personTaskRawRoutes } from "./links/person-task.routes.js";
-import { linkUpgradeRawRoutes } from "./links/upgrade/link-upgrade.routes.js";
 import { diagnosticsRawRoutes } from "./logs/diagnostics.routes.js";
 import { fleetLoopRawRoutes } from "./loops/fleet-loop.routes.js";
 import { peerDoorRawRoutes } from "./peers/peer-doors.routes.js";
@@ -82,11 +73,7 @@ import { workspaceBytesRawRoutes } from "./workspace/files/workspace-bytes.route
 
 export const appRawRoutes = (services: Services) =>
     mergeRawRoutes(
-        accountRawRoutes(services),
-        dropRawRoutes(services),
         contactBootstrapRawRoutes(services),
-        pairingUpgradeRawRoutes(services),
-        accountReadRawRoutes(services),
         pageMediaRawRoutes(services),
         translatorGatewayRawRoutes(services),
         childrenRawRoutes(services),
@@ -125,11 +112,6 @@ export const appRawRoutes = (services: Services) =>
         lentRawRoutes(services),
         deviceRunRawRoutes(services),
         streamMuxRawRoutes(services),
-        linkOperateRawRoutes(services),
-        linkRecordsRawRoutes(services),
-        linkRawRoutes(services),
-        personTaskRawRoutes(services),
-        linkUpgradeRawRoutes(services),
         diagnosticsRawRoutes(services),
         fleetLoopRawRoutes(services),
         peerDoorRawRoutes(services),

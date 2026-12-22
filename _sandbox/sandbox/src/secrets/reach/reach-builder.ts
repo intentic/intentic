@@ -1,7 +1,7 @@
 import type { AgentAccess, ManageRight } from "@intentic/sandbox-contract/schemas/members";
 import { holdsRight, memberAccess } from "@intentic/sandbox-contract/schemas/members";
 import type { ReachDevice, ReachLinkIn, ReachLinkOut, ReachServer, SandboxReach } from "@intentic/sandbox-contract/schemas/sandbox-reach";
-import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
+import { type MemberTier, tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import type { Member } from "../../auth/auth.js";
 import { opt } from "../../opt.js";
 import { reachAllows, reachOfPeople } from "../credential-reach.js";
@@ -9,9 +9,10 @@ import { reachAllows, reachOfPeople } from "../credential-reach.js";
 // ONE SANDBOX'S TIES, SHAPED FOR WHOEVER ASKS (GET /system/reach, docs/architecture/accounts.md). The route gathers what
 // the daemon stores; this decides what the reader is told of it, by the same rules the daemon enforces: whether their
 // own conversations may use each card (they run agents here and their credential reach allows it,
-// credential-reach.ts), how many other people's may (only for someone who runs people and access, who may read the
-// roster anyway), and the inbound links and the machine it runs on (Full access's, as the Access page's are). Beside
-// credential reach because that is what it reads: kept here, the system layer depends on nothing above it.
+// credential-reach.ts) or each contact of the sandbox's (the owner's and maintainers' alone, s2s/askers.ts), how many
+// other people's may (only for someone who runs people and access, who may read the roster anyway), and what contacts may
+// do here and the machine it runs on (Full access's, as the Access page's are). Beside credential reach because that is
+// what it reads: kept here, the system layer depends on nothing above it.
 
 export interface ReachCaller {
     readonly email: string;
@@ -55,8 +56,10 @@ export const buildSandboxReach = (facts: ReachFacts): SandboxReach => {
 
     // Everyone else who may sign in here, and of them those whose own conversations run agents.
     const others = [
-        ...(owner === undefined || same(owner, caller.email) ? [] : [{ email: owner, agents: true }]),
-        ...roster.filter((row) => !same(row.email, caller.email)).map((row) => ({ email: row.email, agents: runsAgents(memberAccess(row).agents) })),
+        ...(owner === undefined || same(owner, caller.email) ? [] : [{ email: owner, agents: true, full: true }]),
+        ...roster
+            .filter((row) => !same(row.email, caller.email))
+            .map((row) => ({ email: row.email, agents: runsAgents(memberAccess(row).agents), full: tierAtLeast(row.tier, "maintainer") })),
     ];
     const countsOthers = holdsRight({ tier: isOwner ? "owner" : caller.tier, manages: caller.manages }, "people");
     const access = (card: string): CardAccess => ({
@@ -64,10 +67,16 @@ export const buildSandboxReach = (facts: ReachFacts): SandboxReach => {
         ...opt("others", countsOthers ? others.filter((person) => person.agents && allows(person.email, card)).length : undefined),
     });
 
+    // One of the sandbox's own contacts, which a turn uses while it acts for the owner or a maintainer.
+    const contactAccess: CardAccess = {
+        yours: readerAgents && full,
+        ...opt("others", countsOthers ? others.filter((person) => person.agents && person.full).length : undefined),
+    };
+
     return {
         self: { ...opt("sandboxId", facts.sandboxId), ...opt("runsOn", full ? facts.runsOn : undefined), ...opt("org", facts.org) },
         reader: { tier: isOwner ? "owner" : caller.tier, agents: readerAgents },
-        linksOut: facts.linksOut.map((link) => ({ ...link, ...access(link.card) })),
+        linksOut: facts.linksOut.map((link) => ({ ...link, ...contactAccess })),
         ...opt("linksIn", full ? [...facts.linksIn] : undefined),
         devices: facts.devices.map((device) => ({ ...device, grants: [...device.grants], ...access(device.card) })),
         servers: facts.servers.map((server) => ({ ...server, ...access(server.card) })),

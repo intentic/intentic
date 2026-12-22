@@ -4,12 +4,11 @@ import { z } from "zod";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { defineStep } from "../../store/evolution/state-steps.js";
 import { openDocument } from "../../store/open-document.js";
-import { personTasksDocument } from "../person-tasks-store.js";
 import { StoredLinkTaskSchema, type TaskBook, taskBookOf, withAdopted } from "../task-book.js";
 
 /* THE TASKS CONTACTS HANDED THIS ONE (2026-11-27), one list per contact, by its id here (contacts-store.ts): this sandbox's
- * own contact's and, since 2026-12-21, a person's contact's too, whose tasks sat beside the ones older sandboxes route
- * here as that person until then (contactTasksStep moves them). */
+ * own contact's and, since 2026-12-21, a person's contact's too, whose tasks sat until then beside the ones sandboxes from
+ * before contacts routed here as that person (contactTasksStep moves them). */
 
 const ContactTasksSchema = z.object({
     contacts: z.array(
@@ -49,15 +48,21 @@ export const fileContactTasks = (path: string): TaskBook => {
     });
 };
 
-// What a person's contact's tasks were keyed under in the person tasks' book, before its id.
+// The book those tasks were in, as far as moving them reads it: nothing writes it any more, and what stays in it goes with
+// the rest of what older sandboxes kept here (store/evolution/steps/old-carriers-leftovers.ts).
+const PERSON_TASKS_PATH = "links/person-tasks.json";
+const PersonTasksSchema = z.object({
+    routes: z.array(z.looseObject({ from: z.string(), tasks: z.array(StoredLinkTaskSchema) })),
+});
+// What a person's contact's tasks were keyed under in it, before its id.
 const CONTACT_FROM = "contact:";
 
 export const contactTasksStep = defineStep({
     id: "person-contact-tasks-into-contact-tasks",
     describe: "moves the tasks a person's contact handed this sandbox from links/person-tasks.json to s2s/contact-tasks.json",
     plan: async ({ roots, read }) => {
-        const [routedAt, contactsAt] = [join(roots.history, personTasksDocument.path), join(roots.history, contactTasksDocument.path)];
-        const routed = personTasksDocument.schema.safeParse(parseJsonOr((await read(routedAt)) ?? "", undefined));
+        const [routedAt, contactsAt] = [join(roots.history, PERSON_TASKS_PATH), join(roots.history, contactTasksDocument.path)];
+        const routed = PersonTasksSchema.safeParse(parseJsonOr((await read(routedAt)) ?? "", undefined));
         const moving = routed.success ? routed.data.routes.filter((route) => route.from.startsWith(CONTACT_FROM)) : [];
         const text = await read(contactsAt);
         const stored = ContactTasksSchema.safeParse(text === undefined ? { contacts: [] } : parseJsonOr(text, undefined));

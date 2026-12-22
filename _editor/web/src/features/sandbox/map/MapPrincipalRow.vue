@@ -7,7 +7,7 @@ import { type RoleName, principalLine, principalName } from "./mapWords";
 import type { Principal, ReachHow } from "./reachModel";
 
 // ONE WAY INTO THE SANDBOX, as the map's left column draws it: a person by their face and address, a control token by its
-// key, another sandbox by its link. The row is the principal's handle on the map: pointing at it lights what it reaches,
+// key, another sandbox by its contact. The row is the principal's handle on the map: pointing at it lights what it reaches,
 // pressing it keeps that lit. `lit` is what the current focus says of it: undefined with nothing in focus, `off` when the
 // focus leaves it dark, else how the focus reaches it. Compact, it is one line: the name, and what it may do after it.
 
@@ -80,7 +80,7 @@ const edge = computed(() => {
                 ]"
                 >{{ name }}</span
             >
-            <span class="truncate text-subtle" :class="compact ? `min-w-0 flex-1 text-right text-2xs` : `text-xs`">{{ line }}</span>
+            <span class="truncate text-subtle first-letter:uppercase" :class="compact ? `min-w-0 flex-1 text-right text-2xs` : `text-xs`">{{ line }}</span>
         </span>
         <span v-if="principal.self" class="shrink-0 rounded-md bg-overlay px-1.5 py-0.5 text-3xs font-medium text-muted">{{ t(`sandbox.sandboxMap.you`) }}</span>
         <span

@@ -361,14 +361,14 @@ it(`says nothing about interrupted work when there is none to interrupt`, async 
 it(`names the step it is on, with a running clock and the layer docker is on`, async () => {
     const slug = nextSlug();
     const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
-    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`2`, `#12 [builder 4/9] RUN pnpm install`));
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`2`, `${DEV_REBUILD_HOLD_MARK} 0`, `#12 [builder 4/9] RUN pnpm install`));
 
     await useDevRebuild(slug).start(`host-1`);
     await settleUi();
 
     expect(el.textContent).toContain(`Building the image`);
     expect(el.textContent).toContain(`layer 4 of 9`);
-    // A daemon with no gate to hold the restart at offers no choice, and says the one thing that will happen.
+    // Not held at its gate, so it restarts on its own.
     expect(el.textContent).toContain(`As soon as it's built`);
     // That the build outlives this page is said by the hub row, where leaving it can be seen.
     expect(el.textContent).not.toContain(`it keeps going even if you leave this page`);

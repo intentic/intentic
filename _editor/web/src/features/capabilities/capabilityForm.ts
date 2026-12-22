@@ -32,7 +32,6 @@ import { slotsOf } from "./kinds/kindSlots";
 import { hostPresets, withNewDeviceGrants } from "./model/previews";
 import { versionReadToken } from "./model/refs";
 import { openingName, suggestName } from "../../models/capabilities/tiles";
-import type { PairedLink } from "../../components/linkPairing";
 
 // The configuration form over the open tile: its answers and name, which boxes were left and whether a submit was
 // refused, what a paste unpacked, the Advanced fold, and what the answers add up to. Re-seeded whenever the URL opens
@@ -126,30 +125,9 @@ const unfoldAtAdvanced = (advanced: Readonly<Ref<boolean>> | undefined, open: Re
     );
 };
 
-// The form's state a pairing in <LinkPairing> writes: the far sandbox already holds the link, so only Add is left.
-interface LinkedFill {
-    readonly name: Ref<string>;
-    readonly nameEdited: Ref<boolean>;
-    readonly keptSecrets: Ref<StoredSecrets>;
-    readonly values: FormValues;
-    readonly touched: Set<string>;
-}
-
-const linkedPicker =
-    (form: LinkedFill) =>
-    (paired: PairedLink): void => {
-        form.name.value = paired.id;
-        form.nameEdited.value = true;
-        form.keptSecrets.value = new Set<string>();
-        form.values[`url`] = paired.url;
-        form.values[`token`] = paired.token;
-        form.values[`name`] = paired.name;
-        form.touched.clear();
-    };
-
 // Fills the form from a registry pick in <PluginRegistryBrowse>, name included.
 const registryPicker =
-    (form: Pick<LinkedFill, `name` | `nameEdited` | `values`>) =>
+    (form: { readonly name: Ref<string>; readonly nameEdited: Ref<boolean>; readonly values: FormValues }) =>
     (answers: { name: string; url: string; ref: string; path: string; token: string }): void => {
         form.name.value = answers.name;
         form.nameEdited.value = true;
@@ -173,8 +151,8 @@ const presser = (pressedAs: Ref<string | undefined>, nameEdited: Ref<boolean>) =
 });
 
 /**
- * Whether the open card is added by its own press (a linked sandbox's pairing, the fleet's Allow), so the form's by-hand
- * Add stays hidden: until the Advanced fold is opened or a pairing's answers are in the form, and never on an edit.
+ * Whether the open card is added by its own press (the fleet's Allow), so the form's by-hand Add stays hidden: until the
+ * Advanced fold is opened or a token is in the form, and never on an edit.
  */
 export const addsByItself = (
     entry: CapabilityCatalogEntry | undefined,
@@ -408,7 +386,6 @@ export const useCapabilityForm = (host: FormHost) => {
             // Land on the fields still needed, not the top of the form.
             touched.clear();
         },
-        pickLinked: linkedPicker({ name, nameEdited, keptSecrets, values, touched }),
         auditable: computed(() => auditOffered(selected.value?.kind, values)),
         updateFrom: computed(() => replacedPin(selected.value?.kind, editing.value, values)),
         // After a Test that failed, the press says what it now does: keeps a connection its own service just refused. It

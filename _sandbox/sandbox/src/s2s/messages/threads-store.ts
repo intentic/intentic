@@ -38,9 +38,9 @@ const StoredMessageSchema = S2sThreadMessageSchema.omit({ thread: true, contact:
 });
 export type StoredMessage = z.infer<typeof StoredMessageSchema>;
 
-// A sender from before contacts: a sandbox whose build drops through the account door (account-routing/messages/drop-threads.ts),
+// A sender from before contacts: a sandbox whose build dropped through the account door (account-routing/messages/drop-threads.ts),
 // with no key, so its thread's contact is no contact row and nothing is sent back over it. Its person is whom the
-// thread is shown to, as a person-scoped contact's thread is.
+// thread is shown to, as a person-scoped contact's thread is. No thread gains one any more; the ones it left are kept.
 const LegacySenderSchema = z.object({
     sandboxId: z.string().min(1).max(100),
     sandboxName: z.string().max(120),

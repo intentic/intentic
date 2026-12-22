@@ -19,8 +19,7 @@ const USAGE = `capabilities — what this sandbox can be connected to, and the i
   capabilities list [--json]                 every connectable entry, what is connected, and what this workspace
                                              looks like it wants
   capabilities request <entry|connection>    ask the owner, on a card in their chat, to connect one, to fix one
-        [--target <site|host>]                 the site or host it is for, when the entry can hold several (for a
-                                               linked sandbox, its name: the card pairs it)
+        [--target <site|host>]                 the site or host it is for, when the entry can hold several
         [--set key=value]...                   settings you can fill in (never a credential), or a change to a
                                                connected one's settings (a device switch, a Docker option)
         [--reconnect]                          it is connected, but its credential is being refused

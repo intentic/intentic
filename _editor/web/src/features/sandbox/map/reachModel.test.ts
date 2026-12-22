@@ -1,9 +1,9 @@
 import type { ControlTokenSummary } from "@intentic/sandbox-contract/policy/control-scopes";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { Area } from "@intentic/sandbox-contract/schemas/areas";
-import type { InboundLinkSummary, LinkTerms } from "@intentic/sandbox-contract/schemas/links";
 import type { Member } from "@intentic/sandbox-contract/schemas/members";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import { type S2sContact, S2sGrantsSchema, type S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
 import { bundleId, holdersOf, lightingOf, relationsOf } from "./reachLighting";
 import { buildReachMap, type Principal, type ReachCapability, type ReachInput } from "./reachModel";
 
@@ -24,12 +24,12 @@ const roles: Role[] = [
     { id: `priya`, label: `Priya`, capabilities: [] },
 ];
 
-// Maya is fenced to the support desk; Owen may spend GitHub and no other connector (accounts and the linked box stay his).
+// Maya is fenced to the support desk; Owen may spend GitHub and no other connector (accounts stay his).
 const profiles: AccessProfile[] = [
     { id: `support-only`, areas: [`support`], roles: [`maya`] },
     {
         id: `github-only`,
-        credentials: { capabilities: [`github`, `x-brand`, `gmail-support`, `support-id`, `ops-box`], secrets: [`SENTRY_DSN`, `STRIPE_KEY`] },
+        credentials: { capabilities: [`github`, `x-brand`, `gmail-support`, `support-id`], secrets: [`SENTRY_DSN`, `STRIPE_KEY`] },
         roles: [`owen`],
     },
 ];
@@ -51,7 +51,6 @@ const capabilities: ReachCapability[] = [
     capability(`x-brand`, `browser`),
     capability(`support-id`, `identity`),
     capability(`docker`, `docker`),
-    capability(`ops-box`, `link`),
 ];
 
 const member = (row: Member): Member => row;
@@ -125,7 +124,6 @@ describe(`people`, () => {
             "cap:docker": `through`,
             "cap:github": `through`,
             "cap:gmail-support": `through`,
-            "cap:ops-box": `through`,
             "cap:postgres": `through`,
             "model:claude": `through`,
             "role:maya": `use`,
@@ -197,23 +195,34 @@ describe(`control tokens`, () => {
     });
 });
 
-describe(`linked sandboxes`, () => {
-    const link = (id: string, actsAs?: string): InboundLinkSummary => {
-        const terms: LinkTerms = { approve: false, turnsPerHour: 20, tasks: true, records: false, operate: false };
-        if (actsAs !== undefined) {
-            terms.actsAs = actsAs;
-        }
-        return { id, label: id, terms, createdAt: 0, conversations: 0, requests: [] };
-    };
+describe(`contacts`, () => {
+    const contact = (id: string, grants: S2sGrantsInput, extra: Partial<S2sContact> = {}): S2sContact => ({
+        id,
+        address: `${id}.intentic.app`,
+        name: id,
+        host: `${id}.intentic.app`,
+        domains: [],
+        fingerprint: `isk1:${`a`.repeat(52)}`,
+        scope: { kind: `sandbox` },
+        state: `accepted`,
+        grants: S2sGrantsSchema.parse(grants),
+        holdsWake: false,
+        notices: [],
+        origin: `paired`,
+        createdAt: 0,
+        updatedAt: 0,
+        ...extra,
+    });
+    const TASKS = { approve: false, turnsPerHour: 20 };
 
-    it(`works as its role, inside that role's folders`, () => {
-        const map = buildReachMap(input({ inbound: [link(`ops`, `maya`)] }));
-        expect(reached(principal(map, `link:ops`))).toEqual({
+    it(`works as its role, inside that role's folders, and counts its tasks waiting for a yes`, () => {
+        const map = buildReachMap(input({ contacts: [contact(`ops`, { task: { ...TASKS, actsAs: `maya` } })], waiting: [`ops`, `other`, `ops`] }));
+        expect(principal(map, `contact:ops`).waiting).toBe(2);
+        expect(reached(principal(map, `contact:ops`))).toEqual({
             "area:support": `see`,
             "cap:docker": `through`,
             "cap:github": `through`,
             "cap:gmail-support": `through`,
-            "cap:ops-box": `through`,
             "cap:postgres": `through`,
             "model:claude": `through`,
             "role:maya": `use`,
@@ -222,23 +231,32 @@ describe(`linked sandboxes`, () => {
         });
     });
 
-    // Nobody is watching a link's task: with no role named it holds no signed-in account, and everything else.
+    // Nobody is watching a contact's task: with no role named it holds no signed-in account, and everything else.
     it(`holds no signed-in account when it names no role, and nothing when its role is gone`, () => {
-        const map = buildReachMap(input({ inbound: [link(`open`), link(`lost`, `gone`)] }));
-        const open = principal(map, `link:open`);
+        const map = buildReachMap(input({ contacts: [contact(`open`, { task: TASKS }), contact(`lost`, { task: { ...TASKS, actsAs: `gone` } })] }));
+        const open = principal(map, `contact:open`);
         expect(open.reach.has(`cap:gmail-support`)).toBe(false);
         expect(open.reach.has(`cap:support-id`)).toBe(false);
         expect(open.reach.get(`cap:github`)).toBe(`use`);
         expect(open.reach.get(`rest`)).toBe(`see`);
-        expect(principal(map, `link:lost`).status).toBe(`inert`);
-        expect(principal(map, `link:lost`).reach.size).toBe(0);
+        expect(principal(map, `contact:lost`).inert).toBe(`role`);
+        expect(principal(map, `contact:lost`).reach.size).toBe(0);
     });
 
-    // A link that takes no tasks runs nothing here, so it reaches nothing here.
-    it(`reaches nothing when it takes no tasks`, () => {
-        const taskless: InboundLinkSummary = { ...link(`laptop`), terms: { approve: false, turnsPerHour: 20, tasks: false, records: false, operate: false } };
-        const map = buildReachMap(input({ inbound: [taskless] }));
-        expect(principal(map, `link:laptop`).reach.size).toBe(0);
+    // Neither starts a turn, so neither reaches a connection: the folders shared are the whole of one, the sandbox the other's.
+    it(`reaches the folders shared with it, and every folder when it may operate the sandbox`, () => {
+        const files = contact(`docs`, { files: { folders: [`web/support`], write: false } });
+        const operator = contact(`laptop`, { operate: true });
+        const map = buildReachMap(input({ contacts: [files, operator] }));
+        expect(reached(principal(map, `contact:docs`))).toEqual({ "area:support": `see` });
+        expect(reached(principal(map, `contact:laptop`))).toEqual({ "area:site": `edit`, "area:support": `edit`, rest: `edit` });
+    });
+
+    it(`leaves out one that only exchanges messages, one not accepted, and a person's own route`, () => {
+        const asked = contact(`asked`, { operate: true }, { state: `pending-in` });
+        const route = contact(`mine`, { task: TASKS }, { scope: { kind: `person`, person: `jo@acme.dev` } });
+        const map = buildReachMap(input({ contacts: [contact(`chatty`, { message: true, wake: true }), asked, route] }));
+        expect(map.principals.filter((entry) => entry.kind === `contact`)).toEqual([]);
     });
 });
 
@@ -249,7 +267,6 @@ describe(`the drawing`, () => {
             [`services`, [`cap:postgres`, `cap:github`]],
             [`accounts`, [`cap:gmail-support`, `cap:support-id`, `cap:x-brand`, `session:anonymous`]],
             [`machines`, [`cap:docker`]],
-            [`sandboxes`, [`cap:ops-box`]],
             [`network`, [`port:3000`, `outbox`]],
             [`models`, [`model:claude`]],
         ]);

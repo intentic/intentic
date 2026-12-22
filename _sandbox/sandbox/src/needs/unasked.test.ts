@@ -106,6 +106,7 @@ const harness = async (guardrails: Partial<Guardrails>, tainted: boolean | "live
         redirect: unasked,
         deploy: unasked,
         contact: unasked,
+        "contact-pair": unasked,
         queued: unasked,
         asked: unasked,
     };

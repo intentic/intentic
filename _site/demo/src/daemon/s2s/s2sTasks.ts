@@ -4,7 +4,8 @@ import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import { contactOf } from "./s2sContacts";
 
 // The tasks contacts handed each sandbox of the demo's world, as the daemon's contact task book keeps them: the
-// research desk, whose `task` grant says to ask first, has one task waiting for the owner's Allow and one running.
+// research desk, whose `task` grant says to ask first, has one task waiting for the owner's Allow and one running, and
+// the support desk one waiting.
 // Allow starts the waiting one and Decline ends it, written here so the list reads what the last press left; GET
 // /s2s/tasks lists waiting ones first, then the newest.
 
@@ -22,6 +23,17 @@ const shopTasks = (): S2sContactTask[] => [
         state: `held`,
         askedAt: Date.now() - 25 * MINUTE,
         updatedAt: Date.now() - 25 * MINUTE,
+    },
+    {
+        contact: `support-desk`,
+        contactName: `support-desk`,
+        requestId: `rq-refund-macro`,
+        conversationId: `link-refund-macro`,
+        title: `Refund macro for damaged parcels`,
+        task: `Draft the refund macro for damaged parcels: one for a full refund, one for a replacement.`,
+        state: `held`,
+        askedAt: Date.now() - 40 * MINUTE,
+        updatedAt: Date.now() - 40 * MINUTE,
     },
     {
         contact: `research`,

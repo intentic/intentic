@@ -64,7 +64,8 @@ export const launchState = (workspaceUrl: string, platformUrl: string): Readonly
         [`roster.json`, ROSTER_WITH_A_SANDBOX],
         // No sandbox hosted here, so the launch never waits on this PC's engine.
         [`hosts-sandboxes.json`, JSON.stringify(false)],
-        // No setup an earlier run left parked: one outranks every other face at launch.
+        // No setup an earlier run left parked, whichever release parked it: the launch would run it.
+        [`handed-setup.json`, undefined],
         [`resume-setup.json`, undefined],
         // A test install, never a person's: every event the app sends says `internal: true` (launch.rs
         // `telemetry_internal`). The job's INTENTIC_TELEMETRY_INTERNAL says the same; the file also reaches a launch

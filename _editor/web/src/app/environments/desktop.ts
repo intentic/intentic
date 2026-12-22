@@ -403,7 +403,7 @@ export interface DesktopSetupArgs {
      * a code it mints later for the same setup (one that ran out across a restart) asks for the same profile.
      */
     profile?: string;
-    stay?: boolean; // Home draws the run itself, so the app runs it out of sight (desktop-app links.rs `park_setup`).
+    stay?: boolean; // Home draws the run itself, so the app runs it out of sight (desktop-app links.rs `hand_over`).
 }
 
 // No `mode` on this link: the script learns its reachability target by redeeming the code, so naming the mode here

@@ -21,6 +21,7 @@ import { createBootTracker } from "./boot/boot.js";
 
 import { beginTurn } from "../conversations/actor/conversation-actors.testing.js";
 import { testConfig } from "../env.config.testing.js";
+import { runningSandboxOf } from "../environment/sandbox-info.js";
 
 import { clientFor, proven, rejectForbidden } from "../harness/route-client.testing.js";
 import { rejectAuth } from "../auth/auth-slice.testing.js";
@@ -228,14 +229,12 @@ test("minting without a usable scope is refused rather than defaulted", async ()
 });
 
 test("system.info reports the sandbox image tag and exact bundled version", async () => {
-    const client = clientFor(
-        createApp(services({ info: { name: "intentic-sandbox", image: "ghcr.io/intentic/sandbox:stable", version: "1.52.0" } })),
-    );
-    expect(await client.system.info()).toEqual({
-        name: "intentic-sandbox",
-        image: "ghcr.io/intentic/sandbox:stable",
-        version: "1.52.0",
-    });
+    const info = { name: "intentic-sandbox", image: "ghcr.io/intentic/sandbox:stable", version: "1.52.0", running: runningSandboxOf(testConfig) };
+    expect(await clientFor(createApp(services({ info }))).system.info()).toEqual(info);
+});
+
+test("system.info from a daemon that is no named sandbox still says which build answers", async () => {
+    expect(await clientFor(createApp(services({ info: undefined }))).system.info()).toEqual({ running: runningSandboxOf(testConfig) });
 });
 
 // What answers rides /info, so a page following a swap tells the new container by its build and boot, never by a
@@ -354,11 +353,11 @@ test("events: the first frame is the workspace-identity hello, stable across con
 // browser calling one an older daemon predates could only read the 404 it came back as.
 test("events: the hello names the hand-written routes and their shapes, beside the procedures'", async () => {
     const hello = await helloFrom(clientFor(createApp(services())));
-    expect(hello.rawRoutes).toContain("GET /system/links");
+    expect(hello.rawRoutes).toContain("GET /system/sync/changes");
     expect(hello.rawRoutes).toEqual([...ROUTE_ADDRESSES]);
     // Named and fingerprinted are separate: a route whose schemas can't be expressed is still advertised, and a
     // fingerprint is only ever published for a route that has one.
-    expect(hello.rawFingerprints?.["GET /system/links"]).toEqual(expect.any(String));
+    expect(hello.rawFingerprints?.["GET /system/sync/changes"]).toEqual(expect.any(String));
     expect(Object.keys(hello.rawFingerprints ?? {}).every((name) => hello.rawRoutes?.includes(name))).toBe(true);
 });
 
@@ -368,7 +367,7 @@ test("events: the hello prints every fingerprinted route a second time, as wire 
     const hello = await helloFrom(clientFor(createApp(services())));
     const printed = Object.keys(hello.prints ?? {}).toSorted();
     expect(printed).toEqual([...Object.keys(hello.shapes ?? {}), ...Object.keys(hello.rawFingerprints ?? {})].toSorted());
-    expect(hello.prints?.["GET /system/links"]).toEqual([expect.any(String), expect.any(String)]);
+    expect(hello.prints?.["GET /system/sync/changes"]).toEqual([expect.any(String), expect.any(String)]);
 });
 
 // The editor holds this daemon against the oldest one it supports by the version at the head of the hello's build id;
@@ -876,10 +875,12 @@ test("events: a connection asking for roster changes is sent only the moved card
 test("system.metrics answers the reading, told only of conversations this daemon knows", async () => {
     const reading: SandboxMetrics = {
         at: 1,
-        sandbox: { cores: 2, memoryBytes: 1, memoryLimitBytes: 2, loadAverage: [0, 0, 0], processes: 4 },
+        sandbox: { cores: 2, memoryBytes: 1, memoryLimitBytes: 2, memoryRoom: { reservedBytes: 0, personNeedBytes: 1, stallPercent: 0, stallLimitPercent: 20 }, loadAverage: [0, 0, 0], processes: 4 },
         daemon: { rssBytes: 1, heapUsedBytes: 1 },
         sessions: { c1: { processes: 2, rssBytes: 10, cpuPercent: 50 }, stray: { processes: 1, rssBytes: 30 } },
         roles: { agentRuntime: { processes: 3, rssBytes: 40 } },
+        unattributed: { daemon: { processes: 1, rssBytes: 1 }, shared: { processes: 0, rssBytes: 0 }, unstamped: { processes: 0, rssBytes: 0, programs: [] } },
+        processTotal: { processes: 4, rssBytes: 41 },
     };
     const composed = services({
         liveMetrics: { read: async () => reading },
@@ -893,6 +894,8 @@ test("system.metrics answers the reading, told only of conversations this daemon
     expect(await clientFor(createApp(composed)).system.metrics()).toEqual({
         ...reading,
         sessions: { c1: { processes: 2, rssBytes: 10, cpuPercent: 50 } },
+        // The stray's processes still count, under nobody's name.
+        unattributed: { ...reading.unattributed, hidden: { processes: 1, rssBytes: 30, swapBytes: 0 } },
     });
 });
 
@@ -1005,8 +1008,8 @@ test("events: a reading whose clock alone moved is not sent to a connection that
 test("system.reach answers from the daemon's stored account state through the app router", async () => {
     const client = clientFor(createApp(services({
         ownerEmail: async () => "owner@example.com",
-        inboundLinks: unstubbed<Services["inboundLinks"]>("inboundLinks", { list: async () => [] }),
         services: unstubbed<Services["services"]>("services", { list: async () => [] }),
+        contactTasks: unstubbed<Services["contactTasks"]>("contactTasks", { lists: async () => [] }),
         auth: { authorize: async () => proven("owner@example.com", "owner"), authorizeOwner: async () => {} },
     })), { bearer: "reach-test" });
     expect(await client.system.reach()).toMatchObject({

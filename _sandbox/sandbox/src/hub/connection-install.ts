@@ -4,7 +4,6 @@ import { syncEndpointCompat } from "../endpoints/endpoint-translator.js";
 import { mintsEndpointProvider } from "../endpoints/local-model.js";
 import { composeEnvironment } from "../environment/overlay.js";
 import { reconcileListenerProcesses } from "../extensions/extension-processes.js";
-import { noteLinkCardsChanged } from "../links/upgrade/upgrade-sweep.js";
 import type { CapabilityCtx } from "../capabilities/capability.js";
 import { registry } from "../capabilities/registry.js";
 
@@ -32,10 +31,6 @@ export async function* applyAndStore(services: Services, ctx: CapabilityCtx, ent
 export const convergeAfterConnectionChange = async (services: Services, kind: Capability["kind"]): Promise<void> => {
     // A connector add or remove flips whether its provider's gateway is wanted; this converges listener extensions.
     void reconcileListenerProcesses(services);
-    // A link card added or changed is offered to its far side as a contact now (links/upgrade/upgrade-sweep.ts).
-    if (kind === "link") {
-        noteLinkCardsChanged();
-    }
     // Awaited, not fire-and-forget: "added" must mean the next turn on this endpoint actually routes.
     if (mintsEndpointProvider(kind)) {
         await syncEndpointCompat(services);

@@ -1224,7 +1224,6 @@ describe("the shell door's arming", () => {
         cancel: async () => ({ ok: true }),
         wait: async () => ({ outcome: "unknown-target" }),
         delegate: async () => ({ ok: false, message: "no links here" }),
-        links: async () => [],
     });
 
     it("answers with exactly the supervisor a qualifying turn recorded", async () => {
@@ -1264,8 +1263,8 @@ describe("the shell door's arming", () => {
     });
 });
 
-// A hand-off to another sandbox goes through one of several doors (`agents delegate`, a link card's or a contact's
-// `delegate`, a runner's forwarded call), and each must refuse what the tool list withholds, saying why.
+// A hand-off to another sandbox goes through one of several doors (`agents delegate`, a contact's `delegate`,
+// a runner's forwarded call), and each must refuse what the tool list withholds, saying why.
 describe("handing work to another sandbox", () => {
     const lean = (powers: Parameters<typeof RolePowersSchema.parse>[0]): TurnStanding => ({
         ...standing({ id: "reviewer", name: "Reviewer" }),

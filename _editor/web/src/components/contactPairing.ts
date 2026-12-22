@@ -1,4 +1,4 @@
-import { LINK_TURNS_PER_HOUR_DEFAULT, type LinkTerms } from "@intentic/sandbox-contract/schemas/links";
+import { LINK_TURNS_PER_HOUR_DEFAULT } from "@intentic/sandbox-contract/schemas/links";
 import type { S2sContact, S2sGrantsInput, S2sMe, S2sPairingAnswer, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { hasInjectionContext, inject, type InjectionKey } from "vue";
 import { SandboxHttpError } from "../client/sandbox/sandboxHttpError";
@@ -9,8 +9,8 @@ import { type ProcedureInput, sandboxRpc } from "../client/sandbox/sandboxRpc";
 // It reads this sandbox's document here, posts it to the other sandbox under the reader's session there (POST
 // /s2s/pairings), which files an accepted contact and answers its own document and grants, and hands that answer back
 // here (POST /s2s/contacts/paired). No message crosses: each side pins the other's key from a document read over the
-// reader's own sessions. Here among the components rather than with the Messages tab, since the link pairing
-// (LinkPairing.vue) and the route card pair contacts too (2026-11-27).
+// reader's own sessions. Here among the components rather than with the Messages tab, since the contact and route cards
+// of a conversation (features/needs) pair contacts too.
 
 /** The four daemon calls a pairing makes, here and on the other sandbox; the Messages tab's seam carries the same ones. */
 export interface ContactPairingApi {
@@ -47,19 +47,16 @@ export interface PairContactAsk {
 }
 
 export interface PairContactWords {
-    /** Said when the other sandbox's build has no pairing door. */
+    /** Said when the other sandbox runs a build with no pairing door: nothing holds it to this editor's floor. */
     readonly tooOld: string;
 }
 
-/** A pairing refused only because one of the two daemons has no contacts yet (its 404): the older pairing still works. */
-export class ContactsUnsupported extends Error {}
-
-// A daemon's 404 for a contact route, as the build that lacks it; anything else is passed on in its own words.
-const unsupportedIf404 = async <T>(call: () => Promise<T>, words: string): Promise<T> => {
+// The other sandbox's 404 for the pairing door, in the words given; anything else is passed on in its own words.
+const tooOldIf404 = async <T>(call: () => Promise<T>, words: string): Promise<T> => {
     try {
         return await call();
     } catch (error) {
-        throw error instanceof SandboxHttpError && error.status === 404 ? new ContactsUnsupported(words, { cause: error }) : error;
+        throw error instanceof SandboxHttpError && error.status === 404 ? new Error(words, { cause: error }) : error;
     }
 };
 
@@ -70,65 +67,20 @@ const unsupportedIf404 = async <T>(call: () => Promise<T>, words: string): Promi
 const ownDocument = async (api: Pick<ContactPairingApi, `me` | `identity`>, maintainer: boolean): Promise<SandboxIdentity> =>
     maintainer ? (await api.me()).document : api.identity();
 
-/**
- * Pairs the two, and answers the contact filed here. A daemon from before contacts (the other, or this one when it is
- * older than this editor) answers 404, thrown as ContactsUnsupported in the words given.
- */
+/** Pairs the two, and answers the contact filed here. */
 export const pairContact = async (
     api: ContactPairingApi,
     ask: PairContactAsk,
     maintainer: boolean,
     words: PairContactWords,
 ): Promise<S2sContact> => {
-    const document = await unsupportedIf404(() => ownDocument(api, maintainer), words.tooOld);
-    const answer = await unsupportedIf404(() => api.pairAt(ask.far.id, { document, scope: ask.scope, grants: ask.there, theirGrants: ask.here }), words.tooOld);
+    const document = await ownDocument(api, maintainer);
+    const answer = await tooOldIf404(() => api.pairAt(ask.far.id, { document, scope: ask.scope, grants: ask.there, theirGrants: ask.here }), words.tooOld);
     return api.paired({ answer, scope: ask.scope, grants: ask.here });
 };
 
-/* THE SENDING PREFERENCE: no link is minted toward a sandbox that takes contacts. The link pairing (LinkPairing.vue) makes
- * a contact there instead, with the grants the link would have carried (the daemon's own upgrade of an existing one files
- * the same, links/upgrade/), and mints a link only for a daemon from before contacts. */
-
-export type Preferred<Old> = { readonly kind: `contact`; readonly contact: S2sContact } | { readonly kind: `old`; readonly value: Old };
-
-/**
- * compat(daemon<1.437.0): a contact where this daemon serves contact pairing and the other answers it, else a link. Only a daemon's
- * missing route falls back; a refusal in words (a blocked contact, a tier too low) is passed on, never covered over.
- */
-export const pairPreferringContact = async <Old>(hereServesContacts: boolean, contact: () => Promise<S2sContact>, old: () => Promise<Old>): Promise<Preferred<Old>> => {
-    if (hereServesContacts) {
-        try {
-            return { kind: `contact`, contact: await contact() };
-        } catch (error) {
-            if (!(error instanceof ContactsUnsupported)) {
-                throw error;
-            }
-        }
-    }
-    return { kind: `old`, value: await old() };
-};
-
-/** What the sandbox holding a link lets the other do: say things back, and wake it, so a task's report wakes it. */
-export const LINK_ASKER_GRANTS: S2sGrantsInput = { message: true, wake: true };
-
-/** What a link's terms let the asking sandbox do over there, as a contact's grants under the same names. */
-export const linkContactGrants = (terms: LinkTerms): S2sGrantsInput => {
-    const grants: S2sGrantsInput = { message: true, records: terms.records, operate: terms.operate, wake: true };
-    if (terms.tasks) {
-        const task: NonNullable<S2sGrantsInput[`task`]> = { approve: terms.approve, turnsPerHour: terms.turnsPerHour };
-        if (terms.actsAs !== undefined) {
-            task.actsAs = terms.actsAs;
-        }
-        if (terms.runAs !== undefined) {
-            task.runAs = terms.runAs;
-        }
-        grants.task = task;
-    }
-    return grants;
-};
-
-/** What a person's route let this sandbox do as them over there: their drops, reads and tasks, held to their floor there. */
+/** What a person's contact lets this sandbox do as them over there: their drops, reads and tasks, held to their floor there. */
 export const PERSON_ROUTE_GRANTS: S2sGrantsInput = { message: true, task: { approve: false, turnsPerHour: LINK_TURNS_PER_HOUR_DEFAULT }, records: true, wake: true };
 
-/** What this sandbox lets the other do over the person's contact: say things back, and wake it. */
-export const ROUTE_ASKER_GRANTS: S2sGrantsInput = { message: true, wake: true };
+/** What the sandbox that hands work over lets the other do back: say things, and wake it, so a task's report wakes it. */
+export const ASKER_GRANTS: S2sGrantsInput = { message: true, wake: true };

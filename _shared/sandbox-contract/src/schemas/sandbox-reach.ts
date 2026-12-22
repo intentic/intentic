@@ -9,12 +9,8 @@ import { MemberTierSchema } from "./shared.js";
 //
 // Nothing here is a credential: no token, no address path, no secret. What joins two answers is an id both sides hold:
 // a sandbox's platform id (else its address's host name), a computer's machine id (else its host name), a server's
-// host name. Open sets (a link's answer, a device's kind, the switches it has on) are strings rather than enums, so a
+// host name. Open sets (another sandbox's answer, a device's kind, the switches it has on) are strings rather than enums, so a
 // value a newer daemon adds never fails an older editor's parse; the known values are named below.
-
-/** What a link's far side answered the last time this sandbox asked it (`GET /link`). */
-export const REACH_LINK_ANSWERS = ["answering", "silent", "revoked"] as const;
-export type ReachLinkAnswer = (typeof REACH_LINK_ANSWERS)[number];
 
 /** What kind of thing a device card connects. */
 export const REACH_DEVICE_KINDS = ["computer", "phone", "browser"] as const;
@@ -45,7 +41,7 @@ export type ReachDeviceGrant = (typeof REACH_DEVICE_GRANTS)[number];
 /** The grants that let whoever holds them act on the machine as themselves (run, change or drive it), not only look. */
 export const REACH_DEVICE_ACTING_GRANTS: readonly ReachDeviceGrant[] = ["shell", "write", "control", "destructive", "programs", "remoteControl", "remoteTerminal", "admin"];
 
-/** A link's terms as the taking sandbox sets them, in the words both ends of a tie read. */
+/** What a contact's grants let a sandbox do, in the words both ends of a tie read. */
 export const ReachLinkTermsSchema = z.object({
     tasks: z.boolean().describe("Its agents may hand that sandbox tasks."),
     records: z.boolean().describe("They may read that sandbox's conversations and diagnostics."),
@@ -67,29 +63,29 @@ const othersField = z
 // Whether the reader's own conversations here may use one card: they run agents here, and their access reaches it.
 const yoursField = z.boolean().describe("Whether the reader's own conversations here may use it.");
 
-/** A `link` card here: this sandbox's agents may hand work to that one, under that sandbox's terms. */
+/** A contact that lets this sandbox's agents hand it work, read its records or operate it, under that sandbox's grant. */
 export const ReachLinkOutSchema = z.object({
-    card: z.string().describe("The card's id here: what this sandbox's agents hand work `to`."),
-    name: z.string().optional().describe("What the other sandbox is called, as pairing named it."),
-    sandboxId: z.string().optional().describe("The other sandbox's platform id, when pairing named it."),
+    card: z.string().describe("The contact's id here: what this sandbox's agents hand work `to`."),
+    name: z.string().optional().describe("What the other sandbox is called here."),
+    sandboxId: z.string().optional().describe("The other sandbox's platform id, when something other than itself vouched for it."),
     host: z.string().describe("The host name of the other sandbox's address, the join key when no id was named."),
-    answer: z.string().describe("What it answered when last asked: answering, silent (off or unreachable) or revoked."),
-    terms: ReachLinkTermsSchema.optional().describe("Its terms as the other sandbox last said them; absent while it has not answered."),
+    answer: z.string().describe("Whether it still takes it: `answering` for a contact. A daemon from before 2026-12-22 also said `silent` and `revoked`, of a link it had asked."),
+    terms: ReachLinkTermsSchema.optional().describe("What the other sandbox last said this one may do there; absent while it has not said."),
     yours: yoursField,
     others: othersField,
 });
 export type ReachLinkOut = z.infer<typeof ReachLinkOutSchema>;
 
-/** An inbound link here: that sandbox's agents may hand work to this one, under the terms this sandbox's owner set. */
+/** A contact whose agents may hand this sandbox work, read its records or operate it, under the grant this sandbox's owner set. */
 export const ReachLinkInSchema = z.object({
     id: z.string(),
     label: z.string().describe("What the asking sandbox is called here."),
-    sandboxId: z.string().optional().describe("The asking sandbox's platform id, when pairing named it."),
-    host: z.string().optional().describe("The host name of the asking sandbox's address, when pairing named it."),
+    sandboxId: z.string().optional().describe("The asking sandbox's platform id, when something other than itself vouched for it."),
+    host: z.string().optional().describe("The host name of the asking sandbox's address."),
     terms: ReachLinkTermsSchema.extend({
         runAs: z.string().optional().describe("The name of the service its tasks act as; absent, they act for this sandbox's owner."),
     }),
-    lastUsedAt: z.number().optional().describe("When it was last used, epoch milliseconds; absent means never."),
+    lastUsedAt: z.number().optional().describe("When it was last heard from, epoch milliseconds; absent means never."),
     waiting: z.number().int().nonnegative().describe("Tasks it handed over that wait for this sandbox's owner."),
 });
 export type ReachLinkIn = z.infer<typeof ReachLinkInSchema>;
@@ -137,7 +133,7 @@ export const SandboxReachSchema = z.object({
         agents: z.boolean().describe("Whether the reader's conversations here run agents."),
     }),
     linksOut: z.array(ReachLinkOutSchema),
-    linksIn: z.array(ReachLinkInSchema).optional().describe("Absent below Full access: minting and reading inbound links is theirs."),
+    linksIn: z.array(ReachLinkInSchema).optional().describe("Absent below Full access: what contacts may do here is theirs to read."),
     devices: z.array(ReachDeviceSchema),
     servers: z.array(ReachServerSchema),
     fleet: z

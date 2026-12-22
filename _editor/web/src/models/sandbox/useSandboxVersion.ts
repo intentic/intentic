@@ -57,12 +57,10 @@ export function useSandboxVersion(poll?: Ref<number | false>) {
         const health = info.value?.runtimes?.[runtime];
         return health?.state === `unavailable` ? (health.detail ?? t(`sandbox.useSandboxVersion.runtimeCantServeTurn`)) : undefined;
     };
-    // The same for one provider on one runtime, where the daemon answers per pair (a loop hosting other providers'
-    // routes: Codex ready on ChatGPT says nothing of Grok on Codex). A daemon older than the pair keys answers per
-    // runtime alone, which is then the best word there is.
+    // The same for one provider on one runtime. The daemon answers per pair where a loop hosts other providers' routes
+    // (Codex ready on ChatGPT says nothing of Grok on Codex), and per runtime alone everywhere else.
     const pairIssue = (runtime: AgentCapabilities[`runtime`], provider: AgentProvider): string | undefined => {
         const key = pairHealthKey(runtime, provider);
-        // compat(daemon<1.335.0): per-pair runtime health keys (pairHealthKey)
         return info.value?.runtimes?.[key] === undefined ? runtimeIssue(runtime) : runtimeIssue(key);
     };
 

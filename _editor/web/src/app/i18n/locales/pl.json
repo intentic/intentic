@@ -1752,8 +1752,6 @@
             "ownPhone": "Pozwala agentowi: {grants} na Twoim telefonie z Androidem, w aplikacjach, na które pozwolisz na telefonie",
             "privileged": "Uprzywilejowany",
             "provision": "Pozwala agentowi tworzyć sandboxy na Twoim koncie, za każdym razem pytając Cię na czacie. Te, które utworzy, przetrwają odłączenie tego połączenia",
-            "delegate": "Pozwala agentowi przekazywać zadania innemu z Twoich sandboxów, który wykonuje je pod własną rolą, zatwierdzeniami i limitami",
-            "delegateTo": "Pozwala agentowi przekazywać zadania sandboxowi pod {to}, który wykonuje je pod własną rolą, zatwierdzeniami i limitami",
             "registersMcpServerAgent": "Rejestruje serwer MCP, z którym agent połączy się w następnej turze",
             "requiresNetworkAdminContainer": "Wymaga dostępu kontenera z uprawnieniami administratora sieci",
             "runsCodeInsideApp": "Uruchamia kod wewnątrz aplikacji z Twoją sesją, tylko dla właściciela; instaluj tylko wydawców, którym ufasz",
@@ -2240,7 +2238,7 @@
             },
             "devices": {
                 "label": "Twoje urządzenia",
-                "hint": "Pozwól agentowi pracować na Twoich własnych urządzeniach i innych sandboxach: uruchamiać polecenia, obsługiwać pliki, widzieć ekran, przekazywać zadania."
+                "hint": "Pozwól agentowi pracować na Twoich własnych urządzeniach: uruchamiać polecenia, obsługiwać pliki, widzieć ekran."
             },
             "servers": {
                 "label": "Serwery",
@@ -2740,33 +2738,6 @@
                     }
                 }
             },
-            "link": {
-                "name": "Kontakt z sandboxem",
-                "description": "Dodaj inny ze swoich sandboxów jako kontakt, by przekazywać mu zadania.",
-                "hint": "Agent przekazuje zadanie własnym narzędziem `delegate` tamtego sandboxa i czeka na nie jak na podagenta. Zadanie działa i ląduje w tamtym sandboxie, pod jego własną rolą, zatwierdzeniami i limitami, które ustawia tylko jego właściciel.",
-                "guide": {
-                    "scopes": "Uruchamia przekazane zadania, dopisuje do nich, zatrzymuje je i czyta ich raporty. Nic więcej z tamtego sandboxa: ani plików, ani innych rozmów, ani ustawień",
-                    "steps": {
-                        "0": "Wybierz powyżej drugi sandbox, jaką rolę noszą jego zadania, czy każde czeka tam na Ciebie i ile tur na godzinę może uruchomić.",
-                        "1": "`Dodaj kontakt` tworzy go tam, na Twoim własnym logowaniu, i dodaje tutaj: nic do kopiowania.",
-                        "2": "Dostępne dla sandboxa, którego jesteś właścicielem lub opiekunem. Cudzy sandbox dodajesz po jego adresie w `Wiadomości` → `Dodaj kontakt`; dla starszego jego właściciel tworzy tam token połączenia, a jego adres i token trafiają do sekcji Zaawansowane.",
-                        "3": "Usuń kontakt tam; zadania przestają docierać w tej samej chwili."
-                    }
-                },
-                "fields": {
-                    "url": {
-                        "label": "Jego adres",
-                        "placeholder": "https://sandbox-….sbx.intentic.dev"
-                    },
-                    "token": {
-                        "label": "Token połączenia",
-                        "placeholder": "ilk_…"
-                    },
-                    "name": {
-                        "label": "Jak się nazywa"
-                    }
-                }
-            },
             "identity": {
                 "name": "Tożsamość",
                 "description": "Jeden e-mail, a pod nim każde logowanie, które z niego powstało.",
@@ -3124,36 +3095,6 @@
         },
         "connectionRows": {
             "sitesAllowed": "{browser} · {count} dozwolona strona | {browser} · {count} dozwolone strony | {browser} · {count} dozwolonych stron"
-        },
-        "linkPairing": {
-            "title": "Sparuj z jednym ze swoich sandboxów",
-            "explain": "Wybierz sandbox, który przyjmie zadania, i zdecyduj, co mogą tam robić. Ten edytor jest zalogowany do obu, więc tworzy kontakt tam i dodaje go tutaj: nic do kopiowania i nic nie przechodzi przez serwery intentic.",
-            "noOthers": "Nie masz jeszcze innego sandboxa do dodania jako kontakt. Utwórz go na swoim koncie albo kartą Flota sandboxów.",
-            "which": "Sandbox",
-            "pickOne": "Wybierz sandbox",
-            "role": "Jego zadania noszą",
-            "noRole": "Bez kont",
-            "noRoleHint": "Bez zalogowanego konta tam, z pełnym zestawem narzędzi, jak każde nienadzorowane wybudzenie.",
-            "askFirst": "Pytaj mnie tam przed każdym zadaniem",
-            "turnsAnHour": "tur na godzinę",
-            "shareRecords": "Udostępniaj tu jego zapisy",
-            "shareRecordsHint": "Pozwala temu sandboxowi czytać rozmowy, transkrypcje, logi i diagnostykę tamtego bez rozpoczynania tam tury. Tylko do odczytu; prywatne rozmowy pozostają prywatne.",
-            "operate": "Pozwól temu sandboxowi nim sterować",
-            "operateHint": "Pozwala temu sandboxowi uruchamiać tam polecenia oraz czytać i zapisywać pliki, tak jak ty w terminalu tamtego sandboxa: jako root albo w klatce, którą dostają jego terminale, dopóki rozmowy mogą być prywatne. Każde wywołanie jest tam zapisywane.",
-            "pair": "Dodaj kontakt",
-            "paired": "{name} jest teraz kontaktem.",
-            "pairedContact": "{name} jest teraz kontaktem tej piaskownicy, z tymi warunkami jako uprawnieniami: znajdziesz go na karcie Wiadomości. Karta połączenia nie jest potrzebna.",
-            "thisSandbox": "ten sandbox",
-            "tooOld": "{name} działa na zbyt starym sandboxie dla kontaktów. Zaktualizuj go i dodaj ponownie.",
-            "couldntPair": "Nie udało się dodać kontaktu na {name}.",
-            "couldntReadRoles": "Nie udało się odczytać ról tamtego sandboxa.",
-            "cloud": "chmura Intentic",
-            "awake": "aktywny",
-            "asleep": "uśpiony",
-            "starting": "uruchamia się",
-            "down": "nie działa",
-            "machineOff": "uśpiony, jego komputer jest wyłączony",
-            "heard": "ostatni kontakt {ago}"
         },
         "extensionCatalog": {
             "microsoft365": {
@@ -9342,7 +9283,7 @@
             "theSandbox": "Ten sandbox",
             "people": "Ludzie",
             "tokens": "Tokeny sterujące",
-            "linked": "Połączone sandboxy",
+            "contacts": "Kontakty",
             "workspace": "Przestrzeń robocza",
             "roles": "Role",
             "secrets": "Sekrety",
@@ -9371,7 +9312,6 @@
             "scopeLand": "Kieruje i przyjmuje pracę",
             "scopeEditor": "Jedna rozmowa",
             "asRole": "Jako {role}",
-            "noRole": "Bez kont",
             "waiting": "{count} zadanie czeka na twoją zgodę | {count} zadania czekają na twoją zgodę | {count} zadań czeka na twoją zgodę",
             "inertExpired": "Wygasł",
             "inertMinter": "Osoba, która go utworzyła, już nie zarządza",
@@ -11892,30 +11832,6 @@
             },
             "keepingSettings": "Jak długo jest przechowywany, czy zapisuje odczyty i dokąd trafia kopia:"
         },
-        "linkedSandboxes": {
-            "noRole": "Bez kont",
-            "noRoleHint": "Bez zalogowanego konta, z pełnym zestawem narzędzi, jak każde nienadzorowane wybudzenie.",
-            "conversations": "{count} rozmowa | {count} rozmowy | {count} rozmów",
-            "neverUsed": "nigdy nieużyte",
-            "usedAgo": "użyte {ago}",
-            "askedAgo": "poproszono {ago}",
-            "couldntAnswer": "Nie udało się odpowiedzieć na to zadanie.",
-            "couldntSave": "Nie udało się zapisać tych warunków.",
-            "aTask": "Zadanie",
-            "allow": "Zezwól",
-            "decline": "Odrzuć",
-            "role": "Rola",
-            "askMeFirst": "Pytaj mnie przed każdym zadaniem",
-            "labelPlaceholder": "Nazwa drugiego sandboxa, np. dev",
-            "shownOnce": "Pokazane raz. Wklej oba w kartę Połączony sandbox w drugim sandboxie.",
-            "address": "Adres",
-            "token": "Token"
-        },
-        "linkedSandboxRows": {
-            "online": "odpowiada",
-            "revoked": "unieważnione tam",
-            "notAnswering": "nie odpowiada"
-        },
         "retention": {
             "caches": "Przekonwertowane dokumenty",
             "cachesNote": "Tekst z PDF, skanów i plików biurowych.",
@@ -13031,7 +12947,6 @@
             "off": "Wyłączona"
         },
         "messages": {
-            "tooOld": "Ten sandbox działa na wersji sprzed wiadomości: zaktualizuj go, aby je wysyłać i odbierać.",
             "thread": {
                 "deleteWhat": "Jego wiadomości i pliki znikną z tego sandboxa. Kontakt zachowa własną kopię.",
                 "deleteFailed": "Nie udało się usunąć wątku",
@@ -13592,22 +13507,6 @@
             "settings": {
                 "open": "Otwórz Wiadomości"
             },
-            "older": {
-                "title": "Starsze sandboxy",
-                "takes": "Przyjmuje zadania stąd",
-                "hands": "Przekazuje tu zadania",
-                "asks": "Prosi o uruchomienie tutaj",
-                "revokeAsk": "Odwołać połączenie {name}?",
-                "revokeWhat": "Jego zadania od razu przestają docierać do tego sandboxa.",
-                "removeAsk": "Usunąć {name}?",
-                "removeWhat": "Ten sandbox przestaje przekazywać mu zadania. Token po tamtej stronie działa, dopóki jego właściciel go nie odwoła.",
-                "couldntRemove": "Nie udało się usunąć.",
-                "couldntAdd": "Nie udało się dodać.",
-                "letIn": "Pozwól mu przekazywać tu zadania",
-                "reach": "Przekazuj mu zadania",
-                "makeToken": "Utwórz token",
-                "pasteToken": "Wklej jego token"
-            },
             "files": {
                 "cantShow": "Tego pliku nie można tu pokazać",
                 "next": "Następny plik",
@@ -13776,6 +13675,15 @@
         },
         "claudePlugins": {
             "title": "Wtyczki Claude"
+        },
+        "ownSandboxes": {
+            "cloud": "chmura Intentic",
+            "awake": "aktywny",
+            "asleep": "uśpiony",
+            "starting": "uruchamia się",
+            "down": "nie działa",
+            "machineOff": "uśpiony, jego komputer jest wyłączony",
+            "heard": "ostatni kontakt {ago}"
         }
     },
     "settings": {
@@ -16851,7 +16759,6 @@
             "fingerprint": "Jego klucz",
             "add": "Dodaj kontakt",
             "accept": "Przyjmij",
-            "tooOld": "Ten sandbox działa na wersji sprzed kontaktów: najpierw go zaktualizuj.",
             "maintainerOnly": "Czeka na opiekuna: tylko opiekunowie dodają kontakty temu sandboxowi."
         },
         "queued": {
@@ -16872,6 +16779,24 @@
             "ran": "Wykonane {when}",
             "woken": "Agent został obudzony, by to wykonać.",
             "approveCard": "Zatwierdź {amount} jednorazowo"
+        },
+        "contactPairing": {
+            "noOthers": "Nie masz jeszcze innego sandboxa do dodania jako kontakt. Utwórz go na swoim koncie albo kartą Flota sandboxów.",
+            "which": "Sandbox",
+            "pickOne": "Wybierz sandbox",
+            "role": "Jego zadania noszą",
+            "noRole": "Bez kont",
+            "noRoleHint": "Bez zalogowanego konta tam, z pełnym zestawem narzędzi, jak każde nienadzorowane wybudzenie.",
+            "askFirst": "Pytaj mnie tam przed każdym zadaniem",
+            "turnsAnHour": "tur na godzinę",
+            "shareRecords": "Udostępniaj tu jego zapisy",
+            "shareRecordsHint": "Pozwala temu sandboxowi czytać rozmowy, transkrypcje, logi i diagnostykę tamtego bez rozpoczynania tam tury. Tylko do odczytu; prywatne rozmowy pozostają prywatne.",
+            "operate": "Pozwól temu sandboxowi nim sterować",
+            "operateHint": "Pozwala temu sandboxowi uruchamiać tam polecenia oraz czytać i zapisywać pliki, tak jak ty w terminalu tamtego sandboxa: jako root albo w klatce, którą dostają jego terminale, dopóki rozmowy mogą być prywatne. Każde wywołanie jest tam zapisywane.",
+            "pair": "Dodaj kontakt",
+            "tooOld": "{name} działa na zbyt starym sandboxie dla kontaktów. Zaktualizuj go i dodaj ponownie.",
+            "couldntPair": "Nie udało się dodać kontaktu na {name}.",
+            "couldntReadRoles": "Nie udało się odczytać ról tamtego sandboxa."
         }
     },
     "local": {

@@ -519,14 +519,14 @@ export const systemContract = {
         .output(SubagentsListSchema),
     // (2026-11-22) The account's access map asks every sandbox it reaches for this one answer and joins them
     // (docs/architecture/accounts.md). Read from what the daemon stores and its live connections, never by calling a
-    // machine, so a map of ten sandboxes costs ten cheap reads; only the link cards' terms ask the far sandbox, briefly.
+    // machine or another sandbox, so a map of ten sandboxes costs ten cheap reads.
     reach: systemRoute
         .route({
             method: "GET",
             path: "/system/reach",
             summary: "What this sandbox is tied to outside itself",
             description:
-                "The other sandboxes this one hands work to and takes work from, with their terms; the computers, phones, browsers and servers its agents reach, with the switches each has on; whether it may create sandboxes on its owner's account; and, for each, whether the reader's own conversations may use it and how many other people's may. Shaped for the reader: inbound links and where it runs are Full access's, the counts of other people are for whoever runs people and access.",
+                "The other sandboxes this one hands work to and takes work from, with their terms; the computers, phones, browsers and servers its agents reach, with the switches each has on; whether it may create sandboxes on its owner's account; and, for each, whether the reader's own conversations may use it and how many other people's may. Shaped for the reader: the sandboxes that may hand it work and where it runs are Full access's, the counts of other people are for whoever runs people and access.",
         })
         .output(SandboxReachSchema),
     // (2026-10-27) What a loosening of the egress fence is signed over: read just before the passkey ceremony, so the

@@ -203,10 +203,9 @@ export const REGISTRY = family(`registry`);
 export const SANDBOX_MEMBERS = family(`members`);
 // The platform's invite records for this sandbox (invite.list): whose invite still waits, and whose ran out.
 export const SANDBOX_INVITES = family(`invites`);
-// The control tokens minted against this sandbox and the other sandboxes' links into it (GET /system/control/tokens,
-// GET /system/links), as Sandbox ▸ Map reads them; the Access tab keeps its own lists, the ones it mints into and revokes.
+// The control tokens minted against this sandbox (GET /system/control/tokens), as Sandbox ▸ Map reads them; the Access
+// tab keeps its own list, the one it mints into and revokes.
 export const CONTROL_TOKENS = family(`control-tokens`);
-export const INBOUND_LINKS = family(`inbound-links`);
 // The projects the active sandbox's repos could claim (GET /account/projects/suggest), for Settings ▸ Projects.
 export const PROJECT_SUGGESTIONS = family(`project-suggestions`);
 // The Messages tab's reads: the threads the daemon shows the reader (GET /s2s/threads,

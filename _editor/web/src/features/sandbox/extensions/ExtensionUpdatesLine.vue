@@ -6,7 +6,6 @@ import { Notice, timeAgo, ui, vAction, vTooltip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, useId } from "vue";
-import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useExtensions } from "../../../models/extensions/useExtensions";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useExtensionUpdates } from "./useExtensionUpdates";
@@ -32,9 +31,6 @@ const emit = defineEmits<{
 
 const { extensions, updateDefaults } = useExtensions();
 const { setUpdateDefaults } = useExtensionUpdates();
-// An older daemon sends no defaults and has no route to set them: the line keeps only its counts there.
-// compat(daemon<1.432.0): no `updateDefaults` on the extensions list and no `extensions.setUpdateDefaults` route.
-const served = computed(() => updateDefaults.value !== undefined && supportsRoute(`extensions.setUpdateDefaults`));
 const automatic = computed(() => updateDefaults.value?.updates === `auto`);
 
 // A setting written in a moment, whose end is the switch itself; in the ledger so a refusal outlives a remount.
@@ -67,7 +63,7 @@ const id = useId();
 <template>
     <div class="flex flex-col gap-2">
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-2xs text-subtle">
-            <div v-if="served" class="flex items-center gap-2">
+            <div v-if="updateDefaults !== undefined" class="flex items-center gap-2">
                 <template v-if="manage">
                     <ToggleSwitch
                         :input-id="id"

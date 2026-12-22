@@ -105,12 +105,10 @@ describe(`where the daemon places a turn naming no account`, () => {
         expect(runServing({ provider: `claude`, harness: `native`, model: MODEL }).account).toEqual({ id: `org`, byAllowance: true });
     });
 
-    it(`is the capacity's pick for a turn naming no model, and the daemon's cached answer for one model`, () => {
+    it(`is the capacity's pick for a turn naming no model until its own answer lands, and the daemon's cached answer for one model`, () => {
         providerAccounts.value = { ...providerAccounts.value, claude: [account(`org`, 10), account(`own`, 90)] };
         setDaemonRoutes([`usage.capacity`, `usage.placement`]);
         setProviderCapacity({ provider: `claude`, seq: 1, judgedAt: NOW, accounts: [], refusals: [], placement: `own` });
-        // A daemon from before `loop` answers the sandbox-wide pick, without `narrowed`.
-        queryClient.setQueryData(placementKey(`claude`, ``), { account: `org`, judgedAt: NOW });
         queryClient.setQueryData(placementKey(`claude`, MODEL, `claude-code`), { account: `own`, judgedAt: NOW });
 
         expect(daemonPlacement(`claude`, ``)).toEqual({ kind: `placed`, account: `own` });

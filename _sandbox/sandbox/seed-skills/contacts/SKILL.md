@@ -147,12 +147,6 @@ Only a person's press makes one; `contacts add` raises the card.
   the identity its own address serves; a hit is only a candidate for `contacts add`.
 - `contacts accept <id>` asks a person to accept a request waiting here.
 
-## Older sandboxes
-
-A sandbox running a build from before contacts takes tasks only, no messages, over the link its owner made.
-`contacts` lists it as such, and `contacts task` reaches it the same way. Once both builds speak contacts, the link
-becomes a contact by itself.
-
 ## Older names
 
 `messages send`, `messages contacts`, `sandboxes send`, `projects report`, `agents delegate` (with `--to` meaning

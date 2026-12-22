@@ -31,6 +31,18 @@ it("refuses with WhatsApp's own reason when the request is answered with an erro
     expect((refusal as Error).message).toBe("bad-request (400)");
 });
 
+it("still refuses when the error reply gives no reason", async () => {
+    const ws = new EventEmitter();
+    const { answer } = awaitPairingAnswer(ws, 5_000);
+
+    // A reply of neither type settles nothing; the error after it, with a child that is no reason, does.
+    ws.emit("frame", iq({ type: "get", id: "1.2-1" }));
+    ws.emit("frame", iq({ type: "error" }, [{ tag: "companion", attrs: { text: "not this" } }]));
+
+    await expect(answer).rejects.toThrow(new PairingRefused("error (no code)"));
+    expect(ws.listenerCount("frame")).toBe(0);
+});
+
 it("leaves alone a reply some query() is awaiting, and anything that is not an iq", async () => {
     const ws = new EventEmitter();
     // An in-flight query (a keep-alive ping, say) has its own listener for its reply's id.

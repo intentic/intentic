@@ -47,6 +47,7 @@ import { fileUpdateSkip, updateOffered } from "./updates/update-skip.js";
 import { autoUpdater } from "./updates/auto-update.js";
 import { opt } from "../opt.js";
 import { runtimeHealth } from "../agent/providers/adapter-health.js";
+import { runningSandboxOf } from "../environment/sandbox-info.js";
 import { buildId } from "../version.js";
 import { manifestProblems } from "../store/manifest/manifest-problems.js";
 import { repairManifest } from "../store/manifest/manifest-repair.js";
@@ -362,7 +363,7 @@ export const createSystemRoutes = (services: Services) => {
         info: i.info.handler(async () => {
             const info = services.info;
             if (info === undefined) {
-                return {};
+                return { running: runningSandboxOf(services.config) };
             }
             // Reads background-warmed caches synchronously; a cold cache omits the field and the browser's query
             // refetches.

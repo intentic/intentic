@@ -1,6 +1,6 @@
 import { isOpenNeed, type Need, NeedSchema, type NeedsFile } from "@intentic/sandbox-contract/schemas/needs";
 import { keyFromBrowsersOnTrigger } from "../automations/automations-store.js";
-import { at, drop, rename } from "../store/evolution/conversions.js";
+import { at, drop, rename, transform } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 import { stateRelPath } from "../state-paths.js";
@@ -9,6 +9,10 @@ import { stateRelPath } from "../state-paths.js";
 // own, so a need written by a later release costs itself and never the rest. No value of any secret ever lands here: a
 // secret need names the secret, and the value goes to the secret store.
 
+// An ask to link one of the owner's other sandboxes, as `contacts add <own sandbox>` raised it until 2026-12-22.
+type LinkAsk = { kind: "capability"; entry: "link"; mode: string; name: string; target?: unknown; instance?: unknown };
+const textOf = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
+
 export const needsDocument = defineDocument({
     path: stateRelPath(".intentic/records/needs.json"),
     schema: NeedSchema,
@@ -16,10 +20,23 @@ export const needsDocument = defineDocument({
     // 2026-11-18: personas were renamed roles; a grant need named the one withholding it as `persona`.
     // 2026-11-26: an automation need's proposed bug intake moves `issues.keyFromBrowsers` onto its listener trigger, as
     // the automations file does (automations-store.ts), so a proposal answered after the update keeps it.
+    // 2026-12-22: the link card went, and one of the owner's own sandboxes is asked for as a contact to pair. One asking to
+    // take a link card away stays as it was: with the card gone, it is met.
     history: [
         at("subject", rename("persona", "role")),
         at("subject.automation", keyFromBrowsersOnTrigger),
         at("subject.automation.issues", drop("keyFromBrowsers")),
+        at(
+            "subject",
+            transform(
+                "asks for a contact with the sandbox a retired link card was asked for",
+                (subject): subject is LinkAsk => subject["kind"] === "capability" && subject["entry"] === "link" && subject["mode"] !== "remove",
+                (subject) => ({
+                    kind: "contact-pair" as const,
+                    sandbox: (textOf(subject.target) ?? textOf(subject.instance) ?? subject.name).slice(0, 300),
+                }),
+            ),
+        ),
     ],
 });
 

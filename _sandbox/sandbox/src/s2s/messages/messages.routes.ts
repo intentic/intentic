@@ -341,8 +341,8 @@ const send = async (s2s: S2s, deps: MessagesRouteDeps, asker: S2sAsker, input: S
     return withFirstTry(s2s, outcome);
 };
 
-// compat(daemon<1.437.0): a message to a sender from before contacts, whose thread its drops made: it has no key to seal to,
-// so nothing goes back over it.
+// A message to a sender from before contacts, whose thread its drops made (threads-store.ts LegacySender): it has no key to
+// seal to, so nothing goes back over it.
 const legacyRefusal = async (s2s: S2s, contact: string): Promise<string | undefined> => {
     const sender = (await s2s.threads.list()).find((thread) => thread.contact === contact && thread.legacy !== undefined)?.legacy;
     return sender === undefined

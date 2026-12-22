@@ -4,8 +4,8 @@
  * sign-in, so the setup picks up by itself. That was a `RunOnce` value, and Windows deletes a RunOnce value BEFORE it
  * starts the program: a launch that then crashed or hung was the only one there would be, and the setup sat parked until
  * somebody thought to open the app. The value now lives under `Run`, which Windows leaves alone, so every sign-in tries
- * again until this app takes it away: when the setup it was for has run (commands.rs `setup_run`, whichever way it
- * ended), when that setup is given up (`forget_resumable_setup`, a code that ran out included), and at any launch that
+ * again until this app takes it away: when the setup it was for has run (handed_setup.rs `drive`, whichever way it
+ * ended), when that setup is given up (a code that ran out included), and at any launch that
  * finds nothing parked, a PC setup still waiting for its restart counting as parked ([`settle`]). An app that went on
  * starting itself at every sign-in after its setup was done would be a worse bug than the one this fixes, so every one
  * of those ends in [`settle`]. A RunOnce value of the same name, from a version before this, goes whenever this one is
@@ -52,7 +52,7 @@ pub fn delete_args(key: &str) -> Vec<String> {
 }
 
 /// Whether the next sign-in still has something to start this app for: a setup parked across the session's end
-/// (state.rs `ParkedSetup`), or this PC's own setup parked for a restart or sign-out that has not come yet (onboarding.rs
+/// (handed_setup/park.rs), or this PC's own setup parked for a restart or sign-out that has not come yet (onboarding.rs
 /// `waits_for_session_end`: its "Restart later" writes the entry, and the launch that restart makes marks the park, so the
 /// entry goes with that launch). A folder's own sandbox's setup ends the session the same way (folder_setup.rs
 /// `resume_on_launch`) but is not counted: its record can wait on a sign-in to the platform indefinitely, and an entry
@@ -105,10 +105,7 @@ pub fn settle(app: &AppHandle) {
     if !cfg!(windows) {
         return;
     }
-    let parked = app
-        .state::<crate::state::AppState>()
-        .parked_setup()
-        .is_some();
+    let parked = app.state::<crate::handed_setup::HandedSetups>().parked();
     if !wanted(parked, crate::onboarding::waits_for_session_end()) {
         remove();
     }

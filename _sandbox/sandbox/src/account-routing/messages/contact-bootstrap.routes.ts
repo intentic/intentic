@@ -59,7 +59,7 @@ const filed = async (core: ContactsCore, address: string, document: SandboxIdent
         return { ...held, grants: { ...held.grants, report: true } };
     }
     if (held.state !== "accepted") {
-        return refusal(409, "not_contact", `${address} is a contact here waiting on a person (${held.state}): reports go the old way until it is settled`);
+        return refusal(409, "not_contact", `${address} is a contact here waiting on a person (${held.state}): reports go once that is settled`);
     }
     const vouched = held.document.fingerprint === document.fingerprint ? document.sandbox : held.vouchedSandbox;
     return (
@@ -94,16 +94,16 @@ const bootstrapIn = (core: ContactsCore) => {
 export const contactBootstrapRoute = (core: ContactsCore, admit: AdmitRoute) => {
     const introduce = bootstrapIn(core);
     return async (c: Context<AppEnv>): Promise<Response> => {
-        const admitted = await admit(c, "report");
-        if (admitted instanceof Response) {
-            return admitted;
+        const pass = await admit(c);
+        if (pass instanceof Response) {
+            return pass;
         }
         const read = await readBoundedJson(c.req.raw, BODY_MAX);
         const parsed = read.kind === "ok" ? S2sContactBootstrapRequestSchema.safeParse(read.value) : undefined;
         if (parsed?.success !== true) {
             return c.json({ error: "an introduction carries the asking sandbox's identity: {document}", code: "malformed" }, 400);
         }
-        const answer = await introduce(admitted.pass, parsed.data.document);
+        const answer = await introduce(pass, parsed.data.document);
         return "refused" in answer ? c.json({ error: answer.refused, code: answer.code }, answer.status) : c.json(answer);
     };
 };

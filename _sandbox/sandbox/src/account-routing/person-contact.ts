@@ -3,9 +3,7 @@ import { normalizeAddress } from "@intentic/sandbox-contract/s2s";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Services } from "../composition.js";
 import { type ContactRow, vouchedSandboxOf } from "../s2s/contacts/contacts-store.js";
-import type { UpgradeOutcome } from "../s2s/contacts/contact-upgrade.js";
 import type { S2s } from "../s2s/s2s-service.js";
-import { upgradeHeldPairing } from "./messages/pairing-upgrade.js";
 import { type RouteAnswer, routeClientOf, type RouteTarget } from "./route-client.js";
 import { routeNeedTitle, routeSubject } from "./route-subject.js";
 
@@ -28,8 +26,6 @@ export interface ReachDeps {
     readonly s2s: Pick<S2s, "contacts" | "core">;
     // Which sandbox the person means by a name, as the platform's directory answers it (route-client.ts).
     readonly locate: (ask: Pick<ReachAsk, "person" | "sandbox" | "scope">) => Promise<RouteAnswer>;
-    // compat(daemon<1.437.0): offers a pairing from before contacts, held here still, to its far side as one.
-    readonly upgrade: (held: { readonly target: string; readonly person: string }) => Promise<UpgradeOutcome>;
     // Raises the person's card in the sending conversation.
     readonly needs: Pick<Services["needs"], "observe">;
     // This sandbox's own tunnel id.
@@ -102,11 +98,6 @@ export const reachWith = async (deps: ReachDeps, { conversationId, person, sandb
     if (!located.ok) {
         return unrouted(located, person, sandbox);
     }
-    const upgraded = await deps.upgrade({ target: located.value.sandboxId, person });
-    const contact = upgraded.kind === "upgraded" ? await deps.s2s.contacts.get(upgraded.contact) : undefined;
-    if (contact !== undefined) {
-        return { contact };
-    }
     const tooOld = await tooOldForContacts(deps.s2s, located.value);
     if (tooOld !== undefined) {
         return { refused: tooOld };
@@ -125,7 +116,6 @@ export const reachAs = (services: Pick<Services, "config" | "workspace" | "logge
         {
             s2s: services.s2s,
             locate: (request) => routeClientOf(services).routeTo(request),
-            upgrade: (held) => upgradeHeldPairing(services, held),
             needs: services.needs,
             self: sandboxIdFromToken(services.config.connectToken),
         },

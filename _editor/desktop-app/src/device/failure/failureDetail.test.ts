@@ -1,4 +1,4 @@
-import { failureDetail, failureFacts, stopItems } from "./failureDetail";
+import { failureDetail, stopItems } from "./failureDetail";
 
 // The failures the funnel heard only the headline of (2026-11-21), as ic and the scripts print them whole.
 
@@ -59,12 +59,5 @@ describe(`a failure's problem and fix`, () => {
         expect(failureDetail(`<3>WSL (12) ERROR: CreateProcessParseCommon:1067: getpwnam(root) failed 5`).cause).toBe(`wsl-user-lookup`);
         expect(failureDetail(`anything else`)).toEqual({});
         expect(failureDetail(undefined)).toEqual({});
-    });
-
-    it(`take the failed row, else the error line, as the reason`, () => {
-        const said = { line: `error: 1 thing is in the way:`, block: `1 thing is in the way:\n1. WSL\nproblem: p\nfix: f` };
-        expect(failureFacts(said, {})).toEqual({ reason: `error: 1 thing is in the way:`, problem: `1. WSL: p`, fix: `1. f`, problemCount: 1 });
-        expect(failureFacts({ ...said, row: `the row said so` }, {}).reason).toBe(`the row said so`);
-        expect(failureFacts({}, {})).toEqual({});
     });
 });

@@ -433,8 +433,8 @@ const spendForWall =
         throw outcome.refused === EMAIL_SIGN_IN_OFF ? refusedByOwner() : new Error(emailRefusalText(outcome.refused));
     };
 
-// The account's email road on the wall: offered where the daemon takes the assertion, a named gap where it is too old
-// to and the account has no other way in. An account that also signs in with Google has Google there instead.
+// The account's email road on the wall: offered where the daemon takes the assertion, a named gap where it does not
+// and the account has no other way in. An account that also signs in with Google has Google there instead.
 // A sandbox that has not opted this person in by email refuses every assertion until its owner changes that, so an
 // account with Google is shown Google alone. (2026-11: every account lists `email` wherever the platform mails codes,
 // so the owner of a sandbox bound with Google met "Continue as" beside Google's button, refused on each press, under a

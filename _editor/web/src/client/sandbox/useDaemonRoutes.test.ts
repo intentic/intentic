@@ -308,8 +308,8 @@ describe(`staleDaemonReason`, () => {
 describe(`the hand-written routes`, () => {
     const RAW = [...RAW_ROUTE_NAMES];
     const RAW_PRINTS = { ...rawRouteFingerprints() };
-    const LINKS = `GET /system/links`;
-    const withoutLinks = RAW.filter((name) => name !== LINKS);
+    const CHANGES = `GET /system/sync/changes`;
+    const withoutChanges = RAW.filter((name) => name !== CHANGES);
     const sandbox = (raw: readonly string[] | undefined, prints?: Record<string, string>): void =>
         setDaemonRoutes(LEVEL, SHAPES, undefined, { rawRoutes: raw === undefined ? undefined : [...raw], rawFingerprints: prints });
 
@@ -317,33 +317,33 @@ describe(`the hand-written routes`, () => {
 
     it(`assumes a daemon from before the field answers them, as it does for an unknown procedure surface`, () => {
         sandbox(undefined);
-        expect([supportsRoute(LINKS), daemonBehind.value, missingRoutes.value]).toEqual([true, false, []]);
+        expect([supportsRoute(CHANGES), daemonBehind.value, missingRoutes.value]).toEqual([true, false, []]);
     });
 
     it(`gates on them once a daemon says which it serves`, () => {
         sandbox(RAW);
-        expect(supportsRoute(LINKS)).toBe(true);
-        sandbox(withoutLinks);
-        expect(supportsRoute(LINKS)).toBe(false);
+        expect(supportsRoute(CHANGES)).toBe(true);
+        sandbox(withoutChanges);
+        expect(supportsRoute(CHANGES)).toBe(false);
     });
 
     // The whole point: the gap reaches the reader as a gap, in the same words a missing procedure gets, rather than as
     // the 404 the call would otherwise come back as.
     it(`names the one a daemon predates, and says to update the sandbox`, () => {
-        sandbox(withoutLinks);
-        expect(missingRoutes.value).toEqual([LINKS]);
+        sandbox(withoutChanges);
+        expect(missingRoutes.value).toEqual([CHANGES]);
         expect(daemonBehind.value).toBe(true);
-        expect(staleDaemonReason(LINKS)).toMatch(/^This sandbox is too old for this part of the app \(Terminals and devices: GET \/system\/links\)\./);
+        expect(staleDaemonReason(CHANGES)).toMatch(/^This sandbox is too old for this part of the app \(Terminals and devices: GET \/system\/sync\/changes\)\./);
         // The remedy is the sandbox's, never this page's: a missing route proves which of the two is behind. (In a dev
         // build that remedy is the restart script; in a shipped one, updating the image.)
-        expect(staleDaemonReason(LINKS)).not.toMatch(/reload this page/i);
+        expect(staleDaemonReason(CHANGES)).not.toMatch(/reload this page/i);
     });
 
     it(`keeps the two kinds on their own evidence: procedures level, raw routes behind`, () => {
-        sandbox(withoutLinks);
+        sandbox(withoutChanges);
         expect(supportsRoute(`vpn.list`)).toBe(true);
         setDaemonRoutes(withoutVpn, SHAPES, undefined, { rawRoutes: RAW });
-        expect([supportsRoute(LINKS), supportsRoute(`vpn.list`)]).toEqual([true, false]);
+        expect([supportsRoute(CHANGES), supportsRoute(`vpn.list`)]).toEqual([true, false]);
     });
 
     it(`reads one only the daemon has as the page being the older side`, () => {
@@ -353,8 +353,8 @@ describe(`the hand-written routes`, () => {
     });
 
     it(`reports a raw route whose fields moved as drift, beside the procedures'`, () => {
-        sandbox(RAW, { ...RAW_PRINTS, [LINKS]: `different` });
-        expect(driftedRoutes.value).toEqual([LINKS]);
+        sandbox(RAW, { ...RAW_PRINTS, [CHANGES]: `different` });
+        expect(driftedRoutes.value).toEqual([CHANGES]);
         expect(daemonDrifted.value).toBe(true);
     });
 
@@ -384,14 +384,6 @@ describe(`a procedure an older daemon serves by hand`, () => {
         setDaemonRoutes(NAMES, SHAPES, undefined, { rawRoutes: ADDRESSES.filter((address) => address !== `POST /engines/update-all`) });
         expect([supportsRoute(`engines.updateAll`), supportsRoute(`engines.update`)]).toEqual([false, true]);
         expect(missingRoutes.value).toEqual([`engines.updateAll`]);
-    });
-
-    // compat(daemon<1.338.0): a hello without `rawRoutes`
-    it(`is assumed of a daemon from before the list, whose hello says nothing of the routes it serves by hand`, () => {
-        setDaemonRoutes(NAMES, SHAPES);
-        expect([supportsRoute(`engines.view`), missingRoutes.value]).toEqual([true, []]);
-        setDaemonRoutes(NAMES.filter((name) => !name.startsWith(`vpn.`)), SHAPES);
-        expect(supportsRoute(`vpn.list`)).toBe(false);
     });
 
     it(`counts a procedure a daemon lists by its name and by its address as the one call it is`, () => {

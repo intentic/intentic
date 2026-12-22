@@ -132,15 +132,14 @@ export const turnRole = ({ roles, actsAs, unattended, fence, roleFence: held }: 
 
 // The ceiling of everything a turn acts for laid over its shelves (access/principal-chain.ts,
 // docs/architecture/access.md): the people, the services, the role's own access profiles and the organisation, each
-// shelf the lowest of them. The two capabilities a shelf decides (making sandboxes on the sandbox shelf, a linked
-// sandbox on the delegate one) follow the capped shelves too.
+// shelf the lowest of them. The one capability a shelf decides (making sandboxes, on the sandbox shelf) follows the capped
+// shelves too.
 export const capRole = (role: TurnRole, ceiling: ToolCeiling | undefined): TurnRole => {
     if (!ceilingLimits(ceiling)) {
         return role;
     }
     const powers = capPowers(role.powers, ceiling);
-    const shelfAllows = (capability: Capability): boolean =>
-        capability.kind === "fleet" ? powers.sandbox : capability.kind === "link" ? powers.delegate : true;
+    const shelfAllows = (capability: Capability): boolean => capability.kind !== "fleet" || powers.sandbox;
     return { ...role, powers, allows: (capability) => role.allows(capability) && shelfAllows(capability) };
 };
 

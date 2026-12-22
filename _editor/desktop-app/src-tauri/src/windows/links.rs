@@ -10,8 +10,9 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// Links land here from three directions: the workspace webview's intercepted navigation, the second-instance
-/// argv, and the OS handler. A setup, a recreate, a fix or a sync parks its request for the main window to pick up and
-/// run out of sight, and the run is a process both faces draw where the reader already is (processes.rs); an auth
+/// argv, and the OS handler. A setup is this app's own to run (handed_setup.rs); a recreate, a fix or a sync parks its
+/// request for the main window to pick up and run out of sight. Either way the run is a process both faces draw where the
+/// reader already is (processes.rs); an auth
 /// handoff is told to the workspace's page, the only place it means anything, without putting it in the frame. Only
 /// the three links that name where the reader asked to go (This computer, This device, this computer's sandboxes)
 /// change what is on screen (present.rs).
@@ -30,7 +31,7 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         // `stay` (Home drawing the run itself) is every setup's way now, so it is read and needs nothing more.
         Some(Link::Setup { args, stay: _ }) => match source {
             // A project's setup gets the folder this app parked for it, and only here (project.rs).
-            Source::App { .. } => park_setup(app, crate::project::bind(app, *args)),
+            Source::App { .. } => hand_over(app, crate::project::bind(app, *args)),
             Source::External => confirm_setup(app, *args),
             // Never parsed from a local window (setup_link.rs); named so a new source is a decision here too.
             Source::Files { .. } => {}
@@ -114,11 +115,14 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         Some(Link::ProcessAct { id, act, need }) => {
             crate::processes::act(app, &id, &act, need.as_deref())
         }
-        // The setup page took this sandbox to a machine of ours, or its reader called the install off there: the main
-        // window stops the install it runs for it as the card's own Stop does, or gives up the setup waiting on this PC
-        // (src/device/setup.ts `stopForPage`). Nothing is shown or swapped: the reader stays on that page.
+        // The setup page took this sandbox to a machine of ours, or its reader called the install off there. Nothing is
+        // shown or swapped: the reader stays on that page. Off this thread, since a stop ends the run's whole tree.
         Some(Link::SetupStop { sandbox_id }) => {
-            let _ = tauri::Emitter::emit(app, "desktop://setup-stop", sandbox_id);
+            let setups = app
+                .state::<crate::handed_setup::HandedSetups>()
+                .inner()
+                .clone();
+            std::thread::spawn(move || setups.stop_for_page(&sandbox_id));
         }
         // The workspace's account and sandboxes, for the local windows to show (state.rs `remember_roster`). Nothing
         // is shown now: the page sends it whenever either changes, not because the reader asked for anything.
@@ -198,13 +202,6 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
     }
 }
 
-/// Hand a setup to the main window, which runs it on arrival (src/device/useDevice.ts says why), out of sight: the
-/// run is a process both faces draw, on their rails and pages, from what the main window reports (processes.rs), so the
-/// reader stays on whatever they were looking at, Home's new sandbox included. A link does not say when its code was
-/// minted, so its arrival stands in for that (`SetupArgs::minted_at`).
-///
-/// _(2026-10-26) A setup brought This device in over the workspace that asked for it, unless Home said it drew the run
-/// itself (`stay`); and a run that stopped, or asked something, brought it in later anyway (setup.rs `alert_setup`)._
 /// The screen of This computer `launcher?to=files|agents` takes it to: its folder, or its Agents, wearing the rail the
 /// workspace had at the press when the link says it (`?rail=`, the web's local/railArrival.ts). None for a launcher link
 /// that names no such screen. Pure.
@@ -220,18 +217,25 @@ fn launcher_route(to: LauncherTo) -> Option<String> {
     })
 }
 
-pub(crate) fn park_setup(app: &AppHandle, mut args: SetupArgs) {
+/// Hand a setup over to run on this computer (handed_setup.rs), out of sight: the run is a process both faces draw, on
+/// their rails and pages (processes.rs), so the reader stays on whatever they were looking at, Home's new sandbox
+/// included. A link does not say when its code was minted, so its arrival stands in for that (`SetupArgs::minted_at`).
+///
+/// _(2026-10-26) A setup brought This device in over the workspace that asked for it, unless Home said it drew the run
+/// itself (`stay`); and a run that stopped, or asked something, brought it in later anyway._
+pub(crate) fn hand_over(app: &AppHandle, mut args: SetupArgs) {
     args.minted_at = args.minted_at.or_else(|| {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
             .map(|since| since.as_secs())
     });
-    *app.state::<crate::state::AppState>()
-        .pending
-        .lock()
-        .unwrap() = Some(args);
-    to_main_window(app, "desktop://pending-setup");
+    app.state::<crate::handed_setup::HandedSetups>()
+        .arrive(args);
+    // Its card is the main window's page to draw, up already when the reader comes to look.
+    if crate::frame::face(app, HOME).is_none() {
+        crate::local::open_home_hidden_later(app);
+    }
 }
 
 /// Work parked for the main window, which takes it: told now when its page is up, else that page built where nobody
@@ -269,7 +273,7 @@ fn confirm_setup(app: &AppHandle, args: SetupArgs) {
         ))
         .show(move |confirmed| {
             if confirmed {
-                park_setup(&handle, args);
+                hand_over(&handle, args);
             }
         });
 }

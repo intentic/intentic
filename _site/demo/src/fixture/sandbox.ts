@@ -159,8 +159,6 @@ export const demoCapabilities = (): CapabilitySummary[] => [
     { id: `brand`, kind: `identity`, status: { state: `active` }, config: { email: `brand@acme.dev`, openAccounts: `on`, hasPassword: true }, secrets: [] },
     { id: `x-brand`, kind: `browser`, status: { state: `active` }, config: { platform: `x`, identity: `brand`, username: `acmeshop` }, secrets: [] },
     { id: `reddit`, kind: `browser`, status: { state: `pending`, detail: `sign in once in its browser` }, config: { platform: `reddit` }, secrets: [] },
-    // Another of the owner's sandboxes this one hands release work to.
-    { id: `release-box`, kind: `link`, status: { state: `active`, detail: `release-box: approves each task` }, config: { url: `https://release-box.acme.dev`, name: `release-box`, hasToken: true }, secrets: [] },
     {
         id: `ops-box`,
         kind: `ssh`,

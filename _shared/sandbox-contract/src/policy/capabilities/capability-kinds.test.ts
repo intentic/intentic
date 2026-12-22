@@ -28,7 +28,7 @@ test("the table has one row per kind, in the enum's order", () => {
 // (2026-12-21) The wallet joined the reachable kinds, so a person's reach can keep their conversations from spending it.
 test("every derived set matches the list it replaced", () => {
     expect(where((t) => t.reachable)).toEqual(
-        sorted(["cli", "mcp", "browser", "identity", "ssh", "device", "phone", "webext", "plugin", "extension", "fleet", "link", "wallet"]),
+        sorted(["cli", "mcp", "browser", "identity", "ssh", "device", "phone", "webext", "plugin", "extension", "fleet", "wallet"]),
     );
     expect(sorted(REACHABLE_CREDENTIAL_KINDS)).toEqual(where((t) => t.reachable));
     expect(where((t) => t.signedInAccount)).toEqual(sorted(["browser", "identity", "webext"]));
@@ -36,7 +36,7 @@ test("every derived set matches the list it replaced", () => {
     expect(where((t) => t.credentialMount)).toEqual(sorted(["browser", "identity", "mcp"]));
     expect(where((t) => t.turnStartMount)).toEqual(sorted(["browser", "identity", "device", "webext", "phone", "mcp", "agent", "plugin"]));
     expect(where((t) => t.tunnel)).toEqual(sorted(["vpn", "exit", "netdisk"]));
-    expect(where((t) => t.mintsServer)).toEqual(sorted(["mcp", "link"]));
+    expect(where((t) => t.mintsServer)).toEqual(["mcp"]);
     expect(where((t) => t.provider === "endpoint")).toEqual(sorted(["endpoint", "localmodel"]));
     expect(where((t) => t.provider === "agent")).toEqual(["agent"]);
     expect(Object.fromEntries(kindsWhere((t) => t.peer !== undefined).map((kind) => [kind, traitsOf(kind)?.peer]))).toEqual({
@@ -58,7 +58,6 @@ test("every derived set matches the list it replaced", () => {
         phone: "machines",
         ssh: "machines",
         docker: "machines",
-        link: "sandboxes",
         fleet: "sandboxes",
         vpn: "network",
         netdisk: "network",
@@ -78,7 +77,7 @@ test("the readers that kept their names answer from the table", () => {
     expect(sorted(ENDPOINT_KINDS)).toEqual(sorted(["endpoint", "localmodel"]));
     expect(sorted(SANDBOX_BROWSER_KINDS)).toEqual(sorted(["browser", "identity"]));
     expect(isPeerKind("devices")).toBe(false);
-    expect(sorted(MCP_SERVER_MINTING_KINDS)).toEqual(sorted(["mcp", "link", "device", "webext", "phone", "cli"]));
+    expect(sorted(MCP_SERVER_MINTING_KINDS)).toEqual(sorted(["mcp", "device", "webext", "phone", "cli"]));
 });
 
 test("card tiles are exactly the kinds an extension may contribute", () => {

@@ -81,7 +81,7 @@ const threads = computed(() => drawing.value.edges.filter((edge) => edge.kind ==
 const CLUSTERS: readonly { readonly kind: PrincipalKind; readonly label: () => string }[] = [
     { kind: `person`, label: () => t(`sandbox.sandboxMap.people`) },
     { kind: `token`, label: () => t(`sandbox.sandboxMap.tokens`) },
-    { kind: `link`, label: () => t(`sandbox.sandboxMap.linked`) },
+    { kind: `contact`, label: () => t(`sandbox.sandboxMap.contacts`) },
 ];
 const clusters = computed(() =>
     CLUSTERS.map((cluster) => ({ ...cluster, principals: map.principals.filter((principal) => principal.kind === cluster.kind) })).filter(

@@ -152,7 +152,7 @@ export const framedMetrics = (caller: Caller | undefined, metrics: SandboxMetric
     });
     const framed = { ...metrics, sessions: Object.fromEntries(shown) };
     const hidden = entries.filter((entry) => !shown.includes(entry)).map(([, session]) => session);
-    if (metrics.unattributed === undefined || hidden.length === 0) {
+    if (hidden.length === 0) {
         return framed;
     }
     const before = metrics.unattributed.hidden === undefined ? [] : [metrics.unattributed.hidden];

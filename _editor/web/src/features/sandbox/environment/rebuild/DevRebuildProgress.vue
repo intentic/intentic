@@ -204,10 +204,6 @@ const restartCost = computed((): { label: string; tip: string; warn: boolean } |
     return undefined;
 });
 
-// compat(daemon<1.364.0): the swap gate (hold mark) a policy needs. No choice to offer, so the head line says the one
-// thing that will happen, in the words of the choice it would have been.
-const noGate = computed(() => live.value && !unheard.value && !swapping.value && props.policy === undefined);
-
 // A build that ran and failed: the heading says so with its exit code, and its own last words, when it printed any, stand
 // under the steps on one line. A run the machine never started, or one gone silent, is a notice: there is no log to read.
 const failedSaid = computed(() => (props.run.phase === `failed` && props.run.exitCode !== undefined ? props.run.trouble : undefined));
@@ -290,7 +286,7 @@ const presses = computed((): readonly ActionItem[] =>
         : [],
 );
 // Whether the head line has anything of the run's own to hold, so an empty slot does not wrap a blank line on a phone.
-const controlled = computed(() => choosing.value || waiting.value || noGate.value || buildFix.value !== undefined || troubled.value);
+const controlled = computed(() => choosing.value || waiting.value || buildFix.value !== undefined || troubled.value);
 const confirmCancel = (): void => {
     confirmingCancel.value = false;
     emit(`cancel`);
@@ -331,9 +327,6 @@ const confirmCancel = (): void => {
                     class="text-2xs"
                 />
             </template>
-            <span v-else-if="noGate" class="text-2xs text-muted"
-                >{{ t(`sandbox.devRebuildProgress.restartLabel`) }} <span class="text-content">{{ t(`sandbox.devRebuildProgress.policyBuilt`) }}</span></span
-            >
             <span
                 v-if="restartCost"
                 v-tooltip.top="restartCost.tip"

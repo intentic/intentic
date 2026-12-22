@@ -26,6 +26,13 @@ export type PairingAnswer = "accepted" | "unanswered";
 
 export class PairingRefused extends Error {}
 
+// A refusal in WhatsApp's own words and code, which its reply keeps in an `error` child.
+const refusalOf = (reply: Stanza): PairingRefused => {
+    const error = (Array.isArray(reply.content) ? (reply.content as unknown[]) : []).find((child) => isStanza(child) && child.tag === "error");
+    const attrs = isStanza(error) ? error.attrs : {};
+    return new PairingRefused(`${attrs.text ?? "error"} (${attrs.code ?? "no code"})`);
+};
+
 // Starts listening before the request goes out, so a fast reply is not missed. The link-code request is the only
 // fire-and-forget iq an unpaired socket sends, so the first iq reply nobody awaits is its answer: a `result` accepts
 // it, an `error` refuses it. `cancel` stops listening once the request itself failed.
@@ -39,13 +46,9 @@ export const awaitPairingAnswer = (ws: FrameSource, timeoutMs: number): { readon
             if (frame.attrs.type === "result") {
                 stop();
                 resolve("accepted");
-                return;
-            }
-            if (frame.attrs.type === "error") {
+            } else if (frame.attrs.type === "error") {
                 stop();
-                const error = (Array.isArray(frame.content) ? (frame.content as unknown[]) : []).find((child) => isStanza(child) && child.tag === "error");
-                const attrs = isStanza(error) ? error.attrs : {};
-                reject(new PairingRefused(`${attrs.text ?? "error"} (${attrs.code ?? "no code"})`));
+                reject(refusalOf(frame));
             }
         };
         const timer = setTimeout(() => {

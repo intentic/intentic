@@ -8,14 +8,10 @@ import {
     dockerReady as dockerReadyProbe,
     onPendingFix,
     onPendingRecreate,
-    onPendingSetup,
     onPendingSync,
     onPrefetch,
-    onQuitting,
     onRun,
-    onSetupStop,
     onUpdate,
-    quitReady,
     updateInstall,
     updateState,
     type RunEvent,
@@ -37,7 +33,6 @@ import { titleTheSetup } from "./title";
 import { listenForAnswers } from "../processes";
 import { tellPcSetup } from "../onboarding/pcProcess";
 import { tellDeviceWork } from "./processes/deviceProcesses";
-import { tellSetups } from "./processes/setupAsProcess";
 
 // THIS COMPUTER, AS THE APP ITSELF SEES IT: its sandboxes, its machine agent, its Docker engine, and the work the app runs
 // on it (a sandbox's setup handed over from the workspace, a sync enrollment, a sandbox recreated, resized or fixed).
@@ -48,13 +43,14 @@ import { tellSetups } from "./processes/setupAsProcess";
 // sandboxes' verbs (sandboxes.ts), a sync enrollment (sync.ts), the recovery panel's fix (fix.ts) and, on Intentic OS,
 // the system itself (intenticOs/system.ts) and the drives plugged in (intenticOs/drives/). This one starts them.
 //
-// Only the app's main window TAKES WORK (`takesWork`): a setup, a recreate, a sync or a fix the app parked for it, and the
-// Docker start a launch asked for. Every other local window draws the same view of the machine and runs its verbs, but
-// leaves parked work to the main window, which runs it whether or not it is on screen: each run is a process on both
-// faces' rails, answered from either (src/processes.ts), and the app shows nobody anything for it (windows/present.rs).
+// Only the app's main window TAKES WORK (`takesWork`): a recreate, a sync or a fix the app parked for it, and the Docker
+// start a launch asked for; it alone draws the setup the app runs (setup.ts). Every other local window draws the same view
+// of the machine and runs its verbs, but leaves parked work to the main window, which runs it whether or not it is
+// on screen: each run is a process on both faces' rails, answered from either (src/processes.ts), and the app shows
+// nobody anything for it (windows/present.rs).
 
 export interface DeviceOptions {
-    /** This is the app's main window, which the app parks setups, recreates, syncs, fixes and a sleeping engine for. */
+    /** This is the app's main window, which the app parks recreates, syncs, fixes and a sleeping engine for. */
     readonly takesWork: boolean;
 }
 
@@ -112,19 +108,12 @@ const restartAgent = async (): Promise<void> => {
 // Every event of every run is kept for the page, but the setup's markers, which are its own protocol and not output.
 // A fix's lines also build its view as they arrive.
 const onRunEvent = (event: RunEvent): void => {
-    const marker = event.run === `setup` && setup.takeSetupEvent(event);
-    if (!marker) {
+    if (event.run === `setup`) {
+        setup.recordSetup(event);
+    } else {
         runs.record(event);
     }
     fixing.foldFix(event);
-};
-
-// The app is quitting with a setup running: the window running it says where it was left, then lets the app go (it waits
-// a moment for that, windows.rs `quit_now`). Any other window has nothing to say, and says nothing.
-const onQuit = async (): Promise<void> => {
-    if (await setup.abandonOnQuit()) {
-        await quitReady();
-    }
 };
 
 // Probed beside everything else, since it's slowest on the machines it matters for. `desktop_app_opened` waits for it,
@@ -133,26 +122,21 @@ const probeDocker = async (): Promise<void> => {
     const answer = await dockerReadyProbe();
     machine.dockerReady.value = answer;
     track(`desktop_app_opened`, { dockerReady: answer });
-    setup.replanForDocker();
 };
 
 // The work the app parked for the main window: a link that arrived while it was opening is picked up once, by whichever
-// of the event or this read finds it first. The engine is woken as soon as a setup is ruled out, since a setup starts
-// Docker itself; a fresh link outranks a setup resumed from an earlier restart.
+// of the event or this read finds it first. The engine is woken as soon as a setup just handed over is ruled out, since
+// its run starts Docker itself; one a restart left finds it waking.
 const takeParkedWork = async (): Promise<void> => {
     void probeDocker();
-    const handover = setup.loadPending();
-    void handover.then(() => docker.wakeDockerIfNeeded(setup.pending.value !== undefined));
-    await Promise.all([handover, sandboxes.drainRecreate(), sync.drainSync(), fixing.drainFix()]);
-    if (setup.pending.value === undefined) {
-        await setup.loadResumable();
-    }
+    const setups = setup.followSetup();
+    void setups.then(() => docker.wakeDockerIfNeeded(setup.setupMode.value && setup.resumedHow.value === undefined));
+    await Promise.all([setups, sandboxes.drainRecreate(), sync.drainSync(), fixing.drainFix()]);
 };
 
 // The main window's runs told to the app's one list as they change, and answered from either face.
 const tellRuns = (): void => {
     void listenForAnswers();
-    tellSetups();
     fixing.tellFixes();
     sync.answerSyncs();
     sandboxes.answerRecreates();
@@ -178,17 +162,12 @@ const startOnce = async (options: DeviceOptions): Promise<void> => {
         onUpdate((stage) => (update.value = stage)),
         onEngineMove(engine.hearEngineMove),
         onOsRun(system.hearOsRun),
-        onQuitting(() => void onQuit()),
     ];
     const parked = options.takesWork
         ? [
-              onPendingSetup(() => void setup.loadPending()),
               onPendingRecreate(() => void sandboxes.drainRecreate()),
               onPendingSync(() => void sync.drainSync()),
               onPendingFix(() => void fixing.drainFix()),
-              // The setup page took a sandbox to a machine of ours, or its reader called the install off there: the
-              // install here stops, or the setup waiting on this PC is given up, if this window holds one.
-              onSetupStop((sandboxId) => void setup.stopForPage(sandboxId)),
               // The sandbox image fetched ahead of a setup (prefetch.rs) has ended: heard by every window, told once.
               onPrefetch((ended) => track(`desktop_image_prefetch`, { ...ended })),
           ]

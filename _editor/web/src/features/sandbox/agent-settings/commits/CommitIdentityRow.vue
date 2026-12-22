@@ -16,7 +16,7 @@ import { COMMIT_IDENTITY_KEY, useCommitIdentity } from "../../../../models/sandb
 const { attribution } = defineProps<{ attribution: CommitAttribution }>();
 
 const t = useT();
-const { supported, state, setIdentity, saving, saveRefusal, refusal } = inject(COMMIT_IDENTITY_KEY, useCommitIdentity, true);
+const { state, setIdentity, saving, saveRefusal, refusal } = inject(COMMIT_IDENTITY_KEY, useCommitIdentity, true);
 
 const kept = computed(() => state.value?.identity);
 // The owner's connected git account, offered while they have set nothing; its noreply address where the account keeps its
@@ -95,92 +95,89 @@ const rowRefusal = computed(() => (open.value ? undefined : refusal.value));
 </script>
 
 <template>
-    <!-- compat(daemon<1.395.0): the settings.commitIdentity routes. An older daemon keeps no commit identity, so it is not offered. -->
-    <template v-if="supported">
-        <Row icon="user" :title="t(`sandbox.agentCommitAuthor.yours`)" :description data-commit-identity>
-            <template #control>
-                <span v-if="state === undefined" class="skeleton block h-5 w-40 rounded" aria-hidden="true" />
-                <!-- The value is the press that changes it, as a profile's facts are: no box at rest, the wash on hover. Pulled out by its
-                     own padding so the words keep the row's edge, and allowed that much wider than its cluster, or it clips them. -->
-                <button
-                    v-else-if="kept !== undefined"
-                    :ref="setAnchor"
-                    type="button"
-                    :aria-label="t(`sandbox.agentCommitAuthor.change`)"
-                    :aria-expanded="open"
-                    class="-mx-2 flex min-w-0 max-w-[calc(100%+1rem)] cursor-pointer flex-col items-end rounded-md px-2 py-1 text-right transition-colors hover:bg-content/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500"
-                    data-commit-identity-value
-                    @click="edit"
-                >
-                    <span class="max-w-full truncate text-sm text-content">{{ kept.name }}</span>
-                    <span class="max-w-full truncate text-xs text-muted">{{ kept.email }}</span>
-                </button>
-                <!-- The connected account's name and address, set as the value will be once kept and a step quieter until then, so
-                     "Use these" names what is beside it and its press leaves the words where they are. -->
-                <template v-else-if="suggested !== undefined">
-                    <span class="flex min-w-0 max-w-full flex-col items-end text-right" data-commit-identity-suggested>
-                        <span class="max-w-full truncate text-sm text-muted">{{ suggested.name }}</span>
-                        <span class="max-w-full truncate text-xs text-subtle">{{ suggested.email }}</span>
-                    </span>
-                    <!-- The extra room sits on the buttons' leading side, so where the cluster wraps the words keep the right edge. -->
-                    <span :ref="setAnchor" class="ml-2 inline-flex">
-                        <Button :label="t(`sandbox.agentCommitAuthor.typeAnother`)" size="small" tier="boring" :disabled="saving" @click="edit" />
-                    </span>
-                    <Button
-                        :label="t(`sandbox.agentCommitAuthor.useSuggested`)"
-                        size="small"
-                        :tier="used ? `accent` : `boring`"
-                        :loading="saving && !open"
-                        :disabled="saving"
-                        @click="useSuggested"
-                    />
-                </template>
-                <span v-else :ref="setAnchor" class="inline-flex">
-                    <Button :label="t(`sandbox.agentCommitAuthor.set`)" size="small" :tier="used ? `accent` : `boring`" @click="edit" />
+    <Row icon="user" :title="t(`sandbox.agentCommitAuthor.yours`)" :description data-commit-identity>
+        <template #control>
+            <span v-if="state === undefined" class="skeleton block h-5 w-40 rounded" aria-hidden="true" />
+            <!-- The value is the press that changes it, as a profile's facts are: no box at rest, the wash on hover. Pulled out by its
+                 own padding so the words keep the row's edge, and allowed that much wider than its cluster, or it clips them. -->
+            <button
+                v-else-if="kept !== undefined"
+                :ref="setAnchor"
+                type="button"
+                :aria-label="t(`sandbox.agentCommitAuthor.change`)"
+                :aria-expanded="open"
+                class="-mx-2 flex min-w-0 max-w-[calc(100%+1rem)] cursor-pointer flex-col items-end rounded-md px-2 py-1 text-right transition-colors hover:bg-content/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500"
+                data-commit-identity-value
+                @click="edit"
+            >
+                <span class="max-w-full truncate text-sm text-content">{{ kept.name }}</span>
+                <span class="max-w-full truncate text-xs text-muted">{{ kept.email }}</span>
+            </button>
+            <!-- The connected account's name and address, set as the value will be once kept and a step quieter until then, so
+                 "Use these" names what is beside it and its press leaves the words where they are. -->
+            <template v-else-if="suggested !== undefined">
+                <span class="flex min-w-0 max-w-full flex-col items-end text-right" data-commit-identity-suggested>
+                    <span class="max-w-full truncate text-sm text-muted">{{ suggested.name }}</span>
+                    <span class="max-w-full truncate text-xs text-subtle">{{ suggested.email }}</span>
                 </span>
+                <!-- The extra room sits on the buttons' leading side, so where the cluster wraps the words keep the right edge. -->
+                <span :ref="setAnchor" class="ml-2 inline-flex">
+                    <Button :label="t(`sandbox.agentCommitAuthor.typeAnother`)" size="small" tier="boring" :disabled="saving" @click="edit" />
+                </span>
+                <Button
+                    :label="t(`sandbox.agentCommitAuthor.useSuggested`)"
+                    size="small"
+                    :tier="used ? `accent` : `boring`"
+                    :loading="saving && !open"
+                    :disabled="saving"
+                    @click="useSuggested"
+                />
             </template>
-        </Row>
-        <RowNote v-if="rowRefusal !== undefined" variant="block"><Notice :of="rowRefusal" /></RowNote>
+            <span v-else :ref="setAnchor" class="inline-flex">
+                <Button :label="t(`sandbox.agentCommitAuthor.set`)" size="small" :tier="used ? `accent` : `boring`" @click="edit" />
+            </span>
+        </template>
+    </Row>
+    <RowNote v-if="rowRefusal !== undefined" variant="block"><Notice :of="rowRefusal" /></RowNote>
 
-        <ResponsiveOverlay
-            v-model="open"
-            :anchor
-            :header="t(`sandbox.agentCommitAuthor.yours`)"
-            side="bottom"
-            cross="end"
-            panel-class="w-pop-sm"
-            padded
-            titled
-        >
-            <form ref="form" class="flex flex-col gap-3" data-commit-identity-editor @submit.prevent="save">
-                <label class="flex flex-col gap-1">
-                    <span class="ui-field-label">{{ t(`sandbox.agentCommitAuthor.name`) }}</span>
-                    <input v-model="name" type="text" autocomplete="name" spellcheck="false" maxlength="120" :class="ui.input({ size: `sm` })" />
-                </label>
-                <label class="flex flex-col gap-1">
-                    <span class="ui-field-label">{{ t(`sandbox.agentCommitAuthor.email`) }}</span>
-                    <input v-model="email" type="email" autocomplete="email" spellcheck="false" maxlength="254" :class="ui.input({ size: `sm` })" />
-                    <!-- Where the address is typed, the one thing to know before typing it. -->
-                    <span class="text-2xs text-subtle">{{ t(`sandbox.agentCommitAuthor.emailNote`) }}</span>
-                </label>
-                <Notice v-if="saveRefusal !== undefined" :of="saveRefusal" />
-                <div class="flex items-center gap-2">
-                    <!-- Starts a removal, so quiet and danger-toned, apart from the pair that keeps or drops the edit. -->
-                    <Button
-                        v-if="kept !== undefined"
-                        :label="t(`sandbox.agentCommitAuthor.forget`)"
-                        size="small"
-                        tier="quiet"
-                        tone="danger"
-                        :disabled="saving"
-                        data-commit-identity-forget
-                        @click="write(null)"
-                    />
-                    <span class="flex-1" />
-                    <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="open = false" />
-                    <Button type="submit" tier="accent" size="small" :label="t(`ui.action.save`)" :loading="saving" :disabled="!savable || saving" />
-                </div>
-            </form>
-        </ResponsiveOverlay>
-    </template>
+    <ResponsiveOverlay
+        v-model="open"
+        :anchor
+        :header="t(`sandbox.agentCommitAuthor.yours`)"
+        side="bottom"
+        cross="end"
+        panel-class="w-pop-sm"
+        padded
+        titled
+    >
+        <form ref="form" class="flex flex-col gap-3" data-commit-identity-editor @submit.prevent="save">
+            <label class="flex flex-col gap-1">
+                <span class="ui-field-label">{{ t(`sandbox.agentCommitAuthor.name`) }}</span>
+                <input v-model="name" type="text" autocomplete="name" spellcheck="false" maxlength="120" :class="ui.input({ size: `sm` })" />
+            </label>
+            <label class="flex flex-col gap-1">
+                <span class="ui-field-label">{{ t(`sandbox.agentCommitAuthor.email`) }}</span>
+                <input v-model="email" type="email" autocomplete="email" spellcheck="false" maxlength="254" :class="ui.input({ size: `sm` })" />
+                <!-- Where the address is typed, the one thing to know before typing it. -->
+                <span class="text-2xs text-subtle">{{ t(`sandbox.agentCommitAuthor.emailNote`) }}</span>
+            </label>
+            <Notice v-if="saveRefusal !== undefined" :of="saveRefusal" />
+            <div class="flex items-center gap-2">
+                <!-- Starts a removal, so quiet and danger-toned, apart from the pair that keeps or drops the edit. -->
+                <Button
+                    v-if="kept !== undefined"
+                    :label="t(`sandbox.agentCommitAuthor.forget`)"
+                    size="small"
+                    tier="quiet"
+                    tone="danger"
+                    :disabled="saving"
+                    data-commit-identity-forget
+                    @click="write(null)"
+                />
+                <span class="flex-1" />
+                <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="open = false" />
+                <Button type="submit" tier="accent" size="small" :label="t(`ui.action.save`)" :loading="saving" :disabled="!savable || saving" />
+            </div>
+        </form>
+    </ResponsiveOverlay>
 </template>

@@ -45,9 +45,6 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     { path: "sandbox-secrets.json", portability: "secret" },
     { path: "capability-secrets.json", portability: "secret" },
     { path: "extension-secrets.json", portability: "secret" },
-    // The pairing secrets people minted at other sandboxes so this one may route there as them (the daemon's
-    // account-routing/route-secrets.ts).
-    { path: "route-secrets.json", portability: "secret" },
     // This sandbox's one inbound wake secret, which every contact granted `wake` holds, and the wake secrets contacts
     // handed it (the daemon's s2s/contacts/s2s-secrets.ts).
     { path: "s2s-secrets.json", portability: "secret" },

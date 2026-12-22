@@ -132,5 +132,5 @@ export const agentProcedures = (state: HostState, folder: HostFolder) =>
             return { stopped: true };
         },
         commands: ({ agent }) => ({ commands: [...(state.commands.get(agent ?? ``) ?? [])] }),
-        refusals: () => ({ refusals: {} }),
+        refusals: () => ({ refusals: {}, switchOffs: {} }),
     }) satisfies FixtureRouter[`agent`];

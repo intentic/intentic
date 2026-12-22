@@ -33,7 +33,7 @@ export const servicesContract = {
             path: "/access/services/{id}",
             summary: "Delete a service",
             description:
-                "Removes the service. Refused while an automation, a sender rule, an inbound link or a control token still runs as it; point them elsewhere first.",
+                "Removes the service. Refused while an automation, a sender rule, a contact or a control token still runs as it; point them elsewhere first.",
         })
         .input(ServiceIdParamSchema)
         .output(OkSchema),

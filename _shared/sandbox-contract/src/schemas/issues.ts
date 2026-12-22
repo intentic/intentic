@@ -97,7 +97,7 @@ export const IssueSenderSchema = z.object({
 });
 export type IssueSender = z.infer<typeof IssueSenderSchema>;
 
-// POSTed to /account/report by another of the owner's sandboxes, under a pass (sandbox-contract policy/sandbox-pass.ts).
+// A `report` message from another of the owner's sandboxes (s2s-wire.ts S2sReportPayloadSchema).
 // Only what groups: an agent's problem is a `detection` (or a `crash` with a stack), never an ungrouped `report`, so five
 // sandboxes seeing one broken thing fold into one issue. `times` carries repeats the sender folded while it could not
 // deliver.

@@ -16,7 +16,7 @@ import { promptCacheAnswer } from "./prompt-cache-log.js";
 
 // THE DIAGNOSTICS QUERIES, answered: read-only questions over what the daemon already recorded, each worded as text to
 // be read. One function behind every door that asks them (schemas/diagnostics.ts): the `diagnostics` tools a turn
-// mounts (diagnostics-tools.ts), the `diagnostics` command (diagnostics.routes.ts), a linked sandbox reading this one's
+// mounts (diagnostics-tools.ts), the `diagnostics` command (diagnostics.routes.ts), a contact reading this one's
 // records (links/link-records.ts) and a conversation's bundle. None can write, delete, or reach outside historyRoot (its
 // logs, activity.jsonl, boot-history.json) and the spend ledger. Secret masking happens in agent-redaction.ts, not here.
 

@@ -13,8 +13,7 @@ import { settingUp } from "../../../models/sandbox/live/settingUp";
 // edits), for app/analytics.ts. While a sandbox is open
 // nothing is sent until its settings have answered: a sandbox that said no is not recorded while its first screen loads.
 // Outside any sandbox (signing in, the account's own settings, before one was ever opened) the person's own choice is
-// the whole answer. A daemon older than the switch has no field, which means allowed, as it did before.
-
+// the whole answer.
 //
 // ASKED ONCE PER CONNECTION, KEPT FOR THE PAGE (2026-10-28). The gate first asks at boot, before the daemon is reachable,
 // and it used to ask only once per sandbox for the page's life: a read that failed there (the box still waking, the
@@ -58,8 +57,7 @@ export const sandboxAnalyticsGate = (routeName: Readonly<Ref<string>>): Analytic
                 }
                 return false;
             }
-            // compat(daemon<1.335.0): `productAnalytics` in settings
-            return settings.productAnalytics !== false;
+            return settings.productAnalytics;
         },
         // A switch of sandbox or route, the daemon becoming reachable, and every cache event: the settings answering, or
         // an optimistic flip of the switch before its write lands.

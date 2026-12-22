@@ -1,10 +1,12 @@
 import type { ControlScope } from "@intentic/sandbox-contract/policy/control-scopes";
+import type { S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
-import { accessPath } from "../../../models/sandbox/sandboxNav";
-import { type GroupKey, type MapNode, type Principal, REST_ID } from "./reachModel";
+import { grantsLine } from "../../../models/messages/grantWords";
+import { accessPath, messagesPath } from "../../../models/sandbox/sandboxNav";
+import { contactId, type GroupKey, type MapNode, type Principal, REST_ID } from "./reachModel";
 
 // The map's words and marks for the model's ids: the model stays language-free, and every surface of the map (the stage,
 // the caption) names a thing through here, so the two cannot call one node two names.
@@ -76,7 +78,7 @@ const INERT_WORDS = {
     invite: () => t(`sandbox.sandboxMap.inertInvite`),
 } as const;
 
-/** The role a link's tasks wear, by its name on the card. */
+/** The role a contact's tasks wear, by its name on the card. */
 export type RoleName = (id: string) => string;
 
 /** The one line under a principal's name: what it may do, or why it holds nothing. */
@@ -87,14 +89,16 @@ export const principalLine = (principal: Principal, roleName: RoleName): string 
     if (principal.kind === `token`) {
         return SCOPE_WORDS[principal.scope ?? `read`]();
     }
-    if (principal.kind === `link`) {
-        return principal.actsAs === undefined ? t(`sandbox.sandboxMap.noRole`) : t(`sandbox.sandboxMap.asRole`, { role: roleName(principal.actsAs) });
+    if (principal.kind === `contact`) {
+        const grants: S2sGrantsInput = principal.grants ?? {};
+        const actsAs = grants.task?.actsAs;
+        return actsAs === undefined ? grantsLine(grants) : t(`sandbox.sandboxMap.asRole`, { role: roleName(actsAs) });
     }
     const tier = TIER_WORDS[principal.tier ?? `viewer`]();
     return principal.status === `invited` ? t(`sandbox.sandboxMap.invitedLine`, { role: tier }) : tier;
 };
 
-/** A principal's name: the part of an address before the `@` reads as the person; a token or link by its label. */
+/** A principal's name: the part of an address before the `@` reads as the person; a token or contact by its label. */
 export const principalName = (principal: Principal): string => {
     if (principal.kind !== `person`) {
         return principal.label;
@@ -102,6 +106,10 @@ export const principalName = (principal: Principal): string => {
     const at = principal.label.lastIndexOf(`@`);
     return at <= 0 ? principal.label : principal.label.slice(0, at);
 };
+
+/** Where what a principal may do is changed: a contact's grants beside its conversation, everyone else's under Access. */
+export const principalPath = (principal: Principal): string =>
+    principal.kind === `contact` ? messagesPath(principal.id.slice(contactId(``).length)) : here(page.sandboxSettings(`access`));
 
 /**
  * Where a node is changed, for the caption's one action, in the reader's own frame and sandbox; undefined where nothing

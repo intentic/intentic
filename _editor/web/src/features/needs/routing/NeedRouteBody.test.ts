@@ -29,18 +29,14 @@ const contacts: ContactPairingApi = {
         return unstubbed<S2sContact>(`contact`, { id: `c-here` });
     },
 };
-// Whether this sandbox's daemon takes contacts.
-const takesContacts = ref(true);
 const user = ref<{ email: string } | null>({ email: `Ada@Acme.test` });
-const active = ref({ id: `sbx-here`, name: `ops` });
 const sandboxes = ref([
     { id: `sbx-here`, name: `ops`, daemonUrl: `https://sandbox-aaaaaaaaaaaa.sbx.test` },
     { id: `sbx-far`, name: `app`, daemonUrl: `https://sandbox-bbbbbbbbbbbb.sbx.test` },
 ]);
 jest.doMock(`../../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
 jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
-jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, sandboxes }) }));
-jest.doMock(`../../../client/sandbox/useDaemonRoutes`, () => ({ supportsRoute: () => takesContacts.value }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ sandboxes }) }));
 jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => false) }) }));
 jest.doMock(`../needAnswer`, () => ({
     useNeedAnswer: () => ({
@@ -95,7 +91,6 @@ const allowButton = (el: HTMLElement) => [...el.querySelectorAll(`button`)].find
 beforeEach(() => {
     calls.length = 0;
     answer.mutateAsync.mockClear();
-    takesContacts.value = true;
     user.value = { email: `Ada@Acme.test` };
 });
 
@@ -106,14 +101,6 @@ it("pairs the two sandboxes as the person's contacts, then answers the need, on 
     await waitFor(() => expect(calls).toContain(`answer`));
     expect(calls).toEqual([`identity`, `pair sbx-far person`, `keep person`, `answer`]);
     expect(answer.mutateAsync).toHaveBeenCalledWith({ id: `need-7`, answer: { kind: `approve` } });
-    done();
-});
-
-it("offers no press on a sandbox from before contacts, and says to update it", () => {
-    takesContacts.value = false;
-    const { el, done } = mount();
-    expect(allowButton(el)).toBeUndefined();
-    expect(el.querySelector(`[data-route-old]`)?.textContent).toContain(`ops runs a build too old`);
     done();
 });
 

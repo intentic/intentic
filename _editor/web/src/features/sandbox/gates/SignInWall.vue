@@ -22,7 +22,7 @@ import { finishOnHome } from "../../../models/sandbox/finishOnHome";
 // The sign-in overlay, in its three states. CHOOSE: useGoogleIdentity raised `needsSignIn`, so Google's button is
 // up, and a passkey is offered beside it when the daemon has one for this origin. An account that signs in by email has
 // its own row ("Continue as"), which spends the platform's identity assertion; for one with no Google sign-in at all the
-// prompt alone raises this wall and Google is never shown. A daemon too old to take the assertion is said by name, as is
+// prompt alone raises this wall and Google is never shown. A sandbox that does not take the assertion is said by name, as is
 // a refusal the last one met. STEP-UP: a proof was taken but the sandbox requires a passkey: confirm with the one held,
 // or add a first one; the owner may spend a recovery code instead. Every ceremony ends in a session handed back through
 // the prompt. Two Google surfaces, since Google's button does nothing inside the desktop app's webview: that window
@@ -93,8 +93,8 @@ const roadNotice = computed<NoticeModel | undefined>(() => {
 // A refusal from a press here, else what the email road met before the wall went up; the step-up says only its own.
 const shownNotice = computed(() => notice.value ?? roadNotice.value);
 const cardNotice = computed(() => (stepUp.value ? notice.value : shownNotice.value));
-// A daemon from before email sign-in, for an account with no other way in: the gap, named, with who closes it.
-// compat(daemon<1.333.0): `email` among /health signIn.proofs
+// A sandbox that takes no email proof, for an account with no other way in: the gap, named, with who closes it. The wall
+// goes up before the sandbox's version is known, so for one below the floor this note is what the too-old page would say.
 const outdatedNote = computed(() =>
     emailRoad.value?.kind === `outdated` ? (isOwner.value ? t(`sandbox.signInWall.emailNeedsUpdateOwner`) : t(`sandbox.signInWall.emailNeedsUpdate`)) : undefined,
 );

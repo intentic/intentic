@@ -22,8 +22,8 @@ describe(`RAW_JSON_ROUTES`, () => {
     });
 
     it(`has a path every {param} of which is filled and encoded as one segment`, () => {
-        expect(rawRouteUrl(`DELETE /system/links/{id}`, { id: `my laptop/1` })).toBe(`/system/links/my%20laptop%2F1`);
-        expect(rawRouteUrl(`POST /system/links/{id}/requests/{request}`, { id: `l 1`, request: `r1` })).toBe(`/system/links/l%201/requests/r1`);
+        expect(rawRouteUrl(`GET /fleet/{handle}/bundle`, { handle: `my laptop/1` })).toBe(`/fleet/my%20laptop%2F1/bundle`);
+        expect(rawRouteUrl(`GET /s2s/messages/{id}/files/{name}`, { id: `m 1`, name: `plan.md` })).toBe(`/s2s/messages/m%201/files/plan.md`);
     });
 });
 

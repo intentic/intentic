@@ -124,8 +124,8 @@ const pair = async ({ a, b }: Pair, grants: S2sGrantsInput, as?: string): Promis
 
 const AgentsSchema = z.looseObject({ agents: z.array(z.looseObject({ id: z.string() })) });
 
-// One conversation with its transcript, as b's own link doors read it.
-const doorsRead = async ({ taking }: Pair, handle: string) =>
+// One conversation with its transcript, as b reads it itself.
+const readThere = async ({ taking }: Pair, handle: string) =>
     z.looseObject({}).parse((await fleetReadAs(taking, sandboxReader(taking), { handle, query: { transcript: "1" } })).body);
 const idsOf = (value: unknown): string[] => AgentsSchema.parse(value).agents.map((agent) => agent.id).toSorted();
 
@@ -173,7 +173,7 @@ describe("a session", () => {
 });
 
 describe("records", () => {
-    test("are refused in words without the grant, and answered as the link doors answer with it", async () => {
+    test("are refused in words without the grant, and answered as this sandbox's own reads are with it", async () => {
         const pairing = await sandboxes();
         const { a, b } = pairing;
         const { row, theirs } = await pair(pairing, {});
@@ -185,10 +185,10 @@ describe("records", () => {
         const roster = await client.call(row, "records.fleet", {});
         // A private conversation is read by its readers alone: the sandbox's own reads pass none.
         expect(roster.ok ? idsOf(roster.value) : roster).toEqual(["open-talk"]);
-        // The very answer b's link doors give the same read.
-        const linkDoors = await doorsRead(pairing, "open-talk");
-        expect(linkDoors).toMatchObject({ agent: { id: "open-talk" }, transcript: { total: expect.any(Number) } });
-        expect(await client.call(row, "records.show", { handle: "open-talk", query: { transcript: "1" } })).toEqual({ ok: true, value: linkDoors });
+        // The very answer b's own read gives.
+        const own = await readThere(pairing, "open-talk");
+        expect(own).toMatchObject({ agent: { id: "open-talk" }, transcript: { total: expect.any(Number) } });
+        expect(await client.call(row, "records.show", { handle: "open-talk", query: { transcript: "1" } })).toEqual({ ok: true, value: own });
         expect(await client.call(row, "records.show", { handle: "sealed-talk" })).toMatchObject({ ok: false, status: 404, body: { message: expect.stringContaining("No conversation answers") } });
         const bundle = await client.call(row, "records.bundle", { handle: "open-talk" });
         expect(ConversationBundleSchema.parse(bundle.ok ? bundle.value : bundle)).toMatchObject({ kind: "intentic.conversation-bundle", conversation: "open-talk" });
@@ -220,7 +220,7 @@ describe("records", () => {
         });
     });
 
-    test("`agents --on` and `diagnostics --on` go to a contact by its name before any link", async () => {
+    test("`agents --on` and `diagnostics --on` go to a contact by its name or its id", async () => {
         const pairing = await sandboxes();
         const { b } = pairing;
         const { theirs } = await pair(pairing, {});
@@ -234,16 +234,12 @@ describe("records", () => {
 
         await b.s2s.contacts.change(theirs, (held) => ({ ...held, grants: { ...held.grants, records: true } }));
         expect(idsOf((await read("/fleet?on=b")).body)).toEqual(["open-talk"]);
-        expect(await read("/fleet/open-talk?on=b&transcript=1")).toEqual({ status: 200, body: await doorsRead(pairing, "open-talk") });
+        expect(await read("/fleet/open-talk?on=b&transcript=1")).toEqual({ status: 200, body: await readThere(pairing, "open-talk") });
         expect(await read("/fleet/nobody-here?on=b")).toMatchObject({ status: 404, body: { message: expect.stringContaining("No conversation answers") } });
         expect(await read("/fleet/open-talk/bundle?on=b")).toMatchObject({ status: 200, body: { kind: "intentic.conversation-bundle", conversation: "open-talk" } });
         const timeline = await read("/diagnostics", { method: "POST", body: JSON.stringify({ query: "timeline", conversationId: "open-talk", on: "b" }) });
         expect(timeline).toMatchObject({ status: 200, body: { sandbox: "b", text: expect.stringContaining("open-talk") } });
 
-        // A link card the owner holds by that name keeps it: the contact named "b" no longer answers for "b", only by its id.
-        await pairing.asking.capabilities.upsert({ id: "b", kind: "link", config: { url: `http://${b.host}`, token: "ilk_not-a-token" } });
-        // (The card's own door here is no link door, so it answers 404: what matters is that the card was asked.)
-        expect(await read("/fleet?on=b")).toEqual({ status: 404, body: { ok: false, message: "it answered 404" } });
         const [contact] = await pairing.a.s2s.contacts.list();
         expect(idsOf((await read(`/fleet?on=${contact?.id ?? ""}`)).body)).toEqual(["open-talk"]);
     });

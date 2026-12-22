@@ -1306,9 +1306,6 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         if (route === "POST /children/delegate") {
             return { status: 200, body: { ok: true, id: "linked-1", note: "Handed to Ops." } };
         }
-        if (route === "GET /children/links") {
-            return { status: 200, body: { ok: true, links: [] } };
-        }
         return raised({ state: "open", message: "Asked.", need: OPEN_NEED })(seen);
     };
     const routes = (): string[] => server.seen.map((seen) => `${seen.method} ${seen.path}`);
@@ -1390,7 +1387,7 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         expect(bodies).toEqual([
             { ask: { kind: "redirect", target: "ops" }, why: "it is about ops" },
             { ask: { kind: "contact", action: "add", address: "billing.acme.example", note: "From ops." } },
-            { ask: { kind: "capability", entry: "link", target: "billing" } },
+            { ask: { kind: "contact-pair", sandbox: "billing" } },
         ]);
         server.seen.length = 0;
         expect((await run(server.port, "contacts", ["add", "billing", "--note", "x"])).code).toBe(2);
@@ -1404,6 +1401,6 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         expect(listed.stdout).toContain("c-ops  Ops  ops.acme.example  accepted  the sandbox");
         expect(listed.stdout).toContain("    may here: message");
         expect(listed.stdout).toContain("    lets this sandbox there: message, task");
-        expect(routes()).toEqual(["GET /s2s/contacts", "GET /children/links"]);
+        expect(routes()).toEqual(["GET /s2s/contacts"]);
     });
 });

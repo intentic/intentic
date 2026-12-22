@@ -5,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useTier } from "../../../client/sandbox/useTier";
-import { farSandboxNote, pairableSandboxes } from "../../../components/linkPairing";
+import { farSandboxNote, pairableSandboxes } from "../../../components/ownSandboxes";
 import { pairContact } from "../../../components/contactPairing";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { useMessagesApi } from "../../../models/messages/messagesApi";

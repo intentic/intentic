@@ -893,7 +893,7 @@ pub fn open_home_later(
 }
 
 /// The main window built where nobody sees it, for work it runs out of sight: a setup the workspace draws on its own
-/// page (windows/links.rs `park_setup`). Showing it later is the swap every other road takes, onto a page already up.
+/// page (windows/links.rs `hand_over`). Showing it later is the swap every other road takes, onto a page already up.
 pub fn open_home_hidden_later(app: &AppHandle) {
     open_home_off_thread(app, None, None);
 }

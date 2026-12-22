@@ -14,7 +14,7 @@ import { decideContactTask } from "./taking.js";
 
 // The tasks contacts handed this sandbox, as the Messages tab reads them (contracts/contacts.contract.ts, schemas/s2s.ts): each shown to
 // whoever may use its contact (askers.ts mayUse), and a waiting one allowed or declined on its contact, by the owner or a
-// maintainer (the route's floor), as a link's waiting task was on Access ▸ Programs. And the other way: a task this
+// maintainer (the route's floor). And the other way: a task this
 // sandbox handed a contact, its live status asked of that contact by a `task.watch` call, for a person watching it here.
 
 // How much of a waiting task's words the list carries.

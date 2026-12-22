@@ -78,7 +78,7 @@ const AREA_BY_GROUP = new Map(Object.entries(AREAS));
 const SYSTEM_GROUPS: ReadonlySet<string> = new Set([`controlTokens`, `desktopSync`, `passkeys`, `peers`, `signIn`]);
 
 // Which part of the product a route belongs to. A procedure carries it as its first dotted segment (`system.info`); a
-// hand-written one carries it as the first segment of its path (`GET /system/links`), so both land in the row a reader
+// hand-written one carries it as the first segment of its path (`GET /system/sync/changes`), so both land in the row a reader
 // would look for rather than one row per verb. A name with neither is its own group, not a hole in the list.
 export const routeGroup = (route: string): string => {
     const path = route.includes(` `) ? route.slice(route.indexOf(` `) + 1) : undefined;

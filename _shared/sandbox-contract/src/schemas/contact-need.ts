@@ -4,6 +4,9 @@ import { S2S_NOTE_MAX, S2sAddressSchema, S2sGrantsSchema, S2sRefSchema } from ".
 // The `contact` need (schemas/needs.ts): an agent never makes or accepts a contact itself,
 // it raises a card a person presses. Its own module, importing only the identity shapes, since needs.ts is imported by
 // modules the s2s wire shapes import in turn. Re-exported from schemas/s2s.ts.
+// `contact` sends a request to an address or takes one waiting here. `contact-pair` (2026-12-22) makes one of the owner's
+// own sandboxes a contact at once, their editor being signed in to both: it has the owner's name for that sandbox where a
+// `contact` has an address, and what each may do is picked on the card.
 
 export const ContactNeedSchema = z.object({
     kind: z.literal("contact"),
@@ -24,3 +27,9 @@ export const ContactNeedAskSchema = z.object({
     note: z.string().max(S2S_NOTE_MAX).optional(),
 });
 export type ContactNeedAsk = z.infer<typeof ContactNeedAskSchema>;
+
+export const ContactPairNeedSchema = z.object({
+    kind: z.literal("contact-pair"),
+    sandbox: z.string().trim().min(1).max(300).describe("The owner's name for the one of their sandboxes to make a contact."),
+});
+export type ContactPairNeed = z.infer<typeof ContactPairNeedSchema>;

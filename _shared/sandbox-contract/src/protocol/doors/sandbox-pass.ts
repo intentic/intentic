@@ -24,7 +24,6 @@ export const SANDBOX_PASS_MAX_TTL_MS = 15 * 60_000;
 
 // The header a pass rides on the receiving daemon's `/account/` routes.
 export const SANDBOX_PASS_HEADER = "x-intentic-sandbox-pass";
-export { ROUTE_SECRET_HEADER } from "./pass-scopes.js";
 
 // One side of a report that crossed an organisation's line: the organisation, by its platform id and the name its admins
 // gave it. A side that belongs to none is left out.

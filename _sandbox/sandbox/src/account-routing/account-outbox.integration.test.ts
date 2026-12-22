@@ -2,12 +2,12 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectResolved } from "@intentic/api-contract/ingress";
-import type { AccountProblem, AccountReport } from "@intentic/sandbox-contract/schemas/issues";
-import { createRouteClient, type PlatformRouteCall, type RouteAnswer } from "./route-client.js";
+import type { AccountProblem } from "@intentic/sandbox-contract/schemas/issues";
+import { createRouteClient, type Delivery, type PlatformRouteCall, type RouteAnswer } from "./route-client.js";
 import { statePath } from "../state-paths.js";
 import { jsonAnswer } from "../http/cli-answer.js";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { accountOutboxOffWorkspaceStep, createAccountOutbox, type Delivery, drainWhenDue, type DropEntry, OUTBOX_KEEP_MS } from "./account-outbox.js";
+import { accountOutboxOffWorkspaceStep, createAccountOutbox, drainWhenDue, type DropEntry, OUTBOX_KEEP_MS, type ReportEntry } from "./account-outbox.js";
 
 // The sending half: what lands is gone, what cannot land waits and folds, what is refused for good is never retried,
 // and nothing waits longer than a week.
@@ -27,7 +27,7 @@ type Resolved = { ok: true; value: ProjectResolved } | Extract<RouteAnswer, { ok
 
 const harness = (answers: Delivery[], resolved: Resolved = { ok: true, value: TARGET }) => {
     let clock = 1_800_000_000_000;
-    const delivered: AccountReport[] = [];
+    const delivered: ReportEntry[] = [];
     const drops: DropEntry[] = [];
     const asked: PlatformRouteCall["input"][] = [];
     const queue = [...answers];
@@ -45,8 +45,8 @@ const harness = (answers: Delivery[], resolved: Resolved = { ok: true, value: TA
         logger: { info: () => {}, warn: () => {} },
         route,
         deliver: {
-            report: async (_target, body) => {
-                delivered.push(body);
+            report: async (_target, entry) => {
+                delivered.push(entry);
                 return queue.shift() ?? { status: 200, id: "issue-1" };
             },
             drop: async (_target, entry) => {
@@ -62,7 +62,7 @@ const harness = (answers: Delivery[], resolved: Resolved = { ok: true, value: TA
 test("a report that lands is delivered and nothing waits", async () => {
     const { outbox, delivered } = harness([{ status: 200, id: "f00d" }]);
     expect(await outbox.send("git@github.com:Acme/App.git", problem(), { conversationId: "brave-fox" })).toEqual({ state: "delivered", to: "app", id: "f00d" });
-    expect(delivered[0]).toEqual({ report: problem(), times: 1, conversationId: "brave-fox" });
+    expect(delivered[0]).toMatchObject({ report: problem(), times: 1, conversationId: "brave-fox" });
     expect(await outbox.list()).toHaveLength(0);
 });
 
@@ -138,11 +138,11 @@ test("a pass refused once is resolved again before giving up the try", async () 
     expect(delivered).toHaveLength(2);
 });
 
-test("a receiver too old for the door keeps the report and says to update it", async () => {
+test("a receiver from before contacts keeps the report and says to update it", async () => {
     const { outbox } = harness([{ status: 401, error: "unauthorized" }]);
     const outcome = await outbox.send("github.com/acme/app", problem());
     expect(outcome).toMatchObject({ state: "queued" });
-    expect(outcome.state === "queued" ? outcome.reason : "").toContain("too old");
+    expect(outcome.state === "queued" ? outcome.reason : "").toContain("update that sandbox");
 });
 
 test("what is refused for good is never kept: an unclaimed project, a bad body, a name that is no repository", async () => {

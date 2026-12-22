@@ -224,8 +224,6 @@ const followQuietly = async (): Promise<void> => {
     }
 };
 
-const answered = (raw: OnboardingCheck | undefined): raw is OnboardingCheck => raw !== undefined && raw.state !== `checking`;
-
 /** Where this PC's own setup stands, for This computer's rail tile (device/badge.ts `DeviceSigns.pc`). */
 export type PcStanding = `settingUp` | `needsYou` | `needsSetup`;
 
@@ -248,29 +246,7 @@ export const pcStanding = computed((): PcStanding | undefined => {
     }
 });
 
-/**
- * This PC's check as it stands, once it has answered: never undefined, never `checking`. What a setup handed over from the
- * workspace asks before it runs (device/setup.ts), and This device's card. The check is `ic docker prepare --dry-run`,
- * started at launch and bounded at two minutes (onboarding.rs `PREPARE_DEADLINE`); one that cannot answer answers
- * `unknown`. Rejects only when the app cannot be asked at all.
- */
-export const currentPcCheck = async (): Promise<OnboardingCheck> => {
-    await ensureListening();
-    const now = rawCheck.value;
-    if (answered(now)) {
-        return now;
-    }
-    return new Promise((resolve) => {
-        const stop = watch(rawCheck, (raw) => {
-            if (answered(raw)) {
-                stop();
-                resolve(raw);
-            }
-        });
-    });
-};
-
-/** This PC's own setup as the app tells it, live: what a handed-over setup parked behind it watches for its end. */
+/** This PC's own setup as the app tells it, live. */
 export const followPcSetup = (): Readonly<Ref<OnboardingSetup>> => {
     void followQuietly();
     return rawSetup;
@@ -278,8 +254,8 @@ export const followPcSetup = (): Readonly<Ref<OnboardingSetup>> => {
 
 /**
  * "Set up this PC": This computer's card (device/pcSetup/PcSetupCard.vue) and a handed-over setup that finds this PC not
- * ready start the same one setup (`ic docker prepare --yes`); a second press while it runs changes nothing. `from` names
- * the button, for the funnel.
+ * ready (src-tauri/src/handed_setup.rs) start the same one setup (`ic docker prepare --yes`); a second press while it runs
+ * changes nothing. `from` names the button, for the funnel.
  */
 export const setUpThisPc = async (from = `device`): Promise<void> => {
     await ensureListening();

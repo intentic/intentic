@@ -40,10 +40,19 @@ const run = (runId: string, conversations: readonly string[]): WorkflowRun => ({
 
 const reading = (sessions: SandboxMetrics[`sessions`]): SandboxMetrics => ({
     at: 1,
-    sandbox: { cores: 4, memoryBytes: 1, memoryLimitBytes: 16 * 1024 * MIB, loadAverage: [0, 0, 0], processes: 3 },
+    sandbox: {
+        cores: 4,
+        memoryBytes: 1,
+        memoryLimitBytes: 16 * 1024 * MIB,
+        memoryRoom: { reservedBytes: 0, personNeedBytes: 1, stallPercent: 0, stallLimitPercent: 20 },
+        loadAverage: [0, 0, 0],
+        processes: 3,
+    },
     daemon: { rssBytes: 1, heapUsedBytes: 1 },
     sessions,
     roles: {},
+    unattributed: { daemon: { processes: 1, rssBytes: 1 }, shared: { processes: 0, rssBytes: 0 }, unstamped: { processes: 0, rssBytes: 0, programs: [] } },
+    processTotal: { processes: 3, rssBytes: 1 },
 });
 
 describe(`which card a conversation's processes count on`, () => {

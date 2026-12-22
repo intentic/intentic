@@ -4,7 +4,6 @@ import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { packageRoot } from "@intentic/constants/node";
 import { projectedOutsideSubset, type ServedTool } from "@intentic/sandbox-contract/protocol/tool-schemas/served-tools";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
 import { accountsServer } from "../../../browser/tools/accounts-tools.js";
@@ -13,7 +12,6 @@ import { desktopRouter } from "../../../desktop/desktop-tools.js";
 import { jsExecutionServer } from "../../../execution/js-tool.js";
 import { createAudioServer } from "../../../hosts/audio/audio-tools.js";
 import { createCameraServer } from "../../../hosts/camera/camera-tools.js";
-import { linkMountsOf } from "../../../links/link-mounts.js";
 import { createDiagnosticsServer } from "../../../logs/diagnostics-tools.js";
 import { gateServer } from "../../../runtimes/daemon-tools/policy-gate-server.js";
 import { sdkServerDoor } from "../../../runtimes/daemon-tools/sdk-door.js";
@@ -74,12 +72,6 @@ const mounted = async (
     });
     return (await Promise.all(servers.map(doorListed))).flat();
 };
-
-const LINK = unread<Extract<Capability, { kind: "link" }>>("link", {
-    kind: "link",
-    id: "far",
-    config: unread("config", { name: "far" }),
-});
 
 const CONTACT = unread<ContactRow>("contact", {
     id: "contact-1",
@@ -165,7 +157,6 @@ const BUILT = {
         ),
     "hosts/audio/audio-tools.ts": () => sdkListed(createAudioServer(unread("audio", { devices: ["laptop"], conversationId: "c" }))),
     "hosts/camera/camera-tools.ts": () => sdkListed(createCameraServer(unread("camera", { workspaceRoot: WORKSPACE_ROOT }))),
-    "links/link-mounts.ts": () => mounted((lease) => linkMountsOf(unread("links"), [LINK], lease, "c")),
     "logs/diagnostics-tools.ts": () => sdkListed(createDiagnosticsServer(unread("diagnostics"))),
     "runtimes/daemon-tools/policy-gate-server.ts": () => sdkListed(gateServer(unread("gate"))),
     "s2s/contacts/contact-mounts.ts": () =>

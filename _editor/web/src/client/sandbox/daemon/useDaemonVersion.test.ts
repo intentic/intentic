@@ -10,8 +10,8 @@ describe(`useDaemonVersion`, () => {
     });
 
     it(`reads the version off the head of the hello's build`, () => {
-        setDaemonVersion(`1.337.0:1760000000000`);
-        expect([daemonVersion.value, daemonTooOld.value]).toEqual([`1.337.0`, false]);
+        setDaemonVersion(`${OLDEST_SUPPORTED_DAEMON}:1760000000000`);
+        expect([daemonVersion.value, daemonTooOld.value]).toEqual([OLDEST_SUPPORTED_DAEMON, false]);
     });
 
     it(`calls a release below the floor too old, and the floor itself supported`, () => {

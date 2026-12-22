@@ -74,9 +74,9 @@ const describeWindows = async (): Promise<string> => {
  * 48227866381 failed both setup rows with nothing but "waited 120s": the app's record of what it did stays on the
  * runner. On Windows a confirmed setup reaches the CLI stand-in only through this PC's gate, which parks it behind this
  * PC's own setup while the app's PC check says `needsSetup` and Docker does not answer (desktop-app
- * src/device/pcSetup/pcGate.ts), writing `resume-setup.json` for a restart to bring back (commands.rs
- * `park_setup_for_pc`), and that check is `ic docker prepare --dry-run`, asked of the runner as it stands. Past the gate
- * the run can wait on the machine agent's download (commands.rs `setup_run`, agent_install.rs), or start and stop short
+ * src-tauri/src/handed_setup/rules.rs `pc_gate`), writing `handed-setup.json` for a restart to bring back
+ * (handed_setup/park.rs), and that check is `ic docker prepare --dry-run`, asked of the runner as it stands. Past the gate
+ * the run can wait on the machine agent's download (handed_setup/app.rs `run`, agent_install.rs), or start and stop short
  * of `ic`, each in a transcript of its own. Never throws: it only describes a failure already recorded. */
 const PREPARE_SECONDS = 60;
 const TRANSCRIPT_LINES = 15;
@@ -101,7 +101,7 @@ const parkedSaid = async (parked: string, since: number): Promise<string> => {
 const whySetupDidNotStart = async (installLocation: string, since: number): Promise<string> => {
     const said: string[] = [];
     try {
-        said.push(await parkedSaid(join(process.env[`APPDATA`] ?? ``, APP_IDENTIFIER, `resume-setup.json`), since));
+        said.push(await parkedSaid(join(process.env[`APPDATA`] ?? ``, APP_IDENTIFIER, `handed-setup.json`), since));
         const ic = join(installLocation, `intentic-ic.exe`);
         const check = await run(ic, [`docker`, `prepare`, `--dry-run`], { cwd: installLocation, timeoutMs: PREPARE_SECONDS * 1_000 });
         const verdict = prepareVerdict(check.stdout);

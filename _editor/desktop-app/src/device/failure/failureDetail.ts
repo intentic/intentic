@@ -147,18 +147,3 @@ export const failureDetail = (said: string | undefined, hide: { readonly home?: 
 export interface FailureFacts extends FailureDetail {
     readonly reason?: string;
 }
-
-/**
- * A failed run's facts from what it said: `row`, the requirement row that failed, else `line`, its last error line, is
- * its reason; its stop block (`block`), the row, and security software's requirement (`blocked`) are read for its
- * detail. Pure.
- */
-export const failureFacts = (
-    said: { readonly line?: string; readonly block?: string; readonly row?: string; readonly blocked?: string },
-    hide: { readonly home?: string; readonly code?: string },
-): FailureFacts => {
-    const detail = failureDetail([said.block, said.row, said.blocked].filter((text) => text !== undefined).join(`\n`), hide);
-    const headline = said.row ?? said.line;
-    const reason = headline === undefined ? `` : scrubReason(headline, hide);
-    return reason === `` ? detail : { reason, ...detail };
-};

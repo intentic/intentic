@@ -1,30 +1,13 @@
 import type { ResourcesForm } from "@intentic/ui";
 import type { DeviceReport, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
-import type { IcEvent } from "@intentic/sandbox-run/ic-events";
+import type { IcEvent, RequirementState as RequirementSaid } from "@intentic/sandbox-run/ic-events";
 import { invoke } from "@tauri-apps/api/core";
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { LocalFirstTask, LocalFolderCopy, LocalFound, LocalPcSetupRow } from "@intentic/web/local-host";
 import type { FixEnd } from "./fixReport";
 
 // Typed surface over the Rust commands in src-tauri/src/commands.rs. The native side just runs the shipped scripts
 // and reports their output, so there's no environment report, engine, reconcile plan, or claim result modeled here.
-
-export interface SetupArgs {
-    code: string;
-    // The platform row this install is for, so a run that ends here can hand the SAME sandbox back to /setup.
-    sandboxId?: string;
-    name?: string;
-    cfToken?: string;
-    syncDir?: string;
-    platformUrl?: string;
-    // A folder of this computer becoming the sandbox's project: its name inside /work (src-tauri/src/project.rs).
-    project?: string;
-    // The slug its container is named by, where the app knew it before the run (a setup it made itself).
-    slug?: string;
-    // When its code was minted, in Unix seconds, as near as the app knows (setup_link.rs `minted_at`): carried as it is,
-    // so a setup parked across a restart keeps it.
-    mintedAt?: number;
-}
 
 export interface RecreateArgs {
     slug: string;
@@ -122,28 +105,6 @@ export type RunEvent =
     // the last thing it said on stderr.
     | { kind: `exit`; run: string; code: number | null; ok: boolean; why?: string; stopped?: boolean };
 
-// Two install outcomes exit non-zero by design (needs consent, needs restart); codes are ic's (prepare/mod.rs).
-export const EXIT_NEEDS_CONSENT = 3;
-export const EXIT_NEEDS_RESTART = 4;
-
-/** Whether an exit code is one of the two designed stops rather than something going wrong. */
-export const expectedStop = (code: number | null): boolean => code === EXIT_NEEDS_CONSENT || code === EXIT_NEEDS_RESTART;
-
-const COMMAND_FAILURE = /^Command failed,\s+(.+)$/;
-// ic's own sentence for a claim the platform refused as unknown or past its thirty minutes (its platform.rs).
-const CLAIM_EXPIRED = /\bsetup code is invalid or expired\b/i;
-
-/** Whether a run's lines say the platform refused its setup code at the claim as invalid or expired. */
-export const claimExpired = (lines: readonly string[]): boolean => lines.some((line) => CLAIM_EXPIRED.test(line));
-
-/** A command's terminal error, only when stderr explicitly says the command failed. */
-export const parseCommandFailure = (event: RunEvent): string | undefined => {
-    if (event.kind !== `line` || event.stream !== `stderr`) {
-        return undefined;
-    }
-    return COMMAND_FAILURE.exec(event.text)?.[1]?.trim();
-};
-
 // Distinguishes four states: something happening (checking/downloading), nothing to do (current), ready to install
 // (one restart away), and `manual` — the only one needing the user, for installs with no release artifact or a
 // broken signature check.
@@ -181,9 +142,8 @@ export const dockerOpen = (): Promise<void> => invoke(`docker_open`);
 /** Whether a sandbox has ever run on this machine: the licence to start its Docker at all. */
 export const hostsSandboxes = (): Promise<boolean> => invoke(`hosts_sandboxes`);
 
-// Taken, not read: two callers race for a parked setup (the arrival event, and this window's read on mount), and
+// Taken, not read: two callers race for a parked request (the arrival event, and this window's read on mount), and
 // only one may have it.
-export const takePendingSetup = (): Promise<SetupArgs | null> => invoke(`take_pending_setup`);
 export const takePendingRecreate = (): Promise<RecreateArgs | null> => invoke(`take_pending_recreate`);
 // Taken, not read: a fix request runs once, in whichever mount of this window finds it first.
 export const takePendingFix = (): Promise<FixArgs | null> => invoke(`take_pending_fix`);
@@ -197,10 +157,6 @@ export const takePendingSync = (): Promise<SyncArgs | null> => invoke(`take_pend
 export const syncRun = (args: SyncArgs, dir?: string): Promise<void> => invoke(`sync_run`, { args, dir: dir ?? null });
 /** How much already lives in the folder the user picked, for the sync confirmation message. */
 export const folderEntries = (path: string): Promise<number> => invoke(`folder_entries`, { path });
-// `install` is the user's answer to the requirements list. The first attempt always passes false (`ic docker
-// prepare` only reports what would change); the click to fix it comes back as true.
-export const setupRun = (args: SetupArgs, install = false): Promise<void> => invoke(`setup_run`, { args, install });
-
 export interface OnboardingMachineParts {
     readonly os: string;
     readonly build: number;
@@ -328,48 +284,6 @@ export interface FirstTaskDraft {
 }
 /** The draft "Ask about this" left for This computer's card, taken (first_task.rs `first_task_take_draft`): once. */
 export const firstTaskTakeDraft = (): Promise<FirstTaskDraft | null> => invoke(`first_task_take_draft`);
-/* Setup progress is shared with the workspace bar. */
-/** What a setup stopped on a question is waiting for: the reader's go-ahead, or a session Windows has to end. */
-export type SetupWaitingFor = `consent` | `restart` | `signOut`;
-/**
- * What the workspace page is told a waiting setup waits for: one of the card's questions, or `pcSetup`, a setup handed
- * over while this PC still needs its own setup (Docker/WSL, run by onboarding), parked until that is done and then
- * carried on by itself (setup.ts `pcParked`).
- */
-export type SetupReportWaitingFor = SetupWaitingFor | `pcSetup`;
-export interface SetupReport {
-    name?: string;
-    state: `running` | `waiting` | `failed` | `stopped` | `done` | `closed`;
-    percent: number;
-    position?: string;
-    remaining?: string;
-    step?: string;
-    /** On `waiting`: what the question asks (commands.rs `SetupReport`). */
-    waitingFor?: SetupReportWaitingFor;
-    /** On `waiting`: the requirement ids on the card, for the page's analytics. */
-    requirements?: string[];
-    /**
-     * Milliseconds since the epoch when the app sent this report. The app sends its current report again at least every
-     * 5 s while the setup is `running` or `waiting` (a heartbeat), so the page can tell a quiet step from an app that is
-     * gone; its presence says the app heartbeats.
-     */
-    at?: number;
-    /** During `pulling-image`, the sandbox image's bytes downloaded so far and in all, when ic reports them. */
-    downloaded?: number;
-    downloadTotal?: number;
-    /** The estimate behind `remaining`, in whole seconds, for the page's own logic. */
-    remainingSeconds?: number;
-}
-export const setupProgress = (report: SetupReport): Promise<void> => invoke(`setup_progress`, { report });
-/**
- * A handed-over setup parked until this PC's own setup is done, saved the way a restart saves one, so a restart that
- * setup asks for brings it back (`resumableSetup`); running it, or forgetting it, takes it away again.
- */
-export const parkSetupForPc = (args: SetupArgs): Promise<void> => invoke(`park_setup_for_pc`, { args });
-/** The app is about to quit with a setup running (windows.rs `quit_now`): what it waits a moment for before it does. */
-export const onQuitting = (handler: () => void): Promise<UnlistenFn> => listen(`desktop://quitting`, () => handler());
-/** This window has said what it had to say before the app quits; the app quits without waiting out the rest. */
-export const quitReady = (): Promise<void> => emit(`desktop://quit-ready`);
 /* This page's content is `height` CSS pixels tall at the webview's own `ratio`: size the window to it (fitWindow.ts). */
 export const fitToContent = (height: number, ratio: number): Promise<void> => invoke(`fit_to_content`, { height, ratio });
 /** End a run and everything it started. */
@@ -592,15 +506,9 @@ export const signIn = (switchAccount = false): Promise<void> => invoke(`sign_in`
 
 export const onRun = (handler: (event: RunEvent) => void): Promise<UnlistenFn> =>
     listen<RunEvent>(`desktop://run`, (event) => handler(event.payload));
-export const onPendingSetup = (handler: () => void): Promise<UnlistenFn> => listen(`desktop://pending-setup`, () => handler());
 export const onPendingRecreate = (handler: () => void): Promise<UnlistenFn> => listen(`desktop://pending-recreate`, () => handler());
 export const onPendingFix = (handler: () => void): Promise<UnlistenFn> => listen(`desktop://pending-fix`, () => handler());
 export const onPendingSync = (handler: () => void): Promise<UnlistenFn> => listen(`desktop://pending-sync`, () => handler());
-// The workspace's setup page took a sandbox to a machine of ours (`intentic://setup-stop`, windows.rs): its id, for the
-// main window to stop the install it runs for that sandbox, if it runs one.
-export const onSetupStop = (handler: (sandboxId: string) => void): Promise<UnlistenFn> =>
-    listen<string>(`desktop://setup-stop`, (event) => handler(event.payload));
-
 // Read once, then followed by the event listener below: the read covers a window opening mid-update (the ordinary
 // case, since this face is built on demand); without it the screen would sit stale until the next transition.
 export const updateState = (): Promise<UpdateStage> => invoke(`update_state`);
@@ -649,7 +557,8 @@ export interface RequirementProgress {
 const STATES = new Set<string>([`running`, `done`, `failed`]);
 const isState = (state: string): state is RequirementState => STATES.has(state);
 
-const progressOf = ({ id, state, detail, needs, percent }: IcEvent & { readonly event: `requirementState` }): RequirementProgress | undefined =>
+/** How a requirement is going, as its line says it or the app kept it (handed_setup.rs `rows`), made whole. */
+export const progressOf = ({ id, state, detail, needs, percent }: RequirementSaid): RequirementProgress | undefined =>
     id === `` || !isState(state)
         ? undefined
         : {
@@ -679,40 +588,9 @@ export const requirementOf = (value: unknown): Requirement | undefined => {
         : undefined;
 };
 
-// Answers once whether a line is a marker for this window rather than transcript text, so a recognised line never
-// reaches the log pane.
-export type RunMarker =
-    { readonly kind: `requirement`; readonly requirement: Requirement } | { readonly kind: `state`; readonly state: RequirementProgress };
-
-export const readMarker = (event: IcEvent | undefined): RunMarker | undefined => {
-    const requirement = event?.event === `requirement` ? requirementOf(event) : undefined;
-    if (requirement !== undefined) {
-        return { kind: `requirement`, requirement };
-    }
-    const state = event?.event === `requirementState` ? progressOf(event) : undefined;
-    return state === undefined ? undefined : { kind: `state`, state };
-};
-
-/* --- the native side of a Windows restart, and of coming back from one --- */
-
-/** Save this setup so the app can pick it up after Windows restarts, then restart Windows. */
-export const restartForSetup = (args: SetupArgs): Promise<void> => invoke(`restart_for_setup`, { args });
-// Like restartForSetup, for the docker-users requirement: it only takes effect at the next sign-in, so this — not
-// Check again — is the button that works.
-export const signOutForSetup = (args: SetupArgs): Promise<void> => invoke(`sign_out_for_setup`, { args });
-/** The setup that was interrupted by a restart, if there is one and it is still worth resuming. */
-export const resumableSetup = (): Promise<ResumableSetup | null> => invoke(`resumable_setup`);
-/** Forget it, taken when the user backs out, or when its code has expired. */
-export const forgetResumableSetup = (): Promise<void> => invoke(`forget_resumable_setup`);
-
-/** What asking the platform for a fresh code for a setup came back with (commands.rs `FreshCode`). */
-export type FreshCode =
-    | { readonly kind: `code`; readonly args: SetupArgs }
-    | { readonly kind: `signedOut` }
-    | { readonly kind: `refused` | `unreached`; readonly reason: string };
-// The same setup on a code the platform mints now for its sandbox, with the workspace's session: never a rejection, every
-// ending is a kind (a stand-in that knows none answers nothing).
-export const freshSetupCode = (args: SetupArgs): Promise<FreshCode | null> => invoke(`setup_fresh_code`, { args });
+/** Whether a line is a setup's own protocol (a requirement, or how one is going), which its card draws, not output for its log. */
+export const isMarker = (event: IcEvent | undefined): boolean =>
+    event?.event === `requirement` ? requirementOf(event) !== undefined : event?.event === `requirementState` && progressOf(event) !== undefined;
 
 /** How a prefetch of the sandbox image ended (prefetch.rs `Ended`). */
 export interface ImagePrefetch {
@@ -723,15 +601,90 @@ export interface ImagePrefetch {
 export const onPrefetch = (handler: (ended: ImagePrefetch) => void): Promise<UnlistenFn> =>
     listen<ImagePrefetch>(`desktop://prefetch`, (event) => handler(event.payload));
 
+/** What a setup stopped on a question is waiting for: the reader's go-ahead, or a session Windows has to end. */
+export type SetupWaitingFor = `consent` | `restart` | `signOut`;
 /** Which way Windows was asked to end the session for a setup (commands.rs `SessionEnd`). */
 export type SessionEnd = `restart` | `signout`;
 
-export interface ResumableSetup {
-    readonly args: SetupArgs;
-    /** Seconds since it was saved. */
-    readonly agedSeconds: number;
-    /** Seconds since its code was minted, across every park: setup codes last 30 minutes, and restarts eat most of that. */
-    readonly codeAgeSeconds: number;
-    /** How the session ended for it. */
-    readonly how: SessionEnd;
+/* A SETUP HANDED OVER FROM THE WEB, which the app runs itself (src-tauri/src/handed_setup.rs): its card as the app says it
+   stands (told.rs `View`), and the card's buttons. */
+
+/** A step of the setup's plan, by the phase it is named for (setupPlan.ts), and its share of the whole (0..1). */
+export interface SetupStep {
+    readonly phase: string;
+    readonly state: `done` | `running` | `waiting` | `stopped`;
+    readonly share: number;
 }
+
+/** The setup's bar (src-tauri/src/setup_bar.rs `BarShown`). */
+export interface SetupBar {
+    readonly steps: readonly SetupStep[];
+    readonly percent: number;
+    /** The running step's own sentence, as the run said it. */
+    readonly detail?: string;
+    readonly remainingSeconds?: number;
+    /** The sandbox image's bytes, while ic reports them; `loading` once they are in and Docker is loading them. */
+    readonly download?: { readonly done: number; readonly total: number; readonly loading: boolean };
+}
+
+export interface HandedSetup {
+    readonly id: string;
+    readonly name: string | null;
+    readonly sandboxId: string | null;
+    readonly slug: string | null;
+    /** `running` from the moment it is on its way: while it waits its turn, and while a fresh code is asked for. */
+    readonly state: `running` | `waiting` | `failed` | `stopped`;
+    /** On `waiting`: the go-ahead, the session Windows has to end, or this PC's own setup (Docker/WSL, onboarding). */
+    readonly waitingFor?: SetupWaitingFor | `pcSetup`;
+    /** Put away by its reader: only the restart or the sign-out it waits for is still said. */
+    readonly away: boolean;
+    readonly parked: boolean;
+    readonly expired: boolean;
+    readonly resuming: boolean;
+    readonly resumedHow: SessionEnd | null;
+    readonly stopping: boolean;
+    readonly wasStopped: boolean;
+    readonly error: string | null;
+    readonly requirements: readonly unknown[];
+    readonly rows: readonly RequirementSaid[];
+    readonly requirementsShown: boolean;
+    readonly awaitingConsent: boolean;
+    readonly bar: SetupBar | null;
+    /** Whether Docker answered when the app last asked it for this setup; null before it has. */
+    readonly dockerReady: boolean | null;
+    readonly log: string | null;
+}
+
+/** What a reader does on the card; `put-away` is the way back to the workspace, and the last three are its log's. */
+export type HandedSetupAct =
+    | `stop`
+    | `consent`
+    | `recheck`
+    | `retry`
+    | `restart-now`
+    | `sign-out`
+    | `fresh-code`
+    | `use-hosted`
+    | `dismiss`
+    | `put-away`
+    | `log-shown`
+    | `log-copied`
+    | `log-folder`;
+
+/** The card as it stands, and every line its run has said, for a window that opened since. */
+export const handedSetup = (): Promise<{ readonly view: HandedSetup | null; readonly lines: readonly RunEvent[] } | null> => invoke(`handed_setup`);
+export const handedSetupAct = (id: string, act: HandedSetupAct): Promise<void> => invoke(`handed_setup_act`, { id, act });
+export const onHandedSetup = (handler: (view: HandedSetup | null) => void): Promise<UnlistenFn> =>
+    listen<HandedSetup | null>(`desktop://handed-setup`, (event) => handler(event.payload));
+
+/** The sentences the app says of a setup to the pages that show them as they come, in the reader's language. */
+export interface HandedSetupWords {
+    /** With `{index}` and `{total}` for the app to fill in. */
+    readonly stepOf: string;
+    readonly lessThanMinute: string;
+    /** An estimate at each count of minutes, from one: which form a count takes is the catalog's to say. */
+    readonly minutes: readonly string[];
+    /** With `{error}`. */
+    readonly notStopped: string;
+}
+export const handedSetupWords = (words: HandedSetupWords): Promise<void> => invoke(`handed_setup_words`, { words });

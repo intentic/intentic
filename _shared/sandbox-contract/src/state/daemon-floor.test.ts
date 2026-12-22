@@ -23,10 +23,10 @@ describe(`the oldest supported daemon`, () => {
     });
 
     it(`calls a release older than the floor too old, and the floor itself and anything newer supported`, () => {
-        expect(daemonBelowFloor(`1.248.0`)).toBe(true);
+        expect(daemonBelowFloor(`1.436.0`)).toBe(true);
         expect(daemonBelowFloor(`1.0.0`)).toBe(true);
         expect(daemonBelowFloor(OLDEST_SUPPORTED_DAEMON)).toBe(false);
-        expect(daemonBelowFloor(`1.337.0`)).toBe(false);
+        expect(daemonBelowFloor(`1.437.1`)).toBe(false);
         expect(daemonBelowFloor(`2.0.0`)).toBe(false);
     });
 

@@ -102,7 +102,7 @@ export interface ScreencastOptions<Action extends string, Pointer, Out> {
     readonly holdSize?: () => boolean;
     // A socket that must outlive the scope that made it (a save it is waiting on): disposed by the caller, not the scope.
     readonly outlivesScope?: boolean;
-    readonly socket?: Pick<LiveSocketOptions<string, Out | ScreencastControl>, `onMintFailed` | `onUnreachable` | `onOpen` | `onDrop` | `staleCheck`>;
+    readonly socket?: Pick<LiveSocketOptions<string, Out | ScreencastControl>, `onMintFailed` | `onUnreachable` | `onOpen` | `onDrop`>;
 }
 
 export interface Screencast<Action extends string, Pointer, Out> {

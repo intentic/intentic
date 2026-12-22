@@ -418,7 +418,7 @@ mod tests {
     fn a_quit_names_the_work_under_way_and_leaves_out_what_nobody_started() {
         let runs: Vec<String> = [
             crate::agent_install::RUN.to_string(),
-            crate::folder_setup::run_id("/home/ada/shop"),
+            crate::folder_setup::id_of("/home/ada/shop"),
             "recreate:work".to_string(),
             "remove:old".to_string(),
             "repair-start:web".to_string(),

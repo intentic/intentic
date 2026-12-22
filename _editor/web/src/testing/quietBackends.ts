@@ -16,7 +16,7 @@ import { sampleAnswer, type Wire } from "./schemaSample";
 // origin is unreachable. For the suites that watch what an editor left alone does (App.idle.integration.test.ts).
 
 export interface Heard {
-    // `<backend> <route>`: `platform sandbox.list`, `daemon system.events`, `daemon GET /system/links`, `auth get-session`,
+    // `<backend> <route>`: `platform sandbox.list`, `daemon system.events`, `daemon GET /system/sync/changes`, `auth get-session`,
     // or `other GET <url>` for an origin neither backend is.
     readonly route: string;
     // The (fake) clock when it was asked.
@@ -50,12 +50,18 @@ const answered = async (script: Answer, request: Request, url: URL): Promise<Res
 // streamOf wraps) is not sampled.
 const asZod = <S>(schema: S): z.ZodType | undefined => (schema instanceof z.ZodType ? schema : undefined);
 
-// One contract procedure as its router lists it: `<group>.<name>`, its route, and the schema it answers in.
+// A streamed procedure's frame schema (protocol/stream-of.ts), riding its output validator under FRAME.
+const frameOf = (output: object | undefined): z.ZodType | undefined =>
+    output === undefined ? undefined : asZod(Object.getOwnPropertyDescriptor(output, FRAME)?.value);
+
+// One contract procedure as its router lists it: `<group>.<name>`, its route, and the schema it answers in, or, for a
+// streamed one, the schema of each frame.
 interface Listed {
     readonly name: string;
     readonly method: string;
     readonly path: string;
     readonly output: z.ZodType | undefined;
+    readonly frame: z.ZodType | undefined;
 }
 
 // Both contracts are two levels, groups of procedures, each carrying its route and schemas at `~orpc`.
@@ -66,23 +72,23 @@ const listed = (contract: typeof apiContract | typeof sandboxContract): readonly
                 return [];
             }
             const { route, outputSchema } = procedure[`~orpc`];
-            return [{ name: `${group}.${name}`, method: route.method ?? `POST`, path: route.path ?? ``, output: asZod(outputSchema) }];
+            return [{ name: `${group}.${name}`, method: route.method ?? `POST`, path: route.path ?? ``, output: asZod(outputSchema), frame: frameOf(outputSchema) }];
         }),
     );
 
 // Every platform procedure by `<METHOD> /rpc<path>` (none of its paths has a parameter), with the schema it answers in.
 const PLATFORM_ROUTES = new Map(listed(apiContract).map((procedure) => [`${procedure.method} /rpc${procedure.path}`, procedure]));
 
-// Every daemon route by name, with the schema it answers in: a procedure's (`git.log`), or a raw JSON route's
-// (`GET /system/links`), which declares it as `output` (raw-json-routes.ts).
-const DAEMON_OUTPUTS = new Map([
-    ...listed(sandboxContract).map((procedure) => [procedure.name, procedure.output] as const),
-    ...Object.entries(RAW_JSON_ROUTES).map(([name, route]) => [name, asZod(route.output)] as const),
-]);
+// What a route answers in: whole, or a frame at a time.
+type Answered = Pick<Listed, "output" | "frame">;
+const NOTHING: Answered = { output: undefined, frame: undefined };
 
-// A streamed procedure's frame schema (protocol/stream-of.ts), riding its output schema under FRAME.
-const frameOf = (output: z.ZodType | undefined): z.ZodType | undefined =>
-    output === undefined ? undefined : asZod(Object.getOwnPropertyDescriptor(output, FRAME)?.value);
+// Every daemon route by name, with what it answers in: a procedure's (`git.log`), or a raw JSON route's
+// (`GET /system/sync/changes`), which declares it as `output` (raw-json-routes.ts).
+const DAEMON_ANSWERS = new Map<string, Answered>([
+    ...listed(sandboxContract).map((procedure) => [procedure.name, procedure] as const),
+    ...Object.entries(RAW_JSON_ROUTES).map(([name, route]) => [name, { output: asZod(route.output), frame: undefined }] as const),
+]);
 
 // The hello the current daemon opens /events with (system.routes.ts helloFrame), less the prints: every route, every
 // pushed runtime domain, booted; a checkout's build, which no version floor holds against.
@@ -203,12 +209,11 @@ export const quietBackends = (options: QuietBackendsOptions): QuietBackends => {
 
     // A scripted answer; else a streamed route held open after one sampled frame, as a watch sends what is there first;
     // else the sampled answer.
-    const answer = (route: string, request: Request, url: URL, output: z.ZodType | undefined): Response | Promise<Response> => {
+    const answer = (route: string, request: Request, url: URL, { output, frame }: Answered): Response | Promise<Response> => {
         const script = scripted.get(route);
         if (script !== undefined) {
             return answered(script, request, url);
         }
-        const frame = frameOf(output);
         if (frame !== undefined) {
             return heldStream(request, [sampled(route, frame)], () => () => undefined);
         }
@@ -229,7 +234,7 @@ export const quietBackends = (options: QuietBackendsOptions): QuietBackends => {
         if (found === undefined && !scripted.has(route)) {
             return json({ message: `no platform route ${request.method} ${url.pathname}` }, 404);
         }
-        const response = await answer(route, request, url, found?.output);
+        const response = await answer(route, request, url, found ?? NOTHING);
         // Whose answer it is, as the platform says on every /rpc answer to a session (client/sandbox/useSandbox.ts reads it).
         response.headers.set(ACCOUNT_HEADER, options.user.id);
         return response;
@@ -242,11 +247,11 @@ export const quietBackends = (options: QuietBackendsOptions): QuietBackends => {
         if (route === `daemon system.events`) {
             return eventStream(request, (stream) => streams.push(stream));
         }
-        const output = name === undefined ? undefined : DAEMON_OUTPUTS.get(name);
-        if (output === undefined && !scripted.has(route)) {
+        const answers = (name === undefined ? undefined : DAEMON_ANSWERS.get(name)) ?? NOTHING;
+        if (answers.output === undefined && answers.frame === undefined && !scripted.has(route)) {
             return json({ error: `no answer here for ${request.method} ${url.pathname}` }, 404);
         }
-        return answer(route, request, url, output);
+        return answer(route, request, url, answers);
     };
 
     const fetchStub = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

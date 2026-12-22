@@ -63,13 +63,6 @@ describe(`the catalog's tiles`, () => {
         ]);
     });
 
-    // 2026-12-19: an older sandbox's link card is listed with the contacts on the Messages page, not here.
-    it(`leave out an older sandbox's link card, listed on the Messages page`, () => {
-        const link: CapabilityCatalogEntry = { id: `link`, name: `Older sandbox`, kind: `link`, category: `devices`, description: ``, fields: [] };
-        const card: CapabilitySummary = { id: `ops`, kind: `link`, status: { state: `active` }, config: { url: `https://ops.test` }, secrets: [] };
-        expect(ids(catalogTiles([GITHUB, link], [card], () => undefined))).toEqual([`github`]);
-    });
-
     // 2026-12-19: an extension or a Claude plugin installed from git is an extension, which Sandbox ▸ Extensions lists.
     it(`leave out the git installs, listed with the extensions`, () => {
         const install = (kind: `extension` | `plugin`): CapabilityCatalogEntry => ({ id: kind, name: kind, kind, category: `extend`, description: ``, fields: [] });

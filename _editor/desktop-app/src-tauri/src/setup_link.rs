@@ -525,15 +525,15 @@ pub struct SetupArgs {
     /// finished setup without one finds its container as the newest (commands.rs `newest_slug`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slug: Option<String>,
-    /// When the code was minted, in Unix seconds, as near as this app knows: the link's arrival (windows.rs
-    /// `park_setup`, since a link does not say), or the moment the app minted it itself (commands.rs
-    /// `setup_fresh_code`). Kept across a park, so a setup resumed after two restarts knows its code is older than
+    /// When the code was minted, in Unix seconds, as near as this app knows: the link's arrival (windows/links.rs
+    /// `hand_over`, since a link does not say), or the moment the app minted it itself (handed_setup.rs
+    /// `renewed`). Kept across a park, so a setup resumed after two restarts knows its code is older than
     /// either of them. Never from a link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minted_at: Option<u64>,
     /// The profile the setup page's reader arrived with (`@intentic/constants` profile.ts), which the platform folds
     /// into the code it mints: the sandbox's first claim seeds that profile's half of the machine from it. Carried so
-    /// a code this app mints itself, for a setup whose own code ran out (commands.rs `setup_fresh_code`), asks for the
+    /// a code this app mints itself, for a setup whose own code ran out (handed_setup.rs `renewed`), asks for the
     /// same profile rather than silently none. Only a known name: anything else is dropped, as on the auth link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
@@ -1036,7 +1036,7 @@ pub enum Link {
     ShellPeek(url::Url),
     AnalyticsConsent(bool),
     /// `stay`: the page that asked keeps the window, and draws the run itself from the reports it hears
-    /// (windows/links.rs `park_setup`). Only the app's own window may ask it: a stranger's link that ran
+    /// (windows/links.rs `hand_over`). Only the app's own window may ask it: a stranger's link that ran
     /// out of sight is exactly what [`Source::External`]'s confirmation is for.
     Setup {
         args: Box<SetupArgs>,

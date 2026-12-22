@@ -90,6 +90,12 @@ describe(`flowOrder`, () => {
         expect(flowOrder([`app`, `lib`, `base`], weight)).toEqual([`base`, `lib`, `app`]);
     });
 
+    it(`moves an area only past what it depends on where nothing else decides, and answers nothing or one area as it is`, () => {
+        expect(flowOrder([`x`, `lib`, `y`, `base`], weight)).toEqual([`x`, `base`, `lib`, `y`]);
+        expect(flowOrder([], weight)).toEqual([]);
+        expect(flowOrder([`app`], weight)).toEqual([`app`]);
+    });
+
     it(`agrees with the exact order when there are too many areas for it, on a chain`, () => {
         const ids = Array.from({ length: 16 }, (_, at) => `a${String(at).padStart(2, `0`)}`);
         // Each area depends on the one after it in `ids`, so the foundation is the last.

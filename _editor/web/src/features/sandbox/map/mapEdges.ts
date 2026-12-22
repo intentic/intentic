@@ -1,7 +1,7 @@
 import { curve, elbow, entryOf, exitOf, type Flow, type Point, portsAlong, type Rect } from "../../../lib/geometry/mapGeometry";
 import type { MapLayout } from "./useMapLayout";
 import type { Lighting } from "./reachLighting";
-import type { GroupKey, PrincipalKind, ReachHow, ReachMap } from "./reachModel";
+import { type GroupKey, PRINCIPAL_KINDS, type PrincipalKind, type ReachHow, type ReachMap } from "./reachModel";
 
 // THE MAP'S LINES, FROM WHERE ITS CARDS LANDED. Every way in runs to a door on the box's leading edge, one door per kind
 // of principal; everything reached runs from a port on its trailing edge, one port per group, so each side reads as a
@@ -32,8 +32,6 @@ export interface MapDrawing {
     readonly doors: readonly Socket[];
     readonly ports: readonly Socket[];
 }
-
-const KIND_ORDER: readonly PrincipalKind[] = [`person`, `token`, `link`];
 
 // How far apart two doors (or two ports) sit on the box's edge, and how far from its corners.
 const DOOR_GAP = 22;
@@ -206,7 +204,7 @@ export const drawMap = (layout: MapLayout, map: ReachMap, lighting: Lighting | u
     if (box === undefined) {
         return { edges: [], doors: [], ports: [] };
     }
-    const kinds = KIND_ORDER.flatMap((kind) => {
+    const kinds = PRINCIPAL_KINDS.flatMap((kind) => {
         const rects = [...layout.principals.values()].filter((placed) => placed.kind === kind).map((placed) => placed.rect);
         return rects.length === 0 ? [] : [[kind, rects] as const];
     });

@@ -6,6 +6,7 @@ import { createApp } from "../app.js";
 import { clientFor } from "../harness/route-client.testing.js";
 import { services } from "../harness/route-services.testing.js";
 import { testConfig } from "../env.config.testing.js";
+import { runningSandboxOf } from "../environment/sandbox-info.js";
 import { refreshReleaseNotes } from "./updates/release-notes.js";
 import { refreshLatestVersion } from "./updates/version-check.js";
 
@@ -22,7 +23,12 @@ const RUNNING = "1.52.0";
 const sandbox = () => {
     const historyRoot = mkdtempSync(join(tmpdir(), "update-info-"));
     const client = clientFor(
-        createApp(services({ config: { ...testConfig, historyRoot }, info: { name: "intentic-sandbox", image: "ghcr.io/intentic/sandbox:stable", version: RUNNING } })),
+        createApp(
+            services({
+                config: { ...testConfig, historyRoot },
+                info: { name: "intentic-sandbox", image: "ghcr.io/intentic/sandbox:stable", version: RUNNING, running: runningSandboxOf(testConfig) },
+            }),
+        ),
     );
     return { historyRoot, client };
 };

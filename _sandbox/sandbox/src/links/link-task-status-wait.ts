@@ -1,4 +1,4 @@
-// What a held link status read waits on: a nudge for its conversation, sent by whatever can move the status (the store's
+// What a held status read of a handed-over task waits on: a nudge for its conversation, sent by whatever can move the status (the store's
 // moveTask, the run parking on a card, an answer settling a question), instead of a store re-read every second
 // (2026-10-20). Each conversation keeps a count of its nudges, so a nudge that arrives between the read and the wait is
 // not lost: the wait starts from the count the read saw and returns at once if it has moved.
@@ -13,7 +13,7 @@ export const linkTaskStatusMark = (conversationId: string): number => nudges.get
 
 /** Wakes every status read held on this conversation, and tells every hearer it may have moved. */
 export const wakeLinkTaskStatus = (conversationId: string): void => {
-    // Counted even with nobody held: a read may be between its look and its wait. One number per linked conversation.
+    // Counted even with nobody held: a read may be between its look and its wait. One number per handed-over conversation.
     nudges.set(conversationId, linkTaskStatusMark(conversationId) + 1);
     // oxlint-disable-next-line unicorn/no-useless-spread -- The spread snapshots the waiters, each of which removes itself.
     for (const wake of [...(waiters.get(conversationId) ?? [])]) {

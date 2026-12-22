@@ -1781,13 +1781,7 @@ pub fn run_told(
 ) -> Result<(), String> {
     let file = script.file;
     let ended = run_heard(app, id, script, None, spawned)?;
-    if ended.success {
-        return Ok(());
-    }
-    Err(match ended.code {
-        Some(code) => format!("{file} exited with status {code}"),
-        None => format!("{file} was terminated"),
-    })
+    ended.failure(file).map_or(Ok(()), Err)
 }
 
 /// What hears every line of a run as it arrives, beside the window and the transcript: the stream it came on, and
@@ -1801,6 +1795,8 @@ pub struct Spawned {
     pub pid: u32,
     pub out: PathBuf,
     pub err: PathBuf,
+    /// Its transcript, where there is one.
+    pub log: Option<PathBuf>,
 }
 
 /// What is told of a run's start: see [`Spawned`].
@@ -1842,6 +1838,7 @@ pub fn run_heard(
             pid: child.id(),
             out: spool.out.clone(),
             err: spool.err.clone(),
+            log: spool.log.clone(),
         });
     }
     follow(app, id, script.file, child, spool, None, heard)
@@ -1858,6 +1855,19 @@ pub struct Ended {
     pub log: Option<String>,
     /// Why it stopped, when it did: its stop, else its last words.
     pub said: StopReader,
+}
+
+impl Ended {
+    /// That the script `file` did not work out, in the bare words for it; none when it did.
+    pub fn failure(&self, file: &str) -> Option<String> {
+        if self.success {
+            return None;
+        }
+        Some(match self.code {
+            Some(code) => format!("{file} exited with status {code}"),
+            None => format!("{file} was terminated"),
+        })
+    }
 }
 
 /// Follow a spawned run under `id` to its exit: every line its child writes to its files, to the window and to the

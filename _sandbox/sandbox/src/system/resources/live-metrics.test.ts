@@ -381,7 +381,7 @@ describe("the sandbox and the daemon", () => {
             processes: 1,
             coresUsed: undefined,
         });
-        expect([shown.memoryBytes, shown.memoryRoom?.freeBytes]).toEqual([8 * 2 ** 30, 8 * 2 ** 30]);
+        expect([shown.memoryBytes, shown.memoryRoom.freeBytes]).toEqual([8 * 2 ** 30, 8 * 2 ** 30]);
         expect(shown.memoryBreakdown).toEqual({
             anonymousBytes: 5 * 2 ** 30,
             countedFileCacheBytes: 2 ** 30,
@@ -417,13 +417,12 @@ describe("the sandbox and the daemon", () => {
             const budget = budgetOver(texts);
             const shown = sandboxUsageOf({ cgroup: await cgroupOf(texts), room: await budget.snapshot(), machine, disk: undefined, processes: 1, coresUsed: undefined });
             const { reading } = await budget.snapshot();
-            expect([shown.memoryBytes, shown.memoryLimitBytes, shown.memoryRoom?.stallPercent]).toEqual([countedBytesOf(reading), reading.limitBytes, reading.stallPercent]);
+            expect<unknown>([shown.memoryBytes, shown.memoryLimitBytes, shown.memoryRoom.stallPercent]).toEqual([countedBytesOf(reading), reading.limitBytes, reading.stallPercent]);
             const room = shown.memoryRoom;
             const warns =
-                room !== undefined &&
-                ((room.freeBytes ?? Number.POSITIVE_INFINITY) < room.personNeedBytes ||
-                    room.stallPercent >= room.stallLimitPercent ||
-                    (room.stallSustainedPercent ?? 0) >= (room.stallSustainedLimitPercent ?? Number.POSITIVE_INFINITY));
+                (room.freeBytes ?? Number.POSITIVE_INFINITY) < room.personNeedBytes ||
+                room.stallPercent >= room.stallLimitPercent ||
+                (room.stallSustainedPercent ?? 0) >= (room.stallSustainedLimitPercent ?? Number.POSITIVE_INFINITY);
             const verdict = (await budget.admit({ workload: "agentRuntime", attended: true, actor: "ada" })).verdict;
             expect({ name, warns, verdict }).toEqual({ name, warns: short, verdict: short ? "refuse" : "run" });
         }

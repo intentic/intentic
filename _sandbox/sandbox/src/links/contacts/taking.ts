@@ -1,5 +1,5 @@
 import { scopeRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
-import { type LinkTask, type LinkTaskStatus, LinkTermsSchema } from "@intentic/sandbox-contract/schemas/links";
+import type { LinkTask, LinkTaskStatus } from "@intentic/sandbox-contract/schemas/links";
 import { S2S_MAX_HOPS, type S2sPayloadOf } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Caller } from "../../auth/auth.js";
 import {
@@ -53,7 +53,7 @@ export const contactOriginOf = async (personOf: TakingDeps["personOf"], row: Con
         contact: { address: row.address, ...opt("replyTo", row.theirGrants?.message === true ? row.id : undefined) },
     };
     if (row.scope.kind === "sandbox") {
-        return { ...origin, terms: LinkTermsSchema.parse({ ...grant, tasks: true }) };
+        return { ...origin, terms: grant };
     }
     const { person: email } = row.scope;
     const person = await personOf(email);
@@ -165,7 +165,7 @@ const waitsFor = (row: ContactRow): string => waitsForOf(row.scope.kind === "per
 
 /**
  * A task's live status for the contact that handed it over (`task.watch`, a person watching it there): held until its version
- * moves past `after`, `waitS` runs out or the caller goes away, as a link's status read was; undefined for no such task.
+ * moves past `after`, `waitS` runs out or the caller goes away; undefined for no such task.
  */
 export const watchContactTask = async (
     deps: Pick<TakingDeps, "link">,

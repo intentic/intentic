@@ -8,7 +8,7 @@ import type { FollowEnd } from "../../../client/sandbox/streams/turnStream";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
 import { uuid } from "../../../lib/uuid";
-import { holdOfQueue, perMessage, queueFromMessages } from "../drafts/bookings";
+import { holdOfQueue, queueFromMessages } from "../drafts/bookings";
 import type { SendLater, TurnBooking } from "../drafts/sendLater";
 import type { ContinueOptions } from "../endings/pickUp";
 import { accountIntent, pickedByHand, type SessionRef, type TurnSettings } from "../run/turnRequest";
@@ -167,13 +167,7 @@ export const withBooked = (
     }
     // An instant or an agent to wait for, never both.
     const waitsFor = booking.sendAfter === undefined ? { until: booking.sendAt } : { after: booking.sendAfter };
-    // A queue booked as a whole came from a sandbox older than per-message bookings: the newest booking holds all of it
-    // there, as that sandbox's own queue will say.
-    // compat(daemon<1.327.0): no `until` or `after` on a queued message, only the whole queue's booking.
-    if (held.paused === `scheduled` && !perMessage(held)) {
-        return { items: [...held.items, item], revision, paused: `scheduled`, ...waitsFor };
-    }
-    // Otherwise the message carries its own booking, and every other keeps its own: a turn's end said as the sandbox says it.
+    // The message carries its own booking, and every other keeps its own: a turn's end said as the sandbox says it.
     const booked: QueuedMessage = { ...item, ...waitsFor };
     if (booking.sendAfterTurn === true) {
         booked.afterTurn = true;

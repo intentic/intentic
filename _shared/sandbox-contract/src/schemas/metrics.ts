@@ -140,7 +140,7 @@ export const SandboxUsageSchema = z.object({
         .describe(
             "Swap has reached the admission policy's nearly-full threshold against `swapLimitBytes`, so swapped bytes count against the memory limit too, even if swap space remains.",
         ),
-    memoryRoom: MemoryRoomSchema.optional().describe("What admission reads off the same reading. Absent from a daemon that predates it."),
+    memoryRoom: MemoryRoomSchema.describe("What admission reads off the same reading."),
     diskBytes: z.number().optional().describe("Space used on the volume the workspace lives on. Absent when the volume would not say."),
     diskTotalBytes: z.number().optional().describe("That volume's size. Absent when the volume would not say."),
     loadAverage: z
@@ -218,11 +218,11 @@ export const SandboxMetricsSchema = z.object({
     roles: z
         .partialRecord(ProcessRoleSchema, ProcessGroupMetricsSchema)
         .describe("Every process in the sandbox but the daemon, by what kind of work it is. A kind with nothing running is absent."),
-    unattributed: UnattributedMetricsSchema.optional().describe(
-        "What no conversation in `sessions` accounts for: the daemon, shared services, unstamped processes and conversations hidden from this caller. With `sessions` it adds up to `processTotal`. Absent from a daemon that predates it.",
+    unattributed: UnattributedMetricsSchema.describe(
+        "What no conversation in `sessions` accounts for: the daemon, shared services, unstamped processes and conversations hidden from this caller. With `sessions` it adds up to `processTotal`.",
     ),
-    processTotal: SessionMetricsSchema.optional().describe(
-        "Every process in the sandbox, the daemon included, each counted once: what `sessions` and `unattributed` add up to, its CPU the sum of theirs. Not `sandbox.memoryBytes`, the cgroup's charge, which counts kernel memory and file cache and swap only when nearly full. Absent from a daemon that predates it.",
+    processTotal: SessionMetricsSchema.describe(
+        "Every process in the sandbox, the daemon included, each counted once: what `sessions` and `unattributed` add up to, its CPU the sum of theirs. Not `sandbox.memoryBytes`, the cgroup's charge, which counts kernel memory and file cache and swap only when nearly full.",
     ),
 });
 export type SandboxMetrics = z.infer<typeof SandboxMetricsSchema>;

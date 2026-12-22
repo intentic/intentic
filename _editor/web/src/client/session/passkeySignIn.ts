@@ -145,13 +145,12 @@ export const createPasskey = async (options: RegistrationOptionsJSON): Promise<R
     };
 };
 
-// Whether a passkey registered with this sandbox can answer from this origin; undefined when the daemon predates the
-// route or this browser has no WebAuthn, both meaning the button has nothing to do.
+// Whether a passkey registered with this sandbox can answer from this origin: no, too, where this browser has no
+// WebAuthn or the sandbox could not be asked, since the button then has nothing to do.
 export const passkeyOffered = async (target: SandboxTarget): Promise<boolean> => {
     if (!browserSupportsPasskeys()) {
         return false;
     }
-    // compat(daemon<1.268.0): the passkey route
     try {
         return (await ask(target, rawRouteUrl(`POST /system/passkeys/assert/options`), AuthenticationOptionsSchema, {})).available;
     } catch {

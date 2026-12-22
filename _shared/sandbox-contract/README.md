@@ -104,7 +104,7 @@ flowchart LR
   `build` (`<version>:<mtime>`) and draws a single "needs an update" page below it. The floor's test freezes the fields
   every `/events` frame requires, since a field made required later is one a daemon at the floor leaves out.
   (2026-12-21) A raise is announced before it lands: `NEXT_DAEMON_FLOOR` names the floor the next raise will set
-  (undefined while none is planned; `1.437.0` since 2026-12-21, the first release whose contacts today's daemons take), and `daemonSupportEnding` is true for a released daemon today's floor serves and
+  (undefined while none is planned), and `daemonSupportEnding` is true for a released daemon today's floor serves and
   that one will not. The editor's update card then says support for that version ends soon, and the platform's admin
   digest counts who the raise would strand. How many active sandboxes run each release is the platform's
   `admin.versions`; which compat-tagged branches a floor retires is `_tools/scripts/release/compat-floor-plan.mjs`.

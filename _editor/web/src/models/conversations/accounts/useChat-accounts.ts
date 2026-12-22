@@ -82,20 +82,16 @@ export const refreshTranslatorAccounts = (): Promise<void> =>
     });
 
 // Every refusal on file per provider; the observed counterpart to the polled account snapshots. The switch-offs ride
-// with them; a daemon that predates them leaves what this window held.
+// with them.
 const refreshProviderRefusals = (): Promise<void> =>
     readOrKeep(sandboxRpc.agent.refusals(), (body) => {
         providerRefusals.value = body.refusals;
-        // compat(daemon<1.419.1): agent.refusals `switchOffs`
-        if (body.switchOffs !== undefined) {
-            providerSwitchOffs.value = body.switchOffs;
-        }
+        providerSwitchOffs.value = body.switchOffs;
     });
 
 // Every provider's capacity as the daemon judges it now (usage.capacity), for the verdict door to read in place of the
-// four reads above. Only from a daemon whose hello names the route: one from before it never answers, and the door then
-// reads those four as before.
-// compat(daemon<1.428.0): the usage.capacity route
+// four reads above. Only where the hello names the route: a folder on this computer judges none, and the door then reads
+// those four.
 export const refreshCapacity = (): Promise<void> =>
     advertisesRoute(`usage.capacity`) ? readOrKeep(sandboxRpc.usage.capacity(), setCapacitySnapshot) : Promise.resolve();
 

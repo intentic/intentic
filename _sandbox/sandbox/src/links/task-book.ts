@@ -4,11 +4,8 @@ import type { Caller } from "../auth/auth.js";
 import { opt } from "../opt.js";
 import { wakeLinkTaskStatus } from "./link-task-status-wait.js";
 
-/* THE TASKS OTHER SANDBOXES HANDED THIS ONE, filed. Every way a task comes in keeps the same record and moves it by the
- * same rules, so a status reads the same whichever way it came: a contact's (contacts/contact-tasks-store.ts), an older
- * sandbox's link's (inbound-links.ts), and one an older sandbox routed here as one of its people (person-tasks-store.ts).
- * Each keeps one list per origin, the whole of what that origin's calls reach here, so none ever reaches another's task;
- * what differs between the three is only the file the lists are in. */
+/* THE TASKS OTHER SANDBOXES HANDED THIS ONE, filed: one list per contact that handed them (contacts/contact-tasks-store.ts
+ * keeps the file), the whole of what that contact's messages and calls reach here, so none ever reaches another's task. */
 
 // What a stored task remembers. `held` and the settled states are written here; whether a running task is parked on a card
 // is read off its live run as it is asked (link-tasks.ts), since that moves without anything being written.
@@ -40,13 +37,13 @@ export interface TaskOrigin {
     // The id its tasks are filed under in its book.
     readonly id: string;
     readonly label: string;
-    // A link's as its owner wrote them, or a contact's `task` grant under the same names.
+    // The contact's `task` grant, or a person's fixed terms (link-tasks.ts PERSON_TERMS).
     readonly terms: LinkTerms;
-    // A contact's (2026-11-27): its address, and its id here while it takes messages from this sandbox, which is where the
-    // task's own conversation sends files back (contacts/task-of-turn.ts binds them to the task).
-    readonly contact?: { readonly address: string; readonly replyTo?: string | undefined } | undefined;
-    // The person it acts for, as this sandbox's roster admits them now: a person's own contact, or an older sandbox routing
-    // as them. Absent, it is a program's work, under the terms alone.
+    // The contact's address, and its id here while it takes messages from this sandbox, which is where the task's own
+    // conversation sends files back (contacts/task-of-turn.ts binds them to the task).
+    readonly contact: { readonly address: string; readonly replyTo?: string | undefined };
+    // The person it acts for, as this sandbox's roster admits them now, for a person's own contact. Absent, it is a
+    // program's work, under the terms alone.
     readonly person?: Caller | undefined;
 }
 
@@ -70,14 +67,13 @@ export interface LinkTaskMove {
     readonly forgetTask?: true;
 }
 
-// One origin's tasks. `label`: its name, for a book whose origins have no record of their own to read it from.
+// One origin's tasks.
 export interface TaskList {
     readonly id: string;
-    readonly label?: string;
     readonly tasks: readonly StoredLinkTask[];
 }
 
-type OriginRef = Pick<TaskList, "id" | "label">;
+type OriginRef = Pick<TaskList, "id">;
 
 export interface TaskBook {
     // The task this origin opened under that request id or conversation id; undefined for any other: its whole reach.
@@ -85,9 +81,6 @@ export interface TaskBook {
     // Asked twice under one request id, the first ask stands and nothing is filed again. Undefined when the origin is gone.
     readonly addTask: (origin: OriginRef, task: NewLinkTask, now?: number) => Promise<StoredLinkTask | undefined>;
     readonly moveTask: (originId: string, conversationId: string, move: LinkTaskMove, now?: number) => Promise<StoredLinkTask | undefined>;
-    // Tasks filed under another origin that became this one (upgrade/), whole: each keeps its state and version, and one
-    // already filed here under its request id stands.
-    readonly adopt: (originId: string, tasks: readonly StoredLinkTask[]) => Promise<void>;
     // Which origin opened this conversation; undefined for any other.
     readonly ownerOf: (conversationId: string) => Promise<{ readonly id: string; readonly task: StoredLinkTask } | undefined>;
     // Every origin's tasks.
@@ -139,7 +132,7 @@ const movedTask = (task: StoredLinkTask, move: LinkTaskMove, now: number): Store
     };
 };
 
-/** An origin's tasks with another's added: what `adopt` files, and what a boot step moving a whole list writes. */
+/** An origin's tasks with another list's added, each keeping its state and version; one already held under its request id stands. */
 export const withAdopted = (held: readonly StoredLinkTask[], adopted: readonly StoredLinkTask[]): StoredLinkTask[] => {
     const known = new Set(held.map((task) => task.requestId));
     return pruned([...held, ...adopted.filter((task) => !known.has(task.requestId))]);
@@ -160,9 +153,9 @@ export const taskBookOf = (file: {
                 (task) =>
                     (key.requestId !== undefined && task.requestId === key.requestId) || (key.conversationId !== undefined && task.conversationId === key.conversationId),
             ),
-    addTask: async ({ id, label }, task, now = Date.now()) => {
+    addTask: async ({ id }, task, now = Date.now()) => {
         let added: StoredLinkTask | undefined;
-        await file.change({ id, ...opt("label", label) }, (tasks) => {
+        await file.change({ id }, (tasks) => {
             const earlier = tasks.find((candidate) => candidate.requestId === task.requestId);
             added = earlier ?? filedTask(task, now);
             return earlier === undefined ? pruned([...tasks, added]) : tasks;
@@ -184,11 +177,6 @@ export const taskBookOf = (file: {
             wakeLinkTaskStatus(conversationId);
         }
         return moved;
-    },
-    adopt: async (originId, tasks) => {
-        if (tasks.length > 0) {
-            await file.change({ id: originId }, (held) => withAdopted(held, tasks));
-        }
     },
     ownerOf: async (conversationId) => {
         for (const { id, tasks } of await file.lists()) {

@@ -11,7 +11,7 @@ import { runDiagnosticsQuery } from "./diagnostics-queries.js";
 
 // THE `diagnostics` COMMAND'S DOOR: one read-only query of this daemon's records (diagnostics-queries.ts), the same
 // answer the `diagnostics` tools give a Claude turn, for every runtime with a shell and for a person in a terminal. With
-// `on`, the same query of a linked sandbox's records, relayed through its link (links/link-records-relay.ts).
+// `on`, the same query of a contact's records, asked over a call (links/link-records-relay.ts).
 
 // The turn a shell call is for, when it proves which: the tools are withheld from a turn whose role keeps it off the
 // sandbox's files (harness-servers.ts), and the command is held to the same.

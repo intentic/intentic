@@ -6,10 +6,9 @@ import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
 import { identityHue } from "../../../lib/identityHue";
-import { editPath, editWords, GROUP_ICONS, groupLabel, isGround, nodeDetail, nodeLabel, type RoleName, principalLine } from "./mapWords";
+import { editPath, editWords, GROUP_ICONS, groupLabel, isGround, nodeDetail, nodeLabel, type RoleName, principalLine, principalPath } from "./mapWords";
 import { bundleId, type Focus, type Lighting } from "./reachLighting";
 import type { MapNode, Principal, ReachMap } from "./reachModel";
-import { here, page } from "../../../lib/routes/links";
 import MapHint from "./MapHint.vue";
 
 // WHAT THE MAP IS SAYING RIGHT NOW, IN ONE LINE. Lines and edges show a reach; this says it, so nobody has to count them
@@ -75,7 +74,7 @@ const throughLine = (who: Principal): string | undefined => {
     if (who.kind === `token` && who.scope === `editor`) {
         return t(`sandbox.sandboxMap.oneConversation`);
     }
-    if (who.kind === `link` && who.actsAs === undefined) {
+    if (who.kind === `contact` && who.grants?.task !== undefined && who.grants.task.actsAs === undefined) {
         return t(`sandbox.sandboxMap.noAccounts`);
     }
     if (!outward.some(([, how]) => how === `through`)) {
@@ -117,7 +116,7 @@ const markOf = (entry: MapNode): string => entry.icon ?? `folder`;
         <span class="max-w-64 shrink-0 truncate text-sm font-medium text-content">{{ principal.label }}</span>
         <span class="shrink-0 text-xs text-muted">{{ principalLine(principal, roleName) }}</span>
         <span class="min-w-0 truncate text-xs text-subtle" :title="summary">{{ summary }}</span>
-        <RouterLink :to="here(page.sandboxSettings(`access`))" :class="ui.textButton()" class="ml-auto shrink-0">{{ t(`sandbox.sandboxMap.changeAccess`) }}</RouterLink>
+        <RouterLink :to="principalPath(principal)" :class="ui.textButton()" class="ml-auto shrink-0">{{ t(`sandbox.sandboxMap.changeAccess`) }}</RouterLink>
     </template>
 
     <template v-else-if="bundle !== undefined">

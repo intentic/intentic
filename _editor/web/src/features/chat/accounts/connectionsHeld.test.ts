@@ -15,8 +15,8 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
         usage: { refreshPlanLimits },
         accounts: { accounts: async () => ({ accounts: [] }) },
         translator: { accounts: async () => ({ codex: [], grok: [], kimi: [], gemini: [] }) },
-        agent: { refusals: async () => ({ refusals: {} }) },
-        providers: { list: async () => ({ native: [], agents: [], endpoints: [] }), models },
+        agent: { refusals: async () => ({ refusals: {}, switchOffs: {} }) },
+        providers: { list: async () => ({ native: [], agents: [], endpoints: [], loops: {} }), models },
     }),
 }));
 

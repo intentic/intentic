@@ -5,20 +5,15 @@ import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
 import { useTier } from "../../client/sandbox/useTier";
 import { keepWithinSandbox, S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS, S2S_TYPING } from "../../lib/queryKeys";
 import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
-import { useWaitingLinkTasks } from "../sandbox/useInboundLinks";
 import { useMessagesApi } from "./messagesApi";
 import { messagesBadge, unreadThreads, waitingTasks } from "./messagesView";
 
 // The Messages page's reads, each one shared cache entry: the rail tile's badge, the sandbox's attention and the page read
 // the same threads. The daemon pushes the `messages` domain the moment a message or a contact moves (runtime-state.ts),
 // which reads every one of them again at once; a daemon that does not push it is read every half minute instead
-// (floorUnlessPushed). A guest is never shown a thread (the daemon floors them at viewer), and a daemon from before contacts serves
-// none of these routes, which leaves the tab out rather than drawing it broken.
+// (floorUnlessPushed). A guest is never shown a thread (the daemon floors them at viewer).
 
 const THREADS_REFRESH_MS = 30_000;
-
-/** Whether the daemon serves messages at all: an older one leaves the Messages page and its tile out. */
-export const messagesServed = (): boolean => supportsRoute(`messages.threads`);
 
 /** The threads the daemon shows the reader, and the contact requests waiting on a person. */
 export const useThreads = (enabled: MaybeRefOrGetter<boolean> = true) => {
@@ -27,7 +22,7 @@ export const useThreads = (enabled: MaybeRefOrGetter<boolean> = true) => {
     const { query, loaded } = useSandboxQuery({
         queryKey: S2S_THREADS.of(),
         queryFn: () => api.threads(),
-        enabled: computed(() => toValue(enabled) && !isGuest.value && messagesServed()),
+        enabled: computed(() => toValue(enabled) && !isGuest.value),
         // allow(product-polling): only for a daemon that does not push `messages` (floorUnlessPushed); none otherwise
         refetchInterval: computed(() => floorUnlessPushed(`messages`, THREADS_REFRESH_MS)),
     });
@@ -46,7 +41,7 @@ export const useThreads = (enabled: MaybeRefOrGetter<boolean> = true) => {
 /**
  * The tasks contacts handed this sandbox, as the daemon shows them to the reader (cut to the contacts they may use), and
  * those waiting for the owner's Allow. Read again with the threads: on the push that says one arrived, and on the same
- * floor; a daemon from before contact tasks serves no list, and its Contacts part draws none.
+ * floor.
  */
 export const useContactTasks = (enabled: MaybeRefOrGetter<boolean> = true) => {
     const api = useMessagesApi();
@@ -54,7 +49,7 @@ export const useContactTasks = (enabled: MaybeRefOrGetter<boolean> = true) => {
     const { query, loaded } = useSandboxQuery({
         queryKey: S2S_TASKS.of(),
         queryFn: async () => (await api.tasks()).tasks,
-        enabled: computed(() => toValue(enabled) && !isGuest.value && supportsRoute(`contacts.tasks`)),
+        enabled: computed(() => toValue(enabled) && !isGuest.value),
         // allow(product-polling): only for a daemon that does not push `messages` (floorUnlessPushed); none otherwise
         refetchInterval: computed(() => floorUnlessPushed(`messages`, THREADS_REFRESH_MS)),
     });
@@ -66,10 +61,7 @@ export const useContactTasks = (enabled: MaybeRefOrGetter<boolean> = true) => {
 export const useMessagesBadges = () => {
     const { list } = useThreads();
     const { tasks } = useContactTasks();
-    // Tasks an older sandbox handed over on its link wait on the same page (Older sandboxes), so they count here too.
-    const { canShip } = useTier();
-    const olderWaiting = useWaitingLinkTasks(canShip);
-    return { tab: computed(() => messagesBadge(list.value, tasks.value) + olderWaiting.value) };
+    return { tab: computed(() => messagesBadge(list.value, tasks.value)) };
 };
 
 /**
@@ -114,7 +106,7 @@ export const useContacts = (enabled: MaybeRefOrGetter<boolean> = true) => {
     const { query, loaded } = useSandboxQuery({
         queryKey: S2S_CONTACTS.of(),
         queryFn: async () => (await api.contacts()).contacts,
-        enabled: computed(() => toValue(enabled) && supportsRoute(`contacts.list`)),
+        enabled: computed(() => toValue(enabled)),
     });
     return { loaded, contacts: computed(() => query.data.value ?? []) };
 };
@@ -125,7 +117,7 @@ export const useMe = (enabled: MaybeRefOrGetter<boolean>) => {
     const { query, loaded } = useSandboxQuery({
         queryKey: S2S_ME.of(),
         queryFn: () => api.me(),
-        enabled: computed(() => toValue(enabled) && supportsRoute(`identity.view`)),
+        enabled: computed(() => toValue(enabled)),
     });
     return { loaded, me: computed(() => query.data.value) };
 };

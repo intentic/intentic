@@ -1222,7 +1222,7 @@ back to all sandboxes, and the notification lane says so while the run waits on 
 lands on the new sandbox's home conversation once it is up; one who went elsewhere is not moved: its tile and its
 circle are marked ready, and a receipt says it is ready with the press that opens it. A press the platform refuses
 stays in the dialog with the reason. Picked to run on
-this computer, the desktop app runs the install out of sight (`intentic://setup?…&stay=1`, the app's `park_setup`)
+this computer, the desktop app runs the install out of sight (`intentic://setup?…&stay=1`, the app's `hand_over`)
 instead of swapping its window over to This device, and keeps it there when the run waits on the reader or stops: the
 tile wears the mark, and the run's page answers what it asks (the go-ahead, a restart, a sign-out, a retry) in place,
 by `intentic://process-act`; only an app from before that opens its card on the reader's press. The dialog's "More

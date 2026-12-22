@@ -359,8 +359,8 @@ const withTurnRules = (fields: typeof AgentTurnFieldsSchema) =>
 export const AgentTurnSchema = withTurnRules(AgentTurnFieldsSchema.refine(turnHasWords, { message: "prompt or attachments required" }));
 export const WordlessTurnSchema = withTurnRules(AgentTurnFieldsSchema);
 export type AgentTurn = z.infer<typeof AgentTurnSchema>;
-// What `agent.run` takes: a turn, plus the one field only a request carries and no stored turn keeps. A daemon from before
-// `continues` reads past it and takes `prompt` as the words, which is why a client still sends some.
+// What `agent.run` takes: a turn, plus the fields only a request carries and no stored turn keeps. A turn is refused without
+// words, so a client sending `continues` still sends some, which nothing reads.
 export const AgentRunSchema = AgentTurnSchema.safeExtend({
     // Request-only like `continues`: the draft goes in the same step that takes the message, so it is cleared exactly
     // once, by the send itself, and a window that closes before its own clear arrives leaves no ghost of sent words.

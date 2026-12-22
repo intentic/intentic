@@ -20,8 +20,8 @@ export const ChatRouteAskSchema = z.object({
     // The two halves, each a fact about THIS chat rather than a setting: a chat already pointed at a model or a role
     // by hand has nothing left to ask about it, whatever the sandbox's settings say.
     model: z.boolean().describe("Whether to choose the model, effort and account: true when the chat is on Auto and nothing has been picked by hand."),
-    // Optional with its former name beside it, for one release either side of personas being renamed roles (2026-11-18):
-    // an editor sends both, so a daemon from before reads `persona`; this daemon reads `role`, else `persona`.
+    // Optional with its former name beside it: an editor from before personas were renamed roles (2026-11-18) sends only
+    // `persona`, which the daemon reads where `role` is absent.
     role: z
         .boolean()
         .optional()
@@ -56,9 +56,6 @@ export const ModelVerdictSchema = z.object({
 // One verdict per half asked for; a half that wasn't asked is absent, never a verdict with an empty answer.
 export const ChatRouteSchema = z.object({
     role: RoleVerdictSchema.optional().describe("The role half's answer, present only when it was asked for."),
-    // What a daemon from before personas were renamed roles (2026-11-18) answers the role half under; an editor reads it
-    // where `role` is absent.
-    persona: RoleVerdictSchema.optional().describe("Deprecated: the role half's answer, as a daemon from before the rename names it."),
     model: ModelVerdictSchema.optional().describe("The model half's answer, present only when it was asked for."),
     // Absent means nothing was spent: a folder match, the only runnable model, an unset role, a spent chain, or the
     // deadline passing before any rung answered.

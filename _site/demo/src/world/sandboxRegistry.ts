@@ -15,7 +15,7 @@ const TRASH_DAYS = 7;
 const SETUP_CODE_TTL_MS = 30 * 60_000;
 
 // ANOTHER OF THE OWNER'S SANDBOXES, in the modes that show every state: Ada's laptop, running at an address of its own,
-// which keeps links of its own (daemon/machine/linkStore.ts). Not in the calmer modes, whose rail is one sandbox on
+// which keeps contacts of its own (daemon/s2s/s2sContacts.ts). Not in the calmer modes, whose rail is one sandbox on
 // purpose.
 export const LAPTOP_SANDBOX = { id: `demo-laptop`, name: `ada-laptop`, origin: `https://laptop.demo.invalid` } as const;
 const laptopShown = demoMode.id === `full` || demoMode.id === `busy`;

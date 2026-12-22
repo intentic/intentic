@@ -57,9 +57,8 @@ export const ComposerDraftsSchema = z.object({
     ),
     reactions: z
         .record(z.string(), z.array(AgentReactionSchema))
-        .optional()
         .describe(
-            "Your marks on conversations no turn has started yet (`agents.reactDraft`), by conversation, each mark wearing only you. Kept apart from the words: a conversation may carry marks with no draft at all. Absent from a sandbox that keeps none.",
+            "Your marks on conversations no turn has started yet (`agents.reactDraft`), by conversation, each mark wearing only you. Kept apart from the words: a conversation may carry marks with no draft at all.",
         ),
 });
 export type ComposerDrafts = z.infer<typeof ComposerDraftsSchema>;

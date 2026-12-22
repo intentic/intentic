@@ -15,9 +15,8 @@ import { providerCapacities } from "../providerAccounts";
    each moved the prediction closer, and neither could see the load). The daemon now answers the question itself with the
    same function the turn uses: each provider's capacity carries its pick for a turn naming no model (`placement`), and
    `usage.placement` answers it for the turn this person would send, on the loop the chat runs on and among the accounts
-   they may run on (`narrowed`). A daemon from before either has no answer, and the window's own prediction stands in for
-   it (servingAccount.ts autoAccount); one from before `loop` answers the sandbox-wide pick, which stands in only where
-   this person's rows hold it. */
+   they may run on (`narrowed`). A folder on this computer has no answer, and the window's own prediction stands in for it
+   (servingAccount.ts autoAccount). */
 
 /**
  * The daemon's answer: the account it would place the turn on (none where it has no choice to make), or not in yet.
@@ -49,8 +48,7 @@ const listen = (): void => {
 
 type PlacementQuery = z.infer<typeof PlacementQuerySchema>;
 
-// The question as asked: a turn naming no model, or no loop, leaves the key out. A daemon from before `loop` drops it
-// from the query and answers as it always did.
+// The question as asked: a turn naming no model, or no loop, leaves the key out.
 const placementQuery = (provider: AgentProvider, model: string, loop: string | undefined): PlacementQuery => {
     const query: PlacementQuery = { provider };
     if (model !== ``) {
@@ -70,13 +68,12 @@ export const placementKey = (provider: AgentProvider, model: string, loop?: stri
 
 /**
  * Where a turn naming no account would run on `provider` and `model` (empty: the turn names none) and `loop` (the one
- * the chat runs on), as the daemon places it for the person asking; undefined against a daemon whose hello does not name
- * `usage.placement`, which leaves the window's own prediction. Reactive: read in a computed, it moves when the answer
+ * the chat runs on), as the daemon places it for the person asking; undefined where the hello does not name
+ * `usage.placement` (a folder on this computer), which leaves the window's own prediction. Reactive: read in a computed, it moves when the answer
  * lands and when a capacity frame for the provider says the answer may have moved (placementsMoved). A question nobody
  * asked yet, or whose answer a capacity frame staled, is asked once, outside the computed that read it.
  */
 export const daemonPlacement = (provider: AgentProvider, model: string, loop?: string): DaemonPlacement | undefined => {
-    // compat(daemon<1.428.0): the usage.placement route
     if (!advertisesRoute(`usage.placement`)) {
         return undefined;
     }
@@ -99,17 +96,13 @@ export const daemonPlacement = (provider: AgentProvider, model: string, loop?: s
         });
     }
     const answer = state?.data;
-    if (answer?.narrowed === true) {
+    if (answer !== undefined) {
         return { kind: `placed`, account: answer.account, narrowed: true };
     }
-    // Until that answer lands, and against a daemon from before `loop`, a turn naming no model is the capacity's own pick,
-    // judged with everything else the daemon sent for the provider: the sandbox-wide one, as the older answer is.
-    // compat(daemon<1.428.0): an answer without `narrowed` (no `loop`); only that reading retires, not the wait for one.
+    // Until that answer lands, a turn naming no model is the capacity's own pick, judged with everything else the daemon
+    // sent for the provider: the sandbox-wide one, on the default loop.
     const capacity = model === `` ? providerCapacities.value[provider] : undefined;
-    if (capacity !== undefined) {
-        return { kind: `placed`, account: capacity.placement };
-    }
-    return answer === undefined ? { kind: `pending` } : { kind: `placed`, account: answer.account };
+    return capacity === undefined ? { kind: `pending` } : { kind: `placed`, account: capacity.placement };
 };
 
 /**

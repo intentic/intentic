@@ -734,6 +734,21 @@ const messages: TranscriptRow[] = [
             updatedAt: Date.now() - HOUR,
         },
     },
+    // Another of the owner's own sandboxes, paired from the card itself (needs/contacts/NeedContactPairBody.vue).
+    {
+        role: `notice`,
+        text: `Make api-staging a contact`,
+        need: {
+            id: `need-spec-contact-pair`,
+            conversationId: SPECIMEN_CHAT_ID,
+            subject: { kind: `contact-pair`, sandbox: `api-staging` },
+            title: `Make api-staging a contact`,
+            why: `to have it replay yesterday's failed webhooks against the staging database`,
+            status: `open`,
+            createdAt: Date.now() - HOUR,
+            updatedAt: Date.now() - HOUR,
+        },
+    },
     // How needs read once they are over: a change you applied, one a teammate declined with a word for the agent, and one
     // met while the conversation was idle, so the agent has not heard yet.
     {

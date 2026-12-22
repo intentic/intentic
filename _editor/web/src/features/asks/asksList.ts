@@ -27,6 +27,7 @@ const NEED_FACETS = {
     queued: `queued`,
     asked: `actions`,
     contact: `people`,
+    "contact-pair": `people`,
     route: `people`,
     redirect: `people`,
     environment: `sandbox`,

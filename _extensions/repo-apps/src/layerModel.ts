@@ -31,54 +31,60 @@ export const cyclesAmong = (nodes: readonly string[], edges: readonly PackageUni
     for (const { from, to } of edges) {
         (out.get(from) ?? out.set(from, []).get(from)!).push(to);
     }
-    let index = 0;
+    // When each node was first reached, and the earliest one still pending that it can get back to.
     const order = new Map<string, number>();
     const low = new Map<string, number>();
-    const stack: string[] = [];
-    const onStack = new Set<string>();
+    // The nodes reached whose component is not settled yet.
+    const pending: string[] = [];
+    const isPending = new Set<string>();
     const found: string[][] = [];
-    // Iterative, so a long chain of units cannot overflow the stack.
+    // The walk's own path, kept as a list so a long chain of units cannot overflow the call stack.
+    const path: { readonly node: string; next: number }[] = [];
+
+    const enter = (node: string): void => {
+        low.set(node, order.size);
+        order.set(node, order.size);
+        pending.push(node);
+        isPending.add(node);
+        path.push({ node, next: 0 });
+    };
+    const reaches = (node: string, at: number): void => {
+        low.set(node, Math.min(low.get(node)!, at));
+    };
+    // Everything pending since `node` is one component with it, and is settled.
+    const settle = (node: string): void => {
+        const component = pending.splice(pending.lastIndexOf(node));
+        for (const member of component) {
+            isPending.delete(member);
+        }
+        if (component.length > 1) {
+            found.push(component.toSorted());
+        }
+    };
+    const leave = (node: string): void => {
+        path.pop();
+        const parent = path.at(-1);
+        if (parent !== undefined) {
+            reaches(parent.node, low.get(node)!);
+        }
+        if (low.get(node) === order.get(node)) {
+            settle(node);
+        }
+    };
+
     for (const root of nodes) {
         if (order.has(root)) {
             continue;
         }
-        const work: { node: string; next: number }[] = [{ node: root, next: 0 }];
-        order.set(root, index);
-        low.set(root, index++);
-        stack.push(root);
-        onStack.add(root);
-        while (work.length > 0) {
-            const frame = work.at(-1)!;
-            const targets = out.get(frame.node) ?? [];
-            if (frame.next < targets.length) {
-                const target = targets[frame.next++]!;
-                if (!order.has(target)) {
-                    order.set(target, index);
-                    low.set(target, index++);
-                    stack.push(target);
-                    onStack.add(target);
-                    work.push({ node: target, next: 0 });
-                } else if (onStack.has(target)) {
-                    low.set(frame.node, Math.min(low.get(frame.node)!, order.get(target)!));
-                }
-                continue;
-            }
-            work.pop();
-            const parent = work.at(-1);
-            if (parent !== undefined) {
-                low.set(parent.node, Math.min(low.get(parent.node)!, low.get(frame.node)!));
-            }
-            if (low.get(frame.node) === order.get(frame.node)) {
-                const component: string[] = [];
-                let member: string;
-                do {
-                    member = stack.pop()!;
-                    onStack.delete(member);
-                    component.push(member);
-                } while (member !== frame.node);
-                if (component.length > 1) {
-                    found.push(component.toSorted());
-                }
+        enter(root);
+        for (let frame = path.at(-1); frame !== undefined; frame = path.at(-1)) {
+            const target = out.get(frame.node)?.[frame.next++];
+            if (target === undefined) {
+                leave(frame.node);
+            } else if (!order.has(target)) {
+                enter(target);
+            } else if (isPending.has(target)) {
+                reaches(frame.node, order.get(target)!);
             }
         }
     }

@@ -5,48 +5,23 @@ import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 // What the sandbox answering right now runs, read fresh rather than from the page's cached reads, which predate the swap:
 // its build and the moment its daemon started (/info `running`). HostRecreate reads it at the press and again while it
 // follows, and the contract's swapVerdict says whether the swap landed, so a checkout build, whose version is 0.0.0
-// before and after, lands like any other. A daemon older than `running` is told as every swap was before it.
+// before and after, lands like any other.
 
-/** What answers now; undefined from a daemon older than `running`. */
-export const answering = async (): Promise<RunningSandbox | undefined> => (await sandboxRpc.system.info()).running;
-
-/** What answered at the press or answers now: its build and boot, or what a daemon older than `running` says instead. */
-export interface Answered {
-    readonly running?: RunningSandbox;
-    /** The version it was built as, which an update or a rollback moves. */
-    readonly version?: string | undefined;
-    /** sha256 of the overlay its container was built from, which a rebuild aims at; undefined on a stock image. */
-    readonly appliedHash?: string | undefined;
-}
-
-/** What a daemon older than `running` says instead: for a rebuild aimed at `overlay` the overlay it runs, else its version. */
-export const olderAnswer = async (overlay: string | undefined): Promise<Answered> =>
-    overlay === undefined
-        ? { version: (await sandboxRpc.system.info()).version }
-        : { appliedHash: (await sandboxRpc.environment.view()).appliedHash };
+/** What answers now: its build, and when it booted. */
+export const answering = async (): Promise<RunningSandbox> => (await sandboxRpc.system.info()).running;
 
 /**
  * Where a swap aimed at `overlay` (a rebuild) or away from what answered at the press (`from`) stands by what answers
- * now, `wentDown` where the sandbox has been out of reach since. A daemon older than `running` answering is told as before it: a rebuild by the overlay it runs, an update or a
- * rollback by moving off the version it was pressed on, since its answering again says nothing (a blink mid-download is
- * no landing). Where nothing read at the press can tell, answering again after going quiet is the only sign there is.
+ * now, `wentDown` where the sandbox has been out of reach since. Where nothing read at the press can tell, answering
+ * again after going quiet is the only sign there is.
  */
 export const swapStanding = (
-    aim: { readonly from: Answered | undefined; readonly overlay: string | undefined },
-    answered: Answered,
+    aim: { readonly from: RunningSandbox | undefined; readonly overlay: string | undefined },
+    running: RunningSandbox,
     wentDown: boolean,
 ): SwapVerdict => {
-    const { from, overlay } = aim;
-    // compat(daemon<1.346.0): `running` on /info
-    if (answered.running === undefined) {
-        if (overlay !== undefined) {
-            return answered.appliedHash === overlay ? `landed` : `waiting`;
-        }
-        if (from?.version !== undefined) {
-            return answered.version === from.version ? `waiting` : `landed`;
-        }
-    } else if (overlay !== undefined || from?.running !== undefined) {
-        return swapVerdict({ from: from?.running, overlay }, answered.running);
+    if (aim.overlay !== undefined || aim.from !== undefined) {
+        return swapVerdict(aim, running);
     }
     return wentDown ? `landed` : `waiting`;
 };

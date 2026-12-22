@@ -421,7 +421,7 @@ describe(`sandbox switch`, () => {
         activeSandboxId.value = undefined;
     });
 
-    it(`allows a sandbox whose daemon predates the switch, and records nothing about a sandbox until it answered`, async () => {
+    it(`records nothing about a sandbox until it answered that it allows it`, async () => {
         environment.analytics.posthogKey = `phc_test`;
         stubGlobal(`window`, { env: environment });
         const { analyticsChoice } = await import(`./analyticsConsent`);
@@ -429,14 +429,14 @@ describe(`sandbox switch`, () => {
         const { queryClient } = await import(`../lib/queryPersistence`);
         const { rpcKey } = await import(`../lib/queryKeys`);
         analyticsChoice.value = `allow`;
-        activeSandboxId.value = `older-daemon`;
+        activeSandboxId.value = `box`;
         const { posthog } = await import(`posthog-js`);
         const analytics = await freshImport<typeof import("./analytics")>("./analytics", import.meta.url);
         const { sandboxAnalyticsGate } = await import(`../features/sandbox/analytics/analyticsGate`);
         await analytics.initAnalytics(routePatternOf, user, sandboxAnalyticsGate(ref(`chat`)));
         analytics.track(`voice_wake_on`, {});
         expect(posthog.capture).not.toHaveBeenCalledWith(`voice_wake_on`, {});
-        queryClient.setQueryData(rpcKey(`settings.get`), { timezone: `` });
+        queryClient.setQueryData(rpcKey(`settings.get`), { productAnalytics: true });
         analytics.track(`voice_wake_off`, {});
         expect(posthog.capture).toHaveBeenCalledWith(`voice_wake_off`, {});
         queryClient.removeQueries({ queryKey: rpcKey(`settings.get`) });

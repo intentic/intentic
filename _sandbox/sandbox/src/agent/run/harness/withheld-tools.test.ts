@@ -53,20 +53,20 @@ test("a fresh sandbox with no account leaves contacts, wallet and fleet out of i
     }
 });
 
-test("a sandbox holding a wallet, a fleet card and a link lists all three again", () => {
-    expect(skillsOutOfReach({ ...FRESH, granted: [{ kind: "wallet" }, { kind: "fleet" }, { kind: "link" }] })).toEqual([]);
+test("a sandbox holding a wallet, a fleet card and a contact's server lists all three again", () => {
+    expect(skillsOutOfReach({ ...FRESH, granted: [{ kind: "wallet" }, { kind: "fleet" }], guests: true })).toEqual([]);
 });
 
 test("an account connection alone brings back contacts and fleet, but not a wallet nobody added", () => {
     expect(skillsOutOfReach({ ...FRESH, platform: true })).toEqual(["Skill(wallet)"]);
 });
 
-test("a mounted contact or linked sandbox brings back contacts on its own", () => {
+test("a mounted contact brings back contacts on its own", () => {
     expect(skillsOutOfReach({ ...FRESH, guests: true })).toEqual(["Skill(fleet)", "Skill(wallet)"]);
 });
 
 test("a role's powers take what it cannot use, whatever is connected", () => {
-    const connected: SkillReach = { granted: [{ kind: "wallet" }, { kind: "fleet" }, { kind: "link" }], powers: FULL_POWERS, platform: true, guests: true };
+    const connected: SkillReach = { granted: [{ kind: "wallet" }, { kind: "fleet" }], powers: FULL_POWERS, platform: true, guests: true };
     expect(skillsOutOfReach({ ...connected, powers: { ...FULL_POWERS, shell: false } })).toEqual([
         "Skill(capabilities)",
         "Skill(environment)",

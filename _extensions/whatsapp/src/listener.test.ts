@@ -83,6 +83,30 @@ test("a media-only message says what it is instead of arriving empty", () => {
     expect(contentOf({ locationMessage: { name: "office" } })).toBe("[location: office]");
 });
 
+test("every kind of wordless message has its own marker, with what WhatsApp said about it", () => {
+    expect(contentOf({ audioMessage: { ptt: true } })).toBe("[voice note]");
+    expect(contentOf({ audioMessage: { seconds: 0 } })).toBe("[audio]");
+    expect(contentOf({ audioMessage: { ptt: false, seconds: 200 } })).toBe("[audio, 200s]");
+    expect(contentOf({ documentMessage: {} })).toBe("[file: document]");
+    expect(contentOf({ videoMessage: { caption: null } })).toBe("[video]");
+    expect(contentOf({ stickerMessage: {} })).toBe("[sticker]");
+    expect(contentOf({ locationMessage: {} })).toBe("[location]");
+    expect(contentOf({ locationMessage: { name: "" } })).toBe("[location]");
+    expect(contentOf({ contactMessage: {} })).toBe("[contact: card]");
+    expect(contentOf({ contactMessage: { displayName: "Vicheta" } })).toBe("[contact: Vicheta]");
+});
+
+test("words win over a marker, an empty caption is no words, and a slot decoded as null is not there", () => {
+    expect(contentOf({ conversation: "hi", imageMessage: {} })).toBe("hi");
+    expect(contentOf({ extendedTextMessage: { text: "see this" } })).toBe("see this");
+    expect(contentOf({ videoMessage: { caption: "watch" } })).toBe("watch");
+    expect(contentOf({ documentMessage: { fileName: "a.pdf", caption: "the lease" } })).toBe("the lease");
+    expect(contentOf({ conversation: "", imageMessage: { caption: "" } })).toBe("[photo]");
+    expect(contentOf({ audioMessage: null, imageMessage: null, documentMessage: null, videoMessage: null, stickerMessage: null, locationMessage: null, contactMessage: {} })).toBe("[contact: card]");
+    expect(contentOf({})).toBe("");
+    expect(contentOf(undefined)).toBe("");
+});
+
 test("a protocol notice is not speech and not media", () => {
     expect(contentOf({ protocolMessage: {} })).toBe("");
     expect(hasMedia({ protocolMessage: {} })).toBe(false);

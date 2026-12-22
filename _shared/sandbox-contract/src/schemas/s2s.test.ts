@@ -24,7 +24,7 @@ import {
 // Every route by its address, a procedure's and a hand-written one's alike, with who reaches it.
 const s2sRoutes = [...RAW_ROUTE_LIST, ...SANDBOX_ROUTES]
     .map((route) => [routeAddress(route), route.meta] as const)
-    .filter(([key]) => key.includes(` /s2s/`) || key.endsWith(`/upgrade`) || key.endsWith(`/contact-bootstrap`));
+    .filter(([key]) => key.includes(` /s2s/`) || key.endsWith(`/contact-bootstrap`));
 const reach = (address: string) => s2sRoutes.find(([key]) => key === address)?.[1];
 
 describe("grants", () => {
@@ -32,7 +32,7 @@ describe("grants", () => {
         expect(S2sGrantsSchema.parse({})).toEqual({ message: true, report: false, records: false, operate: false, wake: false });
     });
 
-    it("carry a task grant as the link terms do, under their names and defaults", () => {
+    it("carry a task grant with the terms' defaults", () => {
         expect(S2sTaskGrantSchema.parse({})).toEqual({ approve: false, turnsPerHour: LINK_TURNS_PER_HOUR_DEFAULT });
         expect(S2sTaskGrantSchema.parse({ actsAs: `reviewer`, approve: true })).toEqual({ actsAs: `reviewer`, approve: true, turnsPerHour: LINK_TURNS_PER_HOUR_DEFAULT });
         expect(S2sTaskGrantSchema.safeParse({ turnsPerHour: 121 }).success).toBe(false);
@@ -65,7 +65,7 @@ describe("payloads", () => {
         expect(S2sPayloadSchema.parse({ kind: `task.stop`, task: `r-1` })).toEqual({ kind: `task.stop`, task: `r-1` });
     });
 
-    it("carry a report and a task in the account report's and the link task's own fields", () => {
+    it("carry a report and a task in their own schemas' fields", () => {
         const report = { kind: `report`, project: `github.com/acme/app`, report: { kind: `detection`, title: `x`, fingerprint: `f`, message: `m` }, times: 2 };
         expect(S2sPayloadSchema.safeParse(report).success).toBe(true);
         // The project a pass used to carry rides the report itself.
@@ -174,8 +174,6 @@ describe("the s2s routes", () => {
                 `POST /s2s/inbox`,
                 `POST /s2s/session`,
                 `POST /s2s/call/{method}`,
-                `POST /link/upgrade`,
-                `POST /account/pairings/upgrade`,
                 `POST /account/contact-bootstrap`,
             ].toSorted(),
         );

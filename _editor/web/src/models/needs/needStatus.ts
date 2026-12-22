@@ -22,7 +22,7 @@ export const NEED_ICONS: Readonly<Record<NeedKind, IconName>> = {
     "wsl-memory": `memory`,
     // A project claimed so the owner's other sandboxes report its problems here: the Settings ▸ Projects row's glyph.
     claim: `folder`,
-    // A person's leave for this sandbox to act as them in another: the glyph linked sandboxes wear.
+    // A person's leave for this sandbox to act as them in another: the glyph other sandboxes wear.
     route: `link`,
     // A person's message sent on to the sandbox it was meant for.
     redirect: `send`,
@@ -30,6 +30,8 @@ export const NEED_ICONS: Readonly<Record<NeedKind, IconName>> = {
     deploy: `deployments`,
     // Another sandbox added or accepted as a contact.
     contact: `users`,
+    // One of the owner's own sandboxes made a contact.
+    "contact-pair": `users`,
     // A call the owner's guardrails queued for their yes: the glyph the Guardrails page gives its Queue answer.
     queued: `clock`,
     // A call a gate asks about, drawn as the card of its own that asks (useNeeds.ts `asks`).

@@ -1,4 +1,4 @@
-<!-- A capability need's own answer: the connection's form inside the card (a linked sandbox paired in it), a new credential, a setting change, or a removal.
+<!-- A capability need's own answer: the connection's form inside the card, a new credential, a setting change, or a removal.
      The form asks only for what is missing (needForm.ts): a sign-in leads and connects the card the moment it lands. -->
 <script setup lang="ts">
 import { type AddCapabilityInput, type CapabilityCatalogEntry, capabilityEffects, type CapabilityEffect } from "@intentic/capability-catalog";
@@ -9,7 +9,6 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, reactive, ref, watch } from "vue";
 import CapabilityFieldRow from "../../parts/capabilities/CapabilityFieldRow.vue";
 import { slotsOf } from "../capabilities/kinds/kindSlots";
-import type { PairedLink } from "../../components/linkPairing";
 import { guideParts, guideTokenUrl } from "../../models/capabilities/credentialGuide";
 import SecretField from "../../parts/capabilities/SecretField.vue";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
@@ -193,39 +192,15 @@ const allowFleet = async (input: AddCapabilityInput): Promise<void> => {
     }
 };
 
-// A linked sandbox, paired in the card: this editor mints the link over there under the reader's own session, and the
-// press that paired it also saves the card, since nothing is left to fill in.
-const pairingNotice = ref<NoticeModel | null>(null);
-const paired = async (link: PairedLink): Promise<void> => {
-    name.value = link.id;
-    values[`url`] = link.url;
-    values[`token`] = link.token;
-    values[`name`] = link.name;
-    await connect();
-};
-
-// The pairing made a contact rather than a link (both sandboxes speak s2s/1): nothing to save, and the daemon meets the
-// need by the contact (needs/link-contact-need.ts) once told.
-const contacted = async (): Promise<void> => {
-    const id = props.need.id;
-    await answer({
-        tag: `connect`,
-        failed: t(`needs.capability.couldNotConnect`),
-        task: () => applyNow(applyDeps(id), true),
-    });
-};
-
-// A kind added in one press (a linked sandbox's pairing, the fleet's Allow; kindSlots.ts `needLead`), in the card.
+// A kind added in one press (the fleet's Allow; kindSlots.ts `needLead`), in the card, and what that press raised.
+const allowNotice = ref<NoticeModel | null>(null);
 const selfAdd = computed(() =>
     props.subject.mode !== `connect` || entry.value === undefined
         ? undefined
         : slotsOf(entry.value.kind).needLead?.({
-              target: props.subject.target,
-              paired,
-              contacted,
               allow: allowFleet,
               notice: (raised) => {
-                  pairingNotice.value = raised;
+                  allowNotice.value = raised;
               },
           }),
 );
@@ -273,8 +248,7 @@ const guideSteps = computed<readonly string[]>(() => entry.value?.guide?.steps ?
             <li v-for="line in consequences" :key="line" class="flex items-center gap-1.5"><Icon name="exclamation-triangle" />{{ line }}</li>
         </ul>
 
-        <!-- Added in one press: another of the reader's sandboxes, paired here (the one the agent named is chosen
-             already), or the fleet, allowed with nothing to paste. -->
+        <!-- Added in one press: the fleet, allowed with nothing to paste. -->
         <div v-if="selfAdd" class="flex flex-col gap-2">
             <component :is="selfAdd.is" v-bind="selfAdd.props" />
             <div class="flex flex-wrap items-center gap-2">
@@ -282,7 +256,7 @@ const guideSteps = computed<readonly string[]>(() => entry.value?.guide?.steps ?
                 <slot name="decline" />
             </div>
             <!-- Where a refused save is the need's own notice, below, this one is only the mint's. -->
-            <Notice v-if="pairingNotice && !(selfAdd.quietUnderAnswer && notice)" :of="pairingNotice" />
+            <Notice v-if="allowNotice && !(selfAdd.quietUnderAnswer && notice)" :of="allowNotice" />
         </div>
 
         <!-- A new connection whose form finishes it, asking only for what is missing: a sign-in that is the whole setup,

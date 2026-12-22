@@ -3,16 +3,7 @@ import { answerGrownAllowances } from "../usage/drift/allowance-grew.js";
 import { startRuntimeHealth } from "../agent/providers/adapter-health.js";
 import { onChildSettled,childTurnResult,isWorker,resultWords } from "../agent/subagents/child-records.js";
 import { onJobEnded } from "../agent/tools/jobs/job-ended.js";
-import {
-    linkTaskDepsOf,
-    NO_ORIGIN,
-    noteLinkCardSettled,
-    noteLinkTurnAwaiting,
-    noteLinkTurnSettled,
-    noteLinkTurnStarted,
-    startUnstartedTasks,
-} from "../links/link-tasks.js";
-import { routeOriginAtBoot } from "../links/person-tasks-store.js";
+import { noteLinkCardSettled, noteLinkTurnAwaiting } from "../links/link-tasks.js";
 import { notePersonOpening } from "../account-routing/person-opening.js";
 import { childLandingWords, reportChildLanded } from "../conversations/land/child-lands.js";
 import { afterLanded } from "../agent/subagents/starting/child-after.js";
@@ -44,7 +35,6 @@ import { startIdentityDomainChecks } from "../s2s/identity/identity-slice.js";
 import { listenerMessageOf } from "../s2s/heard.js";
 import { startS2s } from "../s2s/s2s-slice.js";
 import { startS2sDirectory } from "../s2s/directory/directory-slice.js";
-import { startUpgradeSweep } from "../links/upgrade/upgrade-sweep.js";
 import { startContactCalls } from "../links/contacts/contact-calls.js";
 import { startSharedFiles } from "../s2s/files/shared-files.js";
 import { startContactTasks } from "../links/contacts/contact-tasks.js";
@@ -221,9 +211,6 @@ const startProjectDelivery = ({ role, services, shutdown }: Pick<BootPhase, "rol
     }
 };
 
-// Linked sandboxes, both halves (links/): a task another sandbox handed here reports how each of its turns ended, and the
-// tasks this sandbox handed out are followed again after a restart, so their parents still hear how each one ended. A task
-// handed here that was filed but never started before the restart starts now.
 // A process killed for memory (netd's guard, or the kernel inside the workload leaf), told to the conversation whose job
 // it was and marked on that job (agent/tools/jobs/memory-kills.ts). Only the container's daemon: netd and the cgroup
 // detector write memory-kills.jsonl only there, and a kill is told once.
@@ -246,23 +233,16 @@ const startContainerFeeds = (phase: Pick<BootPhase, "role" | "services" | "logge
     startMemoryKills(phase);
 };
 
+// Work between sandboxes, both halves (links/): a task a contact handed here says when a card holds it or lets it go (its
+// turns are heard by its own subscriptions, links/contacts/contact-tasks.ts), and the tasks this sandbox handed out are back
+// on their parents' rosters after a restart, so each parent still hears how its own ended.
 const startLinks = ({ role, services, logger, shutdown }: Pick<BootPhase, "role" | "services" | "logger" | "shutdown">): void => {
-    // The tasks older sandboxes filed here, over a link or routed as one of their people, moved by their turns; a contact's
-    // are moved by its own subscriptions (links/contacts/contact-tasks.ts).
-    for (const links of [services.inboundLinks, services.personTasks]) {
-        shutdown.push(services.events.subscribe("run.settled", (settled) => noteLinkTurnSettled({ links, logger }, settled)));
-        shutdown.push(services.events.subscribe("run.started", (started) => noteLinkTurnStarted({ links }, started)));
-    }
     shutdown.push(services.events.subscribe("turn.awaiting", noteLinkTurnAwaiting));
     shutdown.push(services.events.subscribe("card.settled", (settled) => noteLinkCardSettled(services.conversations, settled)));
     // The words a person opened a turn with, which a redirect card offers on to the sandbox they were meant for.
     shutdown.push(services.events.subscribe("run.started", (started) => notePersonOpening(services.conversations, started)));
-    shutdown.push(() => services.linkedChildren.close());
     if (role.container) {
-        void services.linkedChildren.resume().catch((error: Error) => logger.warn({ err: error }, "linked tasks: not followed again"));
-        const unstarted = (error: Error): void => logger.warn({ err: error }, "link: tasks filed before a restart not started");
-        void startUnstartedTasks(linkTaskDepsOf(services, services.inboundLinks), async ({ id }) => (await services.inboundLinks.summary(id)) ?? NO_ORIGIN).catch(unstarted);
-        void startUnstartedTasks(linkTaskDepsOf(services, services.personTasks), routeOriginAtBoot(() => services)).catch(unstarted);
+        void services.linkedChildren.resume().catch((error: Error) => logger.warn({ err: error }, "handed-over tasks: not back on the roster"));
     }
 };
 
@@ -393,8 +373,6 @@ const startAcrossSandboxes = (services: BootPhase["services"], shutdown: BootPha
     shutdown.push(startS2s(services));
     // This sandbox's listing in the platform's directory, when a person turned it on: its card renewed and announced (s2s/directory/).
     shutdown.push(startS2sDirectory(services));
-    // Links and route pairings to sandboxes that take contacts become them (links/upgrade/upgrade-sweep.ts).
-    shutdown.push(startUpgradeSweep(services));
     shutdown.push(registerReportKind(services.s2s, { intake: reportIntakeOf(services), logger: services.logger }));
     shutdown.push(
         services.s2s.onHeard(async (heard) => {

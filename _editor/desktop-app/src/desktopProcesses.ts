@@ -31,5 +31,3 @@ export interface NewSandboxOffers {
 }
 export const newSandboxOffers = (): Promise<NewSandboxOffers> => invoke(`new_sandbox_offers`);
 export const newSandboxCreate = (name: string, on: `here` | `hosted`): Promise<{ readonly sandboxId: string }> => invoke(`new_sandbox_create`, { name, on });
-/** A machine of ours for a sandbox this computer was setting up: started for the same row, followed as its process. */
-export const newSandboxHosted = (sandboxId: string, name: string): Promise<void> => invoke(`new_sandbox_hosted`, { sandboxId, name });

@@ -2197,9 +2197,8 @@ flowchart LR
   recovery kit of its keys, `daily` sets its daily round (off until the owner turns it on), `deleteHere` deletes the one
   backup it keeps of a sandbox on its own disk (`backup-delete`), and `restore` makes a sandbox there from its drive backup as
   itself, refused while that sandbox runs on another connected computer or answered the platform in the last ten
-  minutes. `links/` hands tasks to other
-  sandboxes (a contact, an older sandbox's link, the person's own route) and takes tasks from older sandboxes over
-  owner-made links (docs/architecture/links.md), and `bin/contacts` is the agent's one command toward them all; `hosts/` holds the owner's own computers,
+  minutes. `links/` hands tasks to the
+  sandbox's contacts and takes theirs (docs/architecture/links.md), and `bin/contacts` is the agent's one command toward them all; `hosts/` holds the owner's own computers,
   desktop sync included.
 - Each subsystem declares its part of `Services` beside its code (`auth/auth-slice.ts`,
   `conversations/conversations-slice.ts`, …) with the builder that makes it from typed dependencies

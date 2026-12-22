@@ -5,7 +5,7 @@
 // The sample is invented, but every line of it follows the rules the daemon enforces and the app's map draws
 // (`reachModel.ts`): a writer edits only inside the areas they hold, a person's agents carry only the keys their grant
 // lists, a guest acts only through the roles homed in their area, a control token is limited by its scope alone, and
-// a linked sandbox's tasks run as the role its link names. Change a principal here and check it against those rules.
+// another sandbox's tasks run as the role its contact names. Change a principal here and check it against those rules.
 
 /** How a way in reaches one thing: changes it by hand, only reads it, acts through it, or acts through it only as a
  *  role. The same four the app's map tells apart. */
@@ -146,7 +146,7 @@ export const accessMapScene: AccessMapScene = {
     box: "This sandbox",
     columns: { in: "Who gets in", out: "What it reaches" },
     shelves: { workspace: "Workspace", roles: "Roles", secrets: "Secrets" },
-    clusters: { people: "People", programs: "Control tokens", sandboxes: "Linked sandboxes" },
+    clusters: { people: "People", programs: "Control tokens", sandboxes: "Contacts" },
     areas: [
         { id: "area:support", name: "Support desk", folders: ["support/", "docs/help/"] },
         { id: "area:storefront", name: "Storefront", folders: ["web/"] },
@@ -303,8 +303,8 @@ export const accessMapScene: AccessMapScene = {
             line: "Runs tasks as Maya",
             actsAs: "role:maya",
             title: "helpdesk hands its tasks over, and they run as Maya.",
-            body: "A linked sandbox whose tasks stay inside Maya's folders and connections.",
-            // A link pinned to a role: the folders its access allows, its connections, read-only by hand.
+            body: "Another sandbox, added as a contact: its tasks stay inside Maya's folders and connections.",
+            // A contact whose tasks wear a role: the folders its access allows, its connections, read-only by hand.
             reach: {
                 "area:support": "see",
                 "role:maya": "use",
@@ -327,5 +327,5 @@ export const accessMapScene: AccessMapScene = {
     },
     legend: { direct: "Acts directly", through: "Only through a role", edits: "Edits by hand", sees: "Only reads" },
     unpin: "Unpin",
-    label: "A map of one sandbox, acme-shop. Who gets in: you, Ada, Kai, two control tokens and a linked sandbox. What the sandbox holds: the areas Support desk, Storefront and the rest of the workspace, the roles Maya and Owen homed in them, and its secrets. What it reaches: services, accounts, machines, another sandbox, what it publishes and the models it runs on. Each way in reaches only part of it.",
+    label: "A map of one sandbox, acme-shop. Who gets in: you, Ada, Kai, two control tokens and another sandbox. What the sandbox holds: the areas Support desk, Storefront and the rest of the workspace, the roles Maya and Owen homed in them, and its secrets. What it reaches: services, accounts, machines, another sandbox, what it publishes and the models it runs on. Each way in reaches only part of it.",
 };

@@ -4,11 +4,11 @@ import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { type DeviceSandboxPayload, swapServingSandbox } from "../../../../models/sandbox/devices/useDevices";
 import { quietOf, type RecreateAction, verbOf, workingWords } from "./recreateWords";
-import type { SwapVerdict } from "@intentic/sandbox-contract/state/sandbox-build";
+import type { RunningSandbox, SwapVerdict } from "@intentic/sandbox-contract/state/sandbox-build";
 import { noticeFrom, type NoticeModel } from "@intentic/ui/async";
 import { followReturn, type ReturnAt, type ReturnFollow } from "../../../../workbench/operations/followReturn";
 import { operationKey, RestartUnsettled, type RunOptions } from "../../../../workbench/operations/operations";
-import { type Answered, answering, olderAnswer, swapStanding } from "./swapLanding";
+import { answering, swapStanding } from "./swapLanding";
 
 // ONE SWAP OF THE CONTAINER SERVING THIS PAGE, as a run: pressed from HostRecreate, or started by the sandbox itself once
 // its agents went idle (idleRebuildWatch.ts). Either is followed (followReturn.ts) until the sandbox answers on what it
@@ -22,17 +22,11 @@ export const SWAP = operationKey<SwapEnd, NoticeModel, ReturnAt>()((slug: string
 /** A follow that stopped waiting, carrying the words for not knowing at that point: its restart may still come. */
 class SwapGaveUp extends RestartUnsettled {}
 
-// What answers now: its build and boot, or what a daemon older than `running` says instead (swapLanding.ts).
-const answered = async (overlay: string | undefined): Promise<Answered> => {
-    const running = await answering();
-    // compat(daemon<1.346.0): `running` on /info
-    return running === undefined ? await olderAnswer(overlay) : { running };
-};
-// What answered when a follow began, read in the background: the build and boot, or the version, a swap is told against.
+// What answered when a follow began, read in the background: the build and boot a swap is told against.
 // Unread, a rebuild is still told by its overlay, and anything else by the sandbox answering again after going quiet.
-const pressedOn = (): (() => Answered | undefined) => {
-    let from: Answered | undefined;
-    void answered(undefined)
+const pressedOn = (): (() => RunningSandbox | undefined) => {
+    let from: RunningSandbox | undefined;
+    void answering()
         .then((read) => {
             from = read;
         })
@@ -43,7 +37,7 @@ const pressedOn = (): (() => Answered | undefined) => {
 // Where a swap aimed at `overlay` (a rebuild) or away from what answered at the press stands, asked of what answers now.
 export const standing = (overlay: string | undefined): ((at: Pick<ReturnAt, `wentDown`>) => Promise<SwapVerdict>) => {
     const pressed = pressedOn();
-    return async (at) => swapStanding({ from: pressed(), overlay }, await answered(overlay), at.wentDown);
+    return async (at) => swapStanding({ from: pressed(), overlay }, await answering(), at.wentDown);
 };
 
 /** A swap being followed: `landed` rejects with the words for how it did not. */

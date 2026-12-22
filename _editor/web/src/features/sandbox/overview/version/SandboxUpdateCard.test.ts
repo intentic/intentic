@@ -13,7 +13,8 @@ import { type App, computed, createApp, defineComponent, h, nextTick, ref } from
 import { IconStub } from "@intentic/ui/testing";
 
 const LATEST = `1.54.0`;
-const info = ref<Info>({ version: `1.53.0`, latest: LATEST, updateAvailable: true, channel: `stable` });
+const RUNNING: Info[`running`] = { build: { base: `` }, bootedAt: 1 };
+const info = ref<Info>({ version: `1.53.0`, latest: LATEST, updateAvailable: true, running: RUNNING, channel: `stable` });
 const localImage = ref<Environment[`localImage`]>(undefined);
 const stagedPlan = ref<StagedUpdate[`plan`]>(undefined);
 const breakingNotes = ref<string[]>([]);
@@ -158,7 +159,7 @@ const press = async (el: HTMLElement, label: string): Promise<void> => {
 };
 
 afterEach(() => {
-    info.value = { version: `1.53.0`, latest: LATEST, updateAvailable: true, channel: `stable` };
+    info.value = { version: `1.53.0`, latest: LATEST, updateAvailable: true, running: RUNNING, channel: `stable` };
     localImage.value = undefined;
     stagedPlan.value = undefined;
     breakingNotes.value = [];
@@ -426,7 +427,7 @@ it(`offers the Compose update as the likely way on a sandbox of the owner's own 
 
 it(`offers going back on Windows too, where the command spells it -Rollback`, async () => {
     useOsPreference().cmdOs.value = `windows`;
-    info.value = { version: `1.54.0`, latest: LATEST, updateAvailable: false, channel: `stable`, previousImage: `ghcr.io/intentic/sandbox@sha256:abc123` };
+    info.value = { version: `1.54.0`, latest: LATEST, updateAvailable: false, running: RUNNING, channel: `stable`, previousImage: `ghcr.io/intentic/sandbox@sha256:abc123` };
     const el = mount();
     await press(el, `Having trouble?`);
     expect(recreates(el)).toEqual([`Roll back`]);
@@ -448,6 +449,7 @@ it(`says a fresh update worked without pitching the way back, which waits behind
         version: LATEST,
         latest: LATEST,
         updateAvailable: false,
+        running: RUNNING,
         channel: `stable`,
         previousImage: `intentic-sandbox:rollback-demo`,
         lastUpdate: outcome({ result: `updated`, keepUntil }),
@@ -468,6 +470,7 @@ it(`says a withdrawn release up front with the way back, and never calls it up t
         version: LATEST,
         latest: LATEST,
         updateAvailable: false,
+        running: RUNNING,
         channel: `stable`,
         previousImage: `intentic-sandbox:rollback-demo`,
         withdrawn: { version: LATEST, reason: `It loses chat history on Windows.` },
@@ -480,7 +483,7 @@ it(`says a withdrawn release up front with the way back, and never calls it up t
 });
 
 it(`says a skipped release is skipped, and offers it again`, async () => {
-    info.value = { version: `1.53.0`, latest: LATEST, updateAvailable: false, channel: `stable`, skippedVersion: LATEST };
+    info.value = { version: `1.53.0`, latest: LATEST, updateAvailable: false, running: RUNNING, channel: `stable`, skippedVersion: LATEST };
     const el = mount();
     expect(el.textContent).toContain(`You skipped 1.54.0, so it isn't offered.`);
     await press(el, `Show it again`);
@@ -489,7 +492,7 @@ it(`says a skipped release is skipped, and offers it again`, async () => {
 
 it(`offers a hosted sandbox the platform's way back once it kept an image, through its own question`, async () => {
     active.value = { id: `sb1`, tier: `owner`, hosted: { region: `ams`, warm: true, canRollBack: true } };
-    info.value = { version: LATEST, latest: LATEST, updateAvailable: false, channel: `stable` };
+    info.value = { version: LATEST, latest: LATEST, updateAvailable: false, running: RUNNING, channel: `stable` };
     const el = mount();
     // No host keeps a version ready for a day on the platform's machines, so that line is not said there.
     expect(el.textContent).not.toContain(`24 hours`);
@@ -502,7 +505,7 @@ it(`offers a hosted sandbox the platform's way back once it kept an image, throu
 
 it(`keeps the platform's way back from a maintainer, whose rollback it would refuse`, () => {
     active.value = { id: `sb1`, tier: `maintainer`, hosted: { region: `ams`, warm: true, canRollBack: true } };
-    info.value = { version: LATEST, latest: LATEST, updateAvailable: false, channel: `stable` };
+    info.value = { version: LATEST, latest: LATEST, updateAvailable: false, running: RUNNING, channel: `stable` };
     const el = mount();
     expect([...el.querySelectorAll(`button`)].map((node) => node.textContent?.trim())).not.toContain(`Having trouble?`);
     expect(el.querySelector(`[data-hosted-rollback]`)).toBeNull();
@@ -515,6 +518,7 @@ it(`offers going back while the version before is parked, even with no previous 
         version: LATEST,
         latest: LATEST,
         updateAvailable: false,
+        running: RUNNING,
         channel: `stable`,
         lastUpdate: outcome({ result: `updated`, keepUntil: Date.now() + 20 * HOUR }),
     };
@@ -531,7 +535,7 @@ describe(`the sandbox disagreeing with this page`, () => {
         Object.fromEntries(Object.entries(contract.sandboxRouteFingerprints()).map(([name, print]) => [name, name.startsWith(`vpn.`) ? `different` : print]));
 
     it(`is the checkout card's first rows, and the card stops calling itself up to date over them`, () => {
-        info.value = { version: `0.0.0`, latest: `0.0.0`, updateAvailable: false, channel: `stable`, previousImage: `intentic-sandbox:rollback-demo` };
+        info.value = { version: `0.0.0`, latest: `0.0.0`, updateAvailable: false, running: RUNNING, channel: `stable`, previousImage: `intentic-sandbox:rollback-demo` };
         localImage.value = { base: `intentic-sandbox:dev`, root: `/home/ada/intentic` };
         const level = mount();
         expect(level.textContent).toContain(`Up to date`);
@@ -552,7 +556,7 @@ describe(`the sandbox disagreeing with this page`, () => {
     });
 
     it(`shows the card even with nothing else to say about the version`, () => {
-        info.value = { version: `0.0.0`, latest: `0.0.0`, updateAvailable: false };
+        info.value = { version: `0.0.0`, latest: `0.0.0`, updateAvailable: false, running: RUNNING };
         expect(mount().textContent?.trim()).toBe(``);
         app?.unmount();
         setDaemonRoutes(contract.SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`vpn.`)));
@@ -575,33 +579,33 @@ describe(`the sandbox disagreeing with this page`, () => {
 // that avoids it.
 describe(`a version the planned floor leaves behind`, () => {
     it(`is said first on the offer's own card, naming the version and the one this app will need`, () => {
-        setDaemonVersion(`1.300.0:1760000000000`);
-        const el = mount(`1.400.0`);
+        setDaemonVersion(`1.440.0:1760000000000`);
+        const el = mount(`1.500.0`);
         const notice = el.querySelector(`[data-support-ending]`)!;
-        expect(notice.textContent).toContain(`Support for 1.300.0 ends soon`);
-        expect(notice.textContent).toContain(`version 1.400.0 or later`);
+        expect(notice.textContent).toContain(`Support for 1.440.0 ends soon`);
+        expect(notice.textContent).toContain(`version 1.500.0 or later`);
         expect(notice.closest(`section[aria-label="Update available"]`)).not.toBeNull();
         expect(notice.compareDocumentPosition(el.querySelector(`[data-recreate="Update"]`)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
     it(`shows the card with nothing on offer`, () => {
-        info.value = { version: `1.300.0`, latest: `1.300.0`, updateAvailable: false };
-        setDaemonVersion(`1.300.0:1760000000000`);
-        expect(mount(`1.400.0`).querySelector(`[data-support-ending]`)).not.toBeNull();
+        info.value = { version: `1.440.0`, latest: `1.440.0`, updateAvailable: false, running: RUNNING };
+        setDaemonVersion(`1.440.0:1760000000000`);
+        expect(mount(`1.500.0`).querySelector(`[data-support-ending]`)).not.toBeNull();
     });
 
     // Below today's floor it is the too-old page's to say, not this card's.
     it(`is not said with no raise planned, at or past the planned floor, below today's floor, or for a checkout's build`, () => {
-        setDaemonVersion(`1.300.0:1760000000000`);
+        setDaemonVersion(`1.440.0:1760000000000`);
         expect(mount().querySelector(`[data-support-ending]`)).toBeNull();
         app?.unmount();
-        setDaemonVersion(`1.400.0:1760000000000`);
-        expect(mount(`1.400.0`).querySelector(`[data-support-ending]`)).toBeNull();
+        setDaemonVersion(`1.500.0:1760000000000`);
+        expect(mount(`1.500.0`).querySelector(`[data-support-ending]`)).toBeNull();
         app?.unmount();
-        setDaemonVersion(`1.200.0:1760000000000`);
-        expect(mount(`1.400.0`).querySelector(`[data-support-ending]`)).toBeNull();
+        setDaemonVersion(`1.300.0:1760000000000`);
+        expect(mount(`1.500.0`).querySelector(`[data-support-ending]`)).toBeNull();
         app?.unmount();
         setDaemonVersion(`0.0.0:1760000000000`);
-        expect(mount(`1.400.0`).querySelector(`[data-support-ending]`)).toBeNull();
+        expect(mount(`1.500.0`).querySelector(`[data-support-ending]`)).toBeNull();
     });
 });

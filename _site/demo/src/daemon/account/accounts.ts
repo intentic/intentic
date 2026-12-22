@@ -196,6 +196,7 @@ export const demoRefusals = (): ProviderRefusals => ({
             },
         ],
     },
+    switchOffs: {},
 });
 
 // A provider-account sign-in, started: the shape each provider would really take, so the connect panel can be seen in each.

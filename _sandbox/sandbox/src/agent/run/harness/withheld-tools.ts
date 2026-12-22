@@ -55,9 +55,9 @@ export interface SkillReach {
     readonly granted: readonly Pick<Capability, "kind">[];
     readonly powers: Pick<RolePowers, "shell" | "files" | "delegate" | "sandbox">;
     // Whether this sandbox is connected to its owner's account (a platform and a connect token): a person signs in, so
-    // work may be handed on as them, contacts and links can be made, and the owner's card can mint a fleet token.
+    // work may be handed on as them, contacts can be made, and the owner's card can mint a fleet token.
     readonly platform: boolean;
-    // Whether this turn mounted a linked sandbox's or a contact's tool server (agent/tools/turn-tools.ts).
+    // Whether this turn mounted a contact's tool server (agent/tools/turn-tools.ts).
     readonly guests: boolean;
 }
 
@@ -70,9 +70,9 @@ const SKILL_NEEDS = {
     capabilities: (reach) => reach.powers.shell,
     environment: (reach) => reach.powers.shell,
     panels: (reach) => reach.powers.files === "write",
-    // A contact or an older linked sandbox to reach, or an account to reach one as the person (or forward their message);
+    // A contact to reach, or an account to reach one as the person (or forward their message);
     // and a way to reach it: handing work on, or the shell its `contacts send` and `report` run in.
-    contacts: (reach) => (reach.powers.delegate || reach.powers.shell) && (reach.guests || reach.platform || holds(reach, "link")),
+    contacts: (reach) => (reach.powers.delegate || reach.powers.shell) && (reach.guests || reach.platform),
     // The fleet card's provisioning token, or the account whose owner can mint one (the skill teaches asking for it).
     fleet: (reach) => reach.powers.shell && reach.powers.sandbox && (reach.platform || holds(reach, "fleet")),
     // A wallet the owner added: without one, every `wallet fetch` refuses before it pays anything.

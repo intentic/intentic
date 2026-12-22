@@ -10,8 +10,7 @@ import { adoptSandboxMode } from "../../app/useAudience";
 // sandbox and git's own on a hands-on one, and this window wears them. Nothing is sent: the words are nobody's choice.
 // Started once per window (main.ts).
 
-// A daemon older than the route is never asked: this browser's last words stay on screen there.
-// compat(daemon<1.318.0): the settings.audience route
+// A folder on this computer has no words of its own to say: this browser's last ones stay on screen there.
 const daemonSays = (): boolean => supportsRoute(`settings.audience`);
 
 const audienceKey = rpcKey(`settings.audience`);
@@ -31,7 +30,6 @@ export const startAudienceSync = (): void => {
         const { query } = useSandboxQuery({ ...rpcQuery(`settings.audience`, undefined, { background: true }), enabled: computed(daemonSays) });
         watch(
             () => query.data.value,
-            // compat(daemon<1.395.0): the audience read's `mode` field; a daemon without it runs hands-on, and reads so.
             (said) => {
                 if (said !== undefined) {
                     adoptSandboxMode(said.mode);

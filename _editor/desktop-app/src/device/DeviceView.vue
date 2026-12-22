@@ -383,7 +383,7 @@ onMounted(() => {
                     @restart="endSession(`restart`)"
                     @signout="endSession(`signout`)"
                     @recheck="runSetup(`recheck`)"
-                    @elsewhere="setUpElsewhere(`requirements`)"
+                    @elsewhere="setUpElsewhere"
                 />
                 <!-- Only where the progress card cannot say it: with a plan on screen, the failure is told once, there. -->
                 <Notice v-else-if="setupError && !expired && !progressShown && !pcParked" tone="danger" class="text-xs">{{ setupError }}</Notice>
@@ -413,7 +413,7 @@ onMounted(() => {
                     <Button tier="accent" :label="t(`ui.action.tryAgain`)" :disabled="running" @click="runSetup(`retry`)">
                         <template #icon><Icon name="bolt" /></template>
                     </Button>
-                    <button type="button" :class="ui.textButton({ tone: `quiet` })" :disabled="running" @click="setUpElsewhere(`stopped`)">
+                    <button type="button" :class="ui.textButton({ tone: `quiet` })" :disabled="running" @click="setUpElsewhere">
                         <Icon name="server" class="shrink-0" />
                         <span>{{ t(`desktop.requirements.runOnMachineWe`) }}</span>
                     </button>
@@ -503,7 +503,7 @@ onMounted(() => {
                     @click="endSession(`restart`)"
                 />
                 <Button tier="accent" v-else class="ml-2 shrink-0" size="small" :label="t(`desktop.requirements.signOutNow`)" @click="endSession(`signout`)" />
-                <button type="button" :class="ui.textButton({ tone: `quiet` }, `ml-3 shrink-0`)" @click="setUpElsewhere(`requirements`)">
+                <button type="button" :class="ui.textButton({ tone: `quiet` }, `ml-3 shrink-0`)" @click="setUpElsewhere">
                     <Icon name="server" class="shrink-0" />
                     <span>{{ t(`desktop.requirements.runOnMachineWe`) }}</span>
                 </button>

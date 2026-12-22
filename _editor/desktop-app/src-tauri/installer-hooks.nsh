@@ -561,6 +561,8 @@ FunctionEnd
     ; keeps both, since the entry names the same program and the setup is still the reader's.
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "IntenticResumeSetup"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "IntenticResumeSetup"
+    Delete "$APPDATA\${BUNDLEID}\handed-setup.json"
+    ; The same setup as a release from before 2026-12-22 parked it, if this one never started to take it in.
     Delete "$APPDATA\${BUNDLEID}\resume-setup.json"
     ; The tray's "Start Intentic at login" (src/autostart.rs), for the same reason: a program that is gone, started at
     ; every sign-in. An update keeps it, since it names the same program.

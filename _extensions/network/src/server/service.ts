@@ -62,12 +62,35 @@ const publishingOf = async (deps: Pick<NetworkServiceDeps, `publisher` | `node`>
     return { ...current, waiting: [...current.waiting, ...waiting], earlier: { ...deps.node.earlier(), v1 } };
 };
 
+// One curator run at a time from this backend: a second press within ten minutes answers the first run, and so does one
+// made while the first is still starting (two at once both found no run before 2026-12-16, and each started one). A start
+// that fails frees the slot for the next press.
+const curatorRuns = (deps: Pick<NetworkServiceDeps, `settings` | `startCurator` | `now`>): ((caller: ExtensionCaller | undefined) => Promise<string>) => {
+    // The run started last, held from the moment it is asked for: a second press while the first start is still being
+    // answered joins it rather than starting a second run beside it.
+    let curating: { readonly run: Promise<string>; readonly at: number } | undefined;
+    return async (caller) => {
+        if (curating !== undefined && deps.now() - curating.at < 10 * 60_000) {
+            return await curating.run;
+        }
+        const run = (async (): Promise<string> => deps.startCurator(await deps.settings(), caller))();
+        const held = { run, at: deps.now() };
+        curating = held;
+        try {
+            return await run;
+        } catch (error) {
+            if (curating === held) {
+                curating = undefined;
+            }
+            throw error;
+        }
+    };
+};
+
 export const createService = (deps: NetworkServiceDeps) => {
     const { store, poller } = deps;
-    // The curator run this backend started last, held from the moment it is asked for: a second press while the first
-    // start is still being answered joins it rather than starting a second run beside it.
-    let curating: { readonly run: Promise<string>; readonly at: number } | undefined;
-    const service = {
+    const curateNow = curatorRuns(deps);
+    return {
         snapshot: async (canWrite = true): Promise<Snapshot> => {
             const settings = await deps.settings();
             return {
@@ -146,30 +169,11 @@ export const createService = (deps: NetworkServiceDeps) => {
             await deps.node.rolesPoll(signal).catch((error: Error) => deps.log(`the roles' pass failed: ${error.message}`));
             const settings = await deps.settings();
             if (settings.autoCurate && store.uncuratedCount() > before) {
-                await service.curateNow(undefined).catch((error: Error) => deps.log(`curator run did not start: ${error.message}`));
+                await curateNow(undefined).catch((error: Error) => deps.log(`curator run did not start: ${error.message}`));
             }
         },
-        // One curator run at a time from this backend: a second press within ten minutes answers the first run, and so
-        // does one made while the first is still starting (two at once both found no run before 2026-12-16, and each
-        // started one). A start that fails frees the slot for the next press.
-        curateNow: async (caller: ExtensionCaller | undefined): Promise<string> => {
-            if (curating !== undefined && deps.now() - curating.at < 10 * 60_000) {
-                return await curating.run;
-            }
-            const run = (async (): Promise<string> => deps.startCurator(await deps.settings(), caller))();
-            const held = { run, at: deps.now() };
-            curating = held;
-            try {
-                return await run;
-            } catch (error) {
-                if (curating === held) {
-                    curating = undefined;
-                }
-                throw error;
-            }
-        },
+        curateNow,
     };
-    return service;
 };
 
 export type NetworkService = ReturnType<typeof createService>;

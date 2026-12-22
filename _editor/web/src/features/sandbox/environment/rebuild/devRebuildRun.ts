@@ -149,27 +149,17 @@ export const noteWait = (run: DevRebuildRun, waiting: boolean): void => {
     run.waiting = waiting;
 };
 
-// For an older daemon's read: how recently the log must have grown for a rebuild nobody here started to be adopted.
-const ADOPT_WITHIN_S = 120;
-
-// WHETHER THE MACHINE HAS A REBUILD GOING, by the guard's own test where the daemon reports it: the process is alive. A
+// WHETHER THE MACHINE HAS A REBUILD GOING, by the guard's own test: the process is alive. A
 // build held at its swap gate prints nothing for as long as it is held, and a hung docker layer prints nothing for days,
 // yet both still block the next rebuild; going by the log's silence alone dropped such a build off the card while the
-// guard went on refusing every new one (rog, 2026-10-27). Only an older daemon, which cannot say, leaves it to the log:
-// a gate holding, or a log that grew in the last couple of minutes.
-// compat(daemon<1.367.0): the alive mark in dev-rebuild-log's read
-export const liveOnMachine = (log: DevRebuildLog): boolean => {
-    if (log.missing || log.exitCode !== undefined) {
-        return false;
-    }
-    return log.alive ?? (log.waiting || (log.quietFor !== undefined && log.quietFor <= ADOPT_WITHIN_S));
-};
+// guard went on refusing every new one (rog, 2026-10-27).
+export const liveOnMachine = (log: DevRebuildLog): boolean => !log.missing && log.exitCode === undefined && log.alive === true;
 
 // WHETHER THE RESTART CAN HAPPEN FROM HERE, which is what lets a silence be read as it. Not while the packages compile,
 // with an image still to build, and not while the hold file is there, since ic waits at the gate for as long as it is.
 // An unheld build passes its gate the moment its image is done, seconds before the container goes, so its whole image
-// step counts: the read that would have said so may never land. A daemon too old to report the hold says only whether
-// the gate is holding.
+// step counts: the read that would have said so may never land. Before a read has said whether the file is there, the
+// gate's own word that it is holding stands in.
 export const restartCanLand = (run: DevRebuildRun): boolean => {
     if (run.swapping || run.releasedAt !== undefined) {
         return true;

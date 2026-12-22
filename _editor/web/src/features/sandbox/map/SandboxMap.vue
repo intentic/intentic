@@ -14,7 +14,7 @@ import { useMapView } from "./mapView";
 import { useReachMap } from "./useReachMap";
 
 // SANDBOX ▸ MAP: the sandbox's whole access and reach on one drawing. Who can get in (people, control tokens, other
-// sandboxes' links), the box itself (its areas, roles and secrets), and everything it reaches once they are in
+// sandboxes that are contacts), the box itself (its areas, roles and secrets), and everything it reaches once they are in
 // (connections, accounts and browsers, machines, other sandboxes, what it publishes, the models it runs on). Pointing at
 // a way in lights what it reaches and dims the rest; pointing at a thing lights who reaches it. A press keeps a focus
 // lit while the pointer moves on, and Escape or the caption's close lets it go.

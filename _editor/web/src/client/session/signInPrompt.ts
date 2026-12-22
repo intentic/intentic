@@ -31,7 +31,7 @@ export type EmailRoad =
           readonly spend: () => Promise<EmailAnswer>;
           readonly refusal?: `email-sign-in-off` | `platform-key-unknown` | `not-a-member`;
       }
-    // A daemon from before email sign-in: a gap said by name (app-plane.md: never an older path taken silently).
+    // A sandbox that takes no email proof: a gap said by name (app-plane.md: never an older path taken silently).
     | { readonly kind: `outdated`; readonly address: string };
 
 export type SignInPrompt =

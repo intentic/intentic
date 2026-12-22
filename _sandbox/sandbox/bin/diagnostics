@@ -56,8 +56,7 @@ const USAGE = `diagnostics — what this sandbox's daemon recorded, read-only. A
                                  processes.top, window.eventLoop.delayP99Ms, daemon.memory.rssBytes
 
   --on <name>   ask another sandbox's records instead of this one's: a contact by that name that grants this
-                sandbox its records, or an older linked sandbox whose owner shares records on the link (\`contacts\`
-                says which do). \`agents show <id> --on <name>\` reads its conversations the same way
+                sandbox its records (\`contacts\` says which do). \`agents show <id> --on <name>\` reads its conversations the same way
   --json        the answer as JSON
 
 Every answer says what it searched and how far back the record reaches, so an empty one can be told from one that

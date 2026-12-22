@@ -271,7 +271,7 @@ describe("framedEvent", () => {
 describe("framedMetrics", () => {
     const metrics: SandboxMetrics = {
         at: 1,
-        sandbox: { cores: 2, memoryBytes: 1, memoryLimitBytes: 2, loadAverage: [0, 0, 0], processes: 5 },
+        sandbox: { cores: 2, memoryBytes: 1, memoryLimitBytes: 2, memoryRoom: { reservedBytes: 0, personNeedBytes: 1, stallPercent: 0, stallLimitPercent: 20 }, loadAverage: [0, 0, 0], processes: 5 },
         daemon: { rssBytes: 1, heapUsedBytes: 1 },
         sessions: {
             mine: { processes: 1, rssBytes: 10 },
@@ -281,6 +281,8 @@ describe("framedMetrics", () => {
             stray: { processes: 1, rssBytes: 40 },
         },
         roles: { agentRuntime: { processes: 4, rssBytes: 100 } },
+        unattributed: { daemon: { processes: 1, rssBytes: 1 }, shared: { processes: 0, rssBytes: 0 }, unstamped: { processes: 0, rssBytes: 0, programs: [] } },
+        processTotal: { processes: 5, rssBytes: 101 },
     };
     const registry: Record<string, Provenance> = {
         mine: { owner: { email: "dee@example.com" } },

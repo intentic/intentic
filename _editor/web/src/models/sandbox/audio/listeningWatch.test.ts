@@ -1,8 +1,7 @@
 // The live listening frame: each frame the watch sends replaces the last, a stream that ends is opened again after a
-// pause, a daemon without the route is asked once, and a switch of sandbox forgets the last one's frame.
+// pause, and a switch of sandbox forgets the last one's frame.
 import type { AudioWatchFrame } from "@intentic/sandbox-contract/schemas/audio-sessions";
-import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
-import { createListeningStore, followListening, type ListeningSeams, retryDelay } from "./listeningWatch";
+import { createListeningStore, type ListeningSeams, retryDelay } from "./listeningWatch";
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -39,13 +38,9 @@ const channel = () => {
 const fakeWatch = () => {
     const opened: { push: (next: AudioWatchFrame) => void; end: () => void; signal: AbortSignal }[] = [];
     const waits: number[] = [];
-    let refuse: Error | undefined;
     let released = 0;
     const seams: ListeningSeams = {
         open: async (signal) => {
-            if (refuse !== undefined) {
-                throw refuse;
-            }
             const stream = channel();
             signal.addEventListener(`abort`, () => stream.put(`end`));
             opened.push({ push: (next) => stream.put(next), end: () => stream.put(`end`), signal });
@@ -63,9 +58,6 @@ const fakeWatch = () => {
         opened,
         waits,
         released: () => released,
-        refuse: (error: Error) => {
-            refuse = error;
-        },
     };
 };
 
@@ -90,15 +82,6 @@ it("hands on each frame, and opens the stream again after a pause when it ends",
     expect(store.frame.value).toBeUndefined();
     expect(watch.opened[1]?.signal.aborted).toBe(true);
     store.follow(undefined);
-});
-
-it("asks a daemon without the route once, and leaves the frame empty", async () => {
-    const watch = fakeWatch();
-    watch.refuse(new SandboxHttpError(404, `Not found`));
-    const frames: (AudioWatchFrame | undefined)[] = [];
-    await followListening(watch.seams, new AbortController().signal, (next) => frames.push(next));
-    expect(frames).toEqual([undefined]);
-    expect(watch.waits).toEqual([]);
 });
 
 it("backs off while the stream keeps failing, up to its ceiling", () => {

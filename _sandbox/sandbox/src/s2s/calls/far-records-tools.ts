@@ -7,8 +7,8 @@ import type { FarAnswer } from "./far-operate-tools.js";
 
 // READING ANOTHER SANDBOX'S RECORDS, the asking side's tools: `conversations`, `conversation` and `diagnostics` on that
 // sandbox's tool server, answered as its own `agents ls|find|show` and `diagnostics` answer, read-only and starting no
-// turn there. One set of tools over either way of reaching it (`FarRecords`): a link card's records doors
-// (links/link-mounts.ts), or a contact's `records.*` calls (s2s/calls/call-tools.ts). What may be read is the far side's word.
+// turn there, over a contact's `records.*` calls (`FarRecords`, s2s/calls/call-tools.ts). What may be read is the far
+// side's word.
 
 // One fleet read: the roster or a search (no handle), or one conversation, with its query as `agents` sends it.
 export interface FarFleetAsk {
@@ -23,7 +23,7 @@ export interface FarRecords {
     readonly diagnostics: (query: DiagnosticsQuery) => Promise<FarAnswer<DiagnosticsAnswer>>;
 }
 
-// How the tools name the far sandbox: by name, as a phrase that opens a sentence (`The linked sandbox "ops"`), and when
+// How the tools name the far sandbox: by name, as a phrase that opens a sentence (`The contact "ops"`), and when
 // they answer (`shared`, one sentence).
 export interface FarRecordsWords {
     readonly sandbox: string;

@@ -43,8 +43,30 @@ export const looksLikePhone = (text: string): boolean => /^\+?[\d\s().-]{6,}$/.t
 const mediaCaption = (content: WaMessageContent): string | undefined =>
     content.imageMessage?.caption ?? content.videoMessage?.caption ?? content.documentMessage?.caption ?? undefined;
 
-// Text summary for a message with no words (a voice note, an uncaptioned photo), so it doesn't read as empty; the
-// medium itself travels via `extra.attachments`.
+// What a message says of itself when WhatsApp filled `slot`; undefined when it did not.
+const marker =
+    <Slot extends keyof WaMessageContent>(slot: Slot, describe: (held: NonNullable<WaMessageContent[Slot]>) => string) =>
+    (content: WaMessageContent): string | undefined => {
+        const held = content[slot];
+        return held === undefined || held === null ? undefined : describe(held);
+    };
+
+// One per kind of wordless message; the first that applies speaks for it.
+const MARKERS = [
+    marker("audioMessage", ({ seconds, ptt }) => {
+        const kind = ptt === true ? "voice note" : "audio";
+        return seconds === undefined || seconds === null || seconds === 0 ? `[${kind}]` : `[${kind}, ${seconds}s]`;
+    }),
+    marker("imageMessage", () => "[photo]"),
+    marker("documentMessage", ({ fileName }) => `[file: ${fileName ?? "document"}]`),
+    marker("videoMessage", () => "[video]"),
+    marker("stickerMessage", () => "[sticker]"),
+    marker("locationMessage", ({ name }) => (name === undefined || name === null || name === "" ? "[location]" : `[location: ${name}]`)),
+    marker("contactMessage", ({ displayName }) => `[contact: ${displayName ?? "card"}]`),
+];
+
+// What a message says: its words, or for one with none (a voice note, an uncaptioned photo) a marker of what it is, so
+// it doesn't read as empty; the medium itself travels via `extra.attachments`.
 export const contentOf = (content: WaMessageContent | undefined): string => {
     if (content === undefined) {
         return "";
@@ -53,29 +75,11 @@ export const contentOf = (content: WaMessageContent | undefined): string => {
     if (written !== "") {
         return written;
     }
-    if (content.audioMessage !== undefined && content.audioMessage !== null) {
-        const seconds = content.audioMessage.seconds;
-        const kind = content.audioMessage.ptt === true ? "voice note" : "audio";
-        return seconds === undefined || seconds === null || seconds === 0 ? `[${kind}]` : `[${kind}, ${seconds}s]`;
-    }
-    if (content.imageMessage !== undefined && content.imageMessage !== null) {
-        return "[photo]";
-    }
-    if (content.documentMessage !== undefined && content.documentMessage !== null) {
-        return `[file: ${content.documentMessage.fileName ?? "document"}]`;
-    }
-    if (content.videoMessage !== undefined && content.videoMessage !== null) {
-        return "[video]";
-    }
-    if (content.stickerMessage !== undefined && content.stickerMessage !== null) {
-        return "[sticker]";
-    }
-    if (content.locationMessage !== undefined && content.locationMessage !== null) {
-        const name = content.locationMessage.name;
-        return name === undefined || name === null || name === "" ? "[location]" : `[location: ${name}]`;
-    }
-    if (content.contactMessage !== undefined && content.contactMessage !== null) {
-        return `[contact: ${content.contactMessage.displayName ?? "card"}]`;
+    for (const describe of MARKERS) {
+        const said = describe(content);
+        if (said !== undefined) {
+            return said;
+        }
     }
     return "";
 };

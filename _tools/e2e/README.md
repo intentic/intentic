@@ -45,7 +45,7 @@ flowchart LR
   before the platform deploys and nightly as `compat-stable`. The daemon's template source is a local git fixture copied into its container, so opening the
   starter site's apps uses the released daemon's own manifest parser without fetching the moving canonical repository.
   - 2026-10-15: written after the editor on main called `org.policy` on every released daemon, none of which had it.
-    Pointed at 1.248.0 it stops on the too-old page; with the `org.policy` gate taken out it fails on twelve 404s.
+    Pointed at a daemon below the floor it stops on the too-old page; with the `org.policy` gate taken out it fails on twelve 404s.
 - The browser tier (`playwright.config.ts`, `specs/`) tests the browser-daemon contract. Its stack lives on
   localhost, where a CI job cannot reach it, so it runs on a developer machine. `global-setup.ts` reuses anything
   already running and `global-teardown.ts` stops only what it started.

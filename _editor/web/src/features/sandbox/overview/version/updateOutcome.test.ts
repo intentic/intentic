@@ -17,7 +17,13 @@ const outcome = (over: Partial<UpdateOutcome> & Pick<UpdateOutcome, `result`>): 
     ...over,
 });
 
-const info = (over: Partial<Info> = {}): Info => ({ version: `1.315.0`, latest: `1.316.0`, updateAvailable: true, ...over });
+const info = (over: Partial<Info> = {}): Info => ({
+    version: `1.315.0`,
+    latest: `1.316.0`,
+    updateAvailable: true,
+    running: { build: { base: `` }, bootedAt: 1 },
+    ...over,
+});
 
 describe(`what the machine last did, in plain words`, () => {
     it(`says an update took, keeping until when the version before it stays ready out of the headline`, () => {

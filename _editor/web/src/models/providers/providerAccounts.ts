@@ -36,14 +36,10 @@ export const providerRefusals = sandboxRef<Record<string, readonly ProviderRefus
 // ranks a flapping account by (plan-pools.ts flappingAccounts), read here so a window places a turn as the daemon does.
 export const providerSwitchOffs = sandboxRef<Readonly<Record<string, SwitchOffs>>>(() => ({}));
 
-// One provider's refusals as they now stand, and its switch-offs with them; switch-offs a daemon that predates them
-// leaves out keep what this window held.
-export const setProviderRefusals = (provider: string, refusals: readonly ProviderRefusal[], switchOffs: SwitchOffs | undefined): void => {
+// One provider's refusals as they now stand, and its switch-offs with them.
+export const setProviderRefusals = (provider: string, refusals: readonly ProviderRefusal[], switchOffs: SwitchOffs = {}): void => {
     providerRefusals.value = { ...providerRefusals.value, [provider]: refusals };
-    // compat(daemon<1.419.1): the refusals' `switchOffs`
-    if (switchOffs !== undefined) {
-        providerSwitchOffs.value = { ...providerSwitchOffs.value, [provider]: switchOffs };
-    }
+    providerSwitchOffs.value = { ...providerSwitchOffs.value, [provider]: switchOffs };
 };
 
 /* EACH PROVIDER'S CAPACITY AS THE DAEMON LAST JUDGED IT (schemas/providers/capacity.ts): every account with the facts the
@@ -51,7 +47,7 @@ export const setProviderRefusals = (provider: string, refusals: readonly Provide
    the provider itself is failing. Before 2026-11-19 a window assembled that picture from the four stores above, which
    arrive apart, and judged it on its own clock. A daemon that judges it sends it on `/events` (`capacity`, asked for when
    the stream opens) and answers it whole on `usage.capacity`; the verdict door (usageStatus.ts) reads a provider from here
-   whenever it holds one, and from the four stores above against a daemon from before it, which never fills this. */
+   whenever it holds one, and from the four stores above until then, and in a folder on this computer, which judges none. */
 export const providerCapacities = sandboxShallowRef<Readonly<Record<string, ProviderCapacity>>>(() => ({}));
 
 // Providers whose held capacity came over a connection that has since ended. `seq` counts from the daemon's start, so a

@@ -302,23 +302,21 @@ describe("capability need", () => {
     // 2026-10-15: cleaning up after a link check, the agent had no way to ask for a card's removal and drove the
     // owner's own browser to the Remove menu instead.
     describe("a removal", () => {
-        const LINK: CapabilityCatalogEntry = {
-            id: "link",
-            name: "Linked sandbox",
-            kind: "link",
-            category: "devices",
-            description: "Hand tasks to another of your sandboxes.",
+        const SERVER: CapabilityCatalogEntry = {
+            id: "mcp",
+            name: "MCP server",
+            kind: "mcp",
+            category: "extend",
+            description: "Tools from a server of your own.",
             fields: [
                 { key: "url", label: "Its address" },
-                { key: "token", label: "Link token", secret: true },
-                { key: "name", label: "What it is called", advanced: true },
+                { key: "token", label: "Token", secret: true },
             ],
         };
-        const linked = (id: string): Capability =>
-            CapabilitySchema.parse({ id, kind: "link", config: { url: `https://sandbox-${id}.sbx.test`, token: "ilk_test", name: id } });
-        const withLinks = (capabilities: Capability[]) =>
+        const connected = (id: string): Capability => CapabilitySchema.parse({ id, kind: "mcp", config: { url: `https://${id}.tools.test/mcp` } });
+        const withServers = (capabilities: Capability[]) =>
             capabilityNeed({
-                entries: async () => [WEBSITE, LINK],
+                entries: async () => [WEBSITE, SERVER],
                 capabilities: async () => capabilities,
                 status: async () => ({ state: "active" }),
                 gates: async () => [],
@@ -326,26 +324,26 @@ describe("capability need", () => {
             });
 
         it("asks to remove the one connection it names, by its id or as the entry's only one", async () => {
-            const handler = withLinks([linked("linktest")]);
+            const handler = withServers([connected("lintest")]);
             const raised: Resolved = {
                 kind: "raise",
-                title: 'Remove Linked sandbox ("linktest")',
-                subject: { kind: "capability", entry: "link", name: "Linked sandbox", mode: "remove", instance: "linktest" },
+                title: 'Remove MCP server ("lintest")',
+                subject: { kind: "capability", entry: "mcp", name: "MCP server", mode: "remove", instance: "lintest" },
             };
-            expect(await handler.resolve({ kind: "capability", entry: "linktest", remove: true }, asked())).toEqual(raised);
-            expect(await handler.resolve({ kind: "capability", entry: "link", remove: true }, asked())).toEqual(raised);
+            expect(await handler.resolve({ kind: "capability", entry: "lintest", remove: true }, asked())).toEqual(raised);
+            expect(await handler.resolve({ kind: "capability", entry: "mcp", remove: true }, asked())).toEqual(raised);
         });
 
         it("is met when nothing is there to remove, and refuses to guess between several", async () => {
-            expect(await withLinks([]).resolve({ kind: "capability", entry: "link", remove: true }, asked())).toMatchObject({ kind: "met" });
-            expect(await withLinks([linked("ops"), linked("dev")]).resolve({ kind: "capability", entry: "link", remove: true }, asked())).toMatchObject({
+            expect(await withServers([]).resolve({ kind: "capability", entry: "mcp", remove: true }, asked())).toMatchObject({ kind: "met" });
+            expect(await withServers([connected("ops"), connected("dev")]).resolve({ kind: "capability", entry: "mcp", remove: true }, asked())).toMatchObject({
                 kind: "refused",
                 code: "ambiguous",
             });
         });
 
         it("refuses one the people this conversation works for were not given, and a removal that also changes something", async () => {
-            const handler = withLinks([linked("ops")]);
+            const handler = withServers([connected("ops")]);
             expect(
                 await handler.resolve({ kind: "capability", entry: "ops", remove: true }, asked({ standing: standing({ withheldByReach: ["ops"] }) })),
             ).toMatchObject({ kind: "refused", code: "out_of_reach" });
@@ -356,22 +354,16 @@ describe("capability need", () => {
         });
 
         it("is met once the connection is gone, wherever it was removed, and tells the agent at once", async () => {
-            const capabilities = [linked("ops")];
-            const handler = withLinks(capabilities);
-            const need = needOf({ kind: "capability", entry: "link", name: "Linked sandbox", mode: "remove", instance: "ops" });
+            const capabilities = [connected("ops")];
+            const handler = withServers(capabilities);
+            const need = needOf({ kind: "capability", entry: "mcp", name: "MCP server", mode: "remove", instance: "ops" });
             expect(await handler.check(need)).toBeUndefined();
             expect(await handler.answer(need, { kind: "apply" }, { email: "owner@example.com" })).toMatchObject({ refused: expect.any(String) });
             capabilities.pop();
-            expect(await handler.check(need)).toEqual({ result: 'Linked sandbox "ops" is removed from this sandbox.', use: [] });
+            expect(await handler.check(need)).toEqual({ result: 'MCP server "ops" is removed from this sandbox.', use: [] });
             expect(await handler.answer(need, { kind: "apply" }, { email: "owner@example.com" })).toMatchObject({ status: "met" });
             expect(handler.nextTurn(need)).toBe(false);
         });
 
-        it("fills a linked sandbox's name, not an address, from a bare target", async () => {
-            expect(await withLinks([]).resolve({ kind: "capability", entry: "link", target: "linktest" }, asked())).toMatchObject({
-                kind: "raise",
-                subject: { mode: "connect", target: "linktest", prefill: { name: "linktest" } },
-            });
-        });
     });
 });

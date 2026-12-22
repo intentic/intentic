@@ -25,8 +25,8 @@ jest.doMock(`../../../app/analytics`, () => ({ track: jest.fn() }));
 
 const { HERE, useSetupOnMachine } = await import("./useSetupOnMachine");
 
-const omen = listedDevice({ key: `omen`, label: `omen`, hostId: `omen`, online: true, sandboxes: [] });
-const rog = listedDevice({ key: `rog`, label: `rog`, hostId: `rog`, online: true, sandboxes: [] });
+const omen = listedDevice({ key: `omen`, label: `omen`, hostId: `omen`, online: true, manages: true, sandboxes: [] });
+const rog = listedDevice({ key: `rog`, label: `rog`, hostId: `rog`, online: true, manages: true, sandboxes: [] });
 const scopes: EffectScope[] = [];
 
 const stage = (over: { offered?: boolean; mobile?: boolean } = {}) => {

@@ -20,7 +20,7 @@ describe(`answerParseOptions`, () => {
             answerParseOptions(`agents.list`);
         }
         expect(answerParseOptions(`agents.list`)).toBeUndefined();
-        expect(answerParseOptions(`GET /system/links`)).toEqual({ jitless: true });
+        expect(answerParseOptions(`GET /system/sync/changes`)).toEqual({ jitless: true });
     });
 
     test(`an interpreted parse reads an answer as the compiled one does`, async () => {

@@ -3,10 +3,10 @@ import type { Caller } from "../../auth/auth.js";
 import { provenanceOf, theirs, visibleTo } from "../../auth/fleet-scope.js";
 import type { Services } from "../../composition.js";
 
-// WORDS QUEUED INTO A PERSON'S RUNNING CONVERSATION (`contacts send --wake`): a message over a person's contact, or an
-// older sandbox's drop (account-routing/drop.routes.ts), naming one of that person's own conversations here. It is filed
-// like any other, and also said into the conversation while a turn of it runs, as another sandbox's words: steering
-// reaches a live turn and nothing else, so nothing the person did not have going is ever started.
+// WORDS QUEUED INTO A PERSON'S RUNNING CONVERSATION (`contacts send --wake`): a message over a person's contact, naming one
+// of that person's own conversations here. It is filed like any other, and also said into the conversation while a turn of
+// it runs, as another sandbox's words: steering reaches a live turn and nothing else, so nothing the person did not have
+// going is ever started.
 
 export interface WakeWords {
     // The sending sandbox, by its name here, and the person it was sent as.

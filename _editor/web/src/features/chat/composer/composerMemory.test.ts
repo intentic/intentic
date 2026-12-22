@@ -26,8 +26,11 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
         },
         translator: { accounts: async () => ({ codex: [], grok: [], kimi: [], gemini: [] }) },
         usage: { refreshPlanLimits: async () => ({ ok: true, held: [] }) },
-        agent: { refusals: async () => ({ refusals: {} }), commands: async () => ({ commands: [] }) },
-        providers: { list: async () => ({ native: [], agents: [], endpoints: [] }), models: providerModels },
+        agent: { refusals: async () => ({ refusals: {}, switchOffs: {} }), commands: async () => ({ commands: [] }) },
+        providers: {
+            list: async () => ({ native: [], agents: [], endpoints: [], loops: { codex: [`codex`, `claude-code`], grok: [`grok`, `claude-code`] } }),
+            models: providerModels,
+        },
     }),
 }));
 jest.doMock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));

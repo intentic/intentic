@@ -43,7 +43,7 @@ import { anyProviderReady } from "../../../../models/providers/access";
 import { providerWithheld } from "../../../../models/providers/aiReach";
 import { track } from "../../../../app/analytics";
 import { invalidateAgentTranscript } from "../../../../models/conversations/transcript/agentTranscript";
-import { type ChatAttachment, continuationFor } from "../../../../models/conversations/transcript/transcript";
+import type { ChatAttachment } from "../../../../models/conversations/transcript/transcript";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
 import { useFreshAgentSend } from "./freshAgentSend";
 import { useComposerSpend } from "./composerSpend";
@@ -228,12 +228,8 @@ const reopenContinuation =
         if (way === `book`) {
             const chat = host.view.conversation.value;
             track(`message_sent`, { agent: chat.selection.provider.value, scheduled: true });
-            // A Continue that waits as one, so nothing joins the chat as the reader's words; only a sandbox from before
-            // `agent.queueContinue` books the word "Continue" instead.
-            // compat(daemon<1.342.0): no `agent.queueContinue`, so the spent Continue is booked as the word itself.
-            void (supportsRoute(`agent.queueContinue`)
-                ? chat.turn.scheduleContinue(reopenBooking(until))
-                : chat.turn.schedule(continuationFor(host.view.messages.value), reopenBooking(until)));
+            // A Continue that waits as one, so nothing joins the chat as the reader's words.
+            void chat.turn.scheduleContinue(reopenBooking(until));
         }
         host.pin();
     };

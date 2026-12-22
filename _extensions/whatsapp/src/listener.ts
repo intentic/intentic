@@ -10,7 +10,7 @@ import {
 } from "@intentic/connector-runtime";
 import type { WhatsAppConnection } from "./client.js";
 import { contentOf, contextOf, hasMedia, isGroupJid, jidUser, type QuotedRef, quotedOf, timestampOf, unwrap } from "./content.js";
-import type { MessageRow } from "./store.js";
+import type { MessageRow } from "./store-messages.js";
 import type { WaMessageContent, WaRawMessage } from "./types.js";
 
 // WhatsApp's one-message ceiling; a reply that long is rare enough that this is a safety net, not pagination.

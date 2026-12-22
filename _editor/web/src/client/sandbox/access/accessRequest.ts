@@ -4,7 +4,6 @@ import { computed, type ComputedRef, type MaybeRefOrGetter, ref, type Ref, toVal
 import { ACCESS_REQUESTS, SANDBOX_SELF_ACCESS } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import { sandboxRpc } from "../sandboxRpc";
-import { supportsRoute } from "../useDaemonRoutes";
 import { selfMember } from "../useMembers";
 import { useSandboxQuery } from "../useSandboxQuery";
 import type { AccessReason } from "./accessReason";
@@ -75,14 +74,12 @@ export const useAccessRequest = (): AccessRequest => {
 // THE SIDE THAT ANSWERS: every open request, read beside the roster (Access ▸ People) by whoever runs people and access,
 // and counted on the owner's attention for the sandbox. `enabled` is whether this reader may read them; granting the
 // person anything answers theirs on the
-// daemon, whose push refreshes this read, and dismissing one answers it without a grant. A daemon from before requests
-// has none to read: asked anyway, every page the owner opened logged a failed read (the compat tier, run 40433162504).
+// daemon, whose push refreshes this read, and dismissing one answers it without a grant.
 export const useAccessRequests = (enabled: MaybeRefOrGetter<boolean>) => {
     const { query, loaded } = useSandboxQuery<AccessRequests>({
         queryKey: ACCESS_REQUESTS.of(),
         queryFn: () => sandboxRpc.members.requests(),
-        // compat(daemon<1.365.0): members.requests
-        enabled: computed(() => toValue(enabled) && supportsRoute(`members.requests`)),
+        enabled: computed(() => toValue(enabled)),
     });
     const dismiss = async (email: string): Promise<void> => {
         queryClient.setQueryData<AccessRequests>(ACCESS_REQUESTS.of(), await sandboxRpc.members.dismissRequest({ email }));

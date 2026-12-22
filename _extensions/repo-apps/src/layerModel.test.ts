@@ -12,6 +12,30 @@ describe(`cyclesAmong`, () => {
             [`d`, `e`],
         ]);
     });
+
+    it(`joins loops that share a unit, and leaves out a unit that only imports itself or only reaches a loop`, () => {
+        const edges = [
+            link(`in`, `a`),
+            link(`a`, `b`),
+            link(`b`, `a`),
+            link(`b`, `c`),
+            link(`c`, `d`),
+            link(`d`, `b`),
+            link(`d`, `out`),
+            link(`self`, `self`),
+            link(`in`, `out`),
+        ];
+        expect(cyclesAmong([`in`, `a`, `b`, `c`, `d`, `out`, `self`], edges)).toEqual([[`a`, `b`, `c`, `d`]]);
+        // The same groups whichever unit the walk starts from, a unit named only as an edge's target included.
+        expect(cyclesAmong([`out`, `d`, `in`], edges)).toEqual([[`a`, `b`, `c`, `d`]]);
+        expect(cyclesAmong([], edges)).toEqual([]);
+    });
+
+    it(`walks a chain far longer than the call stack is deep`, () => {
+        const nodes = Array.from({ length: 50_000 }, (_, at) => `n${String(at).padStart(5, `0`)}`);
+        const loop = nodes.map((node, at) => link(node, nodes[(at + 1) % nodes.length]!));
+        expect(cyclesAmong(nodes, loop)).toEqual([nodes]);
+    });
 });
 
 describe(`stackOf with declared layers`, () => {

@@ -5,7 +5,7 @@ import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 import { REPORT_KEPT } from "./task-book.js";
 
-// The asking side's file of tasks handed to linked sandboxes (linked-children.ts): which far conversations this sandbox's
+// The asking side's file of tasks handed to other sandboxes (linked-children.ts): which far conversations this sandbox's
 // agents are still waiting on, and how the settled ones ended.
 
 // How many settled tasks the file remembers, newest first; an unsettled one is kept whatever its age.
@@ -19,15 +19,15 @@ const StoredChildSchema = z.object({
     id: z.string(),
     parent: z.string(),
     link: z.string(),
-    // The card's address too, so a renamed card still finds the tasks handed over through it.
+    // The address of the link card a task handed over before contacts went through.
     url: z.string().optional(),
     sandbox: z.string(),
     sandboxId: z.string().optional(),
-    // Handed to a contact (`contact`, its id here) as a `task.request` message rather than over a link card, its status
-    // pushed back as `task.update` messages rather than followed: `link` is then `contact:<id>`, and `remote` is unknown
-    // until the first update names the conversation the far side opened. `person` is whose contact it is, when it is one
-    // person's. `via: "person"` is a record from before 2026-12-21, handed over on the `/account/task` doors a daemon from
-    // before contacts still serves: nothing writes one now, and one still unsettled ends as failed (linked-destinations.ts).
+    // Handed to a contact (`contact`, its id here) as a `task.request` message, its status pushed back as `task.update`
+    // messages: `link` is then `contact:<id>`, and `remote` is unknown until the first update names the conversation the
+    // far side opened. `person` is whose contact it is, when it is one person's. No `via` is a record handed over a link
+    // card, and `via: "person"` one handed over as a person, both the way sandboxes from before contacts took tasks: nothing
+    // writes either now, and one still unsettled ends as failed at the next boot (linked-children.ts resume).
     via: z.enum(["person", "contact"]).optional(),
     person: z.string().optional(),
     contact: z.string().optional(),
@@ -52,29 +52,28 @@ const StoredChildSchema = z.object({
         .optional(),
 });
 export type StoredChild = z.infer<typeof StoredChildSchema>;
-// A task the far side took: everything about following it reads its conversation there.
+// A task the far side took, its conversation there known.
 export type AskedChild = StoredChild & { remote: string };
 const StoredChildrenSchema = z.object({ children: z.array(StoredChildSchema) });
 export type StoredChildren = z.infer<typeof StoredChildrenSchema>;
 
-// On the history volume: which far conversations this sandbox's agents are still waiting on, so a restart picks the
-// following up again and the parent still hears how each one ended.
+// On the history volume: which far conversations this sandbox's agents are still waiting on, so after a restart the parent
+// still hears how each one ended.
 export const linkedChildrenDocument = defineDocument({
     root: "history",
     path: "links/linked-children.json",
-    // The tasks this sandbox's conversations handed to linked sandboxes, followed until they
-    // settle: part of the conversations' own record, so it goes where they go.
+    // The tasks this sandbox's conversations handed to other sandboxes, each until it settles: part of the
+    // conversations' own record, so it goes where they go.
     portability: "carry",
     schema: StoredChildrenSchema,
 });
 
-// What the asking side knows of one task between status reads, in memory beside its stored record: the last status, the
-// report it settled on, and the follower's handle (a link's; a contact's status is pushed instead).
+// What the asking side knows of one task between updates, in memory beside its stored record: the last status, and the
+// report it settled on.
 export interface Live {
     stored: AskedChild;
     last: LinkTaskStatus | undefined;
     report: string | undefined;
-    following: AbortController | undefined;
 }
 
 // The task once the far side took it: its conversation there on file, and the ask no longer kept.

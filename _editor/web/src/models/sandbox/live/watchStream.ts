@@ -1,7 +1,6 @@
 import { sleep } from "@intentic/base/async";
 import { effectScope, type EffectScope, onScopeDispose, shallowRef, type ShallowRef, watch } from "vue";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
-import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -10,8 +9,7 @@ import { acquireStreamSlot } from "../../../lib/streamBudget";
 // A SANDBOX'S WATCH STREAM, KEPT LIVE (2026-12-01, made general 2026-12-02): one stream of whole frames to a sandbox
 // (`audio.watch`, `camera.watch`) for as long as anything on screen reads it, holding its last frame. The daemon sends
 // everything at once and again on every change, so the frame in hand is always whole and nothing here polls. A dropped
-// stream is opened again, backing off while it keeps failing; a daemon without the route (one from before it) answers
-// 404, and the stream is not asked for again until the sandbox changes.
+// stream is opened again, backing off while it keeps failing.
 
 export interface WatchSeams<Frame> {
     readonly open: (signal: AbortSignal) => Promise<AsyncIterable<Frame>>;
@@ -29,9 +27,9 @@ export const retryDelay = (failures: number): number => Math.min(RETRY_CEILING_M
 
 /**
  * Follows the watch until `signal` ends: every frame to `onFrame`, the stream opened again whenever it ends or fails.
- * Resolves once the signal ends it, or at once on a daemon that has no such route, after saying so with `undefined`.
+ * Resolves once the signal ends it.
  */
-export const followWatch = async <Frame>(seams: WatchSeams<Frame>, signal: AbortSignal, onFrame: (frame: Frame | undefined) => void): Promise<void> => {
+const followWatch = async <Frame>(seams: WatchSeams<Frame>, signal: AbortSignal, onFrame: (frame: Frame) => void): Promise<void> => {
     let failures = 0;
     while (!signal.aborted) {
         const release = await seams.permit(signal);
@@ -42,14 +40,8 @@ export const followWatch = async <Frame>(seams: WatchSeams<Frame>, signal: Abort
                     failures = 0;
                     onFrame(frame);
                 }
-            } catch (error) {
+            } catch {
                 if (signal.aborted) {
-                    return;
-                }
-                // The route is not there: a daemon from before it.
-                // compat(daemon<1.437.0): no `audio.watch` or `camera.watch`, the routes this follows, both new in 1.437.0.
-                if (error instanceof SandboxHttpError && error.status === 404) {
-                    onFrame(undefined);
                     return;
                 }
                 failures += 1;
@@ -65,7 +57,7 @@ export const followWatch = async <Frame>(seams: WatchSeams<Frame>, signal: Abort
 };
 
 export interface WatchStore<Frame> {
-    // The last frame of the sandbox it follows; undefined before the first, after a switch, and on a daemon without the route.
+    // The last frame of the sandbox it follows; undefined before the first and after a switch.
     readonly frame: ShallowRef<Frame | undefined>;
     // Follows the sandbox `key` names, forgetting the last one's frame; undefined stops following.
     readonly follow: (key: string | undefined) => void;
@@ -99,8 +91,8 @@ export const createWatchStore = <Frame>(seams: WatchSeams<Frame>): WatchStore<Fr
 /**
  * The live frame of route `route`'s stream of the sandbox on screen: `use()` returns it, held for as long as the calling
  * component lives. One store and the readers holding it open: its stream runs while at least one is mounted, so the
- * rail's tile and a device page share one stream. Followed only where it can answer: the sandbox reachable, a daemon that
- * serves the route, and a reader the route admits (a guest is below its floor). The key is the sandbox, so a switch is a
+ * rail's tile and a device page share one stream. Followed only where it can answer: the sandbox reachable, the
+ * route served (a folder on this computer has none), and a reader it admits (a guest is below its floor). The key is the sandbox, so a switch is a
  * new stream with nothing carried over.
  */
 export const sharedWatch = <Frame>(route: string, open: (signal: AbortSignal) => Promise<AsyncIterable<Frame>>) => {

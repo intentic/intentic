@@ -18,7 +18,7 @@ export interface TurnRemoteTools {
     readonly browser: BrowserTurnTools;
     // Whether the sandbox's own desktop (desktop/desktop-tools.ts) is mounted, so the prompt names it only then.
     readonly desktop: boolean;
-    // Whether a linked sandbox's or a contact's server is mounted, so the `contacts` skill is listed (withheld-tools.ts).
+    // Whether a contact's server is mounted, so the `contacts` skill is listed (withheld-tools.ts).
     readonly guests: boolean;
     // The turn's lease, so the daemon's own servers (daemon-servers.ts) ride the same bearer and end with the same release,
     // and hand it the turn's watchdog hold once their relay exists.
@@ -28,18 +28,18 @@ export interface TurnRemoteTools {
 
 // What a turn mounts through the daemon's MCP door. Named, because the suites' one stand-in for it (turn-mounts.testing.ts)
 // is typed by it: a mount a turn starts reading is a compile error there, not a throw in every suite that plans a turn.
-export type TurnMountDeps = Pick<Services, "turnMounts" | "browserRouters" | "desktopServers" | "linkMounts" | "contactMounts">;
+export type TurnMountDeps = Pick<Services, "turnMounts" | "browserRouters" | "desktopServers" | "contactMounts">;
 
 // `accountSignInUrls` optional, so a suite's stand-in that predates it composes the same mounts minus the steer.
 export type TurnToolsDeps = TurnMountDeps & Pick<Services, "tools"> & Partial<Pick<Services, "accountSignInUrls">> & ExtensionHost;
 
 // Every MCP server a turn may reach, as one list every runtime projects the same way: the daemon's own internal tools,
 // the workspace's mcp-kind capabilities, and, through the daemon's one MCP door on a lease of this turn's own, the
-// connected machines, linked sandboxes and browsers it was granted, its extension cards' endpoints and its browser routers. One composer
+// connected machines, contacts and browsers it was granted, its extension cards' endpoints and its browser routers. One composer
 // for every runtime, so a capability the owner connected can't reach one loop and miss another. Internal first; a
 // same-named later entry overrides, matching mcpServersOf's last-wins merge, so the browsers (reserved names) come last.
-// The guests, a linked sandbox's server and a contact's, are named by another sandbox, so none of them ever replaces
-// another server: a contact's is named clear of every other name the turn mounts (s2s/contacts/contact-mounts.ts), and
+// The guests, contacts' servers, are named by another sandbox, so none of them ever replaces
+// another server: each is named clear of every other name the turn mounts (s2s/contacts/contact-mounts.ts), and
 // any guest that still names a daemon server or one mounted before it is left out (withoutShadowing).
 export const turnToolsOf = async (
     services: TurnToolsDeps,
@@ -98,16 +98,15 @@ export const turnToolsOf = async (
             ...peerToolsOf("webext", granted, lease),
             ...peerToolsOf("phone", granted, lease),
         ];
-        // The owner's other sandboxes this turn may hand work to, each a server of its own like a computer, and the
-        // contacts it may use (s2s/contacts/contact-mounts.ts), named clear of every server above and below.
-        const links = withoutShadowing(services.linkMounts(granted, lease, turn.conversationId), [...own, ...extension, ...browser.servers, ...desktop]);
-        const taken = new Set([...own, ...links, ...extension, ...browser.servers, ...desktop].map((tool) => tool.name));
-        const contacts = withoutShadowing(await services.contactMounts(granted, lease, turn.conversationId, taken), [...own, ...links, ...extension, ...browser.servers, ...desktop]);
+        // The contacts this turn may use, each a server of its own like a computer (s2s/contacts/contact-mounts.ts), named
+        // clear of every server above and below.
+        const hosts = [...own, ...extension, ...browser.servers, ...desktop];
+        const contacts = withoutShadowing(await services.contactMounts(granted, lease, turn.conversationId, new Set(hosts.map((tool) => tool.name))), hosts);
         return {
-            tools: [...own, ...links, ...contacts, ...extension, ...browser.servers, ...desktop],
+            tools: [...own, ...contacts, ...extension, ...browser.servers, ...desktop],
             browser,
             desktop: desktop.length > 0,
-            guests: links.length + contacts.length > 0,
+            guests: contacts.length > 0,
             lease: { open: lease.open, holdWith: lease.holdWith },
             release: lease.release,
         };
@@ -117,7 +116,7 @@ export const turnToolsOf = async (
     }
 };
 
-/** The guests (a linked sandbox's servers, a contact's) that name no daemon server and none of `hosts`, in order. */
+/** The guests (a contact's servers) that name no daemon server and none of `hosts`, in order. */
 export const withoutShadowing = (guests: readonly AgentTool[], hosts: readonly AgentTool[]): AgentTool[] => {
     const held = new Set([...RESERVED_MCP_SERVER_NAMES, ...hosts.map((tool) => tool.name)]);
     return guests.filter((guest) => {

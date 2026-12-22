@@ -90,13 +90,13 @@ export const CAPABILITY_CATEGORIES: readonly { readonly id: CapabilityCategory; 
     { id: "communication", label: "Communication", hint: "Let the agent read and send messages." },
     { id: "business", label: "Business & docs", hint: "Connect payments and knowledge bases." },
     // Distinct from Servers: a device is a place of the owner's own the agent acts in, which holds the agent to its own
-    // limits (a computer or a phone dialling in, another of their sandboxes dialled with a link); a server is a machine the
-    // sandbox signs in to, with nothing on it enforcing anything for the owner.
-    { id: "devices", label: "Your devices", hint: "Let the agent work on your own devices and your other sandboxes: run commands, handle files, see the screen, hand over tasks." },
+    // limits (a computer or a phone dialling in); a server is a machine the sandbox signs in to, with nothing on it
+    // enforcing anything for the owner.
+    { id: "devices", label: "Your devices", hint: "Let the agent work on your own devices: run commands, handle files, see the screen." },
     { id: "servers", label: "Servers", hint: "Give the agent remote machines over SSH, private networks over VPN, and the disks on them." },
     { id: "deploy", label: "Deploy & infra", hint: "Drive your container deployments, stacks, services and releases." },
     // An intentic extension and a Claude plugin were tiles here until 2026-12-19: they are extensions, added from the
-    // sandbox's Extensions (their entries, git-tiles.ts, keep this category for the agents' list and an older link).
+    // sandbox's Extensions (their entries, git-tiles.ts, keep this category for the agents' list and an older address).
     { id: "extend", label: "Custom", hint: "Any MCP server, model endpoint or local model of your own." },
 ];
 
@@ -680,34 +680,6 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
             ],
         },
         hint: "The agent runs `sandboxes create` and every create asks you in chat first, naming the machine it would run on. New sandboxes land on a computer you have connected as a device — this never provisions hosted machines, so it cannot spend your plan.",
-    },
-    // Another of the owner's sandboxes this one may hand tasks to. The editor pairs the two (components/LinkPairing.vue):
-    // as a contact where both take them, else as a link card toward an older one, whose token is minted over there,
-    // where the terms live; the folded fields are the way to do that by hand. Not a tile on the Connections page since
-    // 2026-12-19: a link card is listed with the contacts on Messages (docs/architecture/links.md), and this entry is
-    // what the chat card an agent's `contacts add <sandbox>` raises draws.
-    {
-        id: "link",
-        name: "Sandbox contact",
-        kind: "link",
-        category: "devices",
-        icon: "link",
-        description: "Make another of your sandboxes a contact, to hand it tasks.",
-        fields: [
-            { key: "url", label: "Its address", placeholder: "https://sandbox-….sbx.intentic.dev", advanced: true },
-            { key: "token", label: "Link token", secret: true, placeholder: "ilk_…", advanced: true },
-            { key: "name", label: "What it is called", advanced: true },
-        ],
-        guide: {
-            scopes: "Starts, follows up on and stops the tasks it hands over, and reads what they report. When that sandbox's owner shares its records with this one, also reads its conversations, logs and diagnostics, read-only. Never its files or its settings",
-            steps: [
-                "Pick the other sandbox above, what its tasks wear (a role), whether each one waits for you there, and how many turns an hour it may start.",
-                "`Add contact` sets it up over there under your own sign-in and adds it here: nothing to copy.",
-                "Offered for a sandbox you own or maintain. Someone else's sandbox is added by its address on `Messages` → `Add contact`; for an older one, its owner makes a link token there, and its address and token go under Advanced.",
-                "Remove the contact over there; tasks stop reaching it the moment you do.",
-            ],
-        },
-        hint: "The agent hands a task over with that sandbox's own `delegate` tool and waits on it like a subagent. It runs and lands in the other sandbox, under that sandbox's own role, approvals and limits, which only its owner sets.",
     },
     {
         id: "identity",

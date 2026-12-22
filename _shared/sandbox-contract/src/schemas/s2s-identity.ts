@@ -391,9 +391,8 @@ export type S2sTxtRecord = z.infer<typeof S2sTxtRecordSchema>;
 
 /* GRANTS: what this sandbox lets a contact do here, decided here and only told to the other side. */
 
-// The link terms a task grant carries (schemas/links.ts), the same fields under the same names with the same defaults,
-// so an upgraded link keeps its terms exactly: `actsAs` is the role its tasks wear.
-export const S2sTaskGrantSchema = LinkTermsSchema.pick({ actsAs: true, runAs: true, approve: true, turnsPerHour: true }).describe(
+// A task's terms (schemas/links.ts): `actsAs` is the role its tasks wear.
+export const S2sTaskGrantSchema = LinkTermsSchema.describe(
     "Tasks the contact may hand this sandbox: the role they wear (`actsAs`), whose authority they use (`runAs`), whether each waits for the owner, and how many turns an hour.",
 );
 export type S2sTaskGrant = z.infer<typeof S2sTaskGrantSchema>;
@@ -471,6 +470,6 @@ export type S2sContactNotice = z.infer<typeof S2sContactNoticeSchema>;
 export const S2sContactOriginSchema = z
     .enum(["request", "paired", "link-upgrade", "pairing-upgrade", "report-bootstrap"])
     .describe(
-        "How it was made: a handshake request (either side), an editor pairing, an upgraded link, an upgraded route pairing, or a first report's introduction.",
+        "How it was made: a handshake request (either side), an editor pairing, or a first report's introduction; `link-upgrade` and `pairing-upgrade`, a link or a route pairing from before contacts that became one (none since 2026-12-22).",
     );
 export type S2sContactOrigin = z.infer<typeof S2sContactOriginSchema>;

@@ -13,10 +13,12 @@ export interface SandboxInfo {
     readonly channel?: string;
     readonly previousImage?: string;
     // What answers: the build this container runs and when its daemon started, for a page following a swap.
-    readonly running?: RunningSandbox;
+    readonly running: RunningSandbox;
 }
 
-// Undefined outside a named, imaged sandbox (loopback, tests), where /info returns {}.
+export const runningSandboxOf = (config: Config): RunningSandbox => ({ build: runningBuild(config.sandbox), bootedAt });
+
+// Undefined outside a named, imaged sandbox (loopback, tests), where /info says only what is running.
 export const sandboxInfoOf = (config: Config): SandboxInfo | undefined =>
     config.sandbox.name !== "" && config.sandbox.image !== ""
         ? {
@@ -26,6 +28,6 @@ export const sandboxInfoOf = (config: Config): SandboxInfo | undefined =>
               // Empty means not set, never a value to publish; "" would be an unclickable rollback button.
               ...opt("channel", config.sandbox.channel === "" ? undefined : config.sandbox.channel),
               ...opt("previousImage", config.sandbox.previousImage === "" ? undefined : config.sandbox.previousImage),
-              running: { build: runningBuild(config.sandbox), bootedAt },
+              running: runningSandboxOf(config),
           }
         : undefined;

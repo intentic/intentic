@@ -34,7 +34,7 @@ const callerOf = (c: Context<AppEnv>): FleetCaller => {
     return { from: claim.kind === "proven" ? claim.conversationId : undefined };
 };
 
-// Where a read is answered: a linked sandbox's records doors for the agent's `--on <link>`; the parent's fleet when this
+// Where a read is answered: a contact's records for the agent's `--on <contact>`; the parent's fleet when this
 // daemon is a runner and a turn the parent placed here asks (runners/fleet/parent-fleet.ts); otherwise here.
 const answeredWhere =
     (services: Services, read: (c: Context<AppEnv>) => Promise<Response>) =>

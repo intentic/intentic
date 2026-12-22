@@ -137,7 +137,7 @@ const connectionsOf =
             case `usage.refreshPlanLimits`:
                 return { ok: true, held: [] };
             case `agent.refusals`:
-                return { refusals: {} };
+                return { refusals: {}, switchOffs: {} };
             case `agent.commands`:
                 return { commands: [] };
             // Every supported daemon serves the runnable list; nothing beyond the fixed native list runs here.

@@ -332,11 +332,10 @@ pub fn folder_changed(app: &AppHandle, record: &Record) {
     let Some(mut task) = read(app) else {
         return;
     };
-    if !project::folder_paths_same(
-        Path::new(&record.path),
-        Path::new(&task.folder),
-        cfg!(windows),
-    ) {
+    let ours = record.path.as_deref().is_some_and(|path| {
+        project::folder_paths_same(Path::new(path), Path::new(&task.folder), cfg!(windows))
+    });
+    if !ours {
         return;
     }
     // Its folder's sandbox could not be made: the task says why, where it was written.

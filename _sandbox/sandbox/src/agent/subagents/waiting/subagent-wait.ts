@@ -289,8 +289,8 @@ const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
 ];
 
 // Handing a task to another sandbox as the person this conversation works for (links/linked-destinations.ts,
-// 2026-11-24): no link card, so it lives here beside spawn; a link card keeps its own `mcp__<card>__delegate`. Since
-// 2026-11-27 `to` names a contact first (links/contact-children.ts), which also has its own `mcp__<contact>__delegate`.
+// 2026-11-24): it need be no contact yet, so it lives here beside spawn. `to` names a contact first
+// (links/contact-children.ts), which also has its own `mcp__<contact>__delegate`.
 const delegateTool = (deps: SubagentWaitDeps): ServerTool =>
     sdk().tool(
         "delegate",

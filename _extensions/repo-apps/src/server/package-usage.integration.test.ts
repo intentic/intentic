@@ -68,6 +68,54 @@ test("a sibling whose name another's extends is not named by it", async () => {
     await rm(dir, { recursive: true, force: true });
 });
 
+test("a file belongs to the innermost package holding it, and counts only for a dependency that package declares", async () => {
+    const dir = await scaffold({
+        "pnpm-workspace.yaml": `packages:\n  - "libs/*"\n  - "libs/outer/inner"\n`,
+        "libs/outer/package.json": pkg("@s/outer", { dependencies: deps("@s/base", "@s/inner") }),
+        // Its own file by path and by name, and a package it never declared: none of these is a use of @s/base.
+        "libs/outer/src/index.ts": `import { a } from "./a";\nimport { b } from "@s/outer/b";\nimport { c } from "@s/undeclared";\nimport type { I } from "../inner/src/index";\n`,
+        "libs/outer/inner/package.json": pkg("@s/inner", { dependencies: deps("@s/base") }),
+        "libs/outer/inner/src/index.ts": `import type { B } from "@s/base";\n`,
+        "libs/base/package.json": pkg("@s/base"),
+        "libs/undeclared/package.json": pkg("@s/undeclared"),
+        // Not a dependent, so its files are nobody's use.
+        "libs/base/src/index.ts": `import "@s/inner";\n`,
+    });
+    const graph = await readUsedPackageGraph(dir);
+    expect(Object.fromEntries(graph.edges.map((edge) => [`${edge.from}>${edge.to}`, edge.usage]))).toEqual({
+        "@s/outer>@s/base": "none",
+        "@s/outer>@s/inner": "types",
+        "@s/inner>@s/base": "types",
+    });
+    await rm(dir, { recursive: true, force: true });
+});
+
+test("a file that names a dependency without importing it is a reference, or tooling where tooling names it; one word is no path", async () => {
+    const dir = await scaffold({
+        "pnpm-workspace.yaml": `packages:\n  - "libs/*"\n  - "docs"\n  - "app"\n`,
+        "app/package.json": pkg("@s/app", { dependencies: deps("@s/docs", "@s/spawned", "@s/tooled", "@s/both", "@s/typed") }),
+        "app/README.html": `<p>Read the docs.</p>\n`,
+        // Code that names a sibling in a string rather than an import.
+        "app/src/spawn.ts": `import type { T } from "@s/typed";\nspawn(require.resolve("@s/spawned/bin"), ["@s/typed"]);\n`,
+        "app/tsconfig.build.json": `{ "references": [{ "path": "../libs/tooled" }, { "path": "../libs/both" }] }\n`,
+        "app/deploy.yaml": `copy: libs/both\n`,
+        "docs/package.json": pkg("@s/docs"),
+        "libs/spawned/package.json": pkg("@s/spawned"),
+        "libs/tooled/package.json": pkg("@s/tooled"),
+        "libs/both/package.json": pkg("@s/both"),
+        "libs/typed/package.json": pkg("@s/typed"),
+    });
+    const graph = await readUsedPackageGraph(dir);
+    expect(Object.fromEntries(graph.edges.map((edge) => [edge.to, edge.usage]))).toEqual({
+        "@s/docs": "none",
+        "@s/spawned": "reference",
+        "@s/tooled": "tooling",
+        "@s/both": "reference",
+        "@s/typed": "types",
+    });
+    await rm(dir, { recursive: true, force: true });
+});
+
 test("tests, scripts and tool configs are tooling; the code a package ships is not", () => {
     for (const path of [
         "src/a.test.ts",

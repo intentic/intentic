@@ -6,7 +6,8 @@ import { DeployNeedAskSchema, DeployNeedSchema } from "./stack-grants.js";
 import { HostPowerFindingSchema } from "./host-power.js";
 import { WslMemoryNeedSchema } from "./wsl-memory.js";
 import { RedirectNeedSchema } from "./redirect-need.js";
-import { ContactNeedAskSchema, ContactNeedSchema } from "./contact-need.js";
+import { ContactNeedAskSchema, ContactNeedSchema, ContactPairNeedSchema } from "./contact-need.js";
+import { S2sRefSchema } from "./s2s-identity.js";
 import { RouteNeedSchema } from "./route-need.js";
 import { GateNeedSchema, YesReachSchema } from "./queued-need.js";
 import { entryId } from "./internal.js";
@@ -247,6 +248,7 @@ export const NeedSubjectSchema = z
         RedirectNeedSchema,
         DeployNeedSchema,
         ContactNeedSchema,
+        ContactPairNeedSchema,
         ...GateNeedSchema.options,
     ])
     .describe("What exactly is asked for.");
@@ -348,6 +350,8 @@ export const NeedAskSchema = z.discriminatedUnion("kind", [
     }),
     DeployNeedAskSchema,
     ContactNeedAskSchema,
+    // Asked as it is shown: the name is all there is.
+    ContactPairNeedSchema,
 ]);
 export type NeedAsk = z.infer<typeof NeedAskSchema>;
 
@@ -391,7 +395,14 @@ export const NeedAnswerSchema = z.discriminatedUnion("kind", [
     // payment card's does (plan-limits.ts `payment_offer`).
     z.object({ kind: z.literal("release"), approvalId: z.string().min(1).max(64).optional() }),
     // (2026-11-27) `remedy`: a host-power card's answer to a Windows Update restart (POWER_REMEDY); absent is the pause.
-    z.object({ kind: z.literal("approve"), remedy: z.enum(["update-pause", "before-sign-in"]).optional(), approvalId: z.string().min(1).max(64).optional(), reach: YesReachSchema.optional() }),
+    // (2026-12-22) `contact`: the contact a `contact-pair` card's pairing made here.
+    z.object({
+        kind: z.literal("approve"),
+        remedy: z.enum(["update-pause", "before-sign-in"]).optional(),
+        approvalId: z.string().min(1).max(64).optional(),
+        reach: YesReachSchema.optional(),
+        contact: S2sRefSchema.optional(),
+    }),
 ]);
 export type NeedAnswer = z.infer<typeof NeedAnswerSchema>;
 

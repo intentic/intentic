@@ -71,6 +71,64 @@ test("a reaction is kept as a line of the chat, and an empty one as its removal;
     expect(store.recent(VICHETA.lid, 10).map((row) => row.text)).toEqual(["[reacted ❤️ to M1]", "[removed a reaction from M1]"]);
 });
 
+test("a reaction says so even when WhatsApp left out its emoji or the message it is on", () => {
+    const { store, sync } = setup();
+    sync.messages([raw("X1", { reactionMessage: { text: "👍" } }), raw("X2", { reactionMessage: { key: { id: "M1" }, text: null } }), raw("X3", { reactionMessage: { key: { id: null } } })]);
+    expect(store.recent(VICHETA.lid, 10).map((row) => row.text)).toEqual(["[reacted 👍 to a message]", "[removed a reaction from M1]", "[removed a reaction from a message]"]);
+});
+
+test("bookkeeping that names no message, brings no words or is of another kind changes nothing, and still teaches its addresses", () => {
+    const { store, sync } = setup();
+    sync.messages([raw("M1", { conversation: "see you at 7" })]);
+    sync.messages([
+        raw("E1", { protocolMessage: { type: PROTOCOL_EDIT, key: { id: "M1" }, editedMessage: {} } }),
+        raw("E2", { protocolMessage: { type: PROTOCOL_EDIT, editedMessage: { conversation: "for nobody" } } }),
+        raw("R1", { protocolMessage: { type: PROTOCOL_REVOKE, key: { id: null } } }),
+        raw("P1", { protocolMessage: { type: 3, key: { id: "M1" } }, conversation: "beside it" }, { remoteJidAlt: VICHETA.phone }),
+    ]);
+    expect(store.recent(VICHETA.lid, 10).map((row) => [row.id, row.text])).toEqual([["M1", "see you at 7"]]);
+    expect(store.phoneForLid(VICHETA.lid)).toBe(VICHETA.phone);
+});
+
+test("an edit wrapped in an envelope, of a message that carried a photo, takes the new words", () => {
+    const { store, sync } = setup();
+    sync.messages([raw("M1", { imageMessage: { caption: "sunset" } })]);
+    sync.messages([
+        raw("E1", { ephemeralMessage: { message: { protocolMessage: { type: PROTOCOL_EDIT, key: { id: "M1" }, editedMessage: { ephemeralMessage: { message: { imageMessage: { caption: "sunrise" } } } } } } } }),
+    ]);
+    expect(store.message("M1")?.text).toBe("sunrise [edited]");
+});
+
+test("a message with no chat or no id, and a status update, is not kept and teaches nothing", () => {
+    const { store, sync } = setup();
+    const words = { conversation: "hi" };
+    sync.messages([
+        raw("A", words, { remoteJid: null, participant: VICHETA.lid, participantAlt: VICHETA.phone }),
+        { ...raw("B", words), key: { remoteJid: VICHETA.lid, remoteJidAlt: VICHETA.phone } },
+        raw("C", words, { remoteJid: "status@broadcast", participant: VICHETA.lid, participantAlt: VICHETA.phone }),
+    ]);
+    expect(store.directory()).toEqual([]);
+    expect(store.phoneForLid(VICHETA.lid)).toBeUndefined();
+});
+
+test("a message is kept without the author or the name WhatsApp left out, and an author without their device", () => {
+    const { store, sync } = setup();
+    sync.messages([
+        raw("G1", { conversation: "who?" }, { remoteJid: GROUP }),
+        raw("G2", { conversation: "hm" }, { remoteJid: GROUP, participant: "" }),
+        { ...raw("G3", { conversation: "me" }, { remoteJid: GROUP, participant: "987654321:7@lid" }), pushName: "" },
+        { ...raw("D1", { conversation: "unnamed" }), pushName: null },
+    ]);
+    const stored = (id: string) => {
+        const { author, authorName } = store.message(id) ?? {};
+        return { author, authorName };
+    };
+    expect(stored("G1")).toEqual({ author: undefined, authorName: "Vee" });
+    expect(stored("G2")).toEqual({ author: undefined, authorName: "Vee" });
+    expect(stored("G3")).toEqual({ author: VICHETA.lid, authorName: undefined });
+    expect(stored("D1")).toEqual({ author: VICHETA.lid, authorName: undefined });
+});
+
 test("our own sends are kept whole and have no author; a group message's author is its participant", () => {
     const { store, sync } = setup();
     sync.messages([raw("OWN", { conversation: "hi" }, { fromMe: true }), raw("G1", { conversation: "hello all" }, { remoteJid: GROUP, participant: `${VICHETA.lid}` })]);

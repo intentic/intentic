@@ -6,11 +6,11 @@ import { type FarRecords, farRecordsTools } from "./far-records-tools.js";
 // A CONTACT'S CALL TOOLS (2026-11-27): the second group of a contact's tool server
 // (s2s/contacts/contact-mounts.ts). For a contact that says it gives this sandbox its records, `conversations`,
 // `conversation` and `diagnostics`; for a sandbox-scoped one that says it lets this sandbox operate it, `run_command`,
-// `read_file` and `write_file`, which only a turn that may hand work on may use, exactly as a link card's are. The tools
-// are the link cards' own (far-records-tools.ts, far-operate-tools.ts), reaching the far side by `records.*` and
-// `operate.*` calls over the contact's session; what may be read or done there is that sandbox's word.
+// `read_file` and `write_file`, which only a turn that may hand work on may use (far-records-tools.ts,
+// far-operate-tools.ts). They reach the far side by `records.*` and `operate.*` calls over the contact's session; what may
+// be read or done there is that sandbox's word.
 
-/** The contact's records, by call: a fleet refusal the far side worded (an unknown handle) is its answer, as a link's is. */
+/** The contact's records, by call: a fleet refusal the far side worded (an unknown handle) is its answer. */
 const contactRecords = (contact: MountedContact): FarRecords => ({
     fleet: async ({ handle, query }) => {
         const { q, ...rest } = query;

@@ -41,13 +41,13 @@ const NO_SANDBOX_CHROME = {
         archived: () => ({ agents: [], rev: 0, held: [] }),
     },
     agent: {
-        refusals: () => ({ refusals: {} }),
+        refusals: () => ({ refusals: {}, switchOffs: {} }),
         commands: () => ({ commands: [] }),
     },
     accounts: { accounts: () => ({ accounts: [] }) },
     translator: { accounts: () => NO_TRANSLATOR_ACCOUNTS },
     providers: {
-        list: () => ({ native: [], agents: [], endpoints: [] }),
+        list: () => ({ native: [], agents: [], endpoints: [], loops: {} }),
         models: () => ({ models: [], default: `` }),
     },
     usage: { refreshPlanLimits: () => ({ ok: true as const, held: [] }) },
@@ -187,7 +187,7 @@ const answersFor = (grant: Grant, context: ProcedureContext, tickets: MediaTicke
         },
         extensions: {
             // Empty: which of its compiled-in extensions run is the local face's own choice (src/local in the web app).
-            list: () => ({ extensions: [], invalid: [], pending: [] }),
+            list: () => ({ extensions: [], invalid: [], pending: [], updateDefaults: { updates: `notify`, advisories: `auto-disable` } }),
             settings: ({ id }) => ({ settings: id === OFFICE_ID ? OFFICE_SETTINGS : {}, secretsSet: [] }),
         },
     }) satisfies FixtureRouter;

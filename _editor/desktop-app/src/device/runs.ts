@@ -1,4 +1,4 @@
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { eventOf } from "@intentic/sandbox-run/ic-events";
 import type { RunEvent } from "../desktop";
 import { refresh } from "./machine";
@@ -8,30 +8,22 @@ import { refresh } from "./machine";
 // line it prints is kept under that id for the page to show. One runs at a time: they all drive docker on one machine.
 
 export const runs = ref<Record<string, RunEvent[]>>({});
-export const activeRun = ref<string | undefined>(undefined);
+// The run this window started, until it ends.
+const own = ref<string | undefined>(undefined);
+/** Whether a setup handed over is on its way here (setup.ts): the app's own run, not this window's. */
+export const settingUp = ref(false);
+export const activeRun = computed(() => own.value ?? (settingUp.value ? `setup` : undefined));
 export const running = computed(() => activeRun.value !== undefined);
-
-/** Settles once no run is going: at once when none is, else as the running one ends (its `exit` clears `activeRun`). */
-export const noneRunning = (): Promise<void> =>
-    new Promise((ended) => {
-        if (!running.value) {
-            ended();
-            return;
-        }
-        const stop = watch(running, (now) => {
-            if (!now) {
-                stop();
-                ended();
-            }
-        });
-    });
 
 export const eventsOf = (run: string): RunEvent[] => runs.value[run] ?? [];
 
-/** One event of a run, kept under its id. */
-export const record = (event: RunEvent): void => {
-    runs.value = { ...runs.value, [event.run]: [...eventsOf(event.run), event] };
+/** A run's events, as they are kept under its id from here on. */
+export const keep = (run: string, events: RunEvent[]): void => {
+    runs.value = { ...runs.value, [run]: events };
 };
+
+/** One event of a run, kept under its id. */
+export const record = (event: RunEvent): void => keep(event.run, [...eventsOf(event.run), event]);
 
 /** The lines a run printed, as the page's log panes show them. */
 export const linesOf = (run: string): string[] => eventsOf(run).flatMap((event) => (event.kind === `line` ? [event.text] : []));
@@ -41,15 +33,15 @@ export const linesOf = (run: string): string[] => eventsOf(run).flatMap((event) 
  * until it ends, and the machine is read again after. What failed comes back as its message, nothing when it worked.
  */
 export const start = async (id: string, action: () => Promise<void>): Promise<string | undefined> => {
-    runs.value = { ...runs.value, [id]: [] };
-    activeRun.value = id;
+    keep(id, []);
+    own.value = id;
     try {
         await action();
         return undefined;
     } catch (error) {
         return String(error);
     } finally {
-        activeRun.value = undefined;
+        own.value = undefined;
         await refresh();
     }
 };

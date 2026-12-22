@@ -115,9 +115,9 @@ export const fileContactsStore = (path: string): ContactsStore => {
 /**
  * The sandbox id a party other than the contact vouched for, or undefined when only the contact itself says which sandbox
  * it is (its document's `sandbox`, `name` and `theirGrants` are its own word). Recorded on the row (`vouchedSandbox`) by the
- * platform's pass (a first report's introduction, a route pairing's upgrade), the person's own editor pairing (both
- * documents read over their own sessions), or a link's upgrade bound to the peer the link was minted for; or read off the
- * platform's zone, when the address the contact's key was confirmed at is `sandbox-<id>.<zone>` and its document names that
+ * platform's pass (a first report's introduction), the person's own editor pairing (both documents read over their own
+ * sessions), or, until 2026-12-22, a link or route pairing from before contacts turned into one; or read off the platform's
+ * zone, when the address the contact's key was confirmed at is `sandbox-<id>.<zone>` and its document names that
  * very id, since only the platform answers there.
  */
 export const vouchedSandboxOf = (row: Pick<ContactRow, "vouchedSandbox" | "address" | "document">, zone: string | undefined): string | undefined => {
@@ -125,16 +125,4 @@ export const vouchedSandboxOf = (row: Pick<ContactRow, "vouchedSandbox" | "addre
         return row.vouchedSandbox;
     }
     return zone !== undefined && zone !== "" && row.address === sandboxHostname(row.document.sandbox, zone) ? row.document.sandbox : undefined;
-};
-
-/** The accepted sandbox-scoped contact a sandbox's vouched id, its address, or a name names, when exactly that one does. */
-export const sandboxContactNamed = async (store: Pick<ContactsStore, "list">, named: string, zone: string | undefined): Promise<ContactRow | undefined> => {
-    const wanted = named.trim().toLowerCase();
-    const matching = (await store.list()).filter(
-        (row) =>
-            row.state === "accepted" &&
-            row.scope.kind === "sandbox" &&
-            [row.name, row.document.name, row.address, vouchedSandboxOf(row, zone)].some((value) => value?.toLowerCase() === wanted),
-    );
-    return matching.length === 1 ? matching[0] : undefined;
 };

@@ -230,7 +230,6 @@
         "setUpFolderSync": "Configurar la sincronización de carpetas",
         "startSandbox": "Iniciar tu sandbox",
         "stepOf": "Paso {index} de {total}",
-        "useSandboxImage": "Usar la imagen del sandbox que ya está aquí",
         "waitToComeUp": "Esperar a que arranque",
         "downloadedOf": "{done} de {total} descargados",
         "loadingImage": "Cargando la imagen en Docker…"

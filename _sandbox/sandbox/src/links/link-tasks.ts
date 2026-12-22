@@ -7,7 +7,6 @@ import {
     LINK_MAX_HOPS,
     type LinkAnswer,
     type LinkMessage,
-    type LinkMessageReceipt,
     type LinkQuestion,
     type LinkTask,
     type LinkTaskStatus,
@@ -30,19 +29,18 @@ import { OPERATORS } from "../push/push-audience.js";
 import { isUnstarted, type StoredLinkTask, type TaskBook, type TaskList, type TaskOrigin } from "./task-book.js";
 import { linkTaskStatusMark, waitForLinkTaskStatus, wakeLinkTaskStatus } from "./link-task-status-wait.js";
 
-// THE TAKING SIDE OF A HANDED-OVER TASK: a task another sandbox handed this one becomes a conversation here. It came from a
-// contact (contacts/taking.ts), or from an older sandbox over a link (links.routes.ts) or routed as one of its people
-// (person-task.routes.ts), and runs the same way whichever it was. Somebody else's words, never the owner's: it runs
-// unattended, marked as carrying outside content, so the guard asks before what it would ask of any wake, and its turns are
-// drawn as the origin's. Everything here answers for one origin's own conversations only.
-// - A program's (a link, a sandbox's own contact) runs on the origin's terms, which this sandbox's owner wrote: no signed-in
+// THE TAKING SIDE OF A HANDED-OVER TASK: a task a contact handed this sandbox (contacts/taking.ts) becomes a conversation
+// here. Somebody else's words, never the owner's: it runs unattended, marked as carrying outside content, so the guard asks
+// before what it would ask of any wake, and its turns are drawn as the contact's. Everything here answers for one contact's
+// own conversations only.
+// - A sandbox's own contact's runs on the terms its `task` grant carries, which this sandbox's owner wrote: no signed-in
 //   account unless their role carries one, waiting for the owner first when they say so.
-// - A person's (`TaskOrigin.person`: their own contact, or an older sandbox routing as them, 2026-11-24) is that person's
-//   work, held to what they may do here. `owner` is them, so the conversation latches them among its people
-//   (identity-latch.ts) and their credential reach and model accounts apply; it is fenced to their areas, and lands by
-//   their own rule (auth/operator.ts callerLands). No role and no service: there is no program, only a person working in a
-//   sandbox they are already in, so nothing waits for the owner either, and a card it raises waits for them. It is still
-//   drawn as a program's words (`<sandbox> for <person>`): an agent wrote the task, not the person typing here.
+// - A person's contact's (`TaskOrigin.person`) is that person's work, held to what they may do here. `owner` is them, so
+//   the conversation latches them among its people (identity-latch.ts) and their credential reach and model accounts apply;
+//   it is fenced to their areas, and lands by their own rule (auth/operator.ts callerLands). No role and no service: there
+//   is no program, only a person working in a sandbox they are already in, so nothing waits for the owner either, and a card
+//   it raises waits for them. It is still drawn as a program's words (`<sandbox> for <person>`): an agent wrote the task,
+//   not the person typing here.
 
 // Every conversation a handed-over task opens is named so, which lets a turn's ending tell one from any other without
 // reading a book. The prefixes themselves live with the ids (conversation-ids.ts).
@@ -50,15 +48,8 @@ export { LINK_CONVERSATION_PREFIX };
 const handedOver = (conversationId: string): boolean =>
     conversationId.startsWith(LINK_CONVERSATION_PREFIX) || conversationId.startsWith(ROUTE_CONVERSATION_PREFIX);
 
-// compat(daemon<1.437.0): a task with no `contact` (a link's, a route's), here and in every word below that tells the three apart.
-// The first-turn ids, the allowance's key and the words of a task by where it came from.
-const kindOf = (link: Pick<TaskOrigin, "person" | "contact">): "route" | "contact" | "link" =>
-    link.person !== undefined ? "route" : link.contact === undefined ? "link" : "contact";
-
-// What a task's turns are drawn as: a program holding a credential the owner minted, which is what a link is, or the
-// contact that handed it over (2026-11-27), or the sandbox a person's work came from.
-const speakerToken = (link: TaskOrigin): string =>
-    link.person !== undefined ? `${link.label} for ${link.person.email}` : link.contact === undefined ? `${link.label} (linked sandbox)` : `${link.label} (contact)`;
+// What a task's turns are drawn as: the contact that handed it over, or the sandbox a person's work came from.
+const speakerToken = (link: TaskOrigin): string => (link.person === undefined ? `${link.label} (contact)` : `${link.label} for ${link.person.email}`);
 
 // How long a status read may be held waiting for the task to move. It is woken by what moves the task (link-task-status-
 // wait.ts), an owner's card answered here unparking the run included (noteLinkCardSettled); it no longer looks again on
@@ -66,17 +57,17 @@ const speakerToken = (link: TaskOrigin): string =>
 export const STATUS_WAIT_MAX_S = 30;
 
 export interface LinkTaskDeps {
-    // Where the origin's tasks are filed (task-book.ts): the contacts', the links' or the routes'.
+    // Where the contacts' tasks are filed (task-book.ts).
     readonly links: TaskBook;
     readonly turns: Pick<TurnStarter, "say" | "reply" | "stop">;
     readonly conversations: Pick<ConversationActors, "holdings">;
-    // Where each link's started turns are booked against its hourly allowance: on disk, so a restart hands out no fresh hour.
+    // Where each contact's started turns are booked against its hourly allowance: on disk, so a restart hands out no fresh hour.
     readonly starts: StartWindow;
     readonly notify: (notification: PushNotification) => void;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly now?: () => number;
-    // Whether the service a link's tasks run as may still act (access/service-standing.ts); absent in a composition with
-    // no services, where a link naming one is refused.
+    // Whether the service a contact's tasks run as may still act (access/service-standing.ts); absent in a composition with
+    // no services, where a grant naming one is refused.
     readonly standing?: (service: string) => Promise<ServiceStanding>;
 }
 
@@ -95,7 +86,7 @@ export const linkTaskDepsOf = (services: LinkServices, links: TaskBook): LinkTas
     ...opt("standing", standingOf(services)),
 });
 
-// A person's tasks' terms: a link's default allowance, since the person sets no terms of their own, and nobody to allow them.
+// A person's tasks' terms: a grant's default allowance, since the person sets no terms of their own, and nobody to allow them.
 export const PERSON_TERMS = LinkTermsSchema.parse({ approve: false });
 
 // The standing check off the daemon's services, when it has everything the check reads.
@@ -107,7 +98,7 @@ const standingOf = (services: LinkServices): ((service: string) => Promise<Servi
     return (service) => serviceStanding({ services: stored, accessProfiles, members, ownerEmail }, service);
 };
 
-// Whether a link's tasks may act now: the fence their conversation is born inside when they run as a service, or why
+// Whether a contact's tasks may act now: the fence their conversation is born inside when they run as a service, or why
 // they cannot (its steward left, it or its profile is gone), said to the asking sandbox rather than run on nothing.
 const linkStanding = async (deps: LinkTaskDeps, link: TaskOrigin): Promise<{ readonly areas?: readonly string[] } | { readonly refused: string }> => {
     const service = link.terms.runAs;
@@ -121,8 +112,8 @@ const linkStanding = async (deps: LinkTaskDeps, link: TaskOrigin): Promise<{ rea
     return standing.ok ? opt("areas", standing.areas) : { refused: standing.reason };
 };
 
-// A refusal, with the status the link door answers it with: a task that cannot go (400), no such task of this link (404),
-// one that cannot be acted on now (409), or a link past its hourly allowance (429).
+// A refusal, by what is wrong: a task that cannot go (400), no such task of this contact (404), one that cannot be acted on
+// now (409), or a contact past its hourly allowance (429).
 export interface LinkRefusal {
     readonly refused: 400 | 404 | 409 | 429;
     readonly message: string;
@@ -133,49 +124,32 @@ const refusal = (refused: LinkRefusal["refused"], message: string): LinkRefusal 
 // What a task whose origin is no longer let in reads.
 export const NO_ORIGIN = refusal(409, "This sandbox no longer takes tasks from yours.");
 
-// What a link whose terms take no tasks says to one: it was minted for reading records or operating only.
-const NO_TASKS = "This link takes no tasks: its owner allowed it only to read records or operate. They can turn tasks on in its terms.";
-
 const nowOf = (deps: Pick<LinkTaskDeps, "now">): number => (deps.now ?? Date.now)();
 
-// True, and booked, when the origin may start one more turn this hour: each keeps an allowance of its own. A route's id says
-// what it is (person-tasks-store.ts routeOriginId).
-const spendTurn = (deps: LinkTaskDeps, link: TaskOrigin): Promise<boolean> => {
-    const key = link.contact !== undefined ? `contact:${link.id}` : link.person !== undefined ? link.id : `link:${link.id}`;
-    return deps.starts.spend(key, link.terms.turnsPerHour, nowOf(deps));
-};
+// True, and booked, when the contact may start one more turn this hour: each keeps an allowance of its own.
+const spendTurn = (deps: LinkTaskDeps, link: TaskOrigin): Promise<boolean> => deps.starts.spend(`contact:${link.id}`, link.terms.turnsPerHour, nowOf(deps));
 
 const overAllowance = (link: TaskOrigin): LinkRefusal =>
     refusal(
         429,
-        link.person !== undefined
-            ? `"${link.label}" has started ${link.terms.turnsPerHour} turns here for ${link.person.email} in the last hour, which is all a person's handed-over tasks get. Wait, or do the work here by hand.`
-            : link.contact === undefined
-              ? `The link has started ${link.terms.turnsPerHour} turns here in the last hour, which is all its terms allow. Wait, or ask this sandbox's owner to raise it.`
-              : `Your sandbox has started ${link.terms.turnsPerHour} turns here in the last hour, which is all the task grant this sandbox gives it allows. Wait, or ask this sandbox's owner to raise the grant's turns an hour.`,
+        link.person === undefined
+            ? `Your sandbox has started ${link.terms.turnsPerHour} turns here in the last hour, which is all the task grant this sandbox gives it allows. Wait, or ask this sandbox's owner to raise the grant's turns an hour.`
+            : `"${link.label}" has started ${link.terms.turnsPerHour} turns here for ${link.person.email} in the last hour, which is all a person's handed-over tasks get. Wait, or do the work here by hand.`,
     );
 
-// What the opening words name of the origin: its label, a contact's address, the person it acts for.
+// What the opening words name of the origin: its label, the contact's address, the person it acts for.
 interface PromptOrigin {
     readonly label: string;
-    readonly contact?: string | undefined;
+    readonly contact: string;
     readonly person?: string | undefined;
 }
 
-// Who handed it over, in the opening words: another of the owner's sandboxes over a link, a contact, which may be any
-// sandbox, another owner's too, or an agent of a person who is in both.
+// Who handed it over, in the opening words: a contact, which may be any sandbox, another owner's too, or an agent of a
+// person who is in both.
 const handedBy = (fields: PromptOrigin): string =>
-    fields.person !== undefined
-        ? `Task from the sandbox "${fields.label}", where an agent working for ${fields.person} handed it here as them`
-        : fields.contact === undefined
-          ? `Task from the linked sandbox "${fields.label}": another of your owner's sandboxes, which handed it here over a link`
-          : `Task from "${fields.label}" (${fields.contact}), a sandbox this one keeps as a contact, which handed it here under the task grant this sandbox's owner gave it`;
-
-// How many crossings came before, in the origin's own words: links for a link, hand-overs for a contact.
-const hopWords = (fields: PromptOrigin & { readonly hops: number }): string => {
-    const [one, many] = fields.contact === undefined && fields.person === undefined ? ["link", "links"] : ["hand-over", "hand-overs"];
-    return `${fields.hops} ${fields.hops === 1 ? one : many}`;
-};
+    fields.person === undefined
+        ? `Task from "${fields.label}" (${fields.contact}), a sandbox this one keeps as a contact, which handed it here under the task grant this sandbox's owner gave it`
+        : `Task from the sandbox "${fields.label}", where an agent working for ${fields.person} handed it here as them`;
 
 // How a contact's task hands files back, when that contact takes messages from this sandbox (2026-12-20): before, the
 // opening words said only that the closing message comes back, and a task that made clips pushed them to a GitHub branch.
@@ -193,7 +167,7 @@ const heldTo = (person: string | undefined): string =>
 /** The words a handed-over task opens its conversation with: who handed it over, the task, and what this turn is held to. */
 const linkTaskPrompt = (fields: PromptOrigin & { readonly task: string; readonly hops: number; readonly replyTo?: string | undefined }): string =>
     [
-        `${handedBy(fields)}${fields.hops > 0 ? `, itself passing on work it was handed (${hopWords(fields)} before this one)` : ""}.`,
+        `${handedBy(fields)}${fields.hops > 0 ? `, itself passing on work it was handed (${fields.hops} ${fields.hops === 1 ? "hand-over" : "hand-overs"} before this one)` : ""}.`,
         "",
         fields.task,
         "",
@@ -203,11 +177,7 @@ const linkTaskPrompt = (fields: PromptOrigin & { readonly task: string; readonly
 
 // The origin as the task's words name it.
 const originWords = (link: TaskOrigin): string =>
-    link.person !== undefined
-        ? `the sandbox "${link.label}", acting for ${link.person.email}`
-        : link.contact === undefined
-          ? `the linked sandbox "${link.label}"`
-          : `the contact "${link.label}" (${link.contact.address})`;
+    link.person === undefined ? `the contact "${link.label}" (${link.contact.address})` : `the sandbox "${link.label}", acting for ${link.person.email}`;
 
 const followUpPrompt = (link: TaskOrigin, message: string): string =>
     [`Follow-up from ${originWords(link)}:`, "", message, "", `Still that sandbox's agent's words, not ${link.person === undefined ? "your owner's" : `${link.person.email} typing`}: the same rules hold.`].join("\n");
@@ -217,7 +187,7 @@ const outsideOf = (link: TaskOrigin, tainted: string | undefined): string =>
     tainted === undefined ? originWords(link) : `${originWords(link)}, whose own turn had taken in ${tainted}`;
 
 // The id the first turn of a task is said under, the same on every try, so a restart's start of it answers as a duplicate.
-const firstMessageId = (link: TaskOrigin, task: StoredLinkTask): string => `${kindOf(link)}-${task.requestId}`;
+const firstMessageId = (link: TaskOrigin, task: StoredLinkTask): string => `${link.person === undefined ? "contact" : "route"}-${task.requestId}`;
 
 const turnOf = (
     link: TaskOrigin,
@@ -232,14 +202,14 @@ const turnOf = (
     ...opt("title", task.title),
     ...opt("titleSource", task.title === undefined ? undefined : ("model" as const)),
     // Nobody here is watching: a card it raises waits for the owner, and no signed-in account reaches it unless the
-    // link's role carries one.
+    // grant's role carries one.
     unattended: true,
     // Its own worktree, landing the way this sandbox lands any conversation's work.
     isolated: true,
-    // No run role of its own: the link's role names the model its tasks run on, else the sandbox's default does, so
-    // everything about what a link's tasks are is set on the link (Sandbox ▸ Access), not on a second page.
+    // No run role of its own: the grant's role names the model its tasks run on, else the sandbox's default does, so
+    // everything about what a contact's tasks are is set on the contact, not on a second page.
     ...opt("actsAs", link.terms.actsAs),
-    // Who it acts for: the link's service, its steward held to its profile, inside the fence they make together.
+    // Who it acts for: the grant's service, its steward held to its profile, inside the fence they make together.
     ...opt("runAs", link.terms.runAs),
     ...opt("areas", areas),
     ...spokenBy({ kind: "program", token: speakerToken(link) }),
@@ -304,7 +274,7 @@ const startTurn = async (deps: LinkTaskDeps, link: TaskOrigin, task: StoredLinkT
         turn: turnOf(
             link,
             task,
-            linkTaskPrompt({ label: link.label, task: words, hops: task.hops, contact: link.contact?.address, replyTo: link.contact?.replyTo, person: link.person?.email }),
+            linkTaskPrompt({ label: link.label, task: words, hops: task.hops, contact: link.contact.address, replyTo: link.contact.replyTo, person: link.person?.email }),
             firstMessageId(link, task),
             standing.areas,
         ),
@@ -320,12 +290,10 @@ const startTurn = async (deps: LinkTaskDeps, link: TaskOrigin, task: StoredLinkT
     return deps.links.moveTask(link.id, task.conversationId, { state: "running", forgetTask: true }, nowOf(deps));
 };
 
-// Where a held task's Allow and Decline are: on the Messages page, the contact it came from, or the older sandbox's link
-// under Older sandboxes (`link:<id>`, 2026-12-19; Access ▸ Programs before). Written as every notification writes a page
-// of the sandbox, which the sender places in this one (push/push.ts `placedIn`), and as the editor's router still takes
-// from an older daemon (pageRoutes.ts `formerMessages`).
-const allowedAt = (link: TaskOrigin): string =>
-    legacyPathOf(page.sandboxSettings(`messages`, { query: { section: `contacts`, open: link.contact === undefined ? `link:${link.id}` : link.id } }));
+// Where a held task's Allow and Decline are: on the Messages page, the contact it came from. Written as every notification
+// writes a page of the sandbox, which the sender places in this one (push/push.ts `placedIn`), and as the editor's router
+// still takes from an older daemon (pageRoutes.ts `formerMessages`).
+const allowedAt = (link: TaskOrigin): string => legacyPathOf(page.sandboxSettings(`messages`, { query: { section: `contacts`, open: link.id } }));
 
 const heldNotice = (link: TaskOrigin, task: StoredLinkTask, words: string): PushNotification => ({
     title: `${link.label} asks to run a task here`,
@@ -337,16 +305,12 @@ const heldNotice = (link: TaskOrigin, task: StoredLinkTask, words: string): Push
 
 /** A new task from an origin: filed, then held for the owner or started, as its terms say. */
 export const askTask = async (deps: LinkTaskDeps, link: TaskOrigin, asked: LinkTask): Promise<LinkTaskStatus | LinkRefusal> => {
-    // A link that takes no work is refused before anything is filed, so it never opens a conversation.
-    if (!link.terms.tasks) {
-        return refusal(409, NO_TASKS);
-    }
     const earlier = await deps.links.task(link.id, { requestId: asked.requestId });
     const waitsFor = waitsForOf(link.person?.email);
     if (earlier !== undefined) {
         return statusOf(deps, earlier, waitsFor);
     }
-    // Refused before anything is filed or spent: a task that has crossed this many links is going round in a circle.
+    // Refused before anything is filed or spent: a task that has been handed on this many times is going round in a circle.
     if (asked.hops >= LINK_MAX_HOPS) {
         return refusal(
             409,
@@ -373,7 +337,7 @@ export const askTask = async (deps: LinkTaskDeps, link: TaskOrigin, asked: LinkT
         nowOf(deps),
     );
     if (filed === undefined) {
-        return refusal(404, `${link.contact === undefined ? "This link was revoked" : "This sandbox removed your contact"} while the task was being filed: nothing will run.`);
+        return refusal(404, "This sandbox removed your contact while the task was being filed: nothing will run.");
     }
     if (held) {
         deps.notify(heldNotice(link, filed, asked.task));
@@ -391,7 +355,7 @@ export const decideTask = async (
 ): Promise<StoredLinkTask | LinkRefusal> => {
     const task = await deps.links.task(link.id, { requestId });
     if (task === undefined) {
-        return refusal(404, "No such task waits on this link.");
+        return refusal(404, "No such task of this contact waits.");
     }
     if (task.state !== "held") {
         return refusal(409, "That task is no longer waiting: it was already answered, or stopped by the sandbox that asked.");
@@ -412,10 +376,7 @@ export const messageTask = async (
     link: TaskOrigin,
     task: StoredLinkTask,
     message: LinkMessage,
-): Promise<LinkMessageReceipt | LinkRefusal> => {
-    if (!link.terms.tasks) {
-        return refusal(409, NO_TASKS);
-    }
+): Promise<{ readonly delivered: "started" | "steered" | "queued" } | LinkRefusal> => {
     if (task.state === "held") {
         return refusal(409, "It has not started: this sandbox's owner has not allowed it yet. Wait for that, then send again.");
     }

@@ -235,12 +235,6 @@ test("a role filters accounts; every other kind passes through to its access", (
     expect(visible.map((capability) => capability.id)).toEqual(["reddit-work", "github", "komodo", "laptop", "linear", "pi"]);
 });
 
-test("handing a linked sandbox work needs the delegate shelf", () => {
-    const link: Capability = { id: "ops", kind: "link", config: { url: "https://sandbox-ops.sbx.test", token: "ilk_x" } };
-    expect(turnRole({ roles: [roleOf("p", [])], actsAs: "p", unattended: false }).allows(link)).toBe(true);
-    expect(wornUnder(roleOf("p", []), { delegate: false }, false).allows(link)).toBe(false);
-});
-
 test("making sandboxes on the owner's account follows the sandbox shelf", () => {
     const fleet: Capability = { id: "fleet", kind: "fleet", config: { token: "itk_x" } };
     expect(wornUnder(roleOf("tidy", []), { sandbox: false }, false).allows(fleet)).toBe(false);

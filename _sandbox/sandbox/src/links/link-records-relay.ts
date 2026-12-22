@@ -1,12 +1,8 @@
-import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { DiagnosticsQuery } from "@intentic/sandbox-contract/schemas/diagnostics";
 import type { Context } from "hono";
 import { type AppEnv, buildOrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { liveTurnConversations, soleLiveConversation } from "../conversations/actor/conversation-holdings.js";
-import { turnStandingOf } from "../conversations/actor/turn-standing.js";
-import { type LinkRecordsBody, linkRecordsDiagnostics, linkRecordsRead, type LinkTarget } from "../sandboxes/link-client.js";
 import { provesOwner } from "../seams/workload-stamp.js";
 import { opt } from "../opt.js";
 import { askerOf, mayUse, type S2sAsker, turnAskerOf } from "../s2s/askers.js";
@@ -17,21 +13,12 @@ import { z } from "zod";
 import { reachAs } from "../account-routing/person-contact.js";
 import { routeCallerOf } from "./route-caller.js";
 
-// THE ASKING SIDE OF A LINK'S RECORDS: this sandbox's agent reading another of the owner's sandboxes' conversations, logs
-// and diagnostics with `--on <link>` (`agents ls|find|show|bundle`, `diagnostics`) or its link's tool server
-// (link-mounts.ts). A contact by that name is asked first, by call (below). Nothing here decides what may be read over there: that sandbox's link terms do (link-records.ts).
-// What is decided here is which turn may use which card, the same rule a delegated task is held to: the cards the turn
-// was granted, so a role that leaves a link out leaves its records out too.
+// THE ASKING SIDE OF ANOTHER SANDBOX'S RECORDS: this sandbox's agent reading a contact's conversations, logs and
+// diagnostics with `--on <name>` (`agents ls|find|show|bundle`, `diagnostics`), as a `records.*` call over the contact's
+// session. What may be read is decided over there, by the contact's `records` grant and a person's floor
+// (link-records.ts); what is decided here is which contact this caller may use.
 
-type LinkCard = Extract<Capability, { kind: "link" }>;
-
-export type LinkReach =
-    | { readonly ok: true; readonly target: LinkTarget; readonly sandbox: string }
-    | { readonly ok: false; readonly status: 403 | 404; readonly message: string };
-
-export type LinkReachDeps = Pick<Services, "capabilities" | "conversations" | "s2s" | "members" | "agents" | "ownerEmail" | "config" | "workspace" | "logger" | "needs">;
-
-const readableCard = (capability: Capability): capability is LinkCard => capability.kind === "link";
+export type LinkReachDeps = Pick<Services, "conversations" | "s2s" | "members" | "agents" | "ownerEmail" | "config" | "workspace" | "logger" | "needs">;
 
 // The turn a shell call is for: the one it names with its proof, else the one turn in flight.
 const askingTurn = (deps: LinkReachDeps, c: Context<AppEnv>): string | undefined => {
@@ -42,60 +29,16 @@ const askingTurn = (deps: LinkReachDeps, c: Context<AppEnv>): string | undefined
     return soleLiveConversation(deps.conversations);
 };
 
-/** compat(daemon<1.437.0): the link card a records read may go through for this caller, or why not. */
-const linkReach = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string): Promise<LinkReach> => {
-    const cards = (await deps.capabilities.list()).filter(readableCard);
-    const card = cards.find((candidate) => candidate.id === name);
-    if (card === undefined) {
-        return {
-            ok: false,
-            status: 404,
-            message:
-                cards.length === 0
-                    ? 'This sandbox is linked to no other sandbox. Linking one is the owner\'s: `capabilities request link --why "…"`.'
-                    : `No linked sandbox is called "${name}". Linked here: ${cards.map((entry) => entry.id).join(", ")}.`,
-        };
-    }
-    const identity = c.get("identity");
-    if (identity !== undefined) {
-        // A person: another sandbox's records are read at the floor this one's logs are.
-        return tierAtLeast(identity.tier, "maintainer")
-            ? { ok: true, target: { id: card.id, config: card.config }, sandbox: card.config.name ?? card.id }
-            : { ok: false, status: 403, message: "Reading a linked sandbox's records is for this sandbox's owner and its maintainers." };
-    }
-    const turn = askingTurn(deps, c);
-    if (turn === undefined && liveTurnConversations(deps.conversations).length > 0) {
-        return {
-            ok: false,
-            status: 403,
-            message: "Several turns are running and this shell names none of them: run it from a turn's own shell, which carries that turn's stamp.",
-        };
-    }
-    const standing = turn === undefined ? undefined : turnStandingOf(deps.conversations, turn);
-    if (standing !== undefined && !standing.granted.includes(card.id)) {
-        return {
-            ok: false,
-            status: 403,
-            message: `This conversation's turn was not given the "${card.id}" link: its role or the people it works for leave it out.`,
-        };
-    }
-    return { ok: true, target: { id: card.id, config: card.config }, sandbox: card.config.name ?? card.id };
-};
-
-// What a far refusal says, in the `message` the agent's commands read: the link doors word theirs as `error`.
-const relayedBody = (body: LinkRecordsBody, status: number): LinkRecordsBody =>
-    status < 400 || body.message !== undefined ? body : { ok: false, message: body.error ?? `it answered ${status}` };
+// What the agent's commands read: the far side's body, or a refusal in `message`.
+type RelayedBody = Readonly<Record<string, unknown>>;
 
 // A JSON answer at any status the far side gave, which Hono's typed `c.json` will not take as a plain number.
-const json = (body: LinkRecordsBody, status: number): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const json = (body: RelayedBody, status: number): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 const unreachable = (sandbox: string, message: string) => ({ ok: false, message: `"${sandbox}" did not answer: ${message}.` });
 
-// A CONTACT FIRST (2026-11-27): `--on <name>` names a contact this caller may use
-// (by its id, its address, or a name only it and no link card answers to) before a link card or a person's contact elsewhere, and the read goes
-// as a `records.*` call over the contact's session. Who may use which is the contacts' rule (s2s/askers.ts): a
-// sandbox-scoped contact for a maintainer or a turn acting for one, a person-scoped one for that person and their turns.
-// The far side decides what may be read (its `records` grant, and a person's floor there).
+// Who asks, by the contacts' rule for who may use which (s2s/askers.ts): a sandbox-scoped contact for a maintainer or a turn
+// acting for one, a person-scoped one for that person and their turns.
 const askerFor = async (deps: LinkReachDeps, c: Context<AppEnv>): Promise<S2sAsker> => {
     const askers = askerDepsOf(deps);
     if (c.get("identity") !== undefined) {
@@ -105,14 +48,13 @@ const askerFor = async (deps: LinkReachDeps, c: Context<AppEnv>): Promise<S2sAsk
     if (turn !== undefined) {
         return turnAskerOf(askers, turn);
     }
-    // A shell naming no turn while none runs is the owner's own, as a link's read takes it (linkReach above).
+    // A shell naming no turn while none runs is the owner's own.
     const owner = await deps.ownerEmail();
     return owner !== undefined && liveTurnConversations(deps.conversations).length === 0 ? { kind: "person", email: owner.toLowerCase(), maintainer: true } : { kind: "nobody" };
 };
 
 // The contacts `name` names: exactly by id or address; by a bare name (its name, its server's) only while one sandbox (one
-// key) answers to it and no link card does, so a contact never names itself into a card's or another contact's place
-// (2026-11-28): such a name reads the card, or nothing.
+// key) answers to it, so a contact never names itself into another contact's place (2026-11-28): such a name reads nothing.
 const contactsNamed = async (deps: LinkReachDeps, name: string): Promise<readonly ContactRow[]> => {
     const wanted = name.trim().toLowerCase();
     const accepted = (await deps.s2s.contacts.list()).filter((row) => row.state === "accepted");
@@ -121,20 +63,18 @@ const contactsNamed = async (deps: LinkReachDeps, name: string): Promise<readonl
         return exact;
     }
     const named = accepted.filter((row) => (row.name ?? row.document.name).toLowerCase() === wanted || contactServerName(row) === wanted);
-    const keys = new Set(named.map((row) => row.document.fingerprint));
-    const card = (await deps.capabilities.list()).some((capability) => readableCard(capability) && capability.id.toLowerCase() === wanted);
-    return keys.size === 1 && !card ? named : [];
+    return new Set(named.map((row) => row.document.fingerprint)).size === 1 ? named : [];
 };
 
 const contactNamed = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string): Promise<ContactRow | undefined> => {
     const named = await contactsNamed(deps, name);
-    // Who asks is read only when a contact goes by that name: with none, the read is a link card's, or its person's contact's.
+    // Who asks is read only when a contact goes by that name: with none, the read is its person's contact's.
     const asker = named.length === 0 ? undefined : await askerFor(deps, c);
     const usable = asker === undefined ? [] : named.filter((row) => mayUse(asker, row.scope));
     return usable.find((row) => row.scope.kind === "sandbox") ?? usable[0];
 };
 
-// A far fleet answer or refusal, kept whole: only the words a refusal carries are read here, as the link doors' are.
+// A far fleet answer or refusal, kept whole: only the words a refusal carries are read here.
 const FarBodySchema = z.looseObject({ error: z.string().optional(), message: z.string().optional() });
 
 // A call's refusal as the agent's commands read it: the far side's own body where it sent one (an unknown handle, an
@@ -168,17 +108,21 @@ const fleetCall = async (deps: LinkReachDeps, c: Context<AppEnv>, row: ContactRo
     return answer.ok ? json(FarBodySchema.safeParse(answer.value).data ?? {}, 200) : calledBody(row, answer);
 };
 
-// NOR A LINK CARD BY THAT NAME: a turn reads as the one person it acts for (2026-11-24, docs/architecture/account-routing.md),
+// NO CONTACT BY THAT NAME: a turn reads as the one person it acts for (2026-11-24, docs/architecture/account-routing.md),
 // over that person's own contact in the sandbox they mean by the name, or their card goes up asking for one. A person signed
 // in here has no use for it: their own editor reads the other sandbox as them directly.
-const personContact = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string, unlinked: string): Promise<ContactRow | Response> => {
+const personContact = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string): Promise<ContactRow | Response> => {
+    const none = `No contact is called "${name}" here (\`contacts\` lists them).`;
+    if (c.get("identity") !== undefined) {
+        return json({ ok: false, message: none }, 404);
+    }
     const caller = await routeCallerOf(deps, c.req.raw.headers);
     if (caller.refused !== undefined) {
         return json({ ok: false, message: caller.refused }, 403);
     }
     const { person, conversationId } = caller;
     if (person === undefined || conversationId === undefined) {
-        return json({ ok: false, message: `${unlinked} Nor can this shell read it as a person: only a turn acting for one person reads another sandbox they are in.` }, 404);
+        return json({ ok: false, message: `${none} Nor can this shell read it as a person: only a turn acting for one person reads another sandbox they are in.` }, 404);
     }
     const reached = await reachAs(deps, { conversationId, person, sandbox: name, scope: "read" });
     if ("contact" in reached) {
@@ -190,53 +134,25 @@ const personContact = async (deps: LinkReachDeps, c: Context<AppEnv>, name: stri
     // A sandbox too old to be a contact, or a platform that could not be asked, is a far side that did not answer.
     return reached.status === undefined || reached.status === 0
         ? json({ ok: false, message: reached.refused }, 502)
-        : json({ ok: false, message: `${unlinked} ${reached.refused}` }, 404);
+        : json({ ok: false, message: `${none} ${reached.refused}` }, 404);
 };
 
-// Whom a read asks: the contact a name names, the link card, or its person's contact; else the refusal.
-const readFrom = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string): Promise<ContactRow | Extract<LinkReach, { ok: true }> | Response> => {
-    const contact = await contactNamed(deps, c, name);
-    if (contact !== undefined) {
-        return contact;
-    }
-    const reach = await linkReach(deps, c, name);
-    if (reach.ok) {
-        return reach;
-    }
-    return reach.status === 404 && c.get("identity") === undefined ? personContact(deps, c, name, reach.message) : json({ ok: false, message: reach.message }, reach.status);
-};
+// Whom a read asks: the contact a name names, or the asking person's own; else the refusal.
+const readFrom = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string): Promise<ContactRow | Response> =>
+    (await contactNamed(deps, c, name)) ?? personContact(deps, c, name);
 
-/** A fleet read (`GET /fleet…?on=<name>`), asked of the contact or the linked sandbox and answered as it answered. */
+/** A fleet read (`GET /fleet…?on=<name>`), asked of the contact and answered as it answered. */
 export const relayFleetRead = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string): Promise<Response> => {
     const from = await readFrom(deps, c, name);
-    if (from instanceof Response) {
-        return from;
-    }
-    if (!("target" in from)) {
-        return fleetCall(deps, c, from);
-    }
-    const url = new URL(c.req.url);
-    url.searchParams.delete("on");
-    const query = url.searchParams.toString();
-    const read = await linkRecordsRead(from.target, `/link/records${url.pathname}${query === "" ? "" : `?${query}`}`);
-    return read.ok ? json(relayedBody(read.body, read.status), read.status) : json(unreachable(from.sandbox, read.message), 502);
+    return from instanceof Response ? from : fleetCall(deps, c, from);
 };
 
-/** A diagnostics query (`diagnostics … --on <name>`), asked of the contact or the linked sandbox. */
+/** A diagnostics query (`diagnostics … --on <name>`), asked of the contact. */
 export const relayDiagnostics = async (deps: LinkReachDeps, c: Context<AppEnv>, name: string, query: DiagnosticsQuery): Promise<Response> => {
     const from = await readFrom(deps, c, name);
     if (from instanceof Response) {
         return from;
     }
-    if (!("target" in from)) {
-        const answer = await deps.s2s.calls.client.call(from, "records.diagnostics", query);
-        return answer.ok ? json({ ...answer.value, sandbox: from.name ?? from.document.name }, 200) : calledBody(from, answer);
-    }
-    const answer = await linkRecordsDiagnostics(from.target, query);
-    if (answer.ok) {
-        return json({ ...answer.value, sandbox: from.sandbox }, 200);
-    }
-    return answer.status === 0
-        ? json(unreachable(from.sandbox, answer.message), 502)
-        : json({ ok: false, message: `"${from.sandbox}": ${answer.message}` }, answer.status);
+    const answer = await deps.s2s.calls.client.call(from, "records.diagnostics", query);
+    return answer.ok ? json({ ...answer.value, sandbox: from.name ?? from.document.name }, 200) : calledBody(from, answer);
 };

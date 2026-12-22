@@ -149,7 +149,7 @@ pub enum Report {
         version: String,
     },
     /// `desktop_install_step` with `run: folder`: one step of a folder's own setup (folder_setup.rs) and how long it
-    /// took, in tenths of a second, as the handed-over setup's steps are sent from its window (installTelemetry.ts).
+    /// took, in tenths of a second, timed by the same clock as a handed-over setup's (`Install`).
     FolderStep {
         step: String,
         tenths: u64,
@@ -174,6 +174,17 @@ pub enum Report {
         opening_tenths: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         workspace: Option<String>,
+    },
+    /// One of a handed-over setup's own events (`desktop_install_*`, `desktop_requirements_shown`), whole, at its own time
+    /// (handed_setup.rs): kept like any report, so the last word before a quit or a restart is sent by the next launch.
+    Install {
+        event: String,
+        /// Unix milliseconds.
+        at: u64,
+        /// The engine this PC's sandboxes run on, once `ic engine status` has said (engine.rs `known`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        engine: Option<String>,
+        facts: serde_json::Map<String, serde_json::Value>,
     },
 }
 
@@ -639,6 +650,26 @@ pub fn note_folder_ready(
     send_reports(app);
 }
 
+/// One of a handed-over setup's own events, kept and sent right away (handed_setup.rs).
+pub fn note_install(
+    app: &AppHandle,
+    event: &str,
+    facts: serde_json::Map<String, serde_json::Value>,
+) {
+    if let Some(dir) = config_dir() {
+        keep_report(
+            &dir,
+            Report::Install {
+                event: event.to_string(),
+                at: crate::processes::now_ms() as u64,
+                engine: crate::engine::known(),
+                facts,
+            },
+        );
+    }
+    send_reports(app);
+}
+
 fn keep_report(dir: &Path, report: Report) {
     let _guard = REPORTS
         .lock()
@@ -823,8 +854,8 @@ pub fn send_reports(app: &AppHandle) {
         return;
     }
     let path = reports_path(&dir);
-    let reports: Vec<Report> = crate::state::read_json(&path).unwrap_or_default();
-    if reports.is_empty() {
+    let kept = |path: &Path| -> Vec<Report> { crate::state::read_json(path).unwrap_or_default() };
+    if kept(&path).is_empty() {
         return;
     }
     let Some(key) = POSTHOG_KEY.filter(|key| !key.is_empty()) else {
@@ -853,33 +884,42 @@ pub fn send_reports(app: &AppHandle) {
         else {
             return;
         };
-        for report in reports {
-            if !analytics_allowed() {
-                break;
+        // What is queued while these go out goes with them: a setup says many things close together (handed_setup.rs).
+        loop {
+            let mut sent_any = false;
+            for report in kept(&path) {
+                if !analytics_allowed() {
+                    break;
+                }
+                let body = tag_internal(event_body(key, &install_id, &report), internal);
+                let sent = client
+                    .post(format!("{}/i/v0/e/", POSTHOG_HOST.trim_end_matches('/')))
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .body(body.to_string())
+                    .send()
+                    .await
+                    .is_ok_and(|response| response.status().is_success());
+                sent_any |= sent;
+                if sent {
+                    // A report may have arrived during the HTTP request. Remove only this one, under the same
+                    // lock as append, so completing a send never overwrites a new crash/launch/engine report.
+                    let _guard = REPORTS
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let mut pending: Vec<Report> =
+                        crate::state::read_json(&path).unwrap_or_default();
+                    if let Some(index) = pending.iter().position(|pending| pending == &report) {
+                        pending.remove(index);
+                    }
+                    if pending.is_empty() {
+                        let _ = std::fs::remove_file(&path);
+                    } else {
+                        crate::state::write_json(&path, &pending);
+                    }
+                }
             }
-            let body = tag_internal(event_body(key, &install_id, &report), internal);
-            let sent = client
-                .post(format!("{}/i/v0/e/", POSTHOG_HOST.trim_end_matches('/')))
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(body.to_string())
-                .send()
-                .await
-                .is_ok_and(|response| response.status().is_success());
-            if sent {
-                // A report may have arrived during the HTTP request. Remove only this one, under the same
-                // lock as append, so completing a send never overwrites a new crash/launch/engine report.
-                let _guard = REPORTS
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let mut pending: Vec<Report> = crate::state::read_json(&path).unwrap_or_default();
-                if let Some(index) = pending.iter().position(|pending| pending == &report) {
-                    pending.remove(index);
-                }
-                if pending.is_empty() {
-                    let _ = std::fs::remove_file(&path);
-                } else {
-                    crate::state::write_json(&path, &pending);
-                }
+            if !sent_any {
+                break;
             }
         }
     });
@@ -1003,9 +1043,26 @@ pub fn event_body(key: &str, install_id: &str, report: &Report) -> serde_json::V
                 "launchVersion": version,
             }),
         ),
+        Report::Install {
+            event,
+            engine,
+            facts,
+            ..
+        } => {
+            let mut properties = serde_json::json!(facts);
+            if let Some(engine) = engine {
+                properties["desktop_engine"] = serde_json::json!(engine);
+            }
+            (event.as_str(), properties)
+        }
     };
     properties["client"] = "desktop".into();
-    properties["desktop_surface"] = "app".into();
+    // A setup's events say `launcher`, as they did while a page of the app's sent them (src/analytics.ts), so its funnel
+    // is one funnel across releases.
+    properties["desktop_surface"] = match report {
+        Report::Install { .. } => "launcher".into(),
+        _ => "app".into(),
+    };
     properties["desktop_version"] = crate::commands::VERSION.into();
     properties["desktop_os"] = std::env::consts::OS.into();
     properties["desktop_install_id"] = install_id.into();
@@ -1015,13 +1072,16 @@ pub fn event_body(key: &str, install_id: &str, report: &Report) -> serde_json::V
         "distinct_id": install_id,
         "properties": properties,
     });
-    let at = match report {
-        Report::Crashed { at, .. } => *at,
-        Report::Launched { at, .. } => Some(*at),
+    let at_ms = match report {
+        Report::Crashed { at, .. } => at.map(|at| at * 1000),
+        Report::Launched { at, .. } => Some(*at * 1000),
+        Report::Install { at, .. } => Some(*at),
         _ => None,
     };
-    if let Some(timestamp) = at
-        .and_then(|at| time::OffsetDateTime::from_unix_timestamp(at.try_into().ok()?).ok())
+    if let Some(timestamp) = at_ms
+        .and_then(|at| {
+            time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(at) * 1_000_000).ok()
+        })
         .and_then(|at| {
             at.format(&time::format_description::well_known::Rfc3339)
                 .ok()
@@ -1454,6 +1514,32 @@ mod tests {
         assert_eq!(ready["properties"]["copySeconds"], 4.0);
         assert_eq!(ready["properties"]["openingSeconds"], 3.1);
         assert_eq!(ready["properties"]["workspace"], "shown");
+    }
+
+    /// A handed-over setup's event reads as it did while a page sent it: its own name and fields, the page's surface, the
+    /// engine beside them once known, and the moment it happened rather than the moment it was sent.
+    #[test]
+    fn a_setups_event_keeps_its_name_its_fields_and_its_time() {
+        let report = |engine: Option<&str>| Report::Install {
+            event: "desktop_install_step".to_string(),
+            at: 1_790_000_000_250,
+            engine: engine.map(str::to_string),
+            facts: crate::install_funnel::facts(
+                serde_json::json!({ "step": "pulling-image", "seconds": 12.5, "outcome": "done" }),
+            ),
+        };
+        let body = event_body("key", "install-1", &report(Some("intentic")));
+        assert_eq!(body["event"], "desktop_install_step");
+        assert_eq!(body["timestamp"], "2026-09-21T14:13:20.25Z");
+        assert_eq!(body["properties"]["seconds"], 12.5);
+        assert_eq!(body["properties"]["desktop_surface"], "launcher");
+        assert_eq!(body["properties"]["desktop_engine"], "intentic");
+        assert_eq!(body["properties"].get("launchVersion"), None);
+        let unknown = event_body("key", "install-1", &report(None));
+        assert_eq!(unknown["properties"].get("desktop_engine"), None);
+        // Kept on disk across a quit, and read back the same.
+        let kept = serde_json::to_string(&report(None)).unwrap();
+        assert_eq!(serde_json::from_str::<Report>(&kept).unwrap(), report(None));
     }
 
     #[test]

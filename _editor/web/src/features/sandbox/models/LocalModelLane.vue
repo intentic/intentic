@@ -66,8 +66,7 @@ const installedFor = (model: string): CapabilitySummary | undefined => installed
 
 // The room a model may take and still run at full speed (the sandbox's free memory, plus whatever its own local model holds
 // now, since a start stops it first): what both offers were sized against, and the track every rung's gauge is drawn on.
-// Zero is unmeasurable, and an older daemon sized against the total and says nothing of it, so neither does this.
-// compat(daemon<1.318.0): `fullSpeedBytes` on the model fit
+// Absent or zero is unmeasurable, so nothing is drawn against it.
 const room = computed(() => (fit?.fullSpeedBytes === undefined || fit.fullSpeedBytes === 0 ? undefined : fit.fullSpeedBytes));
 
 // What each offer costs, as cells that line up down the list rather than a sentence: the memory it holds while it runs

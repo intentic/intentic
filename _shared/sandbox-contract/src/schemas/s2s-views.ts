@@ -22,7 +22,7 @@ import {
 import { S2S_MESSAGE_FILES_MAX, S2S_MESSAGE_TEXT_MAX, S2S_SUBJECT_MAX, S2sAttachmentSchema, S2sEmojiSchema, S2sEnvelopeIdSchema, S2sPayloadKindSchema } from "./s2s-wire.js";
 
 // SANDBOX-TO-SANDBOX, what the editor and the `messages` command read and send: the
-// Messages tab's contacts, threads, outbox and identity, and the pairing and upgrade exchanges.
+// Messages tab's contacts, threads, outbox and identity, and the pairing exchange.
 // Re-exported from schemas/s2s.ts.
 
 /* CONTACTS, as the Contacts section lists them. */
@@ -101,26 +101,7 @@ export const S2sPairedSchema = z.object({
 });
 export type S2sPaired = z.infer<typeof S2sPairedSchema>;
 
-/* UPGRADES: an existing link or route pairing vouching, once, for the asking side's key. */
-
-// POST /link/upgrade (under the link's own token) and POST /account/pairings/upgrade (under the pass and the pairing).
-export const S2sUpgradeRequestSchema = z.object({
-    document: SandboxIdentitySchema.describe("The asking sandbox's document."),
-    grants: S2sGrantsSchema.prefault({}).describe("What the asking sandbox lets the taking one do there; a link gave nothing back, so messages."),
-    wake: z.string().min(32).max(200).optional().describe("The asking sandbox's wake secret, when it grants `wake`."),
-});
-export type S2sUpgradeRequest = z.infer<typeof S2sUpgradeRequestSchema>;
-export const S2sUpgradeAnswerSchema = z.object({
-    contact: contactId.describe("The contact the taking side filed from the link's terms or the pairing."),
-    document: SandboxIdentitySchema.describe("The taking sandbox's document."),
-    grants: S2sGrantsSchema.describe("What it lets the asking sandbox do: the link's terms, or a person's route."),
-    wake: z.string().min(32).max(200).optional(),
-});
-export type S2sUpgradeAnswer = z.infer<typeof S2sUpgradeAnswerSchema>;
-export const S2sLinkUpgradeRequestSchema = S2sUpgradeRequestSchema;
-export const S2sLinkUpgradeAnswerSchema = S2sUpgradeAnswerSchema;
-export const S2sPairingUpgradeRequestSchema = S2sUpgradeRequestSchema;
-export const S2sPairingUpgradeAnswerSchema = S2sUpgradeAnswerSchema;
+/* THE INTRODUCTION a first report makes. */
 
 // POST /account/contact-bootstrap, under a report pass: the first report to a sandbox with no contact files one holding
 // only the `report` grant, and every later report is a message.

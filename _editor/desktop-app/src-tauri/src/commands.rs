@@ -199,12 +199,6 @@ pub fn hosts_sandboxes(state: State<'_, AppState>) -> bool {
     state.hosts_sandboxes()
 }
 
-/* TAKEN, NOT READ — the same rule [`take_pending_recreate`] has always had, and for a sharper reason here. */
-#[tauri::command]
-pub fn take_pending_setup(state: State<'_, AppState>) -> Option<SetupArgs> {
-    state.pending.lock().unwrap().take()
-}
-
 /// Taken, not read: a recreate request is consumed by the main window's This device, which picks it up once, so a window
 /// reopened later does not re-run an update the user already ran.
 #[tauri::command]
@@ -212,7 +206,7 @@ pub fn take_pending_recreate(state: State<'_, AppState>) -> Option<RecreateArgs>
     state.pending_recreate.lock().unwrap().take()
 }
 
-/// Taken, not read, for the sharpest reason of the three: the pairing token inside is single-use, and a
+/// Taken, not read, for a sharper reason than the recreate's: the pairing token inside is single-use, and a
 /// request delivered twice would spend it on a run nobody is watching.
 #[tauri::command]
 pub fn take_pending_sync(state: State<'_, AppState>) -> Option<SyncArgs> {
@@ -385,223 +379,6 @@ pub fn open_url(app: AppHandle, url: String) -> CommandResult<()> {
 /// The run id a handed-over setup streams under, on This device and in a Quit's question (windows.rs `quit_now`).
 pub const SETUP_RUN: &str = "setup";
 
-/// `install` is the user's answer to the requirements list — see [`SetupContext::consented`]. False on the
-/// first attempt of any setup, which is why a machine that needs changes reports them instead of making them.
-#[tauri::command]
-pub async fn setup_run(app: AppHandle, args: SetupArgs, install: bool) -> CommandResult<()> {
-    *app.state::<AppState>().pending.lock().unwrap() = None;
-    // A run that starts is a run that is no longer parked: whatever the restart was for has been picked up,
-    // and leaving the file would re-offer this same setup on the next launch.
-    app.state::<AppState>().clear_parked_setup();
-
-    let name = args.name.clone();
-    let project = args.clone();
-    let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        // The sandbox image, fetched ahead while the setup installs Docker (prefetch.rs); left running however it ends.
-        crate::prefetch::begin_for_setup(&handle, install);
-        // This computer's own sandbox going up drives the same docker: a setup handed over meanwhile waits its turn
-        // (folder_setup.rs waits for this one the same way), woken by its run's end (scripts.rs `forget`).
-        crate::changes::wait_while(crate::folder_setup::running, std::time::Duration::MAX);
-        // The machine agent being put in place ahead (agent_install.rs) would be downloaded a second time beside it.
-        crate::agent_install::wait();
-        // A setup an earlier launch left going (a crash, or a quit from before a quit stopped it) is stopped first: two
-        // `ic connect`s at once race for one sandbox's row and one docker (scripts.rs `stop_left_running`, 2026-10-12).
-        if let Some(left) = scripts::stop_left_running(&handle, SETUP_RUN) {
-            eprintln!(
-                "intentic: stopped the setup an earlier launch left running (pid {}, {} sandbox)",
-                left.pid,
-                if left.sandbox_id.is_some() && left.sandbox_id == args.sandbox_id {
-                    "the same"
-                } else {
-                    "another"
-                }
-            );
-        }
-        let run = setup_script(&args, &SetupContext::of(&handle, install));
-        let spawned = scripts::mark_on_spawn(&handle, SETUP_RUN, args.sandbox_id.clone());
-        let ran = scripts::run_told(&handle, SETUP_RUN, run, Some(spawned));
-        // Followed to its end here, however it ended: nothing of it is left going for the next setup to stop.
-        scripts::unmark(&handle, SETUP_RUN);
-        // However it ended (done, failed, stopped, or stopped to ask for another restart, which writes the entry
-        // again), the next sign-in has nothing to start this app for any more (resume.rs).
-        crate::resume::settle(&handle);
-        ran
-    })
-    .await
-    .map_err(|error| error.to_string())??;
-
-    // A setup that finished is a sandbox running here, whatever it ended up being called: from now on this
-    // machine's stopped Docker is this app's to start (scripts.rs).
-    app.state::<AppState>().remember_hosts_sandboxes();
-
-    // The script names the container after the slug it derived, so the row it just created is the one slug we
-    // did not have a moment ago. Remembering the display name here is why the manager can show "work" instead
-    // of a twelve-hex id — docker knows only the container name. A setup the app made itself knows its slug already,
-    // read off the address its code was minted for (project.rs), which no other container can be mistaken for.
-    let slug = project
-        .slug
-        .clone()
-        .filter(|slug| crate::setup_link::is_slug(slug))
-        .or_else(newest_slug);
-    if let (Some(name), Some(slug)) = (name.filter(|name| !name.is_empty()), slug.as_ref()) {
-        app.state::<AppState>().remember_name(slug, Some(&name));
-    }
-    // A folder that asked for this sandbox has it now: opening the folder again reaches this one (project.rs).
-    crate::project::remember(&app, &project);
-    Ok(())
-}
-
-/* Turning WSL2 on is the ordinary first step of a Windows install, and it does nothing at all until the machine reboots. */
-
-/// Park this setup, ask Windows to start this app after the next sign-in, and restart.
-#[tauri::command]
-pub fn restart_for_setup(app: AppHandle, args: SetupArgs) -> CommandResult<()> {
-    app.state::<AppState>()
-        .park_setup(&args, SessionEnd::Restart);
-    end_session(SessionEnd::Restart)
-}
-
-/* A SETUP HANDED OVER WHILE THIS PC STILL NEEDS ITS OWN SETUP (src/device/pcSetup/pcGate.ts) waits for that setup, which may
- * restart Windows on its way: parked here as a restart parks one, it comes back after that restart (`resumable_setup`)
- * and carries on by itself. It goes when it runs (`setup_run`) or is given up (`forget_resumable_setup`). Nothing is
- * ended here: this PC's own setup asks for its restart itself (onboarding.rs). */
-#[tauri::command]
-pub fn park_setup_for_pc(app: AppHandle, args: SetupArgs) {
-    app.state::<AppState>()
-        .park_setup(&args, SessionEnd::Restart);
-}
-
-/* THE OTHER THING WINDOWS ONLY DOES BETWEEN SESSIONS, and the requirement that had no button. */
-#[tauri::command]
-pub fn sign_out_for_setup(app: AppHandle, args: SetupArgs) -> CommandResult<()> {
-    app.state::<AppState>()
-        .park_setup(&args, SessionEnd::SignOut);
-    end_session(SessionEnd::SignOut)
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResumableSetup {
-    pub args: SetupArgs,
-    /// How long ago it was parked.
-    pub aged_seconds: u64,
-    /// How old its code is: a setup code lives 30 minutes, and this is the only thing on either side of a restart
-    /// that knows how much of that is left. The window decides what to do with it (a fresh code, past ~20 minutes).
-    pub code_age_seconds: u64,
-    /// Which way the session ended for it, so the card can tell a sign-out that did not take from a first
-    /// ask.
-    pub how: SessionEnd,
-}
-
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_secs())
-        .unwrap_or(0)
-}
-
-/// How old a parked setup's code is: since it was minted, or, for a setup parked by a version that did not keep that,
-/// since the park, the least it can be. Saturating, because a clock that moved backwards over the restart (they do)
-/// must read as "just now" rather than as an age of eighteen quintillion seconds.
-pub fn code_age(minted_at: Option<u64>, saved_at: u64, now: u64) -> u64 {
-    now.saturating_sub(minted_at.unwrap_or(saved_at))
-}
-
-#[tauri::command]
-pub fn resumable_setup(state: State<'_, AppState>) -> Option<ResumableSetup> {
-    let parked = state.parked_setup()?;
-    let now = unix_now();
-    Some(ResumableSetup {
-        code_age_seconds: code_age(parked.args.minted_at, parked.saved_at, now),
-        args: parked.args,
-        aged_seconds: now.saturating_sub(parked.saved_at),
-        how: parked.how,
-    })
-}
-
-/// Given up on (the reader backed out, or its code ran out): the file goes, and with it the entry that would start this
-/// app at the next sign-in for it (resume.rs).
-#[tauri::command]
-pub async fn forget_resumable_setup(app: AppHandle) {
-    app.state::<AppState>().clear_parked_setup();
-    let _ = tauri::async_runtime::spawn_blocking(move || crate::resume::settle(&app)).await;
-}
-
-/* A FRESH CODE FOR THE SAME SANDBOX (2026-10-08).
- *
- * A code lives thirty minutes from its minting (the platform's setup-code.ts), and a Windows setup with two restarts in
- * it can take longer than that: it came back to a code the claim refused, and "Try again" ran the same dead code again.
- * The app mints one itself, with the workspace's session, as it does for a folder's own sandbox (folder_setup.rs). */
-
-/// What asking for a fresh code came back with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum FreshCode {
-    /// The same setup, on the code the platform hands out for its sandbox now.
-    Code { args: Box<SetupArgs> },
-    /// Nobody is signed in here to ask with: the workspace's setup page is the way to a code.
-    SignedOut,
-    /// The platform said no (a sandbox gone, or not this account's), or the setup names no sandbox to ask for.
-    Refused { reason: String },
-    /// No answer at all: the network, as in the first seconds after a sign-in. Worth asking again.
-    Unreached { reason: String },
-}
-
-/// The setup on what the platform minted. The platform hands back the code it already holds while that one lives
-/// (setup-code.ts `heldCodeFor`), so the same code keeps the age it had; only a new one starts its thirty minutes now.
-pub(crate) fn renewed(args: &SetupArgs, minted: crate::project::Minted, now: u64) -> FreshCode {
-    match minted {
-        crate::project::Minted::Code { code, .. } => FreshCode::Code {
-            args: Box::new(SetupArgs {
-                minted_at: if code == args.code {
-                    args.minted_at
-                } else {
-                    Some(now)
-                },
-                code,
-                ..args.clone()
-            }),
-        },
-        crate::project::Minted::SignedOut => FreshCode::SignedOut,
-        crate::project::Minted::Refused(reason) => FreshCode::Refused { reason },
-    }
-}
-
-/// A fresh code for the sandbox `args` is for, asked of the platform with the session the calling window's webview
-/// holds (every window shares the workspace's, account.rs).
-#[tauri::command]
-pub async fn setup_fresh_code(
-    app: AppHandle,
-    window: tauri::Webview,
-    args: SetupArgs,
-) -> FreshCode {
-    let Some(sandbox_id) = args
-        .sandbox_id
-        .clone()
-        .filter(|id| crate::setup_link::is_sandbox_id(id))
-    else {
-        return FreshCode::Refused {
-            reason: "this setup names no sandbox to ask a code for".to_string(),
-        };
-    };
-    // A link pointed at another platform (local development only) is that platform's to give a code for.
-    let platform = app.state::<AppState>().platform_url();
-    if args
-        .platform_url
-        .as_deref()
-        .is_some_and(|url| url.trim_end_matches('/') != platform.trim_end_matches('/'))
-    {
-        return FreshCode::Refused {
-            reason: "this setup's code is another platform's".to_string(),
-        };
-    }
-    match crate::project::mint_code(&app, &window, &sandbox_id, args.profile.as_deref()).await {
-        Ok(answered) => renewed(&args, crate::project::minted_code(answered), unix_now()),
-        Err(reason) => FreshCode::Unreached { reason },
-    }
-}
-
 #[cfg(windows)]
 pub(crate) fn end_session(how: SessionEnd) -> CommandResult<()> {
     use std::os::windows::process::CommandExt;
@@ -698,7 +475,7 @@ pub async fn docker_engine() -> Option<DockerEngine> {
 /// The slug of the most recently created sandbox — how a finished setup finds the row it just made without
 /// re-deriving the script's slug rule (the hostname's leading label, or the connect token's digest) in a
 /// second place. `docker ps` lists newest first, and the sidecar it created alongside is skipped.
-fn newest_slug() -> Option<String> {
+pub(crate) fn newest_slug() -> Option<String> {
     let listing = scripts::docker_output(
         &[
             "ps",
@@ -1212,53 +989,6 @@ pub fn home_facts(state: State<'_, AppState>) -> HomeFacts {
         hosts_sandboxes: state.hosts_sandboxes(),
         home_folder: state.home_folder().display().to_string(),
     }
-}
-
-/* WHERE THE INSTALL HAS GOT TO, as This device draws it (src/device/useDevice.ts `progressShown`). The web's
- * `DesktopSetupReport` reads the same object (its environments/desktop.ts): a field added here is optional there. */
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetupReport {
-    pub name: Option<String>,
-    /// `running`, `waiting` (stopped for the requirements list to be answered), `failed`, `stopped` (by the
-    /// user) or `done`.
-    pub state: String,
-    pub percent: f64,
-    /// "Step 4 of 10".
-    pub position: Option<String>,
-    /// "about 3 min left".
-    pub remaining: Option<String>,
-    /// The running step's phase id, for the page's analytics rather than its screen.
-    pub step: Option<String>,
-    /// On `waiting`, what the question asks: `consent`, `restart` or `signOut`. The page words a restart as a
-    /// restart, and keeps saying so after the card is put away, since the PC is still waiting for it. `pcSetup`: the
-    /// setup is parked until this PC's own setup (Docker/WSL, onboarding.rs) is done, and carries on by itself then.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub waiting_for: Option<String>,
-    /// On `waiting`, the requirement ids on the card, for the page's analytics: never their sentences.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requirements: Option<Vec<String>>,
-    /// Milliseconds since the epoch when the app sent this report. While a setup is `running` or `waiting` the app
-    /// sends its current report again at least every 5 s (src/device/setup.ts `HEARTBEAT_MS`), so the page can tell a
-    /// quiet step from an app that is gone; the field being there says the app does. Numbers here are f64, as
-    /// `percent` is: a report the page never hears because one number came with a fraction is worse than the fraction.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at: Option<f64>,
-    /// During `pulling-image`, the sandbox image's bytes downloaded so far and in all, when ic reports them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub downloaded: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub download_total: Option<f64>,
-    /// The estimate behind `remaining`, in seconds, for the page's own logic.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remaining_seconds: Option<f64>,
-}
-
-/// This device reporting a setup's progress, on every change and at least every 5 s while it runs or waits, for the
-/// workspace page (windows.rs `announce_setup`). Nothing is stored: a page that opens later hears the next one.
-#[tauri::command]
-pub fn setup_progress(app: AppHandle, report: SetupReport) {
-    crate::windows::setup::announce_setup(&app, &report);
 }
 
 /// The calling window's page has measured its content (fitWindow.ts), in CSS pixels drawn at `ratio` device pixels
@@ -2205,94 +1935,6 @@ mod tests {
                 .iter()
                 .any(|(name, _)| *name == "workspace_open"),
             "workspace_open builds the workspace window and has to stay async"
-        );
-    }
-
-    /* A CODE'S AGE, across however many restarts it was parked over. */
-    #[test]
-    fn a_parked_codes_age_runs_from_its_minting_not_from_the_last_park() {
-        // Minted at 1000, parked again at 2500 after a second restart, resumed at 2800: 30 minutes old, not 5.
-        assert_eq!(code_age(Some(1_000), 2_500, 2_800), 1_800);
-        // A file from before the minting was kept: the park is the least it can be.
-        assert_eq!(code_age(None, 2_500, 2_800), 300);
-        // A clock that went backwards over the restart reads as just now.
-        assert_eq!(code_age(Some(3_000), 2_500, 2_800), 0);
-    }
-
-    #[test]
-    fn a_fresh_code_carries_the_same_setup_and_starts_its_own_thirty_minutes() {
-        let args = SetupArgs {
-            sandbox_id: Some("cm-sandbox".into()),
-            name: Some("work".into()),
-            minted_at: Some(1_000),
-            profile: None,
-            ..setup_args("dead")
-        };
-        let minted = |code: &str| crate::project::Minted::Code {
-            code: code.into(),
-            slug: None,
-            hostname: None,
-        };
-        assert_eq!(
-            renewed(&args, minted("fresh"), 3_000),
-            FreshCode::Code {
-                args: Box::new(SetupArgs {
-                    code: "fresh".into(),
-                    minted_at: Some(3_000),
-                    ..args.clone()
-                })
-            }
-        );
-        // The profile the setup came with rides the fresh code too: the platform seeds the sandbox from it.
-        let desk = SetupArgs {
-            profile: Some("desk".into()),
-            ..args.clone()
-        };
-        let FreshCode::Code { args: renewed_desk } = renewed(&desk, minted("fresh"), 3_000) else {
-            panic!("a code")
-        };
-        assert_eq!(renewed_desk.profile.as_deref(), Some("desk"));
-        // The platform hands back the code it still holds while that one lives: same code, same age.
-        assert_eq!(
-            renewed(&args, minted("dead"), 3_000),
-            FreshCode::Code {
-                args: Box::new(args.clone())
-            }
-        );
-        assert_eq!(
-            renewed(&args, crate::project::Minted::SignedOut, 3_000),
-            FreshCode::SignedOut
-        );
-        assert_eq!(
-            renewed(&args, crate::project::Minted::Refused("gone".into()), 3_000),
-            FreshCode::Refused {
-                reason: "gone".into()
-            }
-        );
-    }
-
-    #[test]
-    fn the_window_reads_a_fresh_code_by_its_kind() {
-        let code = FreshCode::Code {
-            args: Box::new(SetupArgs {
-                minted_at: Some(3_000),
-                ..setup_args("fresh")
-            }),
-        };
-        let wire = serde_json::to_value(&code).unwrap();
-        assert_eq!(wire["kind"], "code");
-        assert_eq!(wire["args"]["code"], "fresh");
-        assert_eq!(wire["args"]["mintedAt"], 3_000);
-        assert_eq!(
-            serde_json::to_value(FreshCode::SignedOut).unwrap(),
-            serde_json::json!({ "kind": "signedOut" })
-        );
-        assert_eq!(
-            serde_json::to_value(FreshCode::Unreached {
-                reason: "offline".into()
-            })
-            .unwrap(),
-            serde_json::json!({ "kind": "unreached", "reason": "offline" })
         );
     }
 }

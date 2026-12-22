@@ -5,7 +5,7 @@ import { SystemPromptDisclosureSchema } from "./system-prompt.js";
 // reports, slow spans and rollups, the turn ledger, the resource series, its boots, one conversation's timeline, the
 // commands agents ran that failed, where a conversation's prompt cache broke). One
 // set of arguments serves every door that asks them: the `diagnostics` tools a turn mounts, the `diagnostics` command on
-// the agent's PATH (POST /diagnostics), and a linked sandbox reading this one's records (POST /link/records/diagnostics).
+// the agent's PATH (POST /diagnostics), and another sandbox reading this one's records (the `records.diagnostics` call).
 // Each answers with text written to be read, never the raw lines, and each takes a window.
 
 // Two weeks and a day: the perf rollups keep two weeks; every other record reaches less far, and says so.
@@ -156,8 +156,8 @@ export type DiagnosticsQuery = z.infer<typeof DiagnosticsQuerySchema>;
 export type DiagnosticsQueryName = DiagnosticsQuery["query"];
 export const DIAGNOSTICS_QUERY_NAMES = ["errors", "slow", "turns", "resources", "restarts", "timeline", "failures", "tools", "cache"] as const satisfies readonly DiagnosticsQueryName[];
 
-// POST /diagnostics: one query of this sandbox's records, or, with `on`, of the linked sandbox that card names, read
-// through the link (its owner must share records on it).
+// POST /diagnostics: one query of this sandbox's records, or, with `on`, of the contact that names, read by call (its
+// owner must share records with this sandbox).
 export const DiagnosticsAskSchema = z.intersection(
     DiagnosticsQuerySchema,
     z.object({
@@ -166,19 +166,19 @@ export const DiagnosticsAskSchema = z.intersection(
             .min(1)
             .max(100)
             .optional()
-            .describe("A link card's id: ask the linked sandbox instead of this one. `agents links` names the links this turn may use."),
+            .describe("A contact's name: ask that sandbox instead of this one. `contacts` names the ones this turn may use."),
     }),
 );
 export type DiagnosticsAsk = z.infer<typeof DiagnosticsAskSchema>;
 
 export const DiagnosticsAnswerSchema = z.object({
     text: z.string().describe("The answer, as the diagnostics tools word it: what it searched, how far back the record reaches, then the rows."),
-    sandbox: z.string().optional().describe("Whose records these are, when they are a linked sandbox's."),
+    sandbox: z.string().optional().describe("Whose records these are, when they are another sandbox's."),
 });
 export type DiagnosticsAnswer = z.infer<typeof DiagnosticsAnswerSchema>;
 
 /* A CONVERSATION'S DEBUG BUNDLE: one file holding what a person or an agent elsewhere needs to look into what happened
- * to one conversation, without access to the sandbox it ran in. GET /fleet/{handle}/bundle (and the link's records door)
+ * to one conversation, without access to the sandbox it ran in. GET /fleet/{handle}/bundle (and the `records.bundle` call)
  * answers it; `agents bundle` writes it, and the editor downloads it. Every part is what the sandbox already shows its
  * own agents: secrets ride as their `{{secret:name}}` references, as they are stored. */
 

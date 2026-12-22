@@ -23,9 +23,9 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
         },
         translator: { accounts: async () => ({ codex: [], grok: [], kimi: [], gemini: [] }) },
         usage: { refreshPlanLimits: async () => ({ ok: true, held: [] }) },
-        agent: { refusals: async () => ({ refusals: {} }), commands: async () => ({ commands: [] }) },
+        agent: { refusals: async () => ({ refusals: {}, switchOffs: {} }), commands: async () => ({ commands: [] }) },
         providers: {
-            list: async () => ({ native: [], agents: [], endpoints: [] }),
+            list: async () => ({ native: [], agents: [], endpoints: [], loops: {} }),
             models: async () => {
                 throw new SandboxHttpError(404, `Not found.`);
             },

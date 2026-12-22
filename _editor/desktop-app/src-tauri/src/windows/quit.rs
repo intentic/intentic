@@ -2,15 +2,11 @@ use super::close::hide_faces;
 use super::unsaved::QUITTING;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 /// This quit was answered on the quit card (quit_card.rs), or by an answer kept from an earlier one: the exit that follows
 /// goes ahead without asking again.
 static ANSWERED: AtomicBool = AtomicBool::new(false);
-
-/// A "Quit now" is on its way out, giving a setup's window its moment first: a second Quit meanwhile joins it.
-static LEAVING: AtomicBool = AtomicBool::new(false);
 
 /// The quit card's "Quit when it's done", while it is waited out.
 static QUIT_WAIT: LazyLock<Mutex<QuitWait>> = LazyLock::new(Mutex::default);
@@ -87,9 +83,6 @@ pub fn hold_quit(app: &AppHandle, code: i32) -> bool {
     if code == tauri::RESTART_EXIT_CODE || ANSWERED.load(Ordering::SeqCst) {
         return false;
     }
-    if LEAVING.load(Ordering::SeqCst) {
-        return true;
-    }
     super::quit_card::ask(app, false, code)
 }
 
@@ -103,42 +96,29 @@ pub fn hold_quit(app: &AppHandle, code: i32) -> bool {
  * A SETUP HANDED OVER STOPS WITH THE APP (2026-10-12). Left to carry on, it went on unwatched: a reader who quit mid-
  * download and set the sandbox up again had two `ic connect`s racing for one sandbox, and the first reported its failure
  * twenty minutes after he had gone, to nobody. "Quit now" stops it with everything it started, and says so; setting it
- * up again from the workspace reuses what it already downloaded. Before it goes, the window running it is given a moment
- * to send where it was left (`desktop_install_abandoned`, [`tell_quitting`]). A setup a crash left going is stopped by
- * the next one instead (scripts.rs `stop_left_running`). */
+ * up again from the workspace reuses what it already downloaded. Where it was left is kept for the funnel first
+ * (handed_setup.rs `quitting`), and sent then or at the next launch. A setup a crash left going is stopped by the next one
+ * instead (scripts.rs `stop_left_running`). */
 
-/// Quit now: a handed-over setup stops first, after its window has had its moment; everything else carries on by itself.
+/// Quit now: a handed-over setup stops first; everything else carries on by itself.
 pub(super) fn quit_now(app: &AppHandle, code: i32) {
     use crate::commands::SETUP_RUN;
-    if !crate::scripts::is_running(SETUP_RUN) {
-        answered();
-        note_moves_stopped();
-        let stopped = folder_setup_runs();
-        crate::scripts::note_quit(&stopped.iter().map(String::as_str).collect::<Vec<_>>());
-        app.exit(code);
-        return;
-    }
-    // Held while the setup's window has its moment: a second Quit meanwhile joins this one rather than ending the app
-    // ahead of it, with the setup still running.
-    LEAVING.store(true, Ordering::SeqCst);
-    let handle = app.clone();
-    std::thread::spawn(move || {
-        tell_quitting(&handle, QUIT_FLUSH);
+    answered();
+    app.state::<crate::handed_setup::HandedSetups>().quitting();
+    note_moves_stopped();
+    let mut stopped = folder_setup_runs();
+    if crate::scripts::is_running(SETUP_RUN) {
         crate::scripts::note(
             SETUP_RUN,
             "[Intentic quit while this setup was running, and stopped it with everything it started.]",
         );
-        note_moves_stopped();
         if let Err(error) = crate::scripts::stop(SETUP_RUN) {
             eprintln!("intentic: the setup did not stop with the app: {error}");
         }
-        let mut stopped = folder_setup_runs();
         stopped.push(SETUP_RUN.to_string());
-        crate::scripts::note_quit(&stopped.iter().map(String::as_str).collect::<Vec<_>>());
-        answered();
-        LEAVING.store(false, Ordering::SeqCst);
-        handle.exit(code);
-    });
+    }
+    crate::scripts::note_quit(&stopped.iter().map(String::as_str).collect::<Vec<_>>());
+    app.exit(code);
 }
 
 /* A QUIT IN THE MIDDLE OF A MOVE BETWEEN ENGINES (issue #48, 2026-11-20). A setup moves this PC's sandboxes off Docker
@@ -183,31 +163,6 @@ fn folder_setup_runs() -> Vec<String> {
         .into_iter()
         .filter(|id| id.starts_with(crate::folder_setup::RUN_PREFIX))
         .collect()
-}
-
-/// How long a Quit with a setup running waits for the setup's window to send where the run was left. The window
-/// answers as soon as it has (src/device/useDevice.ts), and gives its own send 1.5 s (analytics.ts `trackBeforeExit`).
-const QUIT_FLUSH: Duration = Duration::from_millis(2500);
-
-/// Told to every window when the app is about to quit with a setup running.
-pub const QUITTING_EVENT: &str = "desktop://quitting";
-
-/// The setup's window saying it has said its piece.
-pub const QUIT_READY_EVENT: &str = "desktop://quit-ready";
-
-/// Tell the windows the app is quitting, and wait up to `limit` for the one running the setup to answer that it has
-/// sent what it had to: true when it answered. BLOCKING.
-fn tell_quitting(app: &AppHandle, limit: Duration) -> bool {
-    let (said, heard) = std::sync::mpsc::channel::<()>();
-    let listening = tauri::Listener::once_any(app, QUIT_READY_EVENT, move |_| {
-        let _ = said.send(());
-    });
-    let _ = tauri::Emitter::emit(app, QUITTING_EVENT, ());
-    let answered = heard.recv_timeout(limit).is_ok();
-    if !answered {
-        tauri::Listener::unlisten(app, listening);
-    }
-    answered
 }
 
 /// Wait out the work under way in the tray, then quit with `code`. The faces go to the tray at once, as the ×'s "Keep

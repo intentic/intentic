@@ -8,12 +8,11 @@ import type { AccountProblem, AccountReportFiled } from "@intentic/sandbox-contr
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { unstubbed } from "@intentic/testing";
 import { S2sContactSchema, S2sMessageSendOutcomeSchema, S2sPairingAnswerSchema, S2sThreadSchema, S2sThreadsListSchema } from "@intentic/sandbox-contract/schemas/s2s";
-import { createAccountOutbox, reportDeliveryOf } from "../../account-routing/account-outbox.js";
+import { createAccountOutbox } from "../../account-routing/account-outbox.js";
 import { createRouteAdmission } from "../../account-routing/admit-route.js";
 import { contactBootstrapRoute } from "../../account-routing/messages/contact-bootstrap.routes.js";
 import { type DropAsMessageDeps, queuedDropAsMessage, sendDrop } from "../../account-routing/messages/drop-as-message.js";
-import { dropsIntoThreadsStep, fileLegacyDrop, legacyMessageIdOf } from "../../account-routing/messages/drop-threads.js";
-import { filePairingsStore } from "../../account-routing/pairings-store.js";
+import { dropsIntoThreadsStep, legacyMessageIdOf } from "../../account-routing/messages/drop-threads.js";
 import { createReportIntake, type Filing } from "../../account-routing/messages/report-intake.js";
 import { registerReportKind } from "../../account-routing/messages/report-kind.js";
 import { reportOverS2s } from "../../account-routing/messages/report-over-s2s.js";
@@ -33,8 +32,8 @@ import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 // another that holds no contact for it goes through the introduction (`POST /account/contact-bootstrap` under a report
 // pass) and arrives at the issues inbox's fire; the next goes straight as a message; with no issues inbox it waits in the
 // messages outbox, repeats of it counting in the account outbox, and both arrive once the inbox is there. A drop to a
-// sandbox held as a person's contact goes as a message with its files whole; a drop from a build before contacts shows as
-// a thread for its person, and nothing is sent back over it; the drops waiting in the old inbox move into threads once.
+// sandbox held as a person's contact goes as a message with its files whole; the drops waiting in the old inbox move into
+// threads once, each shown to its person, with nothing sent back over it.
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519", {
     publicKeyEncoding: { type: "spki", format: "pem" },
@@ -53,7 +52,6 @@ const roster = {
     [ADA]: { email: ADA, tier: "collaborator", agents: "run" } satisfies Caller,
     [GUS]: { email: GUS, tier: "collaborator", agents: "run" } satisfies Caller,
 };
-const callerOf = (email: string): Caller | undefined => Object.values(roster).find((caller) => caller.email === email.toLowerCase());
 
 let open: S2sDaemon[] = [];
 afterEach(async () => {
@@ -82,12 +80,7 @@ const issuesInbox = () => {
 
 // b: the introduction door under the platform's pass, and the `report` kind handing reports to its issues inbox.
 const receiver = async (inbox: ReturnType<typeof issuesInbox>): Promise<S2sDaemon> => {
-    const admit = createRouteAdmission({
-        identityKey: async () => publicKey,
-        self: B_ID,
-        roster: async () => ({ callerOf }),
-        pairings: () => filePairingsStore(mkdtempSync(join(tmpdir(), "b-pairings-"))),
-    });
+    const admit = createRouteAdmission({ identityKey: async () => publicKey, self: B_ID });
     const made = await s2sDaemon("b", { roster, sandbox: B_ID, routes: (s2s) => ({ "POST /account/contact-bootstrap": contactBootstrapRoute(s2s.core, admit) }) });
     open.push(made);
     registerReportKind(made.s2s, { intake: createReportIntake({ file: inbox.file, now: Date.now }), logger: quiet });
@@ -126,7 +119,7 @@ const sender = async (b: S2sDaemon) => {
         dir: join(a.root, "history", "account-outbox"),
         logger: quiet,
         route,
-        deliver: { report: reportDeliveryOf(overS2s), drop: async () => ({ status: 0 }) },
+        deliver: { report: overS2s, drop: async () => ({ status: 0 }) },
         now: () => clock,
     });
     return { a, outbox, introductions, advance: (ms: number) => void (clock += ms) };
@@ -227,7 +220,6 @@ test("a drop to a sandbox held as the person's contact arrives as a message in a
             {
                 s2s: a.s2s,
                 locate,
-                upgrade: async () => ({ kind: "old", why: "no pairing is held for it" }),
                 needs: {
                     observe: async (_conversationId, subject) => {
                         asked.push(subject.kind);
@@ -372,14 +364,15 @@ const dropFrom = (id: string, over: Partial<ReceivedDrop> = {}): ReceivedDrop =>
     ...over,
 });
 
-test("a drop through the old door shows as a thread for its person, once, and nothing is sent back over it", async () => {
+test("a drop kept from a sandbox before contacts shows as a thread for its person, and nothing is sent back over it", async () => {
     const b = await s2sDaemon("b", { roster, sandbox: B_ID });
     open.push(b);
     const drop = dropFrom("drop0001");
-    const filed = await fileLegacyDrop(b.s2s.threads, drop, [{ name: "app.log", bytes: Buffer.from("boom") }]);
-    expect(filed).toMatchObject({ kind: "filed", message: legacyMessageIdOf(drop.id) });
-    // Its retry lands once.
-    await fileLegacyDrop(b.s2s.threads, drop, [{ name: "app.log", bytes: Buffer.from("boom") }]);
+    await b.s2s.threads.file(
+        { contact: "legacy-ops", wire: "drops", legacy: { sandboxId: A_ID, sandboxName: "ops", person: ADA } },
+        { id: legacyMessageIdOf(drop.id), direction: "in", kind: "message", text: "note drop0001", attachments: [{ name: "app.log", size: 4 }], as: ADA, sentAt: drop.receivedAt, receivedAt: drop.receivedAt, read: false },
+        [{ name: "app.log", bytes: Buffer.from("boom") }],
+    );
 
     const { threads } = S2sThreadsListSchema.parse((await b.http(ADA, "GET", "/s2s/threads")).body);
     expect(threads).toMatchObject([{ contactName: "ops", scope: { kind: "person", person: ADA }, unread: 1, messages: 1, last: { preview: "note drop0001" } }]);

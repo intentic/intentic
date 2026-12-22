@@ -2,7 +2,7 @@ import { z } from "zod";
 import { entryId } from "./internal.js";
 
 // A SERVICE: a named non-human principal unattended work acts as (docs/architecture/access.md). An automation, one of its
-// sender rules, an inbound link or a control token names one in `runAs`, and every turn it starts acts for the service's
+// sender rules, a contact's task grant or a control token names one in `runAs`, and every turn it starts acts for the service's
 // steward, a person, narrowed by the service's access profile. An agent so never holds more than the person it acts for,
 // and a steward who leaves the roster takes the reach of every service they steward with them.
 // Holds no credential: a steward is an address on the roster, a profile an id.

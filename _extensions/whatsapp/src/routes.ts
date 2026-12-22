@@ -2,9 +2,11 @@ import type { IncomingMessage } from "node:http";
 import { errorMessage } from "@intentic/base/errors";
 import type { Logger } from "@intentic/connector-runtime";
 import { z } from "zod";
-import type { HistoryFetch, WhatsAppConnection } from "./client.js";
+import type { WhatsAppConnection } from "./client.js";
 import { jidUser } from "./content.js";
-import type { DirectoryEntry, MessageRow } from "./store.js";
+import type { HistoryFetch } from "./phone-history.js";
+import type { DirectoryEntry } from "./store-directory.js";
+import type { MessageRow } from "./store-messages.js";
 import type { ChatTarget } from "./sync.js";
 
 // The loopback control surface the `whatsapp` CLI drives. Every answer is the human-readable text the CLI prints for

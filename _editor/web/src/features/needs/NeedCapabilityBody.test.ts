@@ -1,7 +1,6 @@
-// A capability need's card picks its answer by the kind's slots (kinds/kindSlots.ts): a linked sandbox is paired in the
-// card, on the sandbox the agent named, and the fleet allowed in one press, each beside the way to the full form; a kind
-// whose form alone finishes the setup carries that form; anything that pairs a device goes to its own page instead.
-// The mint's own notice stays under a link's pairing, while under the fleet's Allow it gives way to the need's own.
+// A capability need's card picks its answer by the kind's slots (kinds/kindSlots.ts): the fleet is allowed in one press,
+// beside the way to the full form; a kind whose form alone finishes the setup carries that form; anything that pairs a
+// device goes to its own page instead. The Allow's own notice gives way to the need's own.
 // A card whose sign-in is the whole setup leads with it, the rest folded.
 import "@intentic/testing/dom";
 import type { CapabilityNeed, Need } from "@intentic/sandbox-contract/schemas/needs";
@@ -39,20 +38,19 @@ jest.doMock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () 
 jest.doMock(`../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({ setup: (_props, { slots }) => () => h(`button`, { type: `button` }, slots[`default`]?.()) }),
 }));
-// The one-press parts have their own suites; here each says what it was drawn with and raises its notice on a press.
+// The one-press part has its own suite; here it says what it was drawn with and raises its notice on a press.
 const part = (name: string) =>
     defineComponent({
         name,
-        props: { prefer: { type: String, default: undefined }, save: { type: Function, default: undefined } },
-        emits: [`notice`, `pick`],
+        props: { save: { type: Function, default: undefined } },
+        emits: [`notice`],
         setup:
             (props, { emit }) =>
             () =>
-                h(`div`, { "data-part": name, "data-prefer": props.prefer ?? ``, "data-saves": String(props.save !== undefined) }, [
+                h(`div`, { "data-part": name, "data-saves": String(props.save !== undefined) }, [
                     h(`button`, { "data-raise": name, onClick: () => emit(`notice`, { tone: `danger`, title: `${name} refused` }) }),
                 ]),
     });
-jest.doMock(`../../components/LinkPairing.vue`, () => ({ default: part(`LinkPairing`) }));
 jest.doMock(`../capabilities/connect/FleetAllow.vue`, () => ({ default: part(`FleetAllow`) }));
 
 const { default: NeedCapabilityBody } = await import("./NeedCapabilityBody.vue");
@@ -81,24 +79,11 @@ beforeEach(() => {
     document.body.innerHTML = ``;
 });
 
-it(`pairs a linked sandbox in the card, on the one the agent named, and keeps the mint's notice under it`, async () => {
-    const el = mount(connect(`link`, { target: `ops-box` }));
-
-    expect(el.querySelector(`[data-part="LinkPairing"]`)?.getAttribute(`data-prefer`)).toBe(`ops-box`);
-    expect(el.querySelector(`[data-part="FleetAllow"]`)).toBeNull();
-    expect(el.querySelector(`form`)).toBeNull();
-    expect(el.textContent).toContain(`Full form`);
-
-    needNotice.value = { tone: `danger`, title: `the need's own` };
-    await raise(el, `LinkPairing`);
-    expect(el.textContent).toContain(`LinkPairing refused`);
-});
-
 it(`allows the fleet in one press, its mint's notice giving way to the need's own`, async () => {
     const el = mount(connect(`fleet`));
 
     expect(el.querySelector(`[data-part="FleetAllow"]`)?.getAttribute(`data-saves`)).toBe(`true`);
-    expect(el.querySelector(`[data-part="LinkPairing"]`)).toBeNull();
+    expect(el.textContent).toContain(`Full form`);
     expect(el.querySelector(`form`)).toBeNull();
 
     await raise(el, `FleetAllow`);
@@ -120,7 +105,7 @@ it(`carries the form for a kind it alone finishes, and sends one that dials a tu
 });
 
 it(`draws no one-press part outside a connect`, () => {
-    const el = mount({ kind: `capability`, entry: `link`, name: `link`, mode: `remove`, instance: `ops-box` });
+    const el = mount({ kind: `capability`, entry: `fleet`, name: `fleet`, mode: `remove`, instance: `fleet` });
     expect(el.querySelector(`[data-part]`)).toBeNull();
 });
 

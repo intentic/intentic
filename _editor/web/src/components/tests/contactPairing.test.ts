@@ -2,15 +2,7 @@ import type { S2sContact, SandboxIdentity } from "@intentic/sandbox-contract/sch
 import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
-import {
-    ContactsUnsupported,
-    LINK_ASKER_GRANTS,
-    linkContactGrants,
-    pairContact,
-    pairPreferringContact,
-    PERSON_ROUTE_GRANTS,
-    ROUTE_ASKER_GRANTS,
-} from "../contactPairing";
+import { ASKER_GRANTS, pairContact, PERSON_ROUTE_GRANTS } from "../contactPairing";
 import type { MessagesApi, S2sPairedInput, S2sPairingRequestInput } from "../../models/messages/messagesApi";
 
 // Pairing two of the reader's sandboxes as contacts: this sandbox's document read here, posted there under the reader's
@@ -119,7 +111,6 @@ it(`says a far daemon from before contacts is too old, and files nothing here`, 
         throw new SandboxHttpError(404, `not found`);
     });
     const pairing = pairContact(api, { far: { id: `sbx-there`, name: `there` }, scope: `sandbox`, here: {}, there: {} }, true, WORDS);
-    await expect(pairing).rejects.toThrow(ContactsUnsupported);
     await expect(pairing).rejects.toThrow(WORDS.tooOld);
     expect(calls).toEqual([`me`, `pairAt`]);
 });
@@ -133,62 +124,9 @@ it(`passes any other refusal there on in its own words`, async () => {
     );
 });
 
-// THE SENDING PREFERENCE: the link pairing and the route card make a contact where both daemons serve contact pairing,
-// and keep the old pairing for a daemon from before contacts. `old` stands in for minting a link or a route pairing.
-describe(`pairPreferringContact`, () => {
-    const preferring = (hereServes: boolean, refuse?: () => Promise<void>) => {
-        const { api, calls } = fakeApi(refuse);
-        const old = jest.fn(async () => `minted the old way`);
-        const pairing = pairPreferringContact(
-            hereServes,
-            () => pairContact(api, { far: { id: `sbx-there`, name: `there` }, scope: `sandbox`, here: LINK_ASKER_GRANTS, there: { message: true } }, true, WORDS),
-            old,
-        );
-        return { pairing, calls, old };
-    };
-
-    it(`makes a contact, and mints nothing, where both daemons serve it`, async () => {
-        const { pairing, calls, old } = preferring(true);
-        const made = await pairing;
-        expect([made.kind, made.kind === `contact` ? made.contact.fingerprint : undefined]).toEqual([`contact`, FP_THERE]);
-        expect(calls).toEqual([`me`, `pairAt`, `paired`]);
-        expect(old).not.toHaveBeenCalled();
-    });
-
-    it(`goes the old way for a far daemon from before contacts`, async () => {
-        const { pairing, calls, old } = preferring(true, async () => {
-            throw new SandboxHttpError(404, `not found`);
-        });
-        expect(await pairing).toEqual({ kind: `old`, value: `minted the old way` });
-        expect(calls).toEqual([`me`, `pairAt`]);
-    });
-
-    it(`goes the old way, asking nothing of contacts, when this daemon does not serve them`, async () => {
-        const { pairing, calls, old } = preferring(false);
-        expect(await pairing).toEqual({ kind: `old`, value: `minted the old way` });
-        expect([calls, old.mock.calls.length]).toEqual([[], 1]);
-    });
-
-    it(`passes a refusal in words on, and mints nothing over it`, async () => {
-        const { pairing, old } = preferring(true, async () => {
-            throw new SandboxHttpError(409, `there.intentic.app is blocked here: remove the block first`);
-        });
-        await expect(pairing).rejects.toThrow(`there.intentic.app is blocked here: remove the block first`);
-        expect(old).not.toHaveBeenCalled();
-    });
-});
-
-describe(`the grants an old credential carries`, () => {
-    it(`gives a link's terms to the contact under their own names, tasks only while the link takes them`, () => {
-        const terms = { actsAs: `ops`, approve: false, turnsPerHour: 7, tasks: true, records: true, operate: true };
-        expect(linkContactGrants(terms)).toEqual({ message: true, records: true, operate: true, wake: true, task: { actsAs: `ops`, approve: false, turnsPerHour: 7 } });
-        expect(linkContactGrants({ ...terms, tasks: false, operate: false })).toEqual({ message: true, records: true, operate: false, wake: true });
-    });
-
-    it(`gives a person's route their drops, reads and tasks over there, and nothing but messages and wakes back`, () => {
-        expect([PERSON_ROUTE_GRANTS, ROUTE_ASKER_GRANTS]).toEqual([
-            { message: true, task: { approve: false, turnsPerHour: 20 }, records: true, wake: true },
-            { message: true, wake: true },
-        ]);
-    });
+it(`gives a person's contact their drops, reads and tasks over there, and nothing but messages and wakes back`, () => {
+    expect([PERSON_ROUTE_GRANTS, ASKER_GRANTS]).toEqual([
+        { message: true, task: { approve: false, turnsPerHour: 20 }, records: true, wake: true },
+        { message: true, wake: true },
+    ]);
 });

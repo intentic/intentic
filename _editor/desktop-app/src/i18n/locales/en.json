@@ -230,7 +230,6 @@
         "setUpFolderSync": "Set up folder sync",
         "startSandbox": "Start your sandbox",
         "stepOf": "Step {index} of {total}",
-        "useSandboxImage": "Use the sandbox image already here",
         "waitToComeUp": "Wait for it to come up",
         "downloadedOf": "{done} of {total} downloaded",
         "loadingImage": "Loading the image into Docker…"

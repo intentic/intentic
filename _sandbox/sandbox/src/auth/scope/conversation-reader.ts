@@ -38,8 +38,8 @@ export const conversationReader = (caller: Caller | undefined, agentOf: (id: str
 
 // What one person may read, whatever their tier: a conversation the registry knows and they may see (visibleTo), a private
 // one only as its reader. Never `readsEverything`'s shortcut, which also reads conversations the registry does not know and
-// other members' homes: for a read made as a person from another sandbox (account-routing/read.routes.ts, a person-scoped
-// contact's records call), where no private conversation may be read by anyone but its readers.
+// other members' homes: for a read made as a person from another sandbox (a person-scoped contact's
+// records call), where no private conversation may be read by anyone but its readers.
 export const personReader =
     (person: Caller, agentOf: (id: string) => Provenance | undefined): ConversationReader =>
     (conversationId) => {

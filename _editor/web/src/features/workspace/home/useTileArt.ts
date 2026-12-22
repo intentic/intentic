@@ -117,9 +117,6 @@ export const useTileArt = (
                     src.value = answer.url;
                     as.value = answer.as;
                     drawnAt = answer.edge;
-                    // An older sandbox answers its viewer's rendition, larger than asked: nothing up to that needs asking again.
-                    // compat(daemon<1.345.0): no `e<edge>` renditions (PICTURE_EDGES), so the viewer's stands in.
-                    asked = answer.edge > at ? answer.edge : at;
                 },
                 () => {
                     if (src.value === undefined) {

@@ -1,21 +1,16 @@
 import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
-import { computed, effectScope, type Ref, watch } from "vue";
+import { effectScope, type Ref, watch } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { rpcQuery } from "../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
-import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { type Choices, SKIPPABLE, STEP_IDS, type StepId } from "../tour/steps";
 
 // What the reader said about the getting-started checklist on this sandbox: put away, steps passed over. Kept with the
 // sandbox per member (`settings.gettingStarted`), so putting it away on the laptop takes it off the phone too, and one
-// member's choice never touches a teammate's screen. A daemon older than that route keeps nothing: this browser keeps
-// the choices then, per sandbox, which is as far as they can reach there.
+// member's choice never touches a teammate's screen. This browser keeps a copy per sandbox, drawn until the sandbox answers.
 
 const NONE: Choices = { hidden: false, skipped: [] };
-
-// compat(daemon<1.332.0): the settings.gettingStarted routes
-const daemonKeeps = (): boolean => supportsRoute(`settings.gettingStarted`) && supportsRoute(`settings.setGettingStarted`);
 
 const storageKey = (sandboxId: string | undefined): string => `intentic.gettingStarted.${sandboxId ?? `local`}`;
 
@@ -45,8 +40,7 @@ const writeStored = (sandboxId: string | undefined, choices: Choices): void => {
     } catch {}
 };
 
-// The choices as this window holds them: the sandbox's answer once heard, this browser's own until then (or always, on
-// an older daemon). Written here first, so a press answers at once rather than after the round trip.
+// The choices as this window holds them: the sandbox's answer once heard, this browser's own until then. Written here first, so a press answers at once rather than after the round trip.
 const choices: Ref<Choices> = sandboxRef(() => readStored(activeSandboxId.value));
 // Whether the sandbox's answer has been heard, or there is none to hear: until then the checklist holds still.
 const heard: Ref<boolean> = sandboxRef(() => false);
@@ -60,14 +54,11 @@ const start = (): void => {
     started = true;
     // Detached: the read lives as long as the window, not as long as whichever screen first drew the checklist.
     effectScope(true).run(() => {
-        const { query } = useSandboxQuery({
-            ...rpcQuery(`settings.gettingStarted`, undefined, { background: true }),
-            enabled: computed(daemonKeeps),
-        });
+        const { query } = useSandboxQuery(rpcQuery(`settings.gettingStarted`, undefined, { background: true }));
         watch(
-            [() => query.data.value, () => query.isError.value, daemonKeeps],
-            ([kept, failed, keeps]) => {
-                if (!keeps || failed) {
+            [() => query.data.value, () => query.isError.value],
+            ([kept, failed]) => {
+                if (failed) {
                     // Nothing to wait for: this browser's own record is the answer.
                     heard.value = true;
                     return;
@@ -86,9 +77,6 @@ const save = async (next: Choices): Promise<void> => {
     const sandboxId = activeSandboxId.value;
     choices.value = next;
     writeStored(sandboxId, next);
-    if (!daemonKeeps()) {
-        return;
-    }
     const current = sandboxScopeGuard();
     try {
         const kept = await sandboxRpc.settings.setGettingStarted({ hidden: next.hidden, skipped: [...next.skipped] });

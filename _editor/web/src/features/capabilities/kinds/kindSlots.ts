@@ -11,8 +11,6 @@ import type { NoticeModel } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { Component } from "vue";
 import type { Track } from "../../../app/analytics";
-import LinkPairing from "../../../components/LinkPairing.vue";
-import type { PairedLink } from "../../../components/linkPairing";
 import { browserGrants, machineAway, machineGrants, phoneGrants } from "../../../models/capabilities/connections";
 import { seedValues } from "../../../models/capabilities/form";
 import { isDefaultName } from "../../../models/capabilities/tiles";
@@ -60,11 +58,6 @@ export type FormPart = (context: FormSlotContext) => Bound | undefined;
 
 // What a need's card (features/needs) hands the part a kind is added by in one press.
 export interface NeedSlotContext {
-    /** The sandbox or host the agent named. */
-    readonly target: string | undefined;
-    readonly paired: (link: PairedLink) => Promise<void>;
-    /** The pairing made a contact instead of a link card (both sandboxes speak s2s/1): the need is met by it. */
-    readonly contacted: () => Promise<void>;
     readonly allow: (input: AddCapabilityInput) => Promise<void>;
     readonly notice: (notice: NoticeModel | null) => void;
 }
@@ -108,7 +101,7 @@ export interface KindSlots {
     readonly formFields?: FormPart;
     /** After the main fields: what is set for the connection apart from its own answers, saved on its own. */
     readonly formTail?: FormPart;
-    /** Added by its own press (a pairing, an Allow): the form's by-hand Add waits until that way is taken. */
+    /** Added by its own press (the fleet's Allow): the form's by-hand Add waits until that way is taken. */
     readonly addsByItself?: true;
     /** The part a need's card adds it with, in one press, instead of the form. */
     readonly needLead?: (context: NeedSlotContext) => Bound & { readonly quietUnderAnswer?: true };
@@ -257,24 +250,6 @@ export const KIND_SLOTS = {
         addsByItself: true,
         needLead: ({ allow, notice }) => ({ is: FleetAllow, props: { save: allow, onNotice: notice }, quietUnderAnswer: true }),
         inlineInNeed: true,
-    },
-    link: {
-        // Pairs this sandbox with another of the reader's and adds the card; the fields under Advanced are the way by hand.
-        addLead: ({ form, submit, notice }) => ({
-            is: LinkPairing,
-            props: {
-                onPick: (paired: PairedLink) => {
-                    form.pickLinked(paired);
-                    void submit();
-                },
-                onNotice: notice,
-            },
-        }),
-        addsByItself: true,
-        needLead: ({ target, paired, contacted, notice }) => ({
-            is: LinkPairing,
-            props: { prefer: target, onPick: paired, onContact: contacted, onNotice: notice },
-        }),
     },
 } as const satisfies Record<CapabilityKind, KindSlots>;
 

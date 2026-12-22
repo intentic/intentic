@@ -753,7 +753,7 @@ export interface LinkedChildBirth {
     // The roster id the parent waits on: this sandbox's own, never the far conversation's.
     readonly id: string;
     readonly description?: string;
-    // Where it went: the link card, the sandbox's name, its account id where known, and the conversation it opened there.
+    // Where it went: the contact, the sandbox's name, its account id where known, and the conversation it opened there.
     readonly linked: NonNullable<SubagentSession["linked"]>;
     readonly spawnDepth?: number;
     // `pending` while the far sandbox's owner has not allowed it yet.
@@ -763,7 +763,7 @@ export interface LinkedChildBirth {
 }
 
 /**
- * Opens a roster record for a task handed to another sandbox over a link (links/linked-children.ts). Its moves reach the
+ * Opens a roster record for a task handed to another sandbox (links/linked-children.ts). Its moves reach the
  * record through the same doors a spawned child's do (noteSpawnedChild, settleSpawnedChild), so `wait` and the board's
  * tray read it like any child; what it never has is a conversation here, so nothing about it is held by a child's actor.
  */

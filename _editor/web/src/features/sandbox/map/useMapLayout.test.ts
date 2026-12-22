@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { type App, createApp, h, nextTick, ref, watch } from "vue";
+import { PRINCIPAL_KINDS } from "./reachModel";
 import { useMapLayout } from "./useMapLayout";
 
 let app: App | undefined;
@@ -29,7 +30,10 @@ const mountAt = (initialWidth: number) => {
             const stage = ref<HTMLElement>();
             measured = useMapLayout(stage, () => undefined);
             watch(measured.layout, (layout) => published.push({ width: layout.width, left: layout.box?.left, top: layout.box?.top }), { flush: `sync` });
-            return () => h(`div`, { ref: stage, "data-across": measured.width.value >= 600 }, [h(`div`, { "data-map-box": `` })]);
+            return () => h(`div`, { ref: stage, "data-across": measured.width.value >= 600 }, [
+                    h(`div`, { "data-map-box": `` }),
+                    ...PRINCIPAL_KINDS.map((kind) => h(`a`, { "data-principal": `${kind}:one`, "data-kind": kind })),
+                ]);
         },
     });
     const host = document.createElement(`div`);
@@ -79,4 +83,12 @@ it(`measures the new arrangement when resizing across the stacking breakpoint`, 
         { width: 800, left: 240, top: 28 },
         { width: 400, left: 0, top: 360 },
     ]);
+});
+
+// A card with no place gets no line into the box, and nothing else on the page says so.
+it(`places a card of every kind of way in`, async () => {
+    const { measured } = mountAt(800);
+    await paint();
+
+    expect([...measured.layout.value.principals].map(([id, { kind }]) => [id, kind])).toEqual(PRINCIPAL_KINDS.map((kind) => [`${kind}:one`, kind]));
 });

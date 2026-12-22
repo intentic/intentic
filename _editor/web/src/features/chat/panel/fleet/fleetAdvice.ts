@@ -2,7 +2,6 @@ import { adviceForSession } from "@intentic/sandbox-contract/schemas/offload";
 import { keepPreviousData } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
-import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { useRunners } from "../../../../models/sandbox/devices/useRunners";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
@@ -28,8 +27,6 @@ export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>, active: Maybe
         const conversation = toValue(of);
         return toValue(active) && !conversation.registered.value && conversation.box.value === undefined && ready.value.length > 0;
     });
-    // compat(daemon<1.436.0): no GET /offload/fleet; such a daemon answers each draft's advice whole, one read per draft.
-    const split = computed(() => supportsRoute(`offload.fleet`));
     const session = () => {
         const conversation = toValue(of);
         return {
@@ -40,36 +37,22 @@ export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>, active: Maybe
     };
     const { query: fleetQuery } = useSandboxQuery({
         ...rpcQuery(`offload.fleet`, undefined, { unpersisted: true, background: true }),
-        enabled: computed(() => open.value && split.value),
-        // allow(product-polling): runners' load is sampled on their machines, and nothing pushes it; only while the split is open
+        enabled: open,
+        // allow(product-polling): runners' load is sampled on their machines, and nothing pushes it; only while the strip is open
         refetchInterval: POLL_MS,
     });
     const { query: fitQuery } = useSandboxQuery({
         ...rpcQuery(`offload.fit`, session, { unpersisted: true, background: true }),
-        enabled: computed(() => open.value && split.value),
+        enabled: open,
         // A model switched on the draft keeps the last answer until the new one lands, a moment later, rather than
         // the strip blinking out and back.
         placeholderData: keepPreviousData,
     });
-    const { query: wholeQuery } = useSandboxQuery({
-        ...rpcQuery(`offload.placement`, session, { unpersisted: true, background: true }),
-        enabled: computed(() => open.value && !split.value),
-        // allow(product-polling): runners' load is sampled on their machines, and nothing pushes it; only while the strip is open
-        refetchInterval: POLL_MS,
-    });
     // Undefined while closed, so a registered conversation never shows a stale verdict from its draft days.
-    const fleet = computed(() => {
-        if (!open.value) {
-            return undefined;
-        }
-        return split.value ? fleetQuery.data.value : wholeQuery.data.value;
-    });
+    const fleet = computed(() => (open.value ? fleetQuery.data.value : undefined));
     const advice = computed(() => {
         if (!open.value) {
             return undefined;
-        }
-        if (!split.value) {
-            return wholeQuery.data.value;
         }
         const machines = fleetQuery.data.value;
         const fit = fitQuery.data.value;

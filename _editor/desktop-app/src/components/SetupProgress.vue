@@ -21,8 +21,7 @@ const listOpen = ref(false);
 const logEnd = ref<HTMLElement | undefined>(undefined);
 
 const lines = computed(() => props.events.flatMap((event) => (event.kind === `line` ? [event] : [])));
-const exit = computed(() => props.events.find((event) => event.kind === `exit`));
-const stoppedShort = computed(() => exit.value?.kind === `exit` && !exit.value.ok);
+const stoppedShort = computed(() => props.view.steps.some((step) => step.state === `stopped`));
 // A non-zero exit isn't automatically a failure: a Windows install's first pass exits non-zero by design (it
 // reports what it would change and stops), which App.vue also accounts for. Nor is one with a requirements card
 // above it explaining what to do: that card is the message, and a red bar and a log under it would be this
@@ -39,7 +38,7 @@ const done = computed(() => props.view.steps.every((step) => step.state === `don
 const at = computed(() => props.view.steps.find((step) => step.state === `running`) ?? props.view.steps.find((step) => step.state !== `done`));
 // Nothing has reported yet: the first step is next, not under way.
 const started = computed(() => props.view.steps.some((step) => step.state !== `waiting`));
-// Survives a stop, unlike `view.position`, which is the wire report's and goes quiet the moment a run ends.
+// Survives a stop, unlike the report's own (told.rs `report_of`), which goes quiet the moment a run ends.
 const position = computed(() =>
     at.value === undefined
         ? undefined

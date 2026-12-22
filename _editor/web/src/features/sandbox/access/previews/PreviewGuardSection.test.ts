@@ -1,6 +1,5 @@
 // The Previews group on the Access tab's Sign-in part: who may open this sandbox's previews, the choice of whoever runs
 // people and access, what everyone else reads of it, and that a daemon older than the guard draws no group at all.
-import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import { type PreviewGuard, PreviewGuardSchema } from "@intentic/sandbox-contract/schemas/ports";
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
@@ -143,12 +142,4 @@ it(`says the guard could not be read, and draws no choice, rather than showing p
     expect(shown()).toContain(`The access store is unreadable.`);
     expect(picker()).toBeNull();
     expect(shown()).not.toContain(`Anyone with the address`);
-});
-
-it(`draws nothing, and asks nothing, of a daemon older than the guard`, async () => {
-    setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`ports.preview`)));
-    await mount();
-
-    expect(document.body.querySelector(`[data-setting="access-previews"]`)).toBeNull();
-    expect(readGuard).not.toHaveBeenCalled();
 });

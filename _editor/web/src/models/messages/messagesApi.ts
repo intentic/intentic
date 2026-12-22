@@ -29,10 +29,10 @@ import { daemonContactPairingApi } from "../../components/contactPairing";
 
 // THE MESSAGES TAB'S ONE SEAM to the daemon: every s2s route the tab calls, by what it does. The real one is the
 // contract's `identity`, `directory`, `contacts` and `messages` procedures; the one file route answers bytes, read with
-// `sandboxBlob` at the path the route table spells. A pairing's far half is
-// posted on the other sandbox under the reader's session there (components/contactPairing.ts, shared with the link
-// pairing and the route card), as the listing's platform calls are on a sandbox just attached (`listingApiAt`). Injected
-// through MESSAGES_API so a suite hands a composable its fake.
+// `sandboxBlob` at the path the route table spells. A pairing's far half is posted on the other sandbox under the
+// reader's session there (components/contactPairing.ts, shared with a conversation's contact and route cards), as the
+// listing's platform calls are on a sandbox just attached (`listingApiAt`). Injected through MESSAGES_API so a suite
+// hands a composable its fake.
 
 // What each write takes, as the procedure's own input schema reads it (defaults left to the daemon), less the id its path names.
 export type S2sMessageSendInput = ProcedureInput<`messages.send`>;
@@ -140,7 +140,7 @@ const sandboxMessagesApi: MessagesApi = {
     trustKey: (id, fingerprint) => sandboxRpc.contacts.trustKey({ id, fingerprint }),
     tasks: () => sandboxRpc.contacts.tasks(),
     decideTask: (contact, request, approve) => sandboxRpc.contacts.decideTask({ id: contact, request, approve }),
-    // Pairing's own four calls (components/contactPairing.ts), which the link pairing and the route card make too.
+    // Pairing's own four calls (components/contactPairing.ts), which a conversation's contact and route cards make too.
     ...daemonContactPairingApi,
     addDomain: (domain) => sandboxRpc.identity.addDomain({ domain }),
     removeDomain: (domain) => sandboxRpc.identity.removeDomain({ domain }),

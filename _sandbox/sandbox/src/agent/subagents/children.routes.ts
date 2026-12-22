@@ -62,11 +62,11 @@ const WAIT_MAX_S = 1800;
 
 const CancelBodySchema = z.object({ child: z.string().min(1) });
 
-// A task for another sandbox (`contacts task`): the contact, older sandbox or sandbox the person is in that `to` names, the
-// whole task, and its one-line name.
+// A task for another sandbox (`contacts task`): the contact or sandbox the person is in that `to` names, the whole task,
+// and its one-line name.
 const DelegateBodySchema = z.object({
     to: z.string().min(1),
-    // As the person this conversation acts for: their own contact there first, else their route (`contacts task
+    // As the person this conversation acts for: over their own contact there (`contacts task
     // --as-me`, links/linked-destinations.ts).
     via: z.literal("person").optional(),
     task: z.string().min(1),
@@ -329,13 +329,13 @@ const createChildrenRoutes = (services: Services) => ({
         const result = await supervisor.answer(child, answers);
         return c.json(result, result.ok ? 200 : 409);
     },
-    /** POST /children/delegate — hand a task to another sandbox: a contact, an older sandbox's link card, or the person's own route. */
+    /** POST /children/delegate — hand a task to another sandbox: a contact, or one the person this conversation acts for is in. */
     delegate: async (c: Context<AppEnv>): Promise<Response> => {
         const conversationId = conversationOf(c);
         if (conversationId === undefined) {
             return c.json({ ok: false, message: "No conversation to file the task under: this shell carries no turn stamp (INTENTIC_TURN_OWNER is unset)." }, 400);
         }
-        // The same gate a link card's `delegate` asks: its turn's arming, and a spawned child's hand-offs staying with the lead.
+        // Its turn's arming, and a spawned child's hand-offs staying with the lead.
         const refusal = handOffRefusal(services.conversations, conversationId);
         const supervisor = supervisorFor(services.conversations, conversationId);
         if (refusal !== undefined || supervisor === undefined) {
@@ -349,15 +349,6 @@ const createChildrenRoutes = (services: Services) => ({
         const result = await supervisor.delegate({ to: parsed.data.to, via: parsed.data.via, task: parsed.data.task, description: parsed.data.description });
         // A refusal that raised a card asking a person (their pairing) is a need left open, as `capabilities request` answers one.
         return c.json(result, result.ok ? 200 : result.open === undefined ? 409 : 202);
-    },
-    /** GET /children/links — the older sandboxes' link cards this conversation's turn may hand work to, and whether each answers. */
-    links: async (c: Context<AppEnv>): Promise<Response> => {
-        const conversationId = conversationOf(c);
-        const supervisor = conversationId === undefined ? undefined : supervisorFor(services.conversations, conversationId);
-        if (supervisor === undefined) {
-            return c.json({ ok: false, message: "This conversation may not hand work on: no turn with full agency has run on it." }, 403);
-        }
-        return c.json({ ok: true, links: await supervisor.links() });
     },
     /** GET /children — this conversation's children, every kind, live first. */
     list: async (c: Context<AppEnv>): Promise<Response> => {
@@ -389,9 +380,8 @@ export const childrenRawRoutes = defineRawRoutes((services: Services) => {
         "POST /children/cancel": provenOrNone(childrenRoutes.cancel),
         "POST /children/merge": provenOrNone(childrenRoutes.merge),
         "POST /children/settle": provenOrNone(childrenRoutes.settle),
-        // A task handed to another of the owner's sandboxes over a link card, and which ones this turn may hand work to.
+        // A task handed to another sandbox, a contact.
         "POST /children/delegate": provenOrNone(childrenRoutes.delegate),
-        "GET /children/links": provenOrNone(childrenRoutes.links),
         "GET /children": provenOrNone(childrenRoutes.list),
     };
 });

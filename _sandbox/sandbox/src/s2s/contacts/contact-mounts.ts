@@ -16,8 +16,8 @@ import { contactTaskTools } from "../tasks/task-tools.js";
 import type { ContactRow } from "./contacts-store.js";
 
 /* EACH CONTACT AS A TURN SEES IT (2026-11-27): one tool server per accepted contact this turn may use, named after it
- * (`mcp__<contact>__…`, sanitised as a card's id), mounted on the turn's lease beside the linked sandboxes'
- * (links/link-mounts.ts). What the server carries is composed from tool groups, each adding the tools the contact gives
+ * (`mcp__<contact>__…`, sanitised as a card's id), mounted on the turn's lease beside its computers'. What the
+ * server carries is composed from tool groups, each adding the tools the contact gives
  * this sandbox the grant for; a contact for which no group adds anything is not mounted at all.
  *
  * THE EXTENSION POINT is CONTACT_TOOL_GROUPS: a `ContactToolGroup` takes the contact and the turn and answers its tools.

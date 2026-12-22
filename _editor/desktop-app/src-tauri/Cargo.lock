@@ -1950,6 +1950,7 @@ dependencies = [
  "libc",
  "libloading",
  "pq-suite",
+ "regex",
  "reqwest",
  "rust-ini",
  "rustls",

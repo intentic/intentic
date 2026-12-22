@@ -25,8 +25,8 @@ test(`a launch is pinned to the workspace, on a PC hosting nothing, with no setu
     // The workspace opens only where it last listed a sandbox (desktop-app state.rs `opening`).
     expect(JSON.parse(state.get(`roster.json`) ?? `{}`).sandboxes).toHaveLength(1);
     expect(JSON.parse(state.get(`hosts-sandboxes.json`) ?? `null`)).toBe(false);
-    expect(state.has(`resume-setup.json`)).toBe(true);
-    expect(state.get(`resume-setup.json`)).toBeUndefined();
+    expect(state.has(`handed-setup.json`)).toBe(true);
+    expect(state.get(`handed-setup.json`)).toBeUndefined();
     expect(JSON.parse(state.get(`settings.json`) ?? `{}`)).toEqual({ appUrl: `http://127.0.0.1:4000`, platformUrl: `http://127.0.0.1:4000` });
     // The marker the app reads its analytics' `internal: true` from (desktop-app launch.rs INTERNAL_FILE).
     expect(state.get(`telemetry-internal`)).toBe(`1\n`);
@@ -37,23 +37,23 @@ test(`a launch is pinned to the workspace, on a PC hosting nothing, with no setu
 test(`pinned files are written or removed, and put back exactly as they were`, async () => {
     const dir = await directory();
     await writeFile(join(dir, `hosts-sandboxes.json`), `true`);
-    await writeFile(join(dir, `resume-setup.json`), `{"args":{}}`);
+    await writeFile(join(dir, `handed-setup.json`), `{"args":{}}`);
     const restore = await pinFiles(
         dir,
         new Map([
             [`hosts-sandboxes.json`, `false`],
-            [`resume-setup.json`, undefined],
+            [`handed-setup.json`, undefined],
             [`last-face.json`, `"workspace"`],
         ]),
     );
     expect(await readFile(join(dir, `hosts-sandboxes.json`), `utf8`)).toBe(`false`);
-    expect(existsSync(join(dir, `resume-setup.json`))).toBe(false);
+    expect(existsSync(join(dir, `handed-setup.json`))).toBe(false);
     expect(await readFile(join(dir, `last-face.json`), `utf8`)).toBe(`"workspace"`);
     // The app writes its own state while the tier runs; what was there before the run still comes back.
     await writeFile(join(dir, `last-face.json`), `"home"`);
     await restore();
     expect(await readFile(join(dir, `hosts-sandboxes.json`), `utf8`)).toBe(`true`);
-    expect(await readFile(join(dir, `resume-setup.json`), `utf8`)).toBe(`{"args":{}}`);
+    expect(await readFile(join(dir, `handed-setup.json`), `utf8`)).toBe(`{"args":{}}`);
     expect(existsSync(join(dir, `last-face.json`))).toBe(false);
 });
 
@@ -73,7 +73,7 @@ test(`files are put back after the uninstall took their directory, and an absent
     expect(await readFile(join(kept, `settings.json`), `utf8`)).toBe(`{"appUrl":"x"}`);
 
     const never = join(parent, `never`);
-    const restoreNever = await pinFiles(never, new Map([[`resume-setup.json`, undefined]]));
+    const restoreNever = await pinFiles(never, new Map([[`handed-setup.json`, undefined]]));
     await restoreNever();
     expect(existsSync(never)).toBe(false);
 });

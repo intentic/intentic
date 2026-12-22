@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, Webview};
 
+use crate::handed_setup::HandedSetups;
+use crate::install_funnel::Ending;
 use crate::project::{Made, Minted};
 use crate::scripts::{Heard, Stream};
 use crate::setup_link::{NoticeArgs, NoticeKind, SetupArgs};
@@ -21,7 +23,8 @@ use crate::state::{AppState, SessionEnd};
 
 /// What every window hears on each change: every folder's record.
 pub const EVENT: &str = "desktop://folder-setups";
-/// Every folder setup's run id begins so (`folder-setup:<key>`): a Quit stops them, and the next launch runs one again.
+/// Every folder setup's id begins so (`folder-setup:<key>`), its run's with it: a Quit stops them, and the next launch
+/// runs one again.
 pub const RUN_PREFIX: &str = "folder-setup:";
 /// The records, in the app's config folder.
 const FILE: &str = "folder-setups.json";
@@ -84,6 +87,8 @@ pub enum Standing {
     Ready,
     /// Making it stopped, and why.
     Failed { reason: String },
+    /// The reader stopped it (a setup handed over: a folder's is never stopped from its card).
+    Stopped,
     /// A setup the last quit cut short, about to run again on the same row.
     Interrupted,
 }
@@ -107,6 +112,7 @@ impl Standing {
             Standing::Copying => "copying",
             Standing::Ready => "ready",
             Standing::Failed { .. } => "failed",
+            Standing::Stopped => "stopped",
             Standing::Interrupted => "interrupted",
         }
     }
@@ -114,17 +120,29 @@ impl Standing {
     /// Whether the folder is still on its way to its sandbox: in line, being made, or its first copy under way. A
     /// folder on its way is never asked into a second sandbox, and one inside or around it is turned away (project.rs).
     pub fn on_its_way(&self) -> bool {
-        !matches!(self, Standing::Ready | Standing::Failed { .. })
+        !matches!(
+            self,
+            Standing::Ready | Standing::Failed { .. } | Standing::Stopped
+        )
     }
 }
 
-/// One folder's line of `folder-setups.json`, and what its windows are sent.
+/// One setup: a folder's line of `folder-setups.json`, which is also what its windows are sent, or what a setup handed
+/// over keeps (handed_setup.rs).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Record {
-    /// The folder, as its windows are told it (local.rs face `path`).
-    pub path: String,
-    /// Its name inside its sandbox's `/work` (sandbox-contract's `projectDirNameFor`).
+    /// The setup's own id, and its process's on both faces' rails: `folder-setup:<key>` for a folder's ([`id_of`]),
+    /// `sandbox-setup:<sandbox>` for one handed over. A line from before 2026-12-22 has none and is its folder's
+    /// ([`settle_on_launch`]).
+    #[serde(default)]
+    pub id: String,
+    /// The folder whose sandbox is made, as its windows are told it (local.rs face `path`); none for a setup handed over.
+    /// Everything after `made` (the first copy, what holds it, the page put up for it) is a folder's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The folder's name inside its sandbox's `/work` (sandbox-contract's `projectDirNameFor`); a handed-over setup's is
+    /// its sandbox's own.
     pub name: String,
     #[serde(flatten)]
     pub standing: Standing,
@@ -335,9 +353,15 @@ pub fn decide(record: &Record, facts: &Facts) -> Decision {
         (Standing::Waiting { .. }, _) if record.resume_on_launch && facts.launch => {
             return Decision::Create { consent: true };
         }
+        // Agreed to, and in line behind another setup since ([`wait_behind`]).
+        (Standing::Queued { .. }, _) if record.resume_on_launch => {
+            return Decision::Create { consent: true };
+        }
         // The reader's go-ahead on the card: the consented run (or this PC's own setup) sees to Docker itself.
         (Standing::Waiting { .. }, Some(true)) => return Decision::Create { consent: true },
-        (Standing::Waiting { .. } | Standing::Failed { .. }, None) => return Decision::Keep,
+        (Standing::Waiting { .. } | Standing::Failed { .. } | Standing::Stopped, None) => {
+            return Decision::Keep
+        }
         _ => {}
     }
     if facts.docker.is_err() && facts.pc == Pc::SettingUp {
@@ -420,7 +444,7 @@ pub fn discards_row(record: &Record, container: Container) -> bool {
 fn asks_the_machine(record: &Record, asked: Option<Ask>, launch: bool) -> bool {
     match record.standing {
         Standing::Waiting { .. } => asked.is_some() || (record.resume_on_launch && launch),
-        Standing::Failed { .. } => asked.is_some(),
+        Standing::Failed { .. } | Standing::Stopped => asked.is_some(),
         Standing::Copying | Standing::Ready => false,
         _ => true,
     }
@@ -429,6 +453,7 @@ fn asks_the_machine(record: &Record, asked: Option<Ask>, launch: bool) -> bool {
 /// The record started over for another account: the folder and its name stay, nothing of the row does. Pure.
 pub fn reset_for(record: &Record) -> Record {
     Record {
+        id: record.id.clone(),
         path: record.path.clone(),
         name: record.name.clone(),
         asked_at: record.asked_at,
@@ -438,9 +463,13 @@ pub fn reset_for(record: &Record) -> Record {
 }
 
 /// The records as a launch finds them: folders whose first copy finished are nobody's news any more, and a setup cut
-/// short stays `creating`, for the first round to run again. Pure.
+/// short stays `creating`, for the first round to run again. A line from before a setup had an id of its own is its
+/// folder's. Pure.
 pub fn settle_on_launch(records: &mut Vec<Record>) {
-    records.retain(|record| record.standing != Standing::Ready);
+    records.retain(|record| record.standing != Standing::Ready && record.path.is_some());
+    for record in records.iter_mut().filter(|record| record.id.is_empty()) {
+        record.id = record.path.as_deref().map(id_of).unwrap_or_default();
+    }
 }
 
 /// How long the supervisor rests between rounds: briskly while a copy runs or a folder waits its turn, often while
@@ -579,7 +608,7 @@ pub fn sandbox_name_for(folder_name: &str, dir: &str) -> String {
     }
 }
 
-/// A short, stable key for a folder: its run id and its lock file's name. Pure.
+/// A short, stable key for a folder: its setup's id and its lock file's name. Pure.
 pub fn key_of(path: &str) -> String {
     let digest = Sha256::digest(path.as_bytes());
     digest
@@ -589,8 +618,8 @@ pub fn key_of(path: &str) -> String {
         .collect()
 }
 
-/// The run id a folder's setup streams under.
-pub fn run_id(path: &str) -> String {
+/// A folder's setup's id, which its run streams under too.
+pub fn id_of(path: &str) -> String {
     format!("{RUN_PREFIX}{}", key_of(path))
 }
 
@@ -693,12 +722,12 @@ pub fn kick() {
     bell.notify_all();
 }
 
-fn ask(path: &str, asked: Ask) {
+fn ask(id: &str, asked: Ask) {
     let (wake, bell) = &*WAKE;
     if let Ok(mut wake) = wake.lock() {
         wake.kicked = true;
-        wake.asked.retain(|(held, _)| held != path);
-        wake.asked.push((path.to_string(), asked));
+        wake.asked.retain(|(held, _)| held != id);
+        wake.asked.push((id.to_string(), asked));
     }
     bell.notify_all();
 }
@@ -715,7 +744,7 @@ pub fn signed_in(app: &AppHandle) {
     *SIGNED_IN_AT.lock().unwrap() = Some(Instant::now());
     for record in all(app) {
         if record.standing == Standing::SignedOut {
-            update(app, &record.path, |record| {
+            update(app, &record.id, |record| {
                 record.standing = Standing::SignedIn;
             });
         }
@@ -750,16 +779,23 @@ pub fn all(app: &AppHandle) -> Vec<Record> {
     app.state::<FolderSetups>().records.lock().unwrap().clone()
 }
 
+/// The folder's record under `id`.
+fn find(app: &AppHandle, id: &str) -> Option<Record> {
+    all(app).into_iter().find(|record| record.id == id)
+}
+
 /// The record of the folder at `root`, by the path its windows are told, or the same folder spelled another way.
 pub fn of_folder(app: &AppHandle, root: &Path) -> Option<Record> {
     let shown = root.display().to_string();
     let records = all(app);
     records
         .iter()
-        .find(|record| record.path == shown)
+        .find(|record| record.path.as_deref() == Some(shown.as_str()))
         .or_else(|| {
             records.iter().find(|record| {
-                crate::project::folder_paths_same(Path::new(&record.path), root, cfg!(windows))
+                record.path.as_deref().is_some_and(|path| {
+                    crate::project::folder_paths_same(Path::new(path), root, cfg!(windows))
+                })
             })
         })
         .cloned()
@@ -770,7 +806,7 @@ pub fn on_their_way(app: &AppHandle) -> Vec<PathBuf> {
     all(app)
         .into_iter()
         .filter(|record| record.standing.on_its_way())
-        .map(|record| PathBuf::from(record.path))
+        .filter_map(|record| record.path.map(PathBuf::from))
         .collect()
 }
 
@@ -780,7 +816,7 @@ pub fn underway(app: &AppHandle) -> bool {
     all(app).iter().any(|record| record.standing.on_its_way())
 }
 
-/// Whether a folder's setup is running right now (a handed-over setup waits its turn: commands.rs `setup_run`).
+/// Whether a folder's setup is running right now: other work on this docker gives way to it (onboarding.rs, agent_install.rs).
 pub fn running() -> bool {
     crate::scripts::running_ids()
         .iter()
@@ -826,12 +862,17 @@ pub(crate) fn process_of(
         Standing::Creating { .. } | Standing::Copying => ("running", None, &[]),
         Standing::SignedOut => ("waiting", Some("answer"), &["sign-in-again", "dismiss"]),
         Standing::NeedsDocker { .. } => ("waiting", Some("answer"), &["retry", "dismiss"]),
-        Standing::Waiting { waiting_for } => match waiting_for {
-            WaitingFor::Consent => ("waiting", Some("consent"), &["consent", "dismiss"]),
-            WaitingFor::Restart => ("waiting", Some("restart"), &["restart-now", "dismiss"]),
-            WaitingFor::SignOut => ("waiting", Some("signOut"), &["sign-out", "dismiss"]),
-        },
-        Standing::Failed { .. } => ("failed", None, &["retry", "dismiss"]),
+        Standing::Waiting { waiting_for } => (
+            "waiting",
+            Some(waiting_for.word()),
+            match waiting_for {
+                WaitingFor::Consent => &["consent", "dismiss"],
+                WaitingFor::Restart => &["restart-now", "dismiss"],
+                WaitingFor::SignOut => &["sign-out", "dismiss"],
+                WaitingFor::PcSetup => &["dismiss"],
+            },
+        ),
+        Standing::Failed { .. } | Standing::Stopped => ("failed", None, &["retry", "dismiss"]),
         Standing::Ready
             if known.is_some_and(|known| {
                 known.state != "done" || known.actions.iter().any(|act| act == "open")
@@ -841,15 +882,18 @@ pub(crate) fn process_of(
         }
         Standing::Ready => return None,
     };
-    let mut report =
-        crate::processes::ProcessReport::of("folder-setup", &key_of(&record.path), state);
+    let mut report = crate::processes::ProcessReport::of(
+        "folder-setup",
+        record.id.trim_start_matches(RUN_PREFIX),
+        state,
+    );
     report.subject = Some(
         record
             .sandbox_name
             .clone()
             .unwrap_or_else(|| record.name.clone()),
     );
-    report.folder = Some(record.path.clone());
+    report.folder.clone_from(&record.path);
     report.sandbox_id = record.sandbox_id.clone();
     report.waiting_for = waiting_for.map(str::to_string);
     report.actions = actions.iter().map(|act| (*act).to_string()).collect();
@@ -897,8 +941,7 @@ pub(crate) fn process_of(
 fn report_processes(app: &AppHandle, records: &[Record]) {
     let mut kept = Vec::new();
     for record in records {
-        let id = format!("folder-setup:{}", key_of(&record.path));
-        let known = crate::processes::get(app, &id);
+        let known = crate::processes::get(app, &record.id);
         if let Some(report) = process_of(record, known.as_ref()) {
             kept.push(report.id.clone());
             crate::processes::report(app, report);
@@ -909,17 +952,16 @@ fn report_processes(app: &AppHandle, records: &[Record]) {
 
 /// The reader's answer on a folder's tile, given in either face (processes.rs `act`). The Open of a folder whose sandbox
 /// is ready answers where it goes, for the press to take the reader there; everything else is done here.
-pub fn act(app: &AppHandle, path: &str, act: &str) -> Option<String> {
-    let record = all(app).into_iter().find(|record| record.path == path)?;
-    let id = format!("folder-setup:{}", key_of(path));
+pub fn act(app: &AppHandle, id: &str, act: &str) -> Option<String> {
+    let record = find(app, id)?;
     match act {
         "open" => {
             let sandbox = record.sandbox_id.as_deref()?;
-            crate::processes::clear(app, &id);
+            crate::processes::clear(app, id);
             return Some(crate::project::project_path(sandbox, &record.name));
         }
-        "retry" => ask(path, Ask::Retry { consent: false }),
-        "consent" => ask(path, Ask::Retry { consent: true }),
+        "retry" => ask(id, Ask::Retry { consent: false }),
+        "consent" => ask(id, Ask::Retry { consent: true }),
         "sign-in-again" => {
             if let Err(error) = crate::auth::start(app, false, None) {
                 eprintln!("{error}");
@@ -931,16 +973,16 @@ pub fn act(app: &AppHandle, path: &str, act: &str) -> Option<String> {
             } else {
                 SessionEnd::SignOut
             };
-            update(app, path, |record| {
+            update(app, id, |record| {
                 record.resume_on_launch = true;
                 record.consented = true;
             });
             if let Err(error) = crate::commands::end_session(how) {
                 eprintln!("intentic: Windows could not be asked to end the session: {error}");
-                update(app, path, |record| record.resume_on_launch = false);
+                update(app, id, |record| record.resume_on_launch = false);
             }
         }
-        "dismiss" if record.standing == Standing::Ready => crate::processes::clear(app, &id),
+        "dismiss" if record.standing == Standing::Ready => crate::processes::clear(app, id),
         "dismiss"
             if !matches!(
                 record.standing,
@@ -948,12 +990,12 @@ pub fn act(app: &AppHandle, path: &str, act: &str) -> Option<String> {
             ) =>
         {
             let app = app.clone();
-            let path = path.to_string();
+            let id = id.to_string();
             tauri::async_runtime::spawn_blocking(move || {
                 if let Some(session) = any_window(&app) {
-                    discard_unannounced(&app, &session, &path);
+                    discard_unannounced(&app, &session, &id);
                 }
-                forget(&app, &path);
+                forget(&app, &id);
             });
         }
         _ => {}
@@ -962,12 +1004,12 @@ pub fn act(app: &AppHandle, path: &str, act: &str) -> Option<String> {
 }
 
 /// One change to a folder's record: written, sent to every window, and a notification put up when it is news.
-/// Answers the record as it is now, or none when there is no record for `path`.
-fn update(app: &AppHandle, path: &str, change: impl FnOnce(&mut Record)) -> Option<Record> {
+/// Answers the record as it is now, or none when there is none under `id`.
+fn update(app: &AppHandle, id: &str, change: impl FnOnce(&mut Record)) -> Option<Record> {
     let held = app.state::<FolderSetups>();
     let (before, after, records) = {
         let mut records = held.records.lock().unwrap();
-        let record = records.iter_mut().find(|record| record.path == path)?;
+        let record = records.iter_mut().find(|record| record.id == id)?;
         let before = record.clone();
         change(record);
         if *record == before {
@@ -998,17 +1040,18 @@ fn update(app: &AppHandle, path: &str, change: impl FnOnce(&mut Record)) -> Opti
 /// A folder asked for, put in line (or brought back into line after a failure), or left where it is when it is on its
 /// way already. Answers its record.
 fn upsert(app: &AppHandle, path: &str, name: &str) -> Record {
+    let id = id_of(path);
     let held = app.state::<FolderSetups>();
     let existing = held
         .records
         .lock()
         .unwrap()
         .iter()
-        .find(|record| record.path == path)
+        .find(|record| record.id == id)
         .cloned();
     match existing {
         Some(record) if record.standing.on_its_way() => record,
-        Some(record) => update(app, path, |record| {
+        Some(record) => update(app, &id, |record| {
             // Asked afresh after a failure, or after a folder that was in (its pairing since let go of): in line again,
             // on the same row when it has one.
             record.standing = Standing::default();
@@ -1023,7 +1066,8 @@ fn upsert(app: &AppHandle, path: &str, name: &str) -> Record {
         .unwrap_or(record),
         None => {
             let record = Record {
-                path: path.to_string(),
+                id,
+                path: Some(path.to_string()),
                 name: name.to_string(),
                 asked_at: now_ms(),
                 updated_at: now_ms(),
@@ -1042,11 +1086,11 @@ fn upsert(app: &AppHandle, path: &str, name: &str) -> Record {
 }
 
 /// A folder's record forgotten.
-fn forget(app: &AppHandle, path: &str) {
+fn forget(app: &AppHandle, id: &str) {
     let held = app.state::<FolderSetups>();
     let records = {
         let mut records = held.records.lock().unwrap();
-        records.retain(|record| record.path != path);
+        records.retain(|record| record.id != id);
         crate::state::write_json(&held.path, &*records);
         records.clone()
     };
@@ -1066,7 +1110,10 @@ fn notify(app: &AppHandle, record: &Record) {
         return;
     }
     let name = &record.name;
-    let folder = Some(format!("{}{}", crate::notice::FOLDER, record.path));
+    let folder = record
+        .path
+        .as_ref()
+        .map(|path| format!("{}{path}", crate::notice::FOLDER));
     let (kind, title, body, path) = match &record.standing {
         Standing::Ready => (
             NoticeKind::Finished,
@@ -1108,7 +1155,7 @@ fn notify(app: &AppHandle, record: &Record) {
     crate::notice::show(
         app,
         NoticeArgs {
-            key: format!("folder-setup:{}", key_of(&record.path)),
+            key: record.id.clone(),
             kind,
             title,
             body: Some(body).filter(|body| !body.is_empty()),
@@ -1140,26 +1187,85 @@ fn supervise(app: &AppHandle) {
     loop {
         round(app, launch, &asked);
         launch = false;
-        asked = rest(pause_for(&all(app)));
+        let handed = app.state::<HandedSetups>().pause();
+        asked = rest(pause_for(&all(app)).min(handed));
     }
 }
 
-/// One round: each folder decided in the order it was asked, one setup made per round, then the first copies.
+/// Whether a folder's setup would start as soon as this computer's docker is free, with nothing else to find out. Pure.
+fn takes_a_turn(record: &Record) -> bool {
+    matches!(
+        record.standing,
+        Standing::Queued { .. } | Standing::Interrupted | Standing::Creating { .. }
+    )
+}
+
+/// In line behind the setup `first`: the go-ahead it had, from its reader or before a restart, is kept for its turn. Pure.
+fn wait_behind(held: &mut Record, first: &str, consent: bool) {
+    let agreed = matches!(held.standing, Standing::Waiting { .. }) && consent;
+    held.resume_on_launch |= agreed;
+    held.standing = Standing::Queued {
+        behind: Some(first.to_string()),
+    };
+}
+
+/// Whether a run started on This device's page has this computer's docker: a sandbox started, recreated, removed or fixed,
+/// or a sync being set up. A setup handed over waits for it.
+fn page_run() -> bool {
+    const RUNS: [&str; 5] = ["power:", "recreate:", "remove:", "sync-setup", "fix"];
+    let ids = crate::scripts::running_ids();
+    ids.iter()
+        .any(|id| RUNS.iter().any(|run| id.starts_with(run)))
+}
+
+/// The turns of the setups handed over (handed_setup.rs), which go ahead of the folders'. At most one is started, on a
+/// thread of its own, so the folders' first copies are followed meanwhile. Answers the one that has this computer's
+/// docker, by name.
+fn handed_turns(app: &AppHandle) -> Option<String> {
+    let handed = app.state::<HandedSetups>();
+    let mut going = handed.going();
+    for id in handed.in_line() {
+        let behind = match &going {
+            Some(first) => Some(Some(first.as_str())),
+            None => page_run().then_some(None),
+        };
+        let Some(work) = handed.turn(&id, behind) else {
+            continue;
+        };
+        going = going.or(work.going);
+        let spawned = std::thread::Builder::new()
+            .name("handed-setup".into())
+            .spawn(work.go);
+        if let Err(error) = spawned {
+            eprintln!("intentic: no thread for a setup handed over: {error}");
+        }
+    }
+    going
+}
+
+/// One round: the setups handed over take their turns, then each folder is decided in the order it was asked, one setup
+/// made per round, then the first copies.
 fn round(app: &AppHandle, launch: bool, asked: &[(String, Ask)]) {
-    let account = account_for_round(app, &all(app));
+    let mut made = handed_turns(app);
+    let mut records = all(app);
+    records.sort_by_key(|record| record.asked_at);
+    if let Some(first) = &made {
+        for record in records.extract_if(.., |record| takes_a_turn(record)) {
+            update(app, &record.id, |held| wait_behind(held, first, false));
+        }
+    }
+    let account = account_for_round(app, &records);
     let pc = Pc::now();
     let just_signed_in = SIGNED_IN_AT
         .lock()
         .unwrap()
         .is_some_and(|at| at.elapsed() < SIGNED_IN_GRACE);
     let mut docker: Option<Result<(), DockerReason>> = None;
-    let mut made: Option<String> = None;
-    let mut records = all(app);
-    records.sort_by_key(|record| record.asked_at);
+    let mut created = false;
     for record in records {
         let wanted = asked
             .iter()
-            .find(|(path, _)| *path == record.path)
+            .find(|(id, _)| *id == record.id)
             .map(|(_, ask)| *ask);
         let looked = account.is_some() && asks_the_machine(&record, wanted, launch);
         let docker_now = if looked {
@@ -1178,25 +1284,20 @@ fn round(app: &AppHandle, launch: bool, asked: &[(String, Ask)]) {
         match decide(&record, &facts) {
             Decision::Keep => {}
             Decision::Become(standing) => {
-                update(app, &record.path, |held| held.standing = standing);
+                update(app, &record.id, |held| held.standing = standing);
             }
             Decision::Reset => {
-                update(app, &record.path, |held| *held = reset_for(held));
+                update(app, &record.id, |held| *held = reset_for(held));
                 kick();
             }
             Decision::Create { consent } | Decision::Resume { consent } => {
                 // One setup at a time on this docker: the rest wait their turn, saying behind whom.
                 if let Some(first) = &made {
-                    let behind = Some(first.clone());
-                    update(app, &record.path, |held| {
-                        if !matches!(held.standing, Standing::Waiting { .. }) {
-                            held.standing = Standing::Queued { behind };
-                        }
-                    });
+                    update(app, &record.id, |held| wait_behind(held, first, consent));
                     continue;
                 }
                 if matches!(record.standing, Standing::Creating { .. }) {
-                    update(app, &record.path, |held| {
+                    update(app, &record.id, |held| {
                         held.standing = Standing::Interrupted;
                     });
                     if facts.docker.is_err() && !record.resume_on_launch {
@@ -1205,12 +1306,13 @@ fn round(app: &AppHandle, launch: bool, asked: &[(String, Ask)]) {
                     }
                 }
                 made = Some(record.name.clone());
-                create(app, &record.path, consent);
+                created = true;
+                create(app, &record.id, consent);
                 docker = None;
             }
         }
     }
-    if made.is_some() {
+    if created {
         kick();
     }
     if all(app)
@@ -1290,59 +1392,40 @@ pub fn waits_on_account(record: &Record) -> bool {
 }
 
 /// A window whose webview holds the workspace's session (every window shares one browser profile, account.rs).
-fn any_window(app: &AppHandle) -> Option<Webview> {
+pub(crate) fn any_window(app: &AppHandle) -> Option<Webview> {
     app.get_webview(crate::windows::WORKSPACE)
         .or_else(|| app.get_webview(crate::windows::HOME))
         .or_else(|| app.webviews().into_values().next())
 }
 
-const WAITING_FOR_SETUP: &str = "Waiting for another sandbox's setup on this computer to finish.";
-
 /// Make the folder's sandbox, or finish making it: the row (when the record has none), its setup code, and the connect
 /// script with the folder as its project. BLOCKING, for minutes, on the supervisor's own thread.
-fn create(app: &AppHandle, path: &str, consent: bool) {
+fn create(app: &AppHandle, id: &str, consent: bool) {
+    let Some(path) = find(app, id).and_then(|record| record.path) else {
+        return;
+    };
     if crate::onboarding::start_pc_setup_if_needed(app, consent) {
-        update(app, path, |record| record.standing = pc_setting_up());
+        update(app, id, |record| record.standing = pc_setting_up());
         return;
     }
     let Some(window) = any_window(app) else {
         // No window to read the session from: the next round, once one is open.
         return;
     };
-    // A setup handed over from the workspace finishes first: both would drive the same docker.
-    let mut said = false;
-    while crate::scripts::is_running(crate::commands::SETUP_RUN) {
-        if !said {
-            update(app, path, |record| {
-                record.standing = Standing::Creating {
-                    phase: None,
-                    step: Some(WAITING_FOR_SETUP.to_string()),
-                    percent: 0,
-                    left: None,
-                };
-            });
-            said = true;
-        }
-        // Woken by the handed-over setup's end (scripts.rs `forget`).
-        let seen = crate::changes::seen();
-        if crate::scripts::is_running(crate::commands::SETUP_RUN) {
-            crate::changes::wait_past(seen, None);
-        }
-    }
     // The machine agent being put in place ahead (agent_install.rs): its download is the one this setup would make.
     crate::agent_install::wait();
     // A setup a crashed launch left running: followed to its end rather than raced, then the round decides again.
-    if follow_live_run(app, path) {
+    if follow_live_run(app, id) {
         kick();
         return;
     }
     let roster = app.state::<AppState>().roster();
     let Some(account) = roster.account.as_ref().map(|account| account.email.clone()) else {
-        update(app, path, |record| record.standing = Standing::SignedOut);
+        update(app, id, |record| record.standing = Standing::SignedOut);
         return;
     };
-    let folder = crate::project::folder_name(Path::new(path));
-    let Some(record) = update(app, path, |record| {
+    let folder = crate::project::folder_name(Path::new(&path));
+    let Some(record) = update(app, id, |record| {
         record.account = Some(account);
         record.attempt += 1;
         record.started_at = Some(now_ms());
@@ -1365,7 +1448,7 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
 
     let reused = record.sandbox_id.is_some();
     let sandbox_id = match record.sandbox_id.clone() {
-        Some(id) => id,
+        Some(sandbox) => sandbox,
         None => {
             let made = tauri::async_runtime::block_on(crate::account::platform_post(
                 app,
@@ -1374,15 +1457,19 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
                 &serde_json::json!({ "name": name }),
             ));
             match made.map(crate::project::made_row) {
-                Ok(Made::Row(id)) => {
-                    update(app, path, |record| record.sandbox_id = Some(id.clone()));
+                Ok(Made::Row(sandbox)) => {
+                    update(app, id, |record| record.sandbox_id = Some(sandbox.clone()));
                     // Listed at once, so the folder's sandbox is live before the workspace next lists the account's.
                     let state = app.state::<AppState>();
-                    state.remember_roster(crate::project::with_row(state.roster(), &id, &name));
-                    id
+                    state.remember_roster(crate::project::with_row(
+                        state.roster(),
+                        &sandbox,
+                        &name,
+                    ));
+                    sandbox
                 }
-                Ok(Made::SignedOut) => return signed_out(app, path),
-                Ok(Made::Refused(why)) | Err(why) => return failed(app, path, why),
+                Ok(Made::SignedOut) => return signed_out(app, id),
+                Ok(Made::Refused(why)) | Err(why) => return failed(app, id, why),
             }
         }
     };
@@ -1395,7 +1482,7 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
         .as_ref()
         .is_ok_and(|answered| row_gone(reused, answered))
     {
-        update(app, path, |record| {
+        update(app, id, |record| {
             record.sandbox_id = None;
             record.slug = None;
             record.hostname = None;
@@ -1411,7 +1498,7 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
             slug,
             hostname,
         }) => {
-            update(app, path, |record| {
+            update(app, id, |record| {
                 if slug.is_some() {
                     record.slug.clone_from(&slug);
                 }
@@ -1421,10 +1508,10 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
             });
             (code, slug)
         }
-        Ok(Minted::SignedOut) => return signed_out(app, path),
+        Ok(Minted::SignedOut) => return signed_out(app, id),
         Ok(Minted::Refused(why)) | Err(why) => {
-            discard_unannounced(app, &window, path);
-            return failed(app, path, why);
+            discard_unannounced(app, &window, id);
+            return failed(app, id, why);
         }
     };
 
@@ -1434,7 +1521,7 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
         sandbox_id: Some(sandbox_id.clone()),
         name: Some(name.clone()),
         cf_token: None,
-        sync_dir: Some(path.to_string()),
+        sync_dir: Some(path),
         platform_url: None,
         project: Some(record.name.clone()),
         slug: slug.clone(),
@@ -1446,16 +1533,16 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
 
     let progress = Arc::new(Mutex::new(Progress::new(image_ready)));
     let clock = Arc::new(Mutex::new(StepClock::default()));
-    let heard = hearing(app, path, &progress, Some(&clock));
+    let heard = hearing(app, id, &progress, Some(&clock));
     // The run lock is taken the moment the script starts, and given back however it ends.
-    let lock = lock_path(app, path);
+    let lock = lock_path(app, id);
     let spawned: crate::scripts::OnSpawn = {
         let lock = lock.clone();
         Box::new(move |child: &crate::scripts::Spawned| take_lock(&lock, child))
     };
     // The sandbox image, fetched ahead while this setup installs Docker (prefetch.rs), as a handed-over setup does.
     crate::prefetch::begin_for_setup(app, consent);
-    let ended = crate::scripts::run_heard(app, &run_id(path), script, Some(heard), Some(spawned));
+    let ended = crate::scripts::run_heard(app, id, script, Some(heard), Some(spawned));
     if let Some(lock) = &lock {
         let _ = std::fs::remove_file(lock);
     }
@@ -1474,25 +1561,29 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
         Ok(ended)
             if all(app)
                 .iter()
-                .any(|held| held.path == path && made_this_run(held)) =>
+                .any(|held| held.id == id && made_this_run(held)) =>
         {
             clock_out(app, &clock, if ended.success { "done" } else { "failed" });
-            update(app, path, |record| record.log_path = ended.log.clone());
-            if record_is(app, path, &Standing::Copying) {
+            update(app, id, |record| record.log_path = ended.log.clone());
+            if record_is(app, id, &Standing::Copying) {
                 let report = crate::bindings::refresh(app);
                 follow_copies(app, report.as_ref());
             }
         }
         Ok(ended) => {
             let standing = outcome(ended.success, ended.code, &progress);
-            clock_out(app, &clock, step_outcome(&standing, ended.code));
+            clock_out(
+                app,
+                &clock,
+                Ending::of(ended.success, ended.code, false).word(),
+            );
             let made = standing == Standing::Copying;
             if made {
                 finished(app, &sandbox_id, slug.as_deref(), &name);
                 // A run whose last phase was not heard (an older `ic`) puts the page up now.
-                warm(app, path);
+                warm(app, id);
             } else if matches!(standing, Standing::Failed { .. }) {
-                discard_unannounced(app, &window, path);
+                discard_unannounced(app, &window, id);
             }
             // Made, and the run said the folder's sync did not finish: no pairing is coming, so the card says so now
             // rather than after [`COPY_SILENCE`] of a copy that never started.
@@ -1503,7 +1594,7 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
             } else {
                 standing
             };
-            update(app, path, |record| {
+            update(app, id, |record| {
                 record.log_path = ended.log.clone();
                 record.requirements.clone_from(&progress.requirements);
                 if made {
@@ -1514,7 +1605,7 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
                 }
                 record.standing = standing;
             });
-            if record_is(app, path, &Standing::Copying) {
+            if record_is(app, id, &Standing::Copying) {
                 // The folder's pairing is the agent's now: its windows hear they have a sandbox, and its copy is followed.
                 let report = crate::bindings::refresh(app);
                 follow_copies(app, report.as_ref());
@@ -1522,16 +1613,16 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
         }
         Err(why) => {
             clock_out(app, &clock, "failed");
-            discard_unannounced(app, &window, path);
-            failed(app, path, why);
+            discard_unannounced(app, &window, id);
+            failed(app, id, why);
         }
     }
 }
 
-fn record_is(app: &AppHandle, path: &str, standing: &Standing) -> bool {
+fn record_is(app: &AppHandle, id: &str, standing: &Standing) -> bool {
     all(app)
         .iter()
-        .any(|record| record.path == path && record.standing == *standing)
+        .any(|record| record.id == id && record.standing == *standing)
 }
 
 /// Whether minting a code for a row this record already held says the row is gone: the platform answers a sandbox it
@@ -1540,13 +1631,13 @@ fn row_gone(reused: bool, answered: &crate::account::Answered) -> bool {
     reused && matches!(answered, crate::account::Answered::Json { status: 404, .. })
 }
 
-fn signed_out(app: &AppHandle, path: &str) {
+fn signed_out(app: &AppHandle, id: &str) {
     REFUSED.store(true, Ordering::SeqCst);
-    update(app, path, |record| record.standing = Standing::SignedOut);
+    update(app, id, |record| record.standing = Standing::SignedOut);
 }
 
-fn failed(app: &AppHandle, path: &str, reason: String) {
-    update(app, path, |record| {
+fn failed(app: &AppHandle, id: &str, reason: String) {
+    update(app, id, |record| {
         record.standing = Standing::Failed { reason }
     });
 }
@@ -1554,8 +1645,8 @@ fn failed(app: &AppHandle, path: &str, reason: String) {
 /// A setup that stopped before its sandbox could have announced itself ([`discards_row`]): its row is taken off the
 /// account (`/rpc/sandbox/delete`, which the platform holds in its own trash for the recovery window), the record
 /// forgets it, so the next try makes a fresh one. Best effort: a row the platform would not delete stays.
-fn discard_unannounced(app: &AppHandle, window: &Webview, path: &str) {
-    let Some(record) = all(app).into_iter().find(|record| record.path == path) else {
+fn discard_unannounced(app: &AppHandle, window: &Webview, id: &str) {
+    let Some(record) = find(app, id) else {
         return;
     };
     let container = match &record.slug {
@@ -1565,10 +1656,10 @@ fn discard_unannounced(app: &AppHandle, window: &Webview, path: &str) {
     if !discards_row(&record, container) {
         return;
     }
-    let Some(id) = record.sandbox_id else {
+    let Some(sandbox) = record.sandbox_id else {
         return;
     };
-    let body = serde_json::json!({ "sandboxId": id });
+    let body = serde_json::json!({ "sandboxId": sandbox });
     let answered = tauri::async_runtime::block_on(crate::account::platform_post(
         app,
         window,
@@ -1581,26 +1672,26 @@ fn discard_unannounced(app: &AppHandle, window: &Webview, path: &str) {
             if (200..300).contains(&status) || status == 404 => {}
         Ok(other) => {
             eprintln!(
-                "intentic: the unfinished sandbox {id} was not taken off the account: {other:?}"
+                "intentic: the unfinished sandbox {sandbox} was not taken off the account: {other:?}"
             );
             return;
         }
         Err(error) => {
             eprintln!(
-                "intentic: the unfinished sandbox {id} was not taken off the account: {error}"
+                "intentic: the unfinished sandbox {sandbox} was not taken off the account: {error}"
             );
             return;
         }
     }
-    update(app, path, |record| {
-        if record.sandbox_id.as_deref() == Some(id.as_str()) {
+    update(app, id, |record| {
+        if record.sandbox_id.as_deref() == Some(sandbox.as_str()) {
             record.sandbox_id = None;
             record.slug = None;
             record.hostname = None;
         }
     });
     let state = app.state::<AppState>();
-    state.remember_roster(without_row(state.roster(), &id));
+    state.remember_roster(without_row(state.roster(), &sandbox));
 }
 
 /// The account's sandboxes without the one with `id`. Pure.
@@ -1618,14 +1709,14 @@ pub(crate) fn without_row(
 
 /// The step the run is on, since when, and within it the agent's own step (`sync-enrolling`…), since when.
 #[derive(Default)]
-struct StepClock {
+pub(crate) struct StepClock {
     phase: Option<String>,
     since: Option<Instant>,
     inner: Option<(String, Instant)>,
 }
 
 /// A step the clock moved off: the plan's step it ran inside (none for one of the plan's own), its name, how long.
-type Moved = (Option<String>, String, Duration);
+pub(crate) type Moved = (Option<String>, String, Duration);
 
 /// Which agent's own steps a plan step holds, by the prefix they are named with: the sync agent's in `desktop-sync`,
 /// the device agent's in `connecting-machine`. Before the first of them, the agent's shim and its self-update run, timed
@@ -1641,7 +1732,12 @@ fn inner_prefix(phase: &str) -> Option<&'static str> {
 impl StepClock {
     /// A line heard at `now`: the plan's step it leaves the run on (`phase`) and the phase the line itself names, if
     /// any (`said`). The steps moved off, the inner one before the one holding it. Pure.
-    fn heard(&mut self, phase: Option<&str>, said: Option<&str>, now: Instant) -> Vec<Moved> {
+    pub(crate) fn heard(
+        &mut self,
+        phase: Option<&str>,
+        said: Option<&str>,
+        now: Instant,
+    ) -> Vec<Moved> {
         let mut moved = Vec::new();
         if self.phase.as_deref() != phase {
             moved.extend(self.inner_off(now));
@@ -1668,7 +1764,7 @@ impl StepClock {
     }
 
     /// The run ended at `now`: the steps it was on. Pure.
-    fn out(&mut self, now: Instant) -> Vec<Moved> {
+    pub(crate) fn out(&mut self, now: Instant) -> Vec<Moved> {
         let mut moved = self.inner_off(now);
         if let (Some(left), Some(since)) = (self.phase.take(), self.since.take()) {
             moved.push((None, left, now.saturating_duration_since(since)));
@@ -1725,26 +1821,16 @@ fn clock_out(app: &AppHandle, clock: &Arc<Mutex<StepClock>>, ending: &str) {
     report(app, moved, ending);
 }
 
-/// How a run ended, for the step it ended on, in the handed-over setup's words (installTelemetry.ts `runEnding`). Pure.
-pub fn step_outcome(standing: &Standing, code: Option<i32>) -> &'static str {
-    match standing {
-        Standing::Copying => "done",
-        Standing::Waiting { .. } if code == Some(4) => "parked",
-        Standing::Waiting { .. } => "consent",
-        _ => "failed",
-    }
-}
-
 /// What hears a setup's lines (its own run, or one a crashed launch left running): each folded into `progress`, the
 /// record moved on when what the card shows changed, and each step's time kept (`clock`, for a run of this launch's).
 fn hearing(
     app: &AppHandle,
-    path: &str,
+    id: &str,
     progress: &Arc<Mutex<Progress>>,
     clock: Option<&Arc<Mutex<StepClock>>>,
 ) -> Heard {
     let app = app.clone();
-    let path = path.to_string();
+    let id = id.to_string();
     let progress = Arc::clone(progress);
     let clock = clock.map(Arc::clone);
     let warmed = Arc::new(AtomicBool::new(false));
@@ -1765,7 +1851,7 @@ fn hearing(
             };
             clock_to(&app, clock, shown.phase.as_deref(), said);
         }
-        update(&app, &path, |record| {
+        update(&app, &id, |record| {
             if matches!(record.standing, Standing::Creating { .. }) {
                 record.standing = Standing::Creating {
                     phase: shown.phase.clone(),
@@ -1780,7 +1866,7 @@ fn hearing(
             record.requirements.clone_from(&shown.requirements);
         });
         if shown.phase.as_deref() == Some(WARM_FROM) && !warmed.swap(true, Ordering::SeqCst) {
-            made_ahead(&app, &path, shown.sync_unfinished, shown.blocked());
+            made_ahead(&app, &id, shown.sync_unfinished, shown.blocked());
         }
     })
 }
@@ -1802,8 +1888,8 @@ pub fn made_this_run(record: &Record) -> bool {
 
 /// The sandbox answers end to end and the folder's sync was set up: the folder is made (or made with a sync that never
 /// started, said so), its workspace put up, and its copy followed for as long as the script still runs.
-fn made_ahead(app: &AppHandle, path: &str, sync_unfinished: bool, blocked: Option<String>) {
-    let Some(record) = all(app).into_iter().find(|record| record.path == path) else {
+fn made_ahead(app: &AppHandle, id: &str, sync_unfinished: bool, blocked: Option<String>) {
+    let Some(record) = find(app, id) else {
         return;
     };
     let (Some(sandbox), Some(name)) = (record.sandbox_id.clone(), record.sandbox_name.clone())
@@ -1818,7 +1904,7 @@ fn made_ahead(app: &AppHandle, path: &str, sync_unfinished: bool, blocked: Optio
     } else {
         Standing::Copying
     };
-    update(app, path, |held| {
+    update(app, id, |held| {
         if !matches!(held.standing, Standing::Creating { .. }) {
             return;
         }
@@ -1828,14 +1914,13 @@ fn made_ahead(app: &AppHandle, path: &str, sync_unfinished: bool, blocked: Optio
         held.requirements.clear();
         held.standing = standing;
     });
-    warm(app, path);
+    warm(app, id);
     let app = app.clone();
-    let path = path.to_string();
+    let id = id.to_string();
     std::thread::spawn(move || {
         // The supervisor is held by this run until it ends, and takes the copy over then.
-        let run = run_id(&path);
         // allow(product-polling): the first copy is followed in the machine agent's report, which has no change stream; once a second, only while this folder's copy runs
-        while crate::scripts::is_running(&run) && record_is(&app, &path, &Standing::Copying) {
+        while crate::scripts::is_running(&id) && record_is(&app, &id, &Standing::Copying) {
             let report = crate::bindings::refresh(&app);
             follow_copies(&app, report.as_ref());
             std::thread::sleep(Duration::from_secs(1));
@@ -1910,10 +1995,10 @@ fn process_started(pid: u32) -> Option<String> {
 }
 
 /// Where a folder's lock lives: the app's data folder.
-fn lock_path(app: &AppHandle, path: &str) -> Option<PathBuf> {
+fn lock_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
     let dir = app.path().app_data_dir().ok()?;
     std::fs::create_dir_all(&dir).ok()?;
-    Some(dir.join(format!("folder-setup-{}.pid.json", key_of(path))))
+    Some(dir.join(format!("{}.pid.json", id.replace(':', "-"))))
 }
 
 /// The lock, taken by the run that just started.
@@ -1935,8 +2020,8 @@ fn take_lock(lock: &Option<PathBuf>, child: &crate::scripts::Spawned) {
 
 /// A folder's setup a crashed launch left running, followed from its files until it ends: true when there was one. A
 /// lock whose run is gone is taken over (removed here, taken again by the run about to start).
-fn follow_live_run(app: &AppHandle, path: &str) -> bool {
-    let Some(lock_file) = lock_path(app, path) else {
+fn follow_live_run(app: &AppHandle, id: &str) -> bool {
+    let Some(lock_file) = lock_path(app, id) else {
         return false;
     };
     let Some(lock) = crate::state::read_json::<RunLock>(&lock_file) else {
@@ -1953,7 +2038,7 @@ fn follow_live_run(app: &AppHandle, path: &str) -> bool {
         let _ = std::fs::remove_file(&lock_file);
         return false;
     }
-    update(app, path, |record| {
+    update(app, id, |record| {
         record.standing = Standing::Creating {
             phase: None,
             step: Some(FOLLOWING_RUN.to_string()),
@@ -1962,7 +2047,7 @@ fn follow_live_run(app: &AppHandle, path: &str) -> bool {
         };
     });
     let progress = Arc::new(Mutex::new(Progress::new(false)));
-    let heard = hearing(app, path, &progress, None);
+    let heard = hearing(app, id, &progress, None);
     let ended = Arc::new(AtomicBool::new(false));
     let readers: Vec<_> = [(&lock.out, Stream::Stdout), (&lock.err, Stream::Stderr)]
         .into_iter()
@@ -2016,7 +2101,10 @@ fn follow_copies(app: &AppHandle, report: Option<&serde_json::Value>) {
         .filter(|record| record.standing == Standing::Copying)
         .collect();
     for record in copying {
-        let pairings = crate::project::pairings_of(report, Path::new(&record.path), cfg!(windows));
+        let Some(folder) = record.path.as_deref().map(Path::new) else {
+            continue;
+        };
+        let pairings = crate::project::pairings_of(report, folder, cfg!(windows));
         let ours = pairings
             .iter()
             .find(|pairing| {
@@ -2036,7 +2124,7 @@ fn follow_copies(app: &AppHandle, report: Option<&serde_json::Value>) {
                 .is_some_and(|at| now_ms().saturating_sub(at) > COPY_SILENCE.as_millis() as u64);
             if silent {
                 let reason = no_sync(&record.name, crate::agent_install::blocked_now(app));
-                update(app, &record.path, |held| {
+                update(app, &record.id, |held| {
                     if held.standing == Standing::Copying {
                         held.standing = Standing::Failed { reason };
                     }
@@ -2060,7 +2148,7 @@ fn follow_copies(app: &AppHandle, report: Option<&serde_json::Value>) {
             }
         }
         let now_ready = seen.standing == Standing::Ready;
-        update(app, &record.path, |held| {
+        update(app, &record.id, |held| {
             // Only a folder still copying: one asked again meanwhile is its own.
             if held.standing == Standing::Copying {
                 held.standing = seen.standing.clone();
@@ -2116,7 +2204,7 @@ pub fn workspace_shown(app: &AppHandle, sandbox: &str) {
         .collect();
     for record in opening {
         let mut flipped = false;
-        update(app, &record.path, |held| {
+        update(app, &record.id, |held| {
             if held.standing == Standing::Copying && held.status.as_deref() == Some(OPENING) {
                 held.standing = Standing::Ready;
                 held.status = Some("watching".to_string());
@@ -2131,8 +2219,8 @@ pub fn workspace_shown(app: &AppHandle, sandbox: &str) {
 
 /// Put the workspace's page up out of sight for the folder's sandbox, on the folder (windows.rs `warm_workspace`), once
 /// the sandbox answers end to end. Nothing for a record with no sandbox yet.
-fn warm(app: &AppHandle, path: &str) {
-    let Some(record) = all(app).into_iter().find(|record| record.path == path) else {
+fn warm(app: &AppHandle, id: &str) {
+    let Some(record) = find(app, id) else {
         return;
     };
     if let Some(sandbox) = record.sandbox_id.as_deref() {
@@ -2167,12 +2255,12 @@ pub fn before_exit() {
 
 /* WHAT THE WINDOWS CALL — each about the window's own folder, never a folder a page names. */
 
-/// The folder a window shows, or why it has none.
-fn window_folder(app: &AppHandle, window: &Webview) -> Result<String, String> {
+/// The setup of the folder a window shows, or why it has none.
+fn window_setup(app: &AppHandle, window: &Webview) -> Result<String, String> {
     let root = crate::local::folder_of(app, window.label())
         .ok_or_else(|| "This window shows no folder of its own.".to_string())?;
     of_folder(app, &root)
-        .map(|record| record.path)
+        .map(|record| record.id)
         .ok_or_else(|| "This folder isn't on its way to a sandbox.".to_string())
 }
 
@@ -2186,8 +2274,8 @@ pub fn folder_setups(app: AppHandle) -> Vec<Record> {
 /// "Try again" on the window's folder, or the card's go-ahead for what this computer needs first (`consent`).
 #[tauri::command]
 pub fn folder_setup_retry(app: AppHandle, window: Webview, consent: bool) -> Result<(), String> {
-    let path = window_folder(&app, &window)?;
-    ask(&path, Ask::Retry { consent });
+    let id = window_setup(&app, &window)?;
+    ask(&id, Ask::Retry { consent });
     Ok(())
 }
 
@@ -2204,13 +2292,13 @@ pub fn folder_setup_end_session(
     window: Webview,
     how: SessionEnd,
 ) -> Result<(), String> {
-    let path = window_folder(&app, &window)?;
-    update(&app, &path, |record| {
+    let id = window_setup(&app, &window)?;
+    update(&app, &id, |record| {
         record.resume_on_launch = true;
         record.consented = true;
     });
     crate::commands::end_session(how).inspect_err(|_| {
-        update(&app, &path, |record| record.resume_on_launch = false);
+        update(&app, &id, |record| record.resume_on_launch = false);
     })
 }
 
@@ -2218,8 +2306,8 @@ pub fn folder_setup_end_session(
 /// off the account with it. A setup under way is not cancelled here: it is minutes from done, and its card says so.
 #[tauri::command]
 pub async fn folder_setup_dismiss(app: AppHandle, window: Webview) -> Result<(), String> {
-    let path = window_folder(&app, &window)?;
-    let record = all(&app).into_iter().find(|record| record.path == path);
+    let id = window_setup(&app, &window)?;
+    let record = find(&app, &id);
     if record.is_some_and(|record| {
         matches!(
             record.standing,
@@ -2232,9 +2320,9 @@ pub async fn folder_setup_dismiss(app: AppHandle, window: Webview) -> Result<(),
     }
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(session) = any_window(&app) {
-            discard_unannounced(&app, &session, &path);
+            discard_unannounced(&app, &session, &id);
         }
-        forget(&app, &path);
+        forget(&app, &id);
     })
     .await
     .map_err(|error| error.to_string())
@@ -2246,7 +2334,8 @@ mod tests {
 
     fn record(standing: Standing) -> Record {
         Record {
-            path: "C:\\Users\\me\\shop".into(),
+            id: id_of("C:\\Users\\me\\shop"),
+            path: Some("C:\\Users\\me\\shop".into()),
             name: "shop".into(),
             standing,
             account: Some("me@example.com".into()),
@@ -2316,6 +2405,31 @@ mod tests {
         let old: Record =
             serde_json::from_str(r#"{"path":"/a","name":"a","state":"queued"}"#).unwrap();
         assert_eq!(old.standing, Standing::Queued { behind: None });
+    }
+
+    /// `folder-setups.json` as the release before a setup had an id of its own wrote it (2026-12-22): each line is its
+    /// folder's setup, under the id its run and its process always had, and an older build still reads what this one
+    /// writes, since every line of it has its folder.
+    #[test]
+    fn a_line_from_before_a_setup_had_an_id_is_its_folders() {
+        let written = r#"[
+            {"path":"/home/me/shop","name":"shop","state":"creating","phase":"pulling-image","percent":12,"sandboxId":"cm-shop",
+             "consented":true,"resumeOnLaunch":true,"askedAt":5},
+            {"path":"/home/me/notes","name":"notes","state":"ready","made":true}
+        ]"#;
+        let mut records: Vec<Record> = serde_json::from_str(written).unwrap();
+        settle_on_launch(&mut records);
+        assert_eq!(records.len(), 1);
+        let shop = &records[0];
+        assert_eq!(shop.id, format!("folder-setup:{}", key_of("/home/me/shop")));
+        assert_eq!(shop.path.as_deref(), Some("/home/me/shop"));
+        assert!(shop.consented && shop.resume_on_launch);
+        let again = serde_json::to_value(&records).unwrap();
+        assert_eq!(again[0]["path"], "/home/me/shop");
+        // Read back, the id stays what it was given.
+        let mut back: Vec<Record> = serde_json::from_value(again).unwrap();
+        settle_on_launch(&mut back);
+        assert_eq!(back, records);
     }
 
     #[test]
@@ -2483,6 +2597,36 @@ mod tests {
         );
     }
 
+    /// A setup handed over goes first, and what the folder was told meanwhile is kept for its turn.
+    #[test]
+    fn a_folder_asked_for_beside_a_handed_over_setup_waits_and_keeps_its_go_ahead() {
+        let mut fresh = record(Standing::default());
+        assert!(takes_a_turn(&fresh));
+        wait_behind(&mut fresh, "work", false);
+        assert_eq!(
+            fresh.standing,
+            Standing::Queued {
+                behind: Some("work".into())
+            }
+        );
+        assert_eq!(
+            decide(&fresh, &facts()),
+            Decision::Create { consent: false }
+        );
+        // Agreed to on its card, or picked up after the restart it asked for: not asked again once its turn comes.
+        let needs = Facts {
+            docker: Err(DockerReason::NotInstalled),
+            pc: Pc::NeedsSetup,
+            ..facts()
+        };
+        for waiting_for in [WaitingFor::Consent, WaitingFor::Restart] {
+            let mut agreed = record(Standing::Waiting { waiting_for });
+            assert!(!takes_a_turn(&agreed));
+            wait_behind(&mut agreed, "work", true);
+            assert_eq!(decide(&agreed, &needs), Decision::Create { consent: true });
+        }
+    }
+
     #[test]
     fn a_setup_the_last_quit_cut_short_is_run_again_on_the_same_row() {
         let cut = Record {
@@ -2550,20 +2694,6 @@ mod tests {
             Standing::Waiting {
                 waiting_for: WaitingFor::Restart
             }
-        );
-        assert_eq!(step_outcome(&Standing::Copying, Some(0)), "done");
-        assert_eq!(
-            step_outcome(
-                &Standing::Waiting {
-                    waiting_for: WaitingFor::Restart
-                },
-                Some(4)
-            ),
-            "parked"
-        );
-        assert_eq!(
-            step_outcome(&Standing::Failed { reason: "x".into() }, Some(1)),
-            "failed"
         );
     }
 
@@ -2877,7 +3007,7 @@ mod tests {
         assert_eq!(key_of("/a"), key_of("/a"));
         assert_ne!(key_of("/a"), key_of("/b"));
         assert_eq!(key_of("/a").len(), 12);
-        assert!(run_id("/a").starts_with(RUN_PREFIX));
+        assert!(id_of("/a").starts_with(RUN_PREFIX));
     }
 
     #[test]

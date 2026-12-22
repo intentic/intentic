@@ -108,7 +108,7 @@ const serial = <T>(work: () => Promise<T>): Promise<T> => {
 };
 
 /** The empty file every mask in a person's shell's sandbox reads from, made when it is missing (links/link-operate.ts runs
- * a linked sandbox's commands in that jail without arming people's shells first). */
+ * a contact's commands in that jail without arming people's shells first). */
 export const ensureJailEmpty = async (files: Pick<ShellJailFiles, "dir" | "empty"> = shellJailFiles()): Promise<void> => {
     await mkdir(files.dir, { recursive: true, mode: 0o700 });
     if ((await stat(files.empty).catch(undefinedIfMissing)) === undefined) {

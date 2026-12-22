@@ -1,5 +1,7 @@
 import { IN_MEMORY } from "@intentic/base/sqlite";
-import { foldName, MESSAGES_PER_CHAT, openWaStore, type StoredMessage } from "./store.js";
+import { foldName } from "./name-search.js";
+import { openWaStore } from "./store.js";
+import { MESSAGES_PER_CHAT, type StoredMessage } from "./store-messages.js";
 
 /* WhatsApp tells a linked device who the owner's contacts are once, by phone JID and by @lid in no fixed order, and a
  * person may write from either address. The store keeps one person per human, and names them the way the owner does. */
@@ -29,6 +31,91 @@ test("a person known by phone in the address book and by @lid in a chat is one d
     expect(store.directory()).toEqual([
         { jid: VICHETA.lid, kind: "dm", phone: VICHETA.phone, lid: VICHETA.lid, name: "Vicheta Samnang", notify: "Vee", lastAt: 1_755_000_000 },
     ]);
+});
+
+test("a contact given by @lid lands on the person whose phone the map already knows, and one given with both teaches the map", () => {
+    const store = openWaStore(IN_MEMORY);
+    store.mapLid(VICHETA.lid, VICHETA.phone);
+    store.upsertContacts([
+        { id: VICHETA.phone, name: "Vicheta Samnang" },
+        { id: VICHETA.lid, notify: "Vee", verifiedName: "Vicheta Trading", username: "vee" },
+        { id: `111222333:4@lid`, phoneNumber: `85599999999:4@s.whatsapp.net`, name: "Vichea Sok" },
+    ]);
+    expect(store.contactCount()).toBe(2);
+    expect(store.lidForPhone(VICHEA.phone)).toBe(VICHEA.lid);
+    expect(store.directory()).toEqual([
+        { jid: VICHETA.lid, kind: "dm", phone: VICHETA.phone, lid: VICHETA.lid, name: "Vicheta Samnang", notify: "Vee", verified: "Vicheta Trading", username: "vee" },
+        { jid: VICHEA.lid, kind: "dm", phone: VICHEA.phone, lid: VICHEA.lid, name: "Vichea Sok" },
+    ]);
+});
+
+test("a contact known only by @lid is one person there, and becomes one with their phone once the map pairs them, the phone's own name winning", () => {
+    const store = openWaStore(IN_MEMORY);
+    store.upsertContacts([{ id: VICHETA.lid, name: "Vee from the gym", notify: "Vee" }]);
+    expect(store.directory()).toEqual([{ jid: VICHETA.lid, kind: "dm", lid: VICHETA.lid, name: "Vee from the gym", notify: "Vee" }]);
+    store.upsertContacts([{ id: VICHETA.phone, name: "Vicheta Samnang" }]);
+    expect(store.directory().map(({ jid, name }) => [jid, name])).toEqual([
+        [VICHETA.lid, "Vee from the gym"],
+        [VICHETA.phone, "Vicheta Samnang"],
+    ]);
+    store.mapLid(VICHETA.lid, VICHETA.phone);
+    // Both rows are kept; the first one stored answers where both say a name.
+    expect(store.directory()).toEqual([{ jid: VICHETA.lid, kind: "dm", phone: VICHETA.phone, lid: VICHETA.lid, name: "Vee from the gym", notify: "Vee" }]);
+});
+
+test("the directory lists groups first, then people by contact and by chat, each active when their latest chat was", () => {
+    const store = openWaStore(IN_MEMORY);
+    const stranger = phone("85577777777");
+    store.mapLid(VICHETA.lid, VICHETA.phone);
+    store.upsertContacts([
+        { id: VICHETA.phone, name: "Vicheta Samnang" },
+        { id: VICHEA.phone, name: "Vichea Sok" },
+    ]);
+    store.upsertChats([
+        { id: stranger, name: "Dara", lastAt: 300 },
+        { id: VICHETA.phone, name: "Vicheta (old)", lastAt: 900 },
+        { id: VICHETA.lid, name: "Vicheta (new)", lastAt: 500 },
+        { id: group("120363000000000001"), name: "Family", lastAt: 700 },
+        { id: group("120363000000000002"), name: " ", lastAt: 0 },
+        { id: VICHEA.phone },
+    ]);
+    expect(store.directory()).toEqual([
+        { jid: group("120363000000000001"), kind: "group", chatName: "Family", lastAt: 700 },
+        { jid: group("120363000000000002"), kind: "group" },
+        // Two chats, one person: written to through the @lid one, last active in the other.
+        { jid: VICHETA.lid, kind: "dm", phone: VICHETA.phone, lid: VICHETA.lid, name: "Vicheta Samnang", chatName: "Vicheta (old)", lastAt: 900 },
+        { jid: VICHEA.phone, kind: "dm", phone: VICHEA.phone, name: "Vichea Sok" },
+        { jid: stranger, kind: "dm", phone: stranger, chatName: "Dara", lastAt: 300 },
+    ]);
+});
+
+test("a contact or chat under an address that is neither a phone nor a @lid is kept and not listed, unless it names the person's own", () => {
+    const store = openWaStore(IN_MEMORY);
+    store.upsertContacts([
+        { id: "1234@hosted", name: "Nobody to write to" },
+        { id: "5678@hosted", lid: VICHEA.lid, name: "Vichea Sok" },
+        { id: "status@broadcast", name: "Status" },
+    ]);
+    store.upsertChats([{ id: "13135550002@bot", name: "Meta AI" }]);
+    expect(store.contactCount()).toBe(2);
+    expect(store.directory()).toEqual([{ jid: VICHEA.lid, kind: "dm", lid: VICHEA.lid, name: "Vichea Sok" }]);
+});
+
+test("a person is named by the owner, then the chat, then themselves, then their business, from either address", () => {
+    const store = openWaStore(IN_MEMORY);
+    store.mapLid(VICHETA.lid, VICHETA.phone);
+    const names = (): (string | undefined)[] => [store.nameOf(VICHETA.phone), store.nameOf(VICHETA.lid)];
+    expect(names()).toEqual([undefined, undefined]);
+    store.upsertContacts([{ id: VICHETA.phone, verifiedName: "Vicheta Trading" }]);
+    expect(names()).toEqual(["Vicheta Trading", "Vicheta Trading"]);
+    store.upsertContacts([{ id: VICHETA.phone, notify: "Vee" }]);
+    expect(names()).toEqual(["Vee", "Vee"]);
+    // A chat's title answers for the address the chat is under.
+    store.upsertChats([{ id: VICHETA.lid, name: "Vicheta S." }]);
+    expect(names()).toEqual(["Vee", "Vicheta S."]);
+    store.upsertContacts([{ id: VICHETA.phone, name: "Vicheta Samnang" }]);
+    expect(names()).toEqual(["Vicheta Samnang", "Vicheta Samnang"]);
+    expect(store.nameOf(group("120363000000000009"))).toBeUndefined();
 });
 
 test("an empty or missing name from a later event never erases one already known", () => {
@@ -86,6 +173,9 @@ test("a group listed as a history-sync contact becomes a chat named by its subje
     expect(store.contactCount()).toBe(0);
     expect(store.resolve("family")).toMatchObject({ kind: "found", entry: { jid: group("120363000000000001"), kind: "group", chatName: "Family" } });
     expect(store.nameOf(group("120363000000000001"))).toBe("Family");
+    // One with no subject goes by what the group calls itself.
+    store.upsertContacts([{ id: group("120363000000000002"), notify: "Neighbours" }]);
+    expect(store.nameOf(group("120363000000000002"))).toBe("Neighbours");
 });
 
 test("a phone number is sent through the chat WhatsApp keeps for that person, else their @lid, else the number", () => {

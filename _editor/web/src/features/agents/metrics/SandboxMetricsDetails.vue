@@ -161,12 +161,7 @@ const open = (key: string): void => {
 
         <!-- One conversation a row, its memory against the heaviest's and its CPU beside it; tinted when it holds a
              quarter of the box. Its title opens it; its whole reading is on hover. -->
-        <div
-            v-if="readout.sessions.length > 0 || readout.rest !== undefined"
-            role="group"
-            data-section="sessions"
-            class="flex w-80 max-w-full shrink-0 flex-col gap-1.5"
-        >
+        <div role="group" data-section="sessions" class="flex w-80 max-w-full shrink-0 flex-col gap-1.5">
             <div class="flex h-8 shrink-0 items-center">
                 <SectionHeader
                     :label="t(`agents.liveMetrics.sessionsLabel`)"
@@ -218,13 +213,12 @@ const open = (key: string): void => {
                 }}
             </button>
             <!-- What no card counts, then every process: the rows above and the first add up to the second. -->
-            <div v-if="readout.rest !== undefined" data-figure data-rest class="grid grid-cols-[minmax(0,1fr)_4.5rem_3rem] items-center gap-2 text-2xs">
+            <div data-figure data-rest class="grid grid-cols-[minmax(0,1fr)_4.5rem_3rem] items-center gap-2 text-2xs">
                 <span v-tooltip.top="readout.rest.tip" class="cursor-help truncate text-muted">{{ t(`agents.liveMetrics.restLabel`) }}</span>
                 <span class="text-right whitespace-nowrap tabular-nums text-content">{{ readout.rest.value }}</span>
                 <span class="text-right whitespace-nowrap tabular-nums text-muted">{{ readout.rest.cpu ?? `–` }}</span>
             </div>
             <div
-                v-if="readout.total !== undefined"
                 data-figure
                 data-total
                 class="grid grid-cols-[minmax(0,1fr)_4.5rem_3rem] items-center gap-2 border-t border-line-subtle pt-1.5 text-2xs"

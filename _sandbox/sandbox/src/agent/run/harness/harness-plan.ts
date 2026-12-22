@@ -149,7 +149,7 @@ const harnessPolicy = (base: TurnPolicy, context: TurnContext, outOfReach: reado
 });
 
 // The seeded skills this turn has no use for: what its role holds and may do, whether this sandbox is connected to its
-// owner's account, and whether it mounted a linked sandbox or a contact.
+// owner's account, and whether it mounted a contact.
 const skillReachOf = (deps: HarnessPlanDeps, granted: readonly Capability[], role: TurnRole, guests: boolean): string[] =>
     skillsOutOfReach({ granted, powers: role.powers, platform: deps.config.platform.url !== "" && deps.config.connectToken !== "", guests });
 

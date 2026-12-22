@@ -1,4 +1,3 @@
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { LinkTask, LinkTaskStatus } from "@intentic/sandbox-contract/schemas/links";
 import type { S2sPayload } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
@@ -7,12 +6,12 @@ import { opt } from "../opt.js";
 import { contactServerName } from "../s2s/contacts/contact-mounts.js";
 import type { ContactRow } from "../s2s/contacts/contacts-store.js";
 import { askedOf, type AskedChild, type Live, RETURNED_KEPT, type StoredChild } from "./linked-children-store.js";
-import { type Destination, isLinkCard, type LinkCard } from "./linked-destinations.js";
+import type { Destination } from "./linked-destinations.js";
 
-/* A TASK HANDED TO A CONTACT (2026-11-27): the asking side of `task.*` messages,
- * beside a link's follower (linked-children.ts), on the same roster records. What differs from a link:
- * - nothing is long-polled: the far side pushes `task.update` messages, which move the record (`heard`), and the parent is
- *   woken by the same settle a follower's ending makes;
+/* A TASK HANDED TO A CONTACT (2026-11-27): the asking side of `task.*` messages, on the roster records linked-children.ts
+ * keeps:
+ * - nothing is polled: the far side pushes `task.update` messages, which move the record (`heard`), and its ending wakes
+ *   the parent as a spawned child's does;
  * - every call is a message in the one outbox: a hand-over, a follow-up, an answer or a stop waits for its first attempt
  *   (a few seconds), so a refusal in words comes back to the agent at once, and one the far side does not answer yet is
  *   delivered when it does, for a week. A refusal heard after that settles the task (a request) or is said on its row;
@@ -49,21 +48,15 @@ const givingTasks = async (sends: ContactSends, conversationId: string): Promise
 
 type Refused = Extract<Destination, { readonly refused: string }>;
 
-// Whether a link card answers to a name, other than one for the very sandbox the contact is (the pairing that made both).
-const cardClashes = (card: LinkCard, wanted: string, rows: readonly ContactRow[]): boolean =>
-    [card.id, card.config.name].some((name) => name?.toLowerCase() === wanted) &&
-    !(card.config.sandboxId !== undefined && rows.every((row) => row.vouchedSandbox === card.config.sandboxId));
-
 /**
  * The contact `to` names among those a conversation may use. Exactly: its id, or its address. By a bare name (its name,
  * or its server's name) only while the name is no one else's: when it also names a contact of another sandbox (another
- * key), or a link card, the hand-over is refused as ambiguous, so no contact can name itself into another's place. Among
- * one sandbox's contacts, a hand-over as the person takes their own before the sandbox's. Undefined for none, which falls
- * back to the person's contact in the sandbox they mean and the link cards.
+ * key), the hand-over is refused as ambiguous, so no contact can name itself into another's place. Among one sandbox's
+ * contacts, a hand-over as the person takes their own before the sandbox's. Undefined for none, which falls back to the
+ * person's contact in the sandbox they mean.
  */
 const contactNamed = async (
     sends: ContactSends,
-    cards: () => Promise<readonly LinkCard[]>,
     conversationId: string,
     to: string,
     prefer: "sandbox" | "person",
@@ -82,11 +75,10 @@ const contactNamed = async (
     }
     const others = (await sends.usable(conversationId)).filter((row) => answers(row) && !named.some((one) => one.document.fingerprint === row.document.fingerprint));
     const keys = new Set(named.map((row) => row.document.fingerprint));
-    const clashing = (await cards()).filter((card) => cardClashes(card, wanted, named));
-    if (keys.size > 1 || others.length > 0 || clashing.length > 0) {
-        const candidates = [...new Set([...named, ...others].map((row) => `${nameOf(row)} (${row.address})`)), ...clashing.map((card) => `link card "${card.id}"`)];
+    if (keys.size > 1 || others.length > 0) {
+        const candidates = [...new Set([...named, ...others].map((row) => `${nameOf(row)} (${row.address})`))];
         return {
-            refused: `"${to}" names more than one sandbox this conversation may hand work to: ${candidates.join(", ")}. Name the contact by its address or id (\`contacts\` lists them), or the link card by its id with \`via\`.`,
+            refused: `"${to}" names more than one sandbox this conversation may hand work to: ${candidates.join(", ")}. Name the contact by its address or id (\`contacts\` lists them).`,
         };
     }
     return preferred(named);
@@ -124,22 +116,20 @@ const contactChild = (engine: ContactEngine, childId: string, contactId: string)
 
 /**
  * Where a hand-over goes when it is a contact's: one this conversation may use, by its id (`via: "contact"`, its tool
- * server) or by a name it goes by. Undefined when no contact is named, so a link card or the person's contact in the sandbox they mean is looked for;
- * a contact asked for by id and not usable goes nowhere.
+ * server) or by a name it goes by. Undefined when no contact is named, so the person's contact in the sandbox they mean is
+ * looked for; a contact asked for by id and not usable goes nowhere.
  */
 export const contactDestination = async (
     sends: ContactSends | undefined,
-    capabilities: () => Promise<readonly Capability[]>,
     conversationId: string,
     ask: { readonly to: string; readonly via?: "person" | "contact" | undefined },
 ): Promise<{ readonly contact: ContactRow } | Refused | undefined> => {
-    const cards = async (): Promise<readonly LinkCard[]> => (await capabilities()).filter(isLinkCard);
     const row =
         sends === undefined
             ? undefined
             : ask.via === "contact"
               ? (await givingTasks(sends, conversationId)).find((candidate) => candidate.id === ask.to)
-              : await contactNamed(sends, cards, conversationId, ask.to, ask.via === "person" ? "person" : "sandbox");
+              : await contactNamed(sends, conversationId, ask.to, ask.via === "person" ? "person" : "sandbox");
     if (row !== undefined && "refused" in row) {
         return row;
     }
@@ -177,7 +167,7 @@ export const delegateToContact = async (engine: ContactEngine, row: ContactRow, 
     const landing = landingOf(sandbox);
     // Filed and live before anything is sent: the far side's first update may arrive before the first attempt is answered.
     await engine.put(pending);
-    const child: Live = { stored: { ...pending, remote: "" }, last: undefined, report: undefined, following: undefined };
+    const child: Live = { stored: { ...pending, remote: "" }, last: undefined, report: undefined };
     engine.live.set(pending.id, child);
     const delivered = await engine.sends.send(row, { kind: "task.request", ...pending.asking }, { hops: pending.asking.hops, waitMs: FIRST_ATTEMPT_MS });
     if (delivered.state === "refused") {
@@ -260,7 +250,7 @@ const reopen = async (engine: ContactEngine, child: Live): Promise<void> => {
 };
 
 /**
- * A status a contact pushed: the record moves as a follower's read would move it. A version it already took moves nothing.
+ * A status a contact pushed, onto the record. A version it already took moves nothing.
  * A settled task takes only a newer one, and is live again: the far side ran it once more by itself (its turn re-run
  * after a spent allowance, a person there typing in it), and its next ending is the report that counts. (A live task's
  * version may step back by its parking bit, links/link-tasks.ts statusOf, so only a settled one is held to newer.) Until
@@ -358,7 +348,7 @@ export const heardRefusal = async (engine: ContactEngine, contactId: string, pay
 
 /** At boot: a contact's task back on the roster; one filed but never sent (the daemon stopped between) is sent now. */
 export const resumeContact = async (engine: ContactEngine, entry: StoredChild): Promise<void> => {
-    const child: Live = { stored: { ...entry, remote: entry.remote ?? "" }, last: undefined, report: entry.report, following: undefined };
+    const child: Live = { stored: { ...entry, remote: entry.remote ?? "" }, last: undefined, report: entry.report };
     engine.live.set(entry.id, child);
     if (entry.settledAt !== undefined) {
         return;
@@ -378,45 +368,4 @@ export const resumeContact = async (engine: ContactEngine, entry: StoredChild): 
     if (delivered.state === "refused") {
         await engine.settle(child, "failed", "", refusedWords(row, "the task", delivered.reason));
     }
-};
-
-/**
- * compat(daemon<1.437.0): a link card being upgraded into a contact (links/upgrade/): every unsettled task handed over through it, by the card's
- * id or address. `upgrade` asks the far side and answers the contact's id, or undefined when it did not become one.
- */
-export type MoveToContact = (card: { readonly id: string; readonly url?: string | undefined }, upgrade: () => Promise<string | undefined>) => Promise<number>;
-
-/**
- * Those tasks' followers stopped before the far side is asked (it moves them off the link, so a long poll there would end
- * as "no such task"), then each goes on as the contact's, since the far side now pushes its status; one never taken over
- * there is asked again under the same request id. Not upgraded, each is followed again. Answers how many moved.
- */
-export const moveCardToContact = async (
-    engine: ContactEngine | undefined,
-    children: () => Promise<{ readonly children: readonly StoredChild[] }>,
-    card: Parameters<MoveToContact>[0],
-    upgrade: Parameters<MoveToContact>[1],
-    followAgain: (child: Live) => void,
-): Promise<number> => {
-    const through = (entry: StoredChild): boolean =>
-        entry.via === undefined && entry.settledAt === undefined && (entry.link === card.id || (card.url !== undefined && entry.url === card.url));
-    const moving = (await children()).children.filter(through);
-    const paused = moving.flatMap((entry) => {
-        const live = engine?.live.get(entry.id);
-        live?.following?.abort();
-        return live === undefined ? [] : [live];
-    });
-    const failed = (error: Error): undefined => void engine?.logger.warn({ err: error, card: card.id }, "link upgrade: it failed, so the card's tasks are followed again");
-    const contactId = engine === undefined ? undefined : await upgrade().catch(failed);
-    if (engine === undefined || contactId === undefined) {
-        paused.forEach(followAgain);
-        return 0;
-    }
-    for (const entry of moving) {
-        const { url: _url, ...rest } = entry;
-        const stored: StoredChild = { ...rest, via: "contact", contact: contactId, link: `contact:${contactId}` };
-        await engine.put(stored);
-        await withContact(engine, (reach) => resumeContact(reach, stored));
-    }
-    return moving.length;
 };

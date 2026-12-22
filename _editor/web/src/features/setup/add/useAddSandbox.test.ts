@@ -111,7 +111,7 @@ const stage = (world: World = {}) => {
     return { add, create, remove, hostedProvision, platform, openDesktopLink, enter, sandboxes, attach, probe, listHere };
 };
 
-const rog = listedDevice({ key: `rog`, label: `rog`, hostId: `rog`, online: true, sandboxes: [] });
+const rog = listedDevice({ key: `rog`, label: `rog`, hostId: `rog`, online: true, manages: true, sandboxes: [] });
 
 afterEach(() => {
     for (const scope of scopes.splice(0)) {
@@ -140,6 +140,7 @@ describe(`what it offers`, () => {
             label: `omen`,
             hostId: `omen`,
             online: true,
+            manages: true,
             sandboxes: [],
             facts: { os: `Windows 11 Pro (26100)`, arch: `x64`, shell: `pwsh`, home: `C:\\Users\\me`, roots: [], engine: { memoryBytes: 32 * 1024 ** 3, cpus: 16 } },
         });

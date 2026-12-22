@@ -54,6 +54,7 @@ const reading = (sandbox: Partial<SandboxMetrics[`sandbox`]> = {}): SandboxMetri
         swapBytes: 0,
         diskBytes: 400 * GIB,
         diskTotalBytes: 1_000 * GIB,
+        memoryRoom: { reservedBytes: 0, personNeedBytes: 1, stallPercent: 0, stallLimitPercent: 20 },
         loadAverage: [1.5, 1.25, 1],
         processes: 104,
         ...sandbox,
@@ -61,6 +62,8 @@ const reading = (sandbox: Partial<SandboxMetrics[`sandbox`]> = {}): SandboxMetri
     daemon: { rssBytes: 0.4 * GIB, heapUsedBytes: 0.1 * GIB },
     sessions: {},
     roles: {},
+    unattributed: { daemon: { processes: 1, rssBytes: 1 }, shared: { processes: 0, rssBytes: 0 }, unstamped: { processes: 0, rssBytes: 0, programs: [] } },
+    processTotal: { processes: 104, rssBytes: 5.5 * GIB },
 });
 
 const press = (element: HTMLElement): HTMLButtonElement => element.querySelector<HTMLButtonElement>(`[data-board-metrics]`)!;

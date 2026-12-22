@@ -7,7 +7,7 @@ import { type RecoveryDeps, useRecovery } from "./useRecovery";
 
 // Pins the recovery screen's order: probe every remembered sandbox, ask the platform once about the ones that answered,
 // sort them (offered back, shared, offline, or let go of), and reconnect one on the owner's press: a session, a ticket,
-// the daemon's relink, with the address-only attach for a daemon too old to be adopted.
+// the daemon's relink, with the address-only attach on a platform that vouches for no sandbox.
 
 const remembered = (over: Partial<RememberedSandbox> & Pick<RememberedSandbox, `id` | `daemonUrl`>): RememberedSandbox => ({
     name: over.id,
@@ -29,7 +29,7 @@ const registered: RelinkAnswer = { announce: { state: `registered`, at: 0 } };
 const stage = (over: Partial<RecoveryDeps> & { readonly entries: readonly RememberedSandbox[]; readonly standings?: SandboxLookup[`sandboxes`] }) => {
     const forget = jest.fn<(entry: RememberedSandbox) => void>();
     const refreshList = jest.fn<() => Promise<readonly SandboxSummary[]>>(async () => []);
-    const relink = jest.fn<(entry: RememberedSandbox, bearer: string, request: RelinkRequest) => Promise<RelinkAnswer | `unsupported`>>(async () => registered);
+    const relink = jest.fn<(entry: RememberedSandbox, bearer: string, request: RelinkRequest) => Promise<RelinkAnswer>>(async () => registered);
     const attach = jest.fn<(entry: RememberedSandbox) => Promise<void>>(async () => undefined);
     const lookup = jest.fn<(sandboxIds: readonly string[]) => Promise<SandboxLookup[`sandboxes`]>>(async (ids) =>
         over.standings ?? ids.map((sandboxId) => ({ sandboxId, standing: `unknown` as const })),
@@ -125,14 +125,6 @@ describe(`reconnecting on the owner's press`, () => {
         expect(relink.mock.calls[0]?.[2]).toEqual({ ticket: `at1.574ea8038415`, name: `s2` });
     });
 
-    it(`records only the address of a daemon too old to be adopted`, async () => {
-        const { recovery, attach } = stage({ entries: [intentic], relink: async () => `unsupported` });
-        await recovery.check();
-        await recovery.reconnect(intentic, `82789f4106b4`);
-        expect(attach.mock.calls).toEqual([[intentic]]);
-        expect(stateOf(recovery)).toEqual([[`s1`, { kind: `reconnected`, byAddress: true }]]);
-    });
-
     it(`records only the address on a platform that cannot vouch for sandboxes`, async () => {
         const { recovery, attach, relink } = stage({
             entries: [intentic],
@@ -144,6 +136,7 @@ describe(`reconnecting on the owner's press`, () => {
         await recovery.reconnect(intentic, `82789f4106b4`);
         expect(attach.mock.calls).toEqual([[intentic]]);
         expect(relink).not.toHaveBeenCalled();
+        expect(stateOf(recovery)).toEqual([[`s1`, { kind: `reconnected`, byAddress: true }]]);
     });
 
     it(`counts a sandbox the platform lists already as back, without relinking it`, async () => {

@@ -15,12 +15,15 @@ mod device_pair;
 mod drop_copy;
 mod engine;
 mod engine_keeper;
+mod failure_facts;
 mod first_task;
 mod fix;
 mod folder_setup;
 mod found;
 mod frame;
+mod handed_setup;
 mod host_agents;
+mod install_funnel;
 mod keyring;
 mod launch;
 mod link_handler;
@@ -44,6 +47,7 @@ mod repair;
 mod resume;
 mod sandbox_wakes;
 mod scripts;
+mod setup_bar;
 mod setup_link;
 mod setup_move;
 mod setup_progress;
@@ -91,9 +95,9 @@ fn sign_in(
     auth::start(&app, switch_account.unwrap_or(false), asked_in)
 }
 
-/// Whether a launch has work for the main window before anyone looks at it (a setup parked across a restart, an engine
-/// asleep under a sandbox of this computer), so its page is built out of sight to take it when the launch opens another
-/// face, or none (a launch at sign-in). Pure.
+/// Whether a launch has work for the main window before anyone looks at it (a setup parked across a restart, whose card
+/// it draws; an engine asleep under a sandbox of this computer), so its page is built out of sight when the launch opens
+/// another face, or none (a launch at sign-in). Pure.
 const fn work_for_main_window(parked: bool, hosts_sandboxes: bool, engine_listening: bool) -> bool {
     parked || (hosts_sandboxes && !engine_listening)
 }
@@ -144,13 +148,8 @@ pub fn run() {
                     return;
                 }
                 // The resume entry's launch (resume.rs) finding the app already up, started at the same sign-in by the
-                // start at login: the parked setup is what it came for, and the main window takes it out of sight.
+                // start at login: that launch has the parked setup it came for.
                 if argv.iter().any(|arg| arg == resume::ARG) {
-                    if app.state::<state::AppState>().parked_setup().is_some()
-                        && frame::face(app, windows::HOME).is_none()
-                    {
-                        local::open_home_hidden_later(app);
-                    }
                     return;
                 }
                 // A double-click on a document, or "Open with Intentic" on a folder, while the app is up.
@@ -183,23 +182,18 @@ pub fn run() {
             commands::docker_start,
             commands::docker_open,
             commands::hosts_sandboxes,
-            commands::take_pending_setup,
             commands::take_pending_recreate,
             fix::take_pending_fix,
             fix::sandbox_fix,
             commands::take_pending_sync,
             commands::sync_run,
             commands::folder_entries,
-            commands::setup_run,
             commands::run_stop,
             commands::reveal_log,
             commands::open_url,
-            commands::restart_for_setup,
-            commands::sign_out_for_setup,
-            commands::resumable_setup,
-            commands::forget_resumable_setup,
-            commands::park_setup_for_pc,
-            commands::setup_fresh_code,
+            handed_setup::app::handed_setup,
+            handed_setup::app::handed_setup_act,
+            handed_setup::app::handed_setup_words,
             commands::sandbox_list,
             commands::sandbox_power,
             commands::sandbox_recreate,
@@ -232,8 +226,6 @@ pub fn run() {
             processes::process_act,
             new_sandbox::new_sandbox_offers,
             new_sandbox::new_sandbox_create,
-            new_sandbox::new_sandbox_hosted,
-            commands::setup_progress,
             commands::fit_to_content,
             windows::quit_card::quit_card_answer,
             // The link card's strip on Intentic OS's screen (windows/link_card.rs): Back and Close.
@@ -362,6 +354,8 @@ pub fn run() {
             app.manage(notice::Notices::default());
             app.manage(processes::Processes::default());
             app.manage(folder_setup::FolderSetups::load(app.handle())?);
+            // What the last launch parked across a restart with it, before any link this one was started with.
+            app.manage(handed_setup::app::load(app.handle())?);
             // Before the tray, whose rows it titles (wake.rs).
             app.manage(wake::Wake::load(app.handle())?);
             create_tray(app.handle())?;
@@ -436,7 +430,7 @@ pub fn run() {
                 // page takes what is parked for it and wakes the engine (src/device/useDevice.ts), its runs on both
                 // faces' rails; one this launch did not show is built out of sight for it.
                 let work = work_for_main_window(
-                    state.parked_setup().is_some(),
+                    app.state::<handed_setup::HandedSetups>().parked(),
                     state.hosts_sandboxes(),
                     scripts::engine_listening(),
                 );
@@ -750,8 +744,8 @@ mod tests {
     /* WHAT OPENS: the face the reader last chose, or This computer's Agents where the workspace has no sandbox to open,
     and no process decides it (state.rs `opening` and its tests, windows/present.rs). */
 
-    /// A setup parked across a restart and an engine asleep under a sandbox of this computer are the main window's work,
-    /// run out of sight whichever face the launch opens; a machine no sandbox has run on has nothing to wake.
+    /// A setup parked across a restart and an engine asleep under a sandbox of this computer are the main window's to draw
+    /// and to start, out of sight whichever face the launch opens; a machine no sandbox has run on has nothing to wake.
     #[test]
     fn the_main_window_is_built_for_work_parked_for_it_without_being_shown() {
         assert!(work_for_main_window(true, false, true));

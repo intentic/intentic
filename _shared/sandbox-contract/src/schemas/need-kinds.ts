@@ -5,11 +5,11 @@ import { z } from "zod";
 // past its size.
 
 const FIRST_KINDS = ["capability", "secret", "grant", "release", "environment", "automation", "instruction", "host-power"] as const;
-export const NEED_KINDS = [...FIRST_KINDS, "claim", "route", "redirect", "deploy", "wsl-memory", "contact", "queued", "asked"] as const;
+export const NEED_KINDS = [...FIRST_KINDS, "claim", "route", "redirect", "deploy", "wsl-memory", "contact", "contact-pair", "queued", "asked"] as const;
 export const NeedKindSchema = z
     .enum(NEED_KINDS)
     .describe(
-        "What is being asked for: a connection, a secret's value, wider reach, a gated credential, a tool in the image, an automation to run unattended, a standing rule written into an AGENTS.md, power settings changed on the computer this sandbox runs on, a project claimed for this sandbox so the owner's other sandboxes report its problems here, a person's leave for this sandbox to act as them in another, a person's message sent on to the sandbox it was meant for, a managed stack let receive the secrets its manifest reads, a smaller WSL VM for the PC this sandbox runs on, another sandbox added or accepted as a contact, the owner's yes to a call their guardrails queued, or a person's to one a gate asks about on a card of its own.",
+        "What is being asked for: a connection, a secret's value, wider reach, a gated credential, a tool in the image, an automation to run unattended, a standing rule written into an AGENTS.md, power settings changed on the computer this sandbox runs on, a project claimed for this sandbox so the owner's other sandboxes report its problems here, a person's leave for this sandbox to act as them in another, a person's message sent on to the sandbox it was meant for, a managed stack let receive the secrets its manifest reads, a smaller WSL VM for the PC this sandbox runs on, another sandbox added or accepted as a contact, one of the owner's own sandboxes made one, the owner's yes to a call their guardrails queued, or a person's to one a gate asks about on a card of its own.",
     );
 export type NeedKind = z.infer<typeof NeedKindSchema>;
 

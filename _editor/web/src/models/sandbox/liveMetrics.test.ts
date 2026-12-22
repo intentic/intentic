@@ -19,10 +19,23 @@ const captured: { options?: CapturedOptions } = {};
 const data = shallowRef<SandboxMetrics | undefined>(undefined);
 const reading: SandboxMetrics = {
     at: 1,
-    sandbox: { cores: 4, memoryBytes: 1, memoryLimitBytes: 2, loadAverage: [0, 0, 0], processes: 3 },
+    sandbox: {
+        cores: 4,
+        memoryBytes: 1,
+        memoryLimitBytes: 2,
+        memoryRoom: { freeBytes: 1, reservedBytes: 0, personNeedBytes: 1, stallPercent: 0, stallLimitPercent: 20 },
+        loadAverage: [0, 0, 0],
+        processes: 3,
+    },
     daemon: { rssBytes: 1, heapUsedBytes: 1 },
     sessions: {},
     roles: {},
+    unattributed: {
+        daemon: { processes: 1, rssBytes: 1 },
+        shared: { processes: 0, rssBytes: 0 },
+        unstamped: { processes: 0, rssBytes: 0, programs: [] },
+    },
+    processTotal: { processes: 1, rssBytes: 1 },
 };
 const measure = jest.fn<SandboxRpc[`system`][`metrics`]>(async () => reading);
 
@@ -35,7 +48,6 @@ jest.doMock("../../client/sandbox/useSandboxQuery", () => ({
 jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { metrics: measure } }) }));
 
 const { allProcessesOf, cardUsages, heaviestRoles, heaviestSessions, LIVE_METRICS_POLL_MS, restOf, showLiveMetrics, useLiveMetrics } = await import("./liveMetrics");
-const { setDaemonRoutes } = await import("../../client/sandbox/useDaemonRoutes");
 const { activeSandboxId } = await import("../../app/storage/activeSandbox");
 const { UNPERSISTED } = await import("../../lib/queryPersistence");
 
@@ -78,15 +90,6 @@ describe("useLiveMetrics", () => {
         expect(optionsOf().enabled.value).toBe(true);
         showLiveMetrics.value = false;
         expect(optionsOf().enabled.value).toBe(false);
-    });
-
-    it("does not ask a daemon that says it has no such route", () => {
-        showLiveMetrics.value = true;
-        setDaemonRoutes([`system.info`]);
-        useLiveMetrics();
-        expect(optionsOf().enabled.value).toBe(false);
-        setDaemonRoutes([`system.info`, `system.metrics`]);
-        expect(optionsOf().enabled.value).toBe(true);
     });
 
     it("reads the daemon's system.metrics, for the active sandbox", async () => {
@@ -212,17 +215,10 @@ describe("subagents roll up into the card that spawned them", () => {
         };
         const rest = restOf(metrics);
         const total = allProcessesOf(metrics);
-        if (rest === undefined || total === undefined) {
-            throw new Error(`a reading that splits itself has a rest and a total`);
-        }
         const rows = heaviestSessions(cardUsages(metrics.sessions, cardOf, spawnParentOf));
         expect(rest).toMatchObject({ memoryBytes: 1_930, processes: 7, cpuPercent: 3, unstamped: { programs: [{ program: `tsgo`, memoryBytes: 700 }] } });
         expect(rows.reduce((sum, row) => sum + row.memoryBytes, rest.memoryBytes)).toBe(total.memoryBytes);
         expect(rows.reduce((sum, row) => sum + row.processes, rest.processes)).toBe(total.processes);
         expect(rows.reduce((sum, row) => sum + (row.cpuPercent ?? 0), rest.cpuPercent ?? 0)).toBe(total.cpuPercent ?? Number.NaN);
-    });
-
-    it("says nothing of a rest or a total a daemon that does not split its reading never sent", () => {
-        expect([restOf(reading), allProcessesOf(reading)]).toEqual([undefined, undefined]);
     });
 });

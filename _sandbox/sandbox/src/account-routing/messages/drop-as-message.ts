@@ -1,6 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { DropBody, DropSend, DropSendOutcome } from "@intentic/sandbox-contract/schemas/account-routes";
+import type { DropSend, DropSendOutcome } from "@intentic/sandbox-contract/schemas/account-routes";
 import { opt } from "../../opt.js";
 import type { S2sAsker } from "../../s2s/askers.js";
 import type { ContactRow } from "../../s2s/contacts/contacts-store.js";
@@ -16,7 +16,7 @@ import type { Delivery, RouteTarget } from "../route-client.js";
  * person the turn acts for, over their own contact there (person-contact.ts reachAs, which asks them for one on a card),
  * or, with no one person, over this sandbox's own contact for what its owner means by the name. */
 
-// How long the send waits for the message's first attempt, as long as the account door's own try.
+// How long the send waits for the message's first attempt.
 const FIRST_TRY_MS = 15_000;
 
 type Turn = Extract<S2sAsker, { kind: "turn" }>;
@@ -103,7 +103,7 @@ export interface QueuedDrop {
     readonly wake?: string | undefined;
 }
 
-const stagedFiles = async (dir: string | undefined): Promise<DropBody["files"]> => {
+const stagedFiles = async (dir: string | undefined): Promise<DropSend["files"]> => {
     // allow(silent-catch): staged files gone (removed by hand) leave the note alone to send.
     const names: readonly string[] = dir === undefined ? [] : await readdir(dir).catch(() => []);
     return Promise.all(names.toSorted().map(async (name) => ({ name, data: (await readFile(join(dir ?? "", name))).toString("base64") })));

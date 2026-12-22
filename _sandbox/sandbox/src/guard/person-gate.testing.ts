@@ -153,6 +153,7 @@ export const askHarness = ({ conversationId = ASKED_IN, answered = async () => u
             redirect: inert,
             deploy: inert,
             contact: inert,
+            "contact-pair": inert,
             queued,
             asked: queued,
         };

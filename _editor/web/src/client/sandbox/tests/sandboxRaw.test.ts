@@ -20,6 +20,9 @@ const sent = (): readonly [string, RequestInit | undefined] => {
     return [path, init];
 };
 
+// What `GET /system/sync/changes` answers.
+const CHANGES = { epoch: `run-1`, generation: 3 };
+
 beforeEach(() => {
     sandboxJson.mockReset();
     sandboxUpload.mockReset();
@@ -29,16 +32,15 @@ beforeEach(() => {
 
 describe(`sandboxRaw`, () => {
     it(`reads a route by its key, with no request options when none were asked for`, async () => {
-        sandboxJson.mockResolvedValue({ links: [] });
-        expect(await sandboxRaw(`GET /system/links`)).toEqual({ links: [] });
-        expect(sandboxJson.mock.calls.at(-1)).toEqual([`/system/links`]);
+        sandboxJson.mockResolvedValue(CHANGES);
+        expect(await sandboxRaw(`GET /system/sync/changes`)).toEqual(CHANGES);
+        expect(sandboxJson.mock.calls.at(-1)).toEqual([`/system/sync/changes`]);
     });
 
     it(`fills a route's {param} as one encoded path segment`, async () => {
         sandboxJson.mockResolvedValue({ ok: true });
-        await sandboxRaw(`DELETE /system/links/{id}`, { params: { id: `my laptop/1` } });
-        expect(sent()[0]).toBe(`/system/links/my%20laptop%2F1`);
-        expect(sent()[1]).toEqual({ method: `DELETE` });
+        await sandboxRaw(`GET /fleet/{handle}/bundle`, { params: { handle: `my laptop/1` } }).catch(() => undefined);
+        expect(sent()[0]).toBe(`/fleet/my%20laptop%2F1/bundle`);
     });
 
     it(`appends the query, beside the bytes a route takes`, async () => {
@@ -69,15 +71,15 @@ describe(`sandboxRaw`, () => {
     });
 
     it(`carries the caller's signal on a read`, async () => {
-        sandboxJson.mockResolvedValue({ links: [] });
+        sandboxJson.mockResolvedValue(CHANGES);
         const signal = new AbortController().signal;
-        await sandboxRaw(`GET /system/links`, { signal });
-        expect(sent()).toEqual([`/system/links`, { signal }]);
+        await sandboxRaw(`GET /system/sync/changes`, { signal });
+        expect(sent()).toEqual([`/system/sync/changes`, { signal }]);
     });
 
     it(`refuses an answer the route's own schema does not accept, so a shape drift is an error and not a cast`, async () => {
-        sandboxJson.mockResolvedValue({ links: `none` });
-        await expect(sandboxRaw(`GET /system/links`)).rejects.toBeInstanceOf(ZodError);
+        sandboxJson.mockResolvedValue({ ...CHANGES, generation: `none` });
+        await expect(sandboxRaw(`GET /system/sync/changes`)).rejects.toBeInstanceOf(ZodError);
     });
 
     // What a daemon older than this page used to answer here was a bare 404, which reached the reader as "the request
@@ -85,26 +87,26 @@ describe(`sandboxRaw`, () => {
     // refused here with the gap named, in the words a missing procedure gets.
     it(`refuses a route the daemon has said it doesn't serve, naming the gap instead of 404ing`, async () => {
         const { RAW_ROUTE_NAMES } = await import(`@intentic/sandbox-contract`);
-        setDaemonRoutes(undefined, undefined, undefined, { rawRoutes: RAW_ROUTE_NAMES.filter((name) => name !== `GET /system/links`) });
-        await expect(sandboxRaw(`GET /system/links`)).rejects.toThrow(`This sandbox is too old for this part of the app (Terminals and devices: GET /system/links).`);
+        setDaemonRoutes(undefined, undefined, undefined, { rawRoutes: RAW_ROUTE_NAMES.filter((name) => name !== `GET /system/sync/changes`) });
+        await expect(sandboxRaw(`GET /system/sync/changes`)).rejects.toThrow(`This sandbox is too old for this part of the app (Terminals and devices: GET /system/sync/changes).`);
         expect(sandboxJson).not.toHaveBeenCalled();
     });
 
     it(`calls a route the daemon serves, and one it has said nothing about`, async () => {
-        sandboxJson.mockResolvedValue({ links: [] });
-        setDaemonRoutes(undefined, undefined, undefined, { rawRoutes: [`GET /system/links`] });
-        await expect(sandboxRaw(`GET /system/links`)).resolves.toEqual({ links: [] });
+        sandboxJson.mockResolvedValue(CHANGES);
+        setDaemonRoutes(undefined, undefined, undefined, { rawRoutes: [`GET /system/sync/changes`] });
+        await expect(sandboxRaw(`GET /system/sync/changes`)).resolves.toEqual(CHANGES);
         // A daemon from before the field is assumed to answer, as it is for a procedure: silence is not evidence.
         setDaemonRoutes(undefined);
-        await expect(sandboxRaw(`GET /system/links`)).resolves.toEqual({ links: [] });
+        await expect(sandboxRaw(`GET /system/sync/changes`)).resolves.toEqual(CHANGES);
     });
 
     it(`cannot name a route with a {param} without its value`, async () => {
         sandboxJson.mockResolvedValue({ ok: true });
         // @ts-expect-error a route with a {param} takes `params`; the compiler refuses the call that leaves it out
-        await expect(sandboxRaw(`DELETE /system/links/{id}`)).rejects.toThrow(`needs a value for {id}`);
+        await expect(sandboxRaw(`GET /fleet/{handle}/bundle`)).rejects.toThrow(`needs a value for {handle}`);
         // @ts-expect-error and one that names another route's value
-        await expect(sandboxRaw(`DELETE /system/links/{id}`, { params: { machine: `x` } })).rejects.toThrow(`needs a value for {id}`);
+        await expect(sandboxRaw(`GET /fleet/{handle}/bundle`, { params: { machine: `x` } })).rejects.toThrow(`needs a value for {handle}`);
     });
 });
 

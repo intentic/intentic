@@ -37,20 +37,6 @@ export const DropSendOutcomeSchema = z.discriminatedUnion("state", [
 ]);
 export type DropSendOutcome = z.infer<typeof DropSendOutcomeSchema>;
 
-// compat(daemon<1.437.0): the wire a sandbox from before contacts drops over (`POST /account/drop`,
-// `?wake=<conversation>`): one JSON body, every file's bytes in base64 beside its name. The sender's drop id makes a retry
-// land once. This sandbox's own drops are messages (`S2sMessagePayloadSchema`).
-export const DropBodySchema = z.object({
-    id: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/u),
-    note: DropNoteSchema.optional(),
-    conversationId: z.string().max(120).optional().describe("The sending conversation, for the record; display only."),
-    files: z.array(DropFileSchema).max(DROP_FILES_MAX),
-});
-export type DropBody = z.infer<typeof DropBodySchema>;
-// Base64 is four bytes for three, plus the note and the names.
-export const DROP_BODY_MAX = Math.ceil((DROP_BYTES_MAX * 4) / 3) + 256 * 1024;
-export const DropAcceptedSchema = z.object({ ok: z.literal(true), id: z.string(), woke: z.boolean().optional() });
-
 // One drop as the receiving sandbox files it: who sent it, as whom, and what it carried.
 export const ReceivedDropSchema = z.object({
     id: z.string(),

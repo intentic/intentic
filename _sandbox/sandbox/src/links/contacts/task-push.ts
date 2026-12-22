@@ -5,10 +5,9 @@ import type { StoredLinkTask, TaskBook } from "../task-book.js";
 import type { ContactRow, ContactsStore } from "../../s2s/contacts/contacts-store.js";
 import type { S2sOutbox } from "../../s2s/messages/outbox.js";
 
-/* A CONTACT'S TASK STATUS, PUSHED (2026-11-27): where a link's asker long-polled
- * (`GET /link/conversations/{id}?after=&wait=`), a contact is sent `task.update` (the `LinkTaskStatus`) whenever its
+/* A CONTACT'S TASK STATUS, PUSHED (2026-11-27): a contact is sent `task.update` (the `LinkTaskStatus`) whenever its
  * task's version moves, so neither side holds a request open and a hosted asker sleeps through a long task.
- * - Heard off the nudge a held link read waits on (links/link-task-status-wait.ts): every stored move, a run parking on a
+ * - Heard off the nudge a held status read waits on (links/link-task-status-wait.ts): every stored move, a run parking on a
  *   card, any card settling (an owner's answer here included, links/link-tasks.ts noteLinkCardSettled). Nothing sweeps
  *   on a clock (2026-12-07; it swept live tasks every five seconds for the owner's answer, which then nudged nothing).
  * - At most one update every five seconds per task, the latest once the five seconds are up, and at once when it settles.

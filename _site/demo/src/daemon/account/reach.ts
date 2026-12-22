@@ -1,6 +1,7 @@
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type AgentAccess, memberAccess } from "@intentic/sandbox-contract/schemas/members";
-import { REACH_DEVICE_GRANTS, type ReachDevice, reachHostOf, type ReachLinkOut, type SandboxReach } from "@intentic/sandbox-contract/schemas/sandbox-reach";
+import type { S2sGrants } from "@intentic/sandbox-contract/schemas/s2s";
+import { REACH_DEVICE_GRANTS, type ReachDevice, reachHostOf, type ReachLinkTerms, type SandboxReach } from "@intentic/sandbox-contract/schemas/sandbox-reach";
 import { grants } from "../../fixture/access";
 import { demoDevices } from "../../fixture/devices";
 import { demoCapabilities } from "../../fixture/sandbox";
@@ -9,12 +10,13 @@ import { DEMO_USER } from "../../platform";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
 import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import { demoRoles } from "../extensions/roles";
-import { linksList } from "../machine/linkStore";
+import { contactsList } from "../s2s/s2sContacts";
+import { contactTasks } from "../s2s/s2sTasks";
 
 // WHAT EACH SANDBOX OF THE DEMO'S WORLD IS TIED TO (GET /system/reach), read off the same stores the other screens draw:
-// the shop's cards (fixture/sandbox.ts), its computers (fixture/devices.ts), its inbound links (linkStore.ts) and its
-// roster (fixture/access.ts), so the account's access map agrees with the Capabilities board, the Devices page and
-// Access. The laptop is the owner's other sandbox and hands the shop work; any other address answers with no ties.
+// the shop's cards (fixture/sandbox.ts), its computers (fixture/devices.ts), its contacts (s2s/s2sContacts.ts) and its
+// roster (fixture/access.ts), so the account's access map agrees with the Capabilities board, the Devices page,
+// Messages and Access. The laptop is the owner's other sandbox and hands the shop work; any other address answers with no ties.
 
 const reader = (): SandboxReach[`reader`] => ({ tier: demoTier, agents: demoTier !== `viewer` && demoTier !== `guest` });
 const owner = demoTier === `owner` || demoTier === `maintainer`;
@@ -70,20 +72,31 @@ const deviceOf = (card: CapabilitySummary, now: number): ReachDevice | undefined
     };
 };
 
-// The release box answers and holds each task for its owner's yes, as its card's status says.
-const linkOutOf = (card: CapabilitySummary): ReachLinkOut | undefined => {
-    const url = card.kind === `link` ? textOf(card.config, `url`) : undefined;
-    if (url === undefined) {
-        return undefined;
-    }
+const roleName = (id: string | undefined): string | undefined => (id === undefined ? undefined : (demoRoles.find((role) => role.id === id)?.label ?? id));
+
+// What a contact's grants let a sandbox do beyond words, as the daemon reads them; undefined when that is nothing.
+const termsOf = (grants: S2sGrants | undefined): ReachLinkTerms | undefined =>
+    grants === undefined || (grants.task === undefined && !grants.records && !grants.operate)
+        ? undefined
+        : { tasks: grants.task !== undefined, records: grants.records, operate: grants.operate, approve: grants.task?.approve ?? false, role: roleName(grants.task?.actsAs) };
+
+// The sandboxes the shop's agents hand work to and those that hand it work: its accepted contacts, a person's own route
+// aside. Only a turn acting for a maintainer reaches one.
+const contactTies = (at: URL): Pick<SandboxReach, `linksOut` | `linksIn`> => {
+    const held = contactsList(at).contacts.filter((contact) => contact.state === `accepted` && contact.scope.kind === `sandbox`);
+    const { tasks } = contactTasks(at);
     return {
-        card: card.id,
-        name: textOf(card.config, `name`),
-        host: reachHostOf(url),
-        answer: card.status.state === `active` ? `answering` : `silent`,
-        terms: card.status.state === `active` ? { tasks: true, records: false, operate: false, approve: true } : undefined,
-        yours: yours(card.id),
-        others: othersFor(card.id),
+        linksOut: held.flatMap(({ id, name, address, theirGrants }) => {
+            const terms = termsOf(theirGrants);
+            return terms === undefined ? [] : [{ card: id, name, host: address, answer: `answering`, terms, yours: owner, others: managesPeople ? ownerBesides : undefined }];
+        }),
+        linksIn: owner
+            ? held.flatMap(({ id, name, address, grants, lastSeenAt }) => {
+                  const terms = termsOf(grants);
+                  const waiting = tasks.filter((task) => task.contact === id && task.state === `held`).length;
+                  return terms === undefined ? [] : [{ id, label: name, host: address, terms, lastUsedAt: lastSeenAt, waiting }];
+              })
+            : undefined,
     };
 };
 
@@ -94,26 +107,13 @@ const serverOf = (card: CapabilitySummary): SandboxReach[`servers`][number] | un
         : { card: card.id, host: host.toLowerCase(), user: textOf(card.config, `user`), admin: false, yours: yours(card.id), others: othersFor(card.id) };
 };
 
-const roleName = (id: string | undefined): string | undefined => (id === undefined ? undefined : (demoRoles.find((role) => role.id === id)?.label ?? id));
-
 const shopReach = (at: URL): SandboxReach => {
     const now = Date.now();
     const cards = demoCapabilities();
     return {
         self: { sandboxId: `demo`, runsOn: owner ? { host: `ada-pc`, os: `linux/archlinux` } : undefined },
         reader: reader(),
-        linksOut: cards.flatMap((card) => linkOutOf(card) ?? []),
-        linksIn: owner
-            ? linksList(at).links.map((link) => ({
-                  id: link.id,
-                  label: link.label,
-                  sandboxId: link.from?.sandboxId,
-                  host: link.from?.url === undefined ? undefined : reachHostOf(link.from.url),
-                  terms: { tasks: link.terms.tasks, records: link.terms.records, operate: link.terms.operate, approve: link.terms.approve, role: roleName(link.terms.actsAs) },
-                  lastUsedAt: link.lastUsedAt,
-                  waiting: link.requests.length,
-              }))
-            : undefined,
+        ...contactTies(at),
         devices: cards.flatMap((card) => deviceOf(card, now) ?? []),
         servers: cards.flatMap((card) => serverOf(card) ?? []),
         people: managesPeople ? othersHere().length + ownerBesides : undefined,
@@ -121,7 +121,7 @@ const shopReach = (at: URL): SandboxReach => {
     };
 };
 
-// The owner's laptop: it runs there, and hands the shop tasks and reads its records through a link the owner paired.
+// The owner's laptop: it runs there, and hands the shop tasks and reads its records as a contact the owner paired.
 const laptopReach = (): SandboxReach => ({
     self: { sandboxId: LAPTOP_SANDBOX.id, runsOn: { host: `ada-laptop`, os: `macos` } },
     reader: { tier: `owner`, agents: true },

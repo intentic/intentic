@@ -9,8 +9,7 @@ import { opt } from "../../opt.js";
 // server, beside `delegate`. They act over there as its owner does in their own terminal, in its main checkout, which a
 // delegated task cannot: its turn works in a checkout of its own (links/link-operate.ts). The far side decides whether
 // this sandbox may operate it; this side only keeps a turn that may not hand work on from operating another sandbox either.
-// One set of tools over either way of reaching it (`FarOperate`): a link card's doors (links/link-operate-tools.ts), or a
-// contact's `operate.*` calls (s2s/calls/call-tools.ts).
+// They reach it over a contact's `operate.*` calls (`FarOperate`, s2s/calls/call-tools.ts).
 
 // What the far side answered, or why there is none: `status` 0 is no answer at all (offline, a timeout), anything else
 // that sandbox's own refusal in its words.
@@ -25,7 +24,7 @@ export interface FarOperate {
     readonly write: (write: LinkWrite, signal?: AbortSignal) => Promise<FarAnswer<LinkWriteAnswer>>;
 }
 
-// How the tools name the far sandbox: by name (`sandbox`, in refusals), as a phrase (`title`: `the linked sandbox "ops"`),
+// How the tools name the far sandbox: by name (`sandbox`, in refusals), as a phrase (`title`: `the contact "ops"`),
 // and what lets this sandbox operate it (`allowed`, one sentence).
 export interface FarWords {
     readonly sandbox: string;

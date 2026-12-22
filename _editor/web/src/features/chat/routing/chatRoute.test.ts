@@ -144,7 +144,6 @@ test("both questions open: one call asks for both, and nothing is read until the
         planMode: false,
         model: true,
         role: true,
-        persona: true,
     });
     // A role with no model of its own leaves the model question to the reading's own pick.
     expect(chat.selection.actsAs.value).toBe(`social`);

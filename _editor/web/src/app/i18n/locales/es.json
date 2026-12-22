@@ -1752,8 +1752,6 @@
             "ownPhone": "Permite al agente {grants} en tu teléfono Android, en las apps que permitas en el teléfono",
             "privileged": "Privilegiado",
             "provision": "Permite al agente crear sandboxes en tu cuenta, preguntándote en el chat cada vez. Los que cree sobreviven a esta conexión",
-            "delegate": "Permite al agente pasar tareas a otro de tus sandboxes, que las ejecuta con su propio rol, aprobaciones y límites",
-            "delegateTo": "Permite al agente pasar tareas al sandbox de {to}, que las ejecuta con su propio rol, aprobaciones y límites",
             "registersMcpServerAgent": "Registra un servidor MCP al que el agente se conecta en el siguiente turno",
             "requiresNetworkAdminContainer": "Requiere acceso de administrador de red en el contenedor",
             "runsCodeInsideApp": "Ejecuta código dentro de la aplicación con tu sesión, solo para el propietario; instala únicamente editores en los que confíes",
@@ -2293,7 +2291,7 @@
             },
             "devices": {
                 "label": "Tus dispositivos",
-                "hint": "Deja que el agente trabaje en tus propios dispositivos y en tus otros sandboxes: ejecutar comandos, manejar archivos, ver la pantalla, delegar tareas."
+                "hint": "Deja que el agente trabaje en tus propios dispositivos: ejecutar comandos, manejar archivos, ver la pantalla."
             },
             "servers": {
                 "label": "Servidores",
@@ -2793,33 +2791,6 @@
                     }
                 }
             },
-            "link": {
-                "name": "Contacto de sandbox",
-                "description": "Haz de otro de tus sandboxes un contacto, para pasarle tareas.",
-                "hint": "El agente pasa una tarea con la propia herramienta `delegate` de ese sandbox y la espera como a un subagente. Se ejecuta e integra en el otro sandbox, con el rol, las aprobaciones y los límites de ese sandbox, que solo fija su propietario.",
-                "guide": {
-                    "scopes": "Inicia, sigue y detiene las tareas que pasa, y lee lo que informan. Nada más de ese sandbox: ni sus archivos, ni sus otras conversaciones, ni sus ajustes",
-                    "steps": {
-                        "0": "Elige arriba el otro sandbox, con qué rol trabajan sus tareas, si cada una te espera allí y cuántos turnos por hora puede iniciar.",
-                        "1": "`Añadir contacto` lo crea allí con tu propia sesión y lo añade aquí: nada que copiar.",
-                        "2": "Se ofrece para un sandbox que posees o mantienes. El sandbox de otra persona se añade por su dirección en `Mensajes` → `Añadir contacto`; para uno anterior, su propietario crea allí un token de vínculo, y su dirección y su token van en Avanzado.",
-                        "3": "Quita el contacto allí; las tareas dejan de llegarle en cuanto lo haces."
-                    }
-                },
-                "fields": {
-                    "url": {
-                        "label": "Su dirección",
-                        "placeholder": "https://sandbox-….sbx.intentic.dev"
-                    },
-                    "token": {
-                        "label": "Token del vínculo",
-                        "placeholder": "ilk_…"
-                    },
-                    "name": {
-                        "label": "Cómo se llama"
-                    }
-                }
-            },
             "identity": {
                 "name": "Identidad",
                 "description": "Un correo, con cada inicio de sesión hecho desde él agrupado debajo.",
@@ -3124,36 +3095,6 @@
         },
         "connectionRows": {
             "sitesAllowed": "{browser} · {count} sitio permitido | {browser} · {count} sitios permitidos"
-        },
-        "linkPairing": {
-            "title": "Vincular con uno de tus sandboxes",
-            "explain": "Elige el sandbox que recibirá las tareas y decide qué pueden hacer allí. Este editor tiene la sesión iniciada en ambos, así que crea el contacto en el otro lado y lo añade aquí: nada que copiar, y nada pasa por los servidores de intentic.",
-            "noOthers": "Aún no tienes otro sandbox que añadir como contacto. Crea uno desde tu cuenta o con la tarjeta Flota de sandboxes.",
-            "which": "Sandbox",
-            "pickOne": "Elige un sandbox",
-            "role": "Sus tareas usan",
-            "noRole": "Sin cuentas",
-            "noRoleHint": "Sin cuenta con sesión iniciada allí y con todas las herramientas, como cualquier activación desatendida.",
-            "askFirst": "Preguntarme allí antes de cada tarea",
-            "turnsAnHour": "turnos por hora",
-            "shareRecords": "Compartir sus registros aquí",
-            "shareRecordsHint": "Deja que este sandbox lea las conversaciones, las transcripciones, los logs y los diagnósticos de aquel sin iniciar allí un turno. Solo lectura; las conversaciones privadas siguen siendo privadas.",
-            "operate": "Dejar que este sandbox lo opere",
-            "operateHint": "Deja que este sandbox ejecute comandos y lea y escriba archivos allí, como haces tú en el terminal de aquel sandbox: como root, o en la jaula que reciben sus terminales mientras sus conversaciones pueden ser privadas. Cada llamada queda registrada allí.",
-            "pair": "Añadir contacto",
-            "paired": "{name} ya es un contacto.",
-            "pairedContact": "{name} ya es un contacto de esta sandbox, con estas condiciones como permisos: lo encontrarás en la pestaña Mensajes. No hace falta una tarjeta de vínculo.",
-            "thisSandbox": "este sandbox",
-            "tooOld": "{name} ejecuta un sandbox demasiado antiguo para los contactos. Actualízalo y vuelve a añadirlo.",
-            "couldntPair": "No se pudo crear el contacto en {name}.",
-            "couldntReadRoles": "No se pudieron leer los roles de ese sandbox.",
-            "cloud": "nube de Intentic",
-            "awake": "activo",
-            "asleep": "dormido",
-            "starting": "arrancando",
-            "down": "caído",
-            "machineOff": "dormido, su máquina está apagada",
-            "heard": "visto {ago}"
         },
         "extensionCatalog": {
             "microsoft365": {
@@ -7249,7 +7190,6 @@
             "fingerprint": "Su clave",
             "add": "Añadir contacto",
             "accept": "Aceptar",
-            "tooOld": "Este sandbox ejecuta una versión anterior a los contactos: actualízalo primero.",
             "maintainerOnly": "Esperando a un mantenedor: solo ellos añaden contactos a este sandbox."
         },
         "queued": {
@@ -7270,6 +7210,24 @@
             "ran": "Se hizo {when}",
             "woken": "Se despertó al agente para que la haga.",
             "approveCard": "Aprobar {amount} una vez"
+        },
+        "contactPairing": {
+            "noOthers": "Aún no tienes otro sandbox que añadir como contacto. Crea uno desde tu cuenta o con la tarjeta Flota de sandboxes.",
+            "which": "Sandbox",
+            "pickOne": "Elige un sandbox",
+            "role": "Sus tareas usan",
+            "noRole": "Sin cuentas",
+            "noRoleHint": "Sin cuenta con sesión iniciada allí y con todas las herramientas, como cualquier activación desatendida.",
+            "askFirst": "Preguntarme allí antes de cada tarea",
+            "turnsAnHour": "turnos por hora",
+            "shareRecords": "Compartir sus registros aquí",
+            "shareRecordsHint": "Deja que este sandbox lea las conversaciones, las transcripciones, los logs y los diagnósticos de aquel sin iniciar allí un turno. Solo lectura; las conversaciones privadas siguen siendo privadas.",
+            "operate": "Dejar que este sandbox lo opere",
+            "operateHint": "Deja que este sandbox ejecute comandos y lea y escriba archivos allí, como haces tú en el terminal de aquel sandbox: como root, o en la jaula que reciben sus terminales mientras sus conversaciones pueden ser privadas. Cada llamada queda registrada allí.",
+            "pair": "Añadir contacto",
+            "tooOld": "{name} ejecuta un sandbox demasiado antiguo para los contactos. Actualízalo y vuelve a añadirlo.",
+            "couldntPair": "No se pudo crear el contacto en {name}.",
+            "couldntReadRoles": "No se pudieron leer los roles de ese sandbox."
         }
     },
     "preview": {
@@ -10202,7 +10160,7 @@
             "theSandbox": "Este sandbox",
             "people": "Personas",
             "tokens": "Tokens de control",
-            "linked": "Sandboxes vinculados",
+            "contacts": "Contactos",
             "workspace": "Espacio de trabajo",
             "roles": "Roles",
             "secrets": "Secretos",
@@ -10231,7 +10189,6 @@
             "scopeLand": "Dirige e integra trabajo",
             "scopeEditor": "Una conversación",
             "asRole": "Como {role}",
-            "noRole": "Sin cuentas",
             "waiting": "{count} tarea espera tu sí | {count} tareas esperan tu sí",
             "inertExpired": "Caducado",
             "inertMinter": "Quien lo creó ya no gestiona el sandbox",
@@ -12619,30 +12576,6 @@
             },
             "keepingSettings": "Cuánto se guarda, si registra las lecturas y adónde va una copia:"
         },
-        "linkedSandboxes": {
-            "noRole": "Sin cuentas",
-            "noRoleHint": "Sin cuenta iniciada y con todas las herramientas, como cualquier activación desatendida.",
-            "conversations": "{count} conversación | {count} conversaciones",
-            "neverUsed": "nunca usado",
-            "usedAgo": "usado {ago}",
-            "askedAgo": "pedido {ago}",
-            "couldntAnswer": "No se pudo responder a esa tarea.",
-            "couldntSave": "No se pudieron guardar esas condiciones.",
-            "aTask": "Una tarea",
-            "allow": "Permitir",
-            "decline": "Rechazar",
-            "role": "Rol",
-            "askMeFirst": "Preguntarme antes de cada tarea",
-            "labelPlaceholder": "El nombre del otro sandbox, p. ej. dev",
-            "shownOnce": "Se muestra una sola vez. Pega ambos en la tarjeta Sandbox vinculado del otro sandbox.",
-            "address": "Dirección",
-            "token": "Token"
-        },
-        "linkedSandboxRows": {
-            "online": "responde",
-            "revoked": "revocado allí",
-            "notAnswering": "no responde"
-        },
         "privacyShieldPage": {
             "intro": "Qué puede salir de este sandbox, y de qué forma.",
             "wherePlaces": "Adónde van los datos",
@@ -13758,7 +13691,6 @@
             "off": "Desactivada"
         },
         "messages": {
-            "tooOld": "Este sandbox ejecuta una versión anterior a los mensajes: actualízalo para enviarlos y recibirlos.",
             "thread": {
                 "deleteWhat": "Sus mensajes y archivos se borran de este sandbox. El contacto conserva su propia copia.",
                 "deleteFailed": "No se pudo eliminar la conversación",
@@ -14319,22 +14251,6 @@
             "settings": {
                 "open": "Abrir Mensajes"
             },
-            "older": {
-                "title": "Sandboxes anteriores",
-                "takes": "Recibe tareas de aquí",
-                "hands": "Pasa tareas aquí",
-                "asks": "Pide ejecutarse aquí",
-                "revokeAsk": "¿Revocar el vínculo de {name}?",
-                "revokeWhat": "Sus tareas dejan de llegar a este sandbox al instante.",
-                "removeAsk": "¿Quitar {name}?",
-                "removeWhat": "Este sandbox deja de pasarle tareas. Su token allí sigue valiendo hasta que su propietario lo revoque.",
-                "couldntRemove": "No se pudo quitar.",
-                "couldntAdd": "No se pudo añadir.",
-                "letIn": "Dejar que pase tareas aquí",
-                "reach": "Pasarle tareas",
-                "makeToken": "Crear un token",
-                "pasteToken": "Pegar su token"
-            },
             "files": {
                 "cantShow": "Este archivo no se puede mostrar aquí",
                 "next": "Archivo siguiente",
@@ -14503,6 +14419,15 @@
         },
         "claudePlugins": {
             "title": "Plugins de Claude"
+        },
+        "ownSandboxes": {
+            "cloud": "nube de Intentic",
+            "awake": "activo",
+            "asleep": "dormido",
+            "starting": "arrancando",
+            "down": "caído",
+            "machineOff": "dormido, su máquina está apagada",
+            "heard": "visto {ago}"
         }
     },
     "settings": {

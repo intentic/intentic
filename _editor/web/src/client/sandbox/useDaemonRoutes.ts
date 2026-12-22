@@ -1,6 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
 import { sandboxShallowRef } from "@intentic/extension-api";
-import type { sandboxContract } from "@intentic/sandbox-contract";
 import type { Hello } from "@intentic/sandbox-contract/events/system-events";
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -182,51 +181,20 @@ const advertisedIn = (record: DaemonSurfaceRecord, name: string): ReadonlySet<st
     isRawRoute(name) && record.surface !== `folder` ? record.raw : record.routes;
 const advertisedFor = (name: string): ReadonlySet<string> | undefined => advertisedIn(activeSurface.value, name);
 
-// A route a daemon from before a rename advertises under its old name, at the same address: personas became roles on
-// 2026-11-18 (roles.contract.ts keeps the paths), so `roles.list` is served by a daemon that says `personas.list`.
-// compat(daemon<1.425.0): the roles.* route names (personas.* before the rename)
-const formerNameOf = (name: string): string | undefined => (name.startsWith(`roles.`) ? `personas.${name.slice(`roles.`.length)}` : undefined);
-
-// The contract groups a daemon from before 2026-12-22 served by hand, every route of them at the address it has now.
-// compat(daemon<1.338.0): a hello without `rawRoutes`, whose silence on a hand-written route is no evidence
-const ONCE_BY_HAND: ReadonlySet<string> = new Set([
-    `account`,
-    `arrivals`,
-    `bundles`,
-    `contacts`,
-    `controlTokens`,
-    `definition`,
-    `desktopSync`,
-    `directory`,
-    `engines`,
-    `environment`,
-    `identity`,
-    `members`,
-    `messages`,
-    `passkeys`,
-    `peers`,
-    `signIn`,
-    `speech`,
-] satisfies readonly (keyof typeof sandboxContract)[]);
-
 // Whether a daemon that doesn't advertise the procedure's name answers it all the same, by hand, at the same address.
 const servedByHand = (record: DaemonSurfaceRecord, procedure: string): boolean => {
     if (record.surface === `folder`) {
         return false;
     }
-    if (record.raw === undefined) {
-        return ONCE_BY_HAND.has(procedure.slice(0, procedure.indexOf(`.`)));
-    }
     const address = ownRoutes.value?.addresses.get(procedure);
-    return address !== undefined && record.raw.has(address);
+    return address !== undefined && record.raw?.has(address) === true;
 };
 
-// Whether the daemon of `record` answers route `name`: under that name, a former one, or at the route's address. An
+// Whether the daemon of `record` answers route `name`: under that name, or at the route's address. An
 // unknown daemon or route answers true; a feature only hides on positive evidence it's missing.
 const supportedIn = (record: DaemonSurfaceRecord, name: string): boolean => {
     const known = advertisedIn(record, name);
-    const former = formerNameOf(name);
-    return known === undefined || known.has(name) || (former !== undefined && known.has(former)) || (!isRawRoute(name) && servedByHand(record, name));
+    return known === undefined || known.has(name) || (!isRawRoute(name) && servedByHand(record, name));
 };
 
 export const supportsRoute = (name: string): boolean => supportedIn(activeSurface.value, name);

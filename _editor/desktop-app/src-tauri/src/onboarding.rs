@@ -49,7 +49,7 @@ const PREFETCH_RETRY_DELAY: Duration = Duration::from_secs(30);
  * on a file, held by the `ic` process) and comes back after it only if there is still something to fetch. */
 
 /// Runs that set a sandbox up on this machine and pull its image as they go: the setup handed over from the workspace
-/// (commands.rs `setup_run`) and a folder's own (folder_setup.rs, whose ids begin `folder-setup:`). This PC's own
+/// (handed_setup.rs) and a folder's own (folder_setup.rs, whose ids begin `folder-setup:`). This PC's own
 /// setup (`pc-setup`, WSL and the engine) is not one of them: the download exists to overlap exactly that wait.
 const INSTALL_RUNS: [&str; 1] = ["setup"];
 /// How long a setup announced by prefetch.rs `begin_for_setup` counts as running before its run is registered.
@@ -281,6 +281,7 @@ fn emit(app: &AppHandle) {
     let _ = app.emit(EVENT, payload);
     // The download's loop and the waits below hear every change the page hears (changes.rs).
     crate::changes::said();
+    crate::handed_setup::app::pc_moved(app);
 }
 
 /// The PC setup has ended: [`wait_until_stopped`] hears it at once.
@@ -377,6 +378,11 @@ fn settled(prefetch: &Prefetch) -> bool {
 /// The check alone, for the folders' setups (folder_setup.rs).
 pub fn check_snapshot() -> Option<Check> {
     lock_store(|store| store.check.clone())
+}
+
+/// This PC's own setup alone, for a setup handed over that waits for it (handed_setup.rs).
+pub fn setup_snapshot() -> Setup {
+    lock_store(|store| store.setup.clone())
 }
 
 /// When the last check found this PC ready (`ic docker prepare --dry-run` on Windows).
@@ -829,7 +835,7 @@ fn schedule_restart(app: &AppHandle, delay: Duration) -> Result<(), String> {
     Ok(())
 }
 
-fn run_check(app: &AppHandle) {
+pub(crate) fn run_check(app: &AppHandle) {
     let check = {
         #[cfg(windows)]
         {

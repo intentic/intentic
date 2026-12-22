@@ -4,7 +4,7 @@ import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capab
 import type { Tone } from "@intentic/ui";
 import { allLoaded } from "@intentic/extension-api";
 import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, type ComputedRef } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useMembers } from "../../../client/sandbox/useMembers";
@@ -13,7 +13,6 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
-import { useInboundLinks } from "../../../models/sandbox/useInboundLinks";
 import { CONTROL_TOKENS, SANDBOX_INVITES } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import { apiClient } from "../../../lib/useApi";
@@ -22,6 +21,8 @@ import { connectionState } from "../../../models/capabilities/connections";
 import { catalogEntries } from "../../../models/capabilities/tiles";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { useSecretInventory } from "../../../models/capabilities/useSecrets";
+import { waitingTasks } from "../../../models/messages/messagesView";
+import { useContacts, useContactTasks } from "../../../models/messages/useMessages";
 import { useExtensions } from "../../../models/extensions/useExtensions";
 import { usePublicOutbox } from "../../../models/workspace/push/usePublicOutbox";
 import { useLiveLinks } from "../../../models/sandbox/devices/useLiveLinks";
@@ -36,11 +37,11 @@ import { kindIcon } from "../../../models/capabilities/kinds/kindIcons";
 
 // EVERY READ THE MAP IS DRAWN FROM, gathered into the one input reachModel.ts works over. Each is a cache entry its own
 // page already holds (the capabilities board, Access, Areas, Roles, Secrets, Models, Browsers), so opening the map
-// costs the reads nobody made yet and nothing else; the three of its own (tokens, links, invites) are keyed apart from
+// costs the reads nobody made yet and nothing else; the two of its own (tokens, invites) are keyed apart from
 // the Access tab's lists, which that tab mints into and revokes from.
 //
 // What the reader may read is what they see: the roster and invites are for whoever runs people and access (the owner,
-// Full access, someone given People & access), tokens and links a maintainer's, and a read the reader is refused is never
+// Full access, someone given People & access), tokens and contacts a maintainer's, and a read the reader is refused is never
 // asked rather than drawn as empty.
 
 const TONES = { success: `success`, warning: `warning`, danger: `danger`, info: `info`, neutral: `neutral`, primary: `info` } as const satisfies Record<Tone, NodeTone>;
@@ -97,6 +98,19 @@ const reachCapabilities = (
         };
     });
 
+// The platform's list of invitations to this sandbox, for whoever runs its people.
+const useInvites = (managesPeople: ComputedRef<boolean>) => {
+    const { activeSandboxId } = useSandbox();
+    return useQuery(
+        {
+            queryKey: computed(() => SANDBOX_INVITES.of()),
+            queryFn: async (): Promise<InviteRecord[]> => (await apiClient.invite.list({ sandboxId: activeSandboxId.value ?? `` })).members,
+            enabled: computed(() => managesPeople.value && activeSandboxId.value !== undefined),
+        },
+        queryClient,
+    );
+};
+
 // `models` comes from the hub, which already holds them for its Models row: reading them here would tie this section to
 // the Models section, and through it back to the hub.
 export function useReachMap(models: () => readonly ModelSource[]) {
@@ -104,7 +118,6 @@ export function useReachMap(models: () => readonly ModelSource[]) {
     const { holds } = useAccess();
     const managesPeople = computed(() => holds(`people`));
     const { user } = useAuth();
-    const { activeSandboxId } = useSandbox();
 
     // The areas procedure's own cache entry, the one Access ▸ Areas reads and writes.
     const areas = useSandboxQuery({ ...rpcQuery(`areas.list`), select: (answer) => answer.areas });
@@ -132,15 +145,9 @@ export function useReachMap(models: () => readonly ModelSource[]) {
         queryFn: async () => (await sandboxRpc.controlTokens.list()).tokens,
         enabled: canShip,
     });
-    const inbound = useInboundLinks(canShip);
-    const invites = useQuery(
-        {
-            queryKey: computed(() => SANDBOX_INVITES.of()),
-            queryFn: async (): Promise<InviteRecord[]> => (await apiClient.invite.list({ sandboxId: activeSandboxId.value ?? `` })).members,
-            enabled: computed(() => managesPeople.value && activeSandboxId.value !== undefined),
-        },
-        queryClient,
-    );
+    const { contacts } = useContacts(canShip);
+    const { tasks } = useContactTasks(canShip);
+    const invites = useInvites(managesPeople);
 
     const profilesRead = useAccessProfiles();
     const input = computed<ReachInput>(() => {
@@ -180,7 +187,8 @@ export function useReachMap(models: () => readonly ModelSource[]) {
             invited: new Set(records.filter((record) => record.status === `pending`).map((record) => record.email.toLowerCase())),
             expired: new Set(records.filter((record) => record.status === `expired`).map((record) => record.email.toLowerCase())),
             tokens: canShip.value ? tokens.query.data.value : undefined,
-            inbound: canShip.value ? inbound.query.data.value : undefined,
+            contacts: canShip.value ? contacts.value : undefined,
+            waiting: waitingTasks(tasks.value).map((task) => task.contact),
             self: email === undefined ? undefined : { email, tier: tier.value },
             liveAccounts: new Set(running.map((session) => session.server).filter((server) => known.has(server))),
             anonymousBrowser: running.some((session) => !known.has(session.server)),

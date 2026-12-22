@@ -89,7 +89,7 @@ LOOK UP — reach for these instead of searching /history by hand
                                        which conversations said or did this, with the line that proves it,
                                        marked by kind: user (asked by its user), said, ran (a tool call's
                                        name and target), asked (a question card), notice, run
-  agents bundle <handle> [--out <file>] [--on <link>]
+  agents bundle <handle> [--out <file>] [--on <name>]
                                        one conversation's debug bundle as JSON: its show, its record as
                                        stored, and the diagnostics about it (timeline, turns, log errors,
                                        restarts, the editor's reports). For looking into it from somewhere
@@ -104,8 +104,7 @@ LOOK UP — reach for these instead of searching /history by hand
                                        CI half comes from the Pipelines extension, from an agent's turn
   ... --on <name>                      ls, find, show and bundle read ANOTHER sandbox's conversations instead:
                                        a contact by that name (\`contacts\` says which grant this sandbox
-                                       their records), else an older sandbox whose owner shares records on its
-                                       link; \`diagnostics … --on <name>\` reads its logs
+                                       their records); \`diagnostics … --on <name>\` reads its logs
 
 SAY SOMETHING TO ANOTHER CONVERSATION, OR PRESS ITS CONTINUE
   agents message <handle> '<text>' [--wait] [--timeout <seconds>]

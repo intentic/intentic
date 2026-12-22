@@ -17,7 +17,6 @@ import { type LinkTaskDeps, noteLinkTurnAwaiting, noteLinkTurnSettled, noteLinkT
 import { createLinkedChildren, type LinkedChildren } from "../../links/linked-children.js";
 import { linkedChildrenDocument } from "../../links/linked-children-store.js";
 import type { ReachAsPerson } from "../../links/person-routes.js";
-import { personTasksDocument } from "../../links/person-tasks-store.js";
 import type { TaskBook } from "../../links/task-book.js";
 import type { Said } from "../../seams/turn-starter.js";
 import { memoryStartWindow } from "../../store/start-window.testing.js";
@@ -135,9 +134,7 @@ const side = async (name: string, owner: string): Promise<Side> => {
     const askers: AskerDeps = { peopleOf: (id) => peopleOf(id), ownerEmail: async () => owner, tierOf: async (email) => callerOf(callers, email)?.tier };
     const sends = contactSendsOf({ contacts: () => made.s2s.contacts, outbox: () => made.s2s.outbox, askers: () => askers });
     const linked = createLinkedChildren({
-        capabilities: async () => [],
         conversations,
-        standingOf: () => undefined,
         entryOf: (id) => (id.endsWith("parent-1") || id.startsWith("link-") ? { title: "Release check" } : undefined),
         profileOf: () => PROFILE,
         inboundHops: async (id) => (await book.ownerOf(id))?.task.hops,
@@ -182,7 +179,6 @@ const side = async (name: string, owner: string): Promise<Side> => {
         close: () => {
             taking.stop();
             unserve();
-            linked.close();
         },
     };
     open.push(built);
@@ -402,12 +398,15 @@ test("a task to a sandbox only the platform knows by that name goes over the per
     expect(await a.linked.delegate(ADA_PARENT, { to: "elsewhere", task: "Check the build." })).toEqual({ ok: false, message: `${ADA} has not allowed it: a card asks them now.`, open: "need-1" });
 });
 
+// Where builds before 2026-12-21 kept a person's contact's tasks, beside the ones sandboxes from before contacts routed here.
+const PERSON_TASKS = "links/person-tasks.json";
+
 test("the tasks a person's contact handed over move from the routed tasks' file to the contacts' once, a route's staying", async () => {
     const roots = { history: "/h", workspace: "/w", auth: "/a" };
     const moved = { requestId: "r1", conversationId: "route-1", hops: 0, state: "running", version: 1, askedAt: 1, updatedAt: 1 };
     const files = new Map<string, string>([
         [
-            join(roots.history, personTasksDocument.path),
+            join(roots.history, PERSON_TASKS),
             JSON.stringify({
                 routes: [
                     { from: "contact:c-1", fromName: "a", person: ADA, tasks: [moved] },
@@ -423,7 +422,7 @@ test("the tasks a person's contact handed over move from the routed tasks' file 
     }
     const at = (path: string): unknown => JSON.parse(files.get(join(roots.history, path)) ?? "");
     expect(at(contactTasksDocument.path)).toMatchObject({ contacts: [{ contact: "c-0", tasks: [{ requestId: "r0" }] }, { contact: "c-1", tasks: [moved] }] });
-    expect(at(personTasksDocument.path)).toMatchObject({ routes: [{ from: "aaaaaaaaaaaa", tasks: [{ requestId: "r2" }] }] });
+    expect(at(PERSON_TASKS)).toMatchObject({ routes: [{ from: "aaaaaaaaaaaa", tasks: [{ requestId: "r2" }] }] });
     // Moved: nothing is left to move again.
     expect(await plan()).toBeUndefined();
 });

@@ -10,7 +10,7 @@ import { previewGuardChoices, usePreviewGuard } from "./usePreviewGuard";
 // the roster says of itself on People. Unread, the guard could be on or off, so nothing is drawn as either until the daemon has answered.
 
 const t = useT();
-const { served, mayChange, scope, locked, readError, busy, failure, choose } = usePreviewGuard();
+const { mayChange, scope, locked, readError, busy, failure, choose } = usePreviewGuard();
 
 const choices = computed(() => previewGuardChoices());
 const current = computed(() => choices.value.find((choice) => choice.value === scope.value));
@@ -26,7 +26,7 @@ const pick = (next: PreviewGuardScope | undefined): void => {
 </script>
 
 <template>
-    <RowGroup v-if="served && !locked" data-setting="access-previews" :label="t(`sandbox.previewGuardSection.title`)">
+    <RowGroup v-if="!locked" data-setting="access-previews" :label="t(`sandbox.previewGuardSection.title`)">
         <Row icon="eye" :title="t(`sandbox.previewGuardSection.whoCanOpen`)" :description="t(`sandbox.previewGuardSection.note`)">
             <template v-if="current" #control>
                 <Picker

@@ -9,7 +9,7 @@ import { type TakingDeps, watchContactTask } from "./taking.js";
 
 /* WHAT A CONTACT'S CALLS ANSWER, the callee's methods (2026-11-27), registered on
  * the calls door (s2s/calls/call-door.ts), which has already checked the session, the method's grant and, for a
- * person-scoped contact, its person's floor. Each is what the link doors answer, by the same code:
+ * person-scoped contact, its person's floor:
  * - `records.*`: the fleet's reads and a diagnostics query (links/link-records.ts), read as this sandbox's own tools read
  *   for a sandbox-scoped contact, and cut to what its person may read (`personReader`) for a person-scoped one;
  * - `operate.*`: a command, its status and stop, a file read and written, where a person's shell runs here
@@ -34,9 +34,9 @@ const readerFor = (services: Services, caller: CallCaller): ConversationReader =
     return caller.person === undefined ? () => false : personReader(caller.person, registryProvenance(services.agents));
 };
 
-const partyOf = (caller: CallCaller): OperateParty => ({ kind: "contact", id: caller.row.id, label: caller.row.name ?? caller.row.document.name });
+const partyOf = (caller: CallCaller): OperateParty => ({ id: caller.row.id, label: caller.row.name ?? caller.row.document.name });
 
-/** `records.*`: this daemon's fleet reads and diagnostics, as the link doors answer them. */
+/** `records.*`: this daemon's fleet reads and diagnostics. */
 export const recordsCallHandlers = (services: Services): CallHandlers => ({
     "records.fleet": async (input, caller) => fleetReadAs(services, readerFor(services, caller), { query: { ...input.query, ...opt("q", input.q) } }),
     "records.show": async (input, caller) => fleetReadAs(services, readerFor(services, caller), { handle: input.handle, query: input.query }),
@@ -44,7 +44,7 @@ export const recordsCallHandlers = (services: Services): CallHandlers => ({
     "records.diagnostics": async (input) => ({ status: 200, body: await recordsDiagnostics(services, input) }),
 });
 
-/** `operate.*`: the operator the link doors run on, each command the calling contact's own. */
+/** `operate.*`: the operator, each command the calling contact's own. */
 export const operateCallHandlers = (operator: Operator): CallHandlers => ({
     "operate.exec": async (input, caller, signal) => operator.exec(partyOf(caller), input, signal),
     "operate.status": async (input, caller, signal) => operator.status(partyOf(caller), input.id, input.waitS ?? 0, signal),

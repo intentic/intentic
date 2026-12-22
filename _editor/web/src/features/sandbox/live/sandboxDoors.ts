@@ -116,10 +116,8 @@ const keeps = (device: Device): number => (device.sandboxes ?? []).filter((box) 
 
 // A side a new sandbox can be made on: one that listed, and whose card lets a container be made there. Listing rides
 // "Run commands" as well as "Manage sandboxes on this device", and making one only the second, so a machine with the
-// first alone was offered a press its agent refused ("Manage sandboxes ... is switched off"). An older daemon does not
-// say (`manages` absent), and is offered as before, where the refusal still names the switch.
-// compat(daemon<1.346.0): `manages` on a device row
-const takesNew = (device: Device): boolean => listed(device) && device.manages !== false;
+// first alone was offered a press its agent refused ("Manage sandboxes ... is switched off").
+const takesNew = (device: Device): boolean => listed(device) && device.manages === true;
 
 // WHICH SIDE OF A PC A NEW SANDBOX IS MADE FROM. Windows and its WSL distros drive one engine, but only the side whose
 // `ic` created a sandbox runs its background rounds; so the side already keeping the owner's sandboxes there is the

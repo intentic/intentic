@@ -5,6 +5,8 @@ import { STATE_DIR } from "@intentic/constants";
 import pino from "pino";
 import { automationsDocument, automationsRelocationStep, fileAutomationsStore } from "../../automations/automations-store.js";
 import { capabilitiesDocument, fileCapabilitiesStore } from "../../capabilities/capabilities-store.js";
+import { contactTasksDocument, contactTasksStep } from "../../links/contacts/contact-tasks-store.js";
+import { fileNeedsStore, needsDocument } from "../../needs/needs-store.js";
 import { fileSandboxSettingsStore, settingsDocument } from "../../settings/settings-store.js";
 import { stateRelPath } from "../../state-paths.js";
 import { workflowGateTokensStep, workflowsDocument } from "../../workflows/workflows-store.js";
@@ -14,6 +16,7 @@ import { commitState, convergeState, resetStateStatus, type StateRoots } from ".
 import type { StructuralStep } from "./state-steps.js";
 import { deployLedgersLeftoversStep } from "./steps/deploy-ledgers-leftovers.js";
 import { landCheckLeftoversStep } from "./steps/land-check-leftovers.js";
+import { oldCarriersLeftoversStep } from "./steps/old-carriers-leftovers.js";
 import { projectsHostLeftoversStep } from "./steps/projects-host-leftovers.js";
 import { fieldNotesLeftoversStep } from "./steps/field-notes-leftovers.js";
 import { pushChecksLeftoversStep } from "./steps/push-checks-leftovers.js";
@@ -331,6 +334,62 @@ test("the retired projects host's folder registry is deleted, and nothing else i
     await commitState(roots);
     clearNewestRun();
     expect((await converge(roots, [], [projectsHostLeftoversStep])).plan?.steps ?? []).toEqual([]);
+});
+
+// Links and route pairings went with the last daemon that spoke them (2026-12-22): the card and what both sides kept.
+test("a linked sandbox's card is retired, and the connections beside it read on", async () => {
+    const roots = await volumes();
+    const path = join(roots.workspace, capabilitiesDocument.path);
+    await put(path, [
+        { id: "ops", kind: "link", config: { url: "https://sandbox-ops.sbx.test", token: "ilk_x", name: "Ops" } },
+        { id: "gh", kind: "cli", config: { provider: "github" } },
+    ]);
+    const outcome = await converge(roots, [capabilitiesDocument], []);
+    expect(outcome.plan?.converts.map(({ change }) => change)).toEqual(["retires a linked sandbox's card, withdrawn in favour of contacts"]);
+    expect((await fileCapabilitiesStore(path).list()).map(({ id }) => id)).toEqual(["gh"]);
+});
+
+test("a card asking for a link asks for the contact instead; one asking to take a link away is left as it was", async () => {
+    const roots = await volumes();
+    const path = join(roots.workspace, needsDocument.path);
+    const need = (id: string, subject: object) => ({ id, conversationId: "brave-fox", title: "Connect Linked sandbox", status: "open", createdAt: 1, updatedAt: 1, subject });
+    const link = { kind: "capability", entry: "link", name: "Linked sandbox" };
+    await put(path, {
+        "need-a": need("need-a", { ...link, mode: "connect", target: "billing" }),
+        "need-b": need("need-b", { ...link, mode: "connect" }),
+        "need-c": need("need-c", { ...link, mode: "remove", instance: "ops" }),
+    });
+    await converge(roots, [needsDocument], []);
+    const subjects = new Map((await fileNeedsStore(path).all()).map(({ id, subject }) => [id, subject]));
+    expect(subjects.get("need-a")).toEqual({ kind: "contact-pair", sandbox: "billing" });
+    expect(subjects.get("need-b")).toEqual({ kind: "contact-pair", sandbox: "Linked sandbox" });
+    expect(subjects.get("need-c")).toMatchObject({ kind: "capability", entry: "link", mode: "remove", instance: "ops" });
+});
+
+test("what links and route pairings kept is deleted, a person's contact's tasks moved out of it first", async () => {
+    const roots = await volumes();
+    const task = { requestId: "r1", conversationId: "route-1", hops: 0, state: "running", version: 1, askedAt: 1, updatedAt: 1 };
+    const files = [join(roots.history, "identity", "links.json"), join(roots.history, "account-pairings.json"), join(roots.history, "links", "person-tasks.json"), join(roots.auth, "route-secrets.json")];
+    const [links = "", pairings = "", tasks = "", secrets = ""] = files;
+    await put(links, { links: [] });
+    await put(pairings, { pairings: [] });
+    await put(tasks, { routes: [{ from: "contact:c-1", fromName: "a", person: "ada@acme.test", tasks: [task] }, { from: "aaaaaaaaaaaa", fromName: "old", person: "ada@acme.test", tasks: [{ ...task, requestId: "r2" }] }] });
+    await put(secrets, { secrets: [] });
+    const kept = join(roots.history, "identity", "key.json");
+    await put(kept, { kept: true });
+
+    const outcome = await converge(roots, [], [contactTasksStep, oldCarriersLeftoversStep]);
+
+    expect(outcome.plan?.steps).toContainEqual({ document: "old-carriers-leftovers", change: "deletes the links and route pairings kept for sandboxes from before contacts" });
+    for (const file of files) {
+        await expect(readFile(file)).rejects.toThrow("ENOENT");
+    }
+    expect(await json(join(roots.history, contactTasksDocument.path))).toMatchObject({ contacts: [{ contact: "c-1", tasks: [{ requestId: "r1" }] }] });
+    expect(await json(kept)).toEqual({ kept: true });
+    // Its own output is nothing to do, for the next boot as for this one.
+    await commitState(roots);
+    clearNewestRun();
+    expect((await converge(roots, [], [contactTasksStep, oldCarriersLeftoversStep])).plan?.steps ?? []).toEqual([]);
 });
 
 // New sandboxes start shielded and handed the project map (2026-11-04). A workspace a release from before ran and that

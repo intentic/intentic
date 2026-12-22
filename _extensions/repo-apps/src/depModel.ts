@@ -141,54 +141,44 @@ export const heightsOf = (packages: readonly WorkspacePackage[], edges: readonly
     return heights;
 };
 
+type EdgeWeight = (from: string, to: string) => number;
+
 // Exact ordering up to this many areas (a subset DP, 2^n states); a greedy one past it.
 const EXACT_UP_TO = 14;
 
-/**
- * The order of `ids` that leaves the fewest runtime edges pointing from an area to one after it, so that reading left
- * to right (or bottom to top) is reading foundation first and every edge that remains against the order is one the
- * structure itself puts there, not the ordering. `weight(a, b)` counts the edges by which a depends on b. Ties keep
- * `ids`' own order.
- */
-export const flowOrder = (ids: readonly string[], weight: (from: string, to: string) => number): string[] => {
+// Greedy: place next the area whose remaining dependencies are fewest, dependencies before dependents.
+const greedyOrder = (ids: readonly string[], weight: EdgeWeight): string[] => {
+    const left = [...ids];
+    const order: string[] = [];
+    while (left.length > 0) {
+        const cost = (id: string): number => left.reduce((sum, other) => sum + (other === id ? 0 : weight(id, other)), 0);
+        const next = left.reduce((best, id) => (cost(id) < cost(best) ? id : best));
+        order.push(next);
+        left.splice(left.indexOf(next), 1);
+    }
+    return order;
+};
+
+// Exact: a set of areas is a bit mask over `ids`, and the best order of each set grows from the best of one area fewer.
+const exactOrder = (ids: readonly string[], weight: EdgeWeight): string[] => {
     const n = ids.length;
-    if (n <= 1) {
-        return [...ids];
-    }
-    if (n > EXACT_UP_TO) {
-        // Greedy: place next the area whose remaining dependencies are fewest, dependencies before dependents.
-        const left = [...ids];
-        const order: string[] = [];
-        while (left.length > 0) {
-            const cost = (id: string): number => left.reduce((sum, other) => sum + (other === id ? 0 : weight(id, other)), 0);
-            const next = left.reduce((best, id) => (cost(id) < cost(best) ? id : best));
-            order.push(next);
-            left.splice(left.indexOf(next), 1);
-        }
-        return order;
-    }
+    const holds = (set: number, at: number): boolean => (set & (1 << at)) !== 0;
+    // Placing `next` after `set`: every member of `set` that depends on it now points to its right.
+    const placing = (set: number, next: number): number =>
+        ids.reduce((sum, id, placed) => (holds(set, placed) ? sum + weight(id, ids[next]!) : sum), 0);
     // best[set]: the fewest upward edges among the areas in `set` placed first, in some order; `last` rebuilds it.
     const best = Array.from<number>({ length: 1 << n }).fill(Number.POSITIVE_INFINITY);
     const last = Array.from<number>({ length: 1 << n }).fill(-1);
     best[0] = 0;
     for (let set = 0; set < 1 << n; set++) {
-        if (best[set] === Number.POSITIVE_INFINITY) {
-            continue;
-        }
         for (let next = 0; next < n; next++) {
-            if ((set & (1 << next)) !== 0) {
+            if (holds(set, next)) {
                 continue;
             }
-            // Placing `next` after `set`: every member of `set` that depends on it now points to its right.
-            let added = 0;
-            for (let placed = 0; placed < n; placed++) {
-                if ((set & (1 << placed)) !== 0) {
-                    added += weight(ids[placed]!, ids[next]!);
-                }
-            }
             const grown = set | (1 << next);
-            if (best[set]! + added < best[grown]!) {
-                best[grown] = best[set]! + added;
+            const upward = best[set]! + placing(set, next);
+            if (upward < best[grown]!) {
+                best[grown] = upward;
                 last[grown] = next;
             }
         }
@@ -199,6 +189,15 @@ export const flowOrder = (ids: readonly string[], weight: (from: string, to: str
     }
     return order.toReversed();
 };
+
+/**
+ * The order of `ids` that leaves the fewest runtime edges pointing from an area to one after it, so that reading left
+ * to right (or bottom to top) is reading foundation first and every edge that remains against the order is one the
+ * structure itself puts there, not the ordering. `weight(a, b)` counts the edges by which a depends on b. Ties keep
+ * `ids`' own order.
+ */
+export const flowOrder = (ids: readonly string[], weight: EdgeWeight): string[] =>
+    ids.length > EXACT_UP_TO ? greedyOrder(ids, weight) : exactOrder(ids, weight);
 
 /**
  * The areas, foundation first: in the order that leaves the fewest edges pointing up it (`flowOrder`), starting from

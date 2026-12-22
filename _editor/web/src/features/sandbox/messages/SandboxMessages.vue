@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { Await, RowNote } from "@intentic/ui";
-import { useT } from "@intentic/ui/i18n";
+import { Await } from "@intentic/ui";
 import { useTier } from "../../../client/sandbox/useTier";
 import { listingServed } from "../../../models/messages/directory";
-import { attestationsServed, messagesServed, useMe } from "../../../models/messages/useMessages";
+import { attestationsServed, useMe } from "../../../models/messages/useMessages";
 import BlockedContacts from "./BlockedContacts.vue";
 import MessagesOutline from "./MessagesOutline.vue";
 import AttestationRows from "./identity/AttestationRows.vue";
@@ -19,26 +18,22 @@ import SecurityRows from "./identity/SecurityRows.vue";
 // Messages page on the rail since 2026-11-30, a messenger rather than a form, which the Profile links to; an address
 // from before that names the inbox or a contact is sent there (router/pageRoutes.ts).
 
-const t = useT();
 const { canShip } = useTier();
 const { me, loaded } = useMe(canShip);
 </script>
 
 <template>
     <div class="flex flex-col gap-6">
-        <RowNote v-if="!messagesServed()" variant="empty">{{ t(`sandbox.messages.tooOld`) }}</RowNote>
-        <template v-else>
-            <Await :of="loaded" imprint="sandbox.messages">
-                <template #fallback><MessagesOutline /></template>
-                <div v-if="me" class="flex flex-col gap-6">
-                    <ProfileCard :document="me.document" />
-                    <DirectoryListing v-if="listingServed()" />
-                    <DomainRows :domains="me.domains" />
-                    <AttestationRows v-if="attestationsServed()" />
-                    <SecurityRows :me="me" />
-                </div>
-            </Await>
-            <BlockedContacts />
-        </template>
+        <Await :of="loaded" imprint="sandbox.messages">
+            <template #fallback><MessagesOutline /></template>
+            <div v-if="me" class="flex flex-col gap-6">
+                <ProfileCard :document="me.document" />
+                <DirectoryListing v-if="listingServed()" />
+                <DomainRows :domains="me.domains" />
+                <AttestationRows v-if="attestationsServed()" />
+                <SecurityRows :me="me" />
+            </div>
+        </Await>
+        <BlockedContacts />
     </div>
 </template>

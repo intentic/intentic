@@ -85,7 +85,7 @@ export const skillIndexCut = (profile: HarnessProfile | undefined, window: numbe
     };
 };
 
-// A card that puts something into the turn's own context: a tool server (an MCP card, a linked sandbox), a browser
+// A card that puts something into the turn's own context: a tool server (an MCP card), a browser
 // profile, a paired computer, browser or phone, or a plugin with skills and servers of its own. A CLI credential, an ssh
 // machine or a tunnel costs the prompt nothing and is reached from the shell.
 const mountsIntoTurn = (kind: string): boolean => {

@@ -138,10 +138,8 @@ export const RAW_ROUTES = {
     "POST /children/cancel": { agent: true, control: "never" },
     "POST /children/merge": { agent: true, control: "never" },
     "POST /children/settle": { agent: true, control: "never" },
-    // Handing a task to another sandbox (`contacts task`): a contact, an older sandbox's link card, or the person's own
-    // route; and which link cards this conversation's turn may hand work to (`contacts`), held to the cards it was granted.
+    // Handing a task to another sandbox (`contacts task`): over a contact, or as the turn's person where they hold one there.
     "POST /children/delegate": { agent: true, control: "never" },
-    "GET /children/links": { agent: true, control: "never" },
     "GET /children": { agent: true, control: "never" },
     // The fleet reads, and its two writes: words in front of another conversation, which a person can do by typing, and
     // the Continue a person can press on one a spent allowance or a stop held (`agents resume`).
@@ -158,7 +156,7 @@ export const RAW_ROUTES = {
     // One conversation's debug bundle (schemas/diagnostics.ts): `agents bundle`, and the editor's download of it. It
     // carries the daemon's log lines about it, so a person reads it at the floor the logs are read at.
     "GET /fleet/{handle}/bundle": { agent: true, floor: "maintainer", control: "never" },
-    // The `diagnostics` command: one read-only question of the daemon's records, or of a linked sandbox's with `on`.
+    // The `diagnostics` command: one read-only question of the daemon's records, or of a contact's with `on`.
     "POST /diagnostics": { agent: true, floor: "maintainer", control: "never" },
     // The `devices push` CLI: a program the agent built, carried to one of the owner's computers in chunks; held to the
     // devices the calling conversation's turn mounts, and refused by the machine itself unless "Run programs" is on.
@@ -345,62 +343,6 @@ export const RAW_ROUTES = {
     // too, both checked in the handler. Each request naming a model is placed on one of the provider's accounts before
     // the translator sees it, so a refusal names the account that gave it. Held open while a model streams its answer.
     "ALL /translator-gateway/{session}/*": { auth: "door", control: "never", stream: true },
-    // compat(daemon<1.437.0): every `/system/links`, `/link` and `/account/{report,task,drop,read}` door below; a
-    // sandbox with contacts speaks over /s2s (raw-routes-s2s.ts).
-    // Inbound links: another of the owner's sandboxes handing this one tasks (schemas/links.ts). Minted, re-termed and
-    // revoked by the owner alone, checked in the handler like a control token; a waiting task is the owner's to allow.
-    "GET /system/links": { control: "never" },
-    "POST /system/links": { panel: false, control: "never" },
-    "POST /system/links/{id}": { panel: false, control: "never" },
-    "DELETE /system/links/{id}": { panel: false, control: "never" },
-    "POST /system/links/{id}/requests/{request}": { panel: false, control: "never" },
-    // Account-level report routing: another sandbox on the owner's account reporting a problem about a project this one
-    // claims. Checked in the handler against a pass the platform signed (policy/sandbox-pass.ts); it only ever records
-    // into the issues inbox, and wakes an agent only as the inbox's own escalation rule says.
-    "POST /account/report": { auth: "door", control: "never" },
-    // Routing as a person, the `task` scope (2026-11-24): another sandbox hands a task to a conversation here that acts
-    // for the one person its pass names. Each door checks the pass and that person's pairing itself (account-routing/
-    // admit-route.ts) and reaches only the conversations that (asking sandbox, person) opened, as a link's doors do.
-    "POST /account/task": { auth: "door", control: "never" },
-    "GET /account/task/{id}": { auth: "door", control: "never" },
-    "POST /account/task/{id}/messages": { auth: "door", control: "never" },
-    "POST /account/task/{id}/answer": { auth: "door", control: "never" },
-    "POST /account/task/{id}/stop": { auth: "door", control: "never" },
-    // Routing as a person, a drop (schemas/account-routes.ts): another sandbox the person is in handing a note and files
-    // into this one, admitted in the handler by a drop pass beside the person's pairing (admit-route.ts); it starts no
-    // turn, and lands as a message in its sender's thread (2026-11-27).
-    "POST /account/drop": { auth: "door", control: "never", lane: "bulk" },
-    // Routing as a person, a read: another sandbox the person is in reading the conversations and records they may read
-    // here, admitted in the handler by a read pass beside their pairing. None can change anything; diagnostics are a
-    // maintainer's, as this sandbox's own logs are.
-    "GET /account/read/agents": { auth: "door", control: "never" },
-    "GET /account/read/agents/{handle}": { auth: "door", control: "never" },
-    "GET /account/read/agents/{handle}/bundle": { auth: "door", control: "never" },
-    "POST /account/read/diagnostics": { auth: "door", control: "never" },
-    // The link doors, called by the asking sandbox's daemon: each checks the link token itself (x-intentic-link) and
-    // reaches only the conversations that link opened, which is the whole of a link's reach.
-    "GET /link": { auth: "door", control: "never" },
-    "POST /link/conversations": { auth: "door", control: "never" },
-    "GET /link/conversations/{id}": { auth: "door", control: "never" },
-    "POST /link/conversations/{id}/messages": { auth: "door", control: "never" },
-    "POST /link/conversations/{id}/answer": { auth: "door", control: "never" },
-    "POST /link/conversations/{id}/stop": { auth: "door", control: "never" },
-    // A link's records doors (schemas/links.ts `records`): the asking sandbox reading this one's conversations, logs and
-    // diagnostics without starting a turn. Each checks the link token itself and answers only while the link's terms
-    // share records; none can change anything.
-    "GET /link/records/fleet": { auth: "door", control: "never" },
-    "GET /link/records/fleet/{handle}": { auth: "door", control: "never" },
-    "GET /link/records/fleet/{handle}/bundle": { auth: "door", control: "never" },
-    "POST /link/records/diagnostics": { auth: "door", control: "never" },
-    // A link's operating doors (schemas/links.ts `operate`): the asking sandbox running commands and reading and writing
-    // files here as this sandbox's owner does in their own terminal. Each checks the link token itself and answers only
-    // while the link's terms allow operating; a command is followed by reading it again, and only the link that started
-    // it reads or stops it.
-    "POST /link/operate/exec": { auth: "door", control: "never" },
-    "GET /link/operate/exec/{id}": { auth: "door", control: "never" },
-    "POST /link/operate/exec/{id}/stop": { auth: "door", control: "never" },
-    "POST /link/operate/read": { auth: "door", control: "never" },
-    "POST /link/operate/write": { auth: "door", control: "never" },
     // SANDBOX-TO-SANDBOX: its own table (raw-routes-s2s.ts), spread here so it registers in this place.
     ...S2S_RAW_ROUTES,
     // A passkey's assertion has no bearer yet, since it is how one is minted.

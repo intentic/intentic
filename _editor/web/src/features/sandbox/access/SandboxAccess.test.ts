@@ -119,7 +119,7 @@ jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
         system: { devices: () => doorReads.devices() },
         capabilities: { list: () => connected.capabilities() },
         secrets: { inventory: () => connected.inventory() },
-        extensions: { list: async () => ({ extensions: [], invalid: [], pending: [] }) },
+        extensions: { list: async () => ({ extensions: [], invalid: [], pending: [], updateDefaults: { updates: `notify`, advisories: `auto-disable` } }) },
         org: { policy: async () => orgPolicy.value },
         // The folders an access is given are picked off the workspace's tree: one a role starts in, one none does.
         workspace: {

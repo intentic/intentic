@@ -7,7 +7,6 @@ import makeWASocket, {
     Browsers,
     BufferJSON,
     type ConnectionState,
-    type LTHashState,
     DisconnectReason,
     downloadMediaMessage,
     fetchLatestWaWebVersion,
@@ -21,18 +20,23 @@ import makeWASocket, {
 } from "baileys";
 import type { ListenerPairing } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { type Logger, toWhatsAppText } from "@intentic/connector-runtime";
+import { noteContactBook, recoverContactBook } from "./contact-book.js";
 import { bareJid, isGroupJid, jidUser } from "./content.js";
 import { fileContentOf, mediaNameOf, VOICE_MIME, voiceNoteOf } from "./media.js";
 import { awaitPairingAnswer } from "./pairing.js";
-import { type DirectoryEntry, type MessageRow, openWaStore, type WaStore } from "./store.js";
+import { createOlderMessages, type HistoryFetch, type OlderMessages } from "./phone-history.js";
+import { openWaStore, type WaStore } from "./store.js";
+import type { DirectoryEntry } from "./store-directory.js";
+import type { MessageRow } from "./store-messages.js";
 import { type ChatTarget, createStoreSync, recentOf, resolveChatIn, type Sender, senderOf, type StoreSync } from "./sync.js";
 import type { WaRawMessage } from "./types.js";
 
 export type { ChatTarget, Sender } from "./sync.js";
 
 // Module singleton map of WhatsApp connections, one socket per capability, alive while its listener or CLI connector
-// exists. Only this file imports baileys; the rest of the package uses the structural types in types.ts. `open()`
-// resumes a registered session or requests a pairing code, reporting waiting, code, and failed states via `pairing()`.
+// exists. Only this file loads baileys (contact-book.ts names its types); the rest of the package uses the structural
+// types in types.ts. `open()` resumes a registered session or requests a pairing code, reporting waiting, code, and
+// failed states via `pairing()`.
 // Everything the account tells the device (contacts, chats, messages) goes into the session's store (store.ts).
 
 // Reconnect backoff for ordinary closes; pairing-phase closes reuse it too, each recreate mints a fresh code.
@@ -46,19 +50,10 @@ const VERSION_FETCH_MS = 10_000;
 // A send WhatsApp never confirms (a media upload stalled, a socket half-dead) frees the queue after this, so one stuck
 // message cannot hold every later one; a hang bound, not a latency budget.
 const SEND_TIMEOUT_MS = 60_000;
-// How long `history` waits for the phone to answer a request for older messages; the phone must be online to answer.
-const HISTORY_WAIT_MS = 20_000;
-// WhatsApp serves at most this many messages per on-demand history request.
-const HISTORY_PAGE_MAX = 50;
 // After connecting, how long the contact-book recovery waits so it does not race the connection's own initial queries.
 const RECOVERY_DELAY_MS = 15_000;
 // The store file inside the session dir: unlinking wipes that dir, and takes what the account told the device with it.
 const STORE_FILE = "intentic-store.db";
-// The app-state collection WhatsApp keeps the owner's saved contacts in.
-const CONTACTS_COLLECTION = "critical_unblock_low";
-// Set once the store holds the address book: from the first sync after pairing, or from the recovery resync.
-const CONTACTS_SYNCED = "contacts_synced_at";
-const EXHAUSTED = "history_exhausted:";
 
 // The identity this device presents. WhatsApp checks the link-code request's "<browser> (<os>)" display against real
 // browsers and systems: a made-up OS like "intentic" is refused with 400 bad-request, and the phone then reports
@@ -66,10 +61,6 @@ const EXHAUSTED = "history_exhausted:";
 const BROWSER = Browsers.ubuntu("Chrome");
 
 export type ConnectionPhase = "pairing" | "connecting" | "ready";
-
-// How a history read went: the store already held enough, the phone sent older messages (or had none), the phone did
-// not answer in time, or there was no message to count back from.
-export type HistoryFetch = "stored" | "answered" | "timeout" | "no-anchor";
 
 export interface WhatsAppConnection {
     readonly capabilityId: string;
@@ -130,8 +121,7 @@ interface Session {
     // One send at a time on the socket: concurrent sendMessage calls on one Baileys socket have misrouted messages
     // between chats (hermes-agent #33360), and the CLI, the daemon's deliver door and mention replies all send.
     readonly sendLock: <T>(task: () => Promise<T>) => Promise<T>;
-    // Callers waiting for the phone's answer to an on-demand history request, by chat.
-    readonly historyWaiters: Map<string, Set<() => void>>;
+    readonly older: OlderMessages;
     // Live socket everything acts through; reassigned on every recreate, so nothing may capture it.
     sock: Socket | undefined;
     phase: ConnectionPhase;
@@ -253,89 +243,6 @@ const reactionKey = (session: Session, chat: string, messageId: string): WAMessa
     return { ...key, participant: row.author };
 };
 
-// Resolves once the phone's answer to an on-demand history request lands for this chat; false after `ms` without one.
-const awaitHistory = (session: Session, chat: string, ms: number): Promise<boolean> =>
-    new Promise<boolean>((resolve) => {
-        const waiters = session.historyWaiters.get(chat) ?? new Set<() => void>();
-        session.historyWaiters.set(chat, waiters);
-        const timer = setTimeout(() => {
-            waiters.delete(done);
-            resolve(false);
-        }, ms);
-        function done(): void {
-            clearTimeout(timer);
-            waiters.delete(done);
-            resolve(true);
-        }
-        waiters.add(done);
-    });
-
-// Asks the phone for messages older than the oldest one stored, and waits for its answer.
-const fetchOlder = async (session: Session, chat: string, count: number): Promise<HistoryFetch> => {
-    const { store } = session;
-    const anchor = store.oldest(chat);
-    if (anchor === undefined) {
-        return "no-anchor";
-    }
-    const answered = awaitHistory(session, chat, HISTORY_WAIT_MS);
-    const before = store.countIn(chat);
-    // The proto field is oldestMsgTimestampMs: milliseconds, whatever Baileys' README example passes.
-    await liveSocket(session).fetchMessageHistory(count, { remoteJid: chat, id: anchor.id, fromMe: anchor.fromMe }, anchor.ts * 1_000);
-    if (!(await answered)) {
-        return "timeout";
-    }
-    // The phone answered with nothing older: this chat's start is already stored, so never ask for it again.
-    if (store.countIn(chat) === before) {
-        store.setMeta(`${EXHAUSTED}${chat}`, String(Date.now()));
-    }
-    return "answered";
-};
-
-// The owner's saved contacts reach a linked device once, in the first app-state sync after pairing. A session that
-// synced before this store existed lost them; re-reading that one collection from a snapshot brings them back. Never
-// throws: a failure is logged, and the next connect tries again.
-const recoverContactBook = async (session: Session, socket: Socket): Promise<void> => {
-    const { auth, store, options } = session;
-    if (store.meta(CONTACTS_SYNCED) !== undefined || (auth.state.creds.accountSyncCounter ?? 0) === 0 || session.sock !== socket || session.phase !== "ready") {
-        return;
-    }
-    const versionOf = async (): Promise<LTHashState | null | undefined> => (await auth.state.keys.get("app-state-sync-version", [CONTACTS_COLLECTION]))[CONTACTS_COLLECTION];
-    const before = store.contactCount();
-    let saved: LTHashState | null | undefined;
-    let failure: unknown;
-    try {
-        saved = await versionOf();
-        // With no version on record, the resync asks for the whole collection as a snapshot, the way WhatsApp Web
-        // recovers a collection it cannot trust.
-        await auth.state.keys.set({ "app-state-sync-version": { [CONTACTS_COLLECTION]: null } });
-        await socket.resyncAppState([CONTACTS_COLLECTION], false);
-    } catch (error) {
-        failure = error;
-    }
-    let now: LTHashState | null | undefined;
-    try {
-        now = await versionOf();
-    } catch (error) {
-        // Reported with the warning below, as the reason the recovery did not complete.
-        failure ??= error;
-    }
-    if (now === undefined || now === null) {
-        // The snapshot did not land (a missing key, a refused request): put the old version back so ordinary contact
-        // updates keep flowing, and try again on the next connect.
-        if (saved !== undefined && saved !== null) {
-            try {
-                await auth.state.keys.set({ "app-state-sync-version": { [CONTACTS_COLLECTION]: saved } });
-            } catch (error) {
-                options.log.error({ err: error, capabilityId: options.capabilityId }, "whatsapp could not restore the contacts collection's sync version");
-            }
-        }
-        options.log.warn({ err: failure, capabilityId: options.capabilityId }, "whatsapp contact book recovery did not complete; retrying on the next connect");
-        return;
-    }
-    store.setMeta(CONTACTS_SYNCED, String(Date.now()));
-    options.log.info({ capabilityId: options.capabilityId, before, after: store.contactCount() }, "whatsapp contact book recovered");
-};
-
 // The account's own events, into the store. A store write that throws must not take the socket's event loop down with
 // it; it is logged and that event lost.
 const wireStore = (session: Session, socket: Socket): void => {
@@ -367,17 +274,13 @@ const wireStore = (session: Session, socket: Socket): void => {
             for (const chat of set.chats) {
                 touched.add(bareJid(chat.id ?? ""));
             }
-            for (const chat of touched) {
-                for (const wake of session.historyWaiters.get(chat) ?? []) {
-                    wake();
-                }
-            }
+            session.older.arrived(touched);
         }),
     );
     // The first sync after pairing has finished, address book included (its events flush before this one).
     socket.ev.on("creds.update", (update) => {
-        if (update.accountSyncCounter !== undefined && store.meta(CONTACTS_SYNCED) === undefined) {
-            store.setMeta(CONTACTS_SYNCED, String(Date.now()));
+        if (update.accountSyncCounter !== undefined) {
+            noteContactBook(store);
         }
     });
 };
@@ -418,7 +321,11 @@ const onOpen = (session: Session, socket: Socket): void => {
     session.selfLid = me?.lid === undefined || me.lid === "" ? undefined : jidNormalizedUser(me.lid);
     session.options.log.info({ capabilityId: session.options.capabilityId, selfJid: session.selfJid }, "whatsapp connected");
     session.options.onChange?.();
-    setTimeout(() => void recoverContactBook(session, socket), RECOVERY_DELAY_MS).unref();
+    setTimeout(() => {
+        if (!session.closed && session.sock === socket && session.phase === "ready") {
+            void recoverContactBook(socket, session.auth.state, session.store, session.options);
+        }
+    }, RECOVERY_DELAY_MS).unref();
 };
 
 // The status code a close carries, or 0 when it carries none.
@@ -539,9 +446,7 @@ const readApi = (session: Session): Omit<WhatsAppConnection, keyof ReturnType<ty
         nameOf: (jid) => store.nameOf(jid),
         recent: (chat, limit, exclude) => recentOf(store, chat, limit, exclude),
         history: async (chat, limit) => {
-            const stored = store.countIn(chat);
-            const enough = stored >= limit || store.meta(`${EXHAUSTED}${chat}`) !== undefined;
-            const fetch = enough ? "stored" : await fetchOlder(session, chat, Math.min(HISTORY_PAGE_MAX, limit - stored));
+            const fetch = await session.older.ensure(() => liveSocket(session), chat, limit);
             return { messages: store.recent(chat, limit), fetch };
         },
         download: async (id, destDir) => {
@@ -577,7 +482,7 @@ export const openWhatsAppConnection = async (options: OpenOptions): Promise<What
         sync: createStoreSync(store, serialize),
         ladder: createBackoff({ floorMs: RETRY_MIN_MS, capMs: RETRY_MAX_MS }),
         sendLock: serialLock(),
-        historyWaiters: new Map(),
+        older: createOlderMessages(store),
         sock: undefined,
         phase: "connecting",
         pairing: auth.state.creds.registered ? undefined : { state: "waiting" },

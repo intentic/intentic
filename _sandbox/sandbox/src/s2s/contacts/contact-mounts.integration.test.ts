@@ -96,7 +96,7 @@ const started = async (server: InProcessServer) => {
 const textOf = (answer: z.infer<typeof AnswerSchema>): string => (answer.result?.content ?? []).map((part) => part.text).join("");
 
 test("each contact that gives tasks is a server named after it; one that gives none, and a name a card holds, are left alone", async () => {
-    const card: Capability = { id: "ops-box", kind: "link", config: { url: "https://ops.sbx.test", token: "ilk_x", name: "Ops" } };
+    const card: Capability = { id: "ops-box", kind: "mcp", config: { url: "https://ops.sbx.test/mcp" } };
     const opened = await mounted([row("c1", "Ops Box!", TASKS), row("c2", "Quiet one", MESSAGES_ONLY), row("c3", "ops box", TASKS), row("c4", "Acme Ops", TASKS)], { granted: [card] });
     // `ops-box` is the card's; the two contacts that would take it go by their next free names.
     expect(opened.map((spec) => spec.name)).toEqual(["ops-box-2", "ops-box-3", "acme-ops"]);

@@ -1,11 +1,10 @@
 import { protocolProblem, type ResolvedAddress, verifyIdentity } from "@intentic/sandbox-contract/s2s";
 import type { S2sRefusalCode, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 
-// A DOCUMENT A SANDBOX POSTED ABOUT ITSELF, CONFIRMED: what every door that files a contact from an old credential's
-// word does before it pins a key, the handshake's own rule. A report pass's introduction
-// (account-routing/messages/contact-bootstrap.routes.ts), a link's upgrade (links/upgrade/) and a route pairing's
-// (account-routing/messages/pairing-upgrade.ts) each trust their credential to say WHICH sandbox asks, never which key
-// it holds: the key is the one its own address serves.
+// A DOCUMENT A SANDBOX POSTED ABOUT ITSELF, CONFIRMED: what the one door that files a contact from a pass's word, a
+// report's introduction (account-routing/messages/contact-bootstrap.routes.ts), does before it pins a key, the handshake's
+// own rule. The pass is trusted to say WHICH sandbox asks, never which key it holds: the key is the one its own address
+// serves.
 
 export interface ConfirmRefusal {
     readonly refused: string;

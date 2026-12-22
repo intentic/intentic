@@ -29,9 +29,6 @@ capabilities request <connection> --reconnect --why "…"
                                            # it is connected, but its credential is being refused
 capabilities request <connection> --remove --why "…"
                                            # take one away: the owner removes it with one press
-capabilities request link --target <sandbox> --why "…"
-                                           # make another of the owner's sandboxes a contact: the card
-                                           # pairs the one named in one press (`contacts add <sandbox>`)
 ```
 
 Every ask answers the same way:

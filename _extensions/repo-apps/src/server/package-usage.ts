@@ -36,15 +36,34 @@ interface Sibling {
     readonly dir: string;
 }
 
+// The workspace's packages, and which of them each one's manifest declares.
+interface Siblings {
+    // Longest directory first, so a package nested in another's directory owns its own files.
+    readonly byDepth: readonly Sibling[];
+    readonly byName: ReadonlyMap<string, Sibling>;
+    readonly declaredBy: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+const siblingsOf = (packages: readonly WorkspaceManifest[], edges: readonly WorkspaceDepEdge[]): Siblings => {
+    const byDepth = packages.map(({ name, dir }) => ({ name, dir })).toSorted((a, b) => b.dir.length - a.dir.length);
+    const declaredBy = new Map<string, Set<string>>();
+    for (const { from, to } of edges) {
+        (declaredBy.get(from) ?? declaredBy.set(from, new Set()).get(from)!).add(to);
+    }
+    return { byDepth, byName: new Map(byDepth.map((sibling) => [sibling.name, sibling])), declaredBy };
+};
+
+// The package whose directory `path`, a repository-relative one, is or lies in.
+const holderOf = ({ byDepth }: Siblings, path: string): Sibling | undefined => byDepth.find(({ dir }) => path === dir || path.startsWith(`${dir}/`));
+
 // The package a specifier lands in: a bare one by its name (`@scope/pkg` or `@scope/pkg/sub`), a relative one by the
 // directory it resolves into, from `from`, a repository-relative path.
-const landsIn = (siblings: readonly Sibling[], byName: ReadonlyMap<string, Sibling>, from: string, specifier: string): Sibling | undefined => {
+const landsIn = (siblings: Siblings, from: string, specifier: string): Sibling | undefined => {
     if (specifier.startsWith(".")) {
-        const target = posix.normalize(posix.join(posix.dirname(from), specifier));
-        return siblings.find(({ dir }) => target === dir || target.startsWith(`${dir}/`));
+        return holderOf(siblings, posix.normalize(posix.join(posix.dirname(from), specifier)));
     }
     const parts = specifier.split("/");
-    return byName.get(specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!);
+    return siblings.byName.get(specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!);
 };
 
 // Whether `text` names `needle` as a whole token: a name is not part of a longer one (`@x/sdk` in `@x/sdk-node`).
@@ -56,6 +75,50 @@ const names = (text: string, needle: string): boolean => {
         }
     }
     return false;
+};
+
+// What a dependent does with one sibling it declares, as one of its files (or its scripts) shows it.
+interface Use {
+    readonly to: string;
+    readonly use: WorkspaceDepUsage;
+}
+
+// The commands a manifest's `bin` puts on PATH: a string `bin` is named after the package, unscoped.
+const commandsOf = (name: string, bin: PackageManifest["bin"]): string[] => {
+    if (bin === undefined) {
+        return [];
+    }
+    return typeof bin === "string" ? [name.split("/").at(-1)!] : Object.keys(bin);
+};
+
+// A sibling's command named in the dependent's own scripts (`"test": "suites"`) runs it as tooling.
+const scriptUses = ({ manifest }: WorkspaceManifest, targets: ReadonlySet<string>, commands: ReadonlyMap<string, readonly string[]>): Use[] => {
+    const scripts = Object.values(manifest.scripts ?? {}).join("\n");
+    return [...targets].filter((to) => commands.get(to)?.some((command) => names(scripts, command)) === true).map((to) => ({ to, use: "tooling" }));
+};
+
+// The declared siblings one of `owner`'s files imports, each by what the import takes from it.
+const importUses = (siblings: Siblings, owner: Sibling, targets: ReadonlySet<string>, path: string, text: string): Use[] =>
+    importsOf(path, text).flatMap(({ specifier, typeOnly }) => {
+        const target = landsIn(siblings, path, specifier);
+        return target === undefined || target === owner || !targets.has(target.name) ? [] : [{ to: target.name, use: typeOnly ? "types" : "code" }];
+    });
+
+// Whether `text` names a sibling, by name or by path. A path names one only with a slash in it: a one-segment
+// directory (`docs`) is any word.
+const refersTo = (text: string, { name, dir }: Sibling): boolean => names(text, name) || (dir.includes("/") && names(text, dir));
+
+// Everything one of `owner`'s files does with the siblings `owner` declares: what it imports, and which of the others
+// it names. In a tooling file every use is tooling.
+const fileUses = (siblings: Siblings, owner: Sibling, targets: ReadonlySet<string>, path: string, text: string): Use[] => {
+    const imports = CODE.test(path) ? importUses(siblings, owner, targets, path, text) : [];
+    const imported = new Set(imports.map(({ to }) => to));
+    const named = [...targets].filter((to) => {
+        const sibling = siblings.byName.get(to);
+        return sibling !== undefined && !imported.has(to) && refersTo(text, sibling);
+    });
+    const uses = [...imports, ...named.map((to): Use => ({ to, use: "reference" }))];
+    return isTooling(path.slice(owner.dir.length + 1)) ? uses.map(({ to }) => ({ to, use: "tooling" })) : uses;
 };
 
 /**
@@ -70,31 +133,21 @@ const withUsage = async (
     if (edges.length === 0) {
         return [];
     }
-    // Longest directory first, so a package nested in another's directory owns its own files.
-    const siblings: Sibling[] = packages.map(({ name, dir }) => ({ name, dir })).toSorted((a, b) => b.dir.length - a.dir.length);
-    const byName = new Map(siblings.map((sibling) => [sibling.name, sibling]));
-    const declared = new Map<string, Set<string>>();
-    for (const { from, to } of edges) {
-        (declared.get(from) ?? declared.set(from, new Set()).get(from)!).add(to);
-    }
+    const siblings = siblingsOf(packages, edges);
     const usage = new Map<string, WorkspaceDepUsage>();
-    const note = (from: string, to: string, use: WorkspaceDepUsage): void => {
-        const key = `${from}>${to}`;
-        usage.set(key, stronger(usage.get(key), use));
+    const note = (from: string, uses: readonly Use[]): void => {
+        for (const { to, use } of uses) {
+            const key = `${from}>${to}`;
+            usage.set(key, stronger(usage.get(key), use));
+        }
     };
 
-    // A sibling's command named in the dependent's own scripts (`"test": "suites"`) runs it as tooling.
     const commands = new Map(packages.map(({ name, manifest }) => [name, commandsOf(name, manifest.bin)]));
-    for (const { name, manifest } of packages) {
-        const scripts = Object.values(manifest.scripts ?? {}).join("\n");
-        for (const to of declared.get(name) ?? []) {
-            if ((commands.get(to) ?? []).some((command) => names(scripts, command))) {
-                note(name, to, "tooling");
-            }
-        }
+    for (const dependent of packages) {
+        note(dependent.name, scriptUses(dependent, siblings.declaredBy.get(dependent.name) ?? new Set(), commands));
     }
 
-    const dependents = siblings.filter(({ name }) => declared.has(name));
+    const dependents = siblings.byDepth.filter(({ name }) => siblings.declaredBy.has(name));
     const files = (
         await packageFiles(
             repoDir,
@@ -102,42 +155,13 @@ const withUsage = async (
         )
     ).filter((path) => !DECLARATION.test(path) && (CODE.test(path) || NAMING.test(path)));
     await readSources(repoDir, files, (path, text) => {
-        const owner = siblings.find(({ dir }) => path.startsWith(`${dir}/`));
-        const targets = owner === undefined ? undefined : declared.get(owner.name);
-        if (owner === undefined || targets === undefined) {
-            return;
-        }
-        const tooling = isTooling(path.slice(owner.dir.length + 1));
-        const imported = new Set<string>();
-        if (CODE.test(path)) {
-            for (const { specifier, typeOnly } of importsOf(path, text)) {
-                const target = landsIn(siblings, byName, path, specifier);
-                if (target !== undefined && target !== owner && targets.has(target.name)) {
-                    imported.add(target.name);
-                    note(owner.name, target.name, tooling ? "tooling" : typeOnly ? "types" : "code");
-                }
-            }
-        }
-        for (const to of targets) {
-            const sibling = byName.get(to);
-            if (sibling === undefined || imported.has(to)) {
-                continue;
-            }
-            // A path names a sibling only with a slash in it: a one-segment directory (`docs`) is any word.
-            if (names(text, sibling.name) || (sibling.dir.includes("/") && names(text, sibling.dir))) {
-                note(owner.name, to, tooling ? "tooling" : "reference");
-            }
+        const owner = holderOf(siblings, path);
+        const targets = owner === undefined ? undefined : siblings.declaredBy.get(owner.name);
+        if (owner !== undefined && targets !== undefined) {
+            note(owner.name, fileUses(siblings, owner, targets, path, text));
         }
     });
     return edges.map((edge) => ({ ...edge, usage: usage.get(`${edge.from}>${edge.to}`) ?? "none" }));
-};
-
-// The commands a manifest's `bin` puts on PATH: a string `bin` is named after the package, unscoped.
-const commandsOf = (name: string, bin: PackageManifest["bin"]): string[] => {
-    if (bin === undefined) {
-        return [];
-    }
-    return typeof bin === "string" ? [name.split("/").at(-1)!] : Object.keys(bin);
 };
 
 // A read reads every file of every dependent, a few hundred milliseconds on a large monorepo: one in flight per

@@ -3,7 +3,6 @@ import { definePreference } from "@intentic/ui/preference";
 import { computed, type ComputedRef, type InjectionKey, type Ref } from "vue";
 import { rpcQuery } from "../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
-import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 
 // The sandbox's opt-in CPU, memory and disk readout ("geek metrics"), in the board's header and on its cards. Off
 // means never asked for: the daemon measures only inside a request, so with the query disabled nothing anywhere is
@@ -23,13 +22,12 @@ export const LIVE_METRICS_POLL_MS = 3_000;
 // share and nothing is measured for it (features/agents/board/AgentsView.vue).
 export const LIVE_METRICS_KEY: InjectionKey<ComputedRef<SandboxMetrics | undefined>> = Symbol(`liveMetrics`);
 
-// Called once per window, by the desktop shell for the board's strip and the rail's near-a-limit tile. A hidden tab is never polled. A refused read (a guest, an older daemon) stops
+// Called once per window, by the desktop shell for the board's strip and the rail's near-a-limit tile. A hidden tab is never polled. A refused read (a guest's) stops
 // asking until the reader comes back to it.
 export function useLiveMetrics(): ComputedRef<SandboxMetrics | undefined> {
     const { query } = useSandboxQuery({
         ...rpcQuery(`system.metrics`, undefined, { unpersisted: true }),
-        // compat(daemon<1.305.0): the system.metrics route
-        enabled: computed(() => showLiveMetrics.value && supportsRoute(`system.metrics`)),
+        enabled: showLiveMetrics,
         // allow(product-polling): CPU and memory are sampled from the OS, which pushes nothing; opt-in, and never in a hidden tab
         refetchInterval: (current) => (current.state.status === `error` ? false : LIVE_METRICS_POLL_MS),
         staleTime: 0,
@@ -223,8 +221,7 @@ export const heaviestSessions = (usage: ReadonlyMap<string, CardUsage>): Session
         .map(([id, card]) => ({ id, ...card }))
         .toSorted((left, right) => right.memoryBytes - left.memoryBytes || (right.cpuPercent ?? 0) - (left.cpuPercent ?? 0));
 
-// What no card accounts for, and every process: the reading's own split, from a daemon that sends it.
-// compat(daemon<1.400.0): `unattributed` and `processTotal` on the metrics reading
+// What no card accounts for: the reading's own split.
 export interface Rest extends Held {
     readonly daemon: Held;
     readonly shared: Held;
@@ -239,11 +236,8 @@ const heldOf = (group: { readonly rssBytes: number; readonly swapBytes?: number 
     processes: group.processes,
 });
 
-export const restOf = (reading: SandboxMetrics): Rest | undefined => {
+export const restOf = (reading: SandboxMetrics): Rest => {
     const rest = reading.unattributed;
-    if (rest === undefined) {
-        return undefined;
-    }
     const parts = { daemon: heldOf(rest.daemon), shared: heldOf(rest.shared), unstamped: heldOf(rest.unstamped) };
     const hidden = rest.hidden === undefined ? undefined : heldOf(rest.hidden);
     return {
@@ -255,8 +249,7 @@ export const restOf = (reading: SandboxMetrics): Rest | undefined => {
 };
 
 // Every process in the sandbox, the daemon included: what the cards and the rest add up to.
-export const allProcessesOf = (reading: SandboxMetrics): Held | undefined =>
-    reading.processTotal === undefined ? undefined : heldOf(reading.processTotal);
+export const allProcessesOf = (reading: SandboxMetrics): Held => heldOf(reading.processTotal);
 
 // A conversation holding this share of the sandbox's memory limit is heavy: its figure is tinted on its card and in the
 // panel. Memory, not CPU, since memory is what runs out (the gate that holds a turn and the kernel's OOM killer both

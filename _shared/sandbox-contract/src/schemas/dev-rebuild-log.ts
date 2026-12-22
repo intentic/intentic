@@ -24,7 +24,7 @@ export const DEV_REBUILD_EXIT_MARK = "@intentic-rebuild-exit";
 // that machine at all. A running build goes quiet for a minute at a time inside a docker layer; a build whose machine
 // slept never writes its exit mark, and only this tells the two apart.
 export const DEV_REBUILD_QUIET_MARK = "@intentic-rebuild-quiet";
-// `dev-rebuild-log` prints whether the hold file is there right now: `1` held, `0` not. Absent from an older daemon's read.
+// `dev-rebuild-log` prints whether the hold file is there right now: `1` held, `0` not.
 export const DEV_REBUILD_HOLD_MARK = "@intentic-rebuild-hold";
 // `dev-rebuild-log` prints whether the build's session is alive right now: `1` when the pid file names a live
 // `rebuild:sandbox` process, `0` otherwise. It is the same test the device's guard runs before starting another
@@ -62,15 +62,15 @@ export interface DevRebuildLog {
     readonly exitCode: number | undefined;
     /** Ended because somebody cancelled it (`dev-rebuild-cancel`), not because it failed. */
     readonly cancelled: boolean;
-    /** Whether the build's process is running right now (DEV_REBUILD_ALIVE_MARK); undefined from a daemon too old to say. */
+    /** Whether the build's process is running right now (DEV_REBUILD_ALIVE_MARK); undefined until the read printed it. */
     readonly alive: boolean | undefined;
-    /** Whether the hold file is there; undefined from a daemon too old to say. */
+    /** Whether the hold file is there; undefined until the read printed it. */
     readonly hold: boolean | undefined;
     /** The gate is holding right now: the images are built, the container untouched, the restart waiting to be let through. */
     readonly waiting: boolean;
     /** The gate let the swap through: the container is being replaced. */
     readonly swapping: boolean;
-    /** Turbo's count, from the whole log; undefined from a daemon too old to count. */
+    /** Turbo's count, from the whole log; undefined until the read printed it. */
     readonly tasks: DevRebuildTasks | undefined;
     /** The tail as the machine printed it, every mark removed. */
     readonly lines: readonly string[];

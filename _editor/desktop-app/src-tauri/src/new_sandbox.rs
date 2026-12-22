@@ -4,8 +4,8 @@
 //! the sandbox here, in the window the reader pressed in, as Home makes one in the workspace. Until now each opened the
 //! workspace on its setup page, taking the reader out of This computer to do it (windows/present.rs). The app asks the
 //! platform itself, with the workspace's session (account.rs `platform_post`, fixed paths only), then either runs the
-//! sandbox on this computer as a handed-over setup does (windows/links.rs `park_setup`, out of sight, the main window's
-//! run reported as `sandbox-setup:<id>`) or starts a machine of ours for it and follows it until it reports in.
+//! sandbox on this computer as a handed-over setup does (handed_setup.rs, out of sight, reported as
+//! `sandbox-setup:<id>`) or starts a machine of ours for it and follows it until it reports in.
 
 use std::time::Duration;
 
@@ -137,7 +137,7 @@ pub async fn new_sandbox_create(
     Ok(json!({ "sandboxId": sandbox_id }))
 }
 
-/// On this computer: a code minted for the row, and the setup handed to the main window as a setup link hands it.
+/// On this computer: a code minted for the row, and the setup handed over as a setup link hands it.
 async fn run_here(
     app: &AppHandle,
     window: &Webview,
@@ -150,11 +150,7 @@ async fn run_here(
         crate::project::Minted::SignedOut => return Err(SIGNED_OUT.to_string()),
         crate::project::Minted::Refused(why) => return Err(why),
     };
-    let mut starting = ProcessReport::of("sandbox-setup", sandbox_id, "running");
-    starting.subject = Some(name.to_string());
-    starting.sandbox_id = Some(sandbox_id.to_string());
-    crate::processes::report(app, starting);
-    crate::windows::links::park_setup(
+    crate::windows::links::hand_over(
         app,
         SetupArgs {
             code,
@@ -172,33 +168,30 @@ async fn run_here(
     Ok(())
 }
 
-/// A machine of ours for a sandbox this computer was setting up (src/device/setup.ts `setUpElsewhere`): the same row, its
-/// token read off the account's list, started and followed under the same process id. A refusal is said on that tile,
-/// since the setup it replaces has already let go of it.
-#[tauri::command]
-pub async fn new_sandbox_hosted(
-    app: AppHandle,
-    window: Webview,
-    sandbox_id: String,
-    name: String,
-) -> Result<(), String> {
-    if !crate::setup_link::is_sandbox_id(&sandbox_id) {
+/// A machine of ours for a sandbox this computer was setting up (handed_setup.rs `elsewhere`): the same row, its token
+/// read off the account's list, started and followed under the same process id. A refusal is said on that tile, since the
+/// setup it replaces has already let go of it.
+pub async fn take_over(app: &AppHandle, sandbox_id: &str, name: &str) {
+    if let Err(why) = start_same_row(app, sandbox_id, name).await {
+        let mut refused = hosted_report(sandbox_id, name, "failed");
+        refused.failure = Some(why.chars().take(600).collect());
+        refused.actions = vec!["dismiss".into()];
+        crate::processes::report(app, refused);
+    }
+}
+
+async fn start_same_row(app: &AppHandle, sandbox_id: &str, name: &str) -> Result<(), String> {
+    if !crate::setup_link::is_sandbox_id(sandbox_id) {
         return Err("That is not a sandbox of this account.".to_string());
     }
-    let token = match platform_get(&app, &window, "/rpc/sandbox/list").await? {
+    let window = crate::folder_setup::any_window(app).ok_or(SIGNED_OUT)?;
+    let token = match platform_get(app, &window, "/rpc/sandbox/list").await? {
         Answered::Json { status, body } if (200..300).contains(&status) => {
-            token_of(&body, &sandbox_id)
+            token_of(&body, sandbox_id)
         }
         _ => None,
     };
-    if let Err(why) = start_hosted(&app, &window, &sandbox_id, &name, token).await {
-        let mut refused = hosted_report(&sandbox_id, &name, "failed");
-        refused.failure = Some(why.chars().take(600).collect());
-        refused.actions = vec!["dismiss".into()];
-        crate::processes::report(&app, refused);
-        return Err(why);
-    }
-    Ok(())
+    start_hosted(app, &window, sandbox_id, name, token).await
 }
 
 /// The owner's token for `sandbox_id`, as the account's list carries it. Pure.

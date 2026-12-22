@@ -2,18 +2,16 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { parseJsonOr } from "@intentic/base/json";
 import { type ReceivedDrop, ReceivedDropSchema } from "@intentic/sandbox-contract/schemas/account-routes";
-import { type Filed, type LegacySender, type NewMessage, s2sThreadsDocument, type StoredFile, type ThreadsStore, type Where } from "../../s2s/messages/threads-store.js";
+import { type LegacySender, type NewMessage, s2sThreadsDocument, type Where } from "../../s2s/messages/threads-store.js";
 import { defineStep } from "../../store/evolution/state-steps.js";
 
-// compat(daemon<1.437.0): fileLegacyDrop; the boot step under it goes with the state floor instead, and the threads it made stay.
-/* A DROP AS A MESSAGE, received the old way (drop.routes.ts): a sandbox whose build still drops through `POST
- * /account/drop` has no key, so it is no contact. Its drops are filed as messages all the same, into one thread per
- * (sending sandbox, person) that names the sender itself (threads-store.ts LegacySender), shown on the Messages tab to
- * that person and to maintainers, as the drops were. A drop's message id is derived from the drop's own id, so a retry
- * of one drop, or moving it twice, files it once. Nothing goes back over such a thread: an answer is a
- * message to that person's contact there, once the sender is updated.
+/* DROPS FROM BEFORE CONTACTS, AS MESSAGES. A sandbox from before contacts had no key, so it was no contact; what it sent
+ * came as a drop, and is kept as a message in one thread per (sending sandbox, person) that names the sender itself
+ * (threads-store.ts LegacySender), shown on the Messages tab to that person and to maintainers. A message's id is derived
+ * from its drop's own id, so moving one twice files it once. Nothing goes back over such a thread: an answer is a message
+ * to that person's contact there.
  *
- * The drops that waited in `account-inbox/` when this build came are moved into those threads once, at boot
+ * The drops still waiting in `account-inbox/` from a build before 2026-11-27 are moved into those threads once, at boot
  * (dropsIntoThreadsStep): their manifests become messages, their files move under `s2s-files/` as they are, and the
  * step after it (s2s/store/s2s-import.ts) moves both into s2s.db, sealed. */
 
@@ -48,12 +46,6 @@ const messageOf = (drop: ReceivedDrop): NewMessage => ({
     receivedAt: drop.receivedAt,
     read: false,
 });
-
-/** Files a drop that came through the account door as a message in its sender's thread. */
-export const fileLegacyDrop = async (threads: Pick<ThreadsStore, "file">, drop: ReceivedDrop, files: readonly StoredFile[]): Promise<Filed & { readonly message: string }> => {
-    const message = messageOf(drop);
-    return { ...(await threads.file(whereOf(drop), message, files)), message: message.id };
-};
 
 type ThreadBody = typeof s2sThreadsDocument.schema._output;
 

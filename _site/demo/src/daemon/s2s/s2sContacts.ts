@@ -16,8 +16,8 @@ import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import { fingerprintOf, identityDocument, LAPTOP_HOST } from "./s2sIdentity";
 
 // The contacts each sandbox of the demo's world keeps, as the daemon's contact store keeps them: a research sandbox that
-// rotated its key last week, a partner's sandbox whose request waits on a person, the owner's laptop paired as their own
-// route, a billing sandbox whose key changed with no proof, one asked and not yet answered, and a blocked relay. Adding,
+// rotated its key last week, the support desk's, which hands this one tasks as Maya, a release box this one hands work
+// to, a partner's sandbox whose request waits on a person, the owner's laptop paired as their own route, a billing sandbox whose key changed with no proof, one asked and not yet answered, and a blocked relay. Adding,
 // accepting, re-granting, trusting, blocking and removing write here, so the list reads what the last press left.
 
 const MINUTE = 60_000;
@@ -53,6 +53,20 @@ const shopContacts = (): S2sContact[] => [
         fingerprint: fingerprintOf(`research#2`),
         notices: [{ kind: `rotated`, at: Date.now() - 6 * DAY, from: fingerprintOf(`research`), to: fingerprintOf(`research#2`), seen: false }],
         lastSeenAt: Date.now() - 52 * MINUTE,
+    }),
+    contact(`support-desk`, `support-desk.acme.dev`, `support-desk`, {
+        origin: `paired`,
+        grants: grants({ wake: true, task: { actsAs: `maya-support`, approve: true, turnsPerHour: 20 } }),
+        theirGrants: grants({ wake: true }),
+        holdsWake: true,
+        lastSeenAt: Date.now() - 2 * HOUR,
+    }),
+    contact(`release-box`, `release-box.acme.dev`, `release-box`, {
+        origin: `paired`,
+        grants: grants({ wake: true }),
+        theirGrants: grants({ wake: true, task: { approve: true, turnsPerHour: 20 } }),
+        holdsWake: true,
+        lastSeenAt: Date.now() - DAY,
     }),
     contact(`northwind`, `ops.northwind.example`, `northwind-ops`, {
         state: `pending-in`,

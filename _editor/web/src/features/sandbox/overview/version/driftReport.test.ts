@@ -17,12 +17,12 @@ it(`names an area as the product names it, not as the contract does`, () => {
 // The hand-written routes are keyed `METHOD /path`, and splitting those on a dot put every one of them in a row of its
 // own named after the verb. They belong in the row a reader would look for: the one their path's first segment names.
 it(`folds a hand-written route into the area its path names`, () => {
-    const [area] = driftAreas({ missing: [`GET /system/links`], drifted: [`system.terminals`], extra: [] });
+    const [area] = driftAreas({ missing: [`GET /system/sync/changes`], drifted: [`system.terminals`], extra: [] });
     expect(area).toMatchObject({
         key: `system`,
         label: `Terminals and devices`,
         kind: `missing`,
-        missing: [`GET /system/links`],
+        missing: [`GET /system/sync/changes`],
         drifted: [`system.terminals`],
         count: 2,
     });

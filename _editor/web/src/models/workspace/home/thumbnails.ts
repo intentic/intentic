@@ -266,18 +266,12 @@ const largest = new Map<string, TileArt>();
 const versionKey = (entry: WorkspaceTreeEntry): string => `${scopeKey(workspaceView.value)}\n${entry.path} ${entry.size ?? 0}`;
 const artKey = (entry: WorkspaceTreeEntry, use: TileEdge | "stream" | "original"): string => `${versionKey(entry)}\n${use}`;
 
-interface Drawn {
-    readonly blob: Blob;
-    readonly edge: TileEdge;
-}
-
 // A video's frame as the daemon cut it, or undefined where it cannot: a sandbox without ffmpeg refuses a video as it
-// refuses an SVG (415), and one from before the edges refuses the size (400), so the grid tile's frame is asked next.
-const posterAt = async (entry: WorkspaceTreeEntry, edge: TileEdge): Promise<Drawn | undefined> => {
+// refuses an SVG (415).
+const posterAt = async (entry: WorkspaceTreeEntry, edge: TileEdge): Promise<Blob | undefined> => {
     try {
         // allow(route-literal): the daemon's own rendition route, which blobOf asks the sandbox for
-        const blob = await blobOf(`/workspace/thumb?${queryOf(workspaceView.value, entry.path, renditionAt(edge))}`, `image/webp`);
-        return blob !== undefined ? { blob, edge } : edge === 256 ? undefined : await posterAt(entry, 256);
+        return await blobOf(`/workspace/thumb?${queryOf(workspaceView.value, entry.path, renditionAt(edge))}`, `image/webp`);
     } catch (error) {
         if (refusedWith(error, NOT_RENDERED)) {
             return undefined;
@@ -286,27 +280,11 @@ const posterAt = async (entry: WorkspaceTreeEntry, edge: TileEdge): Promise<Draw
     }
 };
 
-// A sandbox from before the edges refuses their names. Its viewer's rendition is the picture's own pixels up to 2560
-// wide, as sharp as any edge, so it is taken as the largest; past that, the tile's.
-const pictureAt = async (entry: WorkspaceTreeEntry, edge: TileEdge): Promise<Drawn | undefined> => {
-    const scope = workspaceView.value;
-    const asked = await pictureBlob(scope, entry.path, renditionAt(edge));
-    if (asked !== undefined || edge === 256) {
-        return asked === undefined ? undefined : { blob: asked, edge };
-    }
-    const view = await pictureBlob(scope, entry.path, `view`);
-    if (view !== undefined) {
-        return { blob: view, edge: 2048 };
-    }
-    const tile = await pictureBlob(scope, entry.path, `tile`);
-    return tile === undefined ? undefined : { blob: tile, edge: 256 };
-};
-
 const fetchArt = async (entry: WorkspaceTreeEntry, kind: ThumbnailKind, edge: TileEdge): Promise<TileArt> => {
     // A video's frame first: a player seeking into a film that opens on a fade draws a white card.
-    const drawn = kind === `video` ? await posterAt(entry, edge) : await pictureAt(entry, edge);
+    const drawn = kind === `video` ? await posterAt(entry, edge) : await pictureBlob(workspaceView.value, entry.path, renditionAt(edge));
     if (drawn !== undefined) {
-        return { url: URL.createObjectURL(drawn.blob), as: `picture`, edge: drawn.edge, bytes: drawn.blob.size };
+        return { url: URL.createObjectURL(drawn), as: `picture`, edge, bytes: drawn.size };
     }
     if (kind === `video`) {
         return { url: await mediaUrl(entry.path), as: `video`, edge, bytes: 0 };

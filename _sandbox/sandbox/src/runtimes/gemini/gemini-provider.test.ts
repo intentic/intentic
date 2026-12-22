@@ -77,9 +77,9 @@ test("refuses a turn the translator has no Google model to serve, instead of sen
 });
 
 // Gemini rides OpenCode: the turn's leased mounts are forwarded, followed by the daemon's own servers.
-test("hands the turn its remote MCP servers, the linked sandbox first and the daemon's own after", async () => {
-    const link = { name: "linked", url: "http://127.0.0.1:8787/mcp/linked", token: "turn-bearer", timeoutMs: 120_000 };
-    const services = geminiServices(OFFERED, { live: OFFERED }, { linkMounts: () => [link] });
+test("hands the turn its remote MCP servers, the contact first and the daemon's own after", async () => {
+    const contact = { name: "ops", url: "http://127.0.0.1:8787/mcp/ops", token: "turn-bearer", timeoutMs: 120_000 };
+    const services = geminiServices(OFFERED, { live: OFFERED }, { contactMounts: async () => [contact] });
 
     const plan = await planGeminiTurn(services, turn({ model: "gemini-3.1-pro-low", conversationId: "chat-1" }), context, []);
     if (!plan.ok) {
@@ -87,7 +87,7 @@ test("hands the turn its remote MCP servers, the linked sandbox first and the da
     }
 
     const remote = plan.request.tools.remote ?? [];
-    expect(remote[0]).toEqual(link);
+    expect(remote[0]).toEqual(contact);
     expect(remote.map((tool) => tool.name)).toEqual(expect.arrayContaining(["ui", "subagents", "watch"]));
     expect(plan.request.hooks.relay).toMatchObject({ attach: expect.any(Function), push: expect.any(Function) });
 });

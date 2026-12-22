@@ -58,7 +58,6 @@ import { RUNNER_PREP_FAILED } from "../../runners/runner-dispatch.js";
 import { replyOnRunner } from "../../runners/runner-requests.js";
 import { childPlacementRefusal, placeStartingChild } from "./child-placement-live.js";
 import type { DelegateAsk } from "../../links/linked-children.js";
-import type { LinkListing } from "../../links/link-listing.js";
 import { type ChildRehome, type ChildSpawnAsk, canonicalRehome, canonicalSpawn, childOpening, childProfile, childRecordOf, childRouting, drivenTurn, failedOnCapacity, movesOn, onceOnly, onOwnLane, type OwnLane, parentLaneOf, pendingOf, providerRefusal, rehomeChild, rehomedSpec, repointedNote, runsAs, taskLine, wearingParent, withRun } from "./child-spec.js";
 import { LINKED_MERGE, LINKED_REHOME, NOT_STARTED, START_SUMMARY, carryOnWords, heldAnswer, heldMessage, heldStart, movedWords, headingsOf, nowhereToAsk, questionWords, quoted, startedWhy } from "./child-words.js";
 import { childEnding, takeServedModel } from "./child-listing.js";
@@ -272,7 +271,7 @@ const unarmedWhy = (standing: TurnStanding | undefined): string => {
 /**
  * Why this conversation may not hand work to another sandbox now, or undefined when it may: a turn no supervisor was armed
  * for, and a conversation another one spawned. The doors a turn's own tools reach ask it before the hand-off (the
- * `agents delegate` route, a link card's `delegate`); the supervisor's own `delegate` refuses a spawned child as well,
+ * `contacts task` route); the supervisor's own `delegate` refuses a spawned child as well,
  * for the doors that reach it with no arming read (a contact's `delegate`, a runner's forwarded call).
  */
 export const handOffRefusal = (actors: Actors, conversationId: string): string | undefined => {
@@ -1655,11 +1654,9 @@ export interface ChildSupervisor {
     readonly cancel: (childId: string) => Promise<ChildActionResult>;
     // Parks until one of the parent's children or background commands moves, or the named one does.
     readonly wait: (options: SubagentWaitOptions) => Promise<WorkWaitOutcome>;
-    // Hands a task to another of the owner's sandboxes over a link card (links/linked-children.ts): a `linked` child,
-    // reached by the calls above like any other, whose work runs and lands over there.
+    // Hands a task to another sandbox, a contact (links/linked-children.ts): a `linked` child, reached by the calls above
+    // like any other, whose work runs and lands over there.
     readonly delegate: (ask: DelegateAsk) => Promise<ChildSpawnResult>;
-    // The linked sandboxes this turn may hand work to, and whether each answers right now.
-    readonly links: () => Promise<readonly LinkListing[]>;
 }
 
 export const childSupervisor = (services: Services, parent: ChildParent): ChildSupervisor => {
@@ -1716,6 +1713,5 @@ export const childSupervisor = (services: Services, parent: ChildParent): ChildS
         wait: (options) => waitForWork(services.conversations, parent.conversationId, options),
         delegate: (ask) =>
             spawnDepthOf(services.conversations, parent.conversationId) > 0 ? Promise.resolve({ ok: false, message: SPAWNED_HAND_OFF }) : linked.delegate(parent, ask),
-        links: () => linked.links(parent.conversationId),
     };
 };

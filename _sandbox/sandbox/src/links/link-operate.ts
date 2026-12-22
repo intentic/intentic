@@ -3,60 +3,45 @@ import { isAbsolute, join, normalize } from "node:path";
 import { whenAborted } from "@intentic/base/async";
 import {
     LINK_OPERATE_WAIT_S_MAX,
-    LinkExecSchema,
     type LinkExec,
     type LinkExecStatus,
     type LinkRead,
     type LinkReadAnswer,
-    LinkReadSchema,
     type LinkWrite,
     type LinkWriteAnswer,
-    LinkWriteSchema,
 } from "@intentic/sandbox-contract/schemas/links";
-import type { Context } from "hono";
 import type { Logger } from "pino";
-import type { z } from "zod";
-import type { AppEnv } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { sealJailWanted } from "../conversations/seal/seal-jail.js";
 import { peopleShellArgs } from "../conversations/worktrees/turn-sandbox.js";
 import { CONTAINER_SECRET_ENV } from "../env.config.js";
-import { defineRawRoutes } from "../http/raw-route-server.js";
 import { opt } from "../opt.js";
 import { DAEMON_GEN_ENV, DAEMON_ONLY_ENV } from "../seams/workload-stamp.js";
 import { ensureJailEmpty, shellJailFiles } from "../terminal/shell-jail.js";
 import { type CheckOutcome, type CheckSpec, runCheck } from "../workload/run-check.js";
 import { gitsRoot } from "../workspace/layout/git-dir-owners.js";
-import type { InboundLinks, ResolvedLink } from "./inbound-links.js";
-import { linkBody, presentedLink } from "./link-door.js";
 
-// compat(daemon<1.437.0): the link doors; the operator under them serves contacts' calls too.
-/* OPERATING THIS SANDBOX OVER A LINK, the taking side (schemas/links.ts `operate`). Another of the owner's sandboxes runs
-   commands and reads and writes files here as this sandbox's owner does in their own terminal, while the link's terms
-   allow it. A delegated task cannot stand in for this: it is a whole agent turn in a checkout of its own, so a repair to
-   the shared checkout (a `.git` pointer, a stuck branch) lands in that turn's copy instead (knot-xwrx, 2026-11-11).
+/* OPERATING THIS SANDBOX AS A CONTACT, the taking side of `operate.*` calls (links/contacts/contact-calls.ts). A contact
+   whose grants allow it runs commands and reads and writes files here as this sandbox's owner does in their own terminal.
+   A delegated task cannot stand in for this: it is a whole agent turn in a checkout of its own, so a repair to the shared
+   checkout (a `.git` pointer, a stuck branch) lands in that turn's copy instead (knot-xwrx, 2026-11-11).
 
    Where it runs is where a person's shell runs (terminal/shell-jail.ts): the main checkout, as root, or, while
    conversations here can be private (conversations/seal/seal-jail.ts), inside the same jail, which keeps the history
    volume and the workspace's secrets out of reach and leaves the main checkout and the git directories writable. Every
-   call is logged with the link it came over; a command is read again rather than held open, so a long one never rests
-   on one request outliving an edge's patience.
+   call is logged with the contact it came from; a command is read again rather than held open, so a long one never rests
+   on one request outliving an edge's patience. */
 
-   The operations themselves are the operator's (`createOperator`), which a contact's `operate.*` calls run through too
-   (links/contacts/contact-calls.ts), each command read and stopped by the party, link or contact, that started it. */
-
-const NOT_ALLOWED =
-    "This link may not operate this sandbox. Its owner can turn that on where the link is listed: Messages, Older sandboxes (Operate this sandbox).";
 const JAIL_UNAVAILABLE =
     "Conversations in this sandbox can be private, so its commands run in the jail a person's shell gets, and this sandbox cannot build one (bubblewrap with user namespaces). Ask a maintainer to recreate it.";
 
-// How long a settled command stays readable, and how many one link may run at once.
+// How long a settled command stays readable, and how many one contact may run at once.
 const KEPT_MS = 15 * 60_000;
-const RUNNING_PER_LINK = 8;
+const RUNNING_PER_CONTACT = 8;
 // What is kept of each stream of a command (its end), and of a read (its start).
 const EXEC_CAPTURE = 200_000;
 const READ_CAPTURE = 512_000;
-// A read or a write is answered in one call: a file that takes longer than this is no file to move over a link.
+// A read or a write is answered in one call: a file that takes longer than this is no file to move this way.
 const FILE_TIMEOUT_MS = 30_000;
 const READ_LINES_DEFAULT = 2_000;
 
@@ -66,15 +51,14 @@ export type OperatePlace =
     | { readonly jailed: true; readonly argv: (cwd: string, command: readonly string[]) => string[] }
     | { readonly refused: string };
 
-// Who operates: a link, or a contact (links/contacts/contact-calls.ts). A command is read and stopped by the party that
-// started it alone, and every log line names it the way its own door names it (`link: …`, `contact: …`).
+// The contact that operates (links/contacts/contact-calls.ts): a command is read and stopped by the one that started it
+// alone, and every log line names it.
 export interface OperateParty {
-    readonly kind: "link" | "contact";
     readonly id: string;
     readonly label: string;
 }
 
-// One operation's answer: what the door says at 200, or its refusal in words with the status the link doors answer it at.
+// One operation's answer: what it says at 200, or its refusal in words with the status of what stopped it.
 export type OperateAnswer<T> = { readonly status: 200; readonly body: T } | { readonly status: 404 | 409 | 429 | 503; readonly body: { readonly error: string } };
 
 export interface OperateDeps {
@@ -84,10 +68,6 @@ export interface OperateDeps {
     readonly place: () => Promise<OperatePlace>;
     readonly run?: (spec: CheckSpec) => Promise<CheckOutcome>;
     readonly now?: () => number;
-}
-
-export interface LinkOperateDeps extends OperateDeps {
-    readonly links: Pick<InboundLinks, "resolve" | "touch">;
 }
 
 interface ExecJob {
@@ -217,10 +197,7 @@ interface ExecStart {
     readonly from?: string | undefined;
 }
 
-// A party as its commands are keyed: a link and a contact never share an id space.
-const partyKey = (party: OperateParty): string => `${party.kind}:${party.id}`;
-
-// The commands links and contacts started here, each readable by the party that started it until a while after it ends.
+// The commands contacts started here, each readable by the one that started it until a while after it ends.
 const createExecJobs = (deps: Pick<OperateDeps, "logger">, run: NonNullable<OperateDeps["run"]>, now: () => number) => {
     const jobs = new Map<string, ExecJob>();
     const prune = (): void => {
@@ -234,19 +211,19 @@ const createExecJobs = (deps: Pick<OperateDeps, "logger">, run: NonNullable<Oper
     return {
         running: (party: OperateParty): number => {
             prune();
-            return [...jobs.values()].filter((job) => job.party === partyKey(party) && job.endedAt === undefined).length;
+            return [...jobs.values()].filter((job) => job.party === party.id && job.endedAt === undefined).length;
         },
-        // Another party's command reads as none at all.
+        // Another contact's command reads as none at all.
         of: (party: OperateParty, id: string): ExecJob | undefined => {
             const job = jobs.get(id);
-            return job?.party === partyKey(party) ? job : undefined;
+            return job?.party === party.id ? job : undefined;
         },
         start: (start: ExecStart): ExecJob => {
             const { party, place, command, cwd } = start;
             let finish = (): void => {};
             const job: ExecJob = {
                 id: `op-${randomUUID()}`,
-                party: partyKey(party),
+                party: party.id,
                 cwd,
                 jailed: place.jailed,
                 startedAt: now(),
@@ -257,8 +234,8 @@ const createExecJobs = (deps: Pick<OperateDeps, "logger">, run: NonNullable<Oper
             };
             jobs.set(job.id, job);
             deps.logger.info(
-                { [party.kind]: party.id, label: party.label, op: job.id, command: command.slice(0, 400), cwd, jailed: place.jailed, from: start.from },
-                `${party.kind}: operating, a command`,
+                { contact: party.id, label: party.label, op: job.id, command: command.slice(0, 400), cwd, jailed: place.jailed, from: start.from },
+                "contact: operating, a command",
             );
             // runCheck never rejects; a run that somehow does reads as one that could not start.
             void run({
@@ -281,22 +258,14 @@ const createExecJobs = (deps: Pick<OperateDeps, "logger">, run: NonNullable<Oper
                     job.endedAt = now();
                     finish();
                     deps.logger.info(
-                        { [party.kind]: party.id, op: job.id, state: stateOf(job), exitCode: job.outcome?.exitCode, ms: job.endedAt - job.startedAt },
-                        `${party.kind}: operating, a command ended`,
+                        { contact: party.id, op: job.id, state: stateOf(job), exitCode: job.outcome?.exitCode, ms: job.endedAt - job.startedAt },
+                        "contact: operating, a command ended",
                     );
                 });
             return job;
         },
     };
 };
-
-export interface LinkOperateDoors {
-    readonly exec: (c: Context<AppEnv>) => Promise<Response>;
-    readonly status: (c: Context<AppEnv>) => Promise<Response>;
-    readonly stop: (c: Context<AppEnv>) => Promise<Response>;
-    readonly read: (c: Context<AppEnv>) => Promise<Response>;
-    readonly write: (c: Context<AppEnv>) => Promise<Response>;
-}
 
 // A read or a write: one short command, answered whole, in the same place a command would run.
 const fileCommandOf =
@@ -318,16 +287,13 @@ const fileCommandOf =
         return { outcome, jailed: place.jailed };
     };
 
-const NO_SUCH_COMMAND = "This link started no command here by that id, or it ended long enough ago to be forgotten.";
-const noSuchCommand = (party: OperateParty): string =>
-    party.kind === "link" ? NO_SUCH_COMMAND : "This contact started no command here by that id, or it ended long enough ago to be forgotten.";
+const NO_SUCH_COMMAND = "This contact started no command here by that id, or it ended long enough ago to be forgotten.";
 
 const refused = (status: 404 | 409 | 429 | 503, error: string): OperateAnswer<never> => ({ status, body: { error } });
 const answered = <T>(body: T): OperateAnswer<T> => ({ status: 200, body });
 
-// What one party may do here, each already allowed by its door: a command started and read again until it ends, a stop, a
-// file's lines or a directory's listing, and a file written. The link doors (below) and a contact's operate calls
-// (links/contacts/contact-calls.ts) answer through these same five.
+// What one contact may do here, each already allowed by the calls door: a command started and read again until it ends, a
+// stop, a file's lines or a directory's listing, and a file written.
 export interface Operator {
     readonly exec: (party: OperateParty, exec: LinkExec, signal: AbortSignal) => Promise<OperateAnswer<LinkExecStatus>>;
     readonly status: (party: OperateParty, id: string, waitS: number, signal: AbortSignal) => Promise<OperateAnswer<LinkExecStatus>>;
@@ -342,8 +308,8 @@ export const createOperator = (deps: OperateDeps): Operator => {
     const fileCommand = fileCommandOf(deps, run);
     return {
         exec: async (party, exec, signal) => {
-            if (jobs.running(party) >= RUNNING_PER_LINK) {
-                return refused(429, `This ${party.kind} already runs ${RUNNING_PER_LINK} commands here: wait for one to end, or stop one.`);
+            if (jobs.running(party) >= RUNNING_PER_CONTACT) {
+                return refused(429, `This contact already runs ${RUNNING_PER_CONTACT} commands here: wait for one to end, or stop one.`);
             }
             const place = await deps.place();
             if ("refused" in place) {
@@ -357,7 +323,7 @@ export const createOperator = (deps: OperateDeps): Operator => {
         status: async (party, id, waitS, signal) => {
             const job = jobs.of(party, id);
             if (job === undefined) {
-                return refused(404, noSuchCommand(party));
+                return refused(404, NO_SUCH_COMMAND);
             }
             await settleWithin(job, waitS, signal);
             return answered(statusOf(job));
@@ -365,10 +331,10 @@ export const createOperator = (deps: OperateDeps): Operator => {
         stop: async (party, id, signal) => {
             const job = jobs.of(party, id);
             if (job === undefined) {
-                return refused(404, noSuchCommand(party));
+                return refused(404, NO_SUCH_COMMAND);
             }
             if (job.endedAt === undefined) {
-                deps.logger.info({ [party.kind]: party.id, op: job.id }, `${party.kind}: operating, a command stopped by the asking side`);
+                deps.logger.info({ contact: party.id, op: job.id }, "contact: operating, a command stopped by the asking side");
                 job.stop.abort();
                 await settleWithin(job, 5, signal);
             }
@@ -377,7 +343,7 @@ export const createOperator = (deps: OperateDeps): Operator => {
         read: async (party, read) => {
             const path = operatePath(deps.root, read.path);
             const window = { start: read.offset ?? 1, count: read.limit ?? READ_LINES_DEFAULT };
-            deps.logger.info({ [party.kind]: party.id, label: party.label, path, from: read.from?.conversation }, `${party.kind}: operating, a read`);
+            deps.logger.info({ contact: party.id, label: party.label, path, from: read.from?.conversation }, "contact: operating, a read");
             const done = await fileCommand(["sh", "-c", READ_SCRIPT, "sh", path, String(window.start), String(window.count)]);
             if ("refused" in done) {
                 return refused(503, done.refused);
@@ -387,55 +353,13 @@ export const createOperator = (deps: OperateDeps): Operator => {
         write: async (party, write) => {
             const path = operatePath(deps.root, write.path);
             const bytes = Buffer.byteLength(write.content, "utf8");
-            deps.logger.info({ [party.kind]: party.id, label: party.label, path, bytes, from: write.from?.conversation }, `${party.kind}: operating, a write`);
+            deps.logger.info({ contact: party.id, label: party.label, path, bytes, from: write.from?.conversation }, "contact: operating, a write");
             const written = await fileCommand(["sh", "-c", WRITE_SCRIPT, "sh", path], write.content);
             if ("refused" in written) {
                 return refused(503, written.refused);
             }
             return written.outcome.exitCode === 0 ? answered({ path, bytes, jailed: written.jailed } satisfies LinkWriteAnswer) : refused(409, failureOf(written.outcome, "write"));
         },
-    };
-};
-
-// An operation's answer as a link door's response.
-const respond = <T>(c: Context<AppEnv>, answer: OperateAnswer<T>): Response => (answer.status === 200 ? c.json(answer.body) : c.json(answer.body, answer.status));
-
-const linkParty = (link: ResolvedLink): OperateParty => ({ kind: "link", id: link.id, label: link.label });
-
-export const createLinkOperateDoors = (deps: LinkOperateDeps): LinkOperateDoors => {
-    const operator = createOperator(deps);
-
-    // The link the request presents, while its terms allow operating; the refusal otherwise.
-    const operating = async (c: Context<AppEnv>): Promise<OperateParty | Response> => {
-        const link = await presentedLink(deps, c);
-        if (link instanceof Response) {
-            return link;
-        }
-        return link.terms.operate ? linkParty(link) : c.json({ error: NOT_ALLOWED }, 403);
-    };
-    // A door behind the link.
-    const behind =
-        (door: (c: Context<AppEnv>, party: OperateParty) => Promise<Response>) =>
-        async (c: Context<AppEnv>): Promise<Response> => {
-            const party = await operating(c);
-            return party instanceof Response ? party : door(c, party);
-        };
-    // A door that reads a JSON body, behind the link.
-    const withBody = <T>(schema: z.ZodType<T>, door: (party: OperateParty, body: T, c: Context<AppEnv>) => Promise<OperateAnswer<unknown>>) =>
-        behind(async (c, party) => {
-            const body = await linkBody(c, schema);
-            return body.ok ? respond(c, await door(party, body.value, c)) : body.response;
-        });
-
-    return {
-        exec: withBody(LinkExecSchema, (party, exec, c) => operator.exec(party, exec, c.req.raw.signal)),
-        status: behind(async (c, party) => {
-            const wait = Number.parseInt(c.req.query("wait") ?? "", 10);
-            return respond(c, await operator.status(party, c.req.param("id") ?? "", Number.isFinite(wait) ? wait : 0, c.req.raw.signal));
-        }),
-        stop: behind(async (c, party) => respond(c, await operator.stop(party, c.req.param("id") ?? "", c.req.raw.signal))),
-        read: withBody(LinkReadSchema, (party, read) => operator.read(party, read)),
-        write: withBody(LinkWriteSchema, (party, write) => operator.write(party, write)),
     };
 };
 
@@ -456,19 +380,3 @@ export const personShellPlace =
         const args = await peopleShellArgs(services.workspace.root, { gits: gitsRoot(services.config.historyRoot), sshSocket: services.sshAgent.owner }, files.empty);
         return { jailed: true, argv: (cwd, command) => ["bwrap", ...args, "--chdir", cwd, "--", ...command] };
     };
-
-export const linkOperateRawRoutes = defineRawRoutes((services: Services) => {
-    const doors = createLinkOperateDoors({
-        links: services.inboundLinks,
-        logger: services.logger,
-        root: services.workspace.root,
-        place: personShellPlace(services),
-    });
-    return {
-        "POST /link/operate/exec": doors.exec,
-        "GET /link/operate/exec/{id}": doors.status,
-        "POST /link/operate/exec/{id}/stop": doors.stop,
-        "POST /link/operate/read": doors.read,
-        "POST /link/operate/write": doors.write,
-    };
-});

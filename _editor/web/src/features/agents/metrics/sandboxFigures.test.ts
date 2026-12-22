@@ -9,7 +9,7 @@ const GIB = 2 ** 30;
 
 // These are independently measured counters, never a residual made by subtracting the process lists.
 test("memory accounting omits missing fields but retains real zeroes", () => {
-    const base = sandbox(undefined);
+    const base = sandbox(room(8));
     expect(memoryRowsOf(t, base)).toEqual([]);
     expect(memoryRowsOf(t, { ...base, memoryBreakdown: { anonymousBytes: 0, kernelBytes: GIB / 2 } })).toEqual([
         { key: `anonymousBytes`, label: `Anonymous memory`, excluded: false, value: `0 B` },
@@ -25,16 +25,16 @@ test("used and limit use binary units, keeping both symbols only when they diffe
     ]);
 });
 
-const sandbox = (room: SandboxMetrics[`sandbox`][`memoryRoom`], memoryBytes = 4 * GIB): SandboxMetrics[`sandbox`] => ({
+const sandbox = (memoryRoom: SandboxMetrics[`sandbox`][`memoryRoom`], memoryBytes = 4 * GIB): SandboxMetrics[`sandbox`] => ({
     cores: 4,
     memoryBytes,
     memoryLimitBytes: 16 * GIB,
     loadAverage: [0, 0, 0],
     processes: 10,
-    ...(room === undefined ? {} : { memoryRoom: room }),
+    memoryRoom,
 });
 
-type Room = NonNullable<SandboxMetrics[`sandbox`][`memoryRoom`]>;
+type Room = SandboxMetrics[`sandbox`][`memoryRoom`];
 
 const room = (freeGib: number | undefined, stallPercent = 0): Room => ({
     ...(freeGib === undefined ? {} : { freeBytes: freeGib * GIB }),
@@ -68,10 +68,4 @@ test("the gauge warns at the minute's stall limit too, and a daemon that sends n
 // A gauge 95% full on a 64 GiB box still has three gibibytes: the gate admits, so it is not a warning.
 test("a full-looking gauge with room for a turn does not warn, since the gate would not hold anyone", () => {
     expect(memoryShort(sandbox(room(3), 15.5 * GIB))).toBe(false);
-});
-
-// A daemon older than `memoryRoom` gives no verdict, and none is guessed from how full the gauge is.
-test("a reading without room warns of nothing, however full the gauge", () => {
-    expect(memoryShort(sandbox(undefined, 15.9 * GIB))).toBe(false);
-    expect(memoryShort(sandbox(undefined, 4 * GIB))).toBe(false);
 });

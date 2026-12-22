@@ -7,14 +7,14 @@ import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-pr
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabilities";
-import type { InboundLinkSummary } from "@intentic/sandbox-contract/schemas/links";
 import { type Member, memberAccess, REACHABLE_CREDENTIAL_KINDS } from "@intentic/sandbox-contract/schemas/members";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import type { S2sContact, S2sGrants, S2sTaskGrant } from "@intentic/sandbox-contract/schemas/s2s";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 
 // Pure, language-free reach graph joins incoming principals to the box's areas, roles, credentials and external connections.
 // Derive people from memberAccess/fenceHoldsRole/credential reach; chat-only access is further limited by reachable roles.
-// Control tokens are unfenced at their scope tier; sandbox links run unattended as their role or without an account when unpinned.
+// Control tokens are unfenced at their scope tier; a contact's tasks run unattended as their role, or without an account when they name none.
 // The composable gathers data, views translate ids and reachLighting computes focus; lit reach must match daemon authorization.
 
 /** How a principal reaches a node: changes it by hand, reads it, acts through it, or acts through it only as a role. */
@@ -55,26 +55,28 @@ export interface MapGroup {
     readonly nodes: readonly MapNode[];
 }
 
-export type PrincipalKind = `person` | `token` | `link`;
+/** The kinds of way in, in the order the map lists them. */
+export const PRINCIPAL_KINDS = [`person`, `token`, `contact`] as const;
+export type PrincipalKind = (typeof PRINCIPAL_KINDS)[number];
 
 export interface Principal {
     readonly id: string;
     readonly kind: PrincipalKind;
-    /** An address for a person, a label for a token or a link. */
+    /** An address for a person, a label for a token, a name for a contact. */
     readonly label: string;
     /** The tier a person's grant makes; `owner` for the owner. */
     readonly tier?: MemberTier;
     /** The signed-in reader. */
     readonly self?: boolean;
     readonly scope?: ControlScope;
-    /** The role a link's tasks wear; absent, they wear none. */
-    readonly actsAs?: string | undefined;
+    /** What a contact may do here (its grants); the role its tasks wear is among them. */
+    readonly grants?: S2sGrants | undefined;
     /** `invited`: the grant stands and they have not signed in yet. `inert`: it holds nothing (expired, its minter gone,
      *  its role gone). */
     readonly status: `active` | `invited` | `inert`;
     /** Why an inert principal holds nothing. */
     readonly inert?: `expired` | `minter` | `role` | `invite` | undefined;
-    /** Tasks a link has handed over that wait for a yes here. */
+    /** Tasks a contact has handed over that wait for a yes here. */
     readonly waiting?: number | undefined;
     readonly reach: ReadonlyMap<string, ReachHow>;
 }
@@ -131,7 +133,9 @@ export interface ReachInput {
     readonly invited?: ReadonlySet<string>;
     readonly expired?: ReadonlySet<string>;
     readonly tokens?: readonly ControlTokenSummary[] | undefined;
-    readonly inbound?: readonly InboundLinkSummary[] | undefined;
+    /** The other sandboxes that are contacts here, and the ids of those whose tasks wait for a yes, once per task. */
+    readonly contacts?: readonly S2sContact[] | undefined;
+    readonly waiting?: readonly string[];
     /** The signed-in reader: their address and tier, so they appear even when the roster is not theirs to read. */
     readonly self?: { readonly email: string; readonly tier: MemberTier } | undefined;
     /** Ids of signed-in capabilities with a browser window open now, and whether a signed-out one is open. */
@@ -152,6 +156,7 @@ export const areaId = (id: string): string => `area:${id}`;
 export const roleId = (id: string): string => `role:${id}`;
 export const capabilityId = (id: string): string => `cap:${id}`;
 export const secretId = (name: string): string => `secret:${name}`;
+export const contactId = (id: string): string => `contact:${id}`;
 
 // Every folder an area set names, or undefined for none named (the whole workspace).
 const foldersOf = (areas: readonly Area[], held: readonly string[] | undefined): Fence =>
@@ -178,12 +183,11 @@ const roleShell = (input: CardAccess, role: Role): boolean => heldBy(input, role
 export const roleFence = (input: CardAccess, role: Role): Fence =>
     heldBy(input, role).reduce<Fence>((fence, profile) => (profile.areas === undefined ? fence : fenceIntersection(fence, foldersOf(input.areas, profile.areas))), undefined);
 
-// Whether one profile holding a card lets it act through a connection: its credentials, and the two shelves that decide
-// a connection (the sandbox shelf for the owner's account, the delegate one for a linked sandbox), as the daemon caps them.
+// Whether one profile holding a card lets it act through a connection: its credentials, and the shelf that decides one
+// (the sandbox shelf, for the owner's account), as the daemon caps them.
 const profileAllows = (profile: AccessProfile, capability: Pick<ReachCapability, `id` | `kind`>): boolean => {
     const credited = profile.credentials === undefined || !decides(capability.kind) || profile.credentials.capabilities.includes(capability.id);
-    const shelf = capability.kind === `fleet` ? profile.tools?.sandbox !== false : capability.kind === `link` ? profile.tools?.delegate !== false : true;
-    return credited && shelf;
+    return credited && (capability.kind !== `fleet` || profile.tools?.sandbox !== false);
 };
 
 /** Whether a role lets a turn act through this connection: the accounts it speaks through (the daemon's own rule,
@@ -313,29 +317,23 @@ const tokenReach = (input: ReachInput, scope: ControlScope): Map<string, ReachHo
     }
 };
 
-const linkReach = (input: ReachInput, link: InboundLinkSummary): Map<string, ReachHow> => {
-    // A link that takes no tasks (schemas/links.ts `tasks`) runs nothing here: it only reads records or operates, which
-    // the reach map does not draw as reach.
-    if (link.terms.tasks === false) {
-        return new Map();
-    }
-    const actsAs = link.terms.actsAs;
+// The turns a contact's tasks start: as the role its grant names, inside the areas that role is fenced to.
+const taskReach = (input: ReachInput, { actsAs }: S2sTaskGrant): Map<string, ReachHow> => {
     // Unpinned: the full toolbox, the whole workspace, and no signed-in account, since nobody here is watching.
     if (actsAs === undefined) {
         return build(input, { ...EVERYTHING, edit: `none`, roles: [], accountsDenied: true });
     }
     const role = input.roles.find((card) => card.id === actsAs);
-    if (role === undefined) {
-        return new Map();
-    }
-    return build(input, {
-        // Its tasks work inside the areas the role's access fences it to, the conversation itself being unfenced.
-        see: roleFence(input, role),
-        edit: `none`,
-        roles: [role],
-        turns: `roles`,
-        how: `through`,
-    });
+    return role === undefined ? new Map() : build(input, { see: roleFence(input, role), edit: `none`, roles: [role], turns: `roles`, how: `through` });
+};
+
+// What a contact's grants open here: its tasks' turns, the folders it reads or changes by call, and, when it may operate
+// the sandbox, all of it, as the owner's own terminal does. Messages, reports and records reach nothing the map draws.
+const contactReach = (input: ReachInput, { task, files, operate }: S2sGrants): Map<string, ReachHow> => {
+    const reach = task === undefined ? new Map<string, ReachHow>() : taskReach(input, task);
+    markAreas(reach, input.areas, files === undefined ? `none` : files.folders, files?.write === true ? `edit` : `see`);
+    markAreas(reach, input.areas, operate ? undefined : `none`, `edit`);
+    return reach;
 };
 
 const tokenInert = (input: ReachInput, token: ControlTokenSummary): `expired` | `minter` | undefined => {
@@ -425,21 +423,30 @@ const tokens = (input: ReachInput): Principal[] =>
             };
         });
 
-const links = (input: ReachInput): Principal[] =>
-    (input.inbound ?? []).map((link) => {
-        const actsAs = link.terms.actsAs;
-        const lost = actsAs !== undefined && !input.roles.some((card) => card.id === actsAs);
-        return {
-            id: `link:${link.id}`,
-            kind: `link` as const,
-            label: link.label,
-            actsAs,
-            status: lost ? (`inert` as const) : (`active` as const),
-            inert: lost ? (`role` as const) : undefined,
-            waiting: link.requests.length > 0 ? link.requests.length : undefined,
-            reach: linkReach(input, link),
-        };
-    });
+// The sandboxes that may do something here: accepted contacts that speak as themselves, a person's own route being that
+// person's reach, drawn on their row. One that only exchanges messages gets in nowhere, so it is not on the map.
+const contacts = (input: ReachInput): Principal[] =>
+    (input.contacts ?? [])
+        .filter(({ state, scope, grants }) => state === `accepted` && scope.kind === `sandbox` && (grants.task !== undefined || grants.files !== undefined || grants.records || grants.operate))
+        .toSorted((left, right) => left.name.localeCompare(right.name))
+        .map(({ id, name, grants }) => {
+            const actsAs = grants.task?.actsAs;
+            const lost = actsAs !== undefined && !input.roles.some((card) => card.id === actsAs);
+            const waiting = (input.waiting ?? []).filter((contact) => contact === id).length;
+            const reach = contactReach(input, grants);
+            // Its tasks are refused once their role is gone; whatever else it was granted still stands.
+            const inert = lost && reach.size === 0;
+            return {
+                id: contactId(id),
+                kind: `contact` as const,
+                label: name,
+                grants,
+                status: inert ? (`inert` as const) : (`active` as const),
+                inert: inert ? (`role` as const) : undefined,
+                waiting: waiting > 0 ? waiting : undefined,
+                reach,
+            };
+        });
 
 const areaNodes = (input: ReachInput): MapNode[] => [
     ...input.areas.map((area) => ({
@@ -517,7 +524,7 @@ export const buildReachMap = (input: ReachInput): ReachMap => {
     const groups = outward(input);
     const nodes = new Map<string, MapNode>([...areas, ...roles, ...secrets, ...groups.flatMap((group) => group.nodes)].map((node) => [node.id, node]));
     return {
-        principals: [...people(input), ...tokens(input), ...links(input)],
+        principals: [...people(input), ...tokens(input), ...contacts(input)],
         areas,
         roles,
         secrets,

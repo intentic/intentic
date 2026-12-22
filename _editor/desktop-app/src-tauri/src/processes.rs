@@ -8,7 +8,7 @@
 //!
 //! The shape is the web's `processReport.ts`, held to the same rules here: a report out of shape is nothing, a field out
 //! of shape is dropped. Who writes it: the main window's page for the runs it drives ([`process_report`], src/processes.ts),
-//! this app for its own (auth.rs, folder_setup.rs, first_task.rs, repair), and the workspace's page for the runs only it
+//! this app for its own (auth.rs, handed_setup.rs, folder_setup.rs, first_task.rs, repair), and the workspace's page for the runs only it
 //! holds (`intentic://process`, a machine of ours or a connected machine). Who hears it: the workspace's page by the
 //! `intentic-processes` event, every local window by `desktop://processes`. An answer comes back from either face
 //! ([`act`]) and goes to the run's owner.
@@ -575,7 +575,7 @@ fn notice_words(report: &ProcessReport) -> (String, Option<String>) {
 enum Owner {
     /// The workspace's page, which runs it.
     Workspace,
-    /// This app itself (auth.rs, folder_setup.rs, first_task.rs, repair).
+    /// This app itself (auth.rs, handed_setup.rs, folder_setup.rs, first_task.rs, repair).
     App,
     /// The main window's page, which runs it (src/processes.ts).
     MainWindow,
@@ -586,7 +586,8 @@ fn owner_of(report: &ProcessReport) -> Owner {
         return Owner::Workspace;
     }
     match report.kind.as_str() {
-        "sign-in" | "folder-setup" | "first-task" | "repair" | "agent-install" => Owner::App,
+        "sign-in" | "sandbox-setup" | "folder-setup" | "first-task" | "repair"
+        | "agent-install" => Owner::App,
         _ => Owner::MainWindow,
     }
 }
@@ -615,14 +616,6 @@ pub fn act(app: &AppHandle, id: &str, act: &str, need: Option<&str>) {
             }
         }
         Owner::App => act_here(app, &held, act, need),
-        // A finished sandbox's Open is the reader's press naming it: the workspace on it, whichever face asked.
-        Owner::MainWindow if act == "open" && opened_at(&held).is_some() => {
-            crate::windows::show_workspace_at(
-                app,
-                Press::by(crate::windows::present::Asked::Page),
-                opened_at(&held).as_deref(),
-            );
-        }
         Owner::MainWindow => {
             let detail = serde_json::json!({ "id": id, "act": act, "need": need });
             match crate::frame::face(app, HOME) {
@@ -645,13 +638,24 @@ fn act_here(app: &AppHandle, held: &ProcessReport, act: &str, need: Option<&str>
     match held.kind.as_str() {
         "sign-in" => crate::auth::act(app, act),
         "folder-setup" => {
-            let opens = held
-                .folder
-                .as_deref()
-                .and_then(|folder| crate::folder_setup::act(app, folder, act));
-            if let Some(path) = opens {
+            if let Some(path) = crate::folder_setup::act(app, &held.id, act) {
                 crate::windows::show_workspace_at(app, press, Some(&path));
             }
+        }
+        // A finished sandbox's Open is the reader's press naming it: the workspace on it, whichever face asked.
+        "sandbox-setup" if act == "open" => {
+            if let Some(path) = opened_at(held) {
+                crate::windows::show_workspace_at(app, press, Some(&path));
+            }
+        }
+        // Off this thread: a stop ends a run's whole tree, and a restart asks Windows for one.
+        "sandbox-setup" => {
+            let setups = app
+                .state::<crate::handed_setup::HandedSetups>()
+                .inner()
+                .clone();
+            let (id, act) = (held.id.clone(), act.to_string());
+            std::thread::spawn(move || setups.act(&id, &act));
         }
         "first-task" => {
             let about = held.id.split_once(':').map_or("", |(_, about)| about);
@@ -884,6 +888,7 @@ mod tests {
             "first-task",
             "repair",
             "agent-install",
+            "sandbox-setup",
         ] {
             assert_eq!(
                 owner_of(&ProcessReport::of(kind, "x", "running")),
@@ -892,7 +897,6 @@ mod tests {
             );
         }
         for kind in [
-            "sandbox-setup",
             "pc-setup",
             "docker",
             "recreate",

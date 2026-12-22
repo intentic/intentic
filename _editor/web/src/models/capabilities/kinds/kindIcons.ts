@@ -24,7 +24,6 @@ export const KIND_ICONS = {
     localmodel: `bolt`,
     wallet: `bolt`,
     fleet: `bolt`,
-    link: `link`,
 } as const satisfies Record<CapabilityKind, IconName>;
 
 // A kind's glyph, the bolt for a kind this build does not know (a newer daemon's).

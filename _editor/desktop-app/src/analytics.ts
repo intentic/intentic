@@ -1,7 +1,6 @@
 import type { DesktopInfo } from "./desktop";
 import { captureUrl } from "./analyticsHost";
 import { listen } from "@tauri-apps/api/event";
-import { within } from "@intentic/base/async";
 
 // Reports desktop-only events (install, update, environment) via hand-rolled POST rather than the PostHog SDK.
 // Distinct id is the install id (state.rs), the Rust launch reporter's too. The workspace window never sends it and
@@ -68,18 +67,12 @@ const contextFor = (info: DesktopInfo): NonNullable<typeof context> => {
 };
 
 // Fire-and-forget event, silent on failure, no-op until initAnalytics has run. Only outcomes, durations and step
-// labels — never a sandbox name, setup code, path, token or line of script output, but for one: a failed install's
+// labels — never a sandbox name, setup code, path, token or line of script output, but for one: a failed run's
 // `reason`, its last error line, with the home folder, the account, addresses and the code taken out first
 // (device/installTelemetry.ts `scrubReason`).
 export const track = (event: string, properties?: Record<string, unknown>): void => {
-    void send(event, properties);
-};
-
-// Split from `track` so trackBeforeExit can await it. Returns undefined when analytics is off, distinguishing
-// "nothing sent" from "sent, in flight".
-const send = (event: string, properties?: Record<string, unknown>): Promise<void> | undefined => {
     if (!consent || context === undefined) {
-        return undefined;
+        return;
     }
     const body = JSON.stringify({
         api_key: __POSTHOG_KEY__,
@@ -89,21 +82,8 @@ const send = (event: string, properties?: Record<string, unknown>): Promise<void
         timestamp: new Date().toISOString(),
     });
     // Read here, not at module load: only the Vite build defines __POSTHOG_HOST__, and tests import this module.
-    return fetch(captureUrl(__POSTHOG_HOST__), { method: `POST`, headers: { "content-type": `application/json` }, body, keepalive: true }).then(
+    void fetch(captureUrl(__POSTHOG_HOST__), { method: `POST`, headers: { "content-type": `application/json` }, body, keepalive: true }).then(
         () => undefined,
         () => undefined,
     );
-};
-
-/* How long an event that precedes a shutdown is allowed to hold it up. */
-const EXIT_FLUSH_MS = 1500;
-
-// Awaited and capped, unlike `track`: keepalive survives a webview teardown but not an OS restart, so this blocks
-// briefly rather than losing the event or hanging indefinitely.
-export const trackBeforeExit = async (event: string, properties?: Record<string, unknown>): Promise<void> => {
-    const sent = send(event, properties);
-    if (sent === undefined) {
-        return;
-    }
-    await within(sent, EXIT_FLUSH_MS, undefined);
 };

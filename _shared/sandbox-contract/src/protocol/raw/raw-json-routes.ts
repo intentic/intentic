@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { SyncChangesSchema } from "../../schemas/devices.js";
-import { ConversationBundleSchema, DiagnosticsAnswerSchema, DiagnosticsAskSchema, DiagnosticsQuerySchema } from "../../schemas/diagnostics.js";
+import { ConversationBundleSchema, DiagnosticsAnswerSchema, DiagnosticsAskSchema } from "../../schemas/diagnostics.js";
 import {
     PhoneKeyringsResultSchema,
     PhonePasswordsCaptureResultSchema,
@@ -11,7 +11,6 @@ import {
     PhonePasswordsPairSchema,
 } from "../../schemas/phone-passwords.js";
 import { OkSchema } from "../../schemas/shared.js";
-import { DropAcceptedSchema, DropBodySchema } from "../../schemas/account-routes.js";
 import { SpeechTranscriptSchema } from "../../schemas/speech.js";
 import {
     AuthenticationOptionsSchema,
@@ -23,37 +22,12 @@ import {
     SessionRecoveredSchema,
 } from "../../schemas/system.js";
 import {
-    InboundLinkMintedSchema,
-    InboundLinkMintSchema,
-    InboundLinksListSchema,
-    InboundLinkSummarySchema,
-    InboundLinkTermsUpdateSchema,
-    LinkAnswerSchema,
-    LinkExecSchema,
-    LinkExecStatusSchema,
-    LinkHelloSchema,
-    LinkMessageReceiptSchema,
-    LinkMessageSchema,
-    LinkReadAnswerSchema,
-    LinkReadSchema,
-    LinkRequestDecisionSchema,
-    LinkTaskSchema,
-    LinkTaskStatusSchema,
-    LinkWriteAnswerSchema,
-    LinkWriteSchema,
-} from "../../schemas/links.js";
-import { AccountReportSchema, IssueAcceptedSchema } from "../../schemas/issues.js";
-import {
     S2sCallSealedSchema,
     S2sContactBootstrapAnswerSchema,
     S2sContactBootstrapRequestSchema,
     S2sDirectoryCardSchema,
     S2sEnvelopeSchema,
     S2sInboxAcceptedSchema,
-    S2sLinkUpgradeAnswerSchema,
-    S2sLinkUpgradeRequestSchema,
-    S2sPairingUpgradeAnswerSchema,
-    S2sPairingUpgradeRequestSchema,
     S2sSessionAnswerSchema,
     S2sSessionOpenSchema,
     SandboxIdentitySchema,
@@ -91,44 +65,6 @@ export const RAW_JSON_ROUTES = {
     "POST /system/phones/passwords/fill": { input: PhonePasswordsFillSchema, output: PhonePasswordsFillResultSchema },
     // The change signal desktop sync's agent holds open.
     "GET /system/sync/changes": { output: SyncChangesSchema },
-    // Inbound links: the roster, a mint (its token shown once), new terms, a revoke, and the owner's answer to a waiting task.
-    "GET /system/links": { output: InboundLinksListSchema },
-    "POST /system/links": { input: InboundLinkMintSchema, output: InboundLinkMintedSchema },
-    "POST /system/links/{id}": { input: InboundLinkTermsUpdateSchema, output: InboundLinkSummarySchema },
-    "DELETE /system/links/{id}": { output: OkSchema },
-    "POST /system/links/{id}/requests/{request}": { input: LinkRequestDecisionSchema, output: InboundLinkSummarySchema },
-    // Another sandbox on the owner's account reporting a problem about a project this one claims (schemas/issues.ts).
-    "POST /account/report": { input: AccountReportSchema, output: IssueAcceptedSchema },
-    // A task routed as a person: the link doors' own shapes, behind a pass and a pairing instead of a link token.
-    "POST /account/task": { input: LinkTaskSchema, output: LinkTaskStatusSchema },
-    "GET /account/task/{id}": { output: LinkTaskStatusSchema },
-    "POST /account/task/{id}/messages": { input: LinkMessageSchema, output: LinkMessageReceiptSchema },
-    "POST /account/task/{id}/answer": { input: LinkAnswerSchema, output: OkSchema },
-    "POST /account/task/{id}/stop": { output: LinkTaskStatusSchema },
-    // A drop between daemons.
-    "POST /account/drop": { input: DropBodySchema, output: DropAcceptedSchema },
-    // A read as a person answers what the fleet's own reads answer (GET /fleet…, POST /diagnostics).
-    "POST /account/read/diagnostics": { input: DiagnosticsQuerySchema, output: DiagnosticsAnswerSchema },
-    "GET /account/read/agents/{handle}/bundle": { output: ConversationBundleSchema },
-    // The link doors, as the asking sandbox's daemon reads them. A status takes `?after=<version>&wait=<seconds>` to
-    // be held until it moves past that version.
-    "GET /link": { output: LinkHelloSchema },
-    "POST /link/conversations": { input: LinkTaskSchema, output: LinkTaskStatusSchema },
-    "GET /link/conversations/{id}": { output: LinkTaskStatusSchema },
-    "POST /link/conversations/{id}/messages": { input: LinkMessageSchema, output: LinkMessageReceiptSchema },
-    "POST /link/conversations/{id}/answer": { input: LinkAnswerSchema, output: OkSchema },
-    "POST /link/conversations/{id}/stop": { output: LinkTaskStatusSchema },
-    // A link's records: the diagnostics answer and a conversation's bundle. The fleet reads answer as the `agents`
-    // command's own routes do, which have no shared schema.
-    "POST /link/records/diagnostics": { input: DiagnosticsQuerySchema, output: DiagnosticsAnswerSchema },
-    "GET /link/records/fleet/{handle}/bundle": { output: ConversationBundleSchema },
-    // A link's operating doors: a command started and read again (`?wait=<seconds>` holds a read until it ends), stopped,
-    // a file or directory read, and a file written.
-    "POST /link/operate/exec": { input: LinkExecSchema, output: LinkExecStatusSchema },
-    "GET /link/operate/exec/{id}": { output: LinkExecStatusSchema },
-    "POST /link/operate/exec/{id}/stop": { output: LinkExecStatusSchema },
-    "POST /link/operate/read": { input: LinkReadSchema, output: LinkReadAnswerSchema },
-    "POST /link/operate/write": { input: LinkWriteSchema, output: LinkWriteAnswerSchema },
     // Sandbox-to-sandbox (schemas/s2s.ts): the doors another daemon calls; a call's input and answer are sealed, its
     // method's own shapes inside (S2S_CALLS). A message's file (`GET /s2s/messages/{id}/files/{name}`) answers its bytes.
     "GET /s2s/identity": { output: SandboxIdentitySchema },
@@ -137,8 +73,6 @@ export const RAW_JSON_ROUTES = {
     "POST /s2s/inbox": { input: S2sEnvelopeSchema, output: S2sInboxAcceptedSchema },
     "POST /s2s/session": { input: S2sSessionOpenSchema, output: S2sSessionAnswerSchema },
     "POST /s2s/call/{method}": { input: S2sCallSealedSchema, output: S2sCallSealedSchema },
-    "POST /link/upgrade": { input: S2sLinkUpgradeRequestSchema, output: S2sLinkUpgradeAnswerSchema },
-    "POST /account/pairings/upgrade": { input: S2sPairingUpgradeRequestSchema, output: S2sPairingUpgradeAnswerSchema },
     "POST /account/contact-bootstrap": { input: S2sContactBootstrapRequestSchema, output: S2sContactBootstrapAnswerSchema },
     "POST /diagnostics": { input: DiagnosticsAskSchema, output: DiagnosticsAnswerSchema },
     "GET /fleet/{handle}/bundle": { output: ConversationBundleSchema },

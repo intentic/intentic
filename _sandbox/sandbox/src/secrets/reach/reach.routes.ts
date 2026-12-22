@@ -1,93 +1,75 @@
 import { systemContract } from "@intentic/sandbox-contract/contracts/system.contract";
 import { isKindOf, PEER_KINDS, type PeerKind } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
-import { type Capability, LinkConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { HostSummary } from "@intentic/sandbox-contract/schemas/hosts";
-import type { InboundLinkSummary } from "@intentic/sandbox-contract/schemas/links";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
-import { REACH_DEVICE_GRANTS, type ReachDevice, reachHostOf, type ReachLinkTerms } from "@intentic/sandbox-contract/schemas/sandbox-reach";
+import type { S2sGrants } from "@intentic/sandbox-contract/schemas/s2s";
+import { REACH_DEVICE_GRANTS, type ReachDevice, type ReachLinkTerms } from "@intentic/sandbox-contract/schemas/sandbox-reach";
 import type { Service } from "@intentic/sandbox-contract/schemas/services";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { hostSummaries } from "../../hosts/host-peer.js";
 import { opt } from "../../opt.js";
-import { linkHello } from "../../sandboxes/link-client.js";
+import { type ContactRow, vouchedSandboxOf } from "../../s2s/contacts/contacts-store.js";
 import { buildSandboxReach, type ReachCaller, type ReachFacts } from "./reach-builder.js";
 import { readPlatformRow } from "../../store/platform-row.js";
 import { whereThisRuns } from "../../system/boot/announce.js";
 
 // GET /system/reach: what this sandbox is tied to outside itself, for the account's access map (docs/architecture/accounts.md).
-// Read from what the daemon stores and the connections live now, never by calling a machine; the one thing asked of
-// anyone else is each link card's far sandbox (`GET /link`), briefly, and that answer is kept a minute (a failure half a
-// minute), so a map read every few minutes costs the far side nothing to speak of. The builder (secrets/reach/)
+// Read from what the daemon stores and the connections live now, never by calling anyone: the other sandboxes are its own
+// contacts, each with what it may do here and what it last said this one may do there. The builder (secrets/reach/)
 // decides what the reader is told.
 
-type LinkCard = Extract<Capability, { kind: "link" }>;
 type DeviceCard = Extract<Capability, { kind: "device" }>;
 // The peers that are not a computer: a phone and one of the owner's own browsers.
 const HANDHELD_KINDS = PEER_KINDS.filter((kind) => kind !== "device");
 type HandheldCard = Extract<Capability, { kind: Exclude<PeerKind, "device"> }>;
-type Hello = Awaited<ReturnType<typeof linkHello>>;
 
-const HELLO_DEADLINE_MS = 4_000;
-const HELLO_KEPT_MS = 60_000;
-const HELLO_FAILURE_KEPT_MS = 30_000;
+// What a set of grants lets a sandbox do beyond words and reports, in the terms both ends of a tie read; undefined when that
+// is nothing.
+const termsOf = (grants: S2sGrants | undefined, roles: readonly Role[]): ReachLinkTerms | undefined =>
+    grants === undefined || (grants.task === undefined && !grants.records && !grants.operate)
+        ? undefined
+        : {
+              tasks: grants.task !== undefined,
+              records: grants.records,
+              operate: grants.operate,
+              approve: grants.task?.approve ?? false,
+              ...opt("role", roles.find((role) => role.id === grants.task?.actsAs)?.label),
+          };
 
-// Keyed by the card and the address it names, so a card pointed elsewhere is asked afresh.
-const hellos = new Map<string, { readonly at: number; readonly value: Hello }>();
+// The far side of a contact as the map joins it to that sandbox's own answer: by the platform id something other than the
+// contact vouched for, else by its address.
+const farOf = (row: ContactRow, zone: string | undefined) => ({ ...opt("sandboxId", vouchedSandboxOf(row, zone)), host: row.address });
 
-const helloFor = async (card: LinkCard): Promise<Hello> => {
-    const config = LinkConfigSchema.parse(card.config);
-    const key = `${card.id}\0${config.url}`;
-    const held = hellos.get(key);
-    if (held !== undefined && Date.now() - held.at < (held.value.ok ? HELLO_KEPT_MS : HELLO_FAILURE_KEPT_MS)) {
-        return held.value;
-    }
-    const value = await linkHello({ id: card.id, config }, AbortSignal.timeout(HELLO_DEADLINE_MS)).catch(
-        (error: Error): Hello => ({ ok: false, status: 0, message: error.message }),
-    );
-    hellos.set(key, { at: Date.now(), value });
-    return value;
+// A contact that lets this sandbox hand it work, read its records or operate it. Its role over there is named by id alone,
+// which is no name here, so it goes unsaid. Accepted is what both sides last agreed: nobody is asked for this.
+const linkOutOf = (row: ContactRow, zone: string | undefined): ReachFacts["linksOut"] => {
+    const terms = termsOf(row.theirGrants, []);
+    return terms === undefined ? [] : [{ card: row.id, name: row.name ?? row.document.name, ...farOf(row, zone), answer: "answering", terms }];
 };
 
-// A far daemon older than a term did not have it: tasks were all a link did, records and operating came later.
-const termsOf = (hello: Extract<Hello, { ok: true }>): ReachLinkTerms => ({
-    tasks: hello.value.terms.tasks ?? true,
-    records: hello.value.terms.records ?? false,
-    operate: hello.value.terms.operate ?? false,
-    approve: hello.value.terms.approve,
-    ...opt("role", hello.value.terms.role),
-});
-
-const linkOutOf = async (card: LinkCard): Promise<ReachFacts["linksOut"][number]> => {
-    const config = LinkConfigSchema.parse(card.config);
-    const hello = await helloFor(card);
-    return {
-        card: card.id,
-        ...opt("name", config.name),
-        ...opt("sandboxId", config.sandboxId),
-        host: reachHostOf(config.url),
-        answer: hello.ok ? "answering" : hello.status === 401 ? "revoked" : "silent",
-        ...opt("terms", hello.ok ? termsOf(hello) : undefined),
-    };
+// A contact that may do any of them here, under the grant this sandbox's owner gave it.
+const linkInOf = (row: ContactRow, zone: string | undefined, facts: { readonly roles: readonly Role[]; readonly services: readonly Service[]; readonly waiting: ReadonlyMap<string, number> }): ReachFacts["linksIn"] => {
+    const terms = termsOf(row.grants, facts.roles);
+    return terms === undefined
+        ? []
+        : [
+              {
+                  id: row.id,
+                  label: row.name ?? row.document.name,
+                  ...farOf(row, zone),
+                  terms: { ...terms, ...opt("runAs", facts.services.find((service) => service.id === row.grants.task?.runAs)?.label) },
+                  ...opt("lastUsedAt", row.lastSeenAt),
+                  waiting: facts.waiting.get(row.id) ?? 0,
+              },
+          ];
 };
 
-const linkInOf = (link: InboundLinkSummary, roles: readonly Role[], services: readonly Service[]): ReachFacts["linksIn"][number] => ({
-    id: link.id,
-    label: link.label,
-    ...opt("sandboxId", link.from?.sandboxId),
-    ...opt("host", link.from?.url === undefined ? undefined : reachHostOf(link.from.url)),
-    terms: {
-        tasks: link.terms.tasks,
-        records: link.terms.records,
-        operate: link.terms.operate,
-        approve: link.terms.approve,
-        ...opt("role", roles.find((role) => role.id === link.terms.actsAs)?.label),
-        ...opt("runAs", services.find((service) => service.id === link.terms.runAs)?.label),
-    },
-    ...opt("lastUsedAt", link.lastUsedAt),
-    waiting: link.requests.length,
-});
+// How many tasks each contact handed over that wait for this sandbox's owner.
+const waitingOf = async (services: Services): Promise<ReadonlyMap<string, number>> =>
+    new Map((await services.contactTasks.lists()).map(({ id, tasks }) => [id, tasks.filter((task) => task.state === "held").length]));
 
 const DEVICE_GRANTS: ReadonlySet<string> = new Set(REACH_DEVICE_GRANTS);
 
@@ -151,17 +133,20 @@ const runsOnOf = (services: Services): ReachFacts["runsOn"] => {
 };
 
 const gather = async (services: Services, caller: ReachCaller, owner: string | undefined): Promise<ReachFacts> => {
-    const full = caller.tier === "owner" || caller.tier === "maintainer";
-    const [roster, cards, inbound, roles, serviceRows, org, sandboxId, hosts] = await Promise.all([
+    const [roster, cards, contacts, waiting, roles, serviceRows, org, sandboxId, hosts] = await Promise.all([
         services.members.list(),
         services.capabilities.list(),
-        full ? services.inboundLinks.list() : Promise.resolve([]),
+        services.s2s.contacts.list(),
+        waitingOf(services),
         services.roles.list(),
         services.services.list(),
         services.orgPolicy.current(),
         readPlatformRow(services.config.historyRoot),
         hostSummaries(services),
     ]);
+    const { zone } = services.s2s.core.deps;
+    // This sandbox's own contacts; one scoped to a person is that person's way in, not a tie of the sandbox's.
+    const ties = contacts.filter((row) => row.state === "accepted" && row.scope.kind === "sandbox");
     return {
         caller,
         owner,
@@ -169,8 +154,8 @@ const gather = async (services: Services, caller: ReachCaller, owner: string | u
         sandboxId,
         runsOn: runsOnOf(services),
         ...opt("org", org === undefined ? undefined : { id: org.orgId, name: org.orgName }),
-        linksOut: await Promise.all(cards.flatMap((card) => (card.kind === "link" ? [linkOutOf(card)] : []))),
-        linksIn: inbound.map((link) => linkInOf(link, roles, serviceRows)),
+        linksOut: ties.flatMap((row) => linkOutOf(row, zone)),
+        linksIn: ties.flatMap((row) => linkInOf(row, zone, { roles, services: serviceRows, waiting })),
         devices: devicesOf(cards, hosts, services),
         servers: serversOf(cards),
         fleet: cards.find((card) => card.kind === "fleet")?.id,

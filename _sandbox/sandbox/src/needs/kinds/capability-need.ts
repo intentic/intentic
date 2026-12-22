@@ -61,13 +61,12 @@ const settingOf = (capability: Capability, key: string): string => {
 const fillable = (entry: CapabilityCatalogEntry): ReadonlySet<string> =>
     new Set(entry.fields.filter((field) => field.secret !== true && field.value === undefined).map((field) => field.key));
 
-// Whether a target can tell this entry's connections apart: only when the entry has a field that holds a site (or a
-// linked sandbox's name). A browser of the person's own has none (its sites are Chrome's grants, asked for on the
+// Whether a target can tell this entry's connections apart: only when the entry has a field that holds a site. A browser of the person's own has none (its sites are Chrome's grants, asked for on the
 // page), so a `--target` on it is context for the card and narrows nothing: read as a filter, no connection could
 // ever serve it, and its card stayed up after the browser connected.
 const narrowsByTarget = (entry: CapabilityCatalogEntry): boolean => {
     const keys = fillable(entry);
-    return entry.kind === "link" || TARGET_FIELDS.some((key) => keys.has(key));
+    return TARGET_FIELDS.some((key) => keys.has(key));
 };
 
 // The target an ask is narrowed by: its own for an entry that holds sites, none for one that holds no site.
@@ -86,9 +85,7 @@ const secretKeys = (entry: CapabilityCatalogEntry): ReadonlySet<string> =>
 // Where a new connection's target goes: the first address-shaped field the entry has, holding an address, else a host.
 const targetFill = (entry: CapabilityCatalogEntry, target: string): Record<string, string> => {
     const keys = fillable(entry);
-    // A linked sandbox is asked for by the owner's name for it, which is no address: the pairing on the card finds it.
-    const named = entry.kind === "link" && !/[.:/]/.test(target) && keys.has("name");
-    const field = named ? "name" : TARGET_FIELDS.find((key) => keys.has(key));
+    const field = TARGET_FIELDS.find((key) => keys.has(key));
     if (field === undefined) {
         return {};
     }

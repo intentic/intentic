@@ -444,16 +444,16 @@ it.each([
 });
 
 // A rebuild run from a terminal is the same rebuild; a log from last week is not news.
-it(`adopts a rebuild nobody here started only while its log is still growing`, async () => {
+it(`adopts a rebuild nobody here started only while its process is alive`, async () => {
     const fresh = nextSlug();
-    runDeviceCommand.mockResolvedValue(log(`6`, `#5 [builder 1/9]`));
+    runDeviceCommand.mockResolvedValue(log(`6`, `${DEV_REBUILD_ALIVE_MARK} 1`, `#5 [builder 1/9]`));
     const live = useDevRebuild(fresh);
     live.adopt(HOST);
     await advanceTimersByTimeAsync(0);
     expect(live.run.phase).toBe(`building`);
 
     const stale = nextSlug();
-    runDeviceCommand.mockResolvedValue(log(`90000`, `an old build`));
+    runDeviceCommand.mockResolvedValue(log(`90000`, `${DEV_REBUILD_ALIVE_MARK} 0`, `an old build`));
     const quiet = useDevRebuild(stale);
     quiet.adopt(HOST);
     await advanceTimersByTimeAsync(0);
@@ -487,16 +487,6 @@ it(`adopts a build whose process is alive however long its log has been silent, 
     dead.adopt(HOST);
     await advanceTimersByTimeAsync(0);
     expect(dead.run.phase).toBe(`idle`);
-});
-
-// An older daemon cannot say whether the process is alive; a gate holding is still a build waiting on somebody.
-it(`adopts a build held at its gate from a daemon that cannot say whether it is alive`, async () => {
-    const slug = nextSlug();
-    runDeviceCommand.mockResolvedValue(log(`14400`, `#27 DONE 223.2s`, DEV_REBUILD_WAITING_MARK));
-    const { run, adopt } = useDevRebuild(slug);
-    adopt(HOST);
-    await advanceTimersByTimeAsync(0);
-    expect(run).toMatchObject({ phase: `building`, waiting: true });
 });
 
 // The guard turning a start away is the machine saying a rebuild is already going: that one is the answer.

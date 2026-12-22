@@ -27,7 +27,6 @@ export const UNSERVED = {
     "GET /": NOT_THE_EDITORS,
     "GET /capabilities/connectable": NOT_THE_EDITORS,
     "GET /children": NOT_THE_EDITORS,
-    "GET /children/links": NOT_THE_EDITORS,
     "GET /children/providers": NOT_THE_EDITORS,
     // The agent's `devices apps` and `devices runs`: what a program it started there is doing, its log, its Stop. The
     // editor's Run view reads the same runs through the `runs` procedures instead.
@@ -46,15 +45,6 @@ export const UNSERVED = {
     "GET /intake/{id}/config": OFF_SITE,
     // A keyring on the owner's computer fetches this sandbox's public keys here before it shares anything with it.
     "GET /keyring/keys": NOT_THE_EDITORS,
-    "GET /link": NOT_THE_EDITORS,
-    "GET /link/conversations/{id}": NOT_THE_EDITORS,
-    // A link's operating doors (this one and the four POSTs below): the operating sandbox's daemon calls them with the
-    // link token, never the editor.
-    "GET /link/operate/exec/{id}": NOT_THE_EDITORS,
-    // A link's records doors: the reading sandbox's daemon calls them with the link token, never the editor.
-    "GET /link/records/fleet": NOT_THE_EDITORS,
-    "GET /link/records/fleet/{handle}": NOT_THE_EDITORS,
-    "GET /link/records/fleet/{handle}/bundle": NOT_THE_EDITORS,
     "GET /listeners/{provider}/state": NOT_THE_EDITORS,
     "GET /sandboxes": NOT_THE_EDITORS,
     "GET /system/hosts/connect": NOT_THE_EDITORS,
@@ -76,8 +66,7 @@ export const UNSERVED = {
     "POST /automations/{id}/fire": NOT_THE_EDITORS,
     "POST /children/answer": NOT_THE_EDITORS,
     "POST /children/cancel": NOT_THE_EDITORS,
-    // An agent handing a task to a linked sandbox (`agents delegate`, `agents links`), and the link doors the asking
-    // sandbox's daemon calls: the demo is linked to no other sandbox.
+    // An agent handing a task to another sandbox (`contacts task`).
     "POST /children/delegate": NOT_THE_EDITORS,
     "POST /children/merge": NOT_THE_EDITORS,
     "POST /children/providers/spent": NOT_THE_EDITORS,
@@ -99,15 +88,6 @@ export const UNSERVED = {
     "POST /fleet/message": NOT_THE_EDITORS,
     "POST /fleet/resume": NOT_THE_EDITORS,
     "POST /intake/{id}/report": OFF_SITE,
-    "POST /link/conversations": NOT_THE_EDITORS,
-    "POST /link/conversations/{id}/answer": NOT_THE_EDITORS,
-    "POST /link/conversations/{id}/messages": NOT_THE_EDITORS,
-    "POST /link/conversations/{id}/stop": NOT_THE_EDITORS,
-    "POST /link/operate/exec": NOT_THE_EDITORS,
-    "POST /link/operate/exec/{id}/stop": NOT_THE_EDITORS,
-    "POST /link/operate/read": NOT_THE_EDITORS,
-    "POST /link/operate/write": NOT_THE_EDITORS,
-    "POST /link/records/diagnostics": NOT_THE_EDITORS,
     "POST /listeners/{provider}/dispatch": NOT_THE_EDITORS,
     "POST /listeners/{provider}/failure": NOT_THE_EDITORS,
     "POST /listeners/{provider}/status": NOT_THE_EDITORS,
@@ -121,7 +101,6 @@ export const UNSERVED = {
     "POST /system/hosts/enroll": NOT_THE_EDITORS,
     "POST /system/hosts/keyring-changed": NOT_THE_EDITORS,
     "POST /system/hosts/leaving": NOT_THE_EDITORS,
-    // Minting, re-terming and revoking a link, and the owner's answer to a task one holds: the Access tab sends them.
     "POST /system/phones/enroll": NOT_THE_EDITORS,
     "POST /system/phones/passwords/capture": NOT_THE_EDITORS,
     "POST /system/phones/passwords/fill": NOT_THE_EDITORS,

@@ -91,6 +91,7 @@ const harness = (): Harness => {
         redirect: { ...handler, wakesOn: "declined" },
         deploy: handler,
         contact: handler,
+        "contact-pair": handler,
         queued: handler,
         asked: handler,
     };

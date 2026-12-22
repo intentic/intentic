@@ -64,7 +64,6 @@ export const CAPABILITY_KIND_TRAITS = {
     // (2026-12-21) Reachable: a person's reach may keep their conversations from spending it (secrets/credential-reach.ts).
     wallet: { ...off, group: "services", reachable: true, tile: "catalog" },
     fleet: { ...off, group: "sandboxes", reachable: true, tile: "catalog" },
-    link: { ...off, group: "sandboxes", reachable: true, mintsServer: true, tile: "catalog" },
 } as const satisfies Record<CapabilityKind, KindTraits>;
 
 type Table = typeof CAPABILITY_KIND_TRAITS;

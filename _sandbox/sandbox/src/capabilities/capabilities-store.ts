@@ -1,4 +1,4 @@
-import { type Capability, CapabilitySchema, type LinkConfig, type LocalModelConfig, type WalletConfig } from "@intentic/sandbox-contract/schemas/capabilities";
+import { type Capability, CapabilitySchema, type LocalModelConfig, type WalletConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { VAULTED } from "@intentic/sandbox-contract/policy/capability-secrets";
 import { isJsonObject, mapValue, retireEntries, transform } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
@@ -23,10 +23,11 @@ type LocalModelWithGpu = {
     config: LocalModelConfig & { gpu: unknown };
 };
 
+// A link card as stored before links went (the last entry of the history below).
 type LinkWithPurpose = {
     id: string;
     kind: "link";
-    config: LinkConfig & { purpose: unknown };
+    config: { url: string; token: string; name?: string; sandboxId?: string; purpose: unknown };
 };
 
 type WalletWithBand = {
@@ -99,6 +100,12 @@ export const capabilitiesDocument = defineDocument({
                 const { autoApproveUnderUsd: _retired, ...config } = entry.config;
                 return { ...entry, config };
             },
+        ),
+        // 2026-12-22: links were withdrawn (links.md): every supported sandbox takes contacts, and a link between two that do
+        // became one by itself since 2026-11-27. One still here reaches a sandbox that was never updated or answered since.
+        retireEntries(
+            "retires a linked sandbox's card, withdrawn in favour of contacts",
+            (entry): entry is { kind: "link" } => isJsonObject(entry) && entry["kind"] === "link",
         ),
     ],
 });
