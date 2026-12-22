@@ -40,9 +40,18 @@ const PAGES: readonly { readonly path: string; readonly drawn: (page: Page) => P
 // A released daemon's own bug, fixed in the daemon since, which no editor can step around: it answered the call before
 // the editor could know. Each entry names exactly the release that carries it, so the next release is judged in full.
 // 1.466.0 refused a caller with no identity at the Messages lists (403, s2s/askers.ts NOBODY_LISTS), which a daemon with
-// its auth off, as this tier runs it, sees on every page (run 50819312516).
-const KNOWN_DEFECTS = new Map<string, readonly string[]>([[`1.466.0`, [`GET /s2s/threads answered 403`, `GET /s2s/contacts answered 403`]]]);
-const knownDefect = (version: string, trouble: string): boolean => (KNOWN_DEFECTS.get(version) ?? []).includes(trouble);
+// its auth off, as this tier runs it, sees on every page (run 50819312516). Where a page stays open long enough for the
+// editor's retries to run out, the same refusal is also said as a failed query (run 50949757358).
+const KNOWN_DEFECTS = new Map<string, readonly RegExp[]>([
+    [
+        `1.466.0`,
+        [
+            /^GET \/s2s\/(?:threads|contacts) answered 403$/u,
+            /^query \["s2s-(?:threads|contacts)",[^\]]*\] failed .*This shell names no conversation/u,
+        ],
+    ],
+]);
+const knownDefect = (version: string, trouble: string): boolean => (KNOWN_DEFECTS.get(version) ?? []).some((defect) => defect.test(trouble));
 
 // How long the daemon's traffic must stay quiet before a page counts as settled. Its /events stream never ends and is
 // not counted; everything else a page asks on arrival has answered by then.
