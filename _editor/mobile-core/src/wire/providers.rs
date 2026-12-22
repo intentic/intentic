@@ -4,6 +4,7 @@
 use super::endpoint::Endpoint;
 use super::lenient::{Millis, Secs, open_enum};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Which providers can run here: [`RunnableProviders`]. Every reader may ask, guests included.
 pub const PROVIDERS: Endpoint = Endpoint::get("/providers");
@@ -32,7 +33,7 @@ pub const NATIVE_PROVIDERS: [(&str, &str); 9] = [
 /// What an endpoint provider's id starts with: `endpoint/<id>`.
 pub const ENDPOINT_PREFIX: &str = "endpoint/";
 
-/// `RunnableProvidersSchema`, without the loops each provider runs on.
+/// `RunnableProvidersSchema`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RunnableProviders {
     /// Native providers with a working credential here, by id; an open string, since the enum grows.
@@ -41,6 +42,9 @@ pub struct RunnableProviders {
     pub agents: Vec<AcpAgent>,
     /// Model endpoints, ids already prefixed `endpoint/`.
     pub endpoints: Vec<EndpointProvider>,
+    /// The loops each provider can run on, by provider id, unread here. A daemon older than the field leaves it out.
+    #[serde(default)]
+    pub loops: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -483,6 +483,7 @@ pub struct EnvironmentFile {
 
 /// `ExtensionsListSchema`, of which the app counts the workspace extensions waiting for approval.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Extensions {
     /// Installed ones, unread here.
     pub extensions: Vec<serde_json::Value>,
@@ -490,6 +491,10 @@ pub struct Extensions {
     pub invalid: Vec<serde_json::Value>,
     /// Workspace extensions waiting for the owner's approval of their powers.
     pub pending: Vec<serde_json::Value>,
+    /// How extensions update when they have no answer of their own, unread here. A daemon older than the field leaves it
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_defaults: Option<serde_json::Value>,
 }
 
 impl Extensions {
