@@ -994,6 +994,9 @@ jobs:
       - uses: ./.github/actions/pnpm-setup
         with:
           lockfile-drift: measure
+      # The compiler reads the workspace's types from dist/ where there is one, and this runner's is whatever its last job
+      # left (compile-agent.sh).
+      - run: pnpm turbo run build --filter=@intentic/machine^... --filter=@intentic/keyring^... --filter=@intentic/host-agents^... --filter=@intentic/local-files^...
       # One step, every package run whatever the one before it did, so a failed run names every failure at once. Through
       # `suites` like every other test run, for its throwaway home (these write under ~/.intentic), its share of the
       # runner's memory and its stall watch.
@@ -1309,6 +1312,19 @@ jobs:
         with:
           persist-credentials: false
           clean: false
+      # The repository's own crates are compiled afresh, for build-ic.sh's reason: every runner's checkout has the same path
+      # and shares this target directory, so what another one compiled from an older commit can be newer than a source file
+      # here, and cargo calls it current. A re-run of an old commit left its browser-wire behind that way, and the step
+      # below that compares the exported TypeScript failed on a main that was right (run 51190093640). The crates they
+      # depend on stay cached.
+      - id: own-crates
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          for crate in _sandbox/netd _platform/ingress _shared/relay _shared/pq-suite _devices/remoted; do
+            own="$(cargo metadata --locked --format-version 1 --manifest-path "$GITHUB_WORKSPACE/$crate/Cargo.toml" | jq -r '.packages[] | select(.source == null) | .name')"
+            cargo clean --locked --manifest-path "$GITHUB_WORKSPACE/$crate/Cargo.toml" $(printf -- '-p %s ' $own)
+          done
       # EACH STEP NEEDS WHAT IT READS AND NOTHING ELSE: three crates are three separate questions, and a clippy finding
       # in netd used to skip the edge's and the relay's whole gate behind it. Every cargo step needs only the
       # checkout; the two below that read another step's output say which.

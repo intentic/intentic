@@ -28,7 +28,10 @@
 # them, for a second way to ship a binary that is missing something (2026-12-21).
 #
 # From the package's src/cli.ts under the @intentic/src condition, so the compiler reads the workspace's TypeScript with
-# its types (what lets it compile a property read to a load) instead of emitted JavaScript, and needs no dist/ built.
+# its types (what lets it compile a property read to a load) instead of emitted JavaScript. The compiler type-checks,
+# and a workspace package's `types` name its dist/ ahead of that condition: with no dist/ it falls through to source,
+# but one left by an older commit (CI's runners keep theirs between jobs) is believed over the source, and fails the
+# build on whatever was added since (run 51190119034). So where any is lying about, the dependencies are built first.
 # INTENTIC_AGENT_VERSION is defined in, as every agent's version.ts reads it.
 set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
@@ -77,6 +80,9 @@ fi
 cd "$ROOT/$pkg"
 flags=(--conditions=@intentic/src --disallow-code-generation-from-strings --define "INTENTIC_AGENT_VERSION=\"${version}\"" --outfile "$out")
 if [ "$target" = "$(host_target)" ] && [ "${INTENTIC_AGENT_AOT:-1}" != 0 ]; then
+    if compgen -G "$ROOT/_*/*/dist/*.d.ts" >/dev/null; then
+        (cd "$ROOT" && pnpm turbo run build --filter="$(node -p 'require(process.argv[1]).name' "$ROOT/$pkg/package.json")^..." --output-logs=errors-only)
+    fi
     "$bun" compile src/cli.ts "${flags[@]}"
     echo "${name}: compiled ahead of time"
 elif [ "${INTENTIC_AGENT_REQUIRE_AOT:-0}" = 1 ]; then
