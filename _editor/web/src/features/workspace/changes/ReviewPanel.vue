@@ -184,8 +184,7 @@ const originTitle = (id: string): string | undefined => agentOf(id)?.title ?? or
 const originLabel = (id: string): string => originTitle(id) ?? t(`workspace.reviewPanel.agentId`, { id: id.slice(0, 6) });
 const originProvider = (id: string): string | undefined => agentOf(id)?.provider ?? originOf(id)?.provider;
 
-// Whether a chip's count is a total (session stopped) or an instalment (still running), read from the fleet's
-// own lane machine, not `status` alone: a parked-on-a-question agent has a settled status but sits in Attention.
+// Whether a chip's count is a total or an instalment, more of the session's work being on its way or stuck behind it.
 const originMark = (id: string) => unfinishedMark(agentOf(id));
 
 // `turns` counts completed turns, so a session already running again is on turn N+1.
@@ -565,16 +564,10 @@ const tip = computed(() =>
     }),
 );
 
-// Sessions this commit would record, and which are still running — scoped exactly like the button. A
-// warning, not a gate: staging part of an unfinished agent's work is ordinary, and `reset --soft` undoes it.
-const commitOrigins = computed(
-    () =>
-        summarizeOrigins(
-            scannable.value.filter((repo) => commitTarget.value.includes(repo.repo)),
-            stagesFirst.value ? ALL_SIDES : [`staged`],
-        ).agents,
-);
-const unfinished = computed(() => commitOrigins.value.filter((entry) => originMark(entry.id) !== undefined));
+// Committing a session's files is never warned about for the session's own state. A file carries a session's name only
+// once a land brought it in whole (the daemon's origins.ts), so whatever that session does next arrives as a land of its
+// own, and the commit is complete either way. What is still to come is the chip's dot to say. The one hazard is a turn
+// writing straight into the tree, below.
 
 // Only matters for a stage-first commit, which reads the live worktree — a plain commit already froze its
 // content at stage time. Only main-tree turns count: an isolated turn reaches this tree through land, which the daemon
@@ -1240,25 +1233,6 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                         </Button>
                     </template>
                 </Notice>
-                <!-- This warning reports unfinished work after the index has already been frozen. -->
-                <Notice v-if="unfinished.length > 0" tone="warning" icon="wave-pulse" size="sm">
-                    <span class="break-words">
-                        {{
-                            t(
-                                `workspace.reviewPanel.unfinishedOrigins`,
-                                {
-                                    origins: unfinished.map((entry) => originLabel(entry.id)).join(`, `),
-                                    files: t(
-                                        `workspace.reviewPanel.fileWord`,
-                                        {},
-                                        unfinished.reduce((total, entry) => total + entry.files, 0),
-                                    ),
-                                },
-                                unfinished.length,
-                            )
-                        }}
-                    </span>
-                </Notice>
                 <!-- A commit spans every staged repo, so its failure belongs to the box that fired it, message still in the input. -->
                 <GitFailureNotice
                     v-if="failureIn(COMMIT_SCOPE)"
@@ -1318,7 +1292,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     <Icon v-if="schedule.lands(entry.id)" name="spinner" spin class="text-2xs" />
                     <ProviderLogo v-else-if="originProvider(entry.id)" :provider="originProvider(entry.id)!" class="text-2xs" />
                     <Icon v-else name="sparkles" class="text-2xs" />
-                    <!-- A dot on the logo's corner means the session hasn't finished — its count is an instalment, not a
+                    <!-- A dot on the logo's corner means more of the session's work is to come: its count is an instalment, not a
                          total. Worn by the logo rather than beside it, so the chip leads with one mark, not a row. -->
                     <span
                         v-if="originMark(entry.id)"

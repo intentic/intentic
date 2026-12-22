@@ -203,8 +203,8 @@ describe("unregistered", () => {
     });
 });
 
-// The Changes legend's mark must never disagree with the board about the same agent: a mark on a Finished card, or a
-// bare chip on an Attention one, is two surfaces contradicting each other.
+// The Changes legend's mark says more of the session's work is to come, so it follows the board's lane, except for a card
+// in Attention only over a follow-up, whose landed work is whole.
 describe("unfinishedMark", () => {
     const STATUSES: readonly (AgentStatus | ClientAgentStatus)[] = [
         `idle`,
@@ -241,6 +241,26 @@ describe("unfinishedMark", () => {
                 });
             }
         }
+    });
+
+    it("leaves a landed session unmarked when only a follow-up keeps it in Attention", () => {
+        for (const attention of [
+            { ...none, leftOpen: true },
+            { ...none, need: true },
+        ]) {
+            const agent: AgentStanding = { status: `landed`, attention, board: { lane: `attention` } };
+            expect(laneOf(agent)).toBe(`attention`);
+            expect(unfinishedMark(agent)).toBeUndefined();
+        }
+        // A child's stop lifts its parent's card, and says nothing of what the parent landed.
+        expect(unfinishedMark({ status: `landed`, attention: none, board: { lane: `attention` } })).toBeUndefined();
+    });
+
+    it("still marks a follow-up card whose own work is not all in", () => {
+        const open = { ...none, leftOpen: true };
+        expect(unfinishedMark({ status: `conflict`, attention: open, board: { lane: `attention` } })?.label).toBe(`Land conflict`);
+        expect(unfinishedMark({ status: `stopped`, attention: open, board: { lane: `attention` } })?.label).toBe(`Stopped`);
+        expect(unfinishedMark({ status: `running`, attention: open, board: { lane: `active` } })?.label).toBe(`Still working`);
     });
 
     // One of these draws per contributing session, so a busy review does it four times at once; the ring, not a pulse,

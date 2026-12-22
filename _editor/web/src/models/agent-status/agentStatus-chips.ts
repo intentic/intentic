@@ -10,15 +10,26 @@ import { laneOf } from "./agentStatus-lanes";
 import { agentDisplayTitle } from "./agentStatus-meta";
 import { type AgentStanding, limited, memoryHeld, turnInFlight, watching } from "./agentStatus-standing";
 
-// One bit, "this session isn't done yet", for surfaces that name an agent by its output rather than itself (the
-// Changes panel's From legend). `laneOf` narrowed to a boolean rather than its own status list, so "finished" means
-// the same thing here as on the board. A static dot, not the running spinner or a per-status icon: this is a
-// filter control, and a chip per landed session would make the legend the busiest thing on the panel. `undefined`
-// means the agent left the roster (archived or retired), which counts as finished.
-export const unfinishedMark = (agent: AgentStanding | undefined): { dot: string; label: string } | undefined => {
-    if (agent === undefined) {
+// The card without what its last turn left for a person: a follow-up it named (`leftOpen`), something it asked for
+// (`need`), or a child's stop the daemon lifted it for (`board`). They keep it in Attention, but its own turn ended and
+// its work is all in, so they say nothing about the files it landed.
+const withoutFollowUps = (agent: AgentStanding): AgentStanding => ({
+    ...agent,
+    board: undefined,
+    attention: { ...agent.attention, leftOpen: false, need: false },
+});
+
+// One bit, "more of this session's work is to come", for surfaces that name an agent by its output rather than itself
+// (the Changes panel's From legend). Read off the board's own lane, except that a card in Attention only for a follow-up
+// counts as done here (2026-12-22): the dot used to call landed work unfinished for a "left open" line in the chat. A
+// static dot, not the running spinner or a per-status icon: this is a filter control, and a chip per landed session would
+// make the legend the busiest thing on the panel. `undefined` agent means it left the roster (archived or retired), which
+// counts as finished.
+export const unfinishedMark = (card: AgentStanding | undefined): { dot: string; label: string } | undefined => {
+    if (card === undefined) {
         return undefined;
     }
+    const agent = laneOf(card) === `attention` ? withoutFollowUps(card) : card;
     const lane = laneOf(agent);
     if (lane === `finished`) {
         return undefined;
