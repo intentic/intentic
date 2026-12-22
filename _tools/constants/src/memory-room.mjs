@@ -570,7 +570,7 @@ const main = async (args) => {
 
 // The module the process started from, symlink or not (Node 24, Bun). Not argv[1] against import.meta.url: in a bundle
 // every module's URL is the bundle's, and so is argv[1], so that comparison ran this command in place of a program that
-// only imports the module.
+// only imports the module. The daemon's own bundle is one module to Node, so bundle-daemon.mjs makes this false there.
 if (import.meta.main) {
     const code = await main(process.argv.slice(2)).catch((error) => {
         process.stderr.write(`[memory-room] skipped: ${error instanceof Error ? error.message : String(error)}\n`);

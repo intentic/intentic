@@ -27,6 +27,14 @@ test("import.meta handed on whole (siblingModule) carries the module's own url a
     assert.match(out, /^siblingModule\(\(\{ url: __bundleToUrl\(__bundleAt\("sessions\/search\/search-index\.js"\)\)\.href, filename: __bundleAt\("sessions\/search\/search-index\.js"\)/);
 });
 
+// (2026-12-22) A bundle is one module to Node, so `import.meta.main` was true in all of them: memory-room.mjs, which is a
+// command too, ran its command and exited 0 in place of the daemon.
+test("only the entry is the program: a bundled module that is also a command does not run it", () => {
+    const guard = "if (import.meta.main) { run(); }";
+    assert.equal(relocated(guard, { rel: "../node_modules/@intentic/constants/src/memory-room.mjs", commonJs: false }), "if (false) { run(); }");
+    assert.equal(relocated(guard, { rel: "main.js", commonJs: false }), guard);
+});
+
 test("__dirname is the module's folder in CommonJS, and left alone in an ES module that declares its own", () => {
     const commonJs = relocated("[__dirname, __filename, options.__dirname]", { rel: "../node_modules/y/lib/index.js", commonJs: true });
     assert.equal(commonJs, '[__bundleAt("../node_modules/y/lib"), __bundleAt("../node_modules/y/lib/index.js"), options.__dirname]');
