@@ -12,8 +12,10 @@ import { type RunRow, runRowsOf, runsAt, SANDBOX, undeclaredRow } from "./runRow
      monorepo's `_apps/` instance (which also waits under `idle` while stopped).
    - `idle`: what can be started there and is not running. A computer target appears on the lane of the computer its
      file names, or on every computer when it names none, so a lane is not a copy of every other lane.
+   - `elsewhere`: the rest that could start on this computer, each set up for another one: listed on the computer's own
+     page (runIndex.ts), so picking a computer shows everything it can run.
    - `runnable`: every computer target in scope, whatever computer it names, for the lane's own "Run…" choice: the way to
-     run one somewhere other than its default. */
+     run one somewhere other than its default from the page of every place. */
 
 export type RunDevice = RunTargetsList[`devices`][number];
 
@@ -66,6 +68,8 @@ export interface RunLane {
     readonly block: RunBlock | undefined;
     readonly active: readonly RunItem[];
     readonly idle: readonly RunItem[];
+    // What could start here but names another computer; empty for the sandbox and for a computer that takes no run now.
+    readonly elsewhere: readonly RunItem[];
     readonly runnable: readonly RunnableTarget[];
     // Why the computer's list could not be read, so an empty lane is not taken for "nothing runs there".
     readonly listError: string | undefined;
@@ -149,6 +153,7 @@ const sandboxLane = (rows: readonly Declared[], strangers: readonly RunItem[]): 
         block: undefined,
         active: items.filter((item) => item.state !== `idle`).toSorted(byState),
         idle: items.filter((item) => item.state === `idle`),
+        elsewhere: [],
         runnable: [],
         listError: undefined,
     };
@@ -186,15 +191,17 @@ const computerLane = (device: RunDevice, scoped: readonly Declared[], every: rea
             return { key: `run:${run.id}`, repo, row: undefined, run, terminal: undefined, state: computerState(run, undefined) };
         })
         .filter((item) => input.inScope(item.repo));
+    const idle = items.filter((item) => item.state === `idle`);
+    // On a computer that cannot take a run, only what names it waits for it: the rest can run elsewhere.
+    const waitsHere = (item: RunItem): boolean =>
+        item.row !== undefined && (block === undefined ? placedOn(item.row, device.id, known) : item.row.device === device.id);
     return {
         place: device.id,
         device,
         block,
         active: [...items.filter((item) => item.state !== `idle`), ...strangers].toSorted(byState),
-        // On a computer that cannot take a run, only what names it waits for it: the rest can run elsewhere.
-        idle: items.filter(
-            (item) => item.state === `idle` && item.row !== undefined && (block === undefined ? placedOn(item.row, device.id, known) : item.row.device === device.id),
-        ),
+        idle: idle.filter(waitsHere),
+        elsewhere: block === undefined ? idle.filter((item) => !waitsHere(item)) : [],
         runnable: targets,
         listError: list?.error,
     };
@@ -229,26 +236,31 @@ const up = (item: RunItem): boolean => item.state === `running` || item.state ==
 export const runningCount = (lanes: readonly RunLane[], repo?: string): number =>
     lanes.reduce((sum, lane) => sum + lane.active.filter((item) => up(item) && (repo === undefined || item.repo === repo)).length, 0);
 
-// How many programs run on the lane.
-export const laneRunning = (lane: RunLane): number => lane.active.filter(up).length;
+// A lane as one repository sees it: its rows. A program no repository is known for (an agent's app_start, a forwarded
+// port) is never narrowed away: it may be this one's, and the rail's badge counts it.
+export const narrowLane = (lane: RunLane, repo: string | undefined): RunLane =>
+    repo === undefined
+        ? lane
+        : {
+              ...lane,
+              active: lane.active.filter((item) => item.repo === repo || item.repo === undefined),
+              idle: lane.idle.filter((item) => item.repo === repo),
+              elsewhere: lane.elsewhere.filter((item) => item.repo === repo),
+              runnable: lane.runnable.filter((target) => target.repo === repo),
+          };
 
-// The lanes as one repository sees them: its rows, and only the places it runs in or runs something on. A program no
-// repository is known for (an agent's app_start, a forwarded port) is never narrowed away: it may be this one's, and the
-// rail's badge counts it.
-export const narrowLanes = (lanes: readonly RunLane[], repo: string | undefined): RunLane[] => {
+// The lanes as one repository sees them: only the places it runs in or runs something on, and those with programs
+// installed, which belong to the place and not to a repository.
+export const narrowLanes = (lanes: readonly RunLane[], repo: string | undefined, docked?: ReadonlySet<string>): RunLane[] => {
     if (repo === undefined) {
         return [...lanes];
     }
     return lanes
-        .map(
-            (lane): RunLane => ({
-                ...lane,
-                active: lane.active.filter((item) => item.repo === repo || item.repo === undefined),
-                idle: lane.idle.filter((item) => item.repo === repo),
-                runnable: lane.runnable.filter((target) => target.repo === repo),
-            }),
-        )
-        .filter((lane) => lane.active.length > 0 || (lane.place === SANDBOX ? lane.idle.length > 0 : lane.runnable.length > 0));
+        .map((lane) => narrowLane(lane, repo))
+        .filter(
+            (lane) =>
+                lane.active.length > 0 || docked?.has(lane.place) === true || (lane.place === SANDBOX ? lane.idle.length > 0 : lane.runnable.length > 0),
+        );
 };
 
 // How many programs up, starting or fallen over the narrowed lanes leave out: another repository's, which the rail's

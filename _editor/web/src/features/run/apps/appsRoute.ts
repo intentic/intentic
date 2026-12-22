@@ -54,7 +54,9 @@ export function useAppsRoute(route: RouteLocationNormalizedLoaded, router: Route
             set: (words: string) => void router.replace({ query: { ...route.query, q: words === `` ? undefined : words } }),
         }),
         setFor: (place: string): void => void router.replace({ query: { ...route.query, for: place } }),
-        openCatalog: (): void => void router.push({ query: { ...without(`app`), [GET]: CATALOG } }),
+        // For the place the reader stands on, and on the words they looked for, when they came with either.
+        openCatalog: (place?: string, words?: string): void =>
+            void router.push({ query: { ...without(`app`), [GET]: CATALOG, for: place ?? route.query[`for`], q: words ?? route.query[`q`] } }),
         openApp: (listing: string, place?: string): void =>
             void router.push({ query: { ...route.query, [GET]: CATALOG, app: listing, for: place ?? route.query[`for`] } }),
         // From an app's page to Get apps, from Get apps to the lanes.

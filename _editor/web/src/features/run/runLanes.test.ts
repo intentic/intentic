@@ -51,6 +51,9 @@ test(`the sandbox leads, then every computer by name; a target its file names a 
     expect(keys(lanes[1]!.idle)).toEqual([`shop/desktop`, `shop/tool`]);
     expect(keys(lanes[2]!.idle)).toEqual([`shop/tool`, `game/server`]);
     expect(lanes[2]!.runnable.map(({ row }) => row.name)).toEqual([`desktop`, `tool`, `server`]);
+    // The ones set up for another computer are kept apart: the computer's own page lists them, the page of all does not.
+    expect(keys(lanes[1]!.elsewhere)).toEqual([`game/server`]);
+    expect(keys(lanes[2]!.elsewhere)).toEqual([`shop/desktop`]);
 });
 
 test(`what runs on a computer is that lane's, whichever computer its file names, and leaves the idle list`, () => {
@@ -171,5 +174,17 @@ test(`a place with programs installed keeps its lane for its dock, even with not
     expect(docked.map((lane) => [lane.place, lane.block])).toEqual([
         [SANDBOX, undefined],
         [`z440`, `offline`],
+    ]);
+});
+
+test(`a repository picked keeps the places with programs installed: they are the place's, not a repository's`, () => {
+    const lanes = runLanesOf(input({ devices: [ready(`omen`), ready(`rog`)], docked: new Set([SANDBOX]) }));
+    // Nothing of the game's runs in the sandbox, and its lane stays for its dock.
+    expect(narrowLanes(lanes, `game`).map((lane) => lane.place)).toEqual([`omen`, `rog`]);
+    const docked = narrowLanes(lanes, `game`, new Set([SANDBOX]));
+    expect(docked.map((lane) => [lane.place, lane.idle.length])).toEqual([
+        [SANDBOX, 0],
+        [`omen`, 0],
+        [`rog`, 1],
     ]);
 });

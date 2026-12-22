@@ -1,12 +1,14 @@
 <!-- THE APPS VIEW (the Run view until 2026-12-19, still at /ext/run so pins and links keep working): every app the
      repositories declare, where it runs, and what can be started where. One lane per place an app runs, the sandbox
      first and then each of the owner's computers, so a program running natively on another machine is in sight beside the
-     sandbox's own servers. An app's window is its preview; its address, ports and Share are the details its row opens
-     to, and every port the sandbox listens on is behind the Ports action. The repository picker at the top right narrows
-     every lane to one repository, the open project to its own; a link from a repository's row in the Workspace arrives
-     picked. With no repository picked, each lane starts with its dock: the programs with a window installed in that
-     place (apps/). Get apps, beside the picker, puts the catalog in the lanes' place, and an app's page in the
-     catalog's, each with its own address (apps/appsRoute.ts). -->
+     sandbox's own servers; the computers with nothing to list are a line each under them. Beside the lanes, an index of
+     the places (runIndex.ts, `?show=`), once there is more than one. An app's window is its preview; its address, ports
+     and Share are the details its row opens to, and every port the sandbox listens on is behind the Ports action. The
+     repository picker at the top right narrows every lane to one repository, the open project to its own; a link from a
+     repository's row in the Workspace arrives picked. It narrows what repositories declare and never the programs with a
+     window installed in a place (apps/), which lead its lane as a dock: a pick is remembered across visits, so hiding
+     them behind one hid them for good. Get apps, beside the picker, puts the catalog in the lanes' place, and an app's
+     page in the catalog's, each with its own address (apps/appsRoute.ts). -->
 <script setup lang="ts">
 import { deviceOfPlace } from "@intentic/sandbox-contract/schemas/native-apps";
 import { RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
@@ -41,12 +43,16 @@ import { sectionReachable } from "../../workbench/views/registry";
 import AppPage from "./apps/AppPage.vue";
 import { APPS_ROUTE, useAppsRoute } from "./apps/appsRoute";
 import GetApps from "./apps/GetApps.vue";
-import { placesWithApps } from "./apps/nativeApps";
+import { appPlaceOfLane, placesWithApps } from "./apps/nativeApps";
 import { APP_PRESSES, APPS_STATE, useAppPresses, useNativeApps } from "./apps/useNativeApps";
 import { RUN_ACTIONS, useRunActions } from "./runActions";
+import { showOf } from "./runIndex";
 import RunLane from "./RunLane.vue";
 import { hiddenActive, narrowLanes, runningCount } from "./runLanes";
+import RunQuiet from "./RunQuiet.vue";
+import RunRail from "./RunRail.vue";
 import { SANDBOX } from "./runRows";
+import { useRunIndex } from "./useRunIndex";
 import { useRunLanes } from "./useRunLanes";
 
 const t = useT();
@@ -73,11 +79,14 @@ const inAddress = computed<string | undefined>({
 });
 // Remembered across visits; every pick is written through here, so showing every repository again is remembered too.
 const picked = useRailMemory(`run.repo`, inAddress, () => inProject.value.map(({ repo }) => repo));
-const lanes = computed(() => narrowLanes(allLanes.value, picked.value));
-// The docks are drawn with no repository picked, and their running apps count with the rest then.
-const runningApps = computed(() => (picked.value === undefined ? (nativeApps.state.value?.installed.filter((app) => app.running).length ?? 0) : 0));
-const running = computed(() => runningCount(lanes.value) + runningApps.value);
+const lanes = computed(() => narrowLanes(allLanes.value, picked.value, docked.value));
 const hidden = computed(() => hiddenActive(allLanes.value, lanes.value));
+// Read: the files have answered (or failed to). Before that an empty view is only not known yet.
+const read = computed(() => declared.value !== undefined || readError.value !== undefined);
+
+// What the page shows of all that, and the column beside it that says so (useRunIndex.ts).
+const index = useRunIndex({ route, router, all: allLanes, lanes, picked, state: nativeApps.state, read });
+const { scope, search, shown, quiet, bare, running } = index;
 
 const repoOptions = computed<PickerOption[]>(() =>
     inProject.value.map(({ repo, declared: file }) => {
@@ -94,7 +103,7 @@ const repoOptions = computed<PickerOption[]>(() =>
 );
 const everyRepo = computed<RepoPickerAll>(() => {
     const count = runningCount(allLanes.value);
-    return { icon: `play`, description: t(`run.view.runningCount`, { count }, count) };
+    return { description: t(`run.view.runningCount`, { count }, count) };
 });
 
 const actions = useRunActions(router, live, lanes, visible);
@@ -124,6 +133,8 @@ const title = computed(() => {
     }
     return screen.value.kind === `app` ? (listing.value?.name ?? t(`run.apps.getApps`)) : t(`run.apps.getApps`);
 });
+// With one place there is nothing to go around: the page is that place's lane.
+const railed = computed(() => screen.value.kind === `lanes` && allLanes.value.length > 1);
 // The way up from Get apps to the lanes, and from an app's page to Get apps, is the arrow before the title.
 const shellBack = usePageBack();
 providePageBack(
@@ -134,7 +145,11 @@ providePageBack(
         return { label: screen.value.kind === `app` ? t(`run.apps.backToGetApps`) : t(`run.apps.backToApps`), go: apps.back };
     }),
 );
-const scrollKey = computed(() => (screen.value.kind === `app` ? `app:${screen.value.listing}` : `${screen.value.kind}:${picked.value ?? ``}`));
+const scrollKey = computed(() =>
+    screen.value.kind === `app` ? `app:${screen.value.listing}` : `${screen.value.kind}:${picked.value ?? ``}:${showOf(scope.value) ?? ``}`,
+);
+// Get apps answers for the place the page stands on, and for the words that found nothing here.
+const getApps = (words?: string): void => apps.openCatalog(scope.value.kind === `place` ? appPlaceOfLane(scope.value.place) : undefined, words);
 
 // The picked repository's file: the source of truth, opened where it is edited.
 const pickedFile = computed(() => (picked.value === undefined ? undefined : declared.value?.find((entry) => entry.repo === picked.value)));
@@ -146,9 +161,17 @@ const broken = computed(() => (declared.value ?? []).filter((entry) => entry.err
 const portsLink = here(page.sandboxSettings(`ports`));
 const portsShown = computed(() => sectionReachable(portsLink));
 
-// Read: the files have answered (or failed to). Before that an empty view is only not known yet.
-const read = computed(() => declared.value !== undefined || readError.value !== undefined);
-const nothing = computed(() => read.value && lanes.value.length === 0 && broken.value.length === 0);
+// Nothing says how to run anything: no place at all, or, with a repository picked, nothing of it on any (the programs
+// installed in a place are drawn all the same). Said on the page of every place alone.
+const nothing = computed(() => {
+    if (!read.value || broken.value.length > 0 || index.scope.value.kind !== `all` || index.search.value.trim() !== ``) {
+        return false;
+    }
+    const repo = picked.value;
+    return repo === undefined
+        ? lanes.value.length === 0
+        : !lanes.value.some((lane) => lane.idle.length + lane.runnable.length > 0 || lane.active.some((item) => item.repo === repo));
+});
 
 const makeRunnable = (): void => {
     if (picked.value !== undefined) {
@@ -171,14 +194,20 @@ const EXAMPLE = `{
 
 <template>
     <SplitView :title scroll="page" :scroll-key="scrollKey">
-        <template v-if="(running > 0 || hidden > 0) && screen.kind === `lanes`" #info>
-            <span v-if="running > 0" class="text-sm tabular-nums text-muted">{{ t(`run.view.runningCount`, { count: running }, running) }}</span>
-            <button v-if="hidden > 0" type="button" :class="ui.textButton()" data-show-hidden @click="picked = undefined">
-                {{ t(`run.view.inOtherRepositories`, { count: hidden }, hidden) }}
-            </button>
+        <!-- Beside an index, its Running row says this. -->
+        <template v-if="running > 0 && screen.kind === `lanes` && !railed" #info>
+            <span class="text-sm tabular-nums text-muted">{{ t(`run.view.runningCount`, { count: running }, running) }}</span>
+        </template>
+
+        <template v-if="railed" #rail>
+            <RunRail v-model:query="search" :whole="index.whole.value" :places="index.places.value" :scope="showOf(scope) ?? ``" @scope="index.setScope" />
         </template>
 
         <template v-if="screen.kind === `lanes`" #actions>
+            <!-- What the picked repository leaves out, beside the pick that does, and the way to it. -->
+            <button v-if="hidden > 0" type="button" :class="ui.textButton()" data-show-hidden @click="picked = undefined">
+                {{ t(`run.view.inOtherRepositories`, { count: hidden }, hidden) }}
+            </button>
             <!-- The open project, and the way out of it: the same scope every other area narrows by. -->
             <ProjectChip :project="projectScope" :hidden="projectHidden" noun="repositories" @clear="setProjectScope(undefined)" />
             <RepoPicker v-model="picked" :repos="repoOptions" :all="everyRepo" />
@@ -199,7 +228,7 @@ const EXAMPLE = `{
             >
                 <Icon name="ports" />
             </RouterLink>
-            <Button v-if="nativeApps.available.value" tier="boring" size="small" :label="t(`run.apps.getApps`)" data-get-apps @click="apps.openCatalog()">
+            <Button v-if="nativeApps.available.value" tier="boring" size="small" :label="t(`run.apps.getApps`)" data-get-apps @click="getApps()">
                 <template #icon><Icon name="plus" /></template>
             </Button>
         </template>
@@ -229,14 +258,13 @@ const EXAMPLE = `{
         <template #detail>
             <GetApps v-if="screen.kind === `catalog`" :state="nativeApps.state.value" :place="placeAsked" />
             <AppPage v-else-if="screen.kind === `app`" :state="nativeApps.state.value" :listing :wanted="placeAsked?.place" />
-            <div v-else class="flex flex-col gap-7">
-                <!-- A lane as RunLane draws one: its place named over its targets, each a name, its command and its press. -->
+            <!-- A container, for the rows' columns: they stand by the width the index leaves them, not the window's. -->
+            <div v-else class="@container flex flex-col gap-7">
+                <!-- A lane as RunLane draws one: its place named over its targets, each a line and its press. -->
                 <RowGroup v-if="!read">
                     <template #label><span class="skeleton inline-block h-2 w-24 align-middle" /></template>
-                    <SkeletonRows :rows="3" :lead="false" description control />
+                    <SkeletonRows :rows="3" :lead="false" control />
                 </RowGroup>
-                <RunLane v-for="lane in lanes" :key="lane.place" :lane="lane" :show-repo="picked === undefined" />
-
                 <!-- Nothing says how to run it: an agent can work that out, or the file can be written by hand. -->
                 <EmptyState
                     v-if="nothing"
@@ -250,6 +278,21 @@ const EXAMPLE = `{
                         </Button>
                     </template>
                     <pre class="mx-auto mt-4 max-w-full overflow-x-auto rounded-lg bg-canvas px-3 py-2 text-left font-mono text-2xs text-content">{{ EXAMPLE }}</pre>
+                </EmptyState>
+
+                <RunLane
+                    v-for="place in shown"
+                    :key="place.lane.place"
+                    :place="place"
+                    :show-repo="picked === undefined"
+                    :on="index.page.value"
+                />
+                <RunQuiet v-if="quiet.length > 0" :lanes="quiet" :show-repo="picked === undefined" />
+
+                <EmptyState v-if="bare !== undefined" size="page" class="py-10" :title="bare">
+                    <template v-if="search.trim() !== `` && nativeApps.available.value" #actions>
+                        <Button tier="accent" size="small" :label="t(`run.view.lookInGetApps`)" @click="getApps(search.trim())" />
+                    </template>
                 </EmptyState>
             </div>
         </template>

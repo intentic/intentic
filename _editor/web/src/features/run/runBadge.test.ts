@@ -11,6 +11,7 @@ const lane = (place: string, ...active: RunItem[]): RunLane => ({
     block: undefined,
     active,
     idle: [],
+    elsewhere: [],
     runnable: [],
     listError: undefined,
 });

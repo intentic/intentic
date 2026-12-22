@@ -153,7 +153,7 @@ const openElsewhere = (): void => {
                 />
                 <Icon v-if="item.problem !== undefined" name="exclamation-circle" class="absolute -top-0.5 -right-0.5 rounded-full bg-card text-xs text-danger" />
                 <Icon v-else-if="askingOf(item)" name="question-circle" class="absolute -top-0.5 -right-0.5 rounded-full bg-card text-xs text-warning" />
-                <span v-if="item.running" class="absolute -bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-content/60" aria-hidden="true" />
+                <span v-if="item.running" class="absolute -bottom-1 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-success" aria-hidden="true" />
             </span>
             <span class="max-w-full truncate px-1 text-2xs" :class="pendingOf(item) ? `text-muted` : `text-content`">{{ item.name }}</span>
         </button>

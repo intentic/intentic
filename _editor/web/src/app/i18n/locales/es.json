@@ -17688,8 +17688,6 @@
             "runningCount": "{count} en marcha | {count} en marcha",
             "inOtherRepositories": "{count} en otro repositorio | {count} en otros repositorios",
             "targetsCount": "{count} app | {count} apps",
-            "sandboxNote": "Las apps de aquí se abren como vista previa",
-            "online": "En línea",
             "offlineShort": "Dormido o desconectado",
             "switchOffShort": "«Ejecutar programas» está desactivado",
             "agentTooOldShort": "Su agente es demasiado antiguo para ejecutar programas",
@@ -17709,7 +17707,18 @@
             "share": "Compartir",
             "address": "Dirección",
             "ports": "Puerto | Puertos",
-            "portsPage": "Todos los puertos"
+            "portsPage": "Todos los puertos",
+            "allApps": "Todas las apps",
+            "runsOn": "Se ejecuta en",
+            "needsAttention": "Requiere atención",
+            "otherComputers": "Otros ordenadores",
+            "elsewhere": "Configuradas para otro ordenador",
+            "nothingRunning": "No hay nada en marcha",
+            "nothingNeeds": "Nada requiere atención",
+            "noMatch": "Ninguna app de aquí coincide con «{query}»",
+            "lookInGetApps": "Buscar en Obtener apps",
+            "show": "Qué mostrar",
+            "landsBehind": "{count} integración por detrás | {count} integraciones por detrás"
         },
         "badge": {
             "failed": "{count} se detuvo con un error | {count} se detuvieron con un error",

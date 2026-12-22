@@ -1,6 +1,6 @@
 <!-- SplitView folds below its measured width. -->
 <script setup lang="ts">
-import { computed, ref, useSlots } from "vue";
+import { computed, onBeforeUpdate, ref, useSlots } from "vue";
 import Page from "./Page.vue";
 import PageHeader from "./PageHeader.vue";
 import { usePageBack } from "./pageBack.js";
@@ -74,8 +74,16 @@ useScrollReset(root, () => (scroll === `page` ? scrollKey : undefined));
 // third of the screen between the app's icon rail and the index it opens (the second level of the same navigation)
 // and moved the index sideways whenever the pane changed width. Only the body has lines to read, so only it is capped.
 // Without a rail there is nothing to dock: the page stays the centred one every screen without an index is.
-const ownRail = computed(() => slots[`rail`] !== undefined || slots[`compact`] !== undefined);
-const docked = computed(() => !narrow.value && (slots[`rail`] !== undefined || area.value !== undefined));
+// Whether there is one is read again before every render: a view that withdraws its rail on one of its pages re-renders
+// this, but `slots` is not reactive, and a computed over it alone would keep the first answer and dock an empty column.
+const hasRail = ref(slots[`rail`] !== undefined);
+const hasCompact = ref(slots[`compact`] !== undefined);
+onBeforeUpdate(() => {
+    hasRail.value = slots[`rail`] !== undefined;
+    hasCompact.value = slots[`compact`] !== undefined;
+});
+const ownRail = computed(() => hasRail.value || hasCompact.value);
+const docked = computed(() => !narrow.value && (hasRail.value || area.value !== undefined));
 // In an area the column is the area's: the page's own index folds above its body, as a narrow pane folds it.
 const ownRailFolded = computed(() => ownRail.value && (narrow.value || area.value !== undefined));
 

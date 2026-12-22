@@ -27,7 +27,7 @@ const declared = RunTargetsFileSchema.parse({ targets: [{ name: `web`, command: 
 const row = only(runRowsOf(`shop`, { repo: `shop`, path: `shop/.intentic/run.json`, targets: declared }, undefined, [target]));
 const item = { key: `shop/web`, repo: `shop`, row, run: undefined, terminal: undefined, state: `idle` as const };
 const lanes = ref<readonly RunLane[]>([
-    { place: SANDBOX, device: undefined, block: undefined, active: [], idle: [item], runnable: [], listError: undefined },
+    { place: SANDBOX, device: undefined, block: undefined, active: [], idle: [item], elsewhere: [], runnable: [], listError: undefined },
 ]);
 
 // The daemon's answer to the start, held open until the test settles it.

@@ -17688,8 +17688,6 @@
             "runningCount": "{count} läuft | {count} laufen",
             "inOtherRepositories": "{count} in einem anderen Repository | {count} in anderen Repositorys",
             "targetsCount": "{count} App | {count} Apps",
-            "sandboxNote": "Apps hier öffnen sich als Vorschau",
-            "online": "Online",
             "offlineShort": "Schläft oder offline",
             "switchOffShort": "„Programme ausführen“ ist aus",
             "agentTooOldShort": "Sein Agent ist zu alt, um Programme auszuführen",
@@ -17709,7 +17707,18 @@
             "share": "Teilen",
             "address": "Adresse",
             "ports": "Port | Ports",
-            "portsPage": "Alle Ports"
+            "portsPage": "Alle Ports",
+            "allApps": "Alle Apps",
+            "runsOn": "Läuft auf",
+            "needsAttention": "Braucht Aufmerksamkeit",
+            "otherComputers": "Weitere Computer",
+            "elsewhere": "Für einen anderen Computer eingerichtet",
+            "nothingRunning": "Nichts läuft",
+            "nothingNeeds": "Nichts braucht Aufmerksamkeit",
+            "noMatch": "Keine App hier passt zu „{query}“",
+            "lookInGetApps": "In „Apps holen“ suchen",
+            "show": "Was gezeigt wird",
+            "landsBehind": "{count} Landung im Rückstand | {count} Landungen im Rückstand"
         },
         "badge": {
             "failed": "{count} mit Fehler beendet | {count} mit Fehler beendet",

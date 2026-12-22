@@ -576,8 +576,8 @@ export const WEB_RUN_JSON = `{
 `;
 
 // What the workspace root says it can run, the Apps view's long list (opened from the file tree's toolbar ▷): seven
-// targets in the sandbox, most with more to say than a line holds, and two that run on the owner's computer, one of them
-// inside Windows Sandbox. Parsed by daemon/settings.ts as the daemon parses the real file.
+// targets in the sandbox, most with more to say than a line holds, two that run on the owner's computer, one of them
+// inside Windows Sandbox, and one waiting for a Mac that is asleep. Parsed by daemon/settings.ts as the daemon parses the real file.
 export const ROOT_RUN_JSON = `{
     "targets": [
         {
@@ -630,6 +630,13 @@ export const ROOT_RUN_JSON = `{
             "build": "pnpm --filter kiosk build --target x86_64-pc-windows-msvc",
             "artifact": "kiosk/target/x86_64-pc-windows-msvc/release/kiosk.exe",
             "isolated": true
+        },
+        {
+            "name": "kiosk-mac",
+            "description": "The kiosk as a Mac app, for the shop whose till is an iMac.",
+            "device": "ada-air",
+            "build": "pnpm --filter kiosk build --target aarch64-apple-darwin",
+            "artifact": "kiosk/target/aarch64-apple-darwin/release/kiosk"
         }
     ]
 }

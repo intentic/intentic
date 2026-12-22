@@ -17688,8 +17688,6 @@
             "runningCount": "{count} działa | {count} działają | {count} działa",
             "inOtherRepositories": "{count} w innym repozytorium | {count} w innych repozytoriach | {count} w innych repozytoriach",
             "targetsCount": "{count} aplikacja | {count} aplikacje | {count} aplikacji",
-            "sandboxNote": "Aplikacje stąd otwierają się jako podgląd",
-            "online": "Online",
             "offlineShort": "Uśpiony lub offline",
             "switchOffShort": "„Uruchamianie programów” jest wyłączone",
             "agentTooOldShort": "Jego agent jest za stary, by uruchamiać programy",
@@ -17709,7 +17707,18 @@
             "share": "Udostępnij",
             "address": "Adres",
             "ports": "Port | Porty | Portów",
-            "portsPage": "Wszystkie porty"
+            "portsPage": "Wszystkie porty",
+            "allApps": "Wszystkie aplikacje",
+            "runsOn": "Działa na",
+            "needsAttention": "Wymaga uwagi",
+            "otherComputers": "Inne komputery",
+            "elsewhere": "Ustawione dla innego komputera",
+            "nothingRunning": "Nic nie działa",
+            "nothingNeeds": "Nic nie wymaga uwagi",
+            "noMatch": "Żadna aplikacja tutaj nie pasuje do „{query}”",
+            "lookInGetApps": "Szukaj w Pobierz aplikacje",
+            "show": "Co pokazać",
+            "landsBehind": "{count} lądowanie w tyle | {count} lądowania w tyle | {count} lądowań w tyle"
         },
         "badge": {
             "failed": "{count} zatrzymał się z błędem | {count} zatrzymały się z błędem | {count} zatrzymało się z błędem",

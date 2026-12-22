@@ -889,9 +889,15 @@ flowchart LR
   opens its preview (a Browsers tab, below) and opens to its details, its address, ports and Share, the one call site
   of sharing an app (`models/runs/shareApp.ts`). Every port the sandbox listens on is Sandbox ▸ Ports, linked from the
   view's header.
+  Beside the lanes stands an index of the places (`runIndex.ts`, `useRunIndex.ts`, `?show=`), once there is more than
+  one: every app, what runs, what needs somebody, then each place, with how many apps are there and a point for the most
+  urgent of them, and a field that finds an app on any of them. The page opens on everything and never reopens narrowed.
+  A computer with nothing to list is a line under the others, and its own page lists what it could run. The repository
+  picker in the header narrows what repositories declare, never the programs below. _2026-12-22: a remembered pick used
+  to hide every installed program on each later visit, and an idle computer took a card as tall as a busy one's row._
   Programs with a window (Discord, GIMP, a Windows installer's app) live in the same view (`features/run/apps/`, one
-  read: `nativeApps.state`, GET /apps, kept fresh by the daemon's `apps` push). With no repository picked, each lane
-  starts with its dock, the programs installed in that place; pressing one opens it: in a window of its own when the
+  read: `nativeApps.state`, GET /apps, kept fresh by the daemon's `apps` push). Each lane starts with its dock, the
+  programs installed in that place; pressing one opens it: in a window of its own when the
   reader is at the computer the sandbox runs on and that computer can show one (Windows with Intentic's engine, Intentic
   OS), else on the sandbox's desktop as a Browsers tab, which its peek offers either way (2026-12-22; `opensFor`,
   `seenOnThisComputer`). A running one has Quit in its peek, on its page and in its Browsers tab's toolbar, which turns

@@ -1,9 +1,10 @@
-<!-- One app on an Apps lane: running, starting, fallen over, or ready to start there. Its name and state, one line of
-     how it runs (or what it is), and its presses; open, its details: in the sandbox its address, ports and Share, what it
+<!-- One app on an Apps lane: running, starting, fallen over, or ready to start there. One line in three columns, so a
+     lane is read down any of them: its name, what is true of it (its state and how it runs, or what it is), its presses.
+     Where the pane is too narrow for them the second goes under the first. Open, its details: in the sandbox its address, ports and Share, what it
      runs, and on a computer the log of its run there. -->
 <script setup lang="ts">
 import type { PanelStartSource } from "@intentic/sandbox-contract/schemas/panels";
-import { Button, DisclosureRow, Icon, ui } from "@intentic/ui";
+import { Button, DisclosureRow, Icon, type Signal, toneDot, toneInk, ui } from "@intentic/ui";
 import { formatDateTime, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject } from "vue";
@@ -11,7 +12,6 @@ import type { AgentFix } from "../../models/fixes/agentFix";
 import { computerRunFix } from "../../models/runs/runFixes";
 import { shareApp } from "../../models/runs/shareApp";
 import FixWithAgent from "../../parts/fleet/FixWithAgent.vue";
-import { stateOf } from "../preview/targetWords";
 import { RUN_ACTIONS } from "./runActions";
 import type { RunBlock, RunItem } from "./runLanes";
 import { provenanceOf, SANDBOX } from "./runRows";
@@ -83,18 +83,18 @@ const facts = computed(() => {
 // The line under the name: how it runs while it does, what it is otherwise.
 const line = computed(() => facts.value ?? about.value);
 
-// Its state beside its name, in words and a tone.
-const state = computed((): { words: string; tone: string } | undefined => {
+// Its state, leading the line: words and a tone.
+const state = computed((): { words: string; tone: Signal } | undefined => {
     if (item.state === `running`) {
-        return { words: inSandbox.value && row.value?.sandbox !== undefined ? stateOf(row.value.sandbox) : t(`run.view.running`), tone: `text-success` };
+        return { words: t(`run.view.running`), tone: `success` };
     }
     if (item.state === `starting`) {
-        return { words: t(`run.view.starting`), tone: inSandbox.value ? `text-info` : `text-warning` };
+        return { words: t(`run.view.starting`), tone: `info` };
     }
     if (item.state === `unknown`) {
-        return { words: t(`run.view.mayBeRunning`), tone: `text-warning` };
+        return { words: t(`run.view.mayBeRunning`), tone: `warning` };
     }
-    return item.state === `failed` ? { words: run.value?.said ?? ``, tone: `text-danger` } : undefined;
+    return item.state === `failed` ? { words: run.value?.said ?? ``, tone: `danger` } : undefined;
 });
 
 // What its run on the computer was built from, and the work that landed after it: whether a Restart would bring more.
@@ -104,13 +104,16 @@ const built = computed(() => {
         return undefined;
     }
     const { commit, changed, lands } = provenance;
-    const words = [t(`run.view.builtFrom`, { commit }), ...(lands > 0 ? [t(`run.view.landsSince`, { count: lands }, lands)] : [])].join(` · `);
+    const from = t(`run.view.builtFrom`, { commit });
+    const words = lands > 0 ? `${from} · ${t(`run.view.landsSince`, { count: lands }, lands)}` : from;
     const tip = [
         t(`run.view.builtFromTip`, { device: place, commit, changed, at: formatDateTime(provenance.at) }),
         ...(lands > 0 ? [t(`run.view.landsSinceTip`)] : []),
         ...(provenance.moved ? [t(`run.view.movedDuringBuild`)] : []),
     ].join(` `);
-    return { words, tip, stale: provenance.stale };
+    // On the closed line only what asks for a Restart; which commit it is waits with the details.
+    const behind = lands > 0 ? t(`run.view.landsBehind`, { count: lands }, lands) : from;
+    return { words, tip, warns: provenance.stale ? behind : undefined };
 });
 
 /* ---- Presses ------------------------------------------------------------------------------------------------- */
@@ -190,26 +193,43 @@ const failedFix = computed((): AgentFix | undefined => {
     });
 });
 
-// A state beside a name: a small ring of its tone, then its words.
-const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
+// The state's point, drawn before its words and out of the line, so the words keep the name's baseline.
+const POINT = `absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full`;
 </script>
 
 <template>
     <DisclosureRow :open="open" :disabled="!opens" @update:open="actions.setOpen(place, item, $event)">
         <template #title>
-            <span class="flex min-w-0 items-center gap-2.5">
-                <span class="min-w-0 truncate font-mono">
-                    <span v-if="showRepo && item.repo !== undefined" class="text-subtle">{{ item.repo }} / </span>{{ name }}
+            <!-- It fills the row and asks for 11rem of it, a described row's own floor: measured by its text instead, a long
+                 description would push the presses onto a line of their own on a phone. -->
+            <span class="flex w-44 max-w-full min-w-full flex-col gap-x-5 gap-y-1 @3xl:flex-row @3xl:items-center">
+                <span class="flex min-w-0 items-baseline gap-2 @3xl:shrink-0" :class="showRepo ? `@3xl:w-52` : `@3xl:w-44`">
+                    <span v-tooltip.overflow="name" class="min-w-0 truncate font-mono">{{ name }}</span>
+                    <span v-if="showRepo && item.repo !== undefined" class="shrink-0 text-2xs font-normal text-subtle">{{ item.repo }}</span>
+                    <Icon
+                        v-if="!inSandbox && row?.isolated"
+                        v-tooltip="t(`run.view.isolated`)"
+                        name="shield"
+                        class="shrink-0 text-2xs text-subtle"
+                        role="img"
+                        :aria-label="t(`run.view.isolated`)"
+                    />
                 </span>
-                <span v-if="state !== undefined" :class="[STATE, state.tone]"><Icon name="circle" class="text-[0.5rem]" />{{ state.words }}</span>
-                <span v-if="built !== undefined" v-tooltip="built.tip" :class="[STATE, built.stale ? `text-warning` : `text-subtle`]">
-                    <Icon name="git-branch" />{{ built.words }}
+                <!-- Two lines of what it is fit the height one line of name takes, so a long description is read, not opened. -->
+                <span class="flex min-w-0 flex-1 items-baseline gap-2.5 text-2xs leading-tight font-normal text-muted">
+                    <span v-if="state !== undefined" class="relative shrink-0 pl-3" :class="toneInk(state.tone)">
+                        <span :class="toneDot(state.tone, POINT)" aria-hidden="true" />{{ state.words }}
+                    </span>
+                    <span v-if="built?.warns !== undefined" v-tooltip="built.tip" class="shrink-0" :class="toneInk(`warning`)">{{ built.warns }}</span>
+                    <span
+                        v-if="line !== undefined"
+                        v-tooltip.overflow="line"
+                        class="min-w-0"
+                        :class="open ? `` : state === undefined ? `line-clamp-2` : `truncate`"
+                        >{{ line }}</span
+                    >
                 </span>
-                <span v-if="!inSandbox && row?.isolated" :class="[STATE, `text-subtle`]"><Icon name="shield" />{{ t(`run.view.isolated`) }}</span>
             </span>
-        </template>
-        <template v-if="line !== undefined" #description>
-            <span :class="open ? `` : `line-clamp-2 md:line-clamp-1`">{{ line }}</span>
         </template>
 
         <template #control>
@@ -287,7 +307,7 @@ const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
                     :label="again ? t(`run.view.restart`) : t(`run.view.run`)"
                     :aria-label="again ? t(`run.view.restartOn`, { target: name, device: place }) : t(`run.view.runOn`, { target: name, device: place })"
                     :title="again ? t(`run.view.restartTip`, { device: place }) : t(`run.view.runTip`, { device: place })"
-                    :tier="up && built?.stale === true ? `accent` : `quiet`"
+                    :tier="up && built?.warns !== undefined ? `accent` : `quiet`"
                     size="small"
                     :disabled="block !== undefined || stopping"
                     :loading="pending"
@@ -296,6 +316,8 @@ const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
                     <template #icon><Icon :name="again ? `refresh` : `play`" class="mr-1.5 text-2xs" /></template>
                 </Button>
             </template>
+            <!-- A row with nothing to open keeps the chevron's room, so every Run stands in one column. -->
+            <span v-if="!opens" class="w-[1em] shrink-0 text-2xs" aria-hidden="true" />
         </template>
 
         <!-- Open: the whole description, its address and ports in the sandbox, what it runs here, then on a computer the log of
@@ -303,6 +325,7 @@ const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
         <template #below>
             <div class="flex flex-col gap-2.5 pb-1">
                 <p v-if="fullAbout !== undefined" class="text-xs text-muted">{{ fullAbout }}</p>
+                <p v-if="built !== undefined" class="text-2xs text-subtle"><span v-tooltip="built.tip">{{ built.words }}</span></p>
                 <div v-if="address !== undefined" class="flex flex-col gap-1">
                     <span class="text-2xs text-subtle">{{ t(`run.view.address`) }}</span>
                     <div class="flex min-w-0 items-center gap-2">
