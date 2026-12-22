@@ -13,7 +13,9 @@ const render = async (path) => {
 };
 
 try {
-    const [html, hub, home, about, architecture] = await Promise.all(["/kit/", "/where-it-runs/", "/", "/about/", "/docs/architecture/"].map(render));
+    const [html, hub, home, about, architecture, automations] = await Promise.all(
+        ["/kit/", "/where-it-runs/", "/", "/about/", "/docs/architecture/", "/docs/automations/"].map(render),
+    );
     for (const section of sections) {
         assert.ok(html.includes(`id="kit-${section}"`), `/kit/ did not render the ${section} section`);
     }
@@ -21,8 +23,11 @@ try {
     const compactFlow = /<figure\b[^>]*data-kit-flow[^>]*data-size="sm"/;
     const fullFlow = /<figure class="am"/;
     const accessMap = /<figure\b[^>]*\bdata-map[\s=>]/;
-    assert.match(home, fullFlow);
+    // The home page answers with its own two drawings and the access map; the automation machine is explained in the docs.
+    assert.match(home, /<figure class="day"/);
+    assert.match(home, /<figure class="review"/);
     assert.match(home, accessMap);
+    assert.match(automations, fullFlow);
     assert.match(examples, compactFlow);
     assert.match(examples, fullFlow);
     assert.match(examples, accessMap);

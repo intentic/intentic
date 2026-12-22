@@ -1,0 +1,62 @@
+---
+/* THE SERVICES AN AGENT CAN BE GIVEN (`dayScene.connects`): a row of their own marks in the page's quiet ink, the name
+   on each for a pointer and a screen reader. The app draws a connection with its simple-icons mark, fetched as it is
+   shown; these are the same drawings, kept in assets/connections/ (simple-icons, CC0) so the page asks nobody. */
+import { dayScene } from "@intentic/site-content/day";
+
+const { lead, services, tail } = dayScene.connects;
+const files = import.meta.glob<string>("../../assets/connections/*.svg", { eager: true, query: "?raw", import: "default" });
+const markOf = (slug: string): string => {
+    const svg = files[`../../assets/connections/${slug}.svg`];
+    if (svg === undefined) {
+        throw new Error(`No mark for the connection "${slug}" in src/assets/connections/.`);
+    }
+    // Its <title> would be a second name beside the list item's own, and a second tooltip over it.
+    return svg.replace(/<title>[^<]*<\/title>/u, "").replace("<svg role=\"img\"", '<svg aria-hidden="true" focusable="false"');
+};
+---
+
+<div class="services">
+    <span class="services-lead">{lead}</span>
+    <ul class="services-marks" role="list">
+        {
+            services.map((service) => (
+                <li title={service.name}>
+                    <Fragment set:html={markOf(service.slug)} />
+                    <span class="sr-only">{service.name}</span>
+                </li>
+            ))
+        }
+    </ul>
+    <a href={tail.href} class="link">{tail.label}</a>
+</div>
+
+<style>
+    .services {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.9rem 1.5rem;
+        font-size: 0.9375rem;
+        color: var(--color-muted);
+    }
+    .services-marks {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.9rem 1.5rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .services-marks :global(svg) {
+        display: block;
+        width: 1.375rem;
+        height: 1.375rem;
+        fill: currentColor;
+        transition: color var(--motion-quick) var(--ease-smooth);
+    }
+    .services-marks li:hover :global(svg) {
+        color: var(--color-content);
+    }
+</style>

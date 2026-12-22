@@ -1,0 +1,456 @@
+---
+/* A DAY IN A SHARED WORKSPACE (`@intentic/site-content/day`): three jobs across one day and the night after it. A bar is
+   an agent at work, a dashed one an agent holding for a yes, a face the person who asked or answered. The two columns
+   where nobody is online are dark, and the bars go on through them: that crossing is what the drawing is for.
+
+   One list per lane, in time order, so the same HTML is the drawing and its text equivalent. Wide, each step is placed
+   by its phase in six columns; narrow, the lane turns down into a timeline, and a stretch the night falls in says so.
+   At rest it is complete. The script only holds the bars back until the figure is in view, then lets them run in the
+   order the day did (delays are the phase's own, in motion tokens, so reduced motion shows the finished day). */
+import { type DayMoment, type DayPhaseId, dayPhases, dayScene as scene } from "@intentic/site-content/day";
+import Avatar from "../Avatar.astro";
+import ProviderMark from "../ProviderMark.astro";
+import DiagramGlyph from "./DiagramGlyph.astro";
+
+const at = (phase: DayPhaseId): number => dayPhases.findIndex(({ id }) => id === phase);
+const firstDark = dayPhases.findIndex(({ staffed }) => !staffed);
+const darkCount = dayPhases.filter(({ staffed }) => !staffed).length;
+const crossesNight = (from: DayPhaseId, to: DayPhaseId): boolean => dayPhases.slice(at(from), at(to)).some(({ staffed }) => !staffed);
+const faces = Object.values(scene.people);
+const doer = (step: DayMoment) => (step.who === undefined ? undefined : scene.people[step.who]);
+---
+
+<figure class="day" aria-label={scene.heading} data-day style={`--phases: ${dayPhases.length}; --dark-from: ${firstDark}; --dark-count: ${darkCount}`}>
+    {/* The hours nobody is there, behind every lane. */}
+    <div class="day-dark" aria-hidden="true"></div>
+
+    <div class="day-head">
+        <p class="day-place">
+            <span class="mark"><DiagramGlyph name="sandbox" /></span>
+            <span>{scene.place.name} <span class="day-on">{scene.place.on}</span></span>
+        </p>
+        <div class="day-phases" aria-hidden="true">
+            {
+                dayPhases.map((phase, index) => (
+                    <div class="day-phase">
+                        <span class="day-phase-name">{phase.label}</span>
+                        {phase.staffed ? (
+                            <span class="day-faces">
+                                {faces.map((person) => (
+                                    <Avatar name={person.name} hue={person.hue} size={22} />
+                                ))}
+                            </span>
+                        ) : (
+                            index === firstDark && (
+                                <span class="day-nobody">
+                                    <span class="mark">
+                                        <DiagramGlyph name="moon" />
+                                    </span>
+                                    {scene.nobody}
+                                </span>
+                            )
+                        )}
+                    </div>
+                ))
+            }
+        </div>
+    </div>
+
+    {
+        scene.lanes.map((lane) => (
+            <section class="day-lane">
+                <div class="day-job">
+                    <h3 class="day-job-name">{lane.job}</h3>
+                    <p class="day-agent">
+                        <span class="mark">
+                            <ProviderMark brand={lane.agent.logo} size={14} />
+                        </span>
+                        {lane.agent.name}
+                    </p>
+                </div>
+                <ol class="day-steps">
+                    {lane.steps.map((step) => {
+                        if (step.kind !== "moment") {
+                            const dark = crossesNight(step.from, step.to);
+                            return (
+                                <li class="day-bar" data-kind={step.kind} data-dark={dark ? "" : undefined} style={`--from: ${at(step.from)}; --to: ${at(step.to)}`}>
+                                    <span class="day-bar-fill">
+                                        <span class="day-bar-line">{step.line}</span>
+                                    </span>
+                                    {dark && (
+                                        <span class="day-bar-dark">
+                                            <span class="mark">
+                                                <DiagramGlyph name="moon" />
+                                            </span>
+                                            {scene.nobody}
+                                        </span>
+                                    )}
+                                </li>
+                            );
+                        }
+                        const person = doer(step);
+                        return (
+                            <li class="day-moment" style={`--from: ${at(step.phase)}`}>
+                                <span class="day-who">
+                                    {person === undefined ? (
+                                        <span class="day-event">
+                                            <DiagramGlyph name={step.glyph ?? "schedule"} />
+                                        </span>
+                                    ) : (
+                                        <Avatar name={person.name} hue={person.hue} size={36} />
+                                    )}
+                                    {person !== undefined && step.glyph !== undefined && (
+                                        <span class="day-from">
+                                            <DiagramGlyph name={step.glyph} />
+                                        </span>
+                                    )}
+                                </span>
+                                <span class="day-words">
+                                    <time class="day-time" datetime={step.time}>
+                                        {step.time}
+                                    </time>{" "}
+                                    <span class="day-line">
+                                        {person !== undefined && <b>{person.name}</b>} {step.line}
+                                    </span>
+                                </span>
+                            </li>
+                        );
+                    })}
+                </ol>
+            </section>
+        ))
+    }
+</figure>
+
+<script>
+    // Holds the bars back until the day is in view, and only when it is not already: a reader who lands on it, or has no
+    // script, or asked for less motion, sees the finished day.
+    import { isInView, watchView } from "../kit/motion";
+
+    for (const figure of document.querySelectorAll<HTMLElement>("[data-day]")) {
+        if (isInView(figure)) {
+            continue;
+        }
+        figure.dataset.day = "waiting";
+        watchView(
+            figure,
+            () => {
+                figure.dataset.day = "";
+            },
+            () => undefined,
+        );
+    }
+</script>
+
+<style>
+    .day {
+        --job: 11.5rem;
+        --face: 2.25rem;
+        --bar: 2.25rem;
+        /* The dark stops short of the morning, so the morning's words stand clear of it. */
+        --dawn: 1.25rem;
+        --phase: calc((100% - var(--job)) / var(--phases));
+        container: day / inline-size;
+        position: relative;
+        isolation: isolate;
+        margin: 0;
+        color: var(--color-content);
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+    }
+
+    /* ── The hours nobody is there ─────────────────────────────────────────────────────────────────────────── */
+    .day-dark {
+        position: absolute;
+        z-index: -1;
+        inset-block: 0;
+        left: calc(var(--job) + var(--phase) * var(--dark-from));
+        width: calc(var(--phase) * var(--dark-count) - var(--dawn));
+        border-radius: var(--role-group-radius);
+        background: var(--role-night);
+    }
+
+    /* ── The head: the workspace, the stretches of the day, who is there ───────────────────────────────────── */
+    .day-head {
+        display: grid;
+        grid-template-columns: var(--job) minmax(0, 1fr);
+        padding-block: 1.125rem;
+    }
+    .day-place,
+    .day-agent,
+    .day-nobody,
+    .day-bar-dark {
+        --node-glyph-size: 0.95em;
+        display: flex;
+        gap: 0.45rem;
+        margin: 0;
+    }
+    .day-place {
+        font-weight: var(--font-weight-medium);
+    }
+    .day-place .mark {
+        color: var(--role-node-active-ink);
+    }
+    .day-on {
+        font-weight: var(--font-weight-normal);
+        color: var(--color-subtle);
+    }
+    .day-phases {
+        display: grid;
+        grid-template-columns: repeat(var(--phases), minmax(0, 1fr));
+    }
+    .day-phase {
+        padding-inline-end: 0.75rem;
+    }
+    /* The dark columns are inset, so their words do not start on the panel's edge. */
+    .day-phase:has(.day-nobody),
+    .day-phase:has(.day-nobody) + .day-phase {
+        padding-inline-start: 1rem;
+    }
+    .day-phase-name {
+        display: block;
+        font-weight: var(--font-weight-medium);
+        color: var(--color-muted);
+    }
+    .day-faces {
+        display: flex;
+        gap: 0.25rem;
+        margin-top: 0.5rem;
+    }
+    .day-nobody {
+        margin-top: 0.5rem;
+        white-space: nowrap;
+        color: var(--role-night-ink);
+    }
+
+    /* ── A lane: the job, then what happened in it ──────────────────────────────────────────────────────────── */
+    .day-lane {
+        display: grid;
+        grid-template-columns: var(--job) minmax(0, 1fr);
+        border-top: 1px solid var(--color-line);
+        padding-block: 1.375rem 1.5rem;
+    }
+    .day-job {
+        padding-inline-end: 1.25rem;
+    }
+    .day-job-name {
+        margin: 0;
+        font-family: var(--font-sans);
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-semibold);
+        line-height: var(--text-title--line-height);
+        text-wrap: balance;
+    }
+    .day-agent {
+        margin-top: 0.3rem;
+        color: var(--color-muted);
+    }
+    .day-steps {
+        display: grid;
+        grid-template-columns: repeat(var(--phases), minmax(0, 1fr));
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .day-moment {
+        grid-row: 1;
+        grid-column: calc(var(--from) + 1);
+        position: relative;
+        z-index: 1;
+        padding-inline-end: 0.75rem;
+    }
+    .day-who {
+        position: relative;
+        display: block;
+        width: var(--face);
+        height: var(--face);
+    }
+    /* A thing that starts an agent by itself, where a person's face would be. */
+    .day-event {
+        --node-glyph-size: 1rem;
+        display: grid;
+        place-items: center;
+        width: 100%;
+        height: 100%;
+        border-radius: 999px;
+        background: var(--color-content);
+        color: var(--color-canvas);
+    }
+    /* The screen or the service a person did it from, on the face's corner. */
+    .day-from {
+        --node-glyph-size: 0.75rem;
+        position: absolute;
+        right: -0.4rem;
+        bottom: -0.3rem;
+        display: grid;
+        place-items: center;
+        width: 1.125rem;
+        height: 1.125rem;
+        border-radius: 999px;
+        background: var(--color-content);
+        color: var(--color-canvas);
+    }
+    .day-words {
+        display: block;
+        margin-top: 0.6rem;
+    }
+    .day-time {
+        display: block;
+        font-size: var(--text-xs);
+        font-variant-numeric: tabular-nums;
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .day-line {
+        display: block;
+        color: var(--color-muted);
+        text-wrap: pretty;
+    }
+    .day-line b {
+        font-weight: var(--font-weight-medium);
+        color: var(--color-content);
+    }
+
+    /* ── A bar runs from under one face to the next, on the faces' own line ─────────────────────────────────── */
+    .day-bar {
+        grid-row: 1;
+        grid-column: calc(var(--from) + 1) / calc(var(--to) + 1);
+        height: var(--bar);
+        margin-inline: calc(var(--face) / 2) calc(var(--face) / -2);
+    }
+    .day-bar-fill {
+        display: flex;
+        height: 100%;
+        align-items: center;
+        overflow: hidden;
+        padding-inline: calc(var(--face) / 2 + 0.7rem);
+        background: var(--role-work);
+        color: var(--role-work-ink);
+        clip-path: inset(0 0 0 0);
+        transition: clip-path var(--motion-draw) var(--ease-smooth) calc(var(--motion-stagger) * 4 * var(--from));
+    }
+    .day-bar-line {
+        overflow: hidden;
+        font-size: var(--text-note);
+        font-weight: var(--font-weight-medium);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .day-bar[data-kind="waits"] .day-bar-fill {
+        border-block: var(--role-edge-weight-lit) dashed var(--color-line-strong);
+        background: none;
+        color: var(--color-muted);
+    }
+    .day-bar-dark {
+        display: none;
+    }
+    .day[data-day="waiting"] .day-bar-fill {
+        clip-path: inset(0 100% 0 0);
+        transition: none;
+    }
+
+    /* ── Narrow: each lane turns down into a timeline ───────────────────────────────────────────────────────── */
+    @container day (max-width: 62rem) {
+        .day-dark,
+        .day-phases {
+            display: none;
+        }
+        .day-head,
+        .day-lane {
+            display: block;
+        }
+        .day-head {
+            padding-top: 0;
+        }
+        .day-job {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 0;
+        }
+        .day-agent {
+            margin: 0;
+        }
+        .day-steps {
+            display: block;
+            margin-top: 1rem;
+        }
+        .day-moment {
+            display: grid;
+            grid-template-columns: var(--face) minmax(0, 1fr);
+            gap: 0.9rem;
+            align-items: center;
+            padding: 0;
+        }
+        .day-words {
+            margin: 0;
+        }
+        .day-bar {
+            position: relative;
+            height: auto;
+            margin: 0 0 0 calc(var(--face) / 2 - 0.1875rem);
+            padding: 0.75rem 0 0.75rem calc(var(--face) / 2 + 1.0875rem);
+        }
+        /* The bar stands on end: a run of ember down the faces' own line, its words beside it. */
+        .day-bar::before {
+            content: "";
+            position: absolute;
+            inset: -0.25rem auto -0.25rem 0;
+            width: 0.375rem;
+            background: var(--role-work);
+        }
+        .day-bar[data-kind="waits"]::before {
+            width: 0;
+            margin-left: 0.125rem;
+            border-left: var(--role-edge-weight-lit) dashed var(--color-line-strong);
+            background: none;
+        }
+        .day-bar[data-dark] {
+            padding-block: 1.25rem;
+        }
+        .day-bar[data-kind] .day-bar-fill {
+            display: block;
+            height: auto;
+            border: 0;
+            padding: 0;
+            background: none;
+            color: var(--color-content);
+            clip-path: none;
+        }
+        .day-bar[data-kind="waits"] .day-bar-fill {
+            color: var(--color-muted);
+        }
+        .day-bar-line {
+            font-size: inherit;
+            white-space: normal;
+        }
+        .day-bar-dark {
+            display: inline-flex;
+            margin-top: 0.4rem;
+            border-radius: var(--role-node-radius);
+            background: var(--role-night);
+            padding: 0.2rem 0.6rem;
+            color: var(--role-night-ink);
+        }
+        /* Two runs of one lane, a night apart. */
+        .day-moment + .day-moment {
+            margin-top: 1.5rem;
+        }
+    }
+    @container day (min-width: 44rem) and (max-width: 62rem) {
+        .day-lane {
+            display: grid;
+            grid-template-columns: var(--job) minmax(0, 1fr);
+        }
+        .day-job {
+            display: block;
+        }
+        .day-agent {
+            margin-top: 0.3rem;
+        }
+        .day-steps {
+            margin-top: 0;
+        }
+    }
+</style>

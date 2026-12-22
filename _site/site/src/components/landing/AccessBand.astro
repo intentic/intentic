@@ -1,15 +1,17 @@
 ---
 import { accessMapScene } from "@intentic/site-content/access-map";
 import AccessMapFigure from "../figures/AccessMapFigure.astro";
-import IntroBand from "./IntroBand.astro";
+import Band from "../kit/Band.astro";
+import SectionHead from "../kit/SectionHead.astro";
 
 /* Who reaches what: the hero promises shared agents, and this band shows how sharing stays safe. */
 const { eyebrow, heading, sub, cta } = accessMapScene;
 ---
 
-<IntroBand id="access" intro={{ eyebrow, heading, sub }}>
+<Band ground="plain" id="access" labelledby="access-heading">
+    <SectionHead slot="head" id="access-heading" eyebrow={eyebrow} heading={heading} lede={sub} />
     <AccessMapFigure />
-    <div class="compare-foot">
+    <div class="band-foot">
         <a href={cta.href} class="link">{cta.label} →</a>
     </div>
-</IntroBand>
+</Band>

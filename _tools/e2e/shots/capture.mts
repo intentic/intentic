@@ -226,7 +226,7 @@ const SHOTS: Shot[] = [
         ...wing(PLAN_WING),
     },
 
-    // THE TOUR: one 16:9 stage per Features page, each a different surface. Only the first keeps the chat docked
+    // THE STAGES: one 16:9 screen per docs page about the work, each a different surface. Only the first keeps the chat docked
     // beside the page (a plan waiting in it); the others are their own page at full width, since the same chat in four
     // frames in a row read as one picture four times.
     {

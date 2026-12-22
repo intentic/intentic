@@ -1,0 +1,14 @@
+---
+/* WHY A WORKSPACE: the hero says you approve; this shows what approving takes, on one job a reader has already met. */
+import { reviewScene } from "@intentic/site-content/review-scene";
+import ReviewFigure from "../figures/ReviewFigure.astro";
+import Band from "../kit/Band.astro";
+import SectionHead from "../kit/SectionHead.astro";
+
+const { eyebrow, heading, sub } = reviewScene;
+---
+
+<Band ground="wall" id="review" labelledby="review-heading">
+    <SectionHead slot="head" id="review-heading" eyebrow={eyebrow} heading={heading} lede={sub} />
+    <ReviewFigure />
+</Band>

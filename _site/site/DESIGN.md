@@ -46,13 +46,13 @@ Start with a plain canvas for reading, diagrams and product controls. A differen
 
 | Ground | What it is | Where it goes |
 | --- | --- | --- |
-| Plate | The temple photograph under a scrim well (`.plate`, `PageBackdrop`). | A page's first screen and the homepage's closing band. Nowhere else. |
+| Plate | The temple photograph under a scrim well (`.plate`, `PageBackdrop`). | A page's first screen and the homepage's last band, where to start. Nowhere else. |
 | Wall | The room's light: one warm pool from the top left (`.wall`), rising out of the band above and settling before the band below. | A marketing section with little text. Never two walls running. |
 | Lamp | A warm pool of light behind the exhibit (`--role-lamp`, `.lamp-pool` outside a Band). | One featured figure or live shot per page, away from the plate, with plain bands either side. |
 | Plinth | A strip one step of tone off the canvas, no rules (`.plinth`). | A row of stats, or one measured figure. |
 | Plain | The canvas. | Docs, tables, FAQ, legal pages and detailed diagrams. |
 
-Use `Band` for spacing and the separator between sections. Every band names its ground in `data-ground` (`Band` and `IntroBand` do it), and `check-kit.mjs` reads them: it fails on two walls running, a second lamp, a lamp beside a wall, a plate mid-page or a wall on a band that does not say it is one. A plinth has its own rules and shorter `--plinth-pad`. The footer is Sanctum's shadow step (`--color-ground`) and carries no light. A panel, a figure or a card never brings a glow or a tint of its own: the reader's own card is `.card-picked`. [site-visual-audit.md](../../docs/marketing/site-visual-audit.md) holds the measured grounds in both schemes.
+Use `Band` for spacing and the separator between sections. Every band names its ground in `data-ground` (`Band` does it), and `check-kit.mjs` reads them: it fails on two walls running, a second lamp, a lamp beside a wall, a plate mid-page or a wall on a band that does not say it is one. A plinth has its own rules and shorter `--plinth-pad`. The footer is Sanctum's shadow step (`--color-ground`) and carries no light. A panel, a figure or a card never brings a glow or a tint of its own: the reader's own card is `.card-picked`. [site-visual-audit.md](../../docs/marketing/site-visual-audit.md) holds the measured grounds in both schemes.
 
 ## Materials and depth
 
@@ -147,6 +147,7 @@ Under reduced motion `system.css` sets movement durations to zero and `--motion-
 | Question | Example and composition |
 | --- | --- |
 | What will I see? | The homepage demo or a `ProductShot` from the real editor, matched to the reader's theme. |
+| When does it happen, and who is there? | A lane per job across named hours, people as avatars at the moments they act (`DayFigure`). It turns into a timeline per job when its container narrows. |
 | What happens next? | `Flow` for a sequence. Label each exit of a decision next to its cause. In Automations, exit 0 starts a session and a nonzero exit skips it. State that the check is optional. |
 | Who has access? | Compare the homepage map with [MapStage](../../_editor/web/src/features/sandbox/map/MapStage.vue). Show who gets in, the workspace and what it reaches. Keep direct access distinct from access through a role. |
 | How much? | Labelled bars or a table. Retain the source, method and date on benchmark figures with `Signature` and the shareable `ResultPoster`. |
@@ -167,6 +168,7 @@ Every diagram, chart and scene on the site, homepage to docs, is drawn from one 
 | Lane name | `.lane` in `DocsFigure` | `.fig-text-lane` | `text-xs`, medium, `--color-subtle`, sentence case |
 | Series | bars on `--role-track` | — | `--series-1` to `--series-5` |
 | Glyph | `DiagramGlyph` | `glyphSvg` | `currentColor` |
+| Work on a clock: an agent running, and the hours nobody is there | bars and the night panel in `DayFigure` | — | `--role-work` with `--role-work-ink`; `--role-night` with `--role-night-ink` |
 
 - **Tone means one thing everywhere.** `lit` is the path being traced or the thing that is the reader's own. `success` is the outcome they want, `danger` a check that fails, `quiet` (dashed, no fill) an alternative, something missing or optional. The words say it too.
 - **No colour of a figure's own.** No literal, no Tailwind palette step, no alpha of the brand ramp (`bg-primary-600/[0.05]`). Need a role that is missing? Add it to system.css with its desk.css answer.
@@ -175,7 +177,7 @@ Every diagram, chart and scene on the site, homepage to docs, is drawn from one 
 - **Ground.** A figure stands on its band's ground with no frame of its own. Containment comes from a group. A figure that is the band's one exhibit can sit on `.frame`. A wall, a lamp or a glow belongs to the band (`Band`), never inside a figure.
 - **Still.** The complete answer shows at rest. Motion uses the motion tokens and pauses with `--motion-loop`. A figure has no `@keyframes` of its own.
 
-The special drawings (the temple, the worksite, the shared agent, brand marks and the rest) keep their own shapes, listed with the reason each one exists in the kit's Drawings section (`specialDrawings` in [samples.ts](src/components/kit/samples.ts)). They still read the roles above for colour and line. [figure-grammar.test.ts](src/lib/design/figure-grammar.test.ts) holds every visual file on the site to these rules. Its exemptions are that list, so a new exception is a new row with a reason, reviewed against the nearest drawing already there.
+The special drawings (the worksite, the shared agent, brand marks and the rest) keep their own shapes, listed with the reason each one exists in the kit's Drawings section (`specialDrawings` in [samples.ts](src/components/kit/samples.ts)). They still read the roles above for colour and line. [figure-grammar.test.ts](src/lib/design/figure-grammar.test.ts) holds every visual file on the site to these rules. Its exemptions are that list, so a new exception is a new row with a reason, reviewed against the nearest drawing already there.
 
 A docs page draws each picture as its own component, in a folder named for the page (`src/components/figures/network/`). It is built from `DocsFigure` (the frame, its name, and its text equivalent as a screen-reader caption the Markdown mirror keeps), `FigureNode`, `FigureBox` (the explainer's box, with quiet, success, danger and lit tones) and `FigureWire` (the arrow, drawn in CSS, turning down when the figure narrows). Any number a picture shows is worked out in a tested module under `src/lib/`, such as `src/lib/network/`.
 
@@ -208,26 +210,26 @@ On phones, stack the head, exhibit and action in reading order. Tiles drop to tw
 
 | Component | What it is | What it replaces |
 | --- | --- | --- |
-| `Band` | Section ground, spacing and separator. | `landing/IntroBand.astro`, and hand-made `<section class="band">` blocks with a `.wall`. |
-| `SectionHead` | Eyebrow (a back link with `eyebrowHref`, or an `eyebrow` slot), heading, lede, the (i) Tip, one action. | Band intros, the tour's stage heads. |
+| `Band` | Section ground, spacing and separator. | Hand-made `<section class="band">` blocks with a `.wall`. |
+| `SectionHead` | Eyebrow (a back link with `eyebrowHref`, or an `eyebrow` slot), heading, lede, the (i) Tip, one action. | Hand-built band intros. |
 | `PageHero` (`content/`) | An inner page's head: `SectionHead` at level 1 in the band shell, then jump links and the default slot (actions, a short answer). An `aside` slot stands a picture beside it, or with `split="even"` an exhibit as wide as the head. | Hand-built `page-hero` sections. |
 | `PageNext` (`content/`) | The foot of a page in a set: the next feature, comparison or guide, the loud conversion and the boring alternative. | Three hand-built "Next" sections. |
 | `ExitCards` (`content/`) | The ways on from a page as cards that are links: a glyph, where it goes, one line. `OtherMachines` fills it with the machines a page is not about. | /download/'s hand-built row. |
 | `FaqList` (`content/`) | The Ledger's rows: questions as native disclosures, one open at a time, anchors kept. | `ComparisonFaq`, pricing's open grid of answers. |
 | `Glyph` | A line icon, or the glyph on the app's tile plate. | `NavNiche` outside the nav, inline SVG icons. |
 | `Tip` | The hover card. | Paragraphs under cards, small-print notes. |
-| `FeatureTile` | Glyph, title, line, optional Tip and link. A measured figure (a `Stat`) goes in its slot, under the line. | `Station`, the download page's tiles. |
+| `FeatureTile` | Glyph, title, line, optional Tip and link. A measured figure (a `Stat`) goes in its slot, under the line. | The download page's tiles. |
 | `TileGrid` | Lays out tiles (2, 3 or 4 columns) or a strip of stats. | Hand-written grids with their own breakpoints. |
 | `Stat` | A number that counts up, its label, an optional meter. | `/about/`'s stat strip, "It builds itself", the pricing figures. |
-| `Flow` | Ordered steps joined by wires, with an optional pulse. | "Three steps", the features index's automation card, setup steps. |
+| `Flow` | Ordered steps joined by wires, with an optional pulse. | The automation card, setup steps. |
 
-The kit's Drawings section lists every drawing the site still makes itself (the temple, the ornaments, brand marks, charts, bent lines and the rest) with the reason the editor's parts do not draw it. [diagram-glyphs.test.ts](src/lib/diagram-glyphs.test.ts) fails on a file that draws shapes and is not on that list: compose the new example from the editor's parts, or review it against the nearest drawing there and add it with its reason.
+The kit's Drawings section lists every drawing the site still makes itself (the worksite, the ornaments, brand marks, charts, bent lines and the rest) with the reason the editor's parts do not draw it. [diagram-glyphs.test.ts](src/lib/diagram-glyphs.test.ts) fails on a file that draws shapes and is not on that list: compose the new example from the editor's parts, or review it against the nearest drawing there and add it with its reason.
 
 Run `pnpm -C _site/site dev` from the repository root and open `/kit/`. The section links jump to examples, tokens and copy budgets. Compare the compact Automations flow with the paired editor capture and the full diagram below. Compare the homepage access map with the editor map. The editor kit is at `/demo/kit`. Switch the system colour scheme for the other look.
 
-The route exists only during development. `pnpm -C _site/site test` renders it with [check-kit.mjs](scripts/check-kit.mjs) and verifies each section, both editor captures and the last Flow. The same check looks for the shared figures on the homepage and feature index. The production build gets no paths for the kit.
+The route exists only during development. `pnpm -C _site/site test` renders it with [check-kit.mjs](scripts/check-kit.mjs) and verifies each section, both editor captures and the last Flow. The same check looks for the day, the review and the access map on the homepage and for the automation diagram on `/docs/automations/`. The production build gets no paths for the kit.
 
-The trust claims are `trustClaims` in `site-content/src/about.ts`, one wording each with its evidence link. The homepage lists them as a ledger of rows beside the creator's name; `/about/` sets them as tiles with the detail behind a Tip and the commit count in its tile. [trust-claims.test.ts](src/lib/design/trust-claims.test.ts) fails on a second wording, and `check-kit.mjs` checks that both pages link the same evidence without corners. The features index uses the compact Flow. Benchmarks and the homepage measurement section share Band, SectionHead and Stat.
+The trust claims are `trustClaims` in `site-content/src/about.ts`, one wording each with its evidence link. The homepage lists them as a ledger of rows beside the creator's name; `/about/` sets them as tiles with the detail behind a Tip and the commit count in its tile. [trust-claims.test.ts](src/lib/design/trust-claims.test.ts) fails on a second wording, and `check-kit.mjs` checks that both pages link the same evidence without corners. Benchmarks and the homepage measurement section share Band, SectionHead and Stat.
 
 ## Before a band ships
 

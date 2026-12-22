@@ -1,4 +1,4 @@
-// Shared source for the Automate card, home page and /features/automate/ hero: all three explain the same machine
+// Shared source for the kit's Automate card and the drawing on /docs/automations/: both explain the same machine
 // (what wakes a run, the optional check, and both outcomes). Renderers map the subject names to the editor's glyphs.
 
 /** One thing that can wake a run: the event as a noun, and where it comes from. */

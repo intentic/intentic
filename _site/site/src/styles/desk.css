@@ -239,6 +239,16 @@ html:root {
     /* A pulse on paper is the mark step, and a glow would smudge: a ring of the paper keeps it crisp instead. */
     --role-pulse: var(--color-primary-500);
     --role-pulse-glow: 0 0 0 2px var(--color-card);
+    /* The day's bar carries words, so on paper it takes the app's text step; its night is a cool shade over the paper. */
+    --role-work: var(--desk-brand-800);
+    --role-work-ink: var(--color-card);
+    --role-night: linear-gradient(
+        90deg,
+        color-mix(in oklab, var(--series-4) 6%, var(--color-canvas)),
+        color-mix(in oklab, var(--series-4) 24%, var(--color-canvas)) 62%,
+        color-mix(in oklab, var(--series-4) 13%, var(--color-canvas))
+    );
+    --role-night-ink: color-mix(in oklab, var(--series-4) 80%, var(--color-content));
     /* The series on paper: the same hues at the app's light text step, so a thin bar still reads. */
     --series-3: oklch(52% 0.09 160);
     --series-4: oklch(50% 0.1 240);

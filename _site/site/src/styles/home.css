@@ -1,35 +1,5 @@
 /* THE HOME PAGE'S OWN LAYOUT. */
 
-/* ── The shell every band shares ─────────────────────── */
-.home .shell {
-    position: relative;
-    max-width: 84rem;
-    margin: 0 auto;
-    padding: 5.5rem 1.5rem;
-}
-
-.home .h2 {
-    margin: 0.9rem 0 0;
-    max-width: 24ch;
-    font-size: clamp(1.9rem, 3.2vw, 2.75rem);
-/* 1.24, not the 1.16 this used to run: a display serif's content box is taller than its cap height, and set
-   tighter than ~1.2 the lines crowd. */
-    line-height: 1.24;
-}
-.home .lede {
-    margin: 1rem 0 0;
-    max-width: 52ch;
-    font-size: 1.0625rem;
-    line-height: 1.7;
-    color: var(--color-muted);
-}
-.home .band-cta {
-    display: inline-block;
-    margin-top: 2.5rem;
-    font-size: 0.9375rem;
-    font-weight: var(--font-weight-medium);
-}
-
 /* The first screen shares its plate's symmetry. */
 .home .hero {
     position: relative;
@@ -145,282 +115,20 @@
     color: var(--role-play-content-on);
 }
 
-/* The build section uses one drawing width. */
-.home .shell.build-open {
-    padding-bottom: 0;
-}
-.home .build-stage {
-    padding-top: clamp(1.75rem, 3.5vh, 2.5rem);
-    padding-bottom: clamp(2.5rem, 5vh, 4rem);
-}
-
-/* 3 · The verbs, a screenful each ───────────────────── THE SHOWCASE. */
-.home .shell.verbs-open {
-/* The first stage keeps its label, action, and image in one screenful. */
-    padding-top: clamp(3rem, 5vh, 4rem);
-    padding-bottom: 0;
-}
-.home .shell.verbs-open + .stage {
-    padding-top: 1.25rem;
-}
-.home .shell.verbs-close {
-    padding-top: 1.5rem;
-}
-
-/* The shell's own measure and gutters, so a stage's words line up with the heading above it and with every other band's card. */
-.home .stage {
-    max-width: 84rem;
-    margin: 0 auto;
-    padding: clamp(2.5rem, 6vh, 4.5rem) 1.5rem;
-
-/* WHAT THE WINDOW HAS LEFT OVER beside the shell, on one side. */
-    --stage-room: max(0rem, (100vw - 84rem) / 2);
-/* HALF OF IT, AND NEVER MORE THAN 4.5REM. */
-    --stage-bleed: min(4.5rem, var(--stage-room) / 2);
-}
-/* THE STEP OUT OF THE COLUMN, and everything a stage can carry takes it: the four screenshots and Automate's open diagram. */
-.home .stage-frame,
-.home .stage-machine,
-.home .build-plate {
-    margin-inline: calc(-1 * var(--stage-bleed));
-}
-/* STACKED, and the link is the third line of it rather than the far end of a row. */
-.home .stage-head {
-    margin-bottom: clamp(1.5rem, 3vh, 2.25rem);
-}
-/* The verb, and it stays in the body sans. */
-.home .stage-verb {
-    --niche-size: 2.5rem;
-    --glyph-size: 1.4rem;
-    display: flex;
-    align-items: center;
-    gap: 0.85rem;
-    margin: 0;
-    font-size: clamp(1.5rem, 2.3vw, 1.9rem);
-    line-height: 1.2;
-    letter-spacing: -0.015em;
-    color: var(--color-content);
-}
-.home .stage-line {
-    margin: 0.55rem 0 0;
-    max-width: 60ch;
-    font-size: 1.0625rem;
-    line-height: 1.65;
-    color: var(--color-muted);
-}
-.home .see {
-    display: inline-block;
-    margin-top: 0.7rem;
-    white-space: nowrap;
-    font-size: 0.9375rem;
-}
-
-/* THE BOX IS 16:9 AT EVERY WIDTH. */
-.home .stage-crop {
-    overflow: hidden;
-    aspect-ratio: 16 / 9;
-}
-.home .stage-shot {
-    display: block;
-    width: 275%;
-    max-width: none;
-    height: auto;
-}
-/* The 16:9 stage layout starts at 48rem. */
-@media (min-width: 48rem) {
-/* THE WHOLE SHOT, FILLING THE WHOLE BOX. */
-    .home .stage-shot {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        object-position: center top;
-    }
-}
-
-/* AUTOMATE'S STAGE IS THE ONE WITH NO SCREENSHOT ON IT, so it carries the open machine diagram: three stations on a rail, drawn by `AutomateFigure.astro`. */
-.home .stage-machine,
-.home .build-plate {
-    padding: clamp(1.5rem, 3vw, 2.5rem);
-}
-
-/* The comparison uses two noun columns. */
-.home .compare {
-    display: grid;
-    align-items: start;
-    gap: 1.4rem;
-    margin-top: 3rem;
-}
-@media (min-width: 60rem) {
-    .home .compare {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-.home .compare-ours {
-    border-color: var(--role-ember-line);
-    background: var(--wash-ember);
-    padding: 1.9rem;
-}
-.home .compare-chat {
-    border: 1px dashed var(--color-line-strong);
-    padding: 1.9rem;
-}
-.home .compare-head {
-    margin: 0;
-    font-size: 1.25rem;
-    color: var(--color-content);
-}
-.home .compare-chat .compare-head {
-    color: var(--color-muted);
-}
-.home .compare ul {
-    margin: 1.4rem 0 0;
-    padding: 0;
-    list-style: none;
-    display: grid;
-    gap: 0.85rem;
-}
-.home .compare li {
-    --point-gap: 0.75rem;
-    font-size: 0.9375rem;
-    line-height: 1.6;
-    color: var(--color-content);
-}
-.home .compare-chat li {
-    color: var(--color-muted);
-}
-.home .compare-foot {
+/* The way on from a band's drawing. */
+.home .band-foot {
     display: flex;
     justify-content: flex-end;
     margin-top: 1.5rem;
 }
-.home .compare-foot a {
+.home .band-foot a {
     font-size: 0.9375rem;
 }
 
-/* ── 5 · What it costs ───────────────────────────────── */
-.home .econ {
-    margin-top: 3rem;
-}
-
-/* Getting started spans the browser and machine stages. */
-.home .flow {
-    display: grid;
-    /* One shrinkable column on a phone: the command's <pre> scrolls inside itself instead of widening the band. */
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2.5rem;
-    margin-top: 3rem;
-}
-@media (min-width: 60rem) {
-    .home .flow {
-        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-        gap: 0;
-        align-items: start;
-    }
-}
-/* The zone's name, and it is SENTENCE CASE on a page whose every other label is spaced capitals. */
-.home .flow-where {
-    margin-bottom: 1.5rem;
-    padding-bottom: 0.7rem;
-    border-bottom: 1px solid var(--color-line-strong);
-    font-family: var(--font-sans);
-    font-size: 0.9375rem;
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-gold-bright);
-}
-/* THE BOUNDARY. */
-.home .flow-seam {
-    position: relative;
-    align-self: stretch;
-    width: 1px;
-    margin: 0 3rem;
-    background: var(--color-line-strong);
-}
-@media (max-width: 60rem) {
-    .home .flow-seam {
-        display: none;
-    }
-}
-.home .flow-seam::before {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 0.5rem;
-    height: 0.5rem;
-    transform: translate(-50%, -50%);
-    border-radius: 999px;
-    background: var(--color-canvas);
-    border: 1px solid var(--color-line-strong);
-}
-/* A station on the plan: its number on the app's small plate in the margin, and the beat hung off it. */
-.home .station-n {
-    display: grid;
-    place-items: center;
-    width: 1.375rem;
-    height: 1.375rem;
-    border-radius: 999px;
-    font-size: 0.75rem;
-    font-weight: var(--font-weight-semibold);
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-    color: var(--color-gold-bright);
-    background: var(--role-chip-fill);
-}
-.home .station {
-    padding-left: 2.125rem;
-}
-.home .station + .station {
-    margin-top: 1.7rem;
-}
-.home .station h3 > .mark {
-    width: 1.375rem;
-}
-.home .station h3 {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-    margin: 0 0 0 -2.125rem;
-    font-size: 1.0625rem;
-    color: var(--color-content);
-}
-.home .station p {
-    margin: 0.45rem 0 0;
-    font-size: 0.9375rem;
-    line-height: 1.65;
-    color: var(--color-muted);
-}
-.home .command {
-    margin-top: 1.7rem;
-    background: var(--role-code-fill);
-}
-.home .command-head {
-    border-bottom: 1px solid var(--color-line);
-    padding: 0.7rem 1.2rem;
-}
-/* The command surface identifies the user's machine. */
-.home .command-where {
-    font-family: var(--font-sans);
-    font-size: 0.8125rem;
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-gold-bright);
-}
-.home .command pre {
-    margin: 0;
-    overflow-x: auto;
-    padding: 0.9rem 1.2rem;
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
-    line-height: 1.6;
-    color: var(--color-content);
-}
-.home .prompt {
-    color: var(--color-primary-500);
-}
-/* 8 · FAQ THREE REGISTERS SIDE BY SIDE, rather than three stacked down one column. */
+/* THE FAQ: three registers side by side, rather than three stacked down one column. */
 .home .faq {
     display: grid;
     gap: 2.25rem 2.75rem;
-    margin-top: 2.75rem;
 }
 @media (min-width: 52rem) {
     .home .faq {
@@ -440,9 +148,6 @@
     color: var(--color-content);
 }
 /* The closing band returns the plate at the artwork's foot. */
-.home .final {
-    border-top: 1px solid var(--color-line);
-}
 .home .plate-foot .plate-img {
     background-position: 50% 100%;
     background-size: 130% auto;
@@ -451,44 +156,6 @@
     background:
         var(--role-plate-foot),
         rgb(var(--role-scrim) / 0.14);
-}
-.home .final-inner {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    padding-top: 6rem;
-    padding-bottom: 6.5rem;
-}
-.home .final-heading {
-    max-width: 20ch;
-    margin-top: 1.4rem;
-    font-size: clamp(2.1rem, 4vw, 3.25rem);
-}
-.home .final-heading span {
-    display: block;
-}
-/* The forever rule is an ember underline, a flourish under the closing word rather than a tab mark: ember is ornament. */
-.home .final-forever {
-    position: relative;
-    width: fit-content;
-    margin: 0 auto;
-    padding-bottom: 0.12em;
-}
-.home .final-forever::after {
-    content: "";
-    position: absolute;
-    right: 0.04em;
-    bottom: 0;
-    left: 0.04em;
-    height: 2px;
-    background: var(--role-ember-rule);
-}
-.home .final-sub {
-    max-width: 46ch;
-}
-.home .final .hero-actions {
-    margin-top: 2rem;
 }
 
 /* ── Below the columns break ─────────────────────────── */
@@ -499,10 +166,6 @@
     }
     .home .headline-line {
         white-space: normal;
-    }
-    .home .shell {
-        padding-top: 4rem;
-        padding-bottom: 4rem;
     }
 }
 @media (max-width: 48rem) {

@@ -1,0 +1,315 @@
+---
+/* WHAT IT SAID, AND WHAT IT DID (`@intentic/site-content/review-scene`): one finished job on two screens. A chat box
+   shows the agent's sentence; the workspace shows the change, where the test it says passes has been switched off. The
+   chat's panel is left as empty as the thing it stands for. Drawn from the figure's parts, with the review's own words;
+   nothing in it presses, so its buttons are boxes. */
+import { reviewScene as scene } from "@intentic/site-content/review-scene";
+import { dayScene } from "@intentic/site-content/day";
+import Avatar from "../Avatar.astro";
+import ProviderMark from "../ProviderMark.astro";
+import DiagramGlyph from "./DiagramGlyph.astro";
+import FigureBox from "./FigureBox.astro";
+
+const { said, did, also } = scene;
+const SIGNS = { same: "", removed: "−", added: "+" } as const;
+const count = (kind: "removed" | "added"): number => did.lines.filter((line) => line.kind === kind).length;
+// The changed part of a line, set apart from the rest of it.
+const parts = (code: string, mark: string | undefined): [string, string, string] => {
+    if (mark === undefined) {
+        return [code, "", ""];
+    }
+    const start = code.indexOf(mark);
+    return [code.slice(0, start), mark, code.slice(start + mark.length)];
+};
+const you = dayScene.people.you;
+---
+
+<figure class="review" aria-label={scene.heading}>
+    <figcaption class="sr-only">{scene.label}</figcaption>
+    <div class="review-sides" aria-hidden="true">
+        <div class="review-said">
+            <p class="review-where">{said.where}</p>
+            <div class="review-bubble">
+                <span class="mark"><ProviderMark brand="claude" size={16} /></span>
+                <span>{said.message}</span>
+            </div>
+            <p class="review-close">{said.close}</p>
+        </div>
+
+        <div class="review-did">
+            <p class="review-where">{did.where}</p>
+            <div class="review-screen frame">
+                <div class="review-file">
+                    <span class="mark"><DiagramGlyph name="file" /></span>
+                    <span class="review-path">{did.file}</span>
+                    <span class="review-count"><span class="is-added">+{count("added")}</span> <span class="is-removed">−{count("removed")}</span></span>
+                </div>
+                <div class="review-diff">
+                    {
+                        did.lines.map((line) => {
+                            const [before, mark, after] = parts(line.code, line.mark);
+                            return (
+                                <div class="review-line" data-kind={line.kind}>
+                                    <span class="review-at">{line.at}</span>
+                                    <span class="review-sign">{SIGNS[line.kind]}</span>
+                                    <code>
+                                        {before}
+                                        {mark !== "" && <mark>{mark}</mark>}
+                                        {after}
+                                    </code>
+                                </div>
+                            );
+                        })
+                    }
+                </div>
+                <p class="review-finding">
+                    <span class="mark"><DiagramGlyph name="warning" /></span>
+                    {did.finding}
+                </p>
+                <div class="review-answer">
+                    <div class="review-reply">
+                        <Avatar name={you.name} hue={you.hue} size={24} />
+                        <span>{did.reply}</span>
+                        <span class="review-send"><DiagramGlyph name="send" /></span>
+                    </div>
+                    <div class="review-actions">
+                        <FigureBox>{did.actions.discard}</FigureBox>
+                        <FigureBox glyph="check">{did.actions.land}</FigureBox>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</figure>
+
+<div class="review-also">
+    <span class="review-also-label">{also.label}</span>
+    <ul role="list">
+        {
+            also.items.map((item) => (
+                <li>
+                    <span class="mark">
+                        <DiagramGlyph name={item.glyph} />
+                    </span>
+                    {item.label}
+                </li>
+            ))
+        }
+    </ul>
+    <a href={scene.cta.href} class="link">{scene.cta.label} →</a>
+</div>
+
+<style>
+    .review {
+        container: review / inline-size;
+        margin: 0;
+        color: var(--color-content);
+    }
+    .review-sides {
+        display: grid;
+        grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+        gap: clamp(1.5rem, 4vw, 3rem);
+    }
+    .review-said,
+    .review-did {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .review-where {
+        margin: 0 0 0.9rem;
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-medium);
+        line-height: var(--text-title--line-height);
+        color: var(--color-muted);
+    }
+    .review-did > .review-where {
+        color: var(--color-content);
+    }
+
+    /* ── What it said: one bubble, and the room a chat leaves under it ──────────────────────────────────────── */
+    .review-bubble {
+        display: flex;
+        gap: 0.7rem;
+        border: 1px dashed var(--color-line-strong);
+        border-radius: var(--radius-xl);
+        padding: 1.25rem;
+        font-size: 1.0625rem;
+        line-height: 1.6;
+        text-wrap: pretty;
+    }
+    .review-close {
+        margin: 0.9rem 0 0;
+        font-size: var(--text-note);
+        color: var(--color-subtle);
+    }
+
+    /* ── What it did: the file, the change, the answer ──────────────────────────────────────────────────────── */
+    .review-screen {
+        overflow: hidden;
+    }
+    .review-file {
+        --node-glyph-size: 0.95em;
+        display: flex;
+        gap: 0.55rem;
+        border-bottom: 1px solid var(--color-line);
+        padding: 0.8rem 1.25rem;
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+    }
+    .review-file .mark {
+        color: var(--color-subtle);
+    }
+    .review-path {
+        font-weight: var(--font-weight-medium);
+    }
+    .review-count {
+        margin-inline-start: auto;
+        font-variant-numeric: tabular-nums;
+    }
+    .is-added {
+        color: var(--color-success);
+    }
+    .is-removed {
+        color: var(--color-danger);
+    }
+    .review-diff {
+        overflow-x: auto;
+        padding-block: 0.6rem;
+        background: var(--role-code-fill);
+        font-family: var(--font-mono);
+        font-size: 0.875rem;
+        line-height: 1.85;
+        scrollbar-width: thin;
+    }
+    .review-line {
+        display: grid;
+        grid-template-columns: 3.25rem 1.25rem minmax(max-content, 1fr);
+        color: var(--color-muted);
+    }
+    .review-at {
+        padding-inline-end: 0.75rem;
+        text-align: end;
+        color: var(--color-subtle);
+    }
+    .review-line code {
+        padding-inline-end: 1.25rem;
+        font: inherit;
+        white-space: pre;
+    }
+    .review-line[data-kind="removed"] {
+        background: var(--role-node-danger-fill);
+    }
+    .review-line[data-kind="removed"] .review-sign {
+        color: var(--color-danger);
+    }
+    .review-line[data-kind="added"] {
+        background: var(--role-node-success-fill);
+        color: var(--color-content);
+    }
+    .review-line[data-kind="added"] .review-sign {
+        color: var(--color-success);
+    }
+    .review-line mark {
+        border-radius: var(--radius-xs);
+        background: var(--role-work);
+        padding: 0.05em 0.2em;
+        color: var(--role-work-ink);
+    }
+    .review-finding {
+        --node-glyph-size: 0.95em;
+        display: flex;
+        gap: 0.55rem;
+        margin: 0;
+        border-top: 1px solid var(--color-line);
+        padding: 1rem 1.25rem 0;
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-medium);
+        line-height: var(--text-title--line-height);
+    }
+    .review-finding .mark {
+        color: var(--role-work);
+    }
+    .review-answer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem 1rem;
+        padding: 0.9rem 1.25rem 1.1rem;
+    }
+    .review-reply {
+        --node-glyph-size: 1rem;
+        display: flex;
+        min-width: 0;
+        flex: 1 1 18rem;
+        align-items: center;
+        gap: 0.65rem;
+        border: 1px solid var(--color-line-strong);
+        border-radius: var(--radius-xl);
+        background: var(--role-code-fill);
+        padding: 0.45rem 0.75rem 0.45rem 0.5rem;
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+    }
+    .review-send {
+        margin-inline-start: auto;
+        color: var(--color-gold-bright);
+    }
+    .review-actions {
+        display: flex;
+        gap: 0.5rem;
+    }
+
+    /* ── What else is on that screen ────────────────────────────────────────────────────────────────────────── */
+    .review-also {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem 2rem;
+        margin-top: 2.25rem;
+        font-size: 0.9375rem;
+        color: var(--color-content);
+    }
+    .review-also-label {
+        color: var(--color-muted);
+    }
+    .review-also ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 2rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .review-also li {
+        --node-glyph-size: 1em;
+        display: flex;
+        gap: 0.5rem;
+    }
+    .review-also .mark {
+        color: var(--color-gold);
+    }
+    .review-also .link {
+        margin-inline-start: auto;
+    }
+
+    @container review (max-width: 52rem) {
+        .review-sides {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .review-diff {
+            font-size: 0.75rem;
+        }
+        .review-line {
+            grid-template-columns: 2.25rem 1rem minmax(max-content, 1fr);
+        }
+        .review-at {
+            padding-inline-end: 0.5rem;
+        }
+    }
+    @media (max-width: 48rem) {
+        .review-also .link {
+            margin-inline-start: 0;
+        }
+    }
+</style>

@@ -191,11 +191,11 @@
     /* The chat figure's surfaces, reused by the product shots. */
     --role-decision-fill: rgba(224, 123, 39, 0.1);
 
-    /* The drawn figures — the temple, the automation diagram — and the API playground under /api. */
+    /* The drawn figures (the worksite above all) and the API playground under /api. */
     --role-figure-panel: var(--color-card);
     --role-figure-row-on: rgba(60, 36, 16, 0.6);
     --role-figure-terminal: rgba(10, 8, 6, 0.5);
-    /* The one hole in the temple's face. */
+    /* The openings in the worksite's buildings. */
     --role-figure-doorway: rgba(9, 7, 5, 0.82);
     --role-figure-halo: rgba(224, 123, 39, 0.18);
     --role-playground-fill: var(--ui-well);

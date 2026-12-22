@@ -136,7 +136,7 @@ finish(
         [
             "the home page carries the four-noun picture. That page lands ONE claim on a stranger; four definitions\n" +
                 "  and a second reading of the site's own metaphor cost it (docs/marketing/landing-blueprint.md:\n" +
-                "  do not promote it onto this page). If a picture of those four nouns is wanted there, redraw the temple",
+                "  do not promote it onto this page). That page draws what a reader can do and check, not the nouns behind it",
             promoted.map((path) => `${path} reaches ${show(scenes[0] ?? "")}`),
         ],
     ],

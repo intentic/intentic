@@ -506,7 +506,7 @@ const nodeCaptions = nodeIdsOf(scene).map((id) => {
         display: flex;
         flex-direction: column;
         gap: 1.25rem;
-        margin: 2.75rem 0 0;
+        margin: 0;
         color: var(--color-content);
     }
 
@@ -971,11 +971,20 @@ const nodeCaptions = nodeIdsOf(scene).map((id) => {
         color: var(--color-subtle);
     }
 
-    /* ── Stacked, two to a row once there is room ─────────────────────────────────────────────────────────── */
-    @container map (min-width: 32.5rem) and (max-width: 37.4375rem) {
-        .map-whos,
-        .map-groups {
+    /* ── Stacked, two to a row: in one column the ways in and the six groups ran to three phone screens ─────── */
+    @container map (min-width: 20rem) and (max-width: 37.4375rem) {
+        .map-whos {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        /* The groups are uneven, so they pack down two columns rather than leave holes across two. */
+        .map-groups {
+            display: block;
+            columns: 2;
+            column-gap: 0.5rem;
+        }
+        .map-group {
+            break-inside: avoid;
+            margin-bottom: 0.5rem;
         }
     }
 

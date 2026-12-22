@@ -1,17 +1,62 @@
 ---
-import type { LandingSectionIntro } from "@intentic/site-content/landing";
-import IntroBand from "./IntroBand.astro";
-import PlanAccounts from "../content/PlanAccounts.astro";
+/* WHAT IT COSTS: one claim and the nine plans it stands on, as a roster rather than a wall of cards. The terms and the
+   sizes of a rented machine are /pricing/'s (content/PlanAccounts.astro lists the same accounts there). */
+import { landingContent } from "@intentic/site-content/landing";
+import ProviderMark from "../ProviderMark.astro";
+import Band from "../kit/Band.astro";
+import SectionHead from "../kit/SectionHead.astro";
 
-interface Props {
-    content: LandingSectionIntro;
-    accountsLabel: string;
-    flatLabel: string;
-}
-
-const { content, accountsLabel, flatLabel } = Astro.props;
+const { eyebrow, heading, sub, accounts, accountsLabel, cta } = landingContent.economics;
 ---
 
-<IntroBand id="economics" intro={content}>
-    <PlanAccounts accountsLabel={accountsLabel} flatLabel={flatLabel} />
-</IntroBand>
+<Band ground="plain" id="economics" labelledby="economics-heading">
+    <SectionHead slot="head" id="economics-heading" eyebrow={eyebrow} heading={heading} lede={sub} action={cta} />
+    <ul class="roster" role="list" aria-label={accountsLabel}>
+        {
+            accounts.map((account) => (
+                <li>
+                    <ProviderMark brand={account.logo} size={28} />
+                    <span class="roster-name">{account.name}</span>
+                    <span class="roster-plan">{account.plan}</span>
+                </li>
+            ))
+        }
+    </ul>
+</Band>
+
+<style>
+    .roster {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 2rem 1rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .roster li {
+        min-width: 0;
+        color: var(--color-content);
+    }
+    .roster-name,
+    .roster-plan {
+        display: block;
+    }
+    .roster-name {
+        margin-top: 0.9rem;
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-medium);
+        line-height: var(--text-title--line-height);
+    }
+    .roster-plan {
+        margin-top: 0.15rem;
+        font-size: var(--text-note);
+        line-height: 1.4;
+        color: var(--color-muted);
+        text-wrap: balance;
+    }
+    @media (min-width: 64rem) {
+        .roster {
+            grid-template-columns: repeat(9, minmax(0, 1fr));
+        }
+    }
+</style>

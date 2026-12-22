@@ -3,6 +3,7 @@ import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
 import DocsShot from "../../components/docs/DocsShot.astro";
+import AutomateFigure from "../../components/figures/AutomateFigure.astro";
 import DocsFigure from "../../components/figures/DocsFigure.astro";
 import FigureBox from "../../components/figures/FigureBox.astro";
 import FigureNode from "../../components/figures/FigureNode.astro";
@@ -205,6 +206,9 @@ automations propose bun-1-4 --watch npm --with package=bun --with 'range=>=1.4.3
         The <strong>If</strong> row decides whether a fire goes ahead, with no model involved: <strong>Always</strong>, a <strong>Command</strong> run in the workspace (exit 0 goes ahead, and what it prints goes with the wake), or a <strong>Web page</strong>, its whole text or the
         part a pattern picks out. Extensions add their own checks, such as an npm version or a GitHub release.
     </p>
+    <div class="docs-embed">
+        <AutomateFigure />
+    </div>
     <ul>
         <li><strong>Fires on</strong>: every passing check, or only a change in what the check sees.</li>
         <li><strong>Check now</strong> runs the check once and shows what it sees. Nothing is saved.</li>

@@ -176,20 +176,20 @@ Retired from the fold (2026-09-06, do not bring back, and `landing.ts` has no sl
 subhead's second beat "Nothing happens out of sight." (visibility is shown by the three live surfaces),
 a literal restatement line under the subhead, three fact chips under the CTAs ("Free and open source",
 "Works with Claude, Codex and Grok", "Runs on your own machine"), and an authored `finalCta` for the
-closing band, which keeps its own two lines in `Landing.astro`.
+closing band.
 
 ## Section order
 
 The page is a single continuous scroll; the full section-by-section blueprint (ids, jobs, accuracy
 rules) lives in [landing-blueprint.md](landing-blueprint.md). At the message level the order walks
-the golden path: **state the claim** (Hero) → **show what you do** (the five verbs, orchestrate the
-fleet, empower it, automate it, supervise it, delegate it: each one line and one screen, linking to
-its page) → **carry the trust** (ownership) → **the deal** (economics) → **who is behind it** (trust)
-→ **get connected** → **objections** (FAQ) → **final CTA**. Each pain from positioning.md (P1–P7)
-surfaces where its band lands.
+the questions a visitor brings, in the order they come up: **what is it** (Hero, the app live) → **what
+would we use it for** (one working day, and the night after it) → **how do I stay in control** (the
+review) → **what does sharing expose** (access) → **does it waste my plan** (measured) → **what does it
+cost** (economics) → **who is behind it** (trust) → **what else** (FAQ) → **where do I start** (three
+doors). Each pain from positioning.md (P1–P7) surfaces where its band lands.
 
 **Free, and no pricing band on the landing page.** The page says free softly: the hero chip, the
-economics band, the final CTA, the FAQ answer "Is any of it paid?". Do not add a pricing section to it.
+economics band, the price on each starting door, the FAQ answer "Is any of it paid?". Do not add a pricing section to it.
 `/pricing/` and a bar link exist (2026-09-06): "pricing" is the highest-intent click on a developer-tool
 site, and a visitor who finds no link assumes the price is hidden. Copy in `site-content/src/pricing.ts`,
 figures from `hosted.ts`. The page sells one thing, a hosted sandbox, and says so as "whose machine": the

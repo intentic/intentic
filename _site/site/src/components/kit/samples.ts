@@ -183,15 +183,9 @@ export const longFlowSample = {
     FigureWire, Flow and the access map. */
 export const specialDrawings: readonly { name: string; where: string; why: string; files: readonly string[] }[] = [
     {
-        name: "The temple",
-        where: "TempleFigure, the home page's hero",
-        why: "The entrance and the analogy that teaches the model. Its claims use the editor's glyphs.",
-        files: ["components/figures/TempleFigure.astro"],
-    },
-    {
         name: "The worksite",
         where: "WorksiteFigure",
-        why: "An analogy where place matters, kept with the temple.",
+        why: "An analogy where place matters: the camp that explains machine, sandbox, role and project.",
         files: ["components/figures/WorksiteFigure.astro"],
     },
     {

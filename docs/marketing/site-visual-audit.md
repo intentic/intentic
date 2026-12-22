@@ -43,7 +43,7 @@ Kept on purpose: the hero's own lamp behind the live demo (`focused-hero.css`), 
 | ProductFigure, the fan-out, the reference architecture | /features/*, /docs/architecture/, /docs/reference-architecture/ | Tailwind grids. Square corners, eyebrows as node names, ad-hoc tints. | Composed from the kit's parts: one scene a file in `figures/product/`, and the two docs scenes in `figures/architecture/`. |
 | Charts: FieldChart, PairedBars, RunsPlot, NetworkCounts | /benchmarks/, home, /docs/network/ | On `--series-*` and `--role-track`. A gold hover tint on rows. | The app's hover wash. |
 | Discord mock | /features/connect/ | Brand tints, uppercase "APP" tag | The chip and the well. |
-| Special drawings: the temple, the worksite, the shared agent | Home, /docs/worksite/ | Their own shapes and choreography, paused under reduced motion | Kept, listed with reasons in the kit. Worksite's transitions use the motion tokens. |
+| Special drawings: the temple (retired 2026-12-22), the worksite, the shared agent | Home, /docs/worksite/ | Their own shapes and choreography, paused under reduced motion | Kept, listed with reasons in the kit. Worksite's transitions use the motion tokens. |
 
 ## How it stays unified
 
@@ -55,6 +55,6 @@ Kept on purpose: the hero's own lamp behind the live demo (`focused-hero.css`), 
 ## Left for later
 
 - `hover:border-primary-600/40` on `.card` (/compare/, /docs/, /about/, a feature's guide link) changes the colour of a border the card does not have, so it does nothing. The card already answers the pointer with `--ui-card-shadow-lit`.
-- The home page's bands still use `IntroBand` and `home.css`'s own shell (84rem, 5.5rem padding, its own h2 size) rather than `Band` and `SectionHead`. Their grounds now follow the rules. Their layout is a separate migration.
+- Done 2026-12-22: the home page's bands use `Band` and `SectionHead`, and `IntroBand` is gone. The hero keeps its own layout in `home.css`.
 - Lists set on `bg-card` (`/download/`'s strip, the API operations) are not lit by the room as `.card` is.
 - The plate's lower edge still steps, by up to 7 levels in dark, where the first screen's scrim gives way to the canvas. That is the plate's own design and was left alone.

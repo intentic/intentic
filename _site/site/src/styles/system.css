@@ -131,6 +131,18 @@
     --role-pulse: var(--color-primary-400); /* the thing it carries */
     --role-pulse-glow: 0 0 10px 2px rgb(245 155 63 / 0.55);
 
+    /* A day's drawing (DayFigure): an agent at work, and the hours nobody is there. The one filled bar in the grammar, for
+       the one thing that lasts; the review's marked word borrows it. The night is the app's lapis, cool under the ember. */
+    --role-work: var(--color-primary-500);
+    --role-work-ink: var(--color-canvas);
+    --role-night: linear-gradient(
+        90deg,
+        color-mix(in oklab, var(--series-4) 7%, var(--color-canvas)),
+        color-mix(in oklab, var(--series-4) 26%, var(--color-canvas)) 62%,
+        color-mix(in oklab, var(--series-4) 15%, var(--color-canvas))
+    );
+    --role-night-ink: color-mix(in oklab, var(--series-4) 70%, var(--color-content));
+
     /* ── Chart series, in the order a chart reaches for them. Gold and ember are the brand; verdigris and lapis
           are the app's Sanctum success and info, so a chart beside a screenshot shares its hues; stone is "the rest". */
     --series-1: var(--color-gold);

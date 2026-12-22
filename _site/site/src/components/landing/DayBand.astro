@@ -1,0 +1,35 @@
+---
+/* WHAT YOU DO, over a day: the hero's three jobs, who touches them, and the night they work through. */
+import { dayScene } from "@intentic/site-content/day";
+import DayFigure from "../figures/DayFigure.astro";
+import Band from "../kit/Band.astro";
+import SectionHead from "../kit/SectionHead.astro";
+import ServiceMarks from "./ServiceMarks.astro";
+
+const { eyebrow, heading, sub, cta } = dayScene;
+---
+
+<Band ground="plain" id="day" labelledby="day-heading">
+    <SectionHead slot="head" id="day-heading" eyebrow={eyebrow} heading={heading} lede={sub} />
+    <DayFigure />
+    <div class="day-foot">
+        <ServiceMarks />
+        <a href={cta.href} class="link day-foot-cta">{cta.label} →</a>
+    </div>
+</Band>
+
+<style>
+    .day-foot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1.25rem 2.5rem;
+        margin-top: 0.5rem;
+        border-top: 1px solid var(--color-line);
+        padding-top: 1.5rem;
+    }
+    .day-foot-cta {
+        font-size: 0.9375rem;
+    }
+</style>

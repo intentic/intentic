@@ -5,10 +5,56 @@ thing sold (a persistent **sandbox** per co-piloted specialized agent, with
 any browser as a **window** onto it), the voice rules, the glossary, and the objection bank live in
 [messaging.md](messaging.md); roles and pains (P1–P7) in [positioning.md](positioning.md).
 
-**Core thesis (the spine):** you run a fleet of coding agents in parallel; the
-runs keep going when you look away, and any browser (or a phone) reopens onto the same fleet; and
-nothing reaches your tree until you have read the diff. Every section is a proof of that one sentence
-or an objection to it. It is a **single page**: one continuous scroll, no variants.
+**Core thesis (the spine):** your team hands jobs to agents, the agents go on when everyone leaves,
+and nothing reaches your tree until you have read it. Every section proves that sentence or answers an
+objection to it. It is a **single page**: one continuous scroll, no variants.
+
+## One question per band, one picture per answer (2026-12-22)
+
+**Recorded decision. It supersedes the verb tour (2026-08-09), the building-site drawing (`#build`,
+2026-09-14 and 2026-09-15) and the chat-box comparison (`#workspace`, 2026-08-15).** The owner's
+complaint: the page opens on the app itself, "then keeps showing boring screenshot after screenshot",
+and the visitor has already seen the app. Measured at 1440 wide, the page was 14,348 px and the tour
+alone was 5,103 px of it. Its first screenshot was the hero's board a second time.
+
+Every band now has to name the question it answers. No question is answered twice, and each answer has
+its own kind of picture:
+
+| Band | The visitor's question | Picture |
+| --- | --- | --- |
+| `#hero` | What is it? | The app, live |
+| `#day` | What would we use it for, and what happens when we leave? | A day in three lanes |
+| `#review` | How do I stay in control? | One diff that contradicts the chat |
+| `#access` | What does sharing it expose? | The access map |
+| `#measured` | Does it waste my plan? | A chart |
+| `#economics` | What does it cost? | A roster of plans |
+| `#trust` | Who is behind it? | Evidence rows |
+| `#faq` | What else could stop me? | Questions |
+| `#connect` | Where do I start? | Three doors |
+
+What went, and why:
+
+- **The building site.** It asked a stranger to decode a metaphor whose answer was "your software",
+  after the hero had already shown the app. It also carried "Save 38% on tokens", a typed number with no
+  source, on a page that measures 42% and 50% further down.
+- **The tour.** Four of its stages were a screenshot or a catalogue of something the hero runs live. The
+  fifth, the automation drawing, explains a mechanism, so it moved to `/docs/automations/`, beside the
+  section it illustrates. What the tour said about jobs, connections and automations is now one drawing
+  (`#day`), with a small team in it.
+- **"Why a workspace".** Two lists of nouns, a chat box against a workspace. `#review` shows the same
+  argument happening once: the chat says it is done, the diff shows the failing test was switched off.
+- **"Three steps" and the closing banner.** Three numbered steps explained one path, and the banner was
+  the third copy of the hero's two buttons. Both are now the three doors of `#connect`.
+
+**The rules that keep it this way:**
+
+- The app is on the page once, live, in the hero. No band below it carries a screenshot. A capture belongs
+  on the docs page that explains it.
+- One story runs through the page. The checkout job whose plan waits in the hero is approved in `#day` and
+  its diff is read in `#review`. If the demo's story changes, all three change.
+- A new band has to name a question in the table that is not answered yet, or replace the band that
+  answers it badly.
+- The questions come before the ask: `#faq` ("Before you install it") sits above `#connect`.
 
 **Why the spine changed (2026-08-02, do not quietly revert it).** The page used to argue *"everyone
 else lets you edit the prompt; we let you edit the environment"*. That is a **reason to believe**, not
@@ -75,11 +121,8 @@ screenful with nothing in it to hold; it now says "Run agents. Connect your tool
 over "Each agent works in its own worktree, so many can run at once and they won't conflict." Card lines
 lost their floating pronouns ("It plans first" became "The agent writes a plan"). `Host` said "hand off
 the day-to-day" and now says what that is: move it to a server, invite your team.
-`#economics` reads "intentic is free. Agents use AI plans you already pay for.", and its account list
-carries each provider's own brand mark, drawn from `@intentic/constants` so the site and the app's
-session labels cannot show different logos. `#connect` is "Three steps to your
-first agent", and step ② is where **sandbox** is defined rather than assumed, because that is where a
-reader meets the word first. The hero chip "Bring your own agent" became "Works with Claude, Codex and
+`#economics` carries each provider's own brand mark, drawn from `@intentic/constants` so the site and the
+app's session labels cannot show different logos. The hero chip "Bring your own agent" became "Works with Claude, Codex and
 Grok": the old one assumed the reader knew what an agent was and had one, which was the assumption the
 whole first screen was making.
 
@@ -93,56 +136,25 @@ replaced it is the question the hero raises and the page never answered: you app
 do you approve *with*. Ownership keeps the hero chip, the economics band, `#trust`, `/where-it-runs/`,
 `/privacy` and the FAQ. Do not re-add it as a band.
 
-**Re-cut around the verbs 2026-08-09 (recorded decision, supersedes the loop/extend split).** The
-middle of the page (the four-beat `#loop` and the six-row `#extend` bento) is now one band: a
-five-verb tour (`#verbs`) in the same order as the Features menu (Orchestrate · Empower · Automate ·
-Supervise · Delegate). The trigger was duplication: the same powers were told three times, in the
-loop, in the extend bento, and in the menu: and it read as three tellings a visitor had to reconcile.
-The tour tells them once, each verb one line and one screen, each linking to the page that proves it.
-The core thesis, the ownership/economics/trust/connect objection bank and every guard below are
-unchanged, and the page got shorter (~9,600 → ~8,000 px), not louder. The old loop's best proof is
-kept where it belongs: the full board leads Orchestrate, the review diff is Supervise's card. The
-sandbox "tools really installed" figure that rode in loop beat ② was retired with the feature pages
-(2026-12-21).
+**Re-cut around the verbs 2026-08-09, retired 2026-12-22.** The four-beat `#loop` and the six-row
+`#extend` became one tour (`#verbs`), because the same powers were told three times. The tour then told
+most of them a fourth time, as screenshots of what the hero runs live.
 
-**Deliberately not on this page (all of it has a home).** The *detailed* tour: each surface with its
-own screens and figures: lives in the docs (Parallel agents, Connections, Automations, Review & land); the
-home's `#verbs` band is a one-line-per-subject summary that links there, never a second copy of it. Also
-off the page: the workforce triptych and the company topology (`/docs/autonomous-employees/`,
-`/docs/reference-architecture/`), team sharing (`/docs/access/`) and Visitor chat (`/docs/visitor-chat/`).
-Adding any of those back as a full band is a regression, not an improvement: the `#verbs` tour carries the
-link instead.
+**Deliberately not on this page (all of it has a home).** Each surface with its own screens and figures
+lives in the docs (Parallel agents, Connections, Automations, Review & land). Also off the page: the
+workforce triptych and the company topology (`/docs/autonomous-employees/`, `/docs/reference-architecture/`),
+team sharing in detail (`/docs/access/`) and Visitor chat (`/docs/visitor-chat/`). Adding any of those back
+as a band is a regression: the band whose question it touches links there instead.
 
 **Deployment is not part of the product (do not re-add).** The monorepo happens to include a
 deployment engine, but it is just one of the many tools an agent can run (like `psql`, a headless
 browser, or `docker`). It is never a band, a card, a "superpower", a "sidecar", or an FAQ headline on
 this page.
 
-**One picture of the deal, added above the tour 2026-09-14 (recorded decision).** The page went from the
-hero's promise straight into five verbs, and everything between those two is a thing the reader has to
-hold as words: agents, a workspace, a plan they approve. `#build` (the band list below) puts a picture
-under all of it first — what you bring is the stone, agents do the building, the temple that goes up is
-your software, and you direct, watch and approve. It costs about 930px at 1440 wide, which makes it the
-first band added back since the 2026-08-02 cut, and the reason it is allowed is that **it adds no
-argument**: it adds the model every argument below it was already assuming the reader had.
-
-**The stone is the reader's material, not their subscription (2026-09-15, recorded decision).** The quarry
-was drawn with a provider mark on every block, which put the cost band's argument four bands early inside
-the one picture that promised to make none, and said a thing that is not true besides: a model is labour,
-and nothing a building is made of. The marks moved onto the crew's heads, where they read as what they are
-— the model behind each agent, kept on the `#economics` account list so the two still cannot name different
-providers — and the stones took inscriptions for what a reader actually brings: a prompt, a note, a file,
-some code, a table. Both halves earn their place. "You bring the stone" is now literally the thing the
-visitor is about to do, and six identical stick figures became a fleet on six different models for the
-price of no copy at all. Do not put a provider mark back on a stone.
-
-**And it is a temple, not an engine, for a reason worth keeping.** The drawing was a car first — the
-plans as fuel, intentic as the engine, a throttle, a brake and a row of instruments — and it was thrown
-out whole. It read well and it was wrong twice: a page whose entire design system is a carved temple
-cannot run a second metaphor without the reader paying for the switch, and an engine diagram needed the
-mechanisms (branches, checks, terminals) named to make sense, which is exactly the vocabulary a
-first-time reader does not have. The building site says the same thing with three nouns a stranger
-already owns. If this band is ever redrawn, redraw the temple.
+**The building site is retired 2026-12-22 (`#build`, `TempleFigure.astro`, `temple.ts`).** It drew what you
+bring as stone, agents as a crew and your software as the temple going up. Before that it was a car engine
+for a day. The lesson from both: a stranger who has just seen the app does not need a metaphor for it. The
+drawing is in git history. The temple photograph behind the first and last screens is untouched.
 
 **The camp lives in the docs, and only there (2026-09-15, recorded decision).** The docs home (`/docs/`, "One machine, up close") explains
 machine, sandbox, role and project as a building camp: the camp is the machine, each worker in it is a
@@ -150,11 +162,9 @@ sandbox, the board hanging in a worker's bay is its role, and the buildings goin
 the projects. Two of those four (**role**, **project**) are defined nowhere else on the site, which is what
 the page is for. It was drawn as an octopus for a day — one body whose arms have brains of their own — and
 that was a second metaphor, allowed on the argument that a docs reader has already bought the claim and can
-afford the switch. The camp does not ask for the switch: it is this page's own building site at closer range,
-so a reader arriving from `#build` meets the same ground, the same stone and the same crew. Both directions of
-the old mistake are still regressions: do not promote the camp onto this page, which carries the temple and
-has no room for four definitions, and do not delete it from the docs as a rule violation. If a picture of
-those four nouns is ever wanted *here*, redraw the temple. Both halves are read by
+afford the switch. The camp stays in the temple photograph's own world of stone and builders. Both directions of
+the old mistake are still regressions: do not promote the camp onto this page, which has no room for four
+definitions, and do not delete it from the docs as a rule violation. Both halves are read by
 `_tools/checks/metaphor-home.mjs`, which finds the picture by its shape rather than its path and refuses a
 home page that reaches it, a docs shelf that does not, and a second module defining the same four nouns —
 this paragraph stood alone for a day and was edited on the first turn that touched the drawing.
@@ -163,8 +173,9 @@ this paragraph stood alone for a day and was edited on the first turn that touch
 
 - Copy: `_site/site-content/src/landing.ts`, a single `LandingContent` object. Change copy there,
   not in the `.astro` files. There is **no `SITE_VARIANT`, no `/preview` route, and no a/b/c
-  variants**: that system is retired. Two bands keep their words elsewhere because they are shared or
-  drawn: `#trust` in `about.ts`, `#build` in `temple.ts`.
+  variants**: that system is retired. Bands whose words are shared or drawn keep them elsewhere: `#trust`
+  in `about.ts`, `#day` in `day.ts`, `#review` in `review-scene.ts`, `#access` in `access-map.ts` and
+  `#measured` in `benchmarks.ts`.
 - Structure: `_site/site/src/components/Landing.astro` renders the `LandingContent`;
   `_site/site/src/pages/index.astro` is the single entry.
 - **The look is the whole site's, not this page's.** The carved-stone treatment: a photographed temple
@@ -197,21 +208,20 @@ this paragraph stood alone for a day and was edited on the first turn that touch
   engine" or a standalone deploy tool.
 - Accuracy rules:
   - The `intentic.dev/connect` one-liner is **sandbox onboarding** shown in-product after sign-in.
-    On the landing page it appears as *proof of setup speed*, always framed as step 3 of the
-    wizard: never as a standalone "install intentic" instruction.
+    On the landing page it appears on the server door of `#connect`, under "One command, once you have
+    signed in": never as a standalone "install intentic" instruction.
   - Requirements stated honestly wherever setup is shown: a machine with Docker (auto-installed
     with confirmation), a Google account or any email address, **no Cloudflare account required**.
   - There are no feature tiers: every sandbox you run yourself, capability and shared workspace is
     included. The one paid thing is a hosted sandbox, and the page must not say "nothing is paid"
     or "no limits" in a way that contradicts `/pricing/` (2026-10-15).
-  - Every screenshot is real product UI. Re-shoot on UI shifts; never mock a screen the app doesn't render.
+  - The one picture of the app is the app: the hero runs the demo. Every other picture on the page is a
+    drawing in the figure grammar, and it draws what happens, never a screen the app doesn't render.
 
 ## Page architecture
 
-One page, one continuous scroll: **the claim, one picture of the deal, a five-verb tour, two objection
-bands and a trust band**, down from fourteen. Section ids in parens; copy per section in `landing.ts`,
-except `#trust`, whose copy is in `about.ts` because `/about/` shares it, and `#build`, whose handful of
-words are in `temple.ts`.
+One page, one continuous scroll, nine bands. Section ids in parens. The question each band answers is in
+the table at the top of this file and in the comment that opens `Landing.astro`.
 
 1. **Hero (`#hero`)**: a one-line chip (free and open source, and where it runs: Windows, Linux, the
    browser), the headline `Shared AI agents.` with the shared-agent emblem, a subhead that answers "shared"
@@ -236,8 +246,7 @@ words are in `temple.ts`.
    ("Nothing happens out of sight."), a literal restatement line under the subhead, a row of three fact
    chips under the CTAs, and a `finalCta` slot for the closing band. Each had been authored in `landing.ts`
    and then dropped from the page as noise, and the leftover slots were later mistaken for a rendering bug
-   and rendered. `landing.ts` now carries no field for any of them. The closing band authors its own two
-   lines in `Landing.astro` by design.
+   and rendered. `landing.ts` now carries no field for any of them.
 
    **The band is symmetric, because the picture behind it is.** The plate is a framed plaque with a
    devata standing in each outer third and a deliberately empty middle; the copy sits on that middle,
@@ -273,56 +282,36 @@ words are in `temple.ts`.
    not something a script measures. Pinning the plate to its own 16:9 ratio made the art's scale a
    single term (`width / 1600`) and the carved band is 90 of those units, which is 5.625vw. That is
    the whole reason every page can have this bar: there is nothing left for only this page to compute.
-2. **The build (`#build`)**: one drawing of the whole deal, and the first thing under the hero. The
-   hero ends on a promise the reader has nothing to picture yet (agents work, you approve); this is the
-   shape of it, as a building site: what you bring — your code, your documents, your words — is the
-   **stone**, the **site** is agents doing the work with you watching from the terrace, and the
-   **temple** going up is your software. Every agent in it wears the mark of the model behind it, read
-   off the `#economics` account list. Under the middle stage, the three things that never leave your
-   hands: *you direct · you watch · you approve*. Six short lines of copy in total
-   (`site-content/src/temple.ts`), because the picture is the argument.
-
-   **It is the only band on the page that is a DRAWING, and that is a rule rather than a look.**
-   Everywhere else a frame means "this is a photograph of the product", and the three things this band
-   relates — a subscription, a fleet of agents, a shipped release — are not one surface and never could
-   be photographed together. The scene (`TempleFigure.astro`) is three `<svg>` panels in a grid whose
-   columns are proportional to their viewBoxes, so on a wide window they scale identically and abut into
-   one continuous ground line, and on a narrow one they stack into three legible pictures, each with its
-   own caption. It builds itself: a wave of light runs up the temple stone by stone and the lotus lights
-   on the summit when the wave arrives. Under `prefers-reduced-motion` the temple simply stands finished.
-
-   **No mechanism may be named in this band.** Branches, worktrees, terminals, sandboxes and diffs are
-   all true, all named further down the page, and all a word a first-time reader has not been given yet:
-   the band exists precisely to give them a picture to hang those words on. (P1, P2, P6)
-3. **What you do (the five verbs (`#verbs`)**) the one telling of what the product does, in the
-   same five verbs as the Features menu, so the home page and the feature pages read as one product.
-   **Orchestrate** leads at full column width with the whole fleet board; **Empower**, **Automate**,
-   **Supervise** and **Delegate** follow as a 2×2 grid of compact cards: each a cropped real screen
-   over one line, the whole card a link to the page that proves it. **Automate carries no screenshot**:
-   it shows the events it wakes on and the guard→fresh-session outcome, because no honest automations
-   capture exists (same rule as its feature page). This one band replaced the old four-beat `#loop` and
-   six-row `#extend` (see the 2026-08-09 decision above): the product's powers were told three times:
-   the loop beats, the extend bento, and the menu: and once is enough. (P2, P4, P5, P6)
-4. **Why a workspace (`#workspace`)**: the answer to the question the hero raises. The hero promises
-   the reader approves everything, so this is where the page shows what they approve *with*: the diff,
-   the editor and file tree, the agent's own terminal, the run as it happens. Made as a comparison
-   against a chat box, two columns of nouns, because the asymmetry is the argument. Replaced the
-   ownership ledger on 2026-08-15 (recorded decision above). (P1, P6)
-5. **Economics (`#economics`)**: the deal, and the answer to the reflex that "ten agents" triggers:
-   bring your own model subscription, self-hosted, pay us nothing: never a meter on model
-   usage. Carries the free story. (P7)
-6. **About the creator (`#trust`)**: the last objection before the command. The page has just asked a
-   visitor to run a container on their own machine and hand it a GitHub token and a database password;
-   its own first card answers the architectural half of *"can I trust this"* and is now the only place
-   on the page that does, and the rest of the band answers the human half.
-   Creator-forward: the name, the role, three profile chips, then four cards, *why trust intentic ·
-   open source first · it builds itself · honest about its age*. Copy in `about.ts`, shared with
-   `/about/` so the two cannot drift. (P1, P4)
-7. **Get connected (`#connect`)**, the speed proof: ① Sign in with Google or email ② Your sandbox is waiting
-   (made for you, and the step that defines the word) ③ Paste one command, with the real command block. Two of the three are things
-   the visitor does not have to do, which is the point the band is making. (P3)
+2. **One working day (`#day`)**: the hero's subhead promises three things (build apps, automate routine
+   work, organize files), so the drawing has three lanes, in those words. Each lane is a job on a clock:
+   who asked for it, what the agent did, who answered. The night is a dark panel with "Nobody is online"
+   on it, and two of the bars run through it. That is the claim the page could only say before: the work
+   goes on when everyone has left, and another person can pick it up. It also shows, in passing, what
+   the retired tour had a stage for: a plan that waits for a yes, a failed build and a schedule starting an
+   agent, a phone, Discord, three providers. Under it, the services an agent can use, as marks, and any MCP
+   server. The sandbox is named "on a server", because a laptop that sleeps would not do this.
+   Words in `day.ts`, figure in `DayFigure.astro`. (P1, P2, P4, P5)
+3. **You cannot approve what you cannot read (`#review`)**: the objection the day raises. On the left,
+   what a chat box shows: "Done", all tests pass. On the right, the same moment here: the diff, with
+   the failing test switched off, and the reply that sends the agent back. The left side is one sentence on
+   purpose. Below, what else is on the same screen: its terminal, every other file, the app running, the
+   cost. Words in `review-scene.ts`, figure in `ReviewFigure.astro`. (P1, P6)
+4. **Who reaches what (`#access`)**: the next objection, for whoever would share it: what do I hand over?
+   The access map, one person lit at rest. (P4)
+5. **Measured (`#measured`)**: ADEMark's field for a "hi", with the two ratios. Every figure is computed
+   from the receipts. (P7)
+6. **Economics (`#economics`)**: "intentic is free. Agents use plans you already pay for.", then the nine
+   accounts as a row of marks, each with the plan it takes, and a link to `/pricing/`. (P7)
+7. **About the creator (`#trust`)**: the last doubt before installing. The page is about to ask a visitor
+   to run a container on their own machine and hand it a GitHub token and a database password. The
+   creator's name, then rows of evidence (self-hosted, open source, it builds itself) and the sentence
+   that says it is new. Copy in `about.ts`, shared with `/about/` so the two cannot drift. (P1, P4)
 8. **FAQ (`#faq`)**: see below.
-9. **Final CTA**: restate the claim + `Get started free` · `See the source`. (close)
+9. **Where should your agents live? (`#connect`)**: the close, on the temple plate. Three doors: this
+   computer, our machine in your browser, your server. Each says what it costs, what it starts from (the
+   systems, the address, the command) and the one fact that separates them after a page about working
+   nights: whether it goes on with the laptop shut. Prices and that fact are read from `runOptions` in
+   `product.ts`, so they match `/where-it-runs/`, which the band links to for the four-way comparison. (P3)
 
 ### The trust band's rules (they are what keep it from backfiring)
 
@@ -342,9 +331,7 @@ words are in `temple.ts`.
   interaction, so no `\S+@\S+` exists in the served markup.
 
 The objection bank from messaging.md renders as FAQ with FAQPage JSON-LD (kept in sync with
-messaging.md, deployment kept out of it): not a numbered marketing band above. It is rendered OPEN, in
-topic bands (`faqGroups`), with a jump nav: thirteen collapsed rows hid every answer from both the reader
-and in-page search.
+messaging.md, deployment kept out of it), in topic columns (`faqGroups`) of native disclosures.
 
 The FAQ **survived the 2026-08-02 cut almost whole** (only "What are automations?" left, folded into
 the `run-a-fleet` answer with a link to the guide that owns it). It is not part of what blurred the
@@ -366,16 +353,15 @@ agent starts in plan mode). Over 90 days they drew 15 to 75 views each and opene
 - **Each machine has a page of its own** (2026-12-22): `/cloud/`, `/download/`, `/server/` and `/os/`. Until then
   the cloud and the server opened their rows of the `/where-it-runs/` table, which named a price and a button and
   answered nothing else. `/where-it-runs/` compares the four and is reached by "Compare all four" in the footer.
-- **What the workspace does** is the home page's `#verbs` tour, one line and one screen per subject, each
-  linking the docs page that explains it (Parallel agents, Connections, Automations, Review & land) and
-  named as that page is.
+- **What the workspace does** is the home page's `#day` and `#review`, which link the docs pages that explain
+  it (Connections, Automations, Review & land).
 - **The screens and figures** the feature pages held moved into those docs pages (`DocsShot.astro` frames
   a capture at the prose column's width). The platform-boundary figure was dropped, not moved: "every
   credential stays in your sandbox" is not true as drawn (docs/capabilities, "Where the credentials live").
 - **Old addresses** `/features/<verb>/` and `/product/<verb>/` redirect to those docs pages,
   `/features/host/` to `/server/`, and `/features/` to the home page (`_site/site/worker.ts`).
 
-Rules that still hold for the tour and the docs' screens:
+Rules that still hold for the docs' screens:
 
 - **Screenshot-first.** A real screen from the demo build; where a subject has no honest screenshot
   (isolation, an automation's trigger and check), a DIAGRAM, never a mockup.
@@ -411,8 +397,8 @@ What is a *layout* decision rather than a positioning one:
 
 ### No pricing band on this page; a pricing page exists (2026-09-06)
 
-The landing page carries no pricing block: the free story is the hero chip, the economics band, the final
-CTA and the FAQ answer "Is any of it paid?", and the `SoftwareApplication` `offers` price "0" says it for
+The landing page carries no pricing block: the free story is the hero chip, the economics band, the price
+line on each door of `#connect` and the FAQ answer "Is any of it paid?", and the `SoftwareApplication` `offers` price "0" says it for
 SEO. `/pricing/` and a bar link now exist, reversing the older "no pricing link anywhere" rule: "pricing" is
 the highest-intent click on a developer-tool site, and a visitor who finds no link assumes the price is
 hidden, not that the product is free. Copy is `site-content/src/pricing.ts`; every figure derives from
@@ -425,8 +411,7 @@ is not part of the product.
 ### No new bands (deliberate: the 2026-08-02 cut)
 
 The third recorded no, and the easiest one to undo by accident. **A capability that deserves attention
-belongs on its docs page and, at most, its subject's line in `#verbs`; it does not get a band of its
-own.** Before adding a section, check whether the thing already has a `/docs/*` page: if it does, the honest
+belongs on its docs page and, at most, a moment in `#day`; it does not get a band of its own.** Before adding a section, check whether the thing already has a `/docs/*` page: if it does, the honest
 move is a link. Fourteen bands is what cost this page its meaning.
 
 **The one carve-out, and its boundary.** `#trust` was added later the same day and is not a breach of
@@ -436,7 +421,7 @@ nice-to-have, and it answers a question the page provably was not answering: the
 in the JSON-LD, told to Google and never to the reader. That is the shape of a legitimate exception:
 **an unanswered objection on the path to the CTA, not a feature that wants more room.** A feature never
 qualifies. If a future band cannot be described as "the reader will not act until this is answered",
-it belongs on a docs page the `#verbs` tour links to, not on a band of its own.
+it belongs on a docs page, not on a band of its own.
 
 ## Conversion checklist
 
@@ -446,10 +431,11 @@ it belongs on a docs page the `#verbs` tour links to, not on a band of its own.
 - [ ] The page is still one claim. Read it cold and answer "what is this product?" in one sentence.
 - [ ] `#trust` still concedes something, and still shows no number that could be zero.
 - [ ] The `#trust` commit figures came from git, not from a paste: check a real `astro build`, not dev.
-- [ ] Full-page height at 1440 has not crept back over ~10,000 px (it was 16,254, then 9,592; it is
-  ~8,000 after the 2026-08-09 verb re-cut).
-- [ ] Nothing on the page implies a paid tier, a limit or a price.
-- [ ] Every screenshot is real product UI (`_site/site/src/assets/product/`); re-shoot on UI shifts.
+- [ ] Full-page height at 1440 has not crept back over ~10,000 px (it was 16,254, then 9,592, then 14,348;
+  it is ~8,900 after the 2026-12-22 re-cut).
+- [ ] Every band answers a question in the table at the top, and no two answer the same one.
+- [ ] No screenshot below the hero.
+- [ ] The only price on the page is a hosted sandbox's, on its door, and it matches `/pricing/`.
 - [ ] `prefers-reduced-motion` respected (`.fade-in` noscript fallback: keep).
 - [ ] Lighthouse ≥ 95 perf/SEO/a11y on `/` (static Astro + inlined CSS baseline: keep).
 - [ ] Follow-up asset (not launch-blocking): 30–60s screen capture, an agent given a job, its plan

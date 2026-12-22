@@ -1,8 +1,14 @@
 ---
-/* Landing page composition for the Intentic site. */
+/* THE HOME PAGE: nine bands, each the answer to the next thing a stranger asks, and none asked twice (the reasons are in
+   docs/marketing/landing-blueprint.md, "Page architecture"). The app itself is on the page once, live, in the hero; below
+   it every band is a drawing of something one screen cannot show, so no band is a screenshot.
+     hero       what is it?                       day        what would we use it for, and when we leave?
+     review     how do I stay in control?         access     what does sharing expose?
+     measured   does it waste my plan?            economics  what does it cost?
+     trust      who is behind it?                 faq        what else?
+     connect    where do I start? */
 import { faqGroups } from "@intentic/site-content/faq";
 import { landingContent } from "@intentic/site-content/landing";
-import { templeScene } from "@intentic/site-content/temple";
 import { DEMO_PATH, HOSTED_START_LABEL, HOSTED_START_URL } from "@intentic/site-content/site";
 import { buildSoftwareAppSchema } from "@intentic/site-content/structured-data";
 import BaseLayout from "../layouts/BaseLayout.astro";
@@ -13,19 +19,18 @@ import DownloadCta from "./DownloadCta.astro";
 import Footer from "./Footer.astro";
 import Nav from "./Nav.astro";
 import AccessBand from "./landing/AccessBand.astro";
-import IntroBand from "./landing/IntroBand.astro";
+import DayBand from "./landing/DayBand.astro";
 import Economics from "./landing/Economics.astro";
 import FaqList from "./content/FaqList.astro";
+import Band from "./kit/Band.astro";
+import SectionHead from "./kit/SectionHead.astro";
 import AppIcon from "./AppIcon.astro";
 import ProviderMark from "./ProviderMark.astro";
-import Final from "./landing/Final.astro";
 import Headline from "./landing/Headline.astro";
 import MeasuredBand from "./landing/MeasuredBand.astro";
-import Station from "./landing/Station.astro";
-import Tour from "./landing/Tour.astro";
+import ReviewBand from "./landing/ReviewBand.astro";
+import Start from "./landing/Start.astro";
 import Trust from "./landing/Trust.astro";
-import Workspace from "./landing/Workspace.astro";
-import TempleFigure from "./figures/TempleFigure.astro";
 import Window from "./Window.astro";
 import "../styles/home.css";
 import "../styles/focused-hero.css";
@@ -50,10 +55,6 @@ const faq = faqGroups.flatMap((group) => group.items).map((item) => ({ question:
 // The frame fills the hero stack (78rem) inside the grid's 2rem gutters; a phone draws only the chat column, so the
 // picture under it is 2.535 frames wide (focused-hero.css).
 const appSizes = "(min-width: 82rem) 1248px, (min-width: 48rem) calc(100vw - 4rem), calc((100vw - 3rem) * 2.535)";
-
-
-/* Getting started: the app is the primary path, the command and the hosted workspace are its labelled alternatives. */
-const { steps: appSteps, alternatives } = content.connect;
 ---
 
 <BaseLayout
@@ -149,7 +150,7 @@ const { steps: appSteps, alternatives } = content.connect;
                     {/* THE HERO IS THE APP, LIVE (landing/live-demo.ts): the demo runs in the frame and answers clicks. The poster
                         is a screenshot of the view the frame opens on, so it is the LCP and stands until the app has drawn,
                         and it is all a phone or a reader saving data gets until they press for the live one. */}
-                    <a class="live-skip sr-only focus:not-sr-only" href="#build">{demo.skipLabel}</a>
+                    <a class="live-skip sr-only focus:not-sr-only" href="#day">{demo.skipLabel}</a>
                     <figure class="hero-visual live" data-live data-state="poster" data-src={DEMO_PATH}>
                         <div class="hero-stack">
                             {/* THE LAMPLIGHT: the light the lotus over the frame throws up the wall and along the frame's top edge. */}
@@ -203,28 +204,9 @@ const { steps: appSteps, alternatives } = content.connect;
                 </div>
             </section>
 
-            <!-- The build section follows the hero. -->
-            <section class="band" id="build" data-ground="wall">
-                <div class="wall" aria-hidden="true"></div>
-                <div class="shell build-open fade-in">
-                    <div class="eyebrow">{templeScene.eyebrow}</div>
-                    <h2 class="h2 display">{templeScene.heading}</h2>
-                    <p class="lede">{templeScene.sub}</p>
-                </div>
+            <DayBand />
 
-                {/* Build stage width matches the screenshots below it. */}
-                <div class="stage build-stage fade-in">
-                    <div class="card build-plate">
-                        <TempleFigure />
-                    </div>
-                </div>
-            </section>
-
-            <!-- Rows render as one screenful per showcase stage. -->
-            <Tour content={content.verbs} />
-
-            <!-- Compare the two working environments side by side. -->
-            <Workspace content={content.workspace} />
+            <ReviewBand />
 
             <!-- Show who reaches what: how a shared sandbox stays yours. -->
             <AccessBand />
@@ -232,50 +214,20 @@ const { steps: appSteps, alternatives } = content.connect;
             <!-- Measure it: tokens and cost against Claude Code alone and ADEMark's field, from the bench's receipts. -->
             <MeasuredBand />
 
-            <!-- Explain the cost model. -->
-            <Economics content={content.economics} accountsLabel="Your agent accounts" flatLabel="Flat, not metered" />
+            <Economics />
 
             <!-- Identify who builds it. -->
             <Trust />
 
-            <!-- Show how to get started. -->
-            <IntroBand id="connect" intro={content.connect}>
-                {/* Same sequence as /download/: install, sign in, Create sandbox. Alternatives sit in their own labelled zone. */}
-                <div class="flow">
-                    <div class="flow-zone">
-                        <div class="flow-where">With the app</div>
-                        {
-                            appSteps.map((step, index) => (
-                                <Station step={step} n={index + 1} />
-                            ))
-                        }
-                        <p class="mt-6">
-                            <DownloadCta primary class="btn-sm" label={content.connect.appCta} icon={false} />
-                        </p>
-                    </div>
-
-                    <div class="flow-seam" aria-hidden="true"></div>
-
-                    <div class="flow-zone">
-                        <div class="flow-where">{alternatives.heading}</div>
-                        <Station step={alternatives.command} />
-
-                        <div class="frame command">
-                            <div class="command-head"><span class="command-where">your terminal</span></div>
-                            <pre><code><span class="prompt">$ </span>curl -fsSL https://intentic.dev/connect | sh</code></pre>
-                        </div>
-
-                        <Station step={alternatives.hosted} class="mt-8">
-                            <p class="mt-3">
-                                <a class="btn btn-secondary btn-sm" href={HOSTED_START_URL}>{HOSTED_START_LABEL}</a>
-                            </p>
-                        </Station>
-                    </div>
-                </div>
-            </IntroBand>
-
             <!-- FAQ uses native details for keyboard and screen-reader behavior. -->
-            <IntroBand id="faq" intro={{ eyebrow: "FAQ", heading: "Before you install it.", sub: "What it costs, where your code sits, and what is not built yet." }}>
+            <Band ground="plain" id="faq" labelledby="faq-heading">
+                <SectionHead
+                    slot="head"
+                    id="faq-heading"
+                    eyebrow="FAQ"
+                    heading="Before you install it."
+                    lede="What it costs, where your code sits, and what is not built yet."
+                />
                 <div class="faq">
                     {
                         faqGroups.map((group) => (
@@ -286,13 +238,10 @@ const { steps: appSteps, alternatives } = content.connect;
                         ))
                     }
                 </div>
-            </IntroBand>
+            </Band>
 
-            <!-- Closing cartouche returns the plate at the page end. -->
-            <Final>
-                <Fragment slot="description">Contribute to our code, extend your workspace.</Fragment>
-                <DownloadCta primary menu />
-            </Final>
+            <!-- The plate returns under the last question: which machine. -->
+            <Start />
         </main>
 
         <Footer />
