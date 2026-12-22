@@ -1,7 +1,6 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { AgentTurnSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
@@ -165,7 +164,7 @@ describe("in default mode", () => {
 
     // The rules read the script first and may put up a card of their own; asking beside it would ask twice.
     test("a script is put to the owner once the rules let it through, and only where they put up no card", async () => {
-        const { built, lease } = servedTo({ jsExecution: { cwd: WORKSPACE_ROOT, readRoots: [], writeRoots: [], allowSpawn: false, env: {} } });
+        const { built, lease } = servedTo({ jsExecution: { cwd: ROOT, readRoots: [], writeRoots: [], allowSpawn: false, env: {} } });
         const gateThat = (cardsIt: boolean): CommandGuard => ({
             enforcing: true,
             async *consult() {

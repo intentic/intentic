@@ -1,6 +1,6 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { accountsLoaded, providerAccounts } from "../../providers/providerAccounts";
-import { endpointProviders, endpointsLoaded } from "../../providers/providerCatalog";
+import { endpointProviders, endpointsLoaded, providerModels } from "../../providers/providerCatalog";
 import { type ElsewhereFacts, sameModelElsewhere, sameModelElsewhereOf } from "./sameModelElsewhere";
 
 // The chat on an Anthropic key that ran dry offered "another model" while Opus 5.5 served on the owner's Claude sign-ins
@@ -62,15 +62,18 @@ describe(`sameModelElsewhere`, () => {
             },
         ],
     });
-    const kept = { providers: providerAccounts.value, endpoints: endpointProviders.value };
+    const kept = { providers: providerAccounts.value, endpoints: endpointProviders.value, models: providerModels.value };
     beforeEach(() => {
         endpointProviders.value = [{ id: KEY, label: `Anthropic`, kind: `endpoint`, beside: `claude` }];
         endpointsLoaded.value = true;
         accountsLoaded.value = true;
+        // Listed here: the pre-load floor names only the current generation, and moves with it.
+        providerModels.value = { ...kept.models, claude: [{ value: `claude-opus-5-5`, label: `Claude Opus 5.5` }] };
     });
     afterEach(() => {
         providerAccounts.value = kept.providers;
         endpointProviders.value = kept.endpoints;
+        providerModels.value = kept.models;
     });
 
     it(`follows the sign-ins' readings: offered while one has room, gone once every one is spent`, () => {
