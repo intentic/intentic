@@ -142,6 +142,8 @@ const museReadiness = async (services: Pick<Services, "capabilities" | "minted">
 
 export const MUSE_ADAPTER: AgentAdapter<"muse", MuseAdapterDeps> = {
     runtime: "muse",
+    // Serves helpers too (a commit subject, a title): the Muse loop reads `policy.sealed`.
+    sealed: true,
     preflight: planMuseTurn,
     health: async (services) => {
         const readiness = await attemptProbe(() => museReadiness(services));

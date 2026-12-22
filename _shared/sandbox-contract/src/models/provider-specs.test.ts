@@ -1,9 +1,10 @@
 import { PROVIDER_BRAND_PATHS } from "@intentic/constants";
-import { accessFor, capabilitiesOf, harnessChoosable, limitationsOf, PROVIDER_ACCESS, PROVIDER_VENDOR, PROVIDERS, providerLabel } from "./agent-catalog.js";
+import { accessFor, capabilitiesOf, harnessChoosable, limitationsOf, loopsOf, PROVIDER_ACCESS, PROVIDER_VENDOR, PROVIDERS, providerLabel } from "./agent-catalog.js";
 import {
     ACCESS_COST,
     cliProxyIdOf,
     MINTED_PROVIDERS,
+    type MintedVariant,
     mintedVariant,
     mintedVariants,
     NATIVE_PROVIDERS,
@@ -48,12 +49,15 @@ describe("every provider in the table", () => {
             expect<readonly string[]>(MINTED_PROVIDERS, `${id} is minted but missing from MINTED_PROVIDERS`).toContain(id);
             // The head of this list is what a login/start naming no variant gets; empty means a dead connect button.
             expect(spec.auth.variants.length, `${id} is minted but offers no estate to sign in to`).toBeGreaterThan(0);
-            for (const variant of spec.auth.variants) {
+            const estates: readonly MintedVariant[] = spec.auth.variants;
+            for (const variant of estates) {
+                // A turn base is what the Claude Code loop needs, so it is published exactly where that loop is offered.
+                expect(variant.anthropicBase !== undefined, `${id}/${variant.id}'s turn base and its loops disagree`).toBe(loopsOf(id).includes("claude-code"));
                 // Catalog and turn share one host (else different vendors); the turn base carries no version segment.
-                expect(new URL(variant.anthropicBase).host, `${id}/${variant.id}'s catalog and turn hosts differ`).toBe(
+                expect(new URL(variant.anthropicBase ?? variant.catalogBase).host, `${id}/${variant.id}'s catalog and turn hosts differ`).toBe(
                     new URL(variant.catalogBase).host,
                 );
-                expect(variant.anthropicBase, `${id}/${variant.id}'s turn base carries a version segment the harness would double`).not.toMatch(
+                expect(variant.anthropicBase ?? "", `${id}/${variant.id}'s turn base carries a version segment the harness would double`).not.toMatch(
                     /\/v\d+$/,
                 );
                 expect(variant.label.trim(), `${id}/${variant.id} has no estate label`).not.toBe("");
@@ -113,10 +117,11 @@ test("every provider offers its own default loop, and each offered loop runs a d
     }
 });
 
-test("a minted provider runs Claude Code where asked, and Meta's key its own Muse Code by default", () => {
-    for (const provider of MINTED_PROVIDERS) {
-        expect(capabilitiesOf(provider, "claude-code").runtime, provider).toBe("claude-code");
-        expect(capabilitiesOf(provider, "native").runtime, provider).toBe(provider === "meta" ? "muse" : "claude-code");
+// A setting saved while Meta still offered Claude Code names a loop it no longer has: it runs on Muse Code, never refused.
+test("Z.ai runs under Claude Code, and Meta's key on Muse Code alone, whatever loop is asked for", () => {
+    for (const harness of ["native", "claude-code"] as const) {
+        expect(capabilitiesOf("zai", harness).runtime, harness).toBe("claude-code");
+        expect(capabilitiesOf("meta", harness).runtime, harness).toBe("muse");
     }
 });
 

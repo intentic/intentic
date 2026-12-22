@@ -103,6 +103,31 @@ test("a turn opens a session with the turn's MCP servers, streams its frames, an
     expect(muse.closed()).toBe(1);
 });
 
+// A helper's question (agent-request.ts `policy.sealed`): the prompt is everything the model reads. Meta's titles and
+// commit subjects run here since its key left the Claude Code loop.
+test("a sealed request asks once on a host with no tools, no workspace rules and nothing saved", async () => {
+    const { muse, agent } = agentOn({
+        turns: [
+            (turn) => {
+                turn.emit("item/delta", { sessionId: turn.sessionId, viewCursor: "v", itemId: "m1", field: "text", delta: "Add ping route" });
+                museItem(turn, "item/completed", { itemId: "m1", kind: "agentMessage", status: "completed", text: "Add ping route" });
+                turn.complete();
+            },
+        ],
+    });
+    const events = await collect(agent, request({ spec: { prompt: "Name this chat.", systemPrompt: "You write titles.", cwd: WORKSPACE_ROOT }, policy: { sealed: true } }));
+    expect(events.filter((event) => event.kind === "delta")).toEqual([{ kind: "delta", text: "Add ping route" }]);
+    expect(events.at(-1)).toEqual({ kind: "done" });
+    const args = muse.launches[0]?.args ?? [];
+    expect(args.join(" ")).toContain("--preset empty --no-session-log --disable-shell --disable-write");
+    expect(args).not.toContain("--trust-workspace");
+    expect(args.slice(-4)).toEqual(["-c", "run.reminder_roster=[]", "-c", 'run.system_prompt="You write titles."']);
+    expect(muse.commands.map((command) => command.method)).toEqual(["session/start", "turn/start"]);
+    expect(muse.commands[0]?.params).toEqual({ workspaceRoot: WORKSPACE_ROOT, approvalMode: "promptUnmatched", config: { mcpServers: {} } });
+    expect(muse.commands[1]?.params).toMatchObject({ input: [{ type: "text", text: "Name this chat." }] });
+    expect(muse.closed()).toBe(1);
+});
+
 test("a resumed session Muse still holds is resumed; one it lost opens fresh instead of failing the turn", async () => {
     const held = agentOn({ resume: "held", turns: [(turn) => turn.complete()] });
     await collect(held.agent, request({ spec: { prompt: "next", cwd: WORKSPACE_ROOT, sessionId: "old" } }));

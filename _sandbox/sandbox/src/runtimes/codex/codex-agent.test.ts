@@ -285,7 +285,7 @@ test("a hosted route names its own provider block, its window, and no OpenAI-onl
             kind: "codex-endpoint",
             baseUrl: "https://api.z.ai/api",
             authToken: "zai-key",
-            hosted: { id: "intentic-zai", path: "/v1", contextWindow: 1_048_576 },
+            hosted: { id: "intentic-zai", path: "/v1", contextWindow: 200_000 },
         },
     });
     const turn = calls[0]!;
@@ -301,7 +301,7 @@ test("a hosted route names its own provider block, its window, and no OpenAI-onl
         },
         web_search: "disabled",
         "features.image_generation": false,
-        model_context_window: 1_048_576,
+        model_context_window: 200_000,
         "tools.experimental_request_user_input.enabled": true,
         "features.code_mode.direct_only_tool_namespaces": ["message_user"],
         "features.omit_skill_descriptions": false,

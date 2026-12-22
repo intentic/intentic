@@ -1,5 +1,5 @@
 import { MINTED_PROVIDERS, mintedVariant, mintedVariants } from "@intentic/sandbox-contract/models/provider-specs";
-import { PROVIDER_ACCESS, PROVIDER_VENDOR, TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
+import { loopsOf, PROVIDER_ACCESS, PROVIDER_VENDOR, TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Services } from "../../../composition.js";
@@ -276,7 +276,16 @@ describe("a turn naming a Claude account that can no longer serve it", () => {
 
 // The assertion the spec-table conformance tests can't make: a wrong entitlement or a doubled version segment in a base
 // URL is type-correct and passes every table walk without ever reaching a model.
-describe.each(MINTED_PROVIDERS.map((provider) => ({ provider })))("a $provider turn", ({ provider }) => {
+// The providers whose minted key may be spent under Claude Code at all.
+const ON_CLAUDE_CODE = MINTED_PROVIDERS.filter((provider) => loopsOf(provider).includes("claude-code"));
+
+test("Meta's key is never handed to the Claude Code loop, connected or not", async () => {
+    const sandbox = services({});
+    await sandbox.minted.meta.store.connect({ apiKey: "meta-key", variant: "meta" });
+    expect(await resolveHarnessCredentials(sandbox, { agent: "meta" })).toEqual({ ok: false, message: expect.stringContaining("doesn't run under the Claude Code harness") });
+});
+
+describe.each(ON_CLAUDE_CODE.map((provider) => ({ provider })))("a $provider turn", ({ provider }) => {
     // The estate a choice-less sign-in would use: what a single-estate provider always mints.
     const defaultVariant = mintedVariant(provider)!;
     const withKey = async (variant: string = defaultVariant.id) => {

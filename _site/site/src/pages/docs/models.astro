@@ -19,7 +19,7 @@ const providers: { name: string; connect: string; engines: string }[] = [
     { name: "Kimi Code", connect: "A Kimi Code subscription", engines: "Claude Code, Codex, OpenCode, Kimi CLI" },
     { name: "Google", connect: "A Google sign-in, no subscription. Gemini's models beside Claude and GPT-OSS", engines: "OpenCode" },
     { name: "Z.ai", connect: "A GLM Coding Plan. Say first whether it is international or BigModel: a key made for one is refused by the other", engines: "Claude Code, Codex, OpenCode" },
-    { name: "Meta", connect: "A Muse Code subscription", engines: "Muse Code, Claude Code" },
+    { name: "Meta", connect: "A Muse Code subscription", engines: "Muse Code" },
     { name: "Cursor", connect: "A Cursor Pro subscription", engines: "Cursor's own agent" },
     { name: "Devin", connect: "A Devin account, free or paid. The picker lists the models your plan offers", engines: "Devin's own agent" },
     { name: "A model endpoint", connect: "Any OpenAI-compatible server you run", engines: "Claude Code, Codex, OpenCode, Muse Code" },
@@ -137,7 +137,6 @@ const sceneText =
     <p>Some routes work but sit outside a vendor's terms. They stay available, marked with a small icon and a <em>Vendor terms</em> row in the picker.</p>
     <ul>
         <li><strong>Google:</strong> the <a href="https://antigravity.google/terms/">Antigravity terms</a> do not allow its sign-in in third-party clients such as OpenCode, and Google has suspended accounts for it.</li>
-        <li><strong>Meta:</strong> a Muse Code key is <a href="https://dev.meta.ai/docs/muse-code/subscriptions">for Muse Code only</a>. Choosing Claude Code runs it outside those terms.</li>
         <li><strong>Codex and Grok under Claude Code:</strong> OpenAI and xAI <a href="https://help.openai.com/en/articles/20001542">list</a> the <a href="https://x.ai/news/grok-opencode">apps</a> a plan may run in, and Claude Code is not one of them.</li>
     </ul>
 

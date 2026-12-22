@@ -330,7 +330,7 @@ export interface CodexHostedProvider {
     readonly id: string;
     // The wire's version path after the base (`/v1`), which the gateway does not stand in for.
     readonly path: string;
-    // The model's window where its catalog publishes one; absent leaves Codex's own fallback for an unknown model.
+    // The model's window where its catalog knows one; absent leaves Codex's own fallback for an unknown model.
     readonly contextWindow?: number;
     // Headers the owner declared on an endpoint card.
     readonly headers?: Readonly<Record<string, string>>;

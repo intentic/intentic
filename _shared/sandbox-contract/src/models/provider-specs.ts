@@ -42,8 +42,9 @@ export interface MintedVariant {
     // - device: the daemon polls the vendor to completion, nothing to paste back
     // - redirect: the vendor sends the browser to a loopback address, and the user brings the URL back
     readonly flow: "device" | "redirect";
-    // ANTHROPIC_BASE_URL for a turn minted here; no version segment, the harness appends /v1/messages itself.
-    readonly anthropicBase: string;
+    // ANTHROPIC_BASE_URL for a turn minted here; no version segment, the harness appends /v1/messages itself. Absent where
+    // the key may not be spent under Claude Code, which keeps that loop off this estate.
+    readonly anthropicBase?: string;
     // Where this estate's catalog is read from: an OpenAI-compatible root, with its version segment. Also the Chat
     // Completions root a loop speaking that wire (OpenCode) sends its turns to.
     readonly catalogBase: string;
@@ -305,30 +306,16 @@ export const PROVIDER_SPECS = [
                     // The textbook device flow (RFC 8628): a code read off the card, and a poll that returns nothing
                     // here.
                     flow: "device",
-                    // No version segment here: /v1/messages is appended by the harness, beside the catalog's OpenAI
-                    // surface.
-                    anthropicBase: "https://api.meta.ai",
                     catalogBase: "https://api.meta.ai/v1",
                 },
             ],
         },
         // No quota surface a minted key can read: the row shows no meter and says so, not an empty one reading as zero.
         planLimits: false,
-        // Muse Code is the use Meta's terms sanction for the key, so it says nothing; Claude Code stays on offer, quietly noted.
-        loops: {
-            default: "muse",
-            offered: {
-                muse: { capabilities: MUSE },
-                "claude-code": {
-                    capabilities: CLAUDE_CODE,
-                    terms: {
-                        status: "against-terms",
-                        note: "Meta's terms say a Muse Code subscription key is for use with Muse Code only. Here it runs under Claude Code.",
-                        source: "https://dev.meta.ai/docs/muse-code/subscriptions",
-                    },
-                },
-            },
-        },
+        // Meta's terms keep the key to Muse Code (dev.meta.ai/docs/muse-code/subscriptions), and its API is reported to turn
+        // the key away from any other program, so Claude Code came off the offer (the owner's call, 2026-12-22). A
+        // conversation or a job still naming it runs on Muse Code (agent-catalog.ts loopOf).
+        loops: { default: "muse", offered: { muse: { capabilities: MUSE } } },
     },
     {
         id: "zai",

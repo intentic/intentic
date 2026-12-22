@@ -16,7 +16,7 @@ import { mintedAccountDoor } from "./minted-accounts.js";
 import { ensureMuseCli } from "../muse/muse-cli.js";
 
 // Everything a minted provider contributes to the daemon, written once and instantiated per provider: the Kimi shape
-// (no adapter, both harnesses ride the Claude Code loop) plus a credential of their own, since nothing else holds it. A
+// (no adapter: each rides a loop another module brings) plus a credential of their own, since nothing else holds it. A
 // factory rather than one file per provider, since two minted providers differ only in a seed list, a login driver and
 // estate URLs; a third costs a spec row, a seed and a driver.
 

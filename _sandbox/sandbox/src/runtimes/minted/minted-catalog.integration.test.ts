@@ -105,6 +105,17 @@ describe.each(estates)("$name's catalog read", ({ provider, variant }) => {
     });
 });
 
+// Z.ai's /models lists ids alone, and Codex, told nothing, counts 258k for a model that takes 1M. One nobody has measured
+// says nothing rather than a guess.
+test("Z.ai's models say how much each takes, live or from the floor", async () => {
+    const variant = mintedVariants("zai")?.[0];
+    const windows = (models: readonly Model[]) => Object.fromEntries(models.map((model) => [model.id, model.contextWindow]));
+    const live = await catalogFor("zai", variant!, () => listing(["glm-5.4", "glm-5-turbo", "glm-9"]));
+    expect(windows(live.catalog.models)).toEqual({ "glm-5.4": 1_048_576, "glm-5-turbo": 200_000, "glm-9": undefined });
+    const floor = await catalogFor("zai", variant!, () => new Response("unauthorized", { status: 401 }));
+    expect(windows(floor.catalog.models)).toEqual({ "glm-5.4": 1_048_576, "glm-5.3": 1_048_576, "glm-5.3-flash": 1_048_576 });
+});
+
 // What each vendor's platform lists beside its chat models (dev.meta.ai/docs/models and docs.z.ai, read 2026-12-22). The
 // head of the list is what a fresh conversation opens on, and Meta's was an image segmenter.
 test.each([

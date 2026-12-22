@@ -86,7 +86,7 @@ test("advertises the loops each provider runs on here, its default first", async
     expect(Object.keys(loops ?? {})).toEqual([...NATIVE_PROVIDERS, "goose", "endpoint/together"]);
     expect(loops?.["codex"]).toEqual(["codex", "claude-code", "opencode"]);
     expect(loops?.["grok"]).toEqual(["opencode", "claude-code", "codex", "vendor"]);
-    expect(loops?.["meta"]).toEqual(["muse", "claude-code"]);
+    expect(loops?.["meta"]).toEqual(["muse"]);
     expect(loops?.["claude"]).toEqual(["claude-code"]);
     expect(loops?.["goose"]).toEqual(["vendor"]);
     expect(loops?.["endpoint/together"]).toEqual(["claude-code", "codex", "opencode", "pi", "muse"]);

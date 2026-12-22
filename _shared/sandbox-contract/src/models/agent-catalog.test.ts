@@ -142,7 +142,7 @@ test("each provider offers exactly its loops, its default first", () => {
         gemini: ["opencode"],
         cursor: ["vendor"],
         devin: ["vendor"],
-        meta: ["muse", "claude-code"],
+        meta: ["muse"],
         zai: ["claude-code", "codex", "opencode"],
     });
     expect(loopsOf("endpoint/ollama")).toEqual(["claude-code", "codex", "opencode", "pi", "muse"]);
@@ -151,7 +151,7 @@ test("each provider offers exactly its loops, its default first", () => {
 });
 
 test("every provider with a route a second loop can drive offers a choice of loop", () => {
-    expect(PROVIDERS.filter((provider) => harnessChoosable(provider.value)).map((provider) => provider.value)).toEqual(["codex", "grok", "kimi", "meta", "zai"]);
+    expect(PROVIDERS.filter((provider) => harnessChoosable(provider.value)).map((provider) => provider.value)).toEqual(["codex", "grok", "kimi", "zai"]);
     expect(harnessChoosable("endpoint/ollama")).toBe(true);
     expect(harnessChoosable("some-installed-agent")).toBe(false);
 });
@@ -543,7 +543,6 @@ describe("the vendor's terms for a loop", () => {
     it("marks the routes a vendor forbids, whichever loop is asked for", () => {
         expect(termsOf("gemini", "native")?.status).toBe("against-terms");
         expect(termsOf("gemini", "claude-code")).toEqual(termsOf("gemini", "native"));
-        expect(termsOf("meta", "claude-code")?.status).toBe("against-terms");
     });
 
     it("says nothing for Meta's key in Muse Code, the use Meta's terms sanction", () => {

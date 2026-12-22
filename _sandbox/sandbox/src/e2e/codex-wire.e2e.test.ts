@@ -11,6 +11,8 @@ import { createCodexAgent } from "../runtimes/codex/codex-agent.js";
 import { writeCodexConfig } from "../runtimes/codex/codex-config.js";
 import { IMAGEGEN_NOTE } from "../runtimes/codex/codex-instructions.js";
 import { codexBinary } from "../runtimes/codex/codex-path.js";
+import { UNKNOWN_MODEL_PROMPT } from "../runtimes/codex/startup/codex-unknown-model-prompt.js";
+import { opt } from "../opt.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import { rootExecution } from "../workload/agent-execution.testing.js";
@@ -145,6 +147,42 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             lease.release();
             await model.close();
         }
+    });
+
+    // Codex counts 258,400 tokens for a model it does not know, whatever `model_context_window` says, unless the model has a
+    // row of its own (startup/codex-model-row.ts), and that row must carry the base prompt Codex would have sent.
+    test("a hosted model's whole window reaches Codex, and nothing else about the request changes", async () => {
+        const askedWith = async (contextWindow: number | undefined): Promise<{ request: ResponsesRequest; window: number | undefined }> => {
+            const { cwd, codexHome } = await scratch();
+            const model = await startFakeModel({ script: [{ text: "hosted answer" }], requireKey: "hosted-key" });
+            const controller = new AbortController();
+            const lease = rootExecution({ localCwd: cwd });
+            let window: number | undefined;
+            try {
+                for await (const event of createCodexAgent({ codexHome })({
+                    execution: lease.context,
+                    spec: { prompt: "do the thing", cwd, model: "glm-5.4" },
+                    policy: {},
+                    tools: {},
+                    credential: { kind: "codex-endpoint", baseUrl: model.baseUrl, authToken: "hosted-key", hosted: { id: "intentic-zai", path: "/v1", ...opt("contextWindow", contextWindow) } },
+                    hooks: { cards },
+                    signal: controller.signal,
+                })) {
+                    window = event.kind === "context_usage" ? event.contextWindow : window;
+                }
+                return { request: model.requests[0]!, window };
+            } finally {
+                controller.abort();
+                lease.release();
+                await model.close();
+            }
+        };
+        const unknown = await askedWith(undefined);
+        const wide = await askedWith(1_048_576);
+        expect([unknown.window, wide.window]).toEqual([258_400, 996_147]);
+        expect(systemInstructions(unknown.request), "the pinned CLI's prompt moved: copy it into codex-unknown-model-prompt.ts").toContain(UNKNOWN_MODEL_PROMPT);
+        expect(systemInstructions(wide.request).length).toBe(systemInstructions(unknown.request).length);
+        expect(wide.request["tools"]).toEqual(unknown.request["tools"]);
     });
 
     describe.each([...MODELS])("$id ($surface)", ({ id: MODEL }) => {

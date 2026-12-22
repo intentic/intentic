@@ -52,6 +52,23 @@ type MuseRequest = AgentRequest<MuseCredential>;
 // AGENTS.md and rules load without a trust prompt nobody could answer, and nothing is saved by it.
 const HOST_ARGS = ["--disable-sandbox", "--trust-workspace"] as const;
 
+// A sealed request's host (agent-request.ts `policy.sealed`): Muse's `empty` preset offers the model no tool at all, an
+// untrusted workspace loads no rules, and its session is kept in memory. The switches beside the preset say the same of
+// the shell, writes and questions, for a preset a later Muse fills (checked on 1.5.1, 2026-12-22). Such a host fixes what
+// a session may do and refuses one that names a profile, so none is named. An empty reminder roster keeps Muse's reminder
+// observer from spending a second model call on the plan after each answer.
+const SEALED_ARGS = ["--disable-sandbox", "--preset", "empty", "--no-session-log", "--disable-shell", "--disable-write", "--disable-request-user-input", "-c", "run.reminder_roster=[]"] as const;
+
+// The helper's system prompt replaces Muse's own, 65,000 characters about coding that a one-line answer has no use for. No
+// session command carries one, but a host of the request's own takes it as a setting.
+const hostArgsOf = (request: MuseRequest): readonly string[] => {
+    if (request.policy.sealed !== true) {
+        return HOST_ARGS;
+    }
+    const system = request.spec.systemPrompt?.trim() ?? "";
+    return system === "" ? SEALED_ARGS : [...SEALED_ARGS, "-c", `run.system_prompt=${JSON.stringify(system)}`];
+};
+
 // Every session runs under `promptUnmatched`, so Muse asks about every shell command off its own allow rules and the
 // owner's rulebook answers each (muse-asks.ts).
 const APPROVAL_MODE = "promptUnmatched";
@@ -373,11 +390,18 @@ const standOn = async (run: Run, profile: string): Promise<void> => {
     run.profile = profile;
 };
 
+// Whether nothing may change while this runs: a planning phase, or a sealed request.
+const readsOnly = (request: MuseRequest, planning: boolean): boolean => planning || request.policy.sealed === true;
+
+// The profile a session stands on as it opens: a helper's host is read-only throughout, a fresh session took the one it asked for.
+const openingProfile = (request: MuseRequest, session: MuseSession, planning: boolean): string =>
+    request.policy.sealed === true || (planning && session.fresh) ? READ_ONLY : ORDINARY;
+
 // One phase: its turn, then a turn for each steer that arrived after the last one ended; returns what a plan needs.
 async function* runPhase(run: Run, phase: Phase): AsyncGenerator<AgentEvent, PlanPhaseResult> {
     // allow(silent-catch): the profile switch is experimental on the wire; refused, the phase's posture still answers every approval.
-    await standOn(run, phase.planning ? READ_ONLY : ORDINARY).catch(() => undefined);
-    const posture = musePosture(run.request.policy.permissionMode, phase.planning);
+    await standOn(run, readsOnly(run.request, phase.planning) ? READ_ONLY : ORDINARY).catch(() => undefined);
+    const posture = musePosture(run.request.policy.permissionMode, readsOnly(run.request, phase.planning));
     const state = museStreamState({ holdMessages: phase.planning });
     const steering = run.channel?.();
     const later: string[] = [];
@@ -409,6 +433,28 @@ async function* runPhase(run: Run, phase: Phase): AsyncGenerator<AgentEvent, Pla
 // plan loop owns: this is that loop's view of Muse, not its capability row.
 const PLAN_LOOP = { permissions: "plan" } as const;
 
+// A turn: its one phase (a helper's one question included), or a plan and what was approved of it.
+async function* turnPhases(run: Run): AsyncGenerator<AgentEvent> {
+    const attached = await loadAttachments(run.request.spec, true);
+    const prompt = withFileNote(run.request.spec.prompt, [...attached.files, ...attached.unread]);
+    yield* planMode(
+        PLAN_LOOP,
+        run.request,
+        () => ({
+            prompt: PLAN_PREAMBLE + withFileNote(run.request.spec.prompt, [...attached.files, ...attached.pictures]),
+            plan: (planPrompt) => runPhase(run, { prompt: planPrompt, images: [], planning: true }),
+            async *execute(_sessionId, phasePrompt) {
+                // Moves the mode as the Claude loop's approval does, so the composer's chip follows the turn out of planning.
+                yield { kind: "mode", mode: POST_PLAN_MODE };
+                return yield* runPhase(run, { prompt: phasePrompt, images: [], planning: false });
+            },
+        }),
+        () => runPhase(run, { prompt, images: attached.images, planning: false }),
+        // What the checks found as the turn ends rides one more phase of the same session (ending-checks.ts).
+        { followUp: (note) => runPhase(run, { prompt: note, images: [], planning: false }), editChecks: MUSE.editChecks },
+    );
+}
+
 export interface MuseAgentOptions {
     readonly open?: MuseHostOpener;
     readonly binary?: () => Promise<string | undefined>;
@@ -437,7 +483,7 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
         try {
             host = await open({
                 binary,
-                args: HOST_ARGS,
+                args: hostArgsOf(request),
                 env: await museEnv(request),
                 ...opt("namespace", anchor === undefined ? undefined : { pid: anchor.pid, cwd: anchor.cwd, ...opt("namespace", anchor.namespace) }),
                 ...opt("spawnDepth", request.spec.spawnDepth),
@@ -462,7 +508,7 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
                 line,
                 clock,
                 channel: request.spec.steering === undefined ? undefined : steeringRelay(request.spec.steering),
-                profile: planning && session.fresh ? READ_ONLY : ORDINARY,
+                profile: openingProfile(request, session, planning),
                 asks: {
                     host: live,
                     sessionId: session.sessionId,
@@ -473,24 +519,7 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
                     verdicts: new Map(),
                 },
             };
-            const attached = await loadAttachments(request.spec, true);
-            const prompt = withFileNote(request.spec.prompt, [...attached.files, ...attached.unread]);
-            yield* planMode(
-                PLAN_LOOP,
-                request,
-                () => ({
-                    prompt: PLAN_PREAMBLE + withFileNote(request.spec.prompt, [...attached.files, ...attached.pictures]),
-                    plan: (planPrompt) => runPhase(run, { prompt: planPrompt, images: [], planning: true }),
-                    async *execute(_sessionId, phasePrompt) {
-                        // Moves the mode as the Claude loop's approval does, so the composer's chip follows the turn out of planning.
-                        yield { kind: "mode", mode: POST_PLAN_MODE };
-                        return yield* runPhase(run, { prompt: phasePrompt, images: [], planning: false });
-                    },
-                }),
-                () => runPhase(run, { prompt, images: attached.images, planning: false }),
-                // What the checks found as the turn ends rides one more phase of the same session (ending-checks.ts).
-                { followUp: (note) => runPhase(run, { prompt: note, images: [], planning: false }), editChecks: MUSE.editChecks },
-            );
+            yield* turnPhases(run);
         } catch (error) {
             if (!request.signal.aborted) {
                 yield { kind: "error", message: `Muse Code: ${errorMessage(error)}` };

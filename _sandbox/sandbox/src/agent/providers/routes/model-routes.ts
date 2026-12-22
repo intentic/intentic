@@ -10,7 +10,7 @@ import {
     providerLabel,
     TRIAL_ENDPOINT_ID,
 } from "@intentic/sandbox-contract/models/agent-catalog";
-import { type MintedProvider, mintedVariant, providerSpec, type TranslatorProvider } from "@intentic/sandbox-contract/models/provider-specs";
+import { type MintedProvider, type MintedVariant, mintedVariant, providerSpec, type TranslatorProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
@@ -216,6 +216,15 @@ const resolveTranslatorRoute = async (services: RouteDeps, provider: TranslatorP
 export const goneAccountMessage = (provider: string): string =>
     `The ${provider} account this conversation runs on is no longer connected. Pick another account for it, or connect this one again, then send again.`;
 
+// An estate's endpoint on one wire, or undefined where it publishes none the key may be spent on.
+const estateReach = (variant: MintedVariant, wire: RouteWire): Pick<RouteEndpoint, "base" | "path"> | undefined => {
+    if (wire === "anthropic-messages") {
+        return variant.anthropicBase === undefined ? undefined : { base: unversionedBase(variant.anthropicBase), path: "" };
+    }
+    const versioned = wire === "openai-chat" ? variant.catalogBase : variant.responsesBase;
+    return versioned === undefined ? undefined : splitVersioned(versioned);
+};
+
 // A minted provider publishes its own endpoints, so the loop is pointed at the estate's with the sign-in's key; no
 // translation. Which of them depends on the wire: Anthropic Messages, Responses, or Chat Completions (the catalog root).
 const resolveMintedRoute = async (
@@ -252,14 +261,7 @@ const resolveMintedRoute = async (
             message: `That ${providerLabel(provider)} account was connected through a sign-in this sandbox no longer offers. Connect it again in Sandbox ▸ Agent.`,
         };
     }
-    const reach =
-        wire === "anthropic-messages"
-            ? { base: unversionedBase(variant.anthropicBase), path: "" }
-            : wire === "openai-chat"
-              ? splitVersioned(variant.catalogBase)
-              : variant.responsesBase === undefined
-                ? undefined
-                : splitVersioned(variant.responsesBase);
+    const reach = estateReach(variant, wire);
     if (reach === undefined) {
         return { ok: false, message: `${variant.label} publishes no endpoint ${loopLabel(provider, loop)} can speak to, so ${onLoop(provider, loop)} can't run.` };
     }

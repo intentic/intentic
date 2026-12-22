@@ -34,10 +34,22 @@ const isChatModel = (model: Model): boolean => !NOT_CHAT.test(model.id);
 // last segment.
 const labelFor = (id: string): string => (id.split("/").at(-1) ?? "") || id;
 
+// What each GLM model takes in one request, off its own page (docs.z.ai/guides/llm, and docs.z.ai/devpack/tool/codex for
+// the exact figure behind "1M"; read 2026-12-22), since /models lists ids alone. A model absent here is unknown, and each
+// loop then assumes a window of its own.
+const GLM_WINDOWS: ReadonlyMap<string, number> = new Map([
+    ...["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.2"].map((id) => [id, 1_048_576] as const),
+    ...["glm-5-turbo", "glm-5.1", "glm-5", "glm-4.7", "glm-4.6"].map((id) => [id, 200_000] as const),
+]);
+const withWindow = (model: Model): Model => {
+    const window = GLM_WINDOWS.get(model.id.toLowerCase());
+    return model.contextWindow !== undefined || window === undefined ? model : { ...model, contextWindow: window };
+};
+
 // /models returns ids in registry iteration order, not a preference, so the order is derived from the ids instead
 // (compareUnrankedModelIds, frontier generation first); the head is what a fresh conversation opens on.
 const toCatalog = (models: readonly Model[], seed: readonly Model[]): { models: Model[]; default: string } => {
-    const catalog = unrankedCatalog(models.filter(isChatModel));
+    const catalog = unrankedCatalog(models.filter(isChatModel).map(withWindow));
     // Never empty: the ladder only calls this with a live, persisted, or seed list, and the seed is non-empty for every
     // provider. The fallback covers a filter that removed every row.
     return catalog.models.length > 0 ? catalog : { models: [...seed], default: seed[0]?.id ?? "" };

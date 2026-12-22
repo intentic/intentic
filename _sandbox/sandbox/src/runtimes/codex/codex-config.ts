@@ -70,7 +70,8 @@ const translatorProvider = (baseUrl: string): Pick<CodexTurn, "modelProvider" | 
 
 // Another provider's route as its own provider block (codex-endpoint `hosted`): the same Responses wire and bearer seam as
 // the translator's, with what Codex can't know of a model outside OpenAI's catalog said per thread. Its window, where
-// the route's catalog publishes one (else Codex assumes 272k, and compacts by that); hosted web search and image
+// the route's catalog publishes one (else Codex assumes 272k, and compacts by that; more than that takes a model row of its
+// own, startup/codex-model-row.ts); hosted web search and image
 // generation off, since only OpenAI serves those tools and every other provider refuses a request naming them. A custom
 // provider is never OpenAI's own, so Codex compacts a long thread locally rather than through OpenAI's endpoint. On a
 // local server's timeouts (TurnSpec.timeouts) its stream may stay silent as long as such a server reads a prompt
