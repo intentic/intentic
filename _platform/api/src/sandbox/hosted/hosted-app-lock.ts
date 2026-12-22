@@ -6,7 +6,9 @@ const LOCK_NOT_AVAILABLE = `55P03`;
 
 /* Provision and cleanup cannot write the same app concurrently, including across API replicas. `wait`: true waits as long
  * as the holder keeps it, false answers undefined at once when it is held, and `{ withinMs }` waits that long for it
- * (Postgres's own lock_timeout on this connection, so the wait ends the moment the holder lets go) before answering undefined. */
+ * (Postgres's own lock_timeout on this connection, so the wait ends the moment the holder lets go) before answering undefined.
+ * A connection lost while `work` runs frees the lock early and is only logged: what `work` did to the machine is done, and
+ * a rejection would have its caller undo it. */
 export const withHostedAppLock = async <T>(
     config: Config,
     appName: string,
@@ -14,6 +16,8 @@ export const withHostedAppLock = async <T>(
     work: () => Promise<T>,
 ): Promise<T | undefined> => {
     const client = new Client({ connectionString: config.database.url });
+    // Unheard, the event a lost connection emits would end the whole process.
+    client.on(`error`, (error) => console.warn(`hosted app lock: the connection holding ${appName} was lost`, error));
     await client.connect();
     try {
         if (typeof wait === `object`) {

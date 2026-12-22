@@ -5,7 +5,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { ShareDeps } from "./share-context.js";
 import { endShare, expireDueShares, runSharePurges } from "./share-lifecycle.js";
 import { accessChangeRekeys, accessColumnsOf, blobVersionOf, shareLimitsOf, shareStateAt, type ShareStatusRow, shareStatusOf } from "./share-rules.js";
-import { blobKeyOf } from "./share-store.js";
+import { uploadKeyOf } from "./share-store.js";
 
 /* WHAT THE SHARING SANDBOX'S ROUTES DO (share-sandbox.routes.ts serves them): each operation takes the caller's own
  * share, already found, and answers what it became or the refusal, in the status the ingress table names. */
@@ -170,8 +170,8 @@ export const uploadBlob = async (deps: ShareDeps, caller: Caller, share: Share, 
     if (version === undefined) {
         return refuse(400, `a blob id is f<version>-<index> or manifest-<version>`);
     }
-    const key = blobKeyOf(share.id, blobId);
-    // A purge still pending for this key would delete what is about to be written.
+    const key = uploadKeyOf(share.id, blobId);
+    // A purge of everything under this id, which a share that had it before left, would take what is about to be written.
     await runSharePurges(deps.prisma, deps.store, deps.logger, { shareId: share.id });
     let reserved: Outcome<number>;
     try {

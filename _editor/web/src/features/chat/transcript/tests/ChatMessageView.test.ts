@@ -240,6 +240,7 @@ jest.doMock("../../drafts/attachmentPreviews", () => ({
     attachmentAudio: () => undefined,
     attachmentKind: () => undefined,
     rememberMedia: () => undefined,
+    mediaLanded: () => undefined,
     forgetMedia: () => undefined,
 }));
 jest.doMock("../../../../models/agent-status/agentStatus-meta", () => ({ agentStatusMeta, CLOCK_FROM_MS }));

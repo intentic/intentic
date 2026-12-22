@@ -3,11 +3,12 @@ import type { HttpBindings } from "@hono/node-server";
 import { CONNECT_TOKEN_HEADER, REQUEST_ID_HEADER, UNDERTAKING_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import { PUBLIC_DOOR_POW_CALLER_HEADER, PUBLIC_DOOR_POW_HEADER } from "@intentic/sandbox-contract/extension-protocol";
 import type { RouteMeta } from "@intentic/sandbox-contract/protocol/route-meta";
+import type { ContractRoute } from "@intentic/sandbox-contract/protocol/routes";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { ORPCError } from "@orpc/server";
 import { withGitCaller } from "@intentic/base/git";
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { compressResponses } from "./http/compress-responses.js";
@@ -23,8 +24,10 @@ import type { Services } from "./composition.js";
 import { type AppEnv, buildOrpcContext } from "./app-env.js";
 import { auditRequests } from "./audit/audit-http.js";
 import { commitConfigWrites } from "./seams/config-commits/config-write-commits.js";
+import { opt } from "./opt.js";
 import { createRouter } from "./router.js";
 import { verifySyncToken } from "./hosts/enrollment/file-access.js";
+import { UNROUTED } from "./system/resources/rollups/perf-rollup.js";
 import { logContext } from "./logger.js";
 import { appRawRoutes } from "./app-raw-routes.js";
 import { DEVTOOLS_PATH } from "./browser/devtools/devtools-proxy.js";
@@ -46,11 +49,50 @@ const policyOf = (c: Context<AppEnv>): RouteMeta => sandboxRouteFor(c.req.method
 
 // The label a request's git runs are counted under: the contract route it matched, never the raw path, whose ids would
 // split one route into thousands of callers.
-export const gitCallerOfRequest = (method: string, path: string): string => `http ${sandboxRouteFor(method, path)?.name ?? "unrouted"}`;
+const gitCallerOfRequest = (route: ContractRoute | undefined): string => `http ${route?.name ?? "unrouted"}`;
 
 // The path the router will actually match: oRPC normalizes a trailing slash before dispatch, so a grant that matches a
 // path itself must check the same normalized path. A root path stays `/`, repeated slashes collapse.
 const routedPath = (path: string): string => path.replace(/\/+$/u, "") || "/";
+
+// Outermost: times the answer the browser actually waited for, the only number that also covers the boot gate, auth
+// and oRPC validation.
+// Streams are exempt since they're long-lived by design; timing them would log every healthy connection as the
+// slowest request.
+// Also where a request gets its id: the browser's own when it sent one, so a report matches a log line by id, and
+// one made here otherwise (the CLI, an extension, curl), so every line of one request still shares a key. Either
+// way it is echoed on the answer, which is how a caller that sent none learns what to grep for.
+const timedRequests = (services: Services): MiddlewareHandler<AppEnv> => async (c, next) => {
+    const path = c.req.path;
+    // Every answer, streams included: a body shorter than its declared length hangs the browser behind a 200.
+    // SAFETY: the daemon is served by @hono/node-server (netd-door.ts), whose binding this is; absent under `app.request`.
+    const outgoing = (c.env as Partial<HttpBindings> | undefined)?.outgoing;
+    watchResponseLength(outgoing, c.req.method, (mismatch) =>
+        services.logger.warn({ method: c.req.method, path, ...mismatch }, "http: an answer's body did not match the length it declared"),
+    );
+    const route = sandboxRouteFor(c.req.method, path);
+    // Git a request runs is counted under its route (gitRunCallers), a stream's too: what it starts runs as long as it.
+    if (route?.meta.stream === true) {
+        return withGitCaller(gitCallerOfRequest(route), next);
+    }
+    const from = process.hrtime.bigint();
+    const requestId = c.req.header(REQUEST_ID_HEADER) ?? randomUUID();
+    // Git the request runs is counted under its route (gitRunCallers); a span inside it names a narrower caller.
+    await logContext.run({ requestId }, () => withGitCaller(gitCallerOfRequest(route), next));
+    c.header(REQUEST_ID_HEADER, requestId);
+    // A turn's MCP call (`/mcp/<mount>`, agent/tools/turn-mounts.routes.ts) lasts as long as the tool it runs: a
+    // device's command, a browser's page load, seconds to minutes by design. Under http.request those topped every
+    // ranking and buried the reads a person waits on, so they are their own op with their own budget.
+    const mount = /^\/mcp\/([^/]+)/u.exec(path)?.[1];
+    services.perf.record(mount === undefined ? "http.request" : "mcp.call", Number(process.hrtime.bigint() - from) / 1e6, {
+        method: c.req.method,
+        path,
+        // What the rollups file it under (perf-rollup.ts); an MCP call's own path names its mount, which its route does not.
+        ...opt("route", mount === undefined ? (route?.path ?? UNROUTED) : undefined),
+        status: c.res.status,
+        requestId,
+    });
+};
 
 // The HTTP API the browser drives directly; when services.auth is set, every route but a declared door verifies the
 // caller's session.
@@ -102,41 +144,7 @@ export const createApp = (services: Services): Hono<AppEnv> => {
     // browser accepts it, error bodies included.
     app.use("*", compressResponses());
 
-    // Outermost: times the answer the browser actually waited for, the only number that also covers the boot gate, auth
-    // and oRPC validation.
-    // Streams are exempt since they're long-lived by design; timing them would log every healthy connection as the
-    // slowest request.
-    // Also where a request gets its id: the browser's own when it sent one, so a report matches a log line by id, and
-    // one made here otherwise (the CLI, an extension, curl), so every line of one request still shares a key. Either
-    // way it is echoed on the answer, which is how a caller that sent none learns what to grep for.
-    app.use("*", async (c, next) => {
-        const path = c.req.path;
-        // Every answer, streams included: a body shorter than its declared length hangs the browser behind a 200.
-        // SAFETY: the daemon is served by @hono/node-server (netd-door.ts), whose binding this is; absent under `app.request`.
-        const outgoing = (c.env as Partial<HttpBindings> | undefined)?.outgoing;
-        watchResponseLength(outgoing, c.req.method, (mismatch) =>
-            services.logger.warn({ method: c.req.method, path, ...mismatch }, "http: an answer's body did not match the length it declared"),
-        );
-        // Git a request runs is counted under its route (gitRunCallers), a stream's too: what it starts runs as long as it.
-        if (policyOf(c).stream === true) {
-            return withGitCaller(gitCallerOfRequest(c.req.method, path), next);
-        }
-        const from = process.hrtime.bigint();
-        const requestId = c.req.header(REQUEST_ID_HEADER) ?? randomUUID();
-        // Git the request runs is counted under its route (gitRunCallers); a span inside it names a narrower caller.
-        await logContext.run({ requestId }, () => withGitCaller(gitCallerOfRequest(c.req.method, path), next));
-        c.header(REQUEST_ID_HEADER, requestId);
-        // A turn's MCP call (`/mcp/<mount>`, agent/tools/turn-mounts.routes.ts) lasts as long as the tool it runs: a
-        // device's command, a browser's page load, seconds to minutes by design. Under http.request those topped every
-        // ranking and buried the reads a person waits on, so they are their own op with their own budget.
-        const mount = /^\/mcp\/([^/]+)/u.exec(path)?.[1];
-        services.perf.record(mount === undefined ? "http.request" : "mcp.call", Number(process.hrtime.bigint() - from) / 1e6, {
-            method: c.req.method,
-            path,
-            status: c.res.status,
-            requestId,
-        });
-    });
+    app.use("*", timedRequests(services));
 
     // The boot gate, first so nothing below runs against half-built state; waiting here is strictly less than the
     // connection-refused window it replaces.
@@ -189,9 +197,10 @@ export const createApp = (services: Services): Hono<AppEnv> => {
                 PUBLIC_DOOR_POW_HEADER,
                 PUBLIC_DOOR_POW_CALLER_HEADER,
             ],
-            // Chrome's own ceiling. Every call carries `authorization`, so each distinct URL (and a route's inputs are in
-            // its URL) is asked about once before it is sent, and a phone on a cellular link pays that round trip again
-            // for every URL whose answer has expired: ten minutes made most of a working session's reads two trips.
+            // Chrome's own ceiling, which helps only the few URLs asked again soon. Every call carries `authorization`, so
+            // each distinct URL (and a route's inputs are in its URL) is asked about before it is sent, and Chrome 159 was
+            // measured (2026-12-22) to remember the answers for only some 16 to 32 URLs, whatever this says: an editor
+            // reading 60 or more in turn pays the extra round trip on most calls.
             maxAge: 7200,
         }),
     );

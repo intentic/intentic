@@ -10,6 +10,7 @@ import {
     routeTemplate,
     spanSubject,
     startRollups,
+    UNROUTED,
 } from "./perf-rollup.js";
 
 // The rollup windows: what a span is filed under, how a window closes (on its boundary, at a boot that came mid-window,
@@ -57,6 +58,7 @@ test("a git span is filed under its subcommand, past any global option", () => {
 
 test("a span's subject is its route, else its git subcommand, else its tool, role, rule or frame, else none", () => {
     expect(spanSubject({ method: "GET", path: "/chores", status: 200 })).toBe("GET /chores");
+    expect(spanSubject({ method: "GET", path: "/agents/keen-pine-tkjf/diff", route: "/agents/{agent}/diff" })).toBe("GET /agents/:id/diff");
     expect(spanSubject({ matcher: "Bash", at: 3, tool: "Bash", conversation: "solid-heron-n92g" })).toBe("Bash");
     expect(spanSubject({ role: "session-title", provider: "claude" })).toBe("session-title");
     expect(spanSubject({ rule: "repo-check-intentic-1", status: "passed" })).toBe("repo-check-intentic-1");
@@ -136,8 +138,8 @@ test("a timer that wakes a window late marks the row with when it was written", 
 test("an op's rows stop at its 24 costliest subjects, the rest folded into one, so a window stays bounded", () => {
     const time = clock(T("11:00:00.000"));
     const windows = createRollupWindows(time.now);
-    // 100 routes, route n costing n ms: past the 64 tracked apart, new ones count straight into the fold.
-    for (let route = 1; route <= 100; route += 1) {
+    // 400 paths, path n costing n ms: past the 256 tracked apart, new ones count straight into the fold.
+    for (let route = 1; route <= 400; route += 1) {
         windows.add("http.request", route, { method: "GET", path: `/r/${letters(route)}` }, false);
     }
     time.set(T("11:10:00.000"));
@@ -145,12 +147,35 @@ test("an op's rows stop at its 24 costliest subjects, the rest folded into one, 
 
     expect(rows).toHaveLength(25);
     const other = rows.find((row) => row.subject === OTHER_SUBJECT);
-    // Every span is still counted: the 24 rows plus the fold hold all 100.
-    expect(rows.reduce((total, row) => total + row.count, 0)).toBe(100);
-    expect(other?.count).toBe(76);
-    // The rows kept apart are the costliest of the 64 tracked: routes 41 to 64.
-    expect(rows.filter((row) => row.subject !== OTHER_SUBJECT).map((row) => row.maxMs)).toEqual(Array.from({ length: 24 }, (_, index) => 64 - index));
-    expect(other?.maxMs).toBe(100);
+    // Every span is still counted: the 24 rows plus the fold hold all 400.
+    expect(rows.reduce((total, row) => total + row.count, 0)).toBe(400);
+    expect(other?.count).toBe(376);
+    // The rows kept apart are the costliest of the 256 tracked: paths 233 to 256.
+    expect(rows.filter((row) => row.subject !== OTHER_SUBJECT).map((row) => row.maxMs)).toEqual(Array.from({ length: 24 }, (_, index) => 256 - index));
+    expect(other?.maxMs).toBe(400);
+});
+
+// 2026-12-22: over a day and a half 64% of requests and 54% of their time had no name but "(other)": a page's preflights
+// and a name per computer filled the cap, and whatever cost the most arrived after them.
+test("a costly route keeps its name in a window full of preflights, computers and probes", () => {
+    const time = clock(T("11:00:00.000"));
+    const windows = createRollupWindows(time.now);
+    const names = Array.from({ length: 300 }, (_, index) => letters(index + 1));
+    for (const name of names) {
+        windows.add("http.request", 0.2, { method: "OPTIONS", path: `/${name}`, route: UNROUTED }, false);
+        windows.add("http.request", 1, { method: "GET", path: `/${name}.php`, route: UNROUTED }, false);
+        windows.add("http.request", 3, { method: "GET", path: `/system/devices/${name}/stacks`, route: "/system/devices/{id}/stacks" }, false);
+        windows.add("http.request", 5, { method: "GET", path: `/x/intentic-deployments/device/${name}/overview`, route: "/x/*" }, false);
+    }
+    windows.add("http.request", 2_000, { method: "GET", path: "/ci/runs", route: "/ci/runs" }, false);
+    time.set(T("11:10:00.000"));
+    expect(rowsOf(windows.flush("boundary")).map((row) => [row.subject, row.count])).toEqual([
+        ["GET /ci/runs", 1],
+        ["GET /x/intentic-deployments/device/:id/overview", 300],
+        ["GET /system/devices/:id/stacks", 300],
+        ["GET (unrouted)", 300],
+        ["OPTIONS (preflight)", 300],
+    ]);
 });
 
 test("the rows a window writes merge back into the window's own histogram", () => {

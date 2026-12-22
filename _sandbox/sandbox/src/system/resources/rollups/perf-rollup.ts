@@ -21,18 +21,22 @@ export const ROLLUP_WINDOW_MS = 10 * 60_000;
 // Subjects one op writes rows for in a window, most total time first; the rest fold into OTHER_SUBJECT. With the op-only
 // rows this keeps a window to about 120 rows at 2026-11 load (7 git spans and 3.5 requests a second), about 4 MB a day.
 const SUBJECT_ROWS = 24;
-// Subjects counted apart within a window before any new one goes straight to OTHER_SUBJECT: a route the id folding
-// misses must not grow the daemon's memory with every id it carries.
-const SUBJECTS_TRACKED = 64;
+// Subjects counted apart within a window before any new one goes straight to OTHER_SUBJECT: a path the id folding
+// misses must not grow the daemon's memory with every id it carries. (2026-12-22) At 64 it was full before the costly
+// routes arrived: 64% of requests and 54% of their time were filed under "(other)", most of the names preflights and one
+// per computer. An editor's load alone reads some fifty routes, so the cap stands past what one window can use, at half a
+// kilobyte a name.
+const SUBJECTS_TRACKED = 256;
 export const OTHER_SUBJECT = "(other)";
 
 export const alignToWindow = (ms: number): number => Math.floor(ms / ROLLUP_WINDOW_MS) * ROLLUP_WINDOW_MS;
 
-// A path segment that names an instance rather than a route: anything carrying a digit (ids, hashes, ports) and a drawn
-// conversation id, which carries none often enough (`otter-kmpq`, `keen-pine-tkjf`). The drawn shape is asked of the
-// word list rather than a pattern, since `word-xxxx` alone would fold routes like `git-view` too.
+// A path segment that names an instance rather than a route: anything carrying a digit (ids, hashes, ports), a drawn
+// conversation id, which carries none often enough (`otter-kmpq`, `keen-pine-tkjf`), and whatever follows `device` or
+// `devices`, a computer under the name its owner gave it (`marta`). The drawn shape is asked of the word list rather than
+// a pattern, since `word-xxxx` alone would fold routes like `git-view` too.
 const PATH_SEGMENT = /\/([^/]*)(?=\/|$)/g;
-const isInstance = (segment: string): boolean => /\d/.test(segment) || looksDrawn(segment);
+const isInstance = (segment: string, before: string): boolean => /\d/.test(segment) || /(?:^|\/)devices?$/.test(before) || looksDrawn(segment);
 
 type FieldValue = PerfFields[string];
 
@@ -40,7 +44,24 @@ const isText = (value: FieldValue): value is string => typeof value === "string"
 
 /** A request's route as `METHOD /path/:id`, query dropped and instance segments folded, so one route is one subject. */
 export const routeTemplate = (method: FieldValue, path: string): string =>
-    `${isText(method) ? `${method} ` : ""}${(path.split("?")[0] ?? "").replaceAll(PATH_SEGMENT, (whole, segment: string) => (isInstance(segment) ? "/:id" : whole))}`;
+    `${isText(method) ? `${method} ` : ""}${(path.split("?")[0] ?? "").replaceAll(PATH_SEGMENT, (whole, segment: string, at: number, all: string) => (isInstance(segment, all.slice(0, at)) ? "/:id" : whole))}`;
+
+/** A request no declared route serves (a probe, a mistyped path): what its `route` says instead. */
+export const UNROUTED = "(unrouted)";
+
+// Every preflight is one subject: it costs a header's work whatever it asks about, and there is one per URL asked.
+const PREFLIGHT_SUBJECT = "OPTIONS (preflight)";
+
+/**
+ * A request's subject under the route that served it (its template in the contract, `/system/devices/{id}/stacks`), its
+ * parameters written as routeTemplate writes an id. What a wildcard route answers is told apart by the path it was asked.
+ */
+const routedSubject = (method: FieldValue, route: string, path: string): string => {
+    if (method === "OPTIONS") {
+        return PREFLIGHT_SUBJECT;
+    }
+    return route.endsWith("*") ? routeTemplate(method, path) : `${isText(method) ? `${method} ` : ""}${route.replaceAll(/\{[^}]*\}/g, ":id")}`;
+};
 
 /** The subcommand of a git label (gitCommandLabel): its first word that is not a global option (`--no-optional-locks`). */
 export const gitSubcommand = (label: string): string => label.split(" ").find((word) => word !== "" && !word.startsWith("-")) ?? label;
@@ -65,7 +86,8 @@ const cachedSubcommand = (label: string): string => {
 export const spanSubject = (fields: PerfFields): string | undefined => {
     const path = fields["path"];
     if (isText(path)) {
-        return routeTemplate(fields["method"], path);
+        const route = fields["route"];
+        return isText(route) ? routedSubject(fields["method"], route, path) : routeTemplate(fields["method"], path);
     }
     const git = fields["git"];
     if (isText(git)) {

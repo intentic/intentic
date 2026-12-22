@@ -26,6 +26,8 @@ import { createAuthConnections } from "./auth/connections.js";
 import { createLogger } from "./logger.js";
 
 import { createBootTracker } from "./system/boot/boot.js";
+import type { PerfFields } from "./system/resources/perf.js";
+import { spanSubject } from "./system/resources/rollups/perf-rollup.js";
 
 import type { AgentRequest } from "./agent/providers/agent-request.js";
 import { ROUTED_BROWSER_SERVER } from "./browser/tools/browser-tools.js";
@@ -68,6 +70,22 @@ test("the app registers exactly the declared raw routes, in declaration order, a
     // A route netd serves itself (RouteMeta `netd`) never reaches the daemon, so the daemon registers none.
     const daemonServed = RAW_ROUTE_LIST.filter((route) => route.meta.netd !== true);
     expect(routes).toEqual([...daemonServed.map((route) => `${route.method} ${route.path.replaceAll(/\{([^}]+)\}/gu, ":$1")}`), "ALL /*"]);
+});
+
+test("a request is timed under the route that served it, and an MCP call under the path that names its mount", async () => {
+    const timed: PerfFields[] = [];
+    const bag = services();
+    const app = createApp({ ...bag, perf: { ...bag.perf, record: (_op, _ms, fields) => void timed.push(fields) } });
+    await app.request("/system/devices/marta/stacks");
+    await app.request("/ports", { method: "OPTIONS" });
+    await app.request("/wp-login.php");
+    await app.request("/mcp/browser", { method: "POST" });
+    expect(timed.map((fields) => [fields["path"], spanSubject(fields)])).toEqual([
+        ["/system/devices/marta/stacks", "GET /system/devices/:id/stacks"],
+        ["/ports", "OPTIONS (preflight)"],
+        ["/wp-login.php", "GET (unrouted)"],
+        ["/mcp/browser", "POST /mcp/browser"],
+    ]);
 });
 
 test("GET /health reports ok, and names the sandbox so a loopback probe can tell WHICH daemon answered", async () => {

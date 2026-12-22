@@ -234,7 +234,7 @@ describe(`the sweep`, () => {
         });
         // Only rows that never connected, of computers the owner owns, recent enough to matter, are read at all.
         expect(prisma.sandbox.findMany.mock.calls[0]?.[0]).toMatchObject({
-            where: { lastSeenAt: null, daemonUrl: null, hosted: { is: null }, updatedAt: { gt: new Date(NOW.getTime() - DAY_MS) } },
+            where: { lastSeenAt: null, daemonUrl: null, hosted: { is: null }, setupCodeExpiresAt: { gt: new Date(NOW.getTime() - DAY_MS) } },
         });
     });
 

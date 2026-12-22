@@ -6,8 +6,10 @@ import type { Config } from "../config.js";
 /* WHERE A SHARED LINK'S CIPHERTEXT IS KEPT (docs/architecture/platform.md "Shared links"). Two stores behind one shape:
  * a directory (SHARE_STORAGE=fs, the default, for development and self-hosting) and an S3-compatible bucket
  * (SHARE_STORAGE=s3, meant for Cloudflare R2, through Bun's own S3 client). Neither sees anything but sealed bytes. A key
- * is `shares/<share id>/<blob id>`, both ids checked against the contract's alphabet before a key is made, so a key is
- * also a safe relative path. */
+ * is `shares/<share id>/<blob id>_<nonce>`, both ids checked against the contract's alphabet before a key is made, so a
+ * key is also a safe relative path. The nonce is each upload's own (2026-12-22; a row from before has none): the id of an
+ * abandoned upload may be sent again, and a purge of the first, slow or failed and retried by a later sweep, would delete
+ * the second under a key they shared, leaving a live blob with no bytes. */
 
 // A byte range, end exclusive.
 export interface ByteRange {
@@ -47,6 +49,8 @@ const segment = (id: string): string => {
 };
 
 export const blobKeyOf = (shareId: string, blobId: string): string => `shares/${segment(shareId)}/${segment(blobId)}`;
+// The key one upload of a blob is written under, which no other upload ever has.
+export const uploadKeyOf = (shareId: string, blobId: string): string => `${blobKeyOf(shareId, blobId)}_${randomBytes(8).toString(`hex`)}`;
 export const sharePrefixOf = (shareId: string): string => `shares/${segment(shareId)}/`;
 
 // Counts what passes through, and errors the stream once it runs past `limit`.

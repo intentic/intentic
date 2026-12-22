@@ -1,45 +1,83 @@
-import { nextTick, ref } from "vue";
-import { useSelectionBlade } from "../selectionBlade";
+import { REST_ATTRIBUTE } from "@intentic/ui/motion";
+import { createApp, defineComponent, h, nextTick, ref, withDirectives } from "vue";
+import { vSelectionBlade } from "../selectionBlade";
 
-// Pins the blade's shape where a browser cannot be asked: the perf harness pauses every SMIL clock, so a blade that
-// repaints its card on every frame reads the same there as one that sleeps. While any SMIL animation in an image is active
-// the browser redraws the image each frame, held value or not, so the still stretch between sweeps has to fall outside
-// every animation's active interval (../selectionBlade.ts measured what holding it inside one cost an idle board).
+// Pins the sweep where a browser cannot be asked (the test DOM animates nothing): that a selection starts one on the click
+// without writing an image of its own, since Chromium keeps every image it has drawn, and that nothing is active between
+// sweeps, since an animation holding one value still draws every frame.
 
-const svgOf = (style: Record<string, string> | undefined): Document => {
-    const url = style?.[`--session-card-blade`] ?? ``;
-    const prefix = `url("data:image/svg+xml,`;
-    expect(url.startsWith(prefix)).toBe(true);
-    return new DOMParser().parseFromString(decodeURIComponent(url.slice(prefix.length, -2)), `image/svg+xml`);
-};
+interface Started {
+    readonly frames: unknown;
+    readonly timing: KeyframeAnimationOptions;
+    readonly run: EventTarget & { cancel: ReturnType<typeof jest.fn> };
+}
 
-test(`each sweep is its own interval that ends frozen, so nothing is active between sweeps`, () => {
-    const animations = [...svgOf(useSelectionBlade(() => true).value).querySelectorAll(`animate`)];
-    expect(animations.map((animation) => animation.getAttribute(`attributeName`))).toEqual([`x1`, `x2`]);
-    for (const animation of animations) {
-        // One segment: a second value to hold would be a still stretch inside the active interval.
-        expect(animation.getAttribute(`values`)?.split(`;`)).toHaveLength(2);
-        expect(animation.getAttribute(`fill`)).toBe(`freeze`);
-        expect(animation.hasAttribute(`repeatCount`) || animation.hasAttribute(`repeatDur`)).toBe(false);
-    }
-    // The first begins on the image's first frame and again 6.48s after each end: one sweep every 8s.
-    const [x1, x2] = animations;
-    expect(Number.parseFloat(x1?.getAttribute(`dur`) ?? ``) + Number.parseFloat(/\.end\+([\d.]+)s/u.exec(x1?.getAttribute(`begin`) ?? ``)?.[1] ?? ``)).toBe(8);
-    expect(x1?.getAttribute(`begin`)?.startsWith(`0s;${x1.id}.end+`)).toBe(true);
-    expect(x2?.getAttribute(`begin`)).toBe(`${x1?.id}.begin`);
-    expect(x2?.getAttribute(`dur`)).toBe(x1?.getAttribute(`dur`));
+let started: Started[] = [];
+const running = (): Started[] => started.filter(({ run }) => run.cancel.mock.calls.length === 0);
+
+beforeEach(() => {
+    started = [];
+    Object.defineProperty(HTMLElement.prototype, `animate`, {
+        configurable: true,
+        value: (frames: unknown, timing: KeyframeAnimationOptions) => {
+            const run = Object.assign(new EventTarget(), { cancel: jest.fn() });
+            started.push({ frames, timing, run });
+            return run;
+        },
+    });
 });
 
-test(`a new selection mints a new image, so its sweep starts on the click; none while unselected`, async () => {
-    const selected = ref<string | undefined>(`a`);
-    const style = useSelectionBlade(() => selected.value);
-    const first = style.value?.[`--session-card-blade`];
-    selected.value = `b`;
-    await nextTick();
-    const second = style.value?.[`--session-card-blade`];
-    expect(second).toEqual(expect.any(String));
-    expect(second).not.toBe(first);
-    selected.value = undefined;
-    await nextTick();
-    expect(style.value).toBeUndefined();
+afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, `animate`);
+    document.documentElement.removeAttribute(REST_ATTRIBUTE);
+});
+
+const card = (selected = true) => {
+    const on = ref(selected);
+    const host = document.createElement(`div`);
+    const app = createApp(defineComponent({ render: () => withDirectives(h(`div`, { class: on.value ? `session-card-on` : `` }), [[vSelectionBlade, on.value]]) }));
+    app.mount(host);
+    return { on, root: host.firstElementChild as HTMLElement, unmount: () => app.unmount() };
+};
+
+test(`each selection starts its own sweep on the click and writes no image for it`, async () => {
+    const { on, root } = card(false);
+    expect(started).toEqual([]);
+    for (let click = 1; click <= 3; click += 1) {
+        on.value = true;
+        await nextTick();
+        expect(running()).toHaveLength(1);
+        expect(started).toHaveLength(click);
+        expect(root.getAttribute(`style`)).toBeNull();
+        on.value = false;
+        await nextTick();
+        expect(running()).toEqual([]);
+    }
+});
+
+test(`a sweep crosses in 1.52s and ends, so nothing is active for the rest of its 8s`, () => {
+    card();
+    const [first] = started;
+    expect(first?.timing).toMatchObject({ duration: 1_520, endDelay: 6_480, pseudoElement: `::before` });
+    expect(first?.timing.iterations).toBeUndefined();
+    expect(first?.timing.fill).toBeUndefined();
+
+    first?.run.dispatchEvent(new Event(`finish`));
+    expect(started.map(({ frames }) => frames)).toEqual([first?.frames, first?.frames]);
+});
+
+test(`a cycle in which no blade is drawn is a wait and nothing else, and the next one sweeps again`, () => {
+    document.documentElement.setAttribute(REST_ATTRIBUTE, ``);
+    card();
+    expect(started.map(({ frames, timing }) => ({ frames, timing }))).toEqual([{ frames: null, timing: { delay: 8_000 } }]);
+
+    document.documentElement.removeAttribute(REST_ATTRIBUTE);
+    started[0]?.run.dispatchEvent(new Event(`finish`));
+    expect(started[1]?.timing.duration).toBe(1_520);
+});
+
+test(`a card that goes takes its sweep with it`, () => {
+    const { unmount } = card();
+    unmount();
+    expect(running()).toEqual([]);
 });

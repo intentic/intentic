@@ -584,7 +584,9 @@ const harness = (options: { share?: Partial<Config[`share`]>; google?: Map<strin
         }
         return viewer(`/v1/shares/${id}/blobs/${blobId}`, { ip: init.ip, headers });
     };
-    const held = (id: string) => [...objects.keys()].filter((key) => key.startsWith(`shares/${id}/`)).toSorted();
+    // The blobs the store holds of a share, each under its own upload's key, whose nonce is left out here.
+    const held = (id: string) =>
+        [...objects.keys()].filter((key) => key.startsWith(`shares/${id}/`)).map((key) => key.replace(/_[\da-f]{16}$/u, ``)).toSorted();
 
     return {
         app,
@@ -860,6 +862,57 @@ describe(`shared links: expiry`, () => {
         expect((await side.upload(id, last, bytesOf(20))).status).toBe(200);
         expect((await side.upload(id, `manifest-2`, bytesOf(10))).status).toBe(200);
         expect(held(id)).toEqual([`shares/${id}/f1-0`, `shares/${id}/${last}`, `shares/${id}/manifest-1`, `shares/${id}/manifest-2`]);
+    });
+
+    // An update left half uploaded for a day, its blob sent again under the same id once the sweep has dropped it: the
+    // purge of the first upload outlives the second's start, and must not take its bytes.
+    const resent = async (id: string, purging: (world: ReturnType<typeof harness>, resend: () => Promise<void>) => Promise<void>) => {
+        const world = harness();
+        const { deps, publish, sandbox, blob, advance, now } = world;
+        await publish(LAPTOP, id);
+        const side = sandbox(LAPTOP);
+        expect((await side.upload(id, `f2-0`, bytesOf(5))).status).toBe(200);
+        advance(DAY + HOUR);
+        await purging(world, async () => {
+            expect((await side.upload(id, `f2-0`, bytesOf(20))).status).toBe(200);
+        });
+        expect((await side.upload(id, `manifest-2`, bytesOf(10))).status).toBe(200);
+        expect((await side.commit(id, 2, [`f2-0`])).status).toBe(200);
+        await world.settle();
+        await sweepShares(deps.prisma, deps.store, deps.logger, now());
+        return { served: new Uint8Array(await (await blob(id, `f2-0`)).arrayBuffer()), held: world.held(id) };
+    };
+
+    it(`keeps a blob sent again after its first upload's purge failed`, async () => {
+        const id = idOf(`failed`);
+        const after = await resent(id, async ({ deps, store, now }, resend) => {
+            const down = jest.spyOn(store, `remove`).mockRejectedValue(new Error(`503`));
+            await sweepShares(deps.prisma, deps.store, deps.logger, now());
+            await resend();
+            down.mockRestore();
+        });
+        expect(after).toEqual({ served: bytesOf(20), held: [`shares/${id}/f2-0`, `shares/${id}/manifest-2`] });
+    });
+
+    it(`keeps a blob sent again while the sweep is still deleting its first upload`, async () => {
+        const id = idOf(`slow`);
+        const after = await resent(id, async ({ deps, store, now }, resend) => {
+            const { remove } = store;
+            const reached = Promise.withResolvers<void>();
+            const go = Promise.withResolvers<void>();
+            // The sweep's own delete is slow to land; the ones after it are not.
+            jest.spyOn(store, `remove`).mockImplementationOnce(async (key) => {
+                reached.resolve();
+                await go.promise;
+                await remove(key);
+            });
+            const sweep = sweepShares(deps.prisma, deps.store, deps.logger, now());
+            await reached.promise;
+            await resend();
+            go.resolve();
+            await sweep;
+        });
+        expect(after).toEqual({ served: bytesOf(20), held: [`shares/${id}/f2-0`, `shares/${id}/manifest-2`] });
     });
 
     it(`passes over objects it cannot delete to the purges behind them, and stops at a store that is down`, async () => {

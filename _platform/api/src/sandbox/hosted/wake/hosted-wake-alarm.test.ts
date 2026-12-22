@@ -1,5 +1,7 @@
 import { CONNECT_TOKEN_HEADER } from "@intentic/api-contract";
+import { waitFor } from "@intentic/testing/bun";
 import { ORPCError } from "@orpc/server";
+import { Client } from "pg";
 import { pino } from "pino";
 import {
     HOSTED_WAKE_BOOT_MS,
@@ -8,6 +10,7 @@ import {
     HOSTED_WAKE_RETRY_MS,
     hostedWakeAlarmRoutes,
     runHostedWakeAlarms,
+    startHostedWakeAlarms,
 } from "./hosted-wake-alarm.js";
 import { fakeWakeAlarms, hostedWakeConfig, wakeAlarmRow } from "./hosted-wake.testing.js";
 import type { wakeHostedSandbox } from "./hosted-wake.js";
@@ -216,4 +219,28 @@ test.each(["removed", "released"])("a machine %s after selection is not started 
     await runHostedWakeAlarms(context, new Date(NOW), wake);
     expect(wake).not.toHaveBeenCalled();
     expect(row.scheduledWakeRetryAt).toBeNull();
+});
+
+// Every replica ticks every fifteen seconds, and the lock is a database connection of its own.
+test("a tick takes the lock's connection only once an alarm is due", async () => {
+    const row = wakeAlarmRow(Date.now() + 3_600_000);
+    const { prisma, table } = fakeWakeAlarms([row]);
+    const connect = jest.spyOn(Client.prototype, "connect").mockImplementation(() => Promise.reject(new Error("no database here")));
+    const interval = jest.spyOn(globalThis, "setInterval").mockReturnValue({ unref: () => undefined } as never);
+    try {
+        const failed = jest.fn();
+        startHostedWakeAlarms(prisma, hostedWakeConfig(), Object.assign(pino({ level: "silent" }), { error: failed }));
+        const tick = interval.mock.calls[0]?.[0] as () => void;
+        await waitFor(() => expect(table.findFirst).toHaveBeenCalledTimes(1));
+        await Bun.sleep(0);
+        expect(connect).not.toHaveBeenCalled();
+
+        row.scheduledWakeAt = new Date();
+        tick();
+        await waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+        expect(connect).toHaveBeenCalledTimes(1);
+    } finally {
+        interval.mockRestore();
+        connect.mockRestore();
+    }
 });

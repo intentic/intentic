@@ -19,6 +19,8 @@ export interface LazyByPath<T> {
     readonly get: (path: string) => T | undefined;
     /** Files a value this window already holds, so nothing is asked of the daemon for that path. */
     readonly put: (path: string, value: T) => void;
+    /** Files a value its owner gives up, held to the budget and let go like a fetched one from now on. */
+    readonly take: (path: string, value: T) => void;
     /** Forgets a path, so the next ask fetches it again. */
     readonly drop: (path: string) => void;
 }
@@ -148,6 +150,12 @@ const heldValues = <T>(holding: Holding<T> | undefined, forgotten: (path: string
     };
 };
 
+// Calls off the retry a path's chain is waiting out, if it is waiting one out; says whether it was.
+const callOff = (sleeping: Map<string, ReturnType<typeof setTimeout>>, path: string): boolean => {
+    clearTimeout(sleeping.get(path));
+    return sleeping.delete(path);
+};
+
 export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Holding<T>): LazyByPath<T> => {
     // All of it one sandbox's: a path names a file on the daemon it was read from, so a switch starts the cache over,
     // lets go of the chains sleeping for the old one, and drops whatever answer that one still sends.
@@ -211,15 +219,10 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Hold
             if (values.peek(path) !== undefined || refused.value.has(path)) {
                 continue;
             }
-            const timer = sleeping.value.get(path);
-            if (timer !== undefined) {
-                clearTimeout(timer);
-                sleeping.value.delete(path);
-            } else if (loading.value.has(path)) {
-                // A request already on the wire: its own handler carries the chain from here.
-                continue;
+            // A request already on the wire is left alone: its own handler carries the chain from here.
+            if (callOff(sleeping.value, path) || !loading.value.has(path)) {
+                attempt(path);
             }
-            attempt(path);
         }
     });
 
@@ -239,15 +242,17 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Hold
             asked.value.add(path);
             values.file(path, value, undefined);
         },
+        take: (path, value) => {
+            asked.value.add(path);
+            // Recent from now: whatever drew it from its owner reads it here only on its next render.
+            values.read(path);
+            values.file(path, value, holding?.weigh(value));
+        },
         drop: (path) => {
             // Every trace of the path, or the next ask answers from a parked refusal or a chain still mid-backoff.
             refused.value.delete(path);
             loading.value.delete(path);
-            const timer = sleeping.value.get(path);
-            if (timer !== undefined) {
-                clearTimeout(timer);
-                sleeping.value.delete(path);
-            }
+            callOff(sleeping.value, path);
             values.forget(path);
         },
     };

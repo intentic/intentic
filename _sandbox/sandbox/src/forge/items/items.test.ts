@@ -214,6 +214,108 @@ describe("github", () => {
     });
 });
 
+// 2026-12-22: twelve repositories were queried every five minutes, 2,220 times a day, nearly always for the same answer.
+describe("a github repository nothing moves in", () => {
+    interface Issue {
+        readonly number: number;
+        readonly updated: string;
+        readonly title: string;
+    }
+    // GitHub as both of its doors answer for one repository: the REST list names itself by what it says.
+    const github = () => {
+        const calls: string[] = [];
+        const world = { issues: [{ number: 74, updated: "2026-12-15T12:28:15Z", title: "First" }] as readonly Issue[], pulls: [] as readonly number[], checks: "PENDING", queried: undefined as readonly Issue[] | undefined, list: 200 };
+        const [node] = GRAPHQL_ANSWER.data.repository.issues.nodes;
+        const [pull] = GRAPHQL_ANSWER.data.repository.pullRequests.nodes;
+        const fetchFn: FetchFn = async (input, init) => {
+            if (String(input).endsWith("/graphql")) {
+                calls.push("query");
+                const issues = (world.queried ?? world.issues).map(({ number, updated, title }) => ({ ...node, number, title, updatedAt: updated }));
+                const pulls = world.pulls.map((number) => ({ ...pull, number, commits: { nodes: [{ commit: { statusCheckRollup: { state: world.checks } } }] } }));
+                return Response.json({ data: { repository: { issues: { totalCount: issues.length, nodes: issues }, pullRequests: { totalCount: pulls.length, nodes: pulls } } } });
+            }
+            if (world.list !== 200) {
+                calls.push(`list ${world.list}`);
+                return new Response("no", { status: world.list });
+            }
+            const rows = [...world.issues.map(({ number, updated, title }) => ({ number, title, updated_at: updated })), ...world.pulls.map((number) => ({ number, updated_at: "2026-12-14T22:17:37Z", pull_request: {} }))];
+            const etag = `W/"${JSON.stringify(rows)}"`;
+            const same = new Headers(init?.headers).get("if-none-match") === etag;
+            calls.push(same ? "list 304" : "list 200");
+            return same ? new Response(null, { status: 304 }) : Response.json(rows, { headers: { etag } });
+        };
+        const asked = async (project = githubProject): Promise<{ readonly calls: readonly string[]; readonly listed: Awaited<ReturnType<ReturnType<typeof forgeItemsFor>["list"]>> }> => {
+            const listed = await forgeItemsFor("github", fetchFn).list(project);
+            return { calls: calls.splice(0), listed };
+        };
+        return { world, asked };
+    };
+
+    it("is asked only whether anything moved, and queried again the moment something did", async () => {
+        const { world, asked } = github();
+        expect((await asked()).calls).toEqual(["query"]);
+        const first = await asked();
+        expect(first.calls).toEqual(["list 200", "query"]);
+        for (let round = 0; round < 5; round += 1) {
+            expect(await asked()).toEqual({ calls: ["list 304"], listed: first.listed });
+        }
+        // Another account's token hears for itself.
+        expect((await asked({ ...githubProject, account: { ...githubProject.account, token: "another" } })).calls).toEqual(["query"]);
+
+        // A rename moves nothing else on the row: the list still names itself anew.
+        world.issues = [{ number: 74, updated: "2026-12-15T12:28:15Z", title: "Renamed" }];
+        const renamed = await asked();
+        expect([renamed.calls, renamed.listed.issues[0]?.title]).toEqual([["list 200", "query"], "Renamed"]);
+        world.issues = [...world.issues, { number: 75, updated: "2026-12-16T00:00:00Z", title: "Second" }];
+        expect((await asked()).listed.issues).toHaveLength(2);
+        expect((await asked()).calls).toEqual(["list 304"]);
+    });
+
+    it("is queried every time once a pull request opens in it, whose checks move without its row moving", async () => {
+        const { world, asked } = github();
+        await asked();
+        await asked();
+        world.pulls = [80];
+        const opened = await asked();
+        expect([opened.calls, opened.listed.pulls.map((pull) => [pull.number, pull.checks])]).toEqual([["list 200", "query"], [[80, "pending"]]]);
+        world.checks = "FAILURE";
+        const checked = await asked();
+        expect([checked.calls, checked.listed.pulls.map((pull) => pull.checks)]).toEqual([["query"], ["failure"]]);
+        // Closed again, it is back to being asked about.
+        world.pulls = [];
+        expect((await asked()).calls).toEqual(["query"]);
+        expect((await asked()).calls).toEqual(["list 200", "query"]);
+        expect((await asked()).calls).toEqual(["list 304"]);
+    });
+
+    it("is never answered from a query that had not heard yet of what its list already says", async () => {
+        const { world, asked } = github();
+        await asked();
+        world.queried = world.issues;
+        world.issues = [{ number: 74, updated: "2026-12-17T00:00:00Z", title: "Reworded" }];
+        expect((await asked()).listed.issues[0]?.title).toBe("First");
+        world.queried = undefined;
+        const caught = await asked();
+        expect([caught.calls, caught.listed.issues[0]?.title]).toEqual([["list 200", "query"], "Reworded"]);
+        expect((await asked()).calls).toEqual(["list 304"]);
+    });
+
+    it("is asked for its list once where it has none, and queried where the list is refused", async () => {
+        const off = github();
+        off.world.list = 410;
+        await off.asked();
+        expect((await off.asked()).calls).toEqual(["list 410", "query"]);
+        expect((await off.asked()).calls).toEqual(["query"]);
+        const refused = github();
+        refused.world.list = 403;
+        await refused.asked();
+        expect((await refused.asked()).calls).toEqual(["list 403", "query"]);
+        refused.world.list = 200;
+        await refused.asked();
+        expect((await refused.asked()).calls).toEqual(["list 304"]);
+    });
+});
+
 describe("github's security alerts", () => {
     // intentic/intentic's alert 1032 as GitHub answered on 2026-12-22, trimmed; the malware one is GitHub's documented shape.
     const scanned = (number: number, rule: object = { security_severity_level: "high" }) => ({

@@ -34,7 +34,7 @@ import { subscribeFileFrames } from "./file-frames.js";
 import { subscribeRefChanges } from "../git/remote/ref-watch.js";
 import { subscribeRuntimeChanges } from "./runtime-watch.js";
 import { registerPresence, subscribePresence, updatePresence } from "./presence.js";
-import { subscribeCapacityFrames } from "../usage/serviceability/capacity-frames.js";
+import { subscribeCapacityFrames, subscribeUsageFrames } from "../usage/serviceability/capacity-frames.js";
 import { jobSessionLabel } from "../terminal/terminal-session.js";
 import { terminalHelpFor } from "../terminal/terminal-help.js";
 import { createTerminalRoutes } from "../terminal/terminals.routes.js";
@@ -190,7 +190,7 @@ async function* systemEvents(
             }
         }, services.logger),
         // Account plan limits or a provider refusal changed, so every open window's usage ring agrees without polling.
-        services.headroom.onChange((provider, account, usage) => send({ kind: "accountUsage", provider, account, ...(usage === undefined ? {} : { usage }) })),
+        subscribeUsageFrames(services, send, capacity === true),
         services.providerRefusals.onChange((provider, refusals, switchOffs) => send({ kind: "providerRefusal", provider, refusals: [...refusals], switchOffs })),
     );
     // Each provider's judged capacity, for a window that asked (capacity-frames.ts).

@@ -102,7 +102,7 @@ const toolSearchEnv = (credential: HarnessCredential, toolSearch: boolean | unde
 // A spawned child writes its prompt cache at 5 minutes, as Claude Code's own subagents do. A child is a whole CLI session,
 // and the CLI gives a session on a subscription 1-hour writes (CLI 2.1.332: CLAUDE_CODE_PROMPT_CACHE_TTL, "5m" or "1h",
 // above every setting for the main conversation), billed at 2x base input against 1.25x for 5 minutes. A child's own
-// requests come seconds apart and nothing keeps its cache warm once it ends (cache-keepwarm.ts keepableOf), so the hour
+// requests come seconds apart and nothing keeps its cache warm once it ends (keepable-request.ts keepableOf), so the hour
 // is paid for and never read. Only for a first-party credential: elsewhere the CLI writes 5 minutes already.
 // prompt-cache.ts ttlFromCredential infers the same lifetime for the same turns.
 const SPAWNED_CACHE_TTL_ENV = { CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" } as const;

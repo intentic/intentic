@@ -5,7 +5,7 @@ import { computed } from "vue";
 import { laneOfRun, runningTitles, spentOn } from "../../../../models/fleet/useWorkflowRuns";
 import { liveSessions } from "../../../../models/conversations/run/chatRun";
 import { useT } from "@intentic/ui/i18n";
-import { useSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
+import { vSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
 import { runCardKey } from "../../../../models/sandbox/liveMetrics";
 import SessionMetrics from "../../metrics/SessionMetrics.vue";
 import type { CardFit } from "../view/boardGrid";
@@ -63,7 +63,6 @@ const pad = computed(() => {
 const { coarse } = useDevice();
 const HOVER_REVEAL = `opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100`;
 const hoverAction = computed(() => (coarse.value ? `` : HOVER_REVEAL));
-const blade = useSelectionBlade(() => selected);
 const graphAction = computed(() => (coarse.value || selected ? `` : HOVER_REVEAL));
 
 const TONE: Record<WorkflowRun["state"], string> = {
@@ -96,7 +95,7 @@ const TONE: Record<WorkflowRun["state"], string> = {
             // that opens the run's sessions is not one of them.
             stopping ? 'opacity-60' : '',
         ]"
-        :style="blade"
+        v-selection-blade="selected"
         @click="emit(`open`)"
     >
         <!-- A tile card: the glyph, a dot while a step waits on the reader, the name in the hover. -->

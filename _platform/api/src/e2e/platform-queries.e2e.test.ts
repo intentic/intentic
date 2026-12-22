@@ -7,15 +7,18 @@ import { repoRoot } from "@intentic/constants/node";
 import { PrismaClient } from "@intentic/prisma";
 import { e2eTier } from "@intentic/testing/e2e";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { pino } from "pino";
 import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers";
 import { compatHttpRoutes, compatSummaryOf } from "../compat/compat.routes.js";
-import { DAY_MS } from "../durations.js";
+import { configSchema } from "../config.js";
+import { DAY_MS, MINUTE_MS } from "../durations.js";
 import { runRetention } from "../retention.js";
+import { mailUnwatchedSetupFailures } from "../sandbox/setup-failure-email.js";
 
 /* WHAT ONLY POSTGRES DECIDES, on real Postgres: the queries written so the database picks the rows and this process is
  * never handed the whole table. The retention sweep's unclaimed invites and old rows, the compat summary's latest
- * reports, and the index a sign-in finds its account by. Hermetic (Docker only). */
-const tier = e2eTier(`the platform's own SQL on real Postgres: retention, the compat summary, the sign-in lookup`, {
+ * reports, the setup failures owed a mail, and the indexes the frequent lookups go by. Hermetic (Docker only). */
+const tier = e2eTier(`the platform's own SQL on real Postgres: retention, the compat summary, the setup-failure mail, the lookups' indexes`, {
     enabledBy: `INTENTIC_E2E_HERMETIC`,
 });
 
@@ -122,8 +125,47 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         expect(CompatSummarySchema.parse(await served.json())).toEqual(all);
     });
 
-    it(`holds an index on what every sign-in looks its account up by`, async () => {
-        const indexes = await prisma.$queryRaw<{ indexdef: string }[]>`SELECT indexdef FROM pg_indexes WHERE tablename = 'account'`;
-        expect(indexes.map((row) => row.indexdef)).toContainEqual(expect.stringContaining(`("providerId", "accountId")`));
+    it(`mails a setup failure of the last day once, found by when its code ran out`, async () => {
+        await prisma.user.create({ data: { id: `setter`, email: `setter@example.test`, name: `setter`, emailVerified: true } });
+        const ago = (minutes: number): Date => new Date(Date.now() - minutes * MINUTE_MS);
+        const setUp = async (name: string, minutesAgo: number, more: { lastSeenAt?: Date } = {}) => {
+            const digest = createHash(`sha256`).update(name).digest(`hex`);
+            // Claimed five minutes into its code's thirty, failed ten minutes later; made long before, as an owner's other sandboxes are.
+            const failed = [{ check: `docker`, problem: `Docker is not running.`, remedy: `` }];
+            await prisma.sandbox.create({
+                data: {
+                    name,
+                    ownerId: `setter`,
+                    token: name,
+                    tokenDigest: digest,
+                    tunnelId: digest.slice(0, 12),
+                    createdAt: daysAgo(10),
+                    setupCodeClaimedAt: ago(minutesAgo + 10),
+                    setupCodeExpiresAt: ago(minutesAgo - 15),
+                    setupReport: { stage: `preflight`, failed, at: ago(minutesAgo).toISOString() },
+                    ...more,
+                },
+            });
+        };
+        await setUp(`failed`, 23 * 60);
+        await setUp(`failed-long-ago`, 25 * 60);
+        await setUp(`connected-since`, 60, { lastSeenAt: ago(30) });
+        const config = configSchema.parse({ database: { url: `postgres://x` }, betterAuth: { secret: `s` }, webOrigin: `https://app.test` });
+        const logger = pino({ level: `silent` });
+        expect(await mailUnwatchedSetupFailures(prisma, config, logger)).toEqual({ mailed: 1 });
+        expect(await prisma.sandbox.findMany({ where: { setupFailureEmailedAt: { not: null } }, select: { name: true } })).toEqual([{ name: `failed` }]);
+        expect(await mailUnwatchedSetupFailures(prisma, config, logger)).toEqual({ mailed: 0 });
+    });
+
+    it(`holds the indexes the frequent lookups go by, and none that no query reads`, async () => {
+        const columnsOf = async (table: string): Promise<string[]> => {
+            const indexes = await prisma.$queryRaw<{ indexdef: string }[]>`SELECT indexdef FROM pg_indexes WHERE tablename = ${table}`;
+            return indexes.map((row) => row.indexdef.slice(row.indexdef.indexOf(`(`)));
+        };
+        // Every sign-in's account, the setup-failure sweep every two minutes, every upload's sum of the account's blobs.
+        expect(await columnsOf(`account`)).toContain(`("providerId", "accountId")`);
+        expect(await columnsOf(`sandbox`)).toContain(`("setupCodeExpiresAt")`);
+        expect(await columnsOf(`share_blob`)).toContain(`("shareId", size)`);
+        expect(await columnsOf(`share_purge`)).toEqual([`(id)`]);
     });
 });

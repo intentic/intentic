@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { makeRunTmp, removeRunTmp } from "./run-tmp.js";
+import { makeOwnedDir, makeRunTmp, removeRunTmp } from "./run-tmp.js";
 
 let parent: string;
 beforeEach(() => {
@@ -14,8 +14,8 @@ afterEach(() => rmSync(parent, { recursive: true, force: true }));
 const gonePid = (): number => spawnSync(process.execPath, ["--version"]).pid;
 
 // A run's directory as its owner left it, last touched `hoursAgo`; with no pid, one of that name no run made.
-const leftBy = (pid: number | undefined, hoursAgo: number): string => {
-    const dir = mkdtempSync(join(parent, "st"));
+const leftBy = (pid: number | undefined, hoursAgo: number, prefix = "st"): string => {
+    const dir = mkdtempSync(join(parent, prefix));
     mkdirSync(join(dir, "nested"));
     writeFileSync(join(dir, "nested", "fixture"), "x");
     if (pid !== undefined) {
@@ -50,6 +50,24 @@ test("a later run sweeps what a killed run left, and nothing a live or a recent 
 
     expect(existsSync(orphan)).toBe(false);
     expect([recent, live, unowned, others, own].filter((dir) => !existsSync(dir))).toEqual([]);
+});
+
+// 2026-12-22: 14 of these stood on a sandbox's history volume, up to two months old, from tests stopped half-way.
+test("a test's own directory outside the run's is swept by the next of its kind, and by no other", () => {
+    const orphan = leftBy(gonePid(), 2, ".turn-sandbox-");
+    const recent = leftBy(gonePid(), 0, ".turn-sandbox-");
+    const live = leftBy(process.pid, 2, ".turn-sandbox-");
+    // Made before they were named for a process, or by something else altogether: nothing says whose they are.
+    const unowned = leftBy(undefined, 2_000, ".turn-sandbox-");
+    const another = leftBy(gonePid(), 2, ".overlay-probe-");
+    const longer = leftBy(gonePid(), 2, ".turn-sandbox-kept-");
+
+    const own = makeOwnedDir(parent, ".turn-sandbox-");
+
+    expect(existsSync(orphan)).toBe(false);
+    expect([recent, live, unowned, another, longer, own].filter((dir) => !existsSync(dir))).toEqual([]);
+    expect(basename(own)).toMatch(/^\.turn-sandbox-\w{6}$/u);
+    expect(readFileSync(join(own, ".suites-pid"), "utf8")).toBe(String(process.pid));
 });
 
 test("a directory something is still mounted under is left standing, since removing it would empty the mount's source", () => {

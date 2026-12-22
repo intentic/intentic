@@ -1,5 +1,5 @@
 import { isAudioPath, isImagePath } from "./fileQuickLook";
-import { forgetOriginal, picture, rememberOriginal } from "../../../models/workspace/home/thumbnails";
+import { forgetOriginal, holdOriginal, picture, rememberOriginal } from "../../../models/workspace/home/thumbnails";
 import { SHARED_SCOPE } from "../../../app/workspaceScope";
 
 // An attachment's own bytes as an element's source, the file's original (thumbnails.ts); `rememberMedia` seeds an upload.
@@ -17,6 +17,10 @@ export const rememberMedia = (path: string, kind: MediaKind, url: string): void 
     staged.set(path, kind);
     rememberOriginal(path, url);
 };
+
+// The upload landed, so the file can be read back: its URL goes to the picture cache, which revokes it once nothing shows
+// it and the pictures held are past their budget.
+export const mediaLanded = (path: string, url: string, bytes: number): void => holdOriginal(path, url, bytes);
 
 // Drops a path whose staged object URL was just revoked; only ever a file that was never sent.
 export const forgetMedia = (path: string): void => {

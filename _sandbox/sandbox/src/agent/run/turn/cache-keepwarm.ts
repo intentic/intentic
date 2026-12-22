@@ -1,7 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     changedParts,
     type KeepWarm,
@@ -12,25 +10,20 @@ import {
     KEEP_WARM_HOURS,
     KEEP_WARM_MIN_TOKENS,
     KEEP_WARM_RESERVE_PERCENT,
-    type PromptFingerprint,
 } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
 import { spokenByPerson, type TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Services } from "../../../composition.js";
 import { deadlineKind, deadlines, type Deadlines } from "../../../conversations/actor/conversation-deadline.js";
-import { startAnchor } from "../../../conversations/worktrees/isolation.js";
 import type { Holding } from "../../../conversations/actor/conversation-holdings.js";
 import { holdOf, waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import { childrenAtWorkOf } from "../../../conversations/actor/subagent-roster.js";
 import { opt } from "../../../opt.js";
-import type { ProviderDeps } from "../../../runtimes/runtime-table.js";
-import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import { serviceability, type ServiceabilityDeps } from "../../../usage/serviceability/serviceability.js";
-import type { AgentRequest } from "../../providers/agent-request.js";
-import type { WarmReplay } from "../../providers/provider-module.js";
 import { recordFrame } from "../frames/frame-effects.js";
 import { KEYED_PARTS } from "../prompt-fingerprint.js";
 import { costOf } from "../settle/turn-settlement.js";
+import { BUSY_RETRY_MS, KEEPABLE, type Keepable, liveHold, stopColdRequests } from "./keepable-request.js";
 import { withCacheTtl } from "./prompt-cache.js";
 import { sumUsage, type UsageFrame } from "./turn-usage.js";
 import { nextPromptDayAt } from "../../../conversations/actor/conversation-state.js";
@@ -38,22 +31,11 @@ import { nextPromptDayAt } from "../../../conversations/actor/conversation-state
 // Keep-warm: holding an idle conversation's prompt cache open by re-reading it shortly before it expires. This module
 // owns the hold (when it is due, how far it may reach, why it ends); the provider that served the last turn owns the
 // refresh itself and its prices (ProviderModule.warm, runtimes/claude/claude-warm.ts). One name for the fact that a
-// conversation can be kept: `keepable`, in the holding below, in its state (turn.keepable) and on its card
+// conversation can be kept: `keepable`, in its holding (keepable-request.ts), in its state (turn.keepable) and on its card
 // (promptCache.keepableUntil).
-
-// What a settled turn leaves to refresh its cache by: its provider's replay, and what the hold checks it against.
-export interface Keepable extends WarmReplay {
-    readonly provider: AgentProvider;
-    readonly harness: RoutedTurn["harness"];
-    readonly account: string;
-    // The session the turn ended on; a refresh forks it, and a conversation that moved on has nothing here to keep.
-    readonly sessionId: string;
-    readonly fingerprint: PromptFingerprint | undefined;
-}
 
 export type KeepWarmDeps = ServiceabilityDeps & Pick<Services, "agents" | "conversations" | "headroom" | "logger" | "usage">;
 
-const KEEPABLE: Holding<Keepable> = { name: "keepable" };
 const REFRESHING: Holding<AbortController> = { name: "keep-warm refreshes", dropped: (controller) => controller.abort() };
 // A hold armed because its conversation's subagents were at work, and the person's own hold it falls back to once none
 // is (after a turn they asked for, with allowance to spare), else nothing. Any other arming or stop clears it.
@@ -68,8 +50,6 @@ const DUE = deadlineKind("keep-warm");
 export const MAX_WARM_PER_ACCOUNT = 3;
 
 const HOUR_MS = 3_600_000;
-// A look that found a turn about to start, whose own requests keep the cache, looks again this much later.
-const BUSY_RETRY_MS = 15_000;
 // What a hold for working subagents asks for: no end of its own, so the cap (what refreshing is worth, and midnight)
 // sets it, and the subagents finishing ends it sooner.
 const SUBAGENTS_REACH_MS = 24 * HOUR_MS;
@@ -77,57 +57,7 @@ const SUBAGENTS_REACH_MS = 24 * HOUR_MS;
 const dueOf = (deps: Pick<KeepWarmDeps, "conversations" | "logger">): Deadlines =>
     deadlines(deps.conversations, DUE, (conversationId, error) => deps.logger.warn({ err: error, conversationId }, "keep-warm: tending a hold failed"));
 
-/**
- * What a settled turn leaves to keep its cache by, or undefined: a spawned child, a runtime or provider that cannot, a
- * credential it cannot spend, or a turn whose placement ended under it (its mount anchor gone, so its execution no
- * longer stands). Asked in the turn's `finally`, before it is settled, so it never throws: keeping a cache is a nicety,
- * and a refusal here must not keep the turn from being settled, nor have it reported as that refusal.
- */
-export const keepableOf = (
-    deps: ProviderDeps & Pick<Services, "providerModules" | "logger">,
-    turn: {
-        readonly input: RoutedTurn;
-        readonly request: AgentRequest;
-        readonly account: string | undefined;
-        readonly sessionId: string | undefined;
-        readonly fingerprint: PromptFingerprint | undefined;
-        readonly spawned: boolean;
-    },
-): Keepable | undefined => {
-    const { input, request, account, sessionId } = turn;
-    if (turn.spawned || account === undefined || sessionId === undefined || !capabilitiesOf(input.agent, input.harness).warm) {
-        return undefined;
-    }
-    let replay: WarmReplay | undefined;
-    try {
-        replay = deps.providerModules.find((module) => module.id === input.agent)?.warm?.keepable(deps, { request, account, sessionId, anchor: startAnchor });
-    } catch (error) {
-        deps.logger.warn({ err: error, conversationId: input.conversationId }, "keep-warm: the settled turn's cache cannot be kept");
-        return undefined;
-    }
-    return replay === undefined ? undefined : { ...replay, provider: input.agent, harness: input.harness, account, sessionId, fingerprint: turn.fingerprint };
-};
-
-/** Files a settled turn's keepable, or forgets the last one when this turn left nothing to keep; the conversation's state says which, with the refreshes its provider's prices allow. */
-export const noteKeepable = (deps: Pick<Services, "conversations" | "providerModules">, conversationId: string, keepable: Keepable | undefined): void => {
-    const { conversations } = deps;
-    const ttlMs = conversations.state(conversationId)?.turn.promptCache?.ttlMs;
-    const warm = keepable === undefined ? undefined : deps.providerModules.find((module) => module.id === keepable.provider)?.warm;
-    if (keepable === undefined || warm === undefined || ttlMs === undefined) {
-        conversations.holdings(KEEPABLE).drop(conversationId);
-        conversations.send(conversationId, { kind: "keepable-noted", keepable: undefined });
-        return;
-    }
-    conversations.holdings(KEEPABLE).hold(conversationId, conversationId, keepable);
-    conversations.send(conversationId, { kind: "keepable-noted", keepable: { budget: warm.budget(ttlMs) } });
-};
-
 export type KeepWarmAnswer = { readonly ok: true } | { readonly refused: string };
-
-const liveHold = (deps: Pick<KeepWarmDeps, "conversations">, conversationId: string): KeepWarm | undefined => {
-    const kept = deps.conversations.state(conversationId)?.keepWarm;
-    return kept?.ended === undefined ? kept : undefined;
-};
 
 // The next instant this hold needs looking at: its refresh, or the moment it ends by itself, whichever comes first.
 const nextLookAt = (cache: { readonly at: number; readonly ttlMs: number }, kept: KeepWarm): number =>
@@ -193,14 +123,16 @@ const arm = (deps: KeepWarmDeps, conversationId: string, until: number, now: num
     const keepable = conversations.holdings(KEEPABLE).get(conversationId);
     const state = conversations.state(conversationId);
     const budget = state?.turn.keepable?.budget;
-    if (keepable === undefined || budget === undefined) {
+    const cache = state?.turn.promptCache;
+    const cold = cache === undefined || cache.at + cache.ttlMs <= now;
+    // A cold cache's request is let go (releaseColdRequest), which is not the same as never having had one.
+    if (budget === undefined || (keepable === undefined && !cold)) {
         return { refused: "Nothing to keep warm: the last turn here was not one this sandbox can replay (a Claude subscription turn), or the sandbox restarted since." };
     }
     if (state?.phase.kind === "running") {
         return { refused: "A turn is running, and its own requests keep the cache warm." };
     }
-    const cache = state?.turn.promptCache;
-    if (cache === undefined || cache.at + cache.ttlMs <= now) {
+    if (keepable === undefined || cold) {
         return { refused: "The cache is already cold: keeping it warm now would pay the whole re-read up front." };
     }
     // A live hold's refreshes count against the same budget, so re-arming cannot outrun what one cold resume is worth.
@@ -553,14 +485,8 @@ export const tendKeepWarm = async (deps: KeepWarmDeps, conversationId: string, n
 /** When this conversation's hold is next looked at; undefined when nothing is set. */
 export const keepWarmDueOf = (deps: Pick<KeepWarmDeps, "conversations" | "logger">, conversationId: string): number | undefined => dueOf(deps).at(conversationId);
 
-/** Clears every hold's deadline, for a daemon shutting down; the holds themselves go with the process. */
-export const stopKeepWarm = (deps: Pick<KeepWarmDeps, "conversations" | "logger">): void => dueOf(deps).clearAll();
-
-// A turn's first cache reading names the hold it picked up, which the transcript turns into its receipt.
-export const keptWarmOf = (services: Pick<Services, "conversations">, conversationId: string, event: AgentEvent): AgentEvent => {
-    if (event.kind !== "prompt_cache") {
-        return event;
-    }
-    const kept = services.conversations.state(conversationId)?.turn.keptWarm;
-    return kept === undefined ? event : { ...event, kept };
+/** Clears every deadline here, for a daemon shutting down; the holds and requests themselves go with the process. */
+export const stopKeepWarm = (deps: Pick<KeepWarmDeps, "conversations" | "logger">): void => {
+    dueOf(deps).clearAll();
+    stopColdRequests(deps);
 };

@@ -172,8 +172,9 @@ export const mailUnwatchedSetupFailures = async (
             daemonUrl: null,
             // A machine of ours reports its own state; this is about a computer of the owner's.
             hosted: { is: null },
-            // Storing a report updates the row, so a row untouched for longer holds no failure young enough to mail.
-            updatedAt: { gt: new Date(now.getTime() - SETUP_FAILURE_MAX_AGE_MS) },
+            // A report is only taken while its code lives, so a code that ran out longer ago holds no failure young enough
+            // to mail. Indexed, unlike anything a check-in writes: every sandbox writes one hourly.
+            setupCodeExpiresAt: { gt: new Date(now.getTime() - SETUP_FAILURE_MAX_AGE_MS) },
         },
         select: {
             id: true,

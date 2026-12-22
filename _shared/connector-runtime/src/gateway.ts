@@ -12,7 +12,7 @@ import {
     ListenerDeliverSchema,
     type ListenerGatewayPhase,
     type ListenerStatus,
-} from "@intentic/sandbox-contract/listener-protocol";
+} from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { extensionGatewayUrlFile } from "@intentic/sandbox-contract/workspace-state";
 import { createDaemonClient } from "./daemon.js";
 import { type DeliveryReceipts, deliveryReceipts } from "./durable/delivery-receipts.js";

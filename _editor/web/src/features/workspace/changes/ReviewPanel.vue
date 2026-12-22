@@ -57,7 +57,7 @@ import {
 import { draftRunning } from "../../../models/changes/landedDraft";
 import { unfinishedMark } from "../../../models/agent-status/agentStatus-chips";
 import { currentAction } from "../../../models/agent-status/agentStatus-meta";
-import { useSelectionBlade } from "../../../models/fleet/board/selectionBlade";
+import { vSelectionBlade } from "../../../models/fleet/board/selectionBlade";
 import { diffRawUrls } from "../../../models/workspace/changes/diffRaw";
 import { repoOfPath, turnWrites } from "../../../models/workspace/files/liveWrites";
 import { ahead, behind, syncable, unpublished } from "../../../models/workspace/push/outgoingWork";
@@ -146,8 +146,6 @@ const commitPlaceholder = computed(() => (mobile.value ? t(`workspace.reviewPane
 const legend = computed(() => summarizeOrigins(scannable.value));
 // Seeded from the standing ask (namedAfter), so reopening the panel restores the filter; "you" never travels, since it names no ask.
 const originFilter = ref<string | undefined>(namedAfter.value);
-// The lit FROM chip sweeps the session card's blade, fresh on each click (selectionBlade.ts).
-const originBlade = useSelectionBlade(() => originFilter.value);
 // Retires the filter (and its ask) once the named session has no work left in the tree; immediate, since a
 // restored filter has to be checked the moment this panel opens. An empty (still-loading) review retires nothing.
 watch(
@@ -1304,7 +1302,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     originFilter === entry.id ? ['chip-blade border-current/30', originHue(entry.id).chip] : 'border-line bg-transparent',
                     originFilter !== undefined && originFilter !== entry.id ? 'opacity-40' : '',
                 ]"
-                :style="originFilter === entry.id ? originBlade : undefined"
+                v-selection-blade="originFilter === entry.id"
                 :disabled="changes.actionBusy.value"
                 @click="toggleOrigin(entry.id)"
                 @mouseenter="showOrigins($event, [entry.id])"
@@ -1358,7 +1356,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                 type="button"
                 class="shrink-0"
                 :class="[ui.chip({ on: originFilter === YOURS }), originFilter === YOURS ? 'chip-blade' : 'border-line bg-transparent', originFilter !== undefined && originFilter !== YOURS ? 'opacity-40' : '']"
-                :style="originFilter === YOURS ? originBlade : undefined"
+                v-selection-blade="originFilter === YOURS"
                 :disabled="changes.actionBusy.value"
                 :aria-pressed="originFilter === YOURS"
                 @click="toggleOrigin(YOURS)"

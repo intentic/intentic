@@ -339,6 +339,35 @@ test("gitlab listRuns falls back to the commits join only for pipelines the jobs
     expect(calls.some((call) => call.url.includes("/repository/commits?all=true"))).toBe(true);
 });
 
+// 2026-12-22: the same for each of the reads a GitLab run list is made of, with no call more than it made.
+test("gitlab listRuns downloads only the lists that moved, and still says what moved", async () => {
+    const answers: Record<string, unknown> = {
+        "/pipelines?": gitlabPipelines,
+        "/jobs?": [projectJob(42, "sha-a", "feat: draw the job graph")],
+        "/repository/commits": [{ id: "sha-b", title: "fix: the build", author_name: "Grace Hopper", message: "a long body" }],
+    };
+    const statuses: number[] = [];
+    const forge = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        const body = JSON.stringify(Object.entries(answers).find(([path]) => String(input).includes(path))?.[1]);
+        const etag = `W/"${Bun.hash(body)}"`;
+        const same = new Headers(init?.headers).get("if-none-match") === etag;
+        statuses.push(same ? 304 : 200);
+        return new Response(same ? null : body, { status: same ? 304 : 200, headers: { etag } });
+    };
+    const listed = async () => {
+        const runs = await forgeClientFor("gitlab", forge).listRuns(gitlabProject, 15);
+        return { runs, statuses: statuses.splice(0) };
+    };
+    const first = await listed();
+    expect(first.statuses).toEqual([200, 200, 200]);
+    expect(first.runs.map((run) => run.title)).toEqual(["feat: draw the job graph", "fix: the build"]);
+    expect(await listed()).toEqual({ runs: first.runs, statuses: [304, 304, 304] });
+
+    answers["/pipelines?"] = [{ ...gitlabPipelines[0], status: "failed" }, gitlabPipelines[1]];
+    const moved = await listed();
+    expect([moved.statuses, moved.runs[0]?.status]).toEqual([[200, 304, 304], "failed"]);
+});
+
 test("gitlab listRuns still lists when both enrichments are refused", async () => {
     // Neither enrichment endpoint is scripted; unscripted calls answer 404 and the list must survive that.
     const runs = await forgeClientFor("gitlab", scriptedFetch({ "GET /pipelines?": gitlabPipelines }, [])).listRuns(gitlabProject, 15);

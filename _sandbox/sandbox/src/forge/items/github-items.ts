@@ -1,10 +1,11 @@
-import type { ForgeChecks, ForgeComment, ForgeDiffStat, ForgeIssue, ForgeMergeable, ForgeMergeResponse, ForgePull, ForgeReview } from "@intentic/sandbox-contract/schemas/forge";
+import type { ForgeChecks, ForgeComment, ForgeDiffStat, ForgeIssue, ForgeItemsResponse, ForgeMergeable, ForgeMergeResponse, ForgePull, ForgeReview } from "@intentic/sandbox-contract/schemas/forge";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import { type FetchFn, githubHeaders, json, posted } from "../http.js";
 import type { ForgeProject } from "../projects.js";
 import { CiRefused, throwOn } from "../refusals.js";
 import { githubAlerts } from "./github-alerts.js";
+import { whileStill } from "./github-still.js";
 import { type ForgeItemsClient, ITEMS_READ, type MergeAsk } from "./items-client.js";
 
 // GITHUB'S ISSUES AND PULL REQUESTS: what is open in one GraphQL query (a pull request's checks, review and
@@ -167,27 +168,30 @@ export const githubItems = (fetchFn: FetchFn): ForgeItemsClient => {
         return known;
     };
 
+    // What is open, in one query.
+    const queried = async (project: ForgeProject): Promise<ForgeItemsResponse> => {
+        const [owner = "", name = ""] = project.project.split("/");
+        const answer = ItemsAnswerSchema.parse(
+            await json<unknown>(
+                await fetchFn(`${project.account.apiBase}/graphql`, posted(githubHeaders(project.account.token), { query: ITEMS_QUERY, variables: { owner, name, first: ITEMS_READ } })),
+                "GitHub's open issues and pull requests",
+            ),
+        );
+        const repository = answer.data?.repository;
+        if (repository === undefined || repository === null) {
+            throw new CiRefused("GitHub's open issues and pull requests", 200, (answer.errors ?? []).map((error) => error.message).join("; ") || "no such repository");
+        }
+        const issues = repository.issues.nodes.flatMap((node) => (node === null ? [] : [issueOf(node)]));
+        const pulls = repository.pullRequests.nodes.flatMap((node) => (node === null ? [] : [pullOf(node)]));
+        return { issues, pulls, truncated: repository.issues.totalCount > issues.length || repository.pullRequests.totalCount > pulls.length };
+    };
+
     return {
         login: async (account) => {
             const answer = await json<unknown>(await fetchFn(`${account.apiBase}/user`, { headers: githubHeaders(account.token) }), "GitHub's own account");
             return z.object({ login: z.string() }).parse(answer).login;
         },
-        list: async (project) => {
-            const [owner = "", name = ""] = project.project.split("/");
-            const answer = ItemsAnswerSchema.parse(
-                await json<unknown>(
-                    await fetchFn(`${project.account.apiBase}/graphql`, posted(githubHeaders(project.account.token), { query: ITEMS_QUERY, variables: { owner, name, first: ITEMS_READ } })),
-                    "GitHub's open issues and pull requests",
-                ),
-            );
-            const repository = answer.data?.repository;
-            if (repository === undefined || repository === null) {
-                throw new CiRefused("GitHub's open issues and pull requests", 200, (answer.errors ?? []).map((error) => error.message).join("; ") || "no such repository");
-            }
-            const issues = repository.issues.nodes.flatMap((node) => (node === null ? [] : [issueOf(node)]));
-            const pulls = repository.pullRequests.nodes.flatMap((node) => (node === null ? [] : [pullOf(node)]));
-            return { issues, pulls, truncated: repository.issues.totalCount > issues.length || repository.pullRequests.totalCount > pulls.length };
-        },
+        list: (project) => whileStill(fetchFn, project, () => queried(project)),
         read: async (project, kind, number) => {
             const comments = (await get(project, `/issues/${number}/comments?per_page=${ITEMS_READ}`, z.array(CommentSchema), "GitHub's comments")).map(commentOf);
             if (kind === "issue") {

@@ -61,8 +61,9 @@ into batches, each one row and one agent:
 ## What a round reads, and what it becomes
 
 Every five minutes, and within a minute of a nudge, the backend lists each mapped repository's open issues and pull
-requests once (`/forge/items`: one GraphQL query on GitHub, two lists and up to 30 merge request details on GitLab;
-at most 100 of each, and the repository says so when more are open). It joins the failing runs the CI cache knows, and
+requests once (`/forge/items`: one GraphQL query on GitHub, or, where no pull request is open and nothing moved since,
+one REST list that answers 304; two lists and up to 30 merge request details on GitLab; at most 100 of each, and the
+repository says so when more are open). It joins the failing runs the CI cache knows, and
 reads the local git log for commits whose message says `Fixes #N` (`src/server/fixed-by.ts`), noting whether the
 remote has them yet. `src/server/lanes.ts` turns each item into a **lane**, the decision that matters most:
 

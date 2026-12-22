@@ -12,6 +12,7 @@ import type { Hello, SystemEvent } from "@intentic/sandbox-contract/events/syste
 import { projectRemoteDir } from "@intentic/sandbox-contract/ids/project-dir";
 import { ROUTE_ADDRESSES } from "@intentic/sandbox-contract";
 import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
+import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { createApp } from "../app.js";
 
 import { createLogger } from "../logger.js";
@@ -31,6 +32,7 @@ import { MAX_BACKLOG_FRAMES } from "../seams/frame-backlog.js";
 import { connectedCount } from "./presence.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { version } from "../version.js";
+import type { ChangeListener } from "../usage/headroom.js";
 import { memoryProviderRefusalStore } from "../usage/provider-refusals.js";
 
 // System routes, driven over the daemon's HTTP surface as the browser does. Fakes and the client are shared
@@ -944,6 +946,57 @@ test("events: a connection asking for capacity is sent each provider's judged ca
         });
         const unasked = await kindsUntil(false, (frame) => frame.kind === "heartbeat");
         expect(unasked.filter((frame) => frame.kind === "capacity")).toEqual([]);
+    } finally {
+        controller.abort();
+    }
+});
+
+// 2026-12-22: each window was sent every reading of every account, though nearly all said what the last one had. A window
+// that takes capacity is sent the reading again with it, age and all, so only one that takes none still needs those.
+test("events: a reading whose clock alone moved is not sent to a connection that takes capacity, and is to one that does not", async () => {
+    const usage = (utilization: number, measuredAt: number): AccountUsage => ({
+        groups: [{ id: "plan", gates: "all", windows: [{ id: "plan:7d", utilization, periodSeconds: 604_800, resetsAt: 1_900_000_000, gates: "all" }] }],
+        measuredAt,
+    });
+    const listeners = new Set<ChangeListener>();
+    const bag = services();
+    const client = clientFor(createApp({
+        ...bag,
+        headroom: {
+            ...bag.headroom,
+            onChange: (listener) => {
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+            },
+        },
+    }));
+    const controller = new AbortController();
+    try {
+        for (const capacity of [true, false]) {
+            const frames = (await client.system.events(capacity ? { capacity: "true" } : {}, { signal: controller.signal }))[Symbol.asyncIterator]();
+            const next = async (): Promise<number | undefined> => {
+                for (;;) {
+                    const { value, done } = await frames.next();
+                    if (done === true) {
+                        return undefined;
+                    }
+                    if (value.kind === "accountUsage") {
+                        return value.usage?.measuredAt;
+                    }
+                }
+            };
+            await frames.next();
+            const first = next();
+            await waitFor(() => expect(listeners.size).toBeGreaterThan(0));
+            const read = (now: AccountUsage, replaced?: AccountUsage) => listeners.forEach((listener) => listener("claude", "a", now, replaced));
+            read(usage(40, 1_000));
+            read(usage(40, 2_000), usage(40, 1_000));
+            read(usage(41, 3_000), usage(40, 2_000));
+            const heard = [await first, await next(), ...(capacity ? [] : [await next()])];
+            expect(heard).toEqual(capacity ? [1_000, 3_000] : [1_000, 2_000, 3_000]);
+            await frames.return?.(undefined);
+            listeners.clear();
+        }
     } finally {
         controller.abort();
     }

@@ -128,6 +128,17 @@ export const mintSetupCodeFor = async (
  * stamps `removedAt`) lets the code go to another machine, which is how a person moves a sandbox they set up in the
  * wrong place. */
 
+// What the claim reads of the row.
+export const SETUP_CLAIM_COLUMNS = {
+    id: true,
+    token: true,
+    setupCodeExpiresAt: true,
+    setupCodeClaimedAt: true,
+    setupClaimedBy: true,
+    setupPayload: true,
+    removedAt: true,
+} satisfies Prisma.SandboxSelect;
+
 export type HeldClaimer = SetupClaimer & { readonly at: string };
 
 // One form field, trimmed and held to the contract's bounds; dropped when it is not one.

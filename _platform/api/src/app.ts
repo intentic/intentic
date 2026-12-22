@@ -28,9 +28,9 @@ import { identityField, isTombstoned } from "./sandbox/recovery.js";
 import { identityKeyOf } from "./sign-in.js";
 import { identityKeyPqOf } from "./token-signing/hybrid-keys.js";
 import { announcedCopyOf, noteAnnounce, seenCopiesOf } from "./sandbox/announce/announce-copies.js";
-import { announcedRow } from "./sandbox/announce/announce-row.js";
+import { ANNOUNCE_COLUMNS, announcedRow } from "./sandbox/announce/announce-row.js";
 import { announceActive } from "./sandbox/active/active-host-announce.js";
-import { claimerOf, heldClaimerOf, namesMachine, secondMachine } from "./sandbox/setup-code.js";
+import { claimerOf, heldClaimerOf, namesMachine, secondMachine, SETUP_CLAIM_COLUMNS } from "./sandbox/setup-code.js";
 import { recoveryHttpRoutes } from "./sandbox/recovery.routes.js";
 import { sandboxUsageHttpRoutes } from "./usage/sandbox-usage.routes.js";
 import type { Config } from "./config.js";
@@ -165,7 +165,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         if (form === undefined) {
             return kit.refuse(400, `missing code`);
         }
-        const sandbox = await prisma.sandbox.findUnique({ where: { setupCode: form.code } });
+        const sandbox = await prisma.sandbox.findUnique({ where: { setupCode: form.code }, select: SETUP_CLAIM_COLUMNS });
         if (!sandbox || !sandbox.setupCodeExpiresAt || sandbox.setupCodeExpiresAt < new Date()) {
             return kit.refuse(404, `setup code invalid or expired`);
         }
@@ -218,7 +218,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         if (body === undefined) {
             return kit.refuse(400, `malformed report: a setup report names its live code, its stage and what failed`);
         }
-        const sandbox = await prisma.sandbox.findUnique({ where: { setupCode: body.code } });
+        const sandbox = await prisma.sandbox.findUnique({ where: { setupCode: body.code }, select: { id: true, setupCodeExpiresAt: true } });
         if (!sandbox || !sandbox.setupCodeExpiresAt || sandbox.setupCodeExpiresAt < new Date()) {
             return kit.refuse(404, `setup code invalid or expired`);
         }
@@ -259,7 +259,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         // `hosted` rides along: a hosted machine's address is ours by construction, and its row is what says so.
         const sandbox = await prisma.sandbox.findUnique({
             where: { tokenDigest: sha256Hex(token) },
-            include: { hosted: { select: { id: true } } },
+            select: ANNOUNCE_COLUMNS,
         });
         if (!sandbox) {
             const tunnelId = sandboxIdFromToken(token);
@@ -403,7 +403,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
             return kit.refuse(400, `malformed report`);
         }
         const report: BootReport = { ...body, at: new Date().toISOString() };
-        const sandbox = await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) } });
+        const sandbox = await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true } });
         if (!sandbox) {
             return kit.refuse(404, `unknown sandbox`);
         }
@@ -455,7 +455,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         if (token === undefined) {
             return { error: `missing token`, status: 400 };
         }
-        const sandbox = await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) } });
+        const sandbox = await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { token: true } });
         if (!sandbox) {
             return { error: `unknown sandbox`, status: 404 };
         }

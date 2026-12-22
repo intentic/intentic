@@ -1,17 +1,20 @@
 import { spawn, spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SendOptions } from "@cursor/sdk";
 import { HISTORY_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { makeOwnedDir } from "@intentic/testing/owned-dir";
 import { requires } from "@intentic/testing/requires";
 import type { Logger } from "pino";
 import { createTurnIsolation, startAnchor } from "../../conversations/worktrees/isolation.js";
-import { type CursorHost, type CursorRuntimeSpawn, namespacedHost, runtimeCommand } from "./cursor-host.js";
-import type { CodedError } from "./cursor-runtime-protocol.js";
+import { type CursorHost, type CursorRuntimeSpawn, namespacedHost, type RuntimeProcess, runtimeCommand } from "./cursor-host.js";
+import type { CodedError, HostMessage } from "./cursor-runtime-protocol.js";
 
 // The real runtime process (cursor-agent-runtime.ts) under node, driving a stand-in SDK module that reports what the
 // process it runs in sees: its cwd, a marker file under the cwd, the tool answer it got back from the daemon. The
@@ -119,6 +122,83 @@ test("a runtime that cannot start fails the turn with what it said, rather than 
     await expect(host(undefined, { apiKey: "key", local: { cwd: scratch } })).rejects.toThrow(/no-such-sdk/);
 });
 
+describe("a runtime asked to close", () => {
+    // A runtime process that opens its agent and answers `close` when the test says so, never on its own; `exits` is its end.
+    class Runtime extends EventEmitter implements RuntimeProcess {
+        readonly stdout = null;
+        readonly stderr = null;
+        connected = true;
+        exitCode: number | null = null;
+        readonly signalCode = null;
+        readonly signals: NodeJS.Signals[] = [];
+        private closing: number | undefined;
+        send(message: HostMessage): boolean {
+            if (message.kind === "call" && message.call.method === "open") {
+                this.reply(message.seq, { agentId: "agent-1" });
+            } else if (message.kind === "call") {
+                this.closing = message.seq;
+            }
+            return true;
+        }
+        reply(seq: number, value: unknown): void {
+            queueMicrotask(() => this.emit("message", { kind: "reply", seq, ok: true, value }));
+        }
+        answersClose(): void {
+            this.reply(this.closing ?? -1, null);
+        }
+        exits(): void {
+            this.exitCode = 0;
+            this.emit("exit", 0, null);
+        }
+        disconnect(): void {
+            this.connected = false;
+        }
+        kill(signal: NodeJS.Signals): boolean {
+            this.signals.push(signal);
+            return true;
+        }
+    }
+
+    const closing = async (): Promise<Runtime> => {
+        const runtime = new Runtime();
+        const host = namespacedHost({ namespace: { pid: 1, cwd: scratch }, sdk, sdkEntry, spawnDepth: 0, logger, spawn: () => runtime, command });
+        (await host(undefined, { apiKey: "key", local: { cwd: scratch } })).close();
+        return runtime;
+    };
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test("and never answering is ended after the grace", async () => {
+        const runtime = await closing();
+        await advanceTimersByTimeAsync(9_000);
+        expect(runtime.signals).toEqual([]);
+        await advanceTimersByTimeAsync(1_000);
+        expect(runtime.signals).toEqual(["SIGTERM"]);
+    });
+
+    test("gets the whole grace again once it answered, and is left alone when it exits", async () => {
+        const slow = await closing();
+        await advanceTimersByTimeAsync(9_000);
+        slow.answersClose();
+        await advanceTimersByTimeAsync(9_000);
+        expect([slow.connected, slow.signals]).toEqual([false, []]);
+        await advanceTimersByTimeAsync(1_000);
+        expect(slow.signals).toEqual(["SIGTERM"]);
+
+        const gone = await closing();
+        gone.answersClose();
+        await advanceTimersByTimeAsync(1_000);
+        gone.exits();
+        await advanceTimersByTimeAsync(60_000);
+        expect(gone.signals).toEqual([]);
+    });
+});
+
 const namespace = requires(
     existsSync(HISTORY_ROOT) && spawnSync("unshare", ["--mount", "--propagation", "private", "true"], { timeout: 10_000 }).status === 0,
     `CAP_SYS_ADMIN (unshare --mount) and the history volume at ${HISTORY_ROOT}`,
@@ -127,7 +207,7 @@ const namespace = requires(
 );
 
 test.skipIf(!namespace.runs)(namespace.title("an anchored Cursor turn's SDK runs at the workspace root, and that root is its own worktree"), async () => {
-    const base = await mkdtemp(join(HISTORY_ROOT, ".cursor-host-"));
+    const base = makeOwnedDir(HISTORY_ROOT, ".cursor-host-");
     const root = join(base, "work");
     const history = join(base, "history");
     const worktree = join(history, "worktrees", "conv-1");

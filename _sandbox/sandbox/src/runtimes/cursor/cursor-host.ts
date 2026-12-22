@@ -115,7 +115,7 @@ export const runtimeCommand = (): { readonly file: string; readonly args: readon
         : { file: process.execPath, args: [entry] };
 };
 
-// How long a closing runtime gets to settle its local store after the close call before it is killed.
+// How long a closing runtime gets to answer the close call, and then again to settle its local store, before it is killed.
 const CLOSE_GRACE_MS = 10_000;
 
 // An error that crossed as its message and class, made an instance of the same SDK class again so the adapter's
@@ -130,6 +130,29 @@ const rebuilt = (error: WireError, sdk: SdkErrors): Error => {
 
 const wireTools = (tools: Record<string, SDKCustomTool>): WireTool[] =>
     Object.entries(tools).map(([name, { execute: _execute, ...advertised }]) => ({ name, ...advertised }));
+
+// The agent is closed in the runtime first (`closed` settles when it answered), then the channel, which lets the runtime
+// exit on its own; the kill is for a runtime that does not, and reaches its whole group: SIGTERM past the grace, SIGKILL
+// past another. Counted from the call as well as from its answer: one that never answered was left to the reaper
+// (2026-12-22).
+const closeRuntime = (child: RuntimeProcess, closed: Promise<unknown>): void => {
+    let kill: NodeJS.Timeout | undefined;
+    const killPastGrace = (): void => {
+        clearTimeout(kill);
+        if (child.exitCode === null && child.signalCode === null) {
+            kill = setTimeout(() => stopTree(child), CLOSE_GRACE_MS);
+            kill.unref();
+        }
+    };
+    child.once("exit", () => clearTimeout(kill));
+    killPastGrace();
+    void closed.finally(() => {
+        if (child.connected) {
+            child.disconnect();
+        }
+        killPastGrace();
+    });
+};
 
 interface RuntimeChannel {
     readonly call: <M extends CallMethod>(call: Extract<HostCall, { method: M }>) => Promise<CallResults[M]>;
@@ -221,8 +244,6 @@ const runtimeChannel = (child: RuntimeProcess, tools: Record<string, SDKCustomTo
         });
     };
 
-    const running = (): boolean => child.exitCode === null && child.signalCode === null;
-
     return {
         call,
         onDelta: (run, listener) => {
@@ -230,23 +251,8 @@ const runtimeChannel = (child: RuntimeProcess, tools: Record<string, SDKCustomTo
                 deltas.set(run, listener);
             }
         },
-        // The agent is closed in the runtime first, then the channel, which lets the runtime exit on its own; the kill
-        // is for a runtime that does not, and reaches its whole group: SIGTERM past the grace, SIGKILL past another.
-        close: () => {
-            void call({ method: "close" })
-                .catch((error) => logger.debug({ err: error }, "cursor runtime: the agent did not close, disconnecting it anyway"))
-                .finally(() => {
-                    if (child.connected) {
-                        child.disconnect();
-                    }
-                    if (!running()) {
-                        return;
-                    }
-                    const kill = setTimeout(() => stopTree(child), CLOSE_GRACE_MS);
-                    kill.unref();
-                    child.once("exit", () => clearTimeout(kill));
-                });
-        },
+        close: () =>
+            closeRuntime(child, call({ method: "close" }).catch((error) => logger.debug({ err: error }, "cursor runtime: the agent did not close, disconnecting it anyway"))),
     };
 };
 

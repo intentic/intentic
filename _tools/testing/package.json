@@ -23,6 +23,10 @@
             "types": "./src/requires.ts",
             "default": "./src/requires.ts"
         },
+        "./owned-dir": {
+            "types": "./src/suites/run-tmp.ts",
+            "default": "./src/suites/run-tmp.ts"
+        },
         "./real-failures": {
             "types": "./src/real-failures.ts",
             "default": "./src/real-failures.ts"

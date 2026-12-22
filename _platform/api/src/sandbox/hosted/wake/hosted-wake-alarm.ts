@@ -23,6 +23,8 @@ export const HOSTED_WAKE_GIVE_UP_MS = 24 * 3_600_000;
 // Refusals no retry answers: a suspended owner, spent hours (they come back on the 1st), a machine that is gone.
 export const FINAL_REFUSALS: ReadonlySet<string> = new Set(["FORBIDDEN", "PAYMENT_REQUIRED", "NOT_FOUND"]);
 
+const retryableAt = (now: Date) => ({ OR: [{ scheduledWakeRetryAt: null }, { scheduledWakeRetryAt: { lte: now } }] });
+
 const retryDelay = (deadline: Date, now: Date): number =>
     Math.min(HOSTED_WAKE_RETRY_CEILING_MS, Math.max(HOSTED_WAKE_RETRY_MS, now.getTime() - deadline.getTime()));
 
@@ -69,6 +71,14 @@ export const hostedWakeAlarmRoutes = ({ prisma, config }: { readonly prisma: Pri
     return app;
 };
 
+// The alarms a pass at `now` may try: due within the lead, and past the retry a failed or booting start set.
+const dueAlarms = (now: Date): Prisma.SandboxWhereInput => ({
+    removedAt: null,
+    hosted: { isNot: null },
+    scheduledWakeAt: { lte: new Date(now.getTime() + HOSTED_WAKE_LEAD_MS) },
+    ...retryableAt(now),
+});
+
 // The database is the clock's durable owner: a platform restart loses no alarm. Claim each attempt before its wake,
 // leave the alarm until the ready daemon retracts it, and retry a failed start with backoff without replaying turns.
 // Alarms never tried go first, so a row that keeps failing cannot hold the rest behind it.
@@ -77,9 +87,8 @@ export const runHostedWakeAlarms = async (
     now = new Date(),
     wake: typeof wakeHostedSandbox = wakeHostedSandbox,
 ): Promise<void> => {
-    const retryable = { OR: [{ scheduledWakeRetryAt: null }, { scheduledWakeRetryAt: { lte: now } }] };
     const sandboxes = await context.prisma.sandbox.findMany({
-        where: { removedAt: null, hosted: { isNot: null }, scheduledWakeAt: { lte: new Date(now.getTime() + HOSTED_WAKE_LEAD_MS) }, ...retryable },
+        where: dueAlarms(now),
         include: { hosted: true, owner: { select: { email: true } } },
         orderBy: [{ scheduledWakeRetryAt: { sort: "asc", nulls: "first" } }, { scheduledWakeAt: "asc" }],
         take: 64,
@@ -101,7 +110,7 @@ export const runHostedWakeAlarms = async (
                 continue;
             }
             const claimed = await context.prisma.sandbox.updateMany({
-                where: { ...unchanged, ...retryable },
+                where: { ...unchanged, ...retryableAt(now) },
                 data: { scheduledWakeRetryAt: new Date(now.getTime() + retryDelay(deadline, now)) },
             });
             if (claimed.count === 0) {
@@ -126,11 +135,14 @@ export const startHostedWakeAlarms = (prisma: PrismaClient, config: Config, logg
     if (!hostedEnabled(config)) {
         return;
     }
-    const tick = (): void => {
-        void runExclusive(config, JOB_HOSTED_WAKE, () => runHostedWakeAlarms({ prisma, config, logger })).catch((error: Error) =>
-            logger.error({ err: error }, "hosted alarm sweep failed"),
-        );
+    // Most ticks find nothing due, and the lock costs a database connection of its own (jobs-lock.ts), so the pool is
+    // asked first. The pass reads again under the lock.
+    const sweep = async (): Promise<void> => {
+        if ((await prisma.sandbox.findFirst({ where: dueAlarms(new Date()), select: { id: true } })) !== null) {
+            await runExclusive(config, JOB_HOSTED_WAKE, () => runHostedWakeAlarms({ prisma, config, logger }));
+        }
     };
+    const tick = (): void => void sweep().catch((error: Error) => logger.error({ err: error }, "hosted alarm sweep failed"));
     tick();
     setInterval(tick, 15_000).unref();
 };

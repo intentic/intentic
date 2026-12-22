@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HISTORY_ROOT, STATE_DIR } from "@intentic/constants";
+import { makeOwnedDir } from "@intentic/testing/owned-dir";
 import { requires } from "@intentic/testing/requires";
 import { nsenterArgv } from "../../workload/namespace-entry.js";
 import { hiddenIn, type IsolationAnchor } from "./isolation.js";
@@ -38,7 +39,7 @@ afterEach(async () => {
 });
 
 const world = async (): Promise<World> => {
-    const base = await mkdtemp(join(HISTORY_ROOT, ".turn-sandbox-"));
+    const base = makeOwnedDir(HISTORY_ROOT, ".turn-sandbox-");
     bases.push(base);
     const main = join(base, "work");
     const worktree = join(base, "history", "worktrees", "conv-1");
@@ -249,7 +250,7 @@ test.skipIf(!sandbox.runs)(sandbox.title("released, the sandbox ends once nothin
 // on the history volume: everything of the workspace is there and git works whole, but the daemon's own state and
 // another conversation's words are not.
 const jailWorld = async () => {
-    const base = await mkdtemp(join(HISTORY_ROOT, ".turn-jail-"));
+    const base = makeOwnedDir(HISTORY_ROOT, ".turn-jail-");
     bases.push(base);
     const main = join(base, "work");
     const gits = join(base, "gits");

@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { pollUntil } from "@intentic/base/async";
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { BrowserContext, CDPSession, Page } from "playwright";
 import { z } from "zod";
 import sharp from "sharp";
@@ -195,6 +196,34 @@ describe("startLiveView", () => {
         expect([edge.width, edge.height]).toEqual([2, 2]);
         await view.stop();
         stopCastd("pointed@example.com");
+    });
+
+    test("a view out of sight asks nothing about its screen, and asks at once when it is seen again", async () => {
+        const fake = fakeCastd();
+        answering(fake, GEOMETRY);
+        configureCastd(fake.deps);
+        // Opened on the real clock, since opening runs real commands, and hidden before the clock is the test's.
+        const view = await opened(noPages(), "hidden@example.com", DISPLAY, sinkOf(), { front: noFront });
+        await view.input({ type: "pause" });
+        const reads = async (during: () => Promise<unknown>): Promise<number> => {
+            const before = fake.asked.length;
+            await during();
+            return fake.asked.slice(before).filter(({ path }) => path === "/geometry").length;
+        };
+        jest.useFakeTimers();
+        try {
+            for (let round = 0; round < 2; round += 1) {
+                expect(await reads(() => view.input({ type: "resume" }))).toBe(1);
+                expect(await reads(() => advanceTimersByTimeAsync(20_000))).toBe(10);
+                await view.input({ type: "pause" });
+                expect(await reads(() => advanceTimersByTimeAsync(20_000))).toBe(0);
+            }
+        } finally {
+            jest.useRealTimers();
+        }
+        await view.stop();
+        expect(await reads(() => view.input({ type: "resume" }))).toBe(0);
+        stopCastd("hidden@example.com");
     });
 
     test("a browser with no display, no castd binary, or a castd that never answers is refused in words, with nothing sent", async () => {

@@ -20,8 +20,8 @@
 // Scroll- and view-driven animations are not loops on the clock and draw only when scrolled, so they are never touched.
 //
 // SMIL is not in `document.getAnimations()`. The SMIL drawn as CSS images (the skeleton's sheen and the freshness edge in
-// utilities.css, the selection blade in the app's styles.css) is swapped for a still image by its own stylesheet under
-// REST_ATTRIBUTE; the developer build's SMIL glyphs (useCompositedLoops) go on turning.
+// utilities.css) is swapped for a still image by its own stylesheet under REST_ATTRIBUTE; the developer build's SMIL
+// glyphs (useCompositedLoops) go on turning.
 
 export const REST_ATTRIBUTE = `data-motion-rest`;
 export const LOOP_ATTRIBUTE = `data-motion-loop`;

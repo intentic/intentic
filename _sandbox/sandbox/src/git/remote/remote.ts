@@ -1,7 +1,7 @@
 import type { GitRemoteState } from "@intentic/sandbox-contract/schemas/git/git";
 import { exitCodeOf, stderrOf } from "@intentic/base/errors";
 import { defaultGit, type GitRunner, politeGit } from "@intentic/base/git";
-import { readOnFeed } from "../feed/checkout-feed.js";
+import { keptRemote } from "../feed/upstream-memo.js";
 import { upstreamOf } from "../ops/branches.js";
 import type { ActionResult } from "../changes/changes-commits.js";
 import { gitFailureReason, identity } from "../git.js";
@@ -22,10 +22,12 @@ const run = async (dir: string, args: readonly string[], git: GitRunner): Promis
     }
 };
 
+// The daemon's own runners, whose answers may come off git's files or from memory; a caller's own runner is always asked.
+const isDaemons = (git: GitRunner): boolean => git === defaultGit || git === politeGit;
+
 // origin by name when present, else the first remote git lists (alphabetical order, not preference).
 const configuredRemote = async (dir: string, git: GitRunner): Promise<string | undefined> => {
-    const listed = await git(dir, ["remote"]).catch(() => undefined);
-    const names = (listed?.stdout ?? "")
+    const names = (await git(dir, ["remote"])).stdout
         .split("\n")
         .map((line) => line.trim())
         .filter((line) => line !== "");
@@ -37,7 +39,7 @@ const configuredRemote = async (dir: string, git: GitRunner): Promise<string | u
 // repository on every pass, 16,500 processes a day (2026-12-22). A runner of the caller's own is answered by git.
 const currentBranch = async (dir: string, git: GitRunner): Promise<string | undefined> => {
     // allow(silent-catch): a HEAD this cannot read is git's to read.
-    const read = git === defaultGit || git === politeGit ? await headBranchFromFiles(dir).catch(() => undefined) : undefined;
+    const read = isDaemons(git) ? await headBranchFromFiles(dir).catch(() => undefined) : undefined;
     // allow(silent-catch): a repo git cannot read has no branch to name either, and every caller answers that case already.
     return read === undefined ? (await git(dir, ["branch", "--show-current"]).catch(() => undefined))?.stdout.trim() || undefined : read.branch;
 };
@@ -45,15 +47,18 @@ const currentBranch = async (dir: string, git: GitRunner): Promise<string | unde
 // Every field is optional-or-zero and never thrown; no remote, no upstream, and detached HEAD are normal. `remote`
 // falls back to `origin` only when the branch has no upstream of its own, and only then does this spawn `git remote`.
 // The changes scan asks this of every repo on every poll, so neither read costs a process while nothing moved: where the
-// branch stands is kept while its files are (upstreamOf), the remote's name per change netd counts in the checkout
-// (git/feed), whose age bound covers a hand-edited config.
+// branch stands and the remote's name are both kept while the files they are read from say the same (upstream-memo.ts).
 export const remoteState = async (
     dir: string,
     known: { readonly branch?: string | undefined } = {},
     git: GitRunner = defaultGit,
 ): Promise<GitRemoteState> => {
     const branch = known.branch ?? (await currentBranch(dir, git));
-    const remotes = (): Promise<string | undefined> => readOnFeed("configured-remote", dir, git, () => configuredRemote(dir, git));
+    const remotes = (): Promise<string | undefined> => {
+        const read = (): Promise<string | undefined> => configuredRemote(dir, git);
+        // allow(silent-catch): a repository git cannot read reads as one with no remote.
+        return (isDaemons(git) ? keptRemote(dir, git, read) : read()).catch(() => undefined);
+    };
     // No branch to send (detached HEAD, or one with no commit yet): report the configured remote so a sync bar still shows.
     const branchless = async (): Promise<GitRemoteState> => {
         const state: GitRemoteState = { ahead: 0, behind: 0 };
@@ -177,7 +182,7 @@ const destinationOf = async (dir: string, branch: string, git: GitRunner): Promi
     if (tracking.unborn === true) {
         return "unborn";
     }
-    const remote = tracking.remote ?? (await configuredRemote(dir, git));
+    const remote = tracking.remote ?? (await configuredRemote(dir, git).catch(() => undefined));
     return remote === undefined ? undefined : { remote, upstream: tracking.upstream ?? `${remote}/${branch}`, tracked: tracking.upstream !== undefined };
 };
 

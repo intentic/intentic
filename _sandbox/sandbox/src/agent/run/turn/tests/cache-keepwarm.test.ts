@@ -14,7 +14,8 @@ import type { AgentRequest, TurnHooks } from "../../../providers/agent-request.j
 import type { HarnessRequest } from "../../harness/claude-code-runner.js";
 import { assertAgentExecution, type AgentExecutionLease } from "../../../../workload/agent-execution.js";
 import { rootExecution } from "../../../../workload/agent-execution.testing.js";
-import { armKeepWarm, autoKeepWarm, dropKeepWarm, keepableOf, keepWarmDueOf, landedKeepWarm, noteKeepable, stopKeepWarm, tendKeepWarm } from "../cache-keepwarm.js";
+import { armKeepWarm, autoKeepWarm, dropKeepWarm, keepWarmDueOf, landedKeepWarm, stopKeepWarm, tendKeepWarm } from "../cache-keepwarm.js";
+import { keepableOf, heldRequestOf, noteKeepable, releaseColdRequest } from "../keepable-request.js";
 import { nextPromptDayAt } from "../../../../conversations/actor/conversation-state.js";
 import { claudeReading } from "../../../providers/claude/claude-usage.testing.js";
 import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
@@ -76,6 +77,7 @@ const keep = (deps: Services, over: { readonly sessionId?: string; readonly requ
             fingerprint: PRINT,
             spawned: false,
         }),
+        T0,
     );
 
 interface Harness {
@@ -238,6 +240,58 @@ describe("arming", () => {
         // A hold the cache already outlives is next looked at when it runs out.
         armKeepWarm(deps, ID, T0 + 30 * MINUTE, T0 + 2 * MINUTE);
         expect(keepWarmDueOf(deps, ID)).toBe(T0 + 30 * MINUTE);
+        stopKeepWarm(deps);
+    });
+});
+
+// The request carries the turn's whole tool set, so what no refresh can use any more is not kept.
+describe("the request a settled turn leaves", () => {
+    test("is let go as its cache goes cold, and the card still says it went cold", async () => {
+        const { deps } = harness([]);
+        await settled(deps);
+        keep(deps);
+        expect(heldRequestOf(deps, ID)).toEqual({ held: true, lookAt: T0 + HOUR });
+        releaseColdRequest(deps, ID, T0 + HOUR);
+        expect(heldRequestOf(deps, ID)).toEqual({ held: false, lookAt: undefined });
+        expect(deps.agents.get(ID)?.promptCache?.keepableUntil).toBe(T0 + HOUR + 9 * 50 * MINUTE);
+        expect(armKeepWarm(deps, ID, T0 + 4 * HOUR, T0 + HOUR)).toEqual({ refused: expect.stringContaining("already cold") });
+        stopKeepWarm(deps);
+    });
+
+    test("stays while refreshes keep its cache, and is looked at again as that cache next expires", async () => {
+        const { deps } = harness(refreshed(T0 + 51 * MINUTE));
+        await settled(deps);
+        keep(deps);
+        armKeepWarm(deps, ID, T0 + 4 * HOUR, T0 + MINUTE);
+        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
+        releaseColdRequest(deps, ID, T0 + HOUR);
+        expect(heldRequestOf(deps, ID)).toEqual({ held: true, lookAt: T0 + 51 * MINUTE + HOUR });
+        stopKeepWarm(deps);
+        expect(heldRequestOf(deps, ID).lookAt).toBeUndefined();
+    });
+
+    test("outlasts a hold whose cache expired under it, until that hold has said why it ended", async () => {
+        const { deps } = harness([]);
+        await settled(deps);
+        keep(deps);
+        armKeepWarm(deps, ID, T0 + 4 * HOUR, T0 + MINUTE);
+        const late = T0 + HOUR + MINUTE;
+        releaseColdRequest(deps, ID, late);
+        expect(heldRequestOf(deps, ID)).toEqual({ held: true, lookAt: late + 15_000 });
+        await tendKeepWarm(deps, ID, late);
+        expect(hold(deps)?.ended?.reason).toBe("cold");
+        releaseColdRequest(deps, ID, late + 15_000);
+        expect(heldRequestOf(deps, ID)).toEqual({ held: false, lookAt: undefined });
+    });
+
+    test("is the next turn's own once one settles, on that turn's clock", async () => {
+        const { deps } = harness([]);
+        await settled(deps);
+        keep(deps);
+        await settled(deps, T0 + 30 * MINUTE);
+        keep(deps);
+        releaseColdRequest(deps, ID, T0 + HOUR);
+        expect(heldRequestOf(deps, ID)).toEqual({ held: true, lookAt: T0 + 90 * MINUTE });
         stopKeepWarm(deps);
     });
 });

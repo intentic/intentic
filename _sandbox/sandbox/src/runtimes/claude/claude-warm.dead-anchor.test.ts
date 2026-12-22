@@ -6,7 +6,7 @@ import { ANCHOR_READY, type IsolationPlan, startMountAnchor } from "../../conver
 import { AgentDomainRefusedError, createAgentExecutionService } from "../../workload/agent-execution.js";
 import type { HarnessRequest } from "../../agent/run/harness/claude-code-runner.js";
 import type { RoutedTurn } from "../../seams/turn-starter.js";
-import { keepableOf } from "../../agent/run/turn/cache-keepwarm.js";
+import { keepableOf } from "../../agent/run/turn/keepable-request.js";
 import { claudeWarm } from "./claude-warm.js";
 
 // A root-mode isolated Claude turn whose mount-namespace anchor ends mid-turn (an agent running `pkill sleep` as root

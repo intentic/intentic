@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { sleep } from "@intentic/base/async";
 import { pathExists, readTextIfExists, writeFileAtomic } from "@intentic/base/fs";
 import { parseJsonWith } from "@intentic/base/json";
-import { type ListenerMessage, ListenerMessageSchema } from "@intentic/sandbox-contract/listener-protocol";
+import { type ListenerMessage, ListenerMessageSchema } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { DaemonClient, DispatchOptions } from "../daemon.js";
 import type { Logger } from "../log.js";
 

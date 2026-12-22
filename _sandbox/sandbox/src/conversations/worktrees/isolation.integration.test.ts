@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -10,6 +10,7 @@ import { SHARED_STATE_PATHS } from "@intentic/sandbox-contract/state/workspace-s
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import type { Logger } from "pino";
 import { unstubbed } from "@intentic/testing";
+import { makeOwnedDir } from "@intentic/testing/owned-dir";
 import { requires } from "@intentic/testing/requires";
 import {
     ANCHOR_READY,
@@ -454,7 +455,7 @@ const overlayScratch = (): string | undefined => {
     if (!existsSync(HISTORY_ROOT)) {
         return undefined;
     }
-    const dir = mkdtempSync(join(HISTORY_ROOT, ".overlay-probe-"));
+    const dir = makeOwnedDir(HISTORY_ROOT, ".overlay-probe-");
     for (const part of ["lower/dist", "upper", "work", "merged"]) {
         mkdirSync(join(dir, part), { recursive: true });
     }
@@ -531,7 +532,7 @@ test.skipIf(!overlay.runs)(overlay.title("emptying a mirror root keeps the turn'
 test.skipIf(!overlay.runs)(
     overlay.title("a prepared view mounts in one pass: reads come from main, writes land in the layer, a volatile layer mounts again within its boot"),
     async () => {
-        const scratch = mkdtempSync(join(HISTORY_ROOT, ".mount-view-"));
+        const scratch = makeOwnedDir(HISTORY_ROOT, ".mount-view-");
         tempDirs.push(scratch);
         const main = join(scratch, "main");
         const worktree = join(scratch, "wt");

@@ -9,7 +9,7 @@ import {
     type ListenerStopAnswer,
     listenerRouteUrl,
     ListenerStateSchema,
-} from "@intentic/sandbox-contract/listener-protocol";
+} from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { parsedJsonLines } from "@intentic/base/json-lines";
 import { chunksOf } from "@intentic/base/web-stream";
 import type { Logger } from "./log.js";

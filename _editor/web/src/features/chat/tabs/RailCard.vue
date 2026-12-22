@@ -10,7 +10,7 @@ import type { StandingChip } from "../../../models/agent-status/agentStatus-chip
 import type { TileRim } from "../../../models/agent-status/agentStatus-lanes";
 import { sandboxNow } from "../../../models/agent-status/sandboxClock";
 import { markSegments } from "../../../lib/markSegments";
-import { useSelectionBlade } from "../../../models/fleet/board/selectionBlade";
+import { vSelectionBlade } from "../../../models/fleet/board/selectionBlade";
 import IdentityTile from "../../../parts/capabilities/IdentityTile.vue";
 import AgentCardDate from "../../../parts/fleet/AgentCardDate.vue";
 import type { SessionFacts } from "../../../models/agent-status/sessionKind";
@@ -71,8 +71,6 @@ const props = defineProps<{
 const tick = useNow(() => props.live?.since !== undefined);
 const now = computed(() => sandboxNow(tick.value));
 
-const blade = useSelectionBlade(() => props.selected && !props.still);
-
 const titleRuns = computed(() => markSegments(props.title, props.needle ?? ``, props.matchCase === true));
 // A chip standing for more than its word carries its own hover (a failure's words, when a scheduled card's messages
 // go), as on the board's card. Of the rest only "Updated" earns one: "New" already says unopened, while this hides when
@@ -95,7 +93,7 @@ const chipHint = computed((): Tip | undefined =>
             { 'session-card-on': selected, 'session-card-attention': attention, 'border-dashed': dashed || peek },
             { '[--card-border:var(--color-line-strong)]': peek },
         ]"
-        :style="blade"
+        v-selection-blade="selected && !still"
     >
         <!-- ONE LINE A ROW: the mark, the title, and at the row's end what it carries, closed by its time. Read down the
              left for names and down the right for how long ago, or for how long it has been working: the same two columns

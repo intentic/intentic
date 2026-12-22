@@ -162,6 +162,10 @@ export const prosePicture: ScopedPicture = (scope, path) => documentPicture(scop
 // Bytes this window already holds for a file it is uploading, so the original is never asked of the daemon.
 export const rememberOriginal = (path: string, url: string): void => pictures.put(keyOf(SHARED_SCOPE, path, `original`), { picture: { url }, bytes: 0 });
 
+// The same picture once its file is on the sandbox's disk: the URL is this cache's now, weighed and revoked like one it
+// fetched, since a later ask can read the file again.
+export const holdOriginal = (path: string, url: string, bytes: number): void => pictures.take(keyOf(SHARED_SCOPE, path, `original`), { picture: { url }, bytes });
+
 // Forgets a remembered original whose object URL was just revoked, so nothing hands out a dead URL.
 export const forgetOriginal = (path: string): void => pictures.drop(keyOf(SHARED_SCOPE, path, `original`));
 

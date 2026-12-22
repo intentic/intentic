@@ -380,6 +380,9 @@ model Sandbox {
     @@index([ownerId])
     @@index([orgId])
     @@index([scheduledWakeAt])
+    // The setup-failure mail's sweep (api setup-failure-email.ts), every two minutes. Nothing an announce writes may be
+    // indexed here: an hourly check-in would then write every index of the row instead of none.
+    @@index([setupCodeExpiresAt])
     hostedUsage      HostedUsage[]
 
     @@map("sandbox")
@@ -1555,6 +1558,8 @@ model ShareBlob {
     createdAt  DateTime @default(now())
 
     @@id([shareId, blobId])
+    // Every upload adds up what the account's shares hold (api share-sandbox.ts accountBytes), from this index alone.
+    @@index([shareId, size])
     @@map("share_blob")
 }
 
@@ -1627,6 +1632,5 @@ model SharePurge {
     key     String?
     at      DateTime @default(now())
 
-    @@index([at])
     @@map("share_purge")
 }

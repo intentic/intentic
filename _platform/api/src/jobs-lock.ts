@@ -40,8 +40,14 @@ export const JOB_SLEEP_WATCH = 16;
 // card twice (harmless) and race each other's row updates.
 export const JOB_WALLET_CARDS = 17;
 
+// A connection lost while `fn` runs frees the lock for another replica. `fn` still finishes, and the run then rejects, so
+// its caller's log says the job may have run twice; unheard, that `error` event would end the whole process.
 export const runExclusive = async (config: Config, key: number, fn: () => Promise<void>): Promise<void> => {
     const client = new Client({ connectionString: config.database.url });
+    let lost: Error | undefined;
+    client.on(`error`, (error) => {
+        lost ??= error;
+    });
     await client.connect();
     try {
         const { rows } = await client.query<{ locked: boolean }>(`SELECT pg_try_advisory_lock($1) AS locked`, [key]);
@@ -51,6 +57,9 @@ export const runExclusive = async (config: Config, key: number, fn: () => Promis
         await fn();
     } finally {
         await client.end();
+    }
+    if (lost !== undefined) {
+        throw new Error(`job lock ${key} was lost while its job ran: another replica may have run it too`, { cause: lost });
     }
 };
 

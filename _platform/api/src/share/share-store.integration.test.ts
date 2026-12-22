@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configSchema } from "../config.js";
-import { blobKeyOf, fileShareStore, sharePrefixOf, shareStoreRefusal } from "./share-store.js";
+import { blobKeyOf, fileShareStore, sharePrefixOf, shareStoreRefusal, uploadKeyOf } from "./share-store.js";
 
 /* THE DIRECTORY STORE (share-store.ts) on a real directory: a blob written as it streams, read whole or by range, refused
  * past its limit with nothing left behind, and a share's blobs removed together. The bucket store has no suite here: it
@@ -58,6 +58,17 @@ describe(`shared links: the directory store`, () => {
         // Removing what is already gone is no error.
         await store.removeAll(sharePrefixOf(SHARE));
         await store.remove(blobKeyOf(SHARE, `f1-0`));
+    });
+
+    it(`gives every upload of a blob a key of its own, under its share`, async () => {
+        const store = fileShareStore(mkdtempSync(join(tmpdir(), `share-store-`)));
+        const [first, again] = [uploadKeyOf(SHARE, `f999999999-999999999`), uploadKeyOf(SHARE, `f999999999-999999999`)];
+        await store.put(first, streamOf(new Uint8Array([1])), 10);
+        await store.put(again, streamOf(new Uint8Array([2])), 10);
+        await store.remove(first);
+        expect(await bytesOf(await store.read(again))).toEqual(new Uint8Array([2]));
+        await store.removeAll(sharePrefixOf(SHARE));
+        expect(await store.read(again)).toBeUndefined();
     });
 
     it(`makes no key outside the contract's alphabet, so a key is always a safe path`, () => {

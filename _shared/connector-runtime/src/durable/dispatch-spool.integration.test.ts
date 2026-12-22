@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
-import type { ListenerDispatchFrame, ListenerMessage } from "@intentic/sandbox-contract/listener-protocol";
+import type { ListenerDispatchFrame, ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { DaemonClient, DispatchOptions } from "../daemon.js";
 import { SPOOL_TTL_MS, spoolDispatches, spoolKeyOf } from "./dispatch-spool.js";
 import type { Logger } from "../log.js";

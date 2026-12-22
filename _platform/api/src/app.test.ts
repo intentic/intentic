@@ -836,7 +836,7 @@ describe(`POST /sandbox/announce`, () => {
         // `hosted` rides along because it is half of whether this platform handed this row a grant.
         expect(findUnique).toHaveBeenCalledWith({
             where: { tokenDigest: createHash(`sha256`).update(`tok`).digest(`hex`) },
-            include: { hosted: { select: { id: true } } },
+            select: expect.objectContaining({ id: true, token: true, hosted: { select: { id: true } } }),
         });
         expect(updateMany).toHaveBeenCalledWith({
             where: { id: `s1`, tokenDigest: createHash(`sha256`).update(`tok`).digest(`hex`) },
@@ -1214,7 +1214,7 @@ describe(`POST /sandbox/boot-report`, () => {
         const res = await bootReport(prisma, `tok`, { reach: `unreachable`, detail: `its tunnel has not come up.` });
         expect(res.status).toBe(200);
         // Matched by the token's digest, exactly like announce: the same secret, the same lookup.
-        expect(findUnique).toHaveBeenCalledWith({ where: { tokenDigest: createHash(`sha256`).update(`tok`).digest(`hex`) } });
+        expect(findUnique).toHaveBeenCalledWith({ where: { tokenDigest: createHash(`sha256`).update(`tok`).digest(`hex`) }, select: { id: true } });
         expect(updateMany).toHaveBeenCalledTimes(1);
         expect(updateMany).toHaveBeenCalledWith({
             where: { id: `s1`, tokenDigest: createHash(`sha256`).update(`tok`).digest(`hex`) },
@@ -1552,5 +1552,29 @@ describe(`POST /sandbox/local-dns/confirm`, () => {
     it(`refuses a request naming no challenge`, async () => {
         const prisma = fakePrisma({ sandbox: { findUnique: jest.fn().mockResolvedValue({ id: `s1`, token: `tok` }) } });
         expect((await confirmLocalDns(prisma, {})).status).toBe(400);
+    });
+});
+
+/* WHAT A MACHINE'S ROUTE READS OF ITS SANDBOX'S ROW: the columns it uses. The row also holds the logo (an image inline),
+ * the host report and the setup payload, and every sandbox announces hourly. */
+describe(`the machine routes' reads`, () => {
+    const selected = async (call: (prisma: PrismaClient) => Response | Promise<Response>): Promise<string[]> => {
+        const findUnique = jest.fn().mockResolvedValue(null);
+        expect((await call(fakePrisma({ sandbox: { findUnique }, sandboxTombstone: { findUnique: jest.fn().mockResolvedValue(null) } }))).status).toBe(404);
+        return Object.keys(findUnique.mock.calls[0]?.[0].select ?? {}).toSorted();
+    };
+
+    it(`name only the columns they use`, async () => {
+        expect(await selected((prisma) => bootReport(prisma, `tok`, { reach: `reachable` }))).toEqual([`id`]);
+        expect(await selected((prisma) => report(prisma, { code: `abc`, stage: `pulling-image` }))).toEqual([`id`, `setupCodeExpiresAt`]);
+        expect(await selected((prisma) => confirmLocalDns(prisma, { challenge: `digest` }))).toEqual([`token`]);
+        const claimed = await selected(claim);
+        expect(claimed).toContain(`token`);
+        expect(claimed).not.toContain(`image`);
+        const announced = await selected((prisma) => announce(prisma, `tok`, `https://${HOSTNAME}`));
+        expect(announced).toContain(`image`);
+        for (const unused of [`hostReport`, `bootReport`, `setupReport`, `wakeDoors`]) {
+            expect(announced).not.toContain(unused);
+        }
     });
 });

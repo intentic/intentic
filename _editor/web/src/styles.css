@@ -222,10 +222,12 @@ html[data-os-bar] .window-controls {
         background-image: linear-gradient(var(--card-tint), var(--card-tint));
     }
 /* THE BLADE: a slanted band of the selection's hue sweeps across the card the moment it is selected, then every 8s, so the
-   open session catches the eye where the click put it. Drawn like the skeleton's sheen (utilities.css says why): the band
-   is SMIL in the SVG the mask is drawn from, not a CSS animation, because selection follows the route and a CSS animation
-   started on every navigation rebuilds an open DevTools Styles editor. The card hands the mask in through its own style
-   (features/agents/board/cards/selectionBlade.ts, which says why each selection needs an image of its own); without one, nothing shows. */
+   open session catches the eye where the click put it. The band is one fixed image, a strip 1.125 cards wide, which rests
+   past the card's far side; `v-selection-blade` (models/fleet/board/selectionBlade.ts) moves it across, and without that
+   nothing shows. */
+    :root {
+        --selection-blade: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1.125 1' preserveAspectRatio='none'%3E%3ClinearGradient id='b' gradientUnits='userSpaceOnUse' x1='.42' x2='1.02' y2='.25'%3E%3Cstop offset='0' stop-opacity='0'/%3E%3Cstop offset='.5'/%3E%3Cstop offset='1' stop-opacity='0'/%3E%3C/linearGradient%3E%3Crect width='1.125' height='1' fill='url(%23b)'/%3E%3C/svg%3E") -864% 0 / 112.5% 100% no-repeat;
+    }
     .session-card.session-card-on::before {
         content: "";
         position: absolute;
@@ -234,9 +236,7 @@ html[data-os-bar] .window-controls {
         border-radius: inherit;
         pointer-events: none;
         background-color: color-mix(in oklab, var(--color-selection-edge) 15%, transparent);
-        mask-image: var(--session-card-blade, linear-gradient(#0000, #0000));
-        mask-size: 100% 100%;
-        mask-repeat: no-repeat;
+        mask: var(--selection-blade);
     }
 /* ONLY THE FOCUSED CARD SWEEPS. A running card says it is at work by the elapsed ticking in its corner, and the cards of
    other open columns wear the ring without the blade (the card's `still`): several sweeping at once was too much motion. */
@@ -254,13 +254,10 @@ html[data-os-bar] .window-controls {
         border-radius: inherit;
         pointer-events: none;
         background-color: color-mix(in oklab, currentColor 25%, transparent);
-        mask-image: var(--session-card-blade, linear-gradient(#0000, #0000));
-        mask-size: 100% 100%;
-        mask-repeat: no-repeat;
+        mask: var(--selection-blade);
     }
 /* Reduced motion: no blade; the wash and the edge still say which card is open. Nor while nobody watches the window
-   (@intentic/ui motion.css): the sweep is SMIL in an image, which the rest's pause cannot reach, and it repaints the card
-   on every frame it travels. */
+   (@intentic/ui motion.css): the sweep repaints the card on every frame it travels. */
     :root[data-motion="reduced"] :is(.session-card.session-card-on, .chip-blade)::before,
     :root[data-motion-rest] :is(.session-card.session-card-on, .chip-blade)::before {
         content: none;

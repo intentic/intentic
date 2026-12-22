@@ -164,6 +164,21 @@ describe(`values that hold something`, () => {
         expect(released).toEqual([`url of a`]);
     });
 
+    it(`lets go of a value its owner gave up like one it fetched, and fetches it again when asked`, async () => {
+        const { cache, load, released, ask } = holding();
+        cache.put(`mine`, `url of mine`);
+        cache.take(`mine`, `url of mine`);
+        await ask(`a`, `b`, `c`);
+        expect(cache.get(`mine`)).toBe(`url of mine`);
+        expect(released).toEqual([]);
+
+        muchLater();
+        await ask(`a`, `b`, `c`, `d`);
+        expect(released).toEqual([`url of mine`]);
+        expect(cache.get(`mine`)).toBeUndefined();
+        expect(load).toHaveBeenLastCalledWith(`mine`);
+    });
+
     it(`never lets go of a value it was handed`, async () => {
         const { cache, released, ask } = holding();
         cache.put(`mine`, `url of mine`);

@@ -1,5 +1,7 @@
 import type { SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import type { Services } from "../../composition.js";
+import { opt } from "../../opt.js";
+import { onlyClockMoved } from "../drift/continuity.js";
 import { capacitySnapshot, onCapacity } from "./capacity-feed.js";
 import { nudgeCapacity } from "./capacity-watch.js";
 import type { ServiceabilityDeps } from "./serviceability.js";
@@ -27,3 +29,13 @@ export const subscribeCapacityFrames = (
         .catch((error: unknown) => deps.logger.warn({ err: error }, "events: the capacity could not be judged for a new connection; its next change sends it"));
     return release;
 };
+
+// Each account's plan limits as they are read, for one /events connection. A window that takes capacity draws each
+// reading, its age included, from the provider's capacity, which every reading sends again (capacity-watch.ts): one that
+// only repeats the last at a later time says nothing more there (2026-12-22). Returns the release.
+export const subscribeUsageFrames = (deps: Pick<Services, "headroom">, send: (event: SystemEvent) => void, takesCapacity: boolean): (() => void) =>
+    deps.headroom.onChange((provider, account, usage, replaced) => {
+        if (!takesCapacity || usage === undefined || !onlyClockMoved(replaced, usage)) {
+            send({ kind: "accountUsage", provider, account, ...opt("usage", usage) });
+        }
+    });

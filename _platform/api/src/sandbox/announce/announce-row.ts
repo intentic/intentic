@@ -13,6 +13,23 @@ import type { CopiesState } from "./announce-copies.js";
  * written from every announce, an empty list for a daemon that names none, so a daemon rolled back to a release without
  * them is handed version 1 again from its first announce. */
 
+// What the announce route reads of the row, which also holds reports and other JSON it has no use for.
+export const ANNOUNCE_COLUMNS = {
+    id: true,
+    name: true,
+    image: true,
+    token: true,
+    setupPayload: true,
+    daemonUrl: true,
+    seenInstances: true,
+    duplicateSince: true,
+    firstAnnouncedAt: true,
+    firstTurnAt: true,
+    activeHost: true,
+    activeEpoch: true,
+    hosted: { select: { id: true } },
+} satisfies Prisma.SandboxSelect;
+
 // The row as the announce read it: the two moments, null until written.
 export interface AnnouncedRow {
     readonly firstAnnouncedAt: Date | null;

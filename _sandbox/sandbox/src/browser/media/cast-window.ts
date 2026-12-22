@@ -13,7 +13,7 @@ import { fitWindows, type ScaleSetting, screenChanges, startScaleSetting } from 
 // A watched screen's geometry is read again for a change the daemon must answer (a viewer's resize or pixel ratio, which
 // castd hears on the media socket and the daemon does not): at once when the display's root window is resized (RandR,
 // heard through xev), and on this slow beat for a pixel ratio that changed with the screen's pixels unchanged, which
-// moves nothing on the display. Read only while a view is open, so an unwatched window costs nothing.
+// moves nothing on the display. Read only while a view is open and seen, so an unwatched window costs nothing.
 const RATIO_BACKSTOP_MS = 2_000;
 
 export interface CastWindow {
@@ -24,7 +24,7 @@ export interface CastWindow {
     readonly ready: () => Promise<boolean>;
     // The media socket's path on the sandbox's address: browser-wire's media path and castd's session.
     readonly path: string;
-    // Keeps the screen followed while the returned release is not called: one per open view.
+    // Reads the screen now and keeps it followed until the returned release is called: one per open view on screen.
     readonly watch: () => () => void;
     // Holds the screen at a phone's size (CSS px, at the scale castd has now), or lets it go back to the viewers' box.
     readonly phone: (size: { readonly width: number; readonly height: number } | undefined) => Promise<void>;
@@ -150,6 +150,7 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
                 // allow(product-polling): castd tells only its viewer when a pixel ratio changed with the screen's pixels unchanged, which moves nothing on the display for xev to hear; read on a slow beat while a view is open, a resize answered at once above.
                 timer = setInterval(() => void look(), RATIO_BACKSTOP_MS);
                 timer.unref();
+                void look();
             }
             let released = false;
             return () => {

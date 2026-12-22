@@ -70,7 +70,7 @@ import { useChildCount } from "../../../../parts/fleet/childCount";
 import { useStackTitle } from "../../../../models/agent-status/extensionRuns";
 import { blockersOf, settingsPagesOf, userBlockers } from "../../../../models/conversations/review/conflictResolution";
 import { previewOf } from "../../../../models/conversations/panel/useChat-strip";
-import { useSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
+import { vSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
 import { providerAccounts } from "../../../../models/providers/providerAccounts";
 import { cardServingAccount } from "./cardServingAccount";
 import { settingsChip, useOwnerHold, useWorkspaceRefusal } from "../../../../models/conversations/review/settingsRefusal";
@@ -328,9 +328,6 @@ const tileHint = computed((): TooltipValue => {
     };
 });
 const working = computed(() => turnWorking(props.agent));
-// A fresh blade each time this card is focused, so its sweep starts on the click (selectionBlade.ts); a running card says it
-// is at work by its ticking elapsed alone, as several cards sweeping at once was more motion than the board could carry.
-const blade = useSelectionBlade(() => props.selected === true && props.still !== true);
 // The "when" for both seats, corner and closing row: they read it, so a tick redraws them, never this card (cardClock.ts).
 const clock = useCardClock(() => props.agent, () => working.value, titleOfAgent);
 // A running card's corner spends no spinner: its elapsed ticks.
@@ -619,7 +616,7 @@ const grab = (event: PointerEvent): void => {
             idMatch?.exact === true ? 'session-card-found' : 'outline-none',
             dragging ? 'opacity-40' : '',
         ]"
-        :style="blade"
+        v-selection-blade="selected === true && still !== true"
         @pointerdown="grab"
         @dragstart.prevent
         @click="openCard"

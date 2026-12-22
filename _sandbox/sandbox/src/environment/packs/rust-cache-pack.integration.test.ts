@@ -123,12 +123,12 @@ const stubSccache = (): string => {
     return dir;
 };
 
-// The wrapper run as Cargo runs it (`$RUSTC_WRAPPER rustc …`, here `echo plain`), holding fds 7, 8 and 9 as a queued
-// build under the gate does.
-const wrap = (wrapper: string, env: Record<string, string>): string => {
+// The wrapper run as Cargo runs it (`$RUSTC_WRAPPER rustc …`, here `echo plain`), by its own first line, holding fds 7, 8
+// and 9 as a queued build under the gate does.
+const wrap = (wrapper: string, env: Record<string, string>, command: readonly string[] = ["echo", "plain"]): string => {
     const locks = mkdtempSync(join(tmpdir(), "queue-"));
     const [turnstile, running, slot] = ["turnstile", "running", "slot.0"].map((name) => openSync(join(locks, name), "w"));
-    const run = spawnSync("/bin/sh", [wrapper, "echo", "plain"], {
+    const run = spawnSync(wrapper, [...command], {
         env: { PATH: "/usr/bin:/bin", ...env },
         stdio: ["ignore", "pipe", "pipe", "ignore", "ignore", "ignore", "ignore", turnstile, running, slot],
         encoding: "utf8",
@@ -158,6 +158,21 @@ test("the wrapper is plain rustc without sccache, without a cache dir, or where 
     const file = join(mkdtempSync(join(tmpdir(), "history-")), "sccache");
     writeFileSync(file, "");
     expect(wrap(wrapper, { ...stub, SCCACHE_DIR: file })).toBe("plain");
+});
+
+// Cargo names an integration test's binary in a variable spelled like the binary, hyphen included, and `env!` reads it as
+// the test compiles: a shell that drops what is no identifier of its own (dash) left netd's integration tests uncompilable.
+test("the wrapper hands every variable on as it got it, those no shell could name included", async () => {
+    const wrapper = await wrapperScript();
+    const through = mkdtempSync(join(tmpdir(), "sccache-through-"));
+    writeFileSync(join(through, "sccache"), '#!/bin/bash -p\nexec "$@"\n');
+    chmodSync(join(through, "sccache"), 0o755);
+    const cache = join(mkdtempSync(join(tmpdir(), "history-")), "cache", "sccache");
+    const given = { "CARGO_BIN_EXE_intentic-netd": "/target/debug/intentic-netd", "a.b": "two words", BASH_ENV: "/nonexistent", CARGO_PKG_NAME: "netd" };
+    for (const env of [{ PATH: `${through}:/usr/bin:/bin`, SCCACHE_DIR: cache }, { SCCACHE_DIR: "" }]) {
+        const got = wrap(wrapper, { ...env, ...given }, ["env"]).split("\n");
+        expect(got).toEqual(expect.arrayContaining(Object.entries(given).map(([name, value]) => `${name}=${value}`)));
+    }
 });
 
 // The cc crate compiles a build script's C and C++ through RUSTC_WRAPPER only when the wrapper's file is named like a

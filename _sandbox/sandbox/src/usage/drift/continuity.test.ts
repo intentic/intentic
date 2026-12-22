@@ -2,7 +2,7 @@ import type { AccountUsage, UsageWindow } from "@intentic/sandbox-contract/schem
 import { allowanceGroups, type GroupSpec, type MeterSpec, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import pino from "pino";
 import type { HeadroomTarget } from "../headroom.js";
-import { continueReading, keepStatedLengths, missingPools, sweptReadings } from "./continuity.js";
+import { continueReading, keepStatedLengths, missingPools, onlyClockMoved, sweptReadings } from "./continuity.js";
 
 // A provider that changes its answer must look different from one whose account changed: a window that stops being
 // reported is kept and marked, a model no window covers is named, and a length once stated is not lost to a reading that
@@ -192,4 +192,35 @@ test("a pressed read says the window it lets go, even one already marked missing
     const swept = sweptReadings({ store: { read: async () => stored }, logger });
     await swept(target(), { groups: reading([THIRD_PARTY]).groups }, true);
     expect(written).toEqual([expect.stringContaining("it is let go")]);
+});
+
+// 2026-12-22: 7,115 of a day and a half's 7,133 Gemini readings differed from the one before only in when they were taken,
+// the reset of a window nothing was spent in included: it opens on each read, one whole length away.
+test("a reading that repeats the last at a later time moved only its clock, whatever its resets are worked out from", () => {
+    const later = NOW + 180_000;
+    const spent = meter(THIRD_PARTY_MODELS, { utilization: 60, periodSeconds: WEEK, resetsAt: NOW / 1000 + 5 * HOUR });
+    const unused = (at: number) => meter(GEMINI_MODELS, { utilization: 0, periodSeconds: WEEK, resetsAt: at / 1000 + WEEK });
+    const before = reading([unused(NOW), spent]);
+    expect(onlyClockMoved(before, reading([unused(later), spent], { measuredAt: later }))).toBe(true);
+    expect(onlyClockMoved(before, reading([unused(later + 4_000), { ...spent, resetsAt: spent.resetsAt! + 1 }], { measuredAt: later }))).toBe(true);
+});
+
+test("anything a reading says besides its clocks is news", () => {
+    const later = NOW + 180_000;
+    const unused = meter(GEMINI_MODELS, { utilization: 0, periodSeconds: WEEK, resetsAt: NOW / 1000 + WEEK });
+    const spent = meter(THIRD_PARTY_MODELS, { utilization: 60, periodSeconds: WEEK, resetsAt: NOW / 1000 + 5 * HOUR });
+    const before = reading([unused, spent]);
+    const after = (meters: readonly MeterSpec[], over: Partial<AccountUsage> = {}) => reading(meters, { measuredAt: later, ...over });
+    // The first reading of an account, a figure, a window that opened, one that renewed, one gone, and one with no reset now.
+    expect(onlyClockMoved(undefined, before)).toBe(false);
+    expect(onlyClockMoved(before, after([unused, { ...spent, utilization: 61 }]))).toBe(false);
+    expect(onlyClockMoved(before, after([{ ...unused, utilization: 1 }, spent]))).toBe(false);
+    expect(onlyClockMoved(before, after([unused, { ...spent, resetsAt: spent.resetsAt! + 180 }]))).toBe(false);
+    expect(onlyClockMoved(before, after([unused, { ...spent, resetsAt: spent.resetsAt! + WEEK }]))).toBe(false);
+    expect(onlyClockMoved(before, after([spent]))).toBe(false);
+    expect(onlyClockMoved(before, after([unused, { ...spent, resetsAt: undefined }]))).toBe(false);
+    // What stands beside the windows: a failed re-read ending, a contradiction, a model the plan lost.
+    expect(onlyClockMoved({ ...before, unread: { since: NOW, reason: "no" } }, after([unused, spent]))).toBe(false);
+    expect(onlyClockMoved(before, after([unused, spent], { contradicted: { at: later, model: "gemini-3-pro" } }))).toBe(false);
+    expect(onlyClockMoved(before, after([unused, spent], { unavailableModels: { models: ["gpt"] } }))).toBe(false);
 });

@@ -34,7 +34,7 @@ export interface LiveView {
     // What the picture is of, for clipboard/address; undefined before the first page or after the last closes.
     readonly page: () => Page | undefined;
     readonly bind: (page: Page) => Promise<void>;
-    // A navigation, a new tab, a phone or a fresh token. Pointer, keys and the box are castd's, on the media socket: one
+    // A navigation, a new tab, a phone, a fresh token, or whether anyone sees the view (`pause`, `resume`). Pointer, keys and the box are castd's, on the media socket: one
     // sent here is dropped.
     readonly input: (message: BrowserViewClientMessage) => Promise<void>;
     readonly selection: () => Promise<string>;
@@ -178,6 +178,33 @@ const stillOf = async (window: CastWindow, rect: PictureRect, picture: PictureSi
     return { bytes: await whole.extract(part).webp({ quality: CAPTURE_QUALITY }).toBuffer(), mime: "image/webp" };
 };
 
+// Watches a window only while its view is seen. The media socket pauses castd itself; what this side reads of the window
+// (its screen, whether it covers it, its tab in front) waits until the view is seen again, and is read at once then
+// (`again`).
+const whileSeen = (window: CastWindow, again: () => Promise<void>) => {
+    let stopped = false;
+    let unwatch: (() => void) | undefined = window.watch();
+    const leave = (): void => {
+        unwatch?.();
+        unwatch = undefined;
+    };
+    return {
+        seen: (): boolean => unwatch !== undefined,
+        setPaused: async (paused: boolean): Promise<void> => {
+            if (paused) {
+                leave();
+            } else if (!stopped && unwatch === undefined) {
+                unwatch = window.watch();
+                await again();
+            }
+        },
+        stop: (): void => {
+            stopped = true;
+            leave();
+        },
+    };
+};
+
 const viewOf = (context: BrowserContext, window: CastWindow, display: string, sink: Sink, options: LiveViewOptions, firstFront: Page | undefined): LiveView => {
     let stopped = false;
     let current: Page | undefined;
@@ -186,7 +213,10 @@ const viewOf = (context: BrowserContext, window: CastWindow, display: string, si
     const screen = keepScreen(window, shown);
 
     const tokens = handOutTokens(window, castdMediaKey(), (text) => sink.send(text), () => options.readOnly === true);
-    const unwatch = window.watch();
+    const watched = whileSeen(window, async () => {
+        await screen.cover();
+        await followFront();
+    });
 
     const attach = async (page: Page): Promise<void> => {
         if (stopped || current === page) {
@@ -224,7 +254,7 @@ const viewOf = (context: BrowserContext, window: CastWindow, display: string, si
     const opened = (page: Page): void => void attach(page);
     context.on("page", opened);
     // The tab in front, and the window kept over its screen, followed on what says they changed.
-    const following = followPicture({ display, refit: () => screen.cover(), followFront, watchFront: options.front?.watch, endpoint: options.endpoint, active: () => !stopped });
+    const following = followPicture({ display, refit: () => screen.cover(), followFront, watchFront: options.front?.watch, endpoint: options.endpoint, active: watched.seen });
     void (firstFront === undefined ? followFront() : attach(firstFront));
 
     return {
@@ -249,6 +279,8 @@ const viewOf = (context: BrowserContext, window: CastWindow, display: string, si
             } else if (message.type === "media") {
                 // The viewer must dial again and its token lapsed: a fresh one now, not at the next refresh.
                 tokens.send();
+            } else if (message.type === "pause" || message.type === "resume") {
+                await watched.setPaused(message.type === "pause");
             } else if (isSteer(message)) {
                 steer(current, message);
             }
@@ -259,7 +291,7 @@ const viewOf = (context: BrowserContext, window: CastWindow, display: string, si
             stopped = true;
             tokens.stop();
             following.stop();
-            unwatch();
+            watched.stop();
             context.off("page", opened);
             await screen.stop();
             const open = session;

@@ -24,6 +24,9 @@
 # Named `rustc-cached`, every checkout and every offload tree compiled a bundled C++ library from scratch: measured
 # 2026-11-17 on shinobi-society, whose `duckdb` (features `bundled`) is the build its agents were told never to start at
 # the workspace root because it exhausts memory.
+# The wrapper is bash, not sh: Debian's sh is dash, which drops every variable whose name is no shell identifier, and Cargo
+# hands an integration test its binary in one (`CARGO_BIN_EXE_intentic-netd`), so `env!` failed to compile (2026-12-22).
+# `-p` keeps bash from reading BASH_ENV or the functions a caller exported.
 RUN set -eu; v=0.10.0; \
     case "$(dpkg --print-architecture)" in \
       amd64) arch=x86_64; sha=1fbb35e135660d04a2d5e42b59c7874d39b3deb17de56330b25b713ec59f849b ;; \
@@ -35,7 +38,7 @@ RUN set -eu; v=0.10.0; \
     echo "$sha  /tmp/sccache.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/sccache.tar.gz --no-same-owner -C /usr/local/bin --strip-components=1 "$name/sccache"; \
     rm -f /tmp/sccache.tar.gz; \
-    printf '%s\n' '#!/bin/sh' \
+    printf '%s\n' '#!/bin/bash -p' \
         '# rustc through sccache (the rust-cache pack): one compiler cache on the history volume for every checkout.' \
         '# Plain rustc where that cache cannot be used: no sccache, a fenced turn that sees no /history, or an image build,' \
         '# where the volume is absent and a cache made in the layer would only grow the image.' \

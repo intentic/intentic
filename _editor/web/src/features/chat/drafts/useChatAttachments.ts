@@ -1,8 +1,9 @@
+import { sandboxScopeGuard } from "@intentic/extension-api";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { reactive, type Ref, ref } from "vue";
 import { collectDroppedFiles } from "../../../models/workspace/tree/dropEntries";
-import { forgetMedia, type MediaKind, rememberMedia } from "./attachmentPreviews";
+import { forgetMedia, mediaLanded, type MediaKind, rememberMedia } from "./attachmentPreviews";
 import { sandboxRawUpload } from "../../../client/sandbox/sandboxRawUpload";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import type { ChatAttachment } from "../../../models/conversations/transcript/transcript";
@@ -19,8 +20,8 @@ export interface PendingAttachment {
     readonly name: string;
     // Workspace-relative destination: .intentic/records/artifacts/attachments/<uuid>/<name>.
     readonly path: string;
-    // Object URL for staged bytes an element shows or plays (a thumbnail, a waveform); revoked on remove, handed to
-    // the sent message on submit.
+    // Object URL for staged bytes an element shows or plays (a thumbnail, a waveform), read only until the upload lands:
+    // from then on it is the picture cache's, by path.
     readonly previewUrl?: string;
     readonly controller?: AbortController;
     status: `uploading` | `done` | `failed`;
@@ -31,9 +32,37 @@ export interface PendingAttachment {
 // An object URL for bytes an element can draw or play, and which element that is. Typed by the browser rather than by
 // the name's ending: these bytes are in this window already, so what they ARE is knowable without asking the path.
 // Undefined for everything else, which the chip names instead of showing.
-const stagedMedia = (file: File): { readonly kind: MediaKind; readonly url: string } | undefined => {
+interface StagedMedia {
+    readonly kind: MediaKind;
+    readonly url: string;
+}
+const stagedMedia = (file: File): StagedMedia | undefined => {
     const kind: MediaKind | undefined = file.type.startsWith(`image/`) ? `image` : file.type.startsWith(`audio/`) ? `audio` : undefined;
     return kind === undefined ? undefined : { kind, url: URL.createObjectURL(file) };
+};
+
+// Files staged bytes under the path they are uploaded to (attachmentPreviews), since a mid-turn message carries only a
+// path, not the bytes. Answers what to do with their URL once the upload lands; called as it starts, since the sandbox
+// may be switched before it ends.
+const fileUnderPath = (
+    media: StagedMedia,
+    path: string,
+    bytes: number,
+    upload: { readonly signal: AbortSignal; readonly at: string | undefined },
+): (() => void) => {
+    const here = sandboxScopeGuard();
+    rememberMedia(path, media.kind, media.url);
+    return () => {
+        // A chip removed meanwhile let its URL go, and a file on another sandbox is not one the cache can read back.
+        if (upload.signal.aborted || upload.at !== undefined) {
+            return;
+        }
+        if (here()) {
+            mediaLanded(path, media.url, bytes);
+        } else {
+            URL.revokeObjectURL(media.url);
+        }
+    };
 };
 
 // Drops a surface inside the pane took for itself (a question card's own-words field): the pane, whose handler fires
@@ -74,10 +103,8 @@ export const useChatAttachments = (composer: {
             progress: 0,
             ...(media === undefined ? {} : { previewUrl: media.url }),
         });
-        // Filed under the path too (attachmentPreviews), since a mid-turn message carries only a path, not the bytes.
-        if (media !== undefined) {
-            rememberMedia(entry.path, media.kind, media.url);
-        }
+        const landed =
+            media === undefined ? undefined : fileUnderPath(media, entry.path, file.size, { signal: controller.signal, at: composer.at.value });
         composer.attachments.value = [...composer.attachments.value, entry];
         sandboxRawUpload(`POST /workspace/upload`, file, {
             query: { path: entry.path },
@@ -89,6 +116,7 @@ export const useChatAttachments = (composer: {
         }).then(
             () => {
                 entry.status = `done`;
+                landed?.();
             },
             (err: unknown) => {
                 entry.status = `failed`;

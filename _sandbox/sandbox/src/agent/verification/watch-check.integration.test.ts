@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { HISTORY_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
 import type { Logger } from "pino";
+import { makeOwnedDir } from "@intentic/testing/owned-dir";
 import { requires } from "@intentic/testing/requires";
 import { createTurnIsolation } from "../../conversations/worktrees/isolation.js";
 import { watchCheck } from "./watch-check.js";
@@ -66,7 +67,7 @@ interface World {
 
 // A workspace root and two conversations' worktrees, under the history volume like the real ones.
 const world = async (): Promise<World> => {
-    const base = await mkdtemp(join(HISTORY_ROOT, ".watch-check-"));
+    const base = makeOwnedDir(HISTORY_ROOT, ".watch-check-");
     const root = join(base, "work");
     const history = join(base, "history");
     const worktree = join(history, "worktrees", "conv-1");
@@ -128,7 +129,7 @@ const jailRuns = requires(
 // While conversations can be private, a main-tree conversation's check runs in the jail its turns do: the directory it
 // was armed in, and nothing of the history volume around the workspace. Asked per check, so the rule applies at once.
 test.skipIf(!jailRuns.runs)(jailRuns.title("while conversations can be private a check runs in the jail, out of reach of the history volume"), async () => {
-    const base = await mkdtemp(join(HISTORY_ROOT, ".watch-jail-"));
+    const base = makeOwnedDir(HISTORY_ROOT, ".watch-jail-");
     try {
         const root = join(base, "work");
         const unit = join(base, "history", "conversations", "conv-2");

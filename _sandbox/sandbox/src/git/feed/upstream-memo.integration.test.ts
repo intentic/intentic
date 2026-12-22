@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultGit, type GitRunner, observeGitCommands } from "@intentic/base/git";
 import { upstreamOf } from "../ops/branches.js";
+import { remoteState } from "../remote/remote.js";
+import { keptRemote } from "./upstream-memo.js";
 
 // Where a branch stands against its upstream, answered from memory while the files it was read from stand: every answer
 // must be the one git gives at that moment, whatever moved in between.
@@ -166,4 +168,65 @@ test("a linked worktree's branches and a shallow boundary that moved are read as
     await writeFile(shallow, `${git(dir, "rev-parse", "origin/main")}\n`);
     await utimes(shallow, new Date(1_000_000), new Date(1_000_000));
     expect(await both(dir)).toMatchObject({ cost: 1 });
+});
+
+// The same for the remote of a branch that follows nothing, which `git remote` was asked at every scan of the Changes list
+// (2026-12-22: 1,300 a day).
+test("the remote of a branch with no upstream costs git nothing while the config stands, and follows every change to it", async () => {
+    const { dir } = await cloned();
+    git(dir, "branch", "-q", "--unset-upstream");
+    const named = async () => {
+        const before = asked.length;
+        const { remote } = await remoteState(dir);
+        const cost = asked.slice(before).filter((command) => command === "remote").length;
+        expect(remote).toBe((await remoteState(dir, {}, fresh)).remote);
+        return { remote, cost };
+    };
+    expect(await named()).toEqual({ remote: "origin", cost: 1 });
+    expect(await named()).toEqual({ remote: "origin", cost: 0 });
+    // A commit is no change to the config.
+    commit(dir, "mine");
+    expect(await named()).toEqual({ remote: "origin", cost: 0 });
+
+    git(dir, "remote", "rename", "origin", "backup");
+    expect(await named()).toEqual({ remote: "backup", cost: 1 });
+    git(dir, "remote", "add", "origin", "https://example.test/repo.git");
+    expect(await named()).toEqual({ remote: "origin", cost: 1 });
+    git(dir, "remote", "remove", "origin");
+    git(dir, "remote", "remove", "backup");
+    expect(await named()).toEqual({ remote: undefined, cost: 1 });
+    expect(await named()).toEqual({ remote: undefined, cost: 0 });
+
+    // One written by hand, and one in a file the config includes, whose changes the config's own text does not show.
+    await appendFile(join(dir, ".git", "config"), '[remote "byhand"]\n\turl = https://example.test/repo.git\n');
+    expect(await named()).toEqual({ remote: "byhand", cost: 1 });
+    const more = join(await temp(), "more");
+    await writeFile(more, "");
+    await appendFile(join(dir, ".git", "config"), `[include]\n\tpath = ${more}\n`);
+    expect(await named()).toEqual({ remote: "byhand", cost: 1 });
+    await writeFile(more, '[remote "another"]\n\turl = https://example.test/other.git\n');
+    expect(await named()).toEqual({ remote: "another", cost: 1 });
+});
+
+test("a remote read while the config changed under it is not kept, nor a read that failed", async () => {
+    const { dir } = await cloned();
+    let reads = 0;
+    const read = (meanwhile: () => void = () => undefined): Promise<string | undefined> =>
+        keptRemote(dir, defaultGit, async () => {
+            reads += 1;
+            meanwhile();
+            return "read";
+        });
+    await read(() => void git(dir, "config", "some.key", "moved"));
+    await read();
+    await read();
+    expect(reads).toBe(2);
+
+    git(dir, "config", "some.key", "moved again");
+    const failing = read(() => {
+        throw new Error("no git");
+    });
+    await expect(failing).rejects.toThrow("no git");
+    await read();
+    expect(reads).toBe(4);
 });

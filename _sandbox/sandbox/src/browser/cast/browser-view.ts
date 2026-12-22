@@ -90,6 +90,13 @@ export const answerView = async (
     }
 };
 
+// Holds the browser open only while someone looks at it. The view stops reading its screen by the same message
+// (live-view.ts), and the media socket pauses castd itself.
+const holdWhileSeen = (session: string, seen: boolean, held: (() => void) | undefined): (() => void) | undefined => {
+    held?.();
+    return seen ? holdBrowserSession(session) : undefined;
+};
+
 // /system/browser-view: watches the agent's browser, and lets the user take the wheel. Same wire and pictures as
 // /system/browser-profile, pointed at a different browser. Read-only only because the client sends no input until the
 // user takes over; closing the socket stops the picture, not the turn's browser.
@@ -161,9 +168,8 @@ export const createBrowserViewRoute = (services: Services) =>
                     return true;
                 case "pause":
                 case "resume":
-                    // Nobody is looking, so nothing here keeps the browser open; the media socket pauses castd itself.
-                    releaseBrowser?.();
-                    releaseBrowser = message.type === "resume" ? holdBrowserSession(session) : undefined;
+                    releaseBrowser = holdWhileSeen(session, message.type === "resume", releaseBrowser);
+                    await view?.input(message);
                     return true;
                 case "bind":
                     await onBind(message.pageId, ws);

@@ -3,12 +3,14 @@ import { plainText } from "@intentic/base/plain-text";
 import type { CiDeploymentAnswer, CiDeploymentReport, PipelineJob } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
 import type { GitHost } from "../capabilities/cli/git-access.js";
+import { opt } from "../opt.js";
 import type { ForgeClient } from "./client.js";
 import { type FetchFn, type ForgeBody, gitlabHeaders, json, posted, postTo, readJson } from "./http.js";
 import { jobLists, runKey } from "./job-lists.js";
 import { type ForgeProject, GitlabProjectError, projectPage } from "./projects.js";
 import { throwOn } from "./refusals.js";
 import { epoch, type GitlabPipeline, type GitlabRunMeta, gitlabRun, gitlabStatus } from "./runs.js";
+import { type UnchangedReads, unchangedReads } from "./unchanged.js";
 
 const GitlabProjectSchema = z.object({ id: z.number(), path_with_namespace: z.string(), default_branch: z.string().nullish() });
 
@@ -173,6 +175,31 @@ interface GitlabFailedJob {
     readonly failure_reason?: string;
 }
 
+const metaByPipeline = (jobs: readonly GitlabProjectJob[]): Map<number, GitlabRunMeta> => {
+    const byPipeline = new Map<number, GitlabRunMeta>();
+    for (const job of jobs) {
+        const id = job.pipeline?.id;
+        // First job wins: they all describe the same pipeline, so re-deriving per job buys nothing.
+        if (id === undefined || byPipeline.has(id)) {
+            continue;
+        }
+        // Triggering user, not author: both UIs credit it, with a real avatar, not a gravatar guess.
+        const author = job.user?.name ?? job.user?.username;
+        byPipeline.set(id, {
+            ...(job.commit?.title !== undefined ? { title: job.commit.title } : {}),
+            ...(author !== undefined ? { authorName: author } : {}),
+            ...(job.user?.avatar_url !== undefined ? { authorAvatarUrl: job.user.avatar_url } : {}),
+            ...(job.pipeline?.source !== undefined ? { trigger: job.pipeline.source } : {}),
+        });
+    }
+    return byPipeline;
+};
+
+// The three reads a run list is made of, each asked for again with the name GitLab gave its answer (unchanged.ts).
+const gitlabPipelineLists = unchangedReads<readonly GitlabPipeline[]>();
+const gitlabJobFeeds = unchangedReads<ReadonlyMap<number, GitlabRunMeta>>();
+const gitlabCommitLists = unchangedReads<ReadonlyMap<string, GitlabCommit>>();
+
 // Never settled: the failed-only list a fix reads is shared while out (jobLists) and not kept past it.
 const gitlabFailedLists = jobLists<GitlabFailedJob>(() => false);
 
@@ -196,44 +223,28 @@ const gitlabJobLog = async (fetchFn: FetchFn, project: ForgeProject, jobId: numb
 const GITLAB_HOOK_FLAGS = ["pipeline_events", "job_events", "issues_events", "confidential_issues_events", "merge_requests_events", "note_events", "confidential_note_events"] as const;
 
 export const gitlabClient = (fetchFn: FetchFn): ForgeClient => {
+    const unlessSame = <T>(reads: UnchangedReads<T>, project: ForgeProject, path: string, read: (response: Response) => Promise<T>): Promise<T> =>
+        reads.get(fetchFn, { key: project.account.token, url: gitlabApi(project, path), headers: gitlabHeaders(project.account.token) }, read);
+
     // Enrichment never fails the listing; every catch here is a deliberate swallow, not a rethrow.
-    const metaFromJobs = async (project: ForgeProject): Promise<Map<number, GitlabRunMeta>> => {
-        const byPipeline = new Map<number, GitlabRunMeta>();
+    const metaFromJobs = async (project: ForgeProject): Promise<ReadonlyMap<number, GitlabRunMeta>> => {
         try {
-            const jobs = await json<GitlabProjectJob[]>(
-                await fetchFn(gitlabApi(project, `/jobs?per_page=${GITLAB_JOB_SCAN}`), { headers: gitlabHeaders(project.account.token) }),
-                "gitlab project jobs",
+            return await unlessSame(gitlabJobFeeds, project, `/jobs?per_page=${GITLAB_JOB_SCAN}`, async (response) =>
+                metaByPipeline(await json<GitlabProjectJob[]>(response, "gitlab project jobs")),
             );
-            for (const job of jobs) {
-                const id = job.pipeline?.id;
-                // First job wins: they all describe the same pipeline, so re-deriving per job buys nothing.
-                if (id === undefined || byPipeline.has(id)) {
-                    continue;
-                }
-                // Triggering user, not author: both UIs credit it, with a real avatar, not a gravatar guess.
-                const author = job.user?.name ?? job.user?.username;
-                byPipeline.set(id, {
-                    ...(job.commit?.title !== undefined ? { title: job.commit.title } : {}),
-                    ...(author !== undefined ? { authorName: author } : {}),
-                    ...(job.user?.avatar_url !== undefined ? { authorAvatarUrl: job.user.avatar_url } : {}),
-                    ...(job.pipeline?.source !== undefined ? { trigger: job.pipeline.source } : {}),
-                });
-            }
         } catch {
-            return byPipeline;
+            return new Map();
         }
-        return byPipeline;
     };
 
     // Fallback for pipelines the jobs feed missed; one call for subject+author, no avatar, issued only when something
     // came back bare. `all` sweeps every ref, so a side-branch pipeline resolves too.
-    const commitsBySha = async (project: ForgeProject): Promise<Map<string, GitlabCommit>> => {
+    const commitsBySha = async (project: ForgeProject): Promise<ReadonlyMap<string, GitlabCommit>> => {
         try {
-            const commits = await json<GitlabCommit[]>(
-                await fetchFn(gitlabApi(project, `/repository/commits?all=true&per_page=${GITLAB_COMMIT_SCAN}`), { headers: gitlabHeaders(project.account.token) }),
-                "gitlab commits list",
-            );
-            return new Map(commits.map((commit) => [commit.id, commit]));
+            return await unlessSame(gitlabCommitLists, project, `/repository/commits?all=true&per_page=${GITLAB_COMMIT_SCAN}`, async (response) => {
+                const commits = await json<GitlabCommit[]>(response, "gitlab commits list");
+                return new Map(commits.map(({ id, title, author_name }) => [id, { id, ...opt("title", title), ...opt("author_name", author_name) }]));
+            });
         } catch {
             return new Map();
         }
@@ -256,10 +267,7 @@ export const gitlabClient = (fetchFn: FetchFn): ForgeClient => {
         createRepository: (host, name, owner) => createRepository(host, name, owner, fetchFn),
         reportDeployment: (project, report) => reportDeployment(fetchFn, project, report),
         listRuns: async (project, limit) => {
-            const listed = await json<GitlabPipeline[]>(
-                await fetchFn(gitlabApi(project, `/pipelines?per_page=${limit}`), { headers: gitlabHeaders(project.account.token) }),
-                "gitlab pipelines list",
-            );
+            const listed = await unlessSame(gitlabPipelineLists, project, `/pipelines?per_page=${limit}`, (response) => json<GitlabPipeline[]>(response, "gitlab pipelines list"));
             // One jobs call fills in commit+author for the page; commits call follows only if something's still bare.
             const meta = await metaFromJobs(project);
             const bare = listed.filter((pipeline) => meta.get(pipeline.id)?.title === undefined);

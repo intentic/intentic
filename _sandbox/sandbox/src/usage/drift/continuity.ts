@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AccountUsage, AllowanceGroup, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import {
     gatesModel,
@@ -133,6 +134,38 @@ export const continueReading = (
         usage.unavailableModels = unavailableModels;
     }
     return usage;
+};
+
+// How far a restated reset may sit from where it stood and still say the same: a provider works it out as it answers, and
+// the reading is stamped once the answer has landed.
+const RESTATED_SLACK_S = 15;
+
+const resetOnlyRestated = (before: UsageWindow, after: UsageWindow, elapsedS: number): boolean => {
+    if (before.resetsAt === undefined || after.resetsAt === undefined) {
+        return before.resetsAt === after.resetsAt;
+    }
+    const moved = after.resetsAt - before.resetsAt;
+    // A window nothing was spent in opens on each read (model-pools.ts), so its reset stays one whole length away.
+    const rolled = before.utilization === 0 && after.utilization === 0 && Math.abs(moved - elapsedS) <= RESTATED_SLACK_S;
+    return rolled || Math.abs(moved) <= RESTATED_SLACK_S;
+};
+
+/** Whether a reading says only what the one it replaced said, at a later time: nothing but its clocks moved. */
+export const onlyClockMoved = (previous: AccountUsage | undefined, next: AccountUsage): boolean => {
+    const unclocked = (usage: AccountUsage) => ({
+        ...usage,
+        measuredAt: 0,
+        groups: usage.groups.map((group) => ({ ...group, windows: group.windows.map(({ resetsAt: _resetsAt, ...window }) => window) })),
+    });
+    if (previous === undefined || !isDeepStrictEqual(unclocked(previous), unclocked(next))) {
+        return false;
+    }
+    const before = windowsOf(previous);
+    const elapsedS = (next.measuredAt - previous.measuredAt) / 1000;
+    return windowsOf(next).every((window, index) => {
+        const was = before[index];
+        return was !== undefined && resetOnlyRestated(was, window, elapsedS);
+    });
 };
 
 // A swept reading, checked against the models its account serves and against the reading it replaces. A model no window

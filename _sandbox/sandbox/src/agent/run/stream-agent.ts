@@ -55,7 +55,7 @@ import { breakPolicyFor } from "./turn/break-policy.js";
 import { stopResumeAt } from "./turn/turn-resume.js";
 import { withSwitchTold } from "./turn/turn-switch.js";
 import type { HeldTurn } from "./turn/holds/held-turn.js";
-import { keepableOf, keptWarmOf, noteKeepable } from "./turn/cache-keepwarm.js";
+import { keepableOf, keptWarmOf, noteKeepable } from "./turn/keepable-request.js";
 import { beginPulse, endPulse, pulseFrame } from "./turn/turn-pulse.js";
 import { unbooked } from "../../runners/held-turns/remote-failure.js";
 import { mirrorOpensOnParent } from "./placement/runner-child-note.js";

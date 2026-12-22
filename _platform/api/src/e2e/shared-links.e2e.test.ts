@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -148,7 +148,7 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         expect((await sandboxCall(`token-laptop`, `/${id}/commit`, { version: 2, manifest: `manifest-2`, blobs: [`f2-0`] })).status).toBe(200);
         await settle();
         expect((await prisma.shareBlob.findMany({ where: { shareId: id }, orderBy: { blobId: `asc` } })).map((blob) => blob.blobId)).toEqual([`f2-0`, `manifest-2`]);
-        expect(existsSync(join(storeRoot, `shares`, id, `f1-0`))).toBe(false);
+        expect(readdirSync(join(storeRoot, `shares`, id)).filter((name) => name.startsWith(`f1-0`))).toEqual([]);
         expect(await prisma.sharePurge.count()).toBe(0);
 
         // A report, the operators' list, a hold and its release.
