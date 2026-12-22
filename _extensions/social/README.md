@@ -16,6 +16,8 @@ flowchart LR
   once, and each skill is rendered with every connected account on one roster (`${accounts}`).
 - YouTube signs in at Google, which refuses automated logins, and TikTok puts a puzzle in front of them, so on those
   two the owner signs in by hand in the live window.
+- X's messages are end-to-end encrypted: a browser new to them asks for the account's 4-digit chat passcode before any
+  message opens. Its skill says so, and that a stored passcode is the secret `X_CHAT_PASSCODE`.
 - Automating an account may break the site's terms; each card's hint says so.
 - Each card states its site's one-message limit (`channel.messageLimit`: X 280, YouTube 5,000, Facebook 63,206,
   Instagram 2,200, TikTok 4,000), which the approvals inbox counts a drafted post against; Reddit's is past anything

@@ -1,7 +1,7 @@
 import { timerDelay } from "@intentic/base/timer";
 import { errorMessage } from "@intentic/base/errors";
 import type { ApprovedActionOutcome } from "@intentic/extension-api/runtime";
-import type { ActionApprovalSummary, ApprovalSummary, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ActionApprovalSummary, type ApprovalSummary, type PostApprovalSummary, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { actionTurnPrompt, publishTurnPrompt } from "@intentic/sandbox-contract/policy/approvals-execution";
 import type { Services } from "../composition.js";
@@ -25,13 +25,25 @@ import { BUILT_IN_ROLES, NO_ACCOUNTS_ROLE } from "@intentic/sandbox-contract/sch
 // How long a turn may sit before another pass reconsiders it; else a dead turn leaves `running` forever.
 const RUNNING_STALE_MS = 30 * 60_000;
 
-const isDue = (item: ApprovalSummary, now: number): boolean => item.status === `approved` && (item.scheduledAt ?? 0) <= now;
+// What the conversation of every turn started here is named with.
+const TURN_PREFIX = `approvals`;
 
-// The soonest approved item's due time, or undefined if nothing is approved.
+// An item waiting behind its lane's running or blocked one (schemas/approvals.ts `waitsBehind`) is not due, whatever its date says: it
+// goes with the next pass once that one is out of the way.
+const canGo = (item: ApprovalSummary, items: readonly ApprovalSummary[]): boolean => item.status === `approved` && waitsBehind(item, items) === undefined;
+const isDue = (item: ApprovalSummary, items: readonly ApprovalSummary[], now: number): boolean => canGo(item, items) && (item.scheduledAt ?? 0) <= now;
+
+// The soonest approved item's due time, or undefined if nothing is approved, or only what waits behind another item.
 // Already-due items answer `now`, so a queue that came due while the daemon was down fires on the next arm immediately.
 export const nextDueAt = (items: readonly ApprovalSummary[], now: number): number | undefined => {
-    const due = items.filter((item) => item.status === `approved`).map((item) => Math.max(item.scheduledAt ?? 0, now));
+    const due = items.filter((item) => canGo(item, items)).map((item) => Math.max(item.scheduledAt ?? 0, now));
     return due.length === 0 ? undefined : Math.min(...due);
+};
+
+// When the running item something waits behind counts as dead, so the ones behind it do not wait on it for ever.
+const nextStaleAt = (items: readonly ApprovalSummary[], now: number): number | undefined => {
+    const holders = items.map((item) => waitsBehind(item, items)).filter((holder) => holder?.status === `running`);
+    return holders.length === 0 ? undefined : Math.min(...holders.map((holder) => (holder?.startedAt ?? now) + RUNNING_STALE_MS + 1));
 };
 
 // The wake the queue promises, for whoever must not sleep through it (bootstrap/promised-wakes.ts): the soonest approved item,
@@ -233,7 +245,7 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
         running = true;
         try {
             const { approvals } = await services.approvals.list();
-            const marked = approvals.filter((item) => isDue(item, now));
+            const marked = approvals.filter((item) => isDue(item, approvals, now));
             if (marked.length === 0) {
                 return;
             }
@@ -254,7 +266,7 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
 
             let batch = 0;
             // Short by construction: a role id may run 60 chars, a conversation id 64, so a counter names the turn.
-            const conversationId = (kind: string): string => `approvals-${kind}-${now.toString(36)}-${(batch += 1).toString(36)}`;
+            const conversationId = (kind: string): string => `${TURN_PREFIX}-${kind}-${now.toString(36)}-${(batch += 1).toString(36)}`;
 
             for (const [actsAs, wearing] of byRole(posts)) {
                 await startTurn(wearing, {
@@ -293,26 +305,26 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
             timer = undefined;
         }
         const now = Date.now();
-        const { approvals } = await services.approvals.list();
+        const { approvals: listed } = await services.approvals.list();
 
         // An item left `running` by a dead turn is unreachable: not approved, so no pass retries it and nothing writes
         // its outcome.
         // After long enough that no live turn could still be working it, it's put back to failed, visible and
         // retryable, never silently redone.
-        for (const item of approvals) {
-            if (item.status === `running` && now - (item.startedAt ?? now) > RUNNING_STALE_MS) {
-                await fail(
-                    item,
-                    `The run that was carrying this out stopped before it said what happened. Check before retrying, it may already be done.`,
-                );
-            }
+        const dead = listed.filter((item) => item.status === `running` && now - (item.startedAt ?? now) > RUNNING_STALE_MS);
+        for (const item of dead) {
+            await fail(
+                item,
+                `The run that was carrying this out stopped before it said what happened. Check before retrying, it may already be done.`,
+            );
         }
+        const approvals = listed.filter((item) => !dead.includes(item));
 
-        const at = nextDueAt(approvals, now);
-        if (at === undefined) {
+        const wakes = [nextDueAt(approvals, now), nextStaleAt(approvals, now)].filter((at) => at !== undefined);
+        if (wakes.length === 0) {
             return;
         }
-        timer = setTimeout(() => void runDue(), timerDelay(at, now));
+        timer = setTimeout(() => void runDue(), timerDelay(Math.min(...wakes), now));
         // Never a reason to hold the process open: the deadline lives on disk for whenever the daemon comes back.
         timer.unref();
     };
@@ -328,6 +340,10 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
         runDue,
     };
 };
+
+// Whether a conversation is one this executor opened, so its end is worth another look at the queue: what waited behind
+// its items goes then. The turn writes their outcome as files, which nothing here is told of.
+export const isApprovalTurn = (conversationId: string): boolean => conversationId.startsWith(`${TURN_PREFIX}-`);
 
 // One executor per sandbox, keyed to the services object that owns the queue: two instances would both arm a timer for
 // the same deadline and double-post.

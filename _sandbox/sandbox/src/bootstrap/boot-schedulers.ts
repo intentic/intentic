@@ -27,7 +27,7 @@ import { childActor, supervisorOf } from "../auth/principal.js";
 import { opt } from "../opt.js";
 import { passwordWakeOf } from "../needs/password-wake.js";
 import { startWatchers } from "../agent/verification/watchers.js";
-import { approvalsExecutorFor } from "../approvals/approvals-executor.js";
+import { approvalsExecutorFor, isApprovalTurn } from "../approvals/approvals-executor.js";
 import { createAutomationsScheduler } from "../automations/scheduler.js";
 import { startAccountOutbox } from "../account-routing/account-outbox.js";
 import { registerReportKind } from "../account-routing/messages/report-kind.js";
@@ -504,7 +504,11 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     const approvalsExecutor = approvalsExecutorFor(services);
     shutdown.push(() => approvalsExecutor.stop());
     if (role.container) {
-        void inBackground("approvals", () => approvalsExecutor.arm()).catch((error: unknown) => logger.warn({ err: error }, "approvals executor not armed"));
+        const arm = (): void =>
+            void approvalsExecutor.arm().catch((error: unknown) => logger.warn({ err: error }, "approvals executor not armed"));
+        inBackground("approvals", arm);
+        // What waits behind the items a turn was carrying out goes once that turn ends.
+        shutdown.push(services.events.subscribe("run.settled", ({ conversationId }) => (isApprovalTurn(conversationId) ? arm() : undefined)));
     }
 
     startCi({ role, services, shutdown });

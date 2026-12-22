@@ -2,7 +2,7 @@ import type { ApprovalSummary } from "@intentic/sandbox-contract/schemas/approva
 import { freshEdition } from "../mode";
 
 // What the demo's agents prepared and may not do unasked (the Approvals queue, .intentic/config/approvals/): a launch
-// post and an action, so Needs you shows an extension's asks beside the agents' own needs and the Approvals page has a
+// post, an action, and one stopped on a passcode, so Needs you shows an extension's asks beside the agents' own needs and the Approvals page has a
 // queue to draw. Answers move this store, as the daemon's files would.
 
 const minutes = (count: number): number => count * 60_000;
@@ -28,6 +28,18 @@ const seed = (now: number): ApprovalSummary[] => [
         actsAs: `billing`,
         status: `proposed`,
         createdAt: now - minutes(32),
+    },
+    {
+        id: `appr-beta-invite`,
+        kind: `action`,
+        summary: `Message @mirafields on X: her beta invite is ready`,
+        details: `**To:** @mirafields, who asked for one under the launch post\n\n> Your invite is ready. It opens the Team plan for 30 days, no card needed.`,
+        instructions: `As @acme on X, open https://x.com/mirafields, press Message and send the message in the details exactly.`,
+        actsAs: `social`,
+        status: `blocked`,
+        error: `X asks for the chat passcode before it opens any message. Enter it on x.com/i/chat in the X browser.`,
+        createdAt: now - minutes(48),
+        startedAt: now - minutes(6),
     },
 ];
 

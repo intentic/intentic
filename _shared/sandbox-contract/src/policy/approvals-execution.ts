@@ -7,13 +7,21 @@ export const APPROVAL_HOLD_MS = 10_000;
 const APPROVALS_DIR = ".intentic/config/approvals";
 
 // Status bookkeeping every executing turn is told, identical across kinds so the queue reads one shape back.
+// 2026-12-22: until then it told the turn to write "running", which the executor had already written, so each turn found
+// its own item started and went looking for the run that died on it.
+const ALREADY_RUNNING = `Its "status" is "running" and its "startedAt" is set: the queue wrote both as it started this turn.`;
 const WRITE_BACK = [
-    `Before you act on one, set its "status" to "running" and "startedAt" to the epoch ms, so a turn that dies`,
-    `here cannot do it twice. When it is done, set "status":"done" plus "finishedAt" (epoch ms) and, where`,
-    `there is one, "result": the post's URL, a confirmation number, whatever a person would want to go and`,
-    `look at. If it failed, set "status":"failed" plus an "error" saying what went wrong in plain words the`,
-    `owner can act on, then move to the next one instead of retrying in a loop.`,
+    `When it is done, set "status":"done" plus "finishedAt" (epoch ms) and, where there is one, "result": the`,
+    `post's URL, a confirmation number, whatever a person would want to go and look at.`,
+    `If nothing went out because of something only a person can clear (a login page, a passcode, a captcha),`,
+    `set "status":"blocked" plus an "error" saying what they have to clear and where, on it and on every other`,
+    `one listed that meets the same thing. The queue asks them once, holds what waits behind it, and starts a`,
+    `new turn when they say it is cleared.`,
+    `If it failed any other way, set "status":"failed" plus an "error" saying what went wrong in plain words`,
+    `the owner can act on, then move to the next one instead of retrying in a loop.`,
 ];
+// The last numbered step of each brief, its later lines indented under the number.
+const writeBackStep = (number: number): readonly string[] => WRITE_BACK.map((line, at) => (at === 0 ? `${number}. ${line}` : `   ${line}`));
 
 // What a platform's own extension says a publishing turn should know about posting there (a card's `channel.posting`,
 // 2026-11-26): the Reddit rule that a comment's permalink nests the reply under that comment lived here until then.
@@ -32,13 +40,11 @@ export const publishTurnPrompt = (posts: readonly { readonly id: string; readonl
         ...posts.map((post) => `- ${post.id}.json (${post.platform})`),
         ``,
         `Take them ONE AT A TIME, and for each:`,
-        `1. Read the file. ${WRITE_BACK[0]}`,
-        `   ${WRITE_BACK[1]}`,
+        `1. Read the file. ${ALREADY_RUNNING}`,
         `2. Post exactly its "content": with its "title", "target" and "media", using that platform's skill.`,
         `   A "target" that is a URL means this post is a REPLY to whatever is at it: open that exact URL and`,
         `   reply where it lands, under the one comment it names if it names one.`,
-        `3. ${WRITE_BACK[2]} ${WRITE_BACK[3]}`,
-        `   ${WRITE_BACK[4]}`,
+        ...writeBackStep(3),
         ...(notes.length === 0 ? [] : [``, `What each platform's own extension adds:`, ...notes.map(({ platform, note }) => `- ${platform}: ${note}`)]),
         ``,
         `Never rewrite the content: the owner approved these exact words. Never touch a file not listed above.`,
@@ -53,13 +59,11 @@ export const actionTurnPrompt = (actions: readonly { readonly id: string; readon
         ...actions.map((action) => `- ${action.id}.json: ${action.summary}`),
         ``,
         `Take them ONE AT A TIME, and for each:`,
-        `1. Read the file. ${WRITE_BACK[0]}`,
-        `   ${WRITE_BACK[1]}`,
+        `1. Read the file. ${ALREADY_RUNNING}`,
         `2. Do exactly what its "instructions" say. The owner approved what "summary" and "details" describe and`,
         `   nothing more: if carrying it out would need something they do not say, stop and fail it with that`,
         `   reason rather than improvising.`,
-        `3. ${WRITE_BACK[2]} ${WRITE_BACK[3]}`,
-        `   ${WRITE_BACK[4]}`,
+        ...writeBackStep(3),
         ``,
         `Never touch a file not listed above.`,
     ].join(`\n`);

@@ -5,6 +5,7 @@ import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { isCardSecretName } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import { z } from "zod";
 import { opt } from "../../opt.js";
+import { SECRET_VALUE_MIN } from "@intentic/output-cleaners/cleaners";
 import type { SecretWantResult } from "@intentic/sandbox-contract/schemas/sandbox-passwords";
 import type { DesktopTypist } from "../../desktop/desktop-secret-typing.js";
 import type { NeedRequest } from "../../secrets/device/keyring-needs.js";
@@ -12,8 +13,8 @@ import type { SecretAccess } from "../../secrets/secret-access.js";
 import { secretReference } from "../../secrets/secret-registry.js";
 import type { SecretTickets } from "../../webext/secret-tickets.js";
 import { browserAccountPage } from "../sessions/browser-sessions.js";
-import { focusedEditable } from "./accounts-tools.js";
-import { lockCardEntry } from "./page/card-entry-lock.js";
+import { focusedField } from "./accounts-tools.js";
+import { lockCardEntry, lockShortEntry } from "./page/card-entry-lock.js";
 import {
     type KeyringTyping,
     notTypeable,
@@ -95,7 +96,8 @@ const typeOnPage = async (deps: SecretsToolsDeps, secret: TypeableSecret, browse
     if (page === undefined) {
         return fail(`"${browser ?? "web"}" has no live page: open the site with the browser tools first`);
     }
-    if (!(await focusedEditable(page))) {
+    const field = await focusedField(page);
+    if (field === undefined) {
         return fail("no text field is focused on the page: browser_click the field first, then call this again");
     }
     const host = hostOfPage(page.url()) ?? "the current page";
@@ -111,8 +113,11 @@ const typeOnPage = async (deps: SecretsToolsDeps, secret: TypeableSecret, browse
     }
     // A purchase card's detail locks the browser against reading it back until the page loads another document
     // (page/card-entry-lock.ts); locked before the keystrokes, so no read can land between them.
+    // So does a value too short to be masked wherever it stands, typed where the page shows it (a passcode's boxes).
     if (isCardSecretName(secret.name)) {
         lockCardEntry(owner, page, value.value);
+    } else if (field === "text" && value.value.trim().length < SECRET_VALUE_MIN) {
+        lockShortEntry(owner, page, value.value);
     }
     // Same human-ish cadence as type_credential; some forms listen for key events.
     await page.keyboard.type(value.value, { delay: 30 });

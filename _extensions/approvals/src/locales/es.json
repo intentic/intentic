@@ -99,7 +99,14 @@
         "passkeyNotUsed": "No se usó ninguna llave de acceso, así que no se ha aprobado.",
         "passkeyUnsupported": "Este navegador no puede usar llaves de acceso. Apruébalo desde un navegador que pueda.",
         "passkeyNoneHeld": "Aún no tienes una llave de acceso en este sandbox. Añade una desde Acceso y luego apruébalo.",
-        "seeEverythingWaiting": "Ver todo lo que te espera"
+        "seeEverythingWaiting": "Ver todo lo que te espera",
+        "needsYou": "Te necesita",
+        "continue": "Continuar",
+        "continueItem": "Continuar {item}",
+        "openBrowsers": "Abrir navegadores",
+        "blockedNoReason": "La ejecución no dijo qué necesita.",
+        "heldBehindBlocked": "espera a que continúes",
+        "heldBehindRunning": "siguiente en la cola"
     },
     "asks": {
         "post": "Publicación",
@@ -110,7 +117,8 @@
         "hooksTitle": "Dejar que se ejecute {count} hook de Claude Code | Dejar que se ejecuten {count} hooks de Claude Code",
         "hooksNote": "Hasta que digas que sí, los turnos se ejecutan con todos los hooks desactivados.",
         "unreadableTitle": "No se puede leer {count} archivo de aprobación | No se pueden leer {count} archivos de aprobación",
-        "ledgerTitle": "No se puede leer el registro de hooks aprobados"
+        "ledgerTitle": "No se puede leer el registro de hooks aprobados",
+        "blockedMany": "{item} y {count} más"
     },
     "bulk": {
         "approving": "Aprobando {count} elemento | Aprobando {count} elementos",
@@ -156,7 +164,8 @@
         "unreadable": "{count} archivo ilegible | {count} archivos ilegibles",
         "ledger": "no se puede leer el registro de hooks aprobados",
         "proposed": "{count} por aprobar | {count} por aprobar",
-        "hooks": "{count} conjunto de hooks en espera | {count} conjuntos de hooks en espera"
+        "hooks": "{count} conjunto de hooks en espera | {count} conjuntos de hooks en espera",
+        "blocked": "{count} te necesita | {count} te necesitan"
     },
     "postBody": {
         "showLess": "Mostrar menos",

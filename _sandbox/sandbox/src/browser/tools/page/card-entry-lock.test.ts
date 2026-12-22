@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Page } from "playwright";
 import { unstubbed } from "@intentic/testing";
-import { cardEntryLocked, liftAllCardLocks, lockCardEntry, lockedRefusal, maskLocked } from "./card-entry-lock.js";
+import { cardEntryLocked, liftAllCardLocks, lockCardEntry, lockedRefusal, lockShortEntry, maskLocked } from "./card-entry-lock.js";
 
 // A page with the two events the lock listens for, and nothing else: anything more it touched would throw.
 const fakePage = () => {
@@ -55,4 +55,17 @@ test("every text answer masks what was typed, however the page spaced it, until 
     expect(masked).toContain('"type":"image"');
     emit("close");
     expect(JSON.stringify(maskLocked("web", answerOf(snapshot)))).toContain("4242 4242 4242 4242");
+});
+
+test("a passcode typed into a page is kept from being read back like a card, without taking the page's own long ids for card numbers", () => {
+    const { page, emit } = fakePage();
+    lockShortEntry("x", page, "4071");
+    expect(lockedRefusal("x", "browser_take_screenshot")).toContain("too short to be masked everywhere");
+    expect(lockedRefusal("x", "browser_take_screenshot")).not.toContain("payment card");
+    expect(lockedRefusal("x", "browser_snapshot")).toBeUndefined();
+    const masked = JSON.stringify(maskLocked("x", answerOf('- textbox "Passcode": 4071\n- link "/i/chat/4242424242424242"')));
+    expect(masked).not.toContain("4071");
+    expect(masked).toContain("4242424242424242");
+    emit("domcontentloaded");
+    expect(lockedRefusal("x", "browser_take_screenshot")).toBeUndefined();
 });

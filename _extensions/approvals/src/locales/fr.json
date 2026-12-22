@@ -99,7 +99,14 @@
         "passkeyNotUsed": "Aucune clé d’accès n’a été utilisée, ce n’est donc pas approuvé.",
         "passkeyUnsupported": "Ce navigateur ne peut pas utiliser de clés d’accès. Approuvez-le depuis un navigateur qui le peut.",
         "passkeyNoneHeld": "Vous n’avez pas encore de clé d’accès sur ce sandbox. Ajoutez-en une depuis Accès, puis approuvez-le.",
-        "seeEverythingWaiting": "Voir tout ce qui vous attend"
+        "seeEverythingWaiting": "Voir tout ce qui vous attend",
+        "needsYou": "A besoin de vous",
+        "continue": "Continuer",
+        "continueItem": "Continuer {item}",
+        "openBrowsers": "Ouvrir les navigateurs",
+        "blockedNoReason": "L'exécution n'a pas dit ce qu'il lui faut.",
+        "heldBehindBlocked": "attend que vous continuiez",
+        "heldBehindRunning": "prochain à passer"
     },
     "asks": {
         "post": "Publication",
@@ -110,7 +117,8 @@
         "hooksTitle": "Laisser {count} hook Claude Code s'exécuter | Laisser {count} hooks Claude Code s'exécuter",
         "hooksNote": "Tant que vous n'avez pas dit oui, les tours s'exécutent avec tous les hooks désactivés.",
         "unreadableTitle": "{count} fichier d'approbation illisible | {count} fichiers d'approbation illisibles",
-        "ledgerTitle": "Le registre des hooks approuvés est illisible"
+        "ledgerTitle": "Le registre des hooks approuvés est illisible",
+        "blockedMany": "{item} et {count} de plus"
     },
     "bulk": {
         "approving": "Approbation de {count} élément | Approbation de {count} éléments",
@@ -156,7 +164,8 @@
         "unreadable": "{count} fichier illisible | {count} fichiers illisibles",
         "ledger": "le registre des hooks approuvés est illisible",
         "proposed": "{count} à approuver | {count} à approuver",
-        "hooks": "{count} ensemble de hooks en attente | {count} ensembles de hooks en attente"
+        "hooks": "{count} ensemble de hooks en attente | {count} ensembles de hooks en attente",
+        "blocked": "{count} a besoin de vous | {count} ont besoin de vous"
     },
     "postBody": {
         "showLess": "Afficher moins",

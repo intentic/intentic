@@ -1,5 +1,5 @@
 import type { Ask, ViewAskAction } from "@intentic/extension-api";
-import type { ApprovalSummary, ApprovalUpsert, HookRequest } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ApprovalSummary, type ApprovalUpsert, blockedGroups, type HookRequest } from "@intentic/sandbox-contract/schemas/approvals";
 import type { QueueSnapshot } from "./owed";
 import { hookSetSize, moduleSentence } from "../hookSet.js";
 import { passkeyCosignOf } from "../passkeyApprove";
@@ -8,7 +8,7 @@ import { waitingHooksOf } from "../useHookRequests";
 import { t } from "../i18n.js";
 
 // What this queue asks of a person, item by item, for the host's Asks page (api.asks, 2.82.0): a proposal owing a yes, a
-// failure owing a retry, a hook set owing a yes or a no, and a record that could not be read. Exactly what the tile's
+// failure owing a retry, a run stopped on something only they can clear, a hook set owing a yes or a no, and a record that could not be read. Exactly what the tile's
 // badge counted (owed.ts), so the Asks tile's number and its list agree. Only the decision travels there; editing,
 // scheduling, rejecting and the history stay on this extension's board, which each ask opens. Held wakes are not here:
 // the host lists those itself, as it does every automation waiting on a person.
@@ -21,6 +21,8 @@ export interface AskPresses {
     readonly save: (item: ApprovalUpsert) => Promise<void>;
     // The passkey's yes (passkeyApprove.ts), for an action whose filer asked for one.
     readonly saveWithPasskey: (item: ApprovalSummary) => Promise<void>;
+    // The page the sandbox's signed-in browsers are driven on by hand, where a login or a passcode is cleared.
+    readonly openBrowsers: () => void;
     readonly letHooksRun: (digest: string) => Promise<void>;
     readonly keepHooksOff: (digest: string) => Promise<void>;
 }
@@ -95,6 +97,33 @@ const failedAsk = (item: ApprovalSummary, presses: AskPresses): Ask => ({
     actions: yesOf(item, presses, t(`approvalsView.retry`)),
 });
 
+// Stopped on something only a person can clear, said first. One ask for everything it stopped, since clearing it once
+// frees all of them, and going on is a yes to each again.
+const blockedAsk = ([first, ...rest]: readonly [ApprovalSummary, ...ApprovalSummary[]], presses: AskPresses): Ask => ({
+    id: first.id,
+    facet: `actions`,
+    kind: t(`approvalsView.needsYou`),
+    title: rest.length === 0 ? headline(first) : t(`asks.blockedMany`, { item: headline(first), count: rest.length }),
+    context: contextOf(first),
+    body: first.error ?? t(`approvalsView.blockedNoReason`),
+    bodyFormat: `text`,
+    icon: `user`,
+    since: first.startedAt ?? first.createdAt,
+    actions: [
+        {
+            label: t(`approvalsView.continue`),
+            icon: `play`,
+            tone: `primary`,
+            run: async () => {
+                for (const item of [first, ...rest]) {
+                    await presses.save({ ...item, status: `approved` });
+                }
+            },
+        },
+        { label: t(`approvalsView.openBrowsers`), icon: `globe`, tone: `secondary`, run: async () => presses.openBrowsers() },
+    ],
+});
+
 // One line per hook, as the board's own body lists them: when it fires, on what, and what it runs; then one per plugin
 // module, in the words the board leads it with.
 const hooksBody = (request: HookRequest): string =>
@@ -137,6 +166,7 @@ export const asksOf = (snapshot: QueueSnapshot | undefined, presses: AskPresses)
     const approvals = snapshot?.list?.approvals ?? [];
     const invalid = snapshot?.list?.invalid ?? [];
     return [
+        ...blockedGroups(approvals).map((group) => blockedAsk(group, presses)),
         ...approvals.filter((item) => item.status === `failed`).map((item) => failedAsk(item, presses)),
         ...approvals.filter((item) => item.status === `proposed`).map((item) => proposalAsk(item, presses)),
         // Unparsed files have no row of their own on the board either; one ask names them all.

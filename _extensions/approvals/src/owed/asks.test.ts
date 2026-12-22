@@ -43,6 +43,7 @@ const recording = () => {
     const presses: AskPresses = {
         save: async (item: ApprovalUpsert) => void sent.push(`save ${item.id} ${item.status}`),
         saveWithPasskey: async (item) => void sent.push(`passkey ${item.id}`),
+        openBrowsers: () => void sent.push(`browsers`),
         letHooksRun: async (digest) => void sent.push(`run ${digest}`),
         keepHooksOff: async (digest) => void sent.push(`off ${digest}`),
     };
@@ -97,6 +98,23 @@ describe(`the queue's asks`, () => {
         }
         expect(asks.map((ask) => ask.actions?.map((press) => press.label))).toEqual([[`Retry`], [`Approve`]]);
         expect(sent).toEqual([`save c approved`, `save a approved`]);
+    });
+
+    it(`asks once for everything one wall stopped, and going on is a yes to each`, async () => {
+        const { sent, presses } = recording();
+        const wall = { status: `blocked`, actsAs: `x-publish`, error: `Enter the chat passcode on X.` } as const;
+        const snapshot = { list: { approvals: [action(`c`, { status: `failed`, error: `Rate limited.` }), action(`a`, wall), action(`b`, wall)], invalid: [] } };
+        const asks = asksOf(snapshot, presses);
+        expect(asks.map((ask) => [ask.id, ask.broken === true])).toEqual([
+            [`a`, false],
+            [`c`, true],
+        ]);
+        expect(asks[0]).toMatchObject({ kind: `Needs you`, title: `Book the venue, and 1 more`, body: `Enter the chat passcode on X.` });
+        expect(owedBadge(snapshot)).toMatchObject({ count: asks.length, tooltip: `1 needs you · 1 failed` });
+        for (const press of asks[0]?.actions ?? []) {
+            await press.run();
+        }
+        expect(sent).toEqual([`save a approved`, `save b approved`, `browsers`]);
     });
 
     it(`offers a passkey's yes beside Approve, and only that when the filer required one`, () => {

@@ -1,7 +1,7 @@
 import type { BrowserConfig, Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
 import type { Keyboard, Page } from "playwright";
-import { accountSites, type AccountsDeps, generatePassword, siteLabel, typeCredential } from "./accounts-tools.js";
+import { accountSites, type AccountsDeps, fieldWithFocus, generatePassword, siteLabel, typeCredential } from "./accounts-tools.js";
 
 // Every character class present, since a generated password must never fail a site's complexity check without the agent
 // seeing why.
@@ -162,4 +162,38 @@ test("an email provider's sign-in host stands for the provider's whole domain fa
     expect(accountSites(["https://login.live.com/"])).toEqual(["live.com", "microsoft.com", "microsoftonline.com", "outlook.com"]);
     // A site no family names stays itself, "www." dropped; one a card wrote bare reads as a site grant does.
     expect(accountSites(["https://saldeo.brainshare.pl/app/uruchamianie.html", "npmjs.com"])).toEqual(["saldeo.brainshare.pl", "npmjs.com"]);
+});
+
+// The probe runs in the page, so it is run here against a page's focus chain as the DOM answers it: each shadow root's
+// host is the document's focused element, and the field itself only its root's.
+test("a field focused inside a shadow root is found, and only a field is one", () => {
+    interface Focused {
+        readonly tagName: string;
+        readonly isContentEditable?: boolean;
+        readonly getAttribute: () => string | null;
+        readonly shadowRoot?: { readonly activeElement: Focused | null };
+    }
+    const field = (tagName: string, type: string | null = null): Focused => ({ tagName, getAttribute: () => type });
+    const host = (inside: Focused | null): Focused => ({ ...field("X-CHAT"), shadowRoot: { activeElement: inside } });
+    const asked = (activeElement: Focused | null) => {
+        const had = Object.getOwnPropertyDescriptor(globalThis, "document");
+        Object.defineProperty(globalThis, "document", { value: { activeElement }, configurable: true });
+        try {
+            return fieldWithFocus();
+        } finally {
+            if (had === undefined) {
+                Reflect.deleteProperty(globalThis, "document");
+            } else {
+                Object.defineProperty(globalThis, "document", had);
+            }
+        }
+    };
+    expect(asked(field("INPUT", "text"))).toBe("text");
+    expect(asked(field("INPUT", "password"))).toBe("password");
+    expect(asked(host(field("INPUT", "text")))).toBe("text");
+    expect(asked(host(host(field("INPUT", "password"))))).toBe("password");
+    expect(asked({ ...field("DIV"), isContentEditable: true })).toBe("text");
+    expect(asked(host(field("BUTTON")))).toBeUndefined();
+    expect(asked(host(null))).toBeUndefined();
+    expect(asked(null)).toBeUndefined();
 });

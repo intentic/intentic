@@ -53,7 +53,7 @@ jest.doMock("./approval-performers.js", () => ({
     publishApprovedPost: (services: Services, extension: string, item: PublishedPost, yes: SpentApproval) => publishByExtension(services, extension, item, yes),
 }));
 
-const { createApprovalsExecutor, nextDueAt } = await import("./approvals-executor.js");
+const { createApprovalsExecutor, isApprovalTurn, nextDueAt } = await import("./approvals-executor.js");
 
 const NOW = 1_700_000_000_000;
 
@@ -424,6 +424,73 @@ test("a yes runs its item once: put back to approved by hand afterwards, it is f
     await executor.runDue(NOW);
     expect(sentBy(services)).toHaveLength(1);
     expect(services.rows.get("d")).toMatchObject({ status: "failed" });
+});
+
+test("approved seconds apart, a role's actions go one turn at a time, the ones that waited together", async () => {
+    const services = await servicesWith(action({ id: "one", actsAs: "travel" }), action({ id: "two", actsAs: "travel", scheduledAt: NOW + 1 }), action({ id: "three", actsAs: "travel", scheduledAt: NOW + 2 }));
+    const executor = createApprovalsExecutor(services);
+    await executor.runDue(NOW);
+    await executor.runDue(NOW + 3);
+    // One signed-in browser, one turn in it: the others are left approved with their yes unspent.
+    expect(services.started).toHaveLength(1);
+    expect(services.rows.get("two")).toMatchObject({ status: "approved" });
+    expect(nextDueAt([...services.rows.values()], NOW + 3)).toBeUndefined();
+
+    services.rows.set("one", { ...(services.rows.get("one") as ActionApprovalSummary), status: "done" });
+    await executor.runDue(NOW + 4);
+    executor.stop();
+    expect(services.started).toHaveLength(2);
+    expect(services.started[1]?.prompt).toContain("two.json");
+    expect(services.started[1]?.prompt).toContain("three.json");
+});
+
+test("an item blocked on a person holds the ones behind it, and going on with it takes them along", async () => {
+    const stopped = action({ id: "one", actsAs: "travel", status: "blocked", error: "Enter the passcode." });
+    const services = await servicesWith(stopped, action({ id: "two", actsAs: "travel" }), action({ id: "other", actsAs: "alice" }));
+    const executor = createApprovalsExecutor(services);
+    await executor.runDue(NOW);
+    // Another role's work is not its business.
+    expect(services.started.map(({ prompt }) => [prompt.includes("other.json"), prompt.includes("two.json")])).toEqual([[true, false]]);
+    expect(services.rows.get("two")).toMatchObject({ status: "approved" });
+
+    // Going on is the owner's yes again, as the route records it.
+    const again: ApprovalSummary = { ...stopped, status: "approved" };
+    await recordApproval(services.roots, again, "owner@example.com");
+    services.rows.set("one", again);
+    await executor.runDue(NOW);
+    executor.stop();
+    expect(services.started).toHaveLength(2);
+    expect(services.started[1]?.prompt).toContain("one.json");
+    expect(services.started[1]?.prompt).toContain("two.json");
+});
+
+test("what waits behind a turn that died goes once that turn counts as dead, and is not looked at in a loop until then", async () => {
+    const now = Date.now();
+    const dead = action({ id: "dead", actsAs: "travel", status: "running", startedAt: now - 31 * 60_000 });
+    const next = action({ id: "next", actsAs: "travel", scheduledAt: now - 1 });
+    const services = await servicesWith(dead, next);
+    const executor = createApprovalsExecutor(services);
+    await executor.arm();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    executor.stop();
+    expect(services.rows.get("dead")).toMatchObject({ status: "failed" });
+    expect(services.started.map(({ prompt }) => prompt.includes("next.json"))).toEqual([true]);
+
+    const alive = await servicesWith({ ...dead, startedAt: now }, next);
+    const listed = jest.spyOn(alive.approvals, "list");
+    const waiting = createApprovalsExecutor(alive);
+    await waiting.arm();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    waiting.stop();
+    expect(listed).toHaveBeenCalledTimes(1);
+    expect(alive.started).toEqual([]);
+});
+
+test("the conversations it opens are the ones whose end re-reads the queue", async () => {
+    const services = await servicesWith(action({ id: "act", actsAs: "travel" }));
+    await createApprovalsExecutor(services).runDue(NOW);
+    expect(isApprovalTurn(turnOf(0).conversationId)).toBe(true);
+    expect(isApprovalTurn("rug-rgwp")).toBe(false);
 });
 
 // An office act an extension carries out itself: the item names it as `performer` with the digest of what it will do.

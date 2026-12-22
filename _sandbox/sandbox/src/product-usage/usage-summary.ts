@@ -152,7 +152,7 @@ const approvalsOf = (records: DayRecords): SandboxUsage["approvals"] => {
         rejected: byKind((kind) => tallied("rejected", kind)),
         done: byKind((kind) => queued(kind, (item) => item.status === "done" && onDay(item.finishedAt))),
         failed: byKind((kind) => queued(kind, (item) => item.status === "failed" && onDay(item.finishedAt ?? item.startedAt))),
-        waiting: byKind((kind) => queued(kind, (item) => item.status === "proposed")),
+        waiting: byKind((kind) => queued(kind, (item) => item.status === "proposed" || item.status === "blocked")),
     };
 };
 

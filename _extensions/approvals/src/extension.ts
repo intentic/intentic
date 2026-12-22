@@ -57,6 +57,7 @@ const presses: AskPresses = {
         await approveWithPasskey(item, async (upsert) => void (await host().sandbox.rpc.approvals.upsert(upsert)));
         approvalsAttention.refresh();
     },
+    openBrowsers: () => host().navigate(host().links.browsers()),
     letHooksRun: async (digest) => {
         await host().sandbox.rpc.approvals.approveHooks({ digest });
         approvalsAttention.refresh();

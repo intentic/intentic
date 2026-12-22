@@ -1,11 +1,12 @@
 import type { ViewBadge } from "@intentic/extension-api";
-import type { ApprovalsList, HookRequests } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ApprovalsList, blockedGroups, type HookRequests } from "@intentic/sandbox-contract/schemas/approvals";
 import { waitingHooksOf } from "../useHookRequests";
 import { t } from "../i18n.js";
 
-// What this queue owes a person, as the tile's badge: a proposal owing a yes, a failure owing a retry, a hook set owing
-// a yes or a no, and a record that could not be read. Held wakes are not counted: the board draws each as a card and the
-// Agents tile counts it, so a second number here would be the same wait twice. Pure, so the rule is tested without a host.
+// What this queue owes a person, as the tile's badge: a proposal owing a yes, a failure owing a retry, a run stopped on
+// something only they can clear (once for all it stopped), a hook set owing a yes or a no, and a record that could not be
+// read. Held wakes are not counted: the board draws each as a card and the Agents tile counts it, so a second number here
+// would be the same wait twice. Pure, so the rule is tested without a host.
 
 // The two reads the badge is built from, as the poll last saw them. Absent hooks: not a maintainer's, or not read.
 export interface QueueSnapshot {
@@ -13,25 +14,35 @@ export interface QueueSnapshot {
     readonly hooks?: HookRequests | undefined;
 }
 
+// One kind of thing owed: how many, how the tooltip says it, and whether it is something that already broke.
+interface Owed {
+    readonly count: number;
+    readonly words: (count: number) => string;
+    readonly broke?: boolean;
+}
+
+// As the page's sections run: what an approved item is stopped on, what already broke, then what waits for a first yes.
+const owedOf = ({ list, hooks }: QueueSnapshot): readonly Owed[] => {
+    const approvals = list?.approvals ?? [];
+    return [
+        { count: blockedGroups(approvals).length, words: (count) => t(`owed.blocked`, { count }, count) },
+        { count: approvals.filter((item) => item.status === `failed`).length, words: (count) => t(`owed.failed`, { count }, count), broke: true },
+        { count: list?.invalid.length ?? 0, words: (count) => t(`owed.unreadable`, { count }, count), broke: true },
+        // An unreadable hook record is one thing owed, whatever it held: with it unread, no workspace hook runs at all.
+        { count: hooks?.ledgerUnreadable === true ? 1 : 0, words: () => t(`owed.ledger`), broke: true },
+        { count: approvals.filter((item) => item.status === `proposed`).length, words: (count) => t(`owed.proposed`, { count }, count) },
+        { count: waitingHooksOf(hooks).length, words: (count) => t(`owed.hooks`, { count }, count) },
+    ];
+};
+
 export const owedBadge = (snapshot: QueueSnapshot | undefined): ViewBadge | undefined => {
-    const approvals = snapshot?.list?.approvals ?? [];
-    const failed = approvals.filter((item) => item.status === `failed`).length;
-    const proposed = approvals.filter((item) => item.status === `proposed`).length;
-    const unreadable = snapshot?.list?.invalid.length ?? 0;
-    const hooks = waitingHooksOf(snapshot?.hooks).length;
-    const ledger = snapshot?.hooks?.ledgerUnreadable === true;
-    // Worst first, as the page's sections run: what already broke, then what waits for a first yes.
-    const parts = [
-        failed > 0 ? t(`owed.failed`, { count: failed }, failed) : undefined,
-        unreadable > 0 ? t(`owed.unreadable`, { count: unreadable }, unreadable) : undefined,
-        ledger ? t(`owed.ledger`) : undefined,
-        proposed > 0 ? t(`owed.proposed`, { count: proposed }, proposed) : undefined,
-        hooks > 0 ? t(`owed.hooks`, { count: hooks }, hooks) : undefined,
-    ].filter((part) => part !== undefined);
-    if (parts.length === 0) {
+    const owed = owedOf(snapshot ?? {}).filter(({ count }) => count > 0);
+    if (owed.length === 0) {
         return undefined;
     }
-    // An unreadable hook record is one thing owed, whatever it held: with it unread, no workspace hook runs at all.
-    const count = failed + unreadable + proposed + hooks + (ledger ? 1 : 0);
-    return { count, tone: failed > 0 || unreadable > 0 || ledger ? `danger` : `warning`, tooltip: parts.join(` · `) };
+    return {
+        count: owed.reduce((sum, { count }) => sum + count, 0),
+        tone: owed.some(({ broke }) => broke === true) ? `danger` : `warning`,
+        tooltip: owed.map(({ count, words }) => words(count)).join(` · `),
+    };
 };

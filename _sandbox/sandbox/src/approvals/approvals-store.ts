@@ -149,9 +149,10 @@ they go wrong in the same three places. So, whatever the errand:
   at period end.
 - **When a step fails, name the next path rather than stalling**: the portal is down → the phone line; no
   refills left → the prescriber; the retailer wants a call → the call, as a new approval.
-- **Logins and payments are the owner's to do.** Where a flow needs their password, a code or a card, the
-  instructions hand the browser to them for that step (request_help) and continue after; you never type a
-  credential.
+- **Logins and payments are the owner's to do.** The turn that carries an item out runs unwatched and has no
+  request_help. It meets whatever the site shows that account (a login page, a passcode screen), and the same
+  page opened today shows it too. An item stopped there is put to the owner as blocked, with what to clear, and
+  whatever waits behind it under the same role waits with it.
 - **Drafting in the owner's name reads their voice first.** If \`.agents/skills/my-writing-style/SKILL.md\`
   exists, a post's "content" or a message in "details" is written under it; if it does not and the owner has
   complained that drafts sound generic, the setup-writing-style skill (when installed) is the fix, not a

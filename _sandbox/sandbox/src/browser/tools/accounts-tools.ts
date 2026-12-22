@@ -149,17 +149,24 @@ const credentialValue = async (deps: AccountsDeps, capability: Capability, field
 
 // Whether the focused element can take typed text, checked first so a mis-click doesn't send a credential into the
 // wrong field.
-export const focusedEditable = async (page: import("playwright").Page): Promise<boolean> =>
-    page
-        .evaluate(() => {
-            const el = document.activeElement;
-            if (el === null) {
-                return false;
-            }
-            const tag = el.tagName.toLowerCase();
-            return tag === "input" || tag === "textarea" || (el as HTMLElement).isContentEditable;
-        })
-        .catch(() => false);
+// Runs in the page, so it closes over nothing. `document.activeElement` stops at the host of a shadow root, so the field is
+// looked for through each one (2026-12-22: X's chat passcode is typed into a field inside one, and was refused as no field).
+// "password" is a field the page draws as dots.
+export const fieldWithFocus = (): "text" | "password" | undefined => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) {
+        el = el.shadowRoot.activeElement;
+    }
+    const tag = el?.tagName.toLowerCase();
+    if (tag === "input" && el?.getAttribute("type")?.toLowerCase() === "password") {
+        return "password";
+    }
+    return tag === "input" || tag === "textarea" || (el as HTMLElement | null)?.isContentEditable === true ? "text" : undefined;
+};
+
+export const focusedField = async (page: import("playwright").Page): Promise<"text" | "password" | undefined> =>
+    page.evaluate(fieldWithFocus).catch(() => undefined);
+export const focusedEditable = async (page: import("playwright").Page): Promise<boolean> => (await focusedField(page)) !== undefined;
 
 // Operators that sign in across more than one registrable domain: a site under any member stands for every member.
 // Listed by hand, and only domains one operator owns outright, never a shared suffix (github.io, vercel.app), which is

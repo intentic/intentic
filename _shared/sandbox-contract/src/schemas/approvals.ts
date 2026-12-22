@@ -11,9 +11,10 @@ import { AuthenticationResponseSchema } from "./system.js";
 export const ApprovalKindSchema = z.enum(["post", "action"]);
 export type ApprovalKind = z.infer<typeof ApprovalKindSchema>;
 
-// proposed (agent) → approved (owner) → running (set before acting, so a dead turn can't double-act) → done | failed.
-// Reject deletes the file; retry re-approves a failed one.
-export const ApprovalStatusSchema = z.enum(["proposed", "approved", "running", "done", "failed"]);
+// proposed (agent) → approved (owner) → running (set before acting, so a dead turn can't double-act) → done | failed | blocked.
+// Reject deletes the file; retry re-approves a failed one. `blocked` (2026-12-22) is a run a person has to clear the way
+// for (a login page, a passcode): nothing went out, and going on is the same re-approval once they have.
+export const ApprovalStatusSchema = z.enum(["proposed", "approved", "running", "done", "failed", "blocked"]);
 export type ApprovalStatus = z.infer<typeof ApprovalStatusSchema>;
 
 // The envelope, spread into every variant (zod's discriminated union wants flat objects): a variant's own fields sit
@@ -34,7 +35,7 @@ const envelope = {
         ),
     // Defaults to "proposed"; every bookkeeping field here is optional so a well-formed write never lands in `invalid`.
     status: ApprovalStatusSchema.default("proposed").describe(
-        "Where it is: proposed by the agent, approved by you, being carried out, done, or failed. Rejecting is deleting it; retrying is approving a failed one again.",
+        "Where it is: proposed by the agent, approved by you, being carried out, done, failed, or blocked on something only you can clear. Rejecting is deleting it; retrying a failed one, or going on with a blocked one, is approving it again.",
     ),
     createdAt: z.number().optional().describe("When it was written, in milliseconds."),
     // Stamped with status "running"; distinguishes a run under way from one whose turn died mid-flight, which the due
@@ -53,7 +54,10 @@ const envelope = {
         .describe(
             "What came back, when something did: the post's own address, a confirmation number. The one thing a finished item can offer that reading it cannot.",
         ),
-    error: z.string().optional().describe("Why it failed, written as a sentence for a person to read rather than as a code."),
+    error: z
+        .string()
+        .optional()
+        .describe("Why it failed, or what you have to clear before it can go on, written as a sentence for a person to read rather than as a code."),
 };
 
 /* A POST, the first kind: words that go out in public under the owner's name and cannot be recalled. */
@@ -135,6 +139,45 @@ export const ActionApprovalSummarySchema = ActionApprovalSchema.extend(withId);
 export type ActionApprovalSummary = z.infer<typeof ActionApprovalSummarySchema>;
 export const ApprovalSummarySchema = z.discriminatedUnion("kind", [PostApprovalSummarySchema, ActionApprovalSummarySchema]);
 export type ApprovalSummary = z.infer<typeof ApprovalSummarySchema>;
+
+/* LANES (2026-12-22). Four approved X messages came due seconds apart, so four turns drove one signed-in browser at once,
+ * and each met the same passcode screen and failed by itself. Items that go out through the same login are one lane: one
+ * turn works a lane at a time, and while one of its items is blocked on a person, the rest wait behind it. */
+
+// What an item shares with others: a role's posts on one platform, or a role's actions. An item naming nobody holds no
+// login, and one its extension carries out drives no browser, so neither shares anything.
+const laneOf = (item: ApprovalSummary): string | undefined => {
+    if (item.actsAs === undefined) {
+        return undefined;
+    }
+    if (item.kind === "post") {
+        return JSON.stringify(["post", item.platform.toLowerCase(), item.actsAs]);
+    }
+    return item.performer === undefined ? JSON.stringify(["action", item.actsAs]) : undefined;
+};
+
+/** The item an approved one waits behind, or undefined where nothing holds it: its lane's running or blocked item. */
+export const waitsBehind = (item: ApprovalSummary, items: readonly ApprovalSummary[]): ApprovalSummary | undefined => {
+    const lane = item.status === "approved" ? laneOf(item) : undefined;
+    return lane === undefined
+        ? undefined
+        : items.find((other) => other.id !== item.id && (other.status === "running" || other.status === "blocked") && laneOf(other) === lane);
+};
+
+/** The blocked items, one group per lane: what stopped them is one thing to clear, so a person is asked once per group. */
+export const blockedGroups = (items: readonly ApprovalSummary[]): readonly (readonly [ApprovalSummary, ...ApprovalSummary[]])[] => {
+    const groups = new Map<string, [ApprovalSummary, ...ApprovalSummary[]]>();
+    for (const item of items.filter((entry) => entry.status === "blocked")) {
+        const key = laneOf(item) ?? item.id;
+        const group = groups.get(key);
+        if (group === undefined) {
+            groups.set(key, [item]);
+        } else {
+            group.push(item);
+        }
+    }
+    return [...groups.values()];
+};
 
 // (2026-11-28) What `upsert` takes: an item as the owner wants it, and for an action being approved, optionally the
 // passkey assertion that co-signs the yes (the browser's `PublicKeyCredential.toJSON()` over the challenge

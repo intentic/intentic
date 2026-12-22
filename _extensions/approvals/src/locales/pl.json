@@ -99,7 +99,14 @@
         "passkeyNotUsed": "Nie użyto klucza dostępu, więc nie zostało zatwierdzone.",
         "passkeyUnsupported": "Ta przeglądarka nie obsługuje kluczy dostępu. Zatwierdź w przeglądarce, która je obsługuje.",
         "passkeyNoneHeld": "Nie masz jeszcze klucza dostępu w tym sandboxie. Dodaj go w sekcji Dostęp, a potem zatwierdź.",
-        "seeEverythingWaiting": "Zobacz wszystko, co na Ciebie czeka"
+        "seeEverythingWaiting": "Zobacz wszystko, co na Ciebie czeka",
+        "needsYou": "Czeka na Ciebie",
+        "continue": "Kontynuuj",
+        "continueItem": "Kontynuuj: {item}",
+        "openBrowsers": "Otwórz przeglądarki",
+        "blockedNoReason": "Uruchomienie nie podało, czego potrzebuje.",
+        "heldBehindBlocked": "czeka, aż klikniesz Kontynuuj",
+        "heldBehindRunning": "następne w kolejce"
     },
     "asks": {
         "post": "Post",
@@ -110,7 +117,8 @@
         "hooksTitle": "Pozwól działać {count} hookowi Claude Code | Pozwól działać {count} hookom Claude Code | Pozwól działać {count} hookom Claude Code",
         "hooksNote": "Dopóki się nie zgodzisz, tury działają z wyłączonymi hookami.",
         "unreadableTitle": "Nie da się odczytać {count} pliku zatwierdzeń | Nie da się odczytać {count} plików zatwierdzeń | Nie da się odczytać {count} plików zatwierdzeń",
-        "ledgerTitle": "Nie da się odczytać zapisu zatwierdzonych hooków"
+        "ledgerTitle": "Nie da się odczytać zapisu zatwierdzonych hooków",
+        "blockedMany": "{item} i jeszcze {count}"
     },
     "bulk": {
         "approving": "Zatwierdzanie {count} elementu | Zatwierdzanie {count} elementów | Zatwierdzanie {count} elementów",
@@ -156,7 +164,8 @@
         "unreadable": "{count} plik nieczytelny | {count} pliki nieczytelne | {count} plików nieczytelnych",
         "ledger": "nie można odczytać rejestru zatwierdzonych hooków",
         "proposed": "{count} do zatwierdzenia | {count} do zatwierdzenia | {count} do zatwierdzenia",
-        "hooks": "{count} zestaw hooków czeka | {count} zestawy hooków czekają | {count} zestawów hooków czeka"
+        "hooks": "{count} zestaw hooków czeka | {count} zestawy hooków czekają | {count} zestawów hooków czeka",
+        "blocked": "{count} czeka na Ciebie | {count} czekają na Ciebie | {count} czeka na Ciebie"
     },
     "postBody": {
         "showLess": "Pokaż mniej",

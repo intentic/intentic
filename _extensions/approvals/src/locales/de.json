@@ -99,7 +99,14 @@
         "passkeyNotUsed": "Es wurde kein Passkey verwendet, daher ist es nicht genehmigt.",
         "passkeyUnsupported": "Dieser Browser kann keine Passkeys verwenden. Genehmige es in einem Browser, der es kann.",
         "passkeyNoneHeld": "Du hast noch keinen Passkey für diese Sandbox. Füge unter „Zugriff“ einen hinzu und genehmige es dann.",
-        "seeEverythingWaiting": "Alles sehen, was auf Sie wartet"
+        "seeEverythingWaiting": "Alles sehen, was auf Sie wartet",
+        "needsYou": "Braucht Sie",
+        "continue": "Fortsetzen",
+        "continueItem": "{item} fortsetzen",
+        "openBrowsers": "Browser öffnen",
+        "blockedNoReason": "Der Lauf hat nicht gesagt, was er braucht.",
+        "heldBehindBlocked": "wartet, bis Sie fortsetzen",
+        "heldBehindRunning": "als Nächstes dran"
     },
     "asks": {
         "post": "Beitrag",
@@ -110,7 +117,8 @@
         "hooksTitle": "{count} Claude-Code-Hook ausführen lassen | {count} Claude-Code-Hooks ausführen lassen",
         "hooksNote": "Bis Sie zustimmen, laufen Turns mit allen Hooks aus.",
         "unreadableTitle": "{count} Genehmigungsdatei kann nicht gelesen werden | {count} Genehmigungsdateien können nicht gelesen werden",
-        "ledgerTitle": "Die Liste der genehmigten Hooks kann nicht gelesen werden"
+        "ledgerTitle": "Die Liste der genehmigten Hooks kann nicht gelesen werden",
+        "blockedMany": "{item} und {count} weitere"
     },
     "bulk": {
         "approving": "{count} Eintrag wird freigegeben | {count} Einträge werden freigegeben",
@@ -156,7 +164,8 @@
         "unreadable": "{count} Datei nicht lesbar | {count} Dateien nicht lesbar",
         "ledger": "das Verzeichnis freigegebener Hooks ist nicht lesbar",
         "proposed": "{count} zu genehmigen | {count} zu genehmigen",
-        "hooks": "{count} Hook-Satz wartet | {count} Hook-Sätze warten"
+        "hooks": "{count} Hook-Satz wartet | {count} Hook-Sätze warten",
+        "blocked": "{count} braucht Sie | {count} brauchen Sie"
     },
     "postBody": {
         "showLess": "Weniger anzeigen",

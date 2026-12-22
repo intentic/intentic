@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import type { ActionApprovalSummary, ApprovalSummary, HookRequest, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
+import { type ActionApprovalSummary, type ApprovalSummary, type HookRequest, type PostApprovalSummary, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import {
     appLink,
     Await,
-    BrandMark,
     Button,
     ConfirmDialog,
     formatCount,
@@ -27,9 +26,11 @@ import {
 } from "@intentic/extension-ui";
 import { computed, onMounted, ref } from "vue";
 import ActionBody from "./ActionBody.vue";
+import ApprovalMark from "./rows/ApprovalMark.vue";
 import ApprovalMeta from "./ApprovalMeta.vue";
 import ApprovalRail, { type ApprovalScope } from "./ApprovalRail.vue";
 import ApproveControl from "./ApproveControl.vue";
+import BlockedRows from "./rows/BlockedRows.vue";
 import { approvalsAttention } from "./extension";
 import HookSetBody from "./HookSetBody.vue";
 import { hookSetSize } from "./hookSet.js";
@@ -38,6 +39,7 @@ import PostBody from "./PostBody.vue";
 import { countdownWords, limitOf, postsATitle } from "./postText";
 import PostText from "./PostText.vue";
 import HoldControl from "./HoldControl.vue";
+import RejectDialog from "./RejectDialog.vue";
 import ScheduleControl from "./ScheduleControl.vue";
 import { approveWithPasskey, passkeyCosignOf } from "./passkeyApprove";
 import { BULK, headlineOf as headline, startBulk } from "./writes/bulkRun";
@@ -54,7 +56,7 @@ const elsewhere = asksHere ? host().links.extension(`asks`) : host().links.agent
 const elsewhereLink = appLink(host().href(elsewhere), () => host().navigate(elsewhere));
 // The posts & actions board (each waiting one also an ask on Asks): the agent proposes, only the owner's click makes it
 // real. Approving starts a 10-second hold with a live countdown and a way to call it back. Sections are ordered by
-// what's owed: broken, needs review, about to happen, scheduled, done.
+// what's owed: stopped on the reader, broken, needs review, about to happen, scheduled, done.
 
 const { approvals, invalid, loaded, save, remove, reread } = useApprovals();
 const { held, unreadable: unreadableWakes, error: heldError, approve: approveWake, reject: rejectWake } = useHeldWakes();
@@ -91,6 +93,7 @@ const nameOfPlatform = (platform: string): string =>
 const logoOfPlatform = (platform: string): string | undefined => platformCatalog.value.get(platform)?.logo;
 // What the meta line calls the item: the platform's name for a post, and plainly "Action" for an action.
 const nameOf = (item: ApprovalSummary): string => (isPost(item) ? nameOfPlatform(item.platform) : t(`approvalsView.action`));
+const logoOf = (item: ApprovalSummary): string | undefined => (isPost(item) ? logoOfPlatform(item.platform) : undefined);
 const targetOf = (item: ApprovalSummary): string | undefined => (isPost(item) ? item.target : undefined);
 
 // Rows are the slices the queue actually holds, not ones it merely could: an empty slice has no way back. Platforms
@@ -103,7 +106,7 @@ const scopeOf = (key: string, label: string, subset: readonly ApprovalSummary[],
     label,
     ...mark,
     total: subset.length,
-    waiting: subset.filter((item) => item.status === `proposed`).length,
+    waiting: subset.filter((item) => item.status === `proposed` || item.status === `blocked`).length,
     failed: subset.filter((item) => item.status === `failed`).length,
 });
 // The held wakes counted into the same shape: every one is a row, and the ones with no deadline are waiting.
@@ -213,8 +216,13 @@ const scheduled = computed(() =>
 // Newest first; a record with no `finishedAt` sorts last, not to the top on a 0.
 const done = computed(() => ofStatus(`done`).toSorted((left, right) => (right.finishedAt ?? 0) - (left.finishedAt ?? 0)));
 
+// What an approved item waits behind, whose turn it takes once that is done or cleared; its date says nothing until then.
+const behind = (item: ApprovalSummary): ApprovalSummary | undefined => waitsBehind(item, approvals.value);
+
 // Everything counting down, across every slice; the top strip must never be hidden by a filter.
-const holding = computed(() => approvals.value.filter((item) => item.status === `approved` && imminent(item, now.value)).toSorted(bySoonest));
+const holding = computed(() =>
+    approvals.value.filter((item) => item.status === `approved` && imminent(item, now.value) && behind(item) === undefined).toSorted(bySoonest),
+);
 
 const isEmpty = computed(() => approvals.value.length === 0 && invalid.value.length === 0 && held.value.length === 0 && hookSets.value.length === 0);
 
@@ -442,13 +450,22 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                 </div>
 
                 <div v-else class="flex flex-col gap-6">
-                    <!-- Broken first: the only state where the queue already tried and stopped. -->
+                    <!-- First: what stands still until the reader clears it. Continue is a yes to all one thing stopped, since the queue
+                    starts none of it while another is held. -->
+                    <BlockedRows
+                        :items="visible"
+                        :can-ship="canShip"
+                        :busy="bulk.busy.value"
+                        :name-of="nameOf"
+                        :logo-of="logoOf"
+                        @continue="(group) => startBulk(`approve`, group, reread)"
+                        @reject="(item) => (rejecting = item)"
+                    />
+
+                    <!-- Then broken: the queue tried and stopped, and trying again may be enough. -->
                     <RowGroup v-if="failed.length > 0" :label="t(`approvalsView.failed`)">
                         <Row v-for="item in failed" :key="item.id">
-                            <template #lead="{ mark }">
-                                <BrandMark v-if="isPost(item)" :size="mark" :name="nameOf(item)" :logo="logoOfPlatform(item.platform)" />
-                                <span v-else :class="ACTION_MARK" class="text-sm" :style="{ width: `${mark}px`, height: `${mark}px` }"><Icon name="bolt" /></span>
-                            </template>
+                            <template #lead="{ mark }"><ApprovalMark :item="item" :name="nameOf(item)" :logo="logoOf(item)" :size="mark" /></template>
                             <template #description><ApprovalMeta :name="nameOf(item)" :target="targetOf(item)" :acts-as="item.actsAs" /></template>
                             <template #control>
                                 <!-- Retry sends the post as it now reads: a failed one is fixed in its own words, below, before retrying. -->
@@ -514,10 +531,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                             </button>
                         </template>
                         <Row v-for="item in needsReview" :key="item.id">
-                            <template #lead="{ mark }">
-                                <BrandMark v-if="isPost(item)" :size="mark" :name="nameOf(item)" :logo="logoOfPlatform(item.platform)" />
-                                <span v-else :class="ACTION_MARK" class="text-sm" :style="{ width: `${mark}px`, height: `${mark}px` }"><Icon name="bolt" /></span>
-                            </template>
+                            <template #lead="{ mark }"><ApprovalMark :item="item" :name="nameOf(item)" :logo="logoOf(item)" :size="mark" /></template>
                             <template #description>
                                 <ApprovalMeta
                                     :name="nameOf(item)"
@@ -666,18 +680,18 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                     <!-- Approved rows remain directly below the review queue. -->
                     <RowGroup v-if="goingAhead.length > 0" :label="t(`approvalsView.goingAhead`)">
                         <Row v-for="item in goingAhead" :key="item.id">
-                            <template #lead="{ mark }">
-                                <BrandMark v-if="isPost(item)" :size="mark" :name="nameOf(item)" :logo="logoOfPlatform(item.platform)" />
-                                <span v-else :class="ACTION_MARK" class="text-xs" :style="{ width: `${mark}px`, height: `${mark}px` }"><Icon name="bolt" /></span>
-                            </template>
+                            <template #lead="{ mark }"><ApprovalMark :item="item" :name="nameOf(item)" :logo="logoOf(item)" :size="mark" quiet /></template>
                             <template #description><ApprovalMeta :name="nameOf(item)" :target="targetOf(item)" :acts-as="item.actsAs" /></template>
                             <template #meta>
                                 <!-- A running approval has no cancel action after dispatch. -->
                                 <StatusBadge v-if="item.status === `running`" variant="info" :label="t(`approvalsView.inProgress`)" size="xs" />
+                                <span v-else-if="behind(item)" class="text-subtle">{{
+                                    behind(item)?.status === `blocked` ? t(`approvalsView.heldBehindBlocked`) : t(`approvalsView.heldBehindRunning`)
+                                }}</span>
                                 <span v-else class="tabular-nums text-warning">{{ countdownWords((item.scheduledAt ?? 0) - now) }}</span>
                             </template>
                             <template v-if="item.status === `approved` && canShip" #control>
-                                <HoldControl :item="item" :label="headline(item)" :disabled="save.isPending.value" @stop="holdBack(item)" @now="goNow(item)" />
+                                <HoldControl :item="item" :label="headline(item)" :waiting="behind(item) !== undefined" :disabled="save.isPending.value" @stop="holdBack(item)" @now="goNow(item)" />
                             </template>
                             <template #below>
                                 <div :class="QUIET_COLUMN">
@@ -691,10 +705,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                     <!-- Approved with time to spare; quiet by design, since the decision is made and the row need only say when. -->
                     <RowGroup v-if="scheduled.length > 0" :label="t(`approvalsView.scheduled`)">
                         <Row v-for="item in scheduled" :key="item.id">
-                            <template #lead="{ mark }">
-                                <BrandMark v-if="isPost(item)" :size="mark" :name="nameOf(item)" :logo="logoOfPlatform(item.platform)" />
-                                <span v-else :class="ACTION_MARK" class="text-xs" :style="{ width: `${mark}px`, height: `${mark}px` }"><Icon name="bolt" /></span>
-                            </template>
+                            <template #lead="{ mark }"><ApprovalMark :item="item" :name="nameOf(item)" :logo="logoOf(item)" :size="mark" quiet /></template>
                             <template #description><ApprovalMeta :name="nameOf(item)" :target="targetOf(item)" :acts-as="item.actsAs" /></template>
                             <template #control>
                                 <ScheduleControl v-if="canShip" :at="item.scheduledAt" :label="headline(item)" @change="patch(item, { scheduledAt: $event })" />
@@ -731,10 +742,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                     <!-- History: nothing here can be acted on, so the row shows only what happened, where, when, and its result. -->
                     <RowGroup v-if="done.length > 0" :label="t(`approvalsView.done`)">
                         <Row v-for="item in done" :key="item.id">
-                            <template #lead="{ mark }">
-                                <BrandMark v-if="isPost(item)" :size="mark" :name="nameOf(item)" :logo="logoOfPlatform(item.platform)" :idle="true" />
-                                <span v-else :class="ACTION_MARK" class="h-6 w-6 text-xs opacity-60"><Icon name="bolt" /></span>
-                            </template>
+                            <template #lead="{ mark }"><ApprovalMark :item="item" :name="nameOf(item)" :logo="logoOf(item)" :size="mark" quiet idle /></template>
                             <template #description><ApprovalMeta :name="nameOf(item)" :target="targetOf(item)" :acts-as="item.actsAs" /></template>
                             <template #meta>
                                 <a
@@ -775,24 +783,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                 </div>
             </Await>
 
-            <!-- Rejecting deletes the file outright, no undo; a done row's version of this asks about the record only, and says so. -->
-            <ConfirmDialog
-                :open="rejecting !== undefined"
-                :header="rejecting?.status === `done` ? t(`approvalsView.removeRecord`) : t(`approvalsView.reject3`)"
-                :confirm-label="rejecting?.status === `done` ? t(`approvalsView.remove`) : t(`approvalsView.reject2`)"
-                confirm-icon="trash"
-                :loading="remove.isPending.value"
-                @cancel="rejecting = undefined"
-                @confirm="rejecting && reject(rejecting)"
-            >
-                <template v-if="rejecting" #description>
-                    <template v-if="rejecting.status === `done`">
-                        <template v-if="isPost(rejecting)">{{ t(`approvalsView.postStaysUpOn`, { rejecting: nameOf(rejecting) }) }}</template>
-                        <template v-else>{{ t(`approvalsView.whatDoneStaysDone`) }}</template>
-                    </template>
-                    <template v-else>{{ t(`approvalsView.fileDeletedAgentWould`) }}</template>
-                </template>
-            </ConfirmDialog>
+            <RejectDialog :item="rejecting" :name-of="nameOf" :loading="remove.isPending.value" @cancel="rejecting = undefined" @confirm="reject" />
 
             <ConfirmDialog
                 :open="approvingAll"
@@ -806,8 +797,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                 @confirm="approveAll"
             >
                 <template #item="{ item }">
-                    <BrandMark v-if="isPost(item)" :size="20" :name="nameOf(item)" :logo="logoOfPlatform(item.platform)" />
-                    <span v-else :class="ACTION_MARK" class="h-5 w-5 text-xs"><Icon name="bolt" /></span>
+                    <ApprovalMark :item="item" :name="nameOf(item)" :logo="logoOf(item)" :size="20" quiet />
                     <span class="truncate">{{ headline(item) }}</span>
                 </template>
             </ConfirmDialog>

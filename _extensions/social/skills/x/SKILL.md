@@ -16,4 +16,14 @@ ${accounts}
 - Like / repost: click the like or repost control on the post.
 - Follow: open the profile and click Follow.
 - Join a Community: open Communities, open the one you want, click Join.
+- Direct message: https://x.com/i/chat is the inbox; the Message button on a profile opens the chat with that person.
+
+Messages are end-to-end encrypted, and a browser new to them shows "Enter Passcode" (`/i/chat/pin/recovery`) instead
+of any chat: the 4 digits the person chose when they set up Chat. Until it is entered no message can be read or
+sent from that browser; once it is, X asks again only after a logout. Everything outside Chat works without it.
+- Stored, it is the secret `X_CHAT_PASSCODE`: with the first digit's box focused, `mcp__secrets__type_secret` types it
+  (`browser`: the account's id).
+- After 20 wrong entries X makes the account's encrypted messages unreadable for good, and waiting gives no entry
+  back. A refused passcode is one of the 20.
+- "Forgot passcode" can reset it, which loses those messages too, unless it is changed from a phone already in Chat.
 ${tools}
