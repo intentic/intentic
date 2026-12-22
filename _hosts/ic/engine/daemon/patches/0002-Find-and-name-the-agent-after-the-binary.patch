@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Intentic <engine@intentic.invalid>
+Date: Tue, 22 Dec 2026 23:17:21 +0000
+Subject: [PATCH] Find and name the agent after the binary
+
+`engined` starts the `engined-init` beside it, and the agent's process has that
+name, so a build under another name needs no variable to find its agent and
+does not take one of Kiri's. `kiri` is as before.
+
+diff --git a/crates/kiri-init/src/linux/mod.rs b/crates/kiri-init/src/linux/mod.rs
+index d9481da..789856e 100644
+--- a/crates/kiri-init/src/linux/mod.rs
++++ b/crates/kiri-init/src/linux/mod.rs
+@@ -175,8 +175,13 @@ fn run(init_start_ns: u64) -> io::Result<()> {
+                     ));
+                 }
+                 // Executing via `/proc/self/fd/<n>` sets `/proc/self/comm` to the fd
+-                // number; restore `"kiri-init"` so process tools see the agent name.
+-                sys::set_proc_name(c"kiri-init");
++                // number; restore the binary's name (`kiri-init`, or what a build
++                // calls it), so process tools see the agent name.
++                let name = std::env::args_os().next().and_then(|a| {
++                    std::path::Path::new(&a).file_name().filter(|n| n.as_encoded_bytes().ends_with(b"-init")).map(std::ffi::OsStr::to_owned)
++                });
++                let name = name.and_then(|n| std::ffi::CString::new(n.into_encoded_bytes()).ok());
++                sys::set_proc_name(name.as_deref().unwrap_or(c"kiri-init"));
+                 host_dirs(false)?
+             }
+         }
+diff --git a/crates/kiri-vmm/src/process.rs b/crates/kiri-vmm/src/process.rs
+index 644897f..607efa7 100644
+--- a/crates/kiri-vmm/src/process.rs
++++ b/crates/kiri-vmm/src/process.rs
+@@ -278,7 +278,8 @@ impl Vm {
+         let mut cmd = if let Some(ref fd) = cfg.initrd_fd {
+             let raw = fd.as_raw_fd();
+             let mut c = Command::new(format!("/proc/self/fd/{raw}"));
+-            c.arg0("kiri-init");
++            // Under the binary's own name, which a build may have changed.
++            c.arg0(cfg.initrd.file_name().unwrap_or(std::ffi::OsStr::new("kiri-init")));
+             // SAFETY: only async-signal-safe `fcntl(F_SETFD, 0)` in child so
+             // `/proc/self/fd/<raw>` stays open across `execve` resolution.
+             unsafe {
+diff --git a/crates/kiri/src/guest.rs b/crates/kiri/src/guest.rs
+index abaae02..dc2d294 100644
+--- a/crates/kiri/src/guest.rs
++++ b/crates/kiri/src/guest.rs
+@@ -623,6 +623,11 @@ fn resolve_agent_binary(
+     let mut exe_candidates = Vec::new();
+     for exe in [canon.as_deref(), current_exe].into_iter().flatten() {
+         if let Some(dir) = exe.parent() {
++            // A build under another name has its agent under that name too:
++            // `engined-init` beside `engined`.
++            if let Some(name) = exe.file_name().and_then(|n| n.to_str()).filter(|n| *n != "kiri") {
++                exe_candidates.push(dir.join(format!("{name}-init")));
++            }
+             exe_candidates.push(dir.join("kiri-init"));
+             exe_candidates.push(dir.join("../libexec/kiri/kiri-init"));
+         }
+@@ -951,6 +956,14 @@ mod tests {
+         let got = super::resolve_agent_binary(None, Some(&linked_kiri), &[&nixos_sw, &usr_bin]);
+         assert_eq!(got, store_init.canonicalize().unwrap());
+ 
++        // A build under another name takes the agent of that name, and
++        // `kiri-init` only without one.
++        let renamed = store_bin.join("engined");
++        std::fs::write(&renamed, "#!/bin/sh\n").unwrap();
++        assert_eq!(super::resolve_agent_binary(None, Some(&renamed), &[&nixos_sw]), store_init.canonicalize().unwrap());
++        std::fs::write(store_bin.join("engined-init"), "#!/bin/sh\n").unwrap();
++        assert_eq!(super::resolve_agent_binary(None, Some(&renamed), &[&nixos_sw]), store_bin.canonicalize().unwrap().join("engined-init"));
++
+         // 2. Explicit `KIRI_AGENT` wins over everything.
+         assert_eq!(
+             super::resolve_agent_binary(Some(std::ffi::OsStr::new("/custom/kiri-init")), Some(&linked_kiri), &[&nixos_sw, &usr_bin]),

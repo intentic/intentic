@@ -23,6 +23,19 @@ Desktop come over when their owner moves them (`ic engine move --to intentic`).
 [rootfs/teardown](rootfs/teardown) before a removal, so a change to either ships with `ic` and reaches every installed
 engine without a new rootfs.
 
+## Its daemon
+
+`dockerd` runs the engine unless the PC's owner chose [engined](daemon/README.md), our fork of Kiri, with `ic engine
+daemon engined`. The choice is a word in the distro (`/etc/intentic-engine/daemon`) that the keeper reads at every start.
+Everything else on this page is the keeper's and is the same for both: the network, the forwards, the disk, and how the
+engine stops and is handed over. engined takes dockerd's flags so that it can be.
+
+- **Each keeps its own images, volumes and containers**, on the same disk. Changing the daemon carries nothing across.
+- **Changing it is a planned stop**: the sandboxes are told, dockerd or engined ends them in order, and the other one
+  starts. When the other one does not come up, ic goes back to the first.
+- **The choice without its binaries does not start the engine.** dockerd would come up in its place with none of the
+  sandboxes made on engined, and Intentic would take them for gone.
+
 ## Its own network
 
 Every WSL distro on a PC runs in one VM and, by default, one network namespace: a `dockerd` there puts its bridge, its
@@ -37,7 +50,9 @@ person's own dockerd in another distro flushes them. Docker Desktop keeps its en
   port on this distro's `127.0.0.1`, which WSL hands to Windows' own `127.0.0.1`. dockerd's event stream says when to
   look again, so a published port appears within about 0.1 s and an idle engine does nothing; only a container on the
   engine's own network (`--network=host`), whose ports have no event, is rescanned every second while it runs. Loopback
-  only: pasta's own forwarding binds every address, and under mirrored networking that is the LAN;
+  only: pasta's own forwarding binds every address, and under mirrored networking that is the LAN. A forward closes only
+  when a dockerd that answers no longer has the port, and tries for five seconds to get through, so a client that
+  connects while dockerd is being replaced waits for the next one;
 - gives new networks packets of 65520 bytes ([below](#packet-size));
 - maps `169.254.231.1` to this distro's loopback and starts dockerd with `--host-gateway-ip` set to it, so
   `host.docker.internal` reaches the host as on Docker Desktop;
@@ -106,9 +121,9 @@ In its own network the engine runs with Docker's live restore: containers outliv
 and the next one takes them over. Before 2026-12-22 a crashed dockerd took every sandbox with it, and
 `--restart=unless-stopped` did not bring them back.
 
-- **A crash.** The keeper starts dockerd again at once. A sandbox keeps running; its published ports are away for about a
-  second, since docker-proxy ends with dockerd. A dockerd that ends within its first 30 seconds ends the keeper instead,
-  and `ic engine start` says why.
+- **A crash.** The keeper starts dockerd again at once. A sandbox keeps running. What had a published port open is cut
+  off, since docker-proxy ends with dockerd, and a new connection waits up to two seconds for the next one. A dockerd
+  that ends within its first 30 seconds ends the keeper instead, and `ic engine start` says why.
 - **pasta** runs under the keeper too and is started again the moment it ends.
 - **A planned stop** (`ic engine compact`, `ic engine restart`, an update that cannot be handed over) sends the keeper
   `TERM`. It switches live restore off first, so dockerd ends every container in order, and dockerd starts them again

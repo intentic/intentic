@@ -9,6 +9,7 @@ pub mod background;
 pub mod choice;
 mod commands;
 mod compact;
+pub mod daemon;
 mod disk;
 pub(crate) mod disk_consumers;
 pub mod host_disk;
@@ -119,6 +120,8 @@ pub struct Status {
     pub network: Option<String>,
     /// The engine's disk went read-only under it: dockerd still answers, and nothing in any sandbox can write.
     pub disk_read_only: bool,
+    /// The daemon it runs (daemon.rs `Daemon::id`). None when it is not running.
+    pub daemon: Option<&'static str>,
     /// The named pipe the relay serves the engine on (engine/relay.rs), when it is there now: docker reaches the
     /// engine through it, and over TLS on TCP without it.
     pub pipe: Option<String>,
@@ -547,6 +550,33 @@ pub fn update() -> Result<(), String> {
     }
 }
 
+#[cfg(not(windows))]
+const DAEMON_IS_WINDOWS_ONLY: &str =
+    "the engine's daemon is chosen on Windows, where Intentic runs its own engine.";
+
+pub fn daemon() -> Result<daemon::Chosen, String> {
+    #[cfg(windows)]
+    {
+        windows::daemon()
+    }
+    #[cfg(not(windows))]
+    {
+        Err(DAEMON_IS_WINDOWS_ONLY.to_string())
+    }
+}
+
+pub fn set_daemon(next: daemon::Daemon, build: Option<&std::path::Path>) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::set_daemon(next, build)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (next, build);
+        Err(DAEMON_IS_WINDOWS_ONLY.to_string())
+    }
+}
+
 pub fn remove(yes: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -619,7 +649,7 @@ pub fn readopt() {
 }
 
 pub use commands::{
-    default_action, docker_desktop_installed, run_compact, run_copy, run_disk, run_fetch, run_hold,
-    run_install, run_mode, run_prefer, run_relay, run_remove, run_restart, run_start, run_status,
-    run_stop, run_stop_until_app_opens, run_update, run_wsl,
+    default_action, docker_desktop_installed, run_compact, run_copy, run_daemon, run_disk,
+    run_fetch, run_hold, run_install, run_mode, run_prefer, run_relay, run_remove, run_restart,
+    run_start, run_status, run_stop, run_stop_until_app_opens, run_update, run_wsl,
 };

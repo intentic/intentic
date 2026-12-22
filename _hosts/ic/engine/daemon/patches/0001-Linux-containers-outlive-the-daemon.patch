@@ -1,0 +1,2601 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Intentic <engine@intentic.invalid>
+Date: Tue, 22 Dec 2026 23:17:21 +0000
+Subject: [PATCH] Linux: containers outlive the daemon
+
+A daemon that crashed or was killed took every container with it: the agent
+(kiri-init) ends when its connection does.
+
+On a Linux host the agent now stays. It is the parent of every container and
+holds their networks, DNS and port rules, so they run on untouched. Meanwhile
+it reads their output into memory (1 MiB each), keeps their exits, and listens
+on RESUME_PORT for the daemon that comes next. That one finds it through
+`agent.running` in the data folder, asks what runs (InventoryQuery), and takes
+over: same processes, addresses, ports and health; what was written meanwhile
+goes into the logs; what ended meanwhile is restarted by its policy. An agent
+left with nothing to run waits 30 seconds, then goes. One that speaks another
+protocol, or sits in another network namespace, is stopped instead, and its
+containers start again.
+
+`live-restore` in daemon.json decides whether a daemon that is asked to stop
+(SIGTERM) leaves its containers too. It half-closes its connection first and
+reads what was still on its way, so no line of a log is lost.
+
+Not on a Kubernetes node, whose pods have keepers of their own, nor in a VM.
+The protocol's messages are unchanged.
+
+diff --git a/crates/kiri-init/src/linux/agent.rs b/crates/kiri-init/src/linux/agent.rs
+index 617f0dd..8333321 100644
+--- a/crates/kiri-init/src/linux/agent.rs
++++ b/crates/kiri-init/src/linux/agent.rs
+@@ -21,21 +21,31 @@ use super::{fsnotify, layers, meminfo_full, sys};
+ /// rather than the agent holding unbounded memory.
+ const MAX_PENDING_INPUT: usize = 2 * kiri_proto::INPUT_WINDOW;
+ 
+-struct Proc {
+-    run: Process,
++pub(super) struct Proc {
++    pub(super) run: Process,
+     received_ns: u64,
+     cloned_ns: u64,
+     /// Set once reaped: (exit code, when).
+-    exited: Option<(i32, u64)>,
+-    input: VecDeque<u8>,
++    pub(super) exited: Option<(i32, u64)>,
++    pub(super) input: VecDeque<u8>,
+     close_stdin_when_drained: bool,
+     /// When a running TTY process last had its terminal hung up: no one
+     /// held the pty open, as while systemd reopens /dev/console. Kept, and
+     /// looked at again shortly, rather than taken for the end of output.
+     tty_hup: Option<std::time::Instant>,
++    /// Output read while no daemon was there (outlive.rs).
++    pub(super) held: super::outlive::Held,
+ }
+ 
+ impl Proc {
++    /// Keeps output for the next daemon. An exec's was for its client,
++    /// which went with the last one.
++    pub(super) fn hold(&mut self, stream: Stream, data: &[u8]) {
++        if self.run.container.is_none() {
++            self.held.push(stream, data);
++        }
++    }
++
+     /// The one rule for what may be entered (exec, copy): a container's
+     /// own process, not an exec; its root in place; its setup not failed;
+     /// not exited. Nothing may enter a container before its root is in
+@@ -78,9 +88,9 @@ impl HostDns {
+     }
+ }
+ 
+-pub fn serve(conn: File, paths: &Paths, node_daemon: Option<super::keeper::DaemonExe>) -> io::Result<()> {
++pub fn serve(conn: File, paths: &Paths, node_daemon: Option<super::keeper::DaemonExe>, outlive: Option<super::outlive::Outlive>) -> io::Result<()> {
+     let mut procs: HashMap<libc::pid_t, Proc> = HashMap::new();
+-    let served = serve_loop(conn, paths, node_daemon, &mut procs);
++    let served = serve_loop(conn, paths, node_daemon, outlive, &mut procs);
+     leave(&mut procs, super::transport::is_host_process());
+     served
+ }
+@@ -103,7 +113,13 @@ fn leave(procs: &mut HashMap<libc::pid_t, Proc>, host_process: bool) {
+     super::layers::stop_measuring();
+ }
+ 
+-fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::DaemonExe>, procs: &mut HashMap<libc::pid_t, Proc>) -> io::Result<()> {
++fn serve_loop(
++    mut conn: File,
++    paths: &Paths,
++    node_daemon: Option<super::keeper::DaemonExe>,
++    mut outlive: Option<super::outlive::Outlive>,
++    procs: &mut HashMap<libc::pid_t, Proc>,
++) -> io::Result<()> {
+     let sigfd = child_signals()?;
+     // In the VM a DHCP lease gives the uplink and DNS; on a Linux host the
+     // host has them already.
+@@ -111,6 +127,9 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+     // The published ports the kernel forwards, by container (on a Linux
+     // host; in the VM, TCP ones reached over the NAT network).
+     let mut published: Vec<(String, super::netlink::Dnat)> = Vec::new();
++    // Those of them a daemon that is gone asked for. The next one asks for
++    // each again, then says it is done (`Resume`) and the rest go.
++    let mut inherited: usize = 0;
+     let mut host_dns = HostDns::default();
+     if host_process {
+         host_dns.get();
+@@ -196,8 +215,9 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+     let mut fds: Vec<libc::pollfd> = Vec::with_capacity(16);
+     let mut frame = Vec::with_capacity(4096);
+     let mut out = Vec::with_capacity(4096);
+-    let mut outbox = Outbox::new(CONTROLLER_BUDGET);
+-    let conn_fd = conn.as_raw_fd();
++    let mut outbox = if outlive.is_some() { Outbox::outliving(CONTROLLER_BUDGET) } else { Outbox::new(CONTROLLER_BUDGET) };
++    // -1 while no daemon is there, which poll passes over.
++    let mut conn_fd = conn.as_raw_fd();
+     let mut chunk = vec![0u8; MAX_OUTPUT_CHUNK];
+     let mut fs_buf = Vec::new();
+     let mut fs_events = fsnotify::Pending::default();
+@@ -205,6 +225,18 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+     super::rmtree::init_trash(&paths.containers.parent().unwrap_or(&paths.containers).join(".trash"));
+ 
+     loop {
++        if let Some(o) = outlive.as_mut() {
++            if outbox.is_gone() && conn_fd >= 0 {
++                o.part(procs, &mut outbox, conn_fd);
++                conn = File::open("/dev/null")?;
++                conn_fd = -1;
++                inherited = published.len();
++            }
++            if o.is_over(procs) {
++                return Ok(());
++            }
++        }
++        super::outlive::catch_up(procs, &mut outbox, conn_fd)?;
+         // Woken by a starting container's word (its pipe is polled below):
+         // settled here, so its output is read from then on, or its failed
+         // start torn down.
+@@ -241,6 +273,7 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+         fds.push(libc::pollfd { fd: link_events.as_ref().map_or(-1, |f| f.as_raw_fd()), events: libc::POLLIN, revents: 0 });
+         fds.push(libc::pollfd { fd: devsync.fd(), events: libc::POLLIN, revents: 0 });
+         fds.push(libc::pollfd { fd: netns_lock.unwrap_or(-1), events: libc::POLLIN, revents: 0 });
++        fds.push(libc::pollfd { fd: outlive.as_ref().map_or(-1, super::outlive::Outlive::fd), events: libc::POLLIN, revents: 0 });
+         fds.push(libc::pollfd { fd: measuring.as_ref().map_or(-1, super::usage::Job::fd), events: libc::POLLIN, revents: 0 });
+         super::copy::interest(&mut fds);
+         for r in &relays {
+@@ -259,7 +292,9 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+             // Before its root is in place a child writes nothing there but
+             // the reason it failed, which the agent keeps for `AwaitStart`.
+             // When the outbox is full, pause output reads so the budget holds.
+-            if p.run.entered() && outbox.can_queue_output(OUTPUT_FRAME_OVERHEAD + p.run.id.len()) {
++            // With no daemon there it is read too, and held (outlive.rs).
++            let read_on = if outbox.is_here() { p.held.is_empty() && outbox.can_queue_output(OUTPUT_FRAME_OVERHEAD + p.run.id.len()) } else { true };
++            if p.run.entered() && read_on {
+                 for fd in [&p.run.stdout, &p.run.stderr].into_iter().flatten() {
+                     fds.push(libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 });
+                 }
+@@ -278,8 +313,7 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+             let wait = super::relay::HALF_CLOSED_POLL_MS;
+             timeout = if timeout < 0 { wait } else { timeout.min(wait) };
+         }
+-        let wait = dns.timeout_ms();
+-        if wait >= 0 {
++        for wait in [dns.timeout_ms(), outlive.as_ref().map_or(-1, |o| o.timeout_ms(procs))].into_iter().filter(|w| *w >= 0) {
+             timeout = if timeout < 0 { wait } else { timeout.min(wait) };
+         }
+         // Changes from the Mac still to raise: a few now, the rest after
+@@ -346,13 +380,29 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+                 net::drain_netns_lock(pfd.fd);
+                 continue;
+             }
++            if let Some(o) = outlive.as_mut().filter(|o| o.fd() == pfd.fd) {
++                if let Some(next) = o.let_in() {
++                    // One still connected is replaced: nobody starts another
++                    // daemon beside one that answers.
++                    if conn_fd >= 0 {
++                        o.part(procs, &mut outbox, conn_fd);
++                        inherited = published.len();
++                    }
++                    conn = next;
++                    conn_fd = conn.as_raw_fd();
++                    o.greet(&mut outbox, conn_fd)?;
++                }
++                continue;
++            }
+             if measuring.as_ref().is_some_and(|j| j.fd() == pfd.fd) {
+                 // The child is reaped like any other (`reap`).
+                 if let Some(lines) = measuring.as_mut().and_then(super::usage::Job::read) {
+                     measuring = None;
+                     out.clear();
+                     kiri_proto::encode_usage(&mut out, &lines);
+-                    outbox.send_urgent(conn_fd, &out)?;
++                    if outbox.is_here() {
++                        outbox.send_urgent(conn_fd, &out)?;
++                    }
+                 }
+                 continue;
+             }
+@@ -458,7 +508,7 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+             let Some((pid, stream)) = owner(procs, pfd.fd) else { continue };
+             let p = procs.get_mut(&pid).expect("owner found it");
+             let overhead = OUTPUT_FRAME_OVERHEAD + p.run.id.len();
+-            let room = outbox.output_room(overhead);
++            let room = if outbox.is_here() { outbox.output_room(overhead) } else { chunk.len() };
+             if room == 0 {
+                 continue;
+             }
+@@ -468,10 +518,14 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+             let got = unsafe { libc::read(fd, chunk.as_mut_ptr().cast(), chunk.len().min(room)) };
+             if got > 0 {
+                 p.tty_hup = None;
++                if !outbox.is_here() {
++                    p.hold(stream, &chunk[..got as usize]);
++                    continue;
++                }
+                 out.clear();
+                 Msg::Output { id: &p.run.id, stream, data: &chunk[..got as usize] }.encode(&mut out);
+                 let queued = outbox.send_output(conn_fd, &out)?;
+-                debug_assert!(queued, "read length was capped to outbox output_room");
++                debug_assert!(queued || outbox.is_gone(), "read length was capped to outbox output_room");
+             } else if got < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EIO) {
+                 // Output fds are read before `sigfd`: reap first so an exited
+                 // child closes at once instead of waiting `TTY_HUP_WAIT`. One
+@@ -526,7 +580,8 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+         // then tear containers down after the host already has its answer.
+         let done: Vec<libc::pid_t> = procs
+             .iter()
+-            .filter(|(_, p)| p.exited.is_some() && p.run.stdout.is_none() && p.run.stderr.is_none())
++            // Its held output goes out before its exit does.
++            .filter(|(_, p)| p.exited.is_some() && p.run.stdout.is_none() && p.run.stderr.is_none() && (p.held.is_empty() || !outbox.is_here()))
+             .map(|(pid, _)| *pid)
+             .collect();
+         for pid in done {
+@@ -534,8 +589,15 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+             finish(&mut outbox, conn_fd, &mut dns, procs, p, true)?;
+         }
+ 
+-        if fds[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+-            if !read_frame(&mut conn, &mut frame)? {
++        // Not when the connection polled was replaced meanwhile.
++        if fds[0].fd == conn_fd && fds[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
++            let read = read_frame(&mut conn, &mut frame);
++            if outlive.is_some() && !matches!(read, Ok(true)) {
++                // The daemon went; its containers do not.
++                outbox.mark_gone();
++                continue;
++            }
++            if !read? {
+                 // The host went away: on a Linux host, the daemon died or
+                 // closed the control link. Log so guest-console.log is never
+                 // blank on an unexpected disconnect (#1444).
+@@ -552,6 +614,29 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+             out.clear();
+             match kiri_proto::decode(&frame) {
+                 Ok(Msg::Ping(v)) => Msg::Pong(v).encode(&mut out),
++                Ok(Msg::InventoryQuery) if outlive.is_some() => {
++                    kiri_proto::encode_inventory(&mut out, &super::outlive::inventory(procs, &outbox));
++                    outbox.send_urgent(conn_fd, &out)?;
++                    if let Some(o) = outlive.as_mut() {
++                        o.met();
++                    }
++                    // What happens from here on it hears as it happens.
++                    if !outbox.is_gone() {
++                        outbox.told();
++                    }
++                    continue;
++                }
++                Ok(Msg::Resume) if outlive.is_some() => {
++                    // Every port still wanted has been asked for again.
++                    if inherited > 0 {
++                        published.drain(..std::mem::take(&mut inherited).min(published.len()));
++                        let all = published.iter().map(|(_, d)| *d).collect::<Vec<_>>();
++                        if let Err(e) = net::unpublish(&all) {
++                            eprintln!("kiri-init: dropping the last daemon's ports: {e}");
++                        }
++                    }
++                    Msg::Ack.encode(&mut out);
++                }
+                 Ok(Msg::Shutdown) => {
+                     if host_process {
+                         // The daemon has stopped them Docker's way already;
+@@ -630,6 +715,7 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+                         host_dns.get();
+                     }
+                     failed_starts.remove(spec.id);
++                    outbox.forget_exit(spec.id);
+                     container::spawn(
+                     &spec,
+                     paths,
+@@ -772,6 +858,13 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+                         Msg::Error("published ports are relayed on this platform").encode(&mut out);
+                     } else {
+                         let d = super::netlink::Dnat { udp: p.udp, host_ip: p.host_ip, host_port: p.host_port, to_ip: p.to_ip, to_port: p.to_port };
++                        // The last daemon's rule for the same port gives way
++                        // to this one, in one step.
++                        let same = |o: &super::netlink::Dnat| (o.udp, o.host_ip, o.host_port) == (d.udp, d.host_ip, d.host_port);
++                        if let Some(i) = published[..inherited].iter().position(|(_, o)| same(o)) {
++                            published.remove(i);
++                            inherited -= 1;
++                        }
+                         published.push((p.id.to_owned(), d));
+                         let all = published.iter().map(|(_, d)| *d).collect::<Vec<_>>();
+                         match if host_process { net::publish(&all) } else { net::publish_vm(&all, gateway.unwrap_or([0; 4])) } {
+@@ -785,6 +878,7 @@ fn serve_loop(mut conn: File, paths: &Paths, node_daemon: Option<super::keeper::
+                 }
+                 Ok(Msg::Unpublish { id }) => {
+                     let before = published.len();
++                    inherited -= published[..inherited].iter().filter(|(i, _)| i == id).count();
+                     published.retain(|(i, _)| i != id);
+                     if published.len() != before {
+                         let all = published.iter().map(|(_, d)| *d).collect::<Vec<_>>();
+@@ -1357,7 +1451,7 @@ fn running_rootfs(procs: &HashMap<libc::pid_t, Proc>, paths: &Paths, id: &str) -
+ }
+ 
+ fn new_proc(run: Process, received_ns: u64, cloned_ns: u64) -> Proc {
+-    Proc { run, received_ns, cloned_ns, exited: None, input: VecDeque::new(), close_stdin_when_drained: false, tty_hup: None }
++    Proc { run, received_ns, cloned_ns, exited: None, input: VecDeque::new(), close_stdin_when_drained: false, tty_hup: None, held: Default::default() }
+ }
+ 
+ fn reconcile_devsync(devsync: &mut super::devsync::DevSync, procs: &HashMap<libc::pid_t, Proc>) {
+@@ -1393,7 +1487,7 @@ fn flush_input(procs: &mut HashMap<libc::pid_t, Proc>, fd: RawFd, outbox: &mut O
+     if p.input.is_empty() && p.close_stdin_when_drained {
+         p.run.stdin = None;
+     }
+-    if consumed > 0 {
++    if consumed > 0 && outbox.is_here() {
+         out.clear();
+         Msg::InputConsumed { id: &p.run.id, bytes: consumed as u32 }.encode(out);
+         outbox.send_urgent(conn_fd, out)?;
+@@ -1562,6 +1656,15 @@ fn report_exit(outbox: &mut Outbox, conn_fd: RawFd, p: &Proc) -> io::Result<()>
+     let (code, reaped_ns) = p.exited.unwrap_or((128 + libc::SIGKILL, sys::boottime_ns()));
+     let mut out = Vec::new();
+     let oom_killed = container::oom_killed(&p.run);
++    if p.run.container.is_none() {
++        // Kept even when it is sent: a daemon killed before it read this
++        // never heard of it.
++        let at_ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i64);
++        outbox.keep_exit(super::outbox::KeptExit { id: p.run.id.clone(), code, oom: oom_killed, at_ns });
++    }
++    if !outbox.is_here() {
++        return Ok(());
++    }
+     Msg::Exited(Exited { id: &p.run.id, code, setup_ns: p.cloned_ns - p.received_ns, run_ns: reaped_ns - p.cloned_ns, oom_killed })
+         .encode(&mut out);
+     outbox.send_urgent(conn_fd, &out)
+@@ -1591,7 +1694,11 @@ fn teardown_proc(procs: &HashMap<libc::pid_t, Proc>, p: &Proc) {
+ /// it down. `listener`: whether its 127.0.0.11 server goes too (not when
+ /// `admit` evicts it: the server under that pid may be the new process's by
+ /// then).
+-fn finish(outbox: &mut Outbox, conn_fd: RawFd, dns: &mut super::dns::Dns, procs: &HashMap<libc::pid_t, Proc>, p: Proc, listener: bool) -> io::Result<()> {
++fn finish(outbox: &mut Outbox, conn_fd: RawFd, dns: &mut super::dns::Dns, procs: &HashMap<libc::pid_t, Proc>, mut p: Proc, listener: bool) -> io::Result<()> {
++    if !p.held.is_empty() {
++        let words = p.held.take();
++        outbox.keep_last_words(&p.run.id, words);
++    }
+     report_exit(outbox, conn_fd, &p)?;
+     cleanup_dns(dns, &p, listener);
+     teardown_proc(procs, &p);
+@@ -1626,7 +1733,7 @@ fn admit(outbox: &mut Outbox, conn_fd: RawFd, dns: &mut super::dns::Dns, procs:
+             }
+             let mut left = LAST_OUTPUT_MAX;
+             while left > 0 {
+-                let room = outbox.output_room(overhead);
++                let room = if outbox.is_here() { outbox.output_room(overhead) } else { chunk.len() };
+                 if room == 0 {
+                     break;
+                 }
+@@ -1637,6 +1744,10 @@ fn admit(outbox: &mut Outbox, conn_fd: RawFd, dns: &mut super::dns::Dns, procs:
+                     break;
+                 }
+                 left -= got as usize;
++                if !outbox.is_here() {
++                    old.hold(stream, &chunk[..got as usize]);
++                    continue;
++                }
+                 out.clear();
+                 Msg::Output { id: &old.run.id, stream, data: &chunk[..got as usize] }.encode(&mut out);
+                 let _ = outbox.send_output(conn_fd, &out)?;
+diff --git a/crates/kiri-init/src/linux/container.rs b/crates/kiri-init/src/linux/container.rs
+index b725755..4943b8e 100644
+--- a/crates/kiri-init/src/linux/container.rs
++++ b/crates/kiri-init/src/linux/container.rs
+@@ -331,6 +331,11 @@ impl Process {
+         self.starting.is_none() && self.ended_before_ready.is_none()
+     }
+ 
++    /// Its program has not started: it waits for the daemon to say so.
++    pub fn waits_to_exec(&self) -> bool {
++        self.exec_go.is_some() || self.hold.is_some()
++    }
++
+     /// The pipe the child says "root ready" on, while it is still starting:
+     /// the agent polls it, so it settles as soon as the child speaks.
+     pub fn starting_fd(&self) -> Option<RawFd> {
+@@ -1296,7 +1301,7 @@ pub fn spawn_with_rootfs(
+     }
+     drop(prepared.agent_net_ns.take());
+     let cloned = cloned.map_err(cleanup)?;
+-    if let Some(adj) = host.oom_score_adj {
++    if let Some(adj) = host.oom_score_adj.or(super::outlive::own_oom_score()) {
+         let _ = fs::write(format!("/proc/{}/oom_score_adj", cloned.pid), format!("{adj}\n"));
+     }
+     // The child holds its own copy of the write end: only then does closing
+@@ -2061,6 +2066,7 @@ pub fn exec(spec: &ExecSpec<'_>, target_pid: libc::pid_t, paths: &Paths, cgroup:
+         cgroup: &cgroup_fd,
+         init_cgroup: init_cgroup.as_ref(),
+         init_rel: &init_rel,
++        oom_score: super::outlive::own_oom_score().map(|own| super::outlive::oom_score(target_pid).unwrap_or(own)),
+     };
+ 
+     // A setup child, in the agent's PID namespace where the container
+@@ -5546,6 +5552,8 @@ struct ExecSetup<'a> {
+     cgroup: &'a fs::File,
+     init_cgroup: Option<&'a fs::File>,
+     init_rel: &'a str,
++    /// The container's own, for the exec: the agent's is not to be had.
++    oom_score: Option<i32>,
+ }
+ 
+ /// Runs in an exec's setup child, in the agent's PID namespace: joins the
+@@ -5555,6 +5563,9 @@ struct ExecSetup<'a> {
+ /// into the container's cgroup, enters its cgroup namespace and execs.
+ fn exec_setup(p: &Prepared, s: &ExecSetup<'_>, io: &ChildStdio) -> ! {
+     undumpable();
++    if let Some(score) = s.oom_score {
++        let _ = fs::write("/proc/self/oom_score_adj", format!("{score}\n"));
++    }
+     // Only what the exec uses stays open; among what goes is the agent's
+     // end of `Prepared::exec_status`, so that a failure said after the
+     // agent stopped waiting finds no reader and goes to stderr instead (see
+diff --git a/crates/kiri-init/src/linux/mod.rs b/crates/kiri-init/src/linux/mod.rs
+index 384bded..d9481da 100644
+--- a/crates/kiri-init/src/linux/mod.rs
++++ b/crates/kiri-init/src/linux/mod.rs
+@@ -21,6 +21,7 @@ mod net;
+ mod netlink;
+ mod netns;
+ mod outbox;
++mod outlive;
+ mod peer;
+ mod peerio;
+ mod pid1;
+@@ -340,7 +341,10 @@ fn serve(paths: &container::Paths, init_start_ns: u64, node_daemon: Option<keepe
+     Msg::Hello(Hello { protocol: PROTOCOL, init_start_ns, ready_ns: boottime_ns(), mem_total_kib, mem_available_kib, store_id: &store_id })
+         .encode(&mut out);
+     conn.write_all(&out)?;
+-    agent::serve(conn, paths, node_daemon)
++    // On a Linux host the containers outlive the daemon (outlive.rs). A
++    // node's pods do through their keepers.
++    let outlive = if transport::is_host_process() && node_daemon.is_none() { Some(outlive::Outlive::new(out)?) } else { None };
++    agent::serve(conn, paths, node_daemon, outlive)
+ }
+ 
+ /// Temporary ext4 repair and offline resize tools unpacked from `initramfs.cpio`
+diff --git a/crates/kiri-init/src/linux/outbox.rs b/crates/kiri-init/src/linux/outbox.rs
+index 79fb28e..f16ec7a 100644
+--- a/crates/kiri-init/src/linux/outbox.rs
++++ b/crates/kiri-init/src/linux/outbox.rs
+@@ -12,6 +12,8 @@ use std::io;
+ use std::os::fd::RawFd;
+ use std::time::{Duration, Instant};
+ 
++use kiri_proto::{Msg, Stream};
++
+ /// Default outbox budget for the daemon / controller link (256 KiB).
+ pub const CONTROLLER_BUDGET: usize = 256 * 1024;
+ 
+@@ -24,16 +26,184 @@ pub const READER_BUDGET: usize = 64 * 1024;
+ /// payload length.
+ pub const OUTPUT_FRAME_OVERHEAD: usize = kiri_proto::HEADER + 9;
+ 
++/// Where a daemon that containers outlive stands (`Outbox::outliving`).
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum Daemon {
++    /// Connected, and told of what happened before it was.
++    Here,
++    /// Connected, and yet to ask what runs (`Msg::InventoryQuery`). It gets
++    /// replies only: an exit or output now is part of what it will be told.
++    Asking,
++    /// Died, stopped or never came back. Nothing is written.
++    Gone,
++}
++
++/// Exits kept for the next daemon. One is only needed while a daemon that
++/// died may not have heard of it, so the newest are what matter.
++const MAX_KEPT_EXITS: usize = 256;
++
++/// How long the agent waits for a leaving daemon to take half a frame.
++const FINISH_WAIT: Duration = Duration::from_millis(500);
++
++/// The most output kept of containers that ended while no daemon was there.
++const MAX_LAST_WORDS: usize = 8 << 20;
++
++/// A container's exit, for a daemon that may not have heard of it.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct KeptExit {
++    pub id: String,
++    pub code: i32,
++    pub oom: bool,
++    /// Unix nanoseconds.
++    pub at_ns: i64,
++}
++
+ /// Non-blocking write queue for whole protocol frames.
+ pub struct Outbox {
+     buf: VecDeque<u8>,
+     budget: usize,
+     full_since: Option<Instant>,
++    daemon: Daemon,
++    /// A failed write means the daemon is gone, and is no error: what runs
++    /// here runs on (`outliving`).
++    outlives: bool,
++    /// What is still to be written of the frame at the front, when part of
++    /// it went out; 0 when the front is the start of a frame.
++    front_left: usize,
++    exits: VecDeque<KeptExit>,
++    last_words: VecDeque<(String, Stream, Vec<u8>)>,
++    last_words_bytes: usize,
+ }
+ 
+ impl Outbox {
+     pub fn new(budget: usize) -> Self {
+-        Self { buf: VecDeque::new(), budget, full_since: None }
++        Self {
++            buf: VecDeque::new(),
++            budget,
++            full_since: None,
++            daemon: Daemon::Here,
++            outlives: false,
++            front_left: 0,
++            exits: VecDeque::new(),
++            last_words: VecDeque::new(),
++            last_words_bytes: 0,
++        }
++    }
++
++    /// The queue of an agent whose containers outlive the daemon: a write
++    /// that fails marks the daemon gone instead of ending the agent.
++    pub fn outliving(budget: usize) -> Self {
++        Self { outlives: true, ..Self::new(budget) }
++    }
++
++    /// The daemon is there and knows what happened before it came.
++    pub fn is_here(&self) -> bool {
++        self.daemon == Daemon::Here
++    }
++
++    pub fn is_gone(&self) -> bool {
++        self.daemon == Daemon::Gone
++    }
++
++    /// The daemon went. Returns the output that was queued for it, whole
++    /// frames only, oldest first; the rest was for it alone.
++    pub fn lose(&mut self) -> Vec<(String, Stream, Vec<u8>)> {
++        self.daemon = Daemon::Gone;
++        self.full_since = None;
++        let queued: Vec<u8> = std::mem::take(&mut self.buf).into();
++        let mut rest = queued.get(std::mem::take(&mut self.front_left)..).unwrap_or_default();
++        let mut out = Vec::new();
++        while let Some(len) = rest.first_chunk::<4>().and_then(|h| kiri_proto::frame_len(h).ok()).filter(|len| *len <= rest.len()) {
++            let (frame, after) = rest.split_at(len);
++            if let Ok(Msg::Output { id, stream, data }) = kiri_proto::decode(frame) {
++                out.push((id.to_owned(), stream, data.to_vec()));
++            }
++            rest = after;
++        }
++        out
++    }
++
++    /// Writes the rest of a frame that is partly out. A daemon that is
++    /// leaving reads until this side closes, and could do nothing with half
++    /// of one; for a dead one the write just fails.
++    pub fn finish_front(&mut self, fd: RawFd) {
++        let deadline = Instant::now() + FINISH_WAIT;
++        while self.front_left > 0 && fd >= 0 {
++            let front: Vec<u8> = self.buf.iter().take(self.front_left).copied().collect();
++            match write_nonblocking(fd, &front) {
++                Ok(Some(n)) if n > 0 => self.drop_written(n),
++                Ok(None) if Instant::now() < deadline => {
++                    let mut p = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
++                    // SAFETY: one valid pollfd.
++                    unsafe { libc::poll(&mut p, 1, 50) };
++                }
++                _ => return,
++            }
++        }
++    }
++
++    /// The connection ended. `lose` says what was left for it.
++    pub fn mark_gone(&mut self) {
++        self.daemon = Daemon::Gone;
++    }
++
++    /// A daemon connected: replies go to it, and everything else waits
++    /// until it has asked what runs (`told`).
++    pub fn meet(&mut self) {
++        self.buf.clear();
++        self.front_left = 0;
++        self.full_since = None;
++        self.daemon = Daemon::Asking;
++    }
++
++    /// The daemon has been told what runs: from here on it hears the rest
++    /// as it happens.
++    pub fn told(&mut self) {
++        self.daemon = Daemon::Here;
++    }
++
++    /// Keeps a container's exit for a daemon that has not heard of it. An
++    /// exit already written may be one too: a daemon killed with it unread.
++    pub fn keep_exit(&mut self, exit: KeptExit) {
++        if !self.outlives {
++            return;
++        }
++        self.exits.retain(|e| e.id != exit.id);
++        if self.exits.len() >= MAX_KEPT_EXITS {
++            self.exits.pop_front();
++        }
++        self.exits.push_back(exit);
++    }
++
++    /// The container runs again: its last exit is history.
++    pub fn forget_exit(&mut self, id: &str) {
++        self.exits.retain(|e| e.id != id);
++    }
++
++    pub fn kept_exits(&self) -> impl Iterator<Item = &KeptExit> {
++        self.exits.iter()
++    }
++
++    /// Keeps the output of a container that ended with no daemon there.
++    pub fn keep_last_words(&mut self, id: &str, words: impl IntoIterator<Item = (Stream, Vec<u8>)>) {
++        for (stream, data) in words {
++            self.last_words_bytes += data.len();
++            self.last_words.push_back((id.to_owned(), stream, data));
++        }
++        while self.last_words_bytes > MAX_LAST_WORDS {
++            let Some((_, _, data)) = self.last_words.pop_front() else { break };
++            self.last_words_bytes -= data.len();
++        }
++    }
++
++    /// The next of it, if the daemon can take it now.
++    pub fn next_last_words(&mut self) -> Option<(String, Stream, Vec<u8>)> {
++        let (id, _, data) = self.last_words.front()?;
++        if !self.is_here() || self.output_room(OUTPUT_FRAME_OVERHEAD + id.len()) < data.len() {
++            return None;
++        }
++        self.last_words_bytes -= data.len();
++        self.last_words.pop_front()
+     }
+ 
+     pub fn is_empty(&self) -> bool {
+@@ -72,6 +242,9 @@ impl Outbox {
+     /// Queues a whole output frame if it fits within the budget. Returns
+     /// `false` without mutating the queue when full.
+     pub fn push_output(&mut self, frame: &[u8]) -> bool {
++        if !self.is_here() {
++            return false;
++        }
+         if self.buf.len().saturating_add(frame.len()) > self.budget {
+             self.note_full();
+             return false;
+@@ -86,6 +259,9 @@ impl Outbox {
+     /// Always queues a whole urgent frame (exits, replies, control events),
+     /// even when the output budget is full.
+     pub fn push_urgent(&mut self, frame: &[u8]) {
++        if self.is_gone() {
++            return;
++        }
+         self.buf.extend(frame);
+         if self.buf.len() >= self.budget {
+             self.note_full();
+@@ -98,12 +274,19 @@ impl Outbox {
+     pub fn flush(&mut self, fd: RawFd) -> io::Result<bool> {
+         while !self.buf.is_empty() {
+             let (front, _) = self.buf.as_slices();
+-            match write_nonblocking(fd, front)? {
+-                Some(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "peer closed")),
+-                Some(n) => {
+-                    self.buf.drain(..n);
++            let written = match write_nonblocking(fd, front) {
++                Ok(Some(0)) => Err(io::Error::new(io::ErrorKind::WriteZero, "peer closed")),
++                other => other,
++            };
++            match written {
++                Ok(Some(n)) => self.drop_written(n),
++                Ok(None) => break,
++                // What is queued stays for `lose`, which the loop calls.
++                Err(_) if self.outlives => {
++                    self.daemon = Daemon::Gone;
++                    return Ok(false);
+                 }
+-                None => break,
++                Err(e) => return Err(e),
+             }
+         }
+         if self.buf.len() < self.budget {
+@@ -112,6 +295,28 @@ impl Outbox {
+         Ok(self.buf.is_empty())
+     }
+ 
++    /// Drops `n` written bytes, keeping count of where the next frame starts.
++    fn drop_written(&mut self, mut n: usize) {
++        if !self.outlives {
++            self.buf.drain(..n);
++            return;
++        }
++        while n > 0 {
++            if self.front_left == 0 {
++                let mut header = [0u8; 4];
++                for (to, from) in header.iter_mut().zip(&self.buf) {
++                    *to = *from;
++                }
++                // Only whole frames are queued, so this is one's length.
++                self.front_left = kiri_proto::frame_len(&header).unwrap_or(n);
++            }
++            let gone = n.min(self.front_left);
++            self.buf.drain(..gone);
++            self.front_left -= gone;
++            n -= gone;
++        }
++    }
++
+     /// Queues an urgent frame and flushes what the socket will accept now.
+     pub fn send_urgent(&mut self, fd: RawFd, frame: &[u8]) -> io::Result<()> {
+         self.push_urgent(frame);
+@@ -169,7 +374,7 @@ fn write_nonblocking(fd: RawFd, data: &[u8]) -> io::Result<Option<usize>> {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+-    use kiri_proto::{Exited, Msg, Stream};
++    use kiri_proto::Exited;
+     use std::io::Read;
+     use std::os::fd::AsRawFd;
+     use std::os::unix::net::UnixStream;
+@@ -285,4 +490,133 @@ mod tests {
+         Msg::Ack.encode(&mut frame);
+         assert!(outbox.send_urgent(conn.as_raw_fd(), &frame).is_err());
+     }
++
++    fn output(id: &str, data: &[u8]) -> Vec<u8> {
++        let mut out = Vec::new();
++        Msg::Output { id, stream: Stream::Stdout, data }.encode(&mut out);
++        out
++    }
++
++    /// A daemon that dies with frames queued for it, one of them half
++    /// written: the whole ones come back, and nothing is an error.
++    #[test]
++    fn a_daemon_that_dies_leaves_the_output_it_never_got() {
++        let (host, conn) = UnixStream::pair().unwrap();
++        let fd = conn.as_raw_fd();
++        let mut outbox = Outbox::outliving(4 << 20);
++        let mut sent = 0;
++        // Until the socket is full, so the front frame is part written.
++        while outbox.is_empty() {
++            assert!(outbox.send_output(fd, &output("c1", &[b'a'; 4096])).unwrap());
++            sent += 1;
++        }
++        assert!(sent > 1);
++        assert!(outbox.send_output(fd, &output("c1", b"second to last")).unwrap());
++        outbox.send_urgent(fd, &{
++            let mut out = Vec::new();
++            Msg::Pong(1).encode(&mut out);
++            out
++        })
++        .unwrap();
++        assert!(outbox.send_output(fd, &output("c2", b"last")).unwrap());
++        // Not only dropped: a process another test forks meanwhile holds it too.
++        host.shutdown(std::net::Shutdown::Both).unwrap();
++        assert!(!outbox.flush(fd).unwrap(), "no error: the containers outlive it");
++        assert!(outbox.is_gone());
++        let left = outbox.lose();
++        let words: Vec<(&str, &[u8])> = left.iter().map(|(id, _, d)| (id.as_str(), d.as_slice())).filter(|(_, d)| d.len() != 4096).collect();
++        assert_eq!(words, [("c1", b"second to last".as_slice()), ("c2", b"last".as_slice())]);
++        // Nothing is queued for nobody.
++        outbox.push_urgent(&output("c1", b"x"));
++        assert!(!outbox.push_output(&output("c1", b"x")));
++        assert!(outbox.is_empty());
++    }
++
++    /// It stops sending and reads on (`Channel::part`): nothing is lost
++    /// between what it reads and what waits for the next one.
++    #[test]
++    fn a_leaving_daemon_gets_whole_frames_and_the_next_one_the_rest() {
++        let (mut host, conn) = UnixStream::pair().unwrap();
++        let fd = conn.as_raw_fd();
++        let mut outbox = Outbox::outliving(4 << 20);
++        let mut sent = 0u32;
++        while outbox.len() < 100_000 {
++            assert!(outbox.send_output(fd, &output("c1", &sent.to_be_bytes().repeat(1000))).unwrap());
++            sent += 1;
++        }
++        // Some room again, which one large write fills to the byte.
++        let mut got = vec![0; 60_000];
++        io::Read::read_exact(&mut host, &mut got).unwrap();
++        assert!(!outbox.flush(fd).unwrap());
++        assert!(outbox.front_left > 0, "a frame is partly out");
++        let reader = std::thread::spawn(move || {
++            io::Read::read_to_end(&mut host, &mut got).unwrap();
++            got
++        });
++        outbox.finish_front(fd);
++        assert_eq!(outbox.front_left, 0);
++        let kept = outbox.lose();
++        drop(conn);
++        let got = reader.join().unwrap();
++        let mut rest = got.as_slice();
++        let mut seen = 0u32;
++        while !rest.is_empty() {
++            let len = kiri_proto::frame_len(rest.first_chunk::<4>().unwrap()).unwrap();
++            let Ok(Msg::Output { data, .. }) = kiri_proto::decode(&rest[..len]) else { panic!("half a frame") };
++            assert_eq!(data[..4], seen.to_be_bytes());
++            seen += 1;
++            rest = &rest[len..];
++        }
++        assert!(seen > 0 && !kept.is_empty());
++        for (_, _, data) in kept {
++            assert_eq!(data[..4], seen.to_be_bytes());
++            seen += 1;
++        }
++        assert_eq!(seen, sent);
++    }
++
++    #[test]
++    fn a_daemon_that_comes_back_hears_nothing_before_it_has_asked() {
++        let (_host, conn) = UnixStream::pair().unwrap();
++        let fd = conn.as_raw_fd();
++        let mut outbox = Outbox::outliving(CONTROLLER_BUDGET);
++        outbox.lose();
++        outbox.keep_last_words("c1", [(Stream::Stderr, b"bye".to_vec())]);
++        outbox.keep_exit(KeptExit { id: "c1".into(), code: 3, oom: false, at_ns: 1 });
++        outbox.meet();
++        assert!(!outbox.send_output(fd, &output("c2", b"x")).unwrap(), "output waits");
++        assert_eq!(outbox.next_last_words(), None);
++        assert_eq!(outbox.kept_exits().map(|e| e.code).collect::<Vec<_>>(), [3]);
++        outbox.told();
++        assert_eq!(outbox.next_last_words(), Some(("c1".into(), Stream::Stderr, b"bye".to_vec())));
++        assert!(outbox.send_output(fd, &output("c2", b"x")).unwrap());
++        outbox.forget_exit("c1");
++        assert_eq!(outbox.kept_exits().count(), 0);
++    }
++
++    #[test]
++    fn what_is_kept_for_the_next_daemon_is_bounded() {
++        let mut outbox = Outbox::outliving(CONTROLLER_BUDGET);
++        outbox.lose();
++        for i in 0..MAX_KEPT_EXITS + 5 {
++            outbox.keep_exit(KeptExit { id: format!("c{i}"), code: 0, oom: false, at_ns: 0 });
++        }
++        assert_eq!(outbox.kept_exits().count(), MAX_KEPT_EXITS);
++        assert_eq!(outbox.kept_exits().next().unwrap().id, "c5", "the oldest go first");
++        for _ in 0..20 {
++            outbox.keep_last_words("c1", [(Stream::Stdout, vec![0; 1 << 20])]);
++        }
++        assert!(outbox.last_words_bytes <= MAX_LAST_WORDS);
++    }
++
++    /// The agent of a VM, and a pod's keeper, end with a write that fails.
++    #[test]
++    fn a_queue_that_does_not_outlive_its_daemon_reports_the_failed_write() {
++        let (host, conn) = UnixStream::pair().unwrap();
++        drop(host);
++        let mut outbox = Outbox::new(CONTROLLER_BUDGET);
++        assert!(outbox.send_output(conn.as_raw_fd(), &output("c1", b"x")).is_err());
++        outbox.keep_exit(KeptExit { id: "c1".into(), code: 0, oom: false, at_ns: 0 });
++        assert_eq!(outbox.kept_exits().count(), 0);
++    }
+ }
+diff --git a/crates/kiri-init/src/linux/outlive.rs b/crates/kiri-init/src/linux/outlive.rs
+new file mode 100644
+index 0000000..38c9089
+--- /dev/null
++++ b/crates/kiri-init/src/linux/outlive.rs
+@@ -0,0 +1,291 @@
++//! Containers that outlive their daemon (a Linux host, not a Kubernetes
++//! node, whose pods have keepers of their own).
++//!
++//! The daemon can crash, be killed, or stop to be replaced by its next
++//! version. The agent then stays: it is the parent of every container, and
++//! holds their networks, their DNS and the kernel's rules for their ports.
++//! It reads their output into memory, keeps their exits, and listens on
++//! [`kiri_proto::RESUME_PORT`] for the daemon that comes next, which asks
++//! what runs (`Msg::InventoryQuery`) and takes over from there.
++//!
++//! What was the old daemon's alone goes with it: the starts it had not
++//! finished, and the input of the execs its clients had open.
++
++use std::collections::{HashMap, VecDeque};
++use std::fs::File;
++use std::io;
++use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
++use std::time::{Duration, Instant};
++
++use kiri_proto::{KeeperInventoryEntry, Msg, Stream};
++
++use super::agent::Proc;
++use super::outbox::{OUTPUT_FRAME_OVERHEAD, Outbox};
++
++/// The most output held for one container with no daemon there. Past it the
++/// oldest goes, rather than leaving the container stuck on a full pipe for
++/// as long as no daemon comes: `docker logs` misses a part, and nothing else
++/// notices.
++const MAX_HELD: usize = 1 << 20;
++
++/// An agent with no container left waits this long for a daemon, then goes.
++const EMPTY_WAIT: Duration = Duration::from_secs(30);
++
++/// What the kernel's out-of-memory killer held against the agent before
++/// [`shield`]: what its containers get.
++static OWN_OOM_SCORE: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
++
++/// Keeps the out-of-memory killer off the agent: every container would go
++/// with it. Its containers start with the score it had.
++fn shield() {
++    if let Some(own) = oom_score(std::process::id() as libc::pid_t)
++        && std::fs::write("/proc/self/oom_score_adj", "-999\n").is_ok()
++    {
++        let _ = OWN_OOM_SCORE.set(own);
++    }
++}
++
++/// The score a container starts with, if the agent's is not it.
++pub fn own_oom_score() -> Option<i32> {
++    OWN_OOM_SCORE.get().copied()
++}
++
++pub fn oom_score(pid: libc::pid_t) -> Option<i32> {
++    std::fs::read_to_string(format!("/proc/{pid}/oom_score_adj")).ok()?.trim().parse().ok()
++}
++
++/// Output read while nobody was there to take it.
++#[derive(Debug, Default)]
++pub struct Held {
++    chunks: VecDeque<(Stream, Vec<u8>)>,
++    bytes: usize,
++    /// How much of it had to go.
++    pub dropped: u64,
++}
++
++impl Held {
++    pub fn push(&mut self, stream: Stream, data: &[u8]) {
++        self.bytes += data.len();
++        match self.chunks.back_mut() {
++            // A container that writes a line at a time: one chunk, not a
++            // thousand.
++            Some((s, last)) if *s == stream && last.len() + data.len() <= kiri_proto::MAX_OUTPUT_CHUNK => last.extend_from_slice(data),
++            _ => self.chunks.push_back((stream, data.to_vec())),
++        }
++        while self.bytes > MAX_HELD {
++            let Some((_, old)) = self.chunks.pop_front() else { break };
++            self.bytes -= old.len();
++            self.dropped += old.len() as u64;
++        }
++    }
++
++    pub fn is_empty(&self) -> bool {
++        self.chunks.is_empty()
++    }
++
++    pub fn take(&mut self) -> impl Iterator<Item = (Stream, Vec<u8>)> + use<> {
++        self.bytes = 0;
++        std::mem::take(&mut self.chunks).into_iter()
++    }
++}
++
++/// Where the next daemon knocks, and how long none has been there.
++pub struct Outlive {
++    listener: OwnedFd,
++    /// The frame every daemon is greeted with.
++    hello: Vec<u8>,
++    alone_since: Option<Instant>,
++}
++
++impl Outlive {
++    pub fn new(hello: Vec<u8>) -> io::Result<Self> {
++        shield();
++        Ok(Self { listener: super::transport::listen(kiri_proto::RESUME_PORT)?, hello, alone_since: None })
++    }
++
++    pub fn fd(&self) -> libc::c_int {
++        self.listener.as_raw_fd()
++    }
++
++    /// The daemon went: what it alone was busy with ends, everything else
++    /// runs on.
++    pub fn part(&mut self, procs: &mut HashMap<libc::pid_t, Proc>, outbox: &mut Outbox, conn_fd: libc::c_int) {
++        self.alone_since = Some(Instant::now());
++        outbox.finish_front(conn_fd);
++        for (id, stream, data) in outbox.lose() {
++            match procs.values_mut().find(|p| p.run.id == id) {
++                Some(p) => p.hold(stream, &data),
++                None => outbox.keep_last_words(&id, [(stream, data)]),
++            }
++        }
++        for p in procs.values_mut().filter(|p| p.exited.is_none()) {
++            if p.run.container.is_some() {
++                // An exec: its client is gone. It reads the end of its
++                // input, and runs on; one with a terminal keeps it, as it
++                // does with Docker when a client goes away.
++                if !p.run.tty {
++                    p.input.clear();
++                    p.run.stdin = None;
++                }
++            } else if !p.run.entered() || p.run.waits_to_exec() {
++                // A start the daemon never got to finish: nobody knows its
++                // addresses, and nobody will tell it to go on.
++                p.run.kill_or_defer(libc::SIGKILL);
++            }
++        }
++        let running = procs.values().filter(|p| p.exited.is_none() && p.run.container.is_none()).count();
++        eprintln!("kiri-init: the daemon is gone; {running} container(s) run on");
++    }
++
++    /// Whether to stop waiting: nothing runs, and no daemon came.
++    pub fn is_over(&self, procs: &HashMap<libc::pid_t, Proc>) -> bool {
++        procs.is_empty() && self.alone_since.is_some_and(|t| t.elapsed() >= EMPTY_WAIT)
++    }
++
++    /// How long the loop may sleep (ms), or -1 for as long as it likes.
++    pub fn timeout_ms(&self, procs: &HashMap<libc::pid_t, Proc>) -> libc::c_int {
++        match self.alone_since {
++            Some(t) if procs.is_empty() => EMPTY_WAIT.saturating_sub(t.elapsed()).as_millis() as libc::c_int + 1,
++            _ => -1,
++        }
++    }
++
++    /// Lets in the daemon that knocked. Only root's: the sockets' folder is
++    /// root's alone, and this asks once more.
++    pub fn let_in(&self) -> Option<File> {
++        // SAFETY: accepting on a listener we own; the descriptor is owned
++        // from here on. Blocking, as the first daemon's connection is.
++        let fd = unsafe { libc::accept4(self.listener.as_raw_fd(), std::ptr::null_mut(), std::ptr::null_mut(), libc::SOCK_CLOEXEC) };
++        if fd < 0 {
++            return None;
++        }
++        // SAFETY: just accepted, and owned by nobody else.
++        let conn = unsafe { OwnedFd::from_raw_fd(fd) };
++        // SAFETY: geteuid cannot fail.
++        if peer_uid(&conn) != Some(unsafe { libc::geteuid() }) {
++            eprintln!("kiri-init: a connection that is not this user's was refused");
++            return None;
++        }
++        Some(File::from(conn))
++    }
++
++    /// Greets it. One that is gone again already is marked so, and the loop
++    /// sees that.
++    pub fn greet(&self, outbox: &mut Outbox, conn_fd: libc::c_int) -> io::Result<()> {
++        outbox.meet();
++        outbox.send_urgent(conn_fd, &self.hello)
++    }
++
++    /// The daemon has been told what runs.
++    pub fn met(&mut self) {
++        self.alone_since = None;
++    }
++}
++
++fn peer_uid(conn: &OwnedFd) -> Option<libc::uid_t> {
++    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
++    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
++    // SAFETY: a getsockopt into a struct of the size given.
++    let r = unsafe { libc::getsockopt(conn.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&mut cred as *mut libc::ucred).cast(), &mut len) };
++    (r == 0).then_some(cred.uid)
++}
++
++/// What runs, and what ended lately: `Msg::Inventory`'s lines.
++pub fn inventory(procs: &HashMap<libc::pid_t, Proc>, outbox: &Outbox) -> Vec<String> {
++    let running = procs.values().filter(|p| p.run.container.is_none() && p.exited.is_none()).map(|p| KeeperInventoryEntry {
++        pid: p.run.pid as u32,
++        starttime: super::keeper::proc_starttime(p.run.pid as u32).unwrap_or(0),
++        cgroup: p.run.cgroup().map(|c| c.to_string_lossy().into_owned()).unwrap_or_default(),
++        netns_inode: p.run.netns,
++        // One still starting was sent a SIGKILL (`part`).
++        state: if p.run.entered() && !p.run.waits_to_exec() { "running" } else { "held" }.into(),
++        log_bytes_dropped: p.held.dropped,
++        ..blank(&p.run.id)
++    });
++    // One that has exited and still has output to read: its exit follows
++    // that output, as always.
++    let ending = procs.values().filter(|p| p.run.container.is_none() && p.exited.is_some()).map(|p| KeeperInventoryEntry { state: "running".into(), ..blank(&p.run.id) });
++    let ended = outbox
++        .kept_exits()
++        .filter(|e| !procs.values().any(|p| p.run.container.is_none() && p.run.id == e.id))
++        .map(|e| KeeperInventoryEntry { state: "exited".into(), exit_code: e.code, oom_killed: e.oom, exited_at_ns: e.at_ns, ..blank(&e.id) });
++    running.chain(ending).chain(ended).map(|e| e.encode_line()).collect()
++}
++
++fn blank(id: &str) -> KeeperInventoryEntry {
++    KeeperInventoryEntry {
++        id: id.to_owned(),
++        kind: "container".into(),
++        pid: 0,
++        starttime: 0,
++        cgroup: String::new(),
++        netns_inode: 0,
++        state: String::new(),
++        exit_code: 0,
++        oom_killed: false,
++        exited_at_ns: 0,
++        layers: Vec::new(),
++        log_bytes_written: 0,
++        log_bytes_dropped: 0,
++        backpressure_ms: 0,
++        detached_ms: 0,
++    }
++}
++
++/// Sends what was held while no daemon was there, as much as it can take
++/// now: first of the containers that are gone, then of each that runs.
++/// Nothing more is read from one until its held output is out.
++pub fn catch_up(procs: &mut HashMap<libc::pid_t, Proc>, outbox: &mut Outbox, conn_fd: libc::c_int) -> io::Result<()> {
++    if !outbox.is_here() {
++        return Ok(());
++    }
++    let mut out = Vec::new();
++    while let Some((id, stream, data)) = outbox.next_last_words() {
++        out.clear();
++        Msg::Output { id: &id, stream, data: &data }.encode(&mut out);
++        outbox.send_output(conn_fd, &out)?;
++    }
++    for p in procs.values_mut().filter(|p| !p.held.is_empty()) {
++        while let Some((stream, data)) = p.held.chunks.front() {
++            if outbox.output_room(OUTPUT_FRAME_OVERHEAD + p.run.id.len()) < data.len() {
++                break;
++            }
++            out.clear();
++            Msg::Output { id: &p.run.id, stream: *stream, data }.encode(&mut out);
++            outbox.send_output(conn_fd, &out)?;
++            if let Some((_, sent)) = p.held.chunks.pop_front() {
++                p.held.bytes -= sent.len();
++            }
++        }
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn held_output_is_bounded_and_keeps_the_newest() {
++        let mut held = Held::default();
++        for i in 0..200u8 {
++            held.push(Stream::Stdout, &[i; 16 * 1024]);
++        }
++        assert!(held.bytes <= MAX_HELD);
++        assert_eq!(held.dropped as usize + held.bytes, 200 * 16 * 1024);
++        let all: Vec<(Stream, Vec<u8>)> = held.take().collect();
++        assert_eq!(all.last().and_then(|(_, d)| d.last()), Some(&199));
++        assert!(held.is_empty());
++    }
++
++    #[test]
++    fn held_output_keeps_the_order_of_the_two_streams() {
++        let mut held = Held::default();
++        held.push(Stream::Stdout, b"a");
++        held.push(Stream::Stdout, b"b");
++        held.push(Stream::Stderr, b"c");
++        held.push(Stream::Stdout, b"d");
++        let all: Vec<(Stream, Vec<u8>)> = held.take().collect();
++        assert_eq!(all, [(Stream::Stdout, b"ab".to_vec()), (Stream::Stderr, b"c".to_vec()), (Stream::Stdout, b"d".to_vec())]);
++    }
++}
+diff --git a/crates/kiri-proto/src/lib.rs b/crates/kiri-proto/src/lib.rs
+index c866ccf..dbd381a 100644
+--- a/crates/kiri-proto/src/lib.rs
++++ b/crates/kiri-proto/src/lib.rs
+@@ -766,6 +766,10 @@ pub const HOST_UDP_PORT: u32 = 1042;
+ /// relayed to `~/.kiri/run/gpu.sock` on the Mac.
+ pub const GPU_BRIDGE_PORT: u32 = 1043;
+ 
++/// The port the agent of a Linux host listens on for the daemon that comes
++/// after the one that started it (kiri-init's `outlive.rs`).
++pub const RESUME_PORT: u32 = 1044;
++
+ /// Path where the guest agent listens for GPU bridge connections (inside a
+ /// root-only `0700` directory in the VM). Bind-mounted ONLY into containers
+ /// created with `--gpus`, never visible to other containers.
+diff --git a/crates/kiri-vmm/src/process.rs b/crates/kiri-vmm/src/process.rs
+index e6b304e..644897f 100644
+--- a/crates/kiri-vmm/src/process.rs
++++ b/crates/kiri-vmm/src/process.rs
+@@ -4,11 +4,11 @@
+ //! `h<port>.sock`. Everything above this module is unchanged.
+ 
+ use std::io;
+-use std::os::fd::{AsRawFd, OwnedFd};
++use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+ use std::os::unix::net::{UnixListener, UnixStream};
+ use std::os::unix::process::CommandExt;
+ use std::path::{Path, PathBuf};
+-use std::process::{Child, Command};
++use std::process::{Child, Command, ExitStatus};
+ use std::sync::mpsc::{self, Receiver};
+ use std::sync::{Arc, Mutex};
+ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+@@ -48,13 +48,75 @@ pub enum Event {
+     Stopped(Option<String>),
+ }
+ 
++/// The agent's process: a child of this daemon, or one that outlived the
++/// daemon that started it (`Vm::adopt`) and is only watched by its pidfd.
++#[derive(Debug)]
++enum Agent {
++    Child(Child),
++    Adopted { pidfd: OwnedFd, gone: bool },
++}
++
++impl Agent {
++    /// How it ended, once it has. Only a parent learns its exit status:
++    /// for an adopted one, that it is gone.
++    fn try_wait(&mut self) -> io::Result<Option<Option<ExitStatus>>> {
++        match self {
++            Agent::Child(c) => c.try_wait().map(|s| s.map(Some)),
++            Agent::Adopted { gone: true, .. } => Ok(Some(None)),
++            Agent::Adopted { pidfd, gone } => {
++                let mut p = libc::pollfd { fd: pidfd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
++                // SAFETY: one valid pollfd; a pidfd reads as ready once its
++                // process has ended.
++                match unsafe { libc::poll(&mut p, 1, 0) } {
++                    n if n < 0 => Err(io::Error::last_os_error()),
++                    0 => Ok(None),
++                    _ => {
++                        *gone = true;
++                        Ok(Some(None))
++                    }
++                }
++            }
++        }
++    }
++
++    fn signal(&mut self, signal: libc::c_int) -> io::Result<()> {
++        if self.try_wait()?.is_some() {
++            return Ok(());
++        }
++        // SAFETY: plain signalling: of our own child, not yet reaped (checked
++        // just above), or through a pidfd, which names one process for good.
++        let r = unsafe {
++            match self {
++                Agent::Child(c) => libc::kill(c.id() as libc::pid_t, signal),
++                Agent::Adopted { pidfd, .. } => {
++                    libc::syscall(libc::SYS_pidfd_send_signal, pidfd.as_raw_fd(), signal, std::ptr::null::<libc::siginfo_t>(), 0) as libc::c_int
++                }
++            }
++        };
++        if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
++    }
++
++    fn kill(&mut self) -> io::Result<()> {
++        self.signal(libc::SIGKILL)
++    }
++
++    /// Why it stopped, in words.
++    fn how(status: Option<ExitStatus>) -> String {
++        match status {
++            Some(s) if s.success() => "the agent exited cleanly (status 0)".to_owned(),
++            Some(s) => format!("the agent exited: {s}"),
++            None => "the agent exited (one an earlier daemon started: its status is not known)".to_owned(),
++        }
++    }
++}
++
+ /// Lock-free (from `Vm`) handle that reports why the agent stopped, probing
+ /// `child.try_wait()` immediately when `kiri-vm-reader` observes EOF before
+ /// the background `watch` thread's next tick (#1444).
+ #[derive(Clone)]
+ pub struct StopReason {
+     reason: Arc<Mutex<Option<String>>>,
+-    child: Arc<Mutex<Child>>,
++    child: Arc<Mutex<Agent>>,
+ }
+ 
+ impl std::fmt::Debug for StopReason {
+@@ -74,11 +136,7 @@ impl StopReason {
+             if let Ok(mut ch) = self.child.try_lock() {
+                 match ch.try_wait() {
+                     Ok(Some(s)) => {
+-                        let why = if s.success() {
+-                            "the agent exited cleanly (status 0)".to_owned()
+-                        } else {
+-                            format!("the agent exited: {s}")
+-                        };
++                        let why = Agent::how(s);
+                         let mut slot = self.reason.lock().unwrap_or_else(|e| e.into_inner());
+                         if slot.is_none() {
+                             *slot = Some(why.clone());
+@@ -100,7 +158,7 @@ impl StopReason {
+ #[derive(Debug)]
+ pub struct Vm {
+     dir: PathBuf,
+-    child: Arc<Mutex<Child>>,
++    child: Arc<Mutex<Agent>>,
+     events: Receiver<Event>,
+     closing: Arc<AtomicBool>,
+     retired: bool,
+@@ -153,7 +211,7 @@ pub fn nested_virtualization_unsupported_reason() -> &'static str {
+ /// Watches the agent process: says when it exits, then runs the hook given
+ /// to `Vm::on_stop`.
+ fn watch(
+-    waiter: Arc<Mutex<Child>>,
++    waiter: Arc<Mutex<Agent>>,
+     tx: mpsc::Sender<Event>,
+     on_stop: Arc<Mutex<OnStop>>,
+     stop_reason: Arc<Mutex<Option<String>>>,
+@@ -163,12 +221,8 @@ fn watch(
+         let status = waiter.lock().unwrap_or_else(|e| e.into_inner()).try_wait();
+         let (reason, event) = match status {
+             Ok(Some(s)) => {
+-                let why = if s.success() {
+-                    "the agent exited cleanly (status 0)".to_owned()
+-                } else {
+-                    format!("the agent exited: {s}")
+-                };
+-                (why, Event::Stopped((!s.success()).then(|| format!("the agent exited: {s}"))))
++                let why = Agent::how(s);
++                (why.clone(), Event::Stopped((!s.is_some_and(|s| s.success())).then_some(why)))
+             }
+             Ok(None) => continue,
+             Err(e) => (e.to_string(), Event::Stopped(Some(e.to_string()))),
+@@ -252,7 +306,7 @@ impl Vm {
+         } else {
+             cmd.stdout(std::process::Stdio::null());
+         }
+-        let child = Arc::new(Mutex::new(cmd.spawn().map_err(|e| io::Error::new(e.kind(), format!("starting {}: {e}", cfg.initrd.display())))?));
++        let child = Arc::new(Mutex::new(Agent::Child(cmd.spawn().map_err(|e| io::Error::new(e.kind(), format!("starting {}: {e}", cfg.initrd.display())))?)));
+         drop(cfg.initrd_fd);
+         let stopped = Arc::new(Mutex::new(OnStop::default()));
+         let stop_reason = Arc::new(Mutex::new(None));
+@@ -260,6 +314,45 @@ impl Vm {
+         Ok(Vm { dir, child, events, closing: Arc::new(AtomicBool::new(false)), retired: false, stopped, stop_reason })
+     }
+ 
++    /// Takes over an agent that outlived the daemon that started it: its
++    /// sockets are in `dir` and it runs as `pid`, which must be the process
++    /// that started at `starttime` (`/proc/<pid>/stat`, field 22). Returns
++    /// a connection to `port`, on which it greets this daemon.
++    pub fn adopt(dir: &Path, port: u32, pid: u32, starttime: u64) -> io::Result<(Vm, OwnedFd)> {
++        // SAFETY: pidfd_open takes no pointers; the descriptor is owned here.
++        let pidfd = unsafe {
++            let fd = libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0);
++            if fd < 0 {
++                return Err(io::Error::last_os_error());
++            }
++            OwnedFd::from_raw_fd(fd as libc::c_int)
++        };
++        // Asked after the pidfd was opened: that names this process from
++        // here on, whatever becomes of the number.
++        if process_starttime(pid) != Some(starttime) {
++            return Err(io::Error::new(io::ErrorKind::NotFound, "the agent has ended"));
++        }
++        let (sender, events) = mpsc::channel();
++        let child = Arc::new(Mutex::new(Agent::Adopted { pidfd, gone: false }));
++        let stopped = Arc::new(Mutex::new(OnStop::default()));
++        let stop_reason = Arc::new(Mutex::new(None));
++        // Not dropped as it stands on a failure below: that would end it.
++        let conn = Connector { dir: dir.to_owned(), closing: Arc::new(AtomicBool::new(false)) }.connect(port)?;
++        watch(child.clone(), sender, stopped.clone(), stop_reason.clone())?;
++        let vm = Vm { dir: dir.to_owned(), child, events, closing: Arc::new(AtomicBool::new(false)), retired: false, stopped, stop_reason };
++        Ok((vm, conn.fd))
++    }
++
++    /// The agent's process id, and when it started, for the daemon that may
++    /// have to adopt it.
++    pub fn agent_process(&self) -> Option<(u32, u64)> {
++        let pid = match &*self.child.lock().unwrap_or_else(|e| e.into_inner()) {
++            Agent::Child(c) => c.id(),
++            Agent::Adopted { .. } => return None,
++        };
++        process_starttime(pid).map(|t| (pid, t))
++    }
++
+     /// The folder of the agent's sockets, private to root, where it also
+     /// leaves notes for the engine.
+     pub fn agent_dir(&self) -> &Path {
+@@ -381,6 +474,14 @@ impl Connector {
+     }
+ }
+ 
++/// When a process started, in clock ticks since boot: with its pid, one
++/// process for good.
++pub fn process_starttime(pid: u32) -> Option<u64> {
++    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
++    // The name before `)` can hold anything, spaces and parentheses too.
++    stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
++}
++
+ impl Drop for Vm {
+     fn drop(&mut self) {
+         if self.retired {
+@@ -388,7 +489,10 @@ impl Drop for Vm {
+         }
+         self.closing.store(true, Ordering::Release);
+         self.force_stop();
+-        let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).wait();
++        let deadline = Instant::now() + Duration::from_secs(10);
++        while self.is_running() && Instant::now() < deadline {
++            std::thread::sleep(Duration::from_millis(5));
++        }
+         let _ = std::fs::remove_dir_all(&self.dir);
+     }
+ }
+@@ -411,7 +515,7 @@ mod tests {
+             let (_, events) = mpsc::channel();
+             Vm {
+                 dir,
+-                child: Arc::new(Mutex::new(child)),
++                child: Arc::new(Mutex::new(Agent::Child(child))),
+                 events,
+                 closing: Arc::new(AtomicBool::new(false)),
+                 retired: false,
+@@ -434,7 +538,7 @@ mod tests {
+         let mut vm = fixture.vm("natural", child);
+         let dir = vm.dir.clone();
+         vm.retire(Duration::from_secs(2), Duration::from_secs(1)).unwrap();
+-        assert!(vm.child.lock().unwrap().try_wait().unwrap().unwrap().success(), "retirement must allow the graceful flush to finish");
++        assert!(vm.child.lock().unwrap().try_wait().unwrap().unwrap().unwrap().success(), "retirement must allow the graceful flush to finish");
+         assert_eq!(std::fs::read_to_string(marker).unwrap(), "flushed");
+         assert!(!dir.exists());
+         vm.retire(Duration::ZERO, Duration::ZERO).unwrap();
+@@ -479,7 +583,7 @@ mod tests {
+     /// connection; given after the exit, it runs at once.
+     #[test]
+     fn the_stop_hook_runs_when_the_agent_exits() {
+-        let child = Arc::new(Mutex::new(Command::new("/bin/sleep").arg("0.3").spawn().unwrap()));
++        let child = Arc::new(Mutex::new(Agent::Child(Command::new("/bin/sleep").arg("0.3").spawn().unwrap())));
+         let (tx, events) = mpsc::channel();
+         let on_stop = Arc::new(Mutex::new(OnStop::default()));
+         let stop_reason = Arc::new(Mutex::new(None));
+diff --git a/crates/kiri/src/daemon/daemon_json.rs b/crates/kiri/src/daemon/daemon_json.rs
+index b380d2b..b08860e 100644
+--- a/crates/kiri/src/daemon/daemon_json.rs
++++ b/crates/kiri/src/daemon/daemon_json.rs
+@@ -87,6 +87,7 @@ struct Read {
+     listed: Vec<Mirror>,
+     builder_keep_storage: Option<u64>,
+     network_collision_avoidance: bool,
++    live_restore: bool,
+     problems: Vec<String>,
+ }
+ 
+@@ -96,6 +97,7 @@ struct Parsed {
+     listed: Vec<Mirror>,
+     builder_keep_storage: Option<u64>,
+     network_collision_avoidance: bool,
++    live_restore: bool,
+ }
+ 
+ static READ: Mutex<Option<Read>> = Mutex::new(None);
+@@ -111,6 +113,26 @@ pub fn builder_keep_storage() -> Option<u64> {
+     with_current(|r| r.builder_keep_storage)
+ }
+ 
++/// The `live-restore` in force: what the file said when the daemon started,
++/// or at its last SIGHUP.
++static LIVE_RESTORE_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Docker's `live-restore`: whether a daemon that is asked to stop leaves its
++/// containers running (engine/outlive.rs). Off by default, as in Docker, and
++/// not read as the file changes, unlike the rest: whoever starts the next
++/// daemon may have written that one's file before it asks this one to stop.
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++pub fn live_restore() -> bool {
++    LIVE_RESTORE_NOW.load(std::sync::atomic::Ordering::Relaxed)
++}
++
++/// Takes `live-restore` from the file as it is now: at the start, and on
++/// SIGHUP, as dockerd does.
++#[cfg_attr(not(unix), allow(dead_code))]
++pub fn reload() {
++    LIVE_RESTORE_NOW.store(with_current(|r| r.live_restore), std::sync::atomic::Ordering::Relaxed);
++}
++
+ /// Whether Kiri avoids host-interface and Docker subnet collisions on Linux
+ /// (`"network-collision-avoidance"` in `~/.kiri/daemon.json`, default `true`,
+ /// #1203).
+@@ -133,6 +155,7 @@ fn with_current<T>(f: impl FnOnce(&Read) -> T) -> T {
+                     listed: Vec::new(),
+                     builder_keep_storage: None,
+                     network_collision_avoidance: true,
++                    live_restore: false,
+                 },
+             },
+             _ => Parsed {
+@@ -141,6 +164,7 @@ fn with_current<T>(f: impl FnOnce(&Read) -> T) -> T {
+                 listed: Vec::new(),
+                 builder_keep_storage: None,
+                 network_collision_avoidance: true,
++                live_restore: false,
+             },
+         };
+         for p in &parsed.problems {
+@@ -152,6 +176,7 @@ fn with_current<T>(f: impl FnOnce(&Read) -> T) -> T {
+             listed: parsed.listed,
+             builder_keep_storage: parsed.builder_keep_storage,
+             network_collision_avoidance: parsed.network_collision_avoidance,
++            live_restore: parsed.live_restore,
+             problems: parsed.problems,
+         });
+     }
+@@ -185,6 +210,7 @@ fn parse_all(bytes: &[u8]) -> Parsed {
+                 listed: Vec::new(),
+                 builder_keep_storage: None,
+                 network_collision_avoidance: true,
++                live_restore: false,
+             };
+         }
+         Err(e) => {
+@@ -194,6 +220,7 @@ fn parse_all(bytes: &[u8]) -> Parsed {
+                 listed: Vec::new(),
+                 builder_keep_storage: None,
+                 network_collision_avoidance: true,
++                live_restore: false,
+             };
+         }
+     };
+@@ -223,19 +250,21 @@ fn parse_all(bytes: &[u8]) -> Parsed {
+     }
+     config.mirrors = usable;
+     let builder_keep_storage = parse_keep_storage(&v, &mut problems);
+-    let network_collision_avoidance = parse_network_collision_avoidance(&v, &mut problems);
+-    Parsed { config, problems: problems.into_list(), listed, builder_keep_storage, network_collision_avoidance }
++    let network_collision_avoidance = parse_switch(&v, NETWORK_COLLISION_AVOIDANCE, true, &mut problems);
++    let live_restore = parse_switch(&v, LIVE_RESTORE, false, &mut problems);
++    Parsed { config, problems: problems.into_list(), listed, builder_keep_storage, network_collision_avoidance, live_restore }
+ }
+ 
+ const NETWORK_COLLISION_AVOIDANCE: &str = "network-collision-avoidance";
++const LIVE_RESTORE: &str = "live-restore";
+ 
+-fn parse_network_collision_avoidance(v: &Value, problems: &mut Problems) -> bool {
+-    match v.get(NETWORK_COLLISION_AVOIDANCE) {
+-        None | Some(Value::Null) => true,
++fn parse_switch(v: &Value, key: &'static str, default: bool, problems: &mut Problems) -> bool {
++    match v.get(key) {
++        None | Some(Value::Null) => default,
+         Some(Value::Bool(b)) => *b,
+         Some(other) => {
+-            problems.push(|| format!("{NETWORK_COLLISION_AVOIDANCE} must be a boolean, not {}", kind(other)));
+-            true
++            problems.push(|| format!("{key} must be a boolean, not {}", kind(other)));
++            default
+         }
+     }
+ }
+diff --git a/crates/kiri/src/daemon/engine.rs b/crates/kiri/src/daemon/engine.rs
+index 9578950..9c4f0d6 100644
+--- a/crates/kiri/src/daemon/engine.rs
++++ b/crates/kiri/src/daemon/engine.rs
+@@ -20,6 +20,9 @@ use kiri_proto::{Stream, run_flags};
+ use super::network::Networks;
+ use super::vmlink::{Event, LinkId, VmLink};
+ 
++#[cfg(target_os = "linux")]
++mod outlive;
++
+ /// Dynamic memory: the VM boots with a ceiling, and the balloon keeps the
+ /// guest at what it uses plus proportional headroom, returning the rest to
+ /// macOS.
+@@ -1729,6 +1732,10 @@ struct Saved {
+     restart_count: u32,
+     #[serde(default)]
+     health: Option<super::health::Health>,
++    /// While it runs, what the next daemon needs to go on with it.
++    #[cfg(target_os = "linux")]
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    run: Option<outlive::SavedRun>,
+ }
+ 
+ #[cfg(test)]
+@@ -1749,6 +1756,8 @@ impl Saved {
+             stopped_by_user: c.stopped_by_user,
+             restart_count: c.restart_count,
+             health: health.cloned(),
++            #[cfg(target_os = "linux")]
++            run: outlive::SavedRun::of(c),
+         }
+     }
+ }
+@@ -1780,6 +1789,9 @@ struct SavedRef<'a> {
+     restart_count: u32,
+     #[serde(default)]
+     health: Option<&'a super::health::Health>,
++    #[cfg(target_os = "linux")]
++    #[serde(skip_serializing_if = "Option::is_none")]
++    run: Option<outlive::SavedRun>,
+ }
+ 
+ impl<'a> SavedRef<'a> {
+@@ -1799,6 +1811,8 @@ impl<'a> SavedRef<'a> {
+             stopped_by_user: c.stopped_by_user,
+             restart_count: c.restart_count,
+             health,
++            #[cfg(target_os = "linux")]
++            run: outlive::SavedRun::of(c),
+         }
+     }
+ }
+@@ -3097,6 +3111,10 @@ pub struct Engine {
+     /// (`retry_held` tries it again), and the ones Stop (or the VM's sleep on
+     /// request) stopped, which `always` and `unless-stopped` bring back.
+     held_restarts: Mutex<Vec<String>>,
++    /// The agent of the last daemon, from when it answered until `vm` takes
++    /// it in place of starting one (engine/outlive.rs).
++    #[cfg(target_os = "linux")]
++    survivor: Mutex<Option<crate::guest::Guest>>,
+     /// Taken by Stop (`sleep_now`) for its whole run and by `start_held`
+     /// while it starts held containers. A Stop during a Start waits for the
+     /// one container being started, then stops it with the rest, and the
+@@ -3390,6 +3408,8 @@ impl Engine {
+             forge_state_dir: Mutex::new(None),
+             me: OnceLock::new(),
+             held_restarts: Mutex::new(Vec::new()),
++            #[cfg(target_os = "linux")]
++            survivor: Mutex::new(None),
+             power: Mutex::new(()),
+             parking: std::sync::atomic::AtomicBool::new(false),
+             ceiling: std::sync::atomic::AtomicU64::new(ceiling),
+@@ -3692,7 +3712,12 @@ impl Engine {
+         let t0 = std::time::Instant::now();
+         #[cfg(test)]
+         self.boot_attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+-        let guest = crate::guest::Guest::boot(&crate::guest::BootOptions {
++        #[cfg(target_os = "linux")]
++        let survivor = self.survivor.lock().unwrap_or_else(|e| e.into_inner()).take();
++        #[cfg(not(target_os = "linux"))]
++        let survivor = None;
++        let taken_over = survivor.is_some();
++        let guest = survivor.map_or_else(|| crate::guest::Guest::boot(&crate::guest::BootOptions {
+             data_disk: true,
+             console_log: crate::diag::console::path().ok(),
+             memory_mib: Some(ceiling >> 20),
+@@ -3703,7 +3728,7 @@ impl Engine {
+             swap_mib: Some(swap),
+             nested_virtualization: Some(active_nested),
+             ..Default::default()
+-        })
++        }), Ok)
+         .map_err(|e| {
+             let e = self.map_guest_rofs_io(e, false);
+             match self.storage_readonly() {
+@@ -3719,6 +3744,8 @@ impl Engine {
+         self.guest_storage_ro.store(false, std::sync::atomic::Ordering::Release);
+         self.disk_gb.store(crate::guest::disk::current_gb(), std::sync::atomic::Ordering::Relaxed);
+         let (vm, conn, hello) = guest.into_parts();
++        #[cfg(target_os = "linux")]
++        self.note_agent(&vm);
+         let me = self.me.get().cloned().unwrap_or_default();
+         let vm = Arc::new(VmLink::new(vm, conn, hello.store_id, move |link, ev| {
+             if let Some(engine) = me.upgrade() {
+@@ -3769,6 +3796,46 @@ impl Engine {
+             }
+         }
+         super::ports::sync_egress_routes(&vm);
++        // A taken-over agent's containers get their ports back first (`take_over`).
++        if !taken_over {
++            self.tidy_guest(&vm)?;
++        }
++        *self.memory_target.lock().unwrap_or_else(|e| e.into_inner()) = ceiling;
++        *self.memory_status.lock().unwrap_or_else(|e| e.into_inner()) = BalloonStatusTracker::for_boot(balloon);
++        self.sleeping.store(false, std::sync::atomic::Ordering::SeqCst);
++        {
++            let mut st = self.lock();
++            st.vm_booted_at = Some(std::time::Instant::now());
++        }
++        #[cfg(target_os = "macos")]
++        if shared_nat || userspace_nat {
++            self.ensure_uplink(&vm);
++            if userspace_nat {
++                self.uplink.lock().unwrap_or_else(|e| e.into_inner())["nat"] = serde_json::json!("userspace");
++            }
++        } else {
++            *self.uplink.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::json!({"mode": "host-egress"});
++        }
++        *self.link.lock().unwrap_or_else(|e| e.into_inner()) = Some(vm.clone());
++        #[cfg(target_os = "linux")]
++        {
++            let host_mem_mib = physical_memory() >> 20;
++            if crate::node::node_mode() {
++                crate::diag::info!("node agent ready", ms = t0.elapsed().as_millis(), cpus = cpus, memory_mib = host_mem_mib);
++            } else {
++                crate::diag::info!("host agent ready", ms = t0.elapsed().as_millis(), cpus = cpus, memory_mib = host_mem_mib);
++            }
++        }
++        #[cfg(not(target_os = "linux"))]
++        crate::diag::info!("VM booted", ms = t0.elapsed().as_millis(), cpus = cpus, memory_mib = ceiling >> 20, shared_nat = shared_nat);
++        drop(waking);
++        self.recover_vm();
++        Ok(vm)
++    }
++
++    /// Brings the guest's disk and the image list in line with each other: what
++    /// no container or image uses goes, and what the guest lost is noted.
++    fn tidy_guest(&self, vm: &VmLink) -> io::Result<()> {
+         // Everything else on the guest's disk belongs to containers that are
+         // gone, unless the container list was damaged: then a container
+         // missing from it may still be someone's, and so may the layers only
+@@ -3802,39 +3869,10 @@ impl Engine {
+                 self.mark_disk_dirty();
+             }
+         }
+-        *self.memory_target.lock().unwrap_or_else(|e| e.into_inner()) = ceiling;
+-        *self.memory_status.lock().unwrap_or_else(|e| e.into_inner()) = BalloonStatusTracker::for_boot(balloon);
+-        self.sleeping.store(false, std::sync::atomic::Ordering::SeqCst);
+-        {
+-            let mut st = self.lock();
+-            st.vm_booted_at = Some(std::time::Instant::now());
+-            st.durable_unpacked.clear();
+-            seed_durable_unpacked_map(&mut st.durable_unpacked, &inv, retained.as_deref());
+-        }
+-        #[cfg(target_os = "macos")]
+-        if shared_nat || userspace_nat {
+-            self.ensure_uplink(&vm);
+-            if userspace_nat {
+-                self.uplink.lock().unwrap_or_else(|e| e.into_inner())["nat"] = serde_json::json!("userspace");
+-            }
+-        } else {
+-            *self.uplink.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::json!({"mode": "host-egress"});
+-        }
+-        *self.link.lock().unwrap_or_else(|e| e.into_inner()) = Some(vm.clone());
+-        #[cfg(target_os = "linux")]
+-        {
+-            let host_mem_mib = physical_memory() >> 20;
+-            if crate::node::node_mode() {
+-                crate::diag::info!("node agent ready", ms = t0.elapsed().as_millis(), cpus = cpus, memory_mib = host_mem_mib);
+-            } else {
+-                crate::diag::info!("host agent ready", ms = t0.elapsed().as_millis(), cpus = cpus, memory_mib = host_mem_mib);
+-            }
+-        }
+-        #[cfg(not(target_os = "linux"))]
+-        crate::diag::info!("VM booted", ms = t0.elapsed().as_millis(), cpus = cpus, memory_mib = ceiling >> 20, shared_nat = shared_nat);
+-        drop(waking);
+-        self.recover_vm();
+-        Ok(vm)
++        let mut st = self.lock();
++        st.durable_unpacked.clear();
++        seed_durable_unpacked_map(&mut st.durable_unpacked, &inv, retained.as_deref());
++        Ok(())
+     }
+ 
+     /// Reconciles `Store` image state against the guest's persistent `.store-id`
+@@ -5015,6 +5053,13 @@ impl Engine {
+         let saved = records.saved;
+         let now = SystemTime::now();
+         let mut restart = Vec::new();
++        // What the last daemon left running (engine/outlive.rs).
++        #[cfg(target_os = "linux")]
++        let survivor = self.find_survivor();
++        #[cfg(target_os = "linux")]
++        let mut taken_over = HashMap::new();
++        // `--rm` containers that ended, which nobody else will remove.
++        let mut to_remove = Vec::new();
+         {
+             let mut st = self.lock();
+             for s in saved {
+@@ -5057,6 +5102,8 @@ impl Engine {
+                     attached: Vec::new(),
+                     spec: s.spec,
+                 };
++                #[cfg(target_os = "linux")]
++                let was_health = s.health.as_ref().map(|h| h.status.clone()).unwrap_or_default();
+                 if let Some(mut health) = s.health {
+                     // Its monitor stopped with the daemon; Docker reports that as unhealthy.
+                     if was_running {
+@@ -5065,7 +5112,39 @@ impl Engine {
+                     st.health.insert(c.id.clone(), HealthRun { health, epoch: 0, monitoring: false });
+                 }
+                 super::selinux::reserve_container_labels(&c.spec.process_label, &c.spec.mount_label);
+-                if comes_back(&c) {
++                #[cfg(target_os = "linux")]
++                match survivor.as_ref().filter(|_| was_running).and_then(|v| v.fate(&c.id)).zip(s.run) {
++                    Some((outlive::Fate::Runs(pid), run)) => {
++                        c.status = Status::Running;
++                        c.finished = None;
++                        c.exit_code = 0;
++                        c.vm_stopped = false;
++                        let bound = run.give_back(&mut c, pid);
++                        self.reserve_addresses(&c);
++                        if let Some(h) = st.health.get_mut(&c.id) {
++                            h.health.status = was_health;
++                        }
++                        taken_over.insert(c.id.clone(), bound);
++                        st.containers.insert(s.id, c);
++                        continue;
++                    }
++                    Some((outlive::Fate::Ended { code, oom, at_ns }, _)) => {
++                        c.exit_code = code;
++                        c.oom_killed = oom;
++                        c.finished = Some(from_ns(at_ns));
++                        c.vm_stopped = false;
++                        if outlive::restarts_after(&c, code) {
++                            c.restart_count = c.restart_count.saturating_add(1);
++                            c.restart_pending = true;
++                            restart.push(c.id.clone());
++                        }
++                    }
++                    None => {}
++                }
++                if c.spec.auto_remove {
++                    to_remove.push(c.id.clone());
++                }
++                if comes_back(&c) && !c.restart_pending {
+                     // Pending until it starts, also while held: a stop in the meantime cancels it.
+                     c.restart_pending = true;
+                     restart.push(c.id.clone());
+@@ -5087,6 +5166,10 @@ impl Engine {
+             // after those, as Docker orders them.
+             restart.sort_by_key(|id| st.containers.get(id).is_some_and(joins_others));
+             drop(st);
++            #[cfg(target_os = "linux")]
++            if let Some(survivor) = survivor {
++                self.take_over(survivor, &taken_over);
++            }
+             // Boot now only when containers restart; otherwise the engine
+             // starts asleep (Ready · Sleeping) and the first request boots
+             // the VM in about 0.1 s. Every boot tells the guest which
+@@ -5110,10 +5193,33 @@ impl Engine {
+                 crate::diag::warn!("container did not restart", id = &id[..12], error = format!("{e:?}"));
+             }
+         }
++        for id in to_remove {
++            if let Err(e) = self.remove(&id, true, true) {
++                crate::diag::warn!("a finished --rm container was not removed", id = &id[..12], error = format!("{e:?}"));
++            }
++        }
+         Ok(())
+     }
+ 
+-    /// Writes `containers.json`. `--rm` containers are left out.
++    /// Marks a taken-over container's addresses as taken.
++    #[cfg(target_os = "linux")]
++    fn reserve_addresses(&self, c: &Container) {
++        let mut nets = self.lock_networks();
++        let mode = c.spec.network_mode.as_str();
++        for (net, ip) in c.ip.iter().map(|ip| (mode, ip)).chain(c.extra_ips.iter().map(|(n, ip)| (n.as_str(), ip))) {
++            if !nets.retake(net, *ip) {
++                crate::diag::warn!("a running container's address is not its network's", id = c.short_id(), network = net, ip = super::network::ip_str(*ip));
++            }
++        }
++        for (net, ip) in c.ip6.iter().map(|ip| (mode, ip)).chain(c.extra_ip6s.iter().map(|(n, ip)| (n.as_str(), ip))) {
++            if !nets.retake6(net, *ip) {
++                crate::diag::warn!("a running container's IPv6 address is not its network's", id = c.short_id(), network = net, ip = super::network::ip6_str(*ip));
++            }
++        }
++    }
++
++    /// Writes `containers.json`. A `--rm` container is in it while it runs,
++    /// for a daemon that comes while it still does.
+     fn save(&self) {
+         // Taken before the snapshot, so saves land in the order their
+         // snapshots were taken: two saves racing could otherwise write an
+@@ -5131,7 +5237,7 @@ impl Engine {
+             let saved: Vec<SavedRef<'_>> = st
+                 .containers
+                 .values()
+-                .filter(|c| !c.spec.auto_remove && c.spec.owner.is_none())
++                .filter(|c| (!c.spec.auto_remove || c.status == Status::Running) && c.spec.owner.is_none())
+                 .map(|c| SavedRef::from_container(c, st.health.get(&c.id).map(|h| &h.health)))
+                 .collect();
+             serde_json::to_vec(&saved)
+@@ -5245,6 +5351,10 @@ impl Engine {
+     }
+ 
+     fn on_event(&self, link: LinkId, ev: Event<'_>) {
++        #[cfg(target_os = "linux")]
++        if outlive::is_leaving() && !matches!(ev, Event::Output { .. }) {
++            return;
++        }
+         match ev {
+             Event::Output { id, stream, data } => {
+                 let mut st = self.lock();
+@@ -5356,7 +5466,7 @@ impl Engine {
+                             // Dropping the senders ends every attach stream.
+                             c.attached.clear();
+                             lock_log(&c.log).end_follow();
+-                            persist = !c.spec.auto_remove;
++                            persist = true;
+                             let p = &c.spec.restart;
+                             let wants = match p.name.as_str() {
+                                 "always" | "unless-stopped" => !c.stopped_by_user,
+@@ -7800,9 +7910,7 @@ impl Engine {
+             let _ = vm.input(&id, &early);
+         }
+         self.health_start(&id);
+-        if !spec.auto_remove {
+-            self.save();
+-        }
++        self.save();
+         Ok(())
+     }
+ 
+@@ -9504,6 +9612,7 @@ impl Engine {
+         if let Some(c) = self.lock().containers.get_mut(&id) {
+             c.paused = paused;
+         }
++        self.save();
+         // Docker probes only running, unpaused containers.
+         if paused {
+             if let Some(h) = self.lock().health.get_mut(&id) {
+diff --git a/crates/kiri/src/daemon/engine/outlive.rs b/crates/kiri/src/daemon/engine/outlive.rs
+new file mode 100644
+index 0000000..742033e
+--- /dev/null
++++ b/crates/kiri/src/daemon/engine/outlive.rs
+@@ -0,0 +1,345 @@
++//! Containers that outlive the daemon on a Linux host.
++//!
++//! The agent (`kiri-init`) runs them, and stays when its daemon goes
++//! (kiri-init's `outlive.rs`). `agent.running` in the data folder says where
++//! it is. The daemon that starts next finds it there, asks what runs, and
++//! takes over: every container keeps its process, addresses, ports and
++//! health, and what it wrote meanwhile goes into its log.
++//!
++//! dockerd's `live-restore`, whose setting (daemon.json) this reads, decides
++//! one thing only: whether a daemon that is *asked* to stop (SIGTERM) leaves
++//! them running too. One that crashes or is killed always does.
++
++use std::os::unix::fs::MetadataExt;
++
++use kiri_proto::KeeperInventoryEntry;
++
++use super::*;
++use crate::guest::Guest;
++
++/// The daemon is going, and its containers stay: an exit from now on is the
++/// next daemon's to deal with, which hears of it from the agent.
++static LEAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++pub(super) fn is_leaving() -> bool {
++    LEAVING.load(std::sync::atomic::Ordering::SeqCst)
++}
++
++/// What a running container has besides its spec: enough for another daemon
++/// to go on with it. Part of its record in `containers.json`.
++#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(default)]
++pub(super) struct SavedRun {
++    pid: u32,
++    ip: Option<[u8; 4]>,
++    first_if: Option<u32>,
++    extra_ips: Vec<(String, [u8; 4])>,
++    extra_ifs: Vec<(String, u32)>,
++    ip6: Option<[u8; 16]>,
++    extra_ip6s: Vec<(String, [u8; 16])>,
++    paused: bool,
++    /// The host ports it has, so that one Docker picked stays the same.
++    bound: Vec<(crate::daemon::ports::Binding, String, u16)>,
++}
++
++impl SavedRun {
++    pub(super) fn of(c: &Container) -> Option<SavedRun> {
++        (c.status == Status::Running).then(|| SavedRun {
++            pid: c.pid,
++            ip: c.ip,
++            first_if: c.first_if,
++            extra_ips: c.extra_ips.clone(),
++            extra_ifs: c.extra_ifs.clone(),
++            ip6: c.ip6,
++            extra_ip6s: c.extra_ip6s.clone(),
++            paused: c.paused,
++            bound: c.forwards.as_ref().map(|f| f.bound.clone()).unwrap_or_default(),
++        })
++    }
++
++    /// Gives `c`, just read from its record, back what its run had.
++    pub(super) fn give_back(self, c: &mut Container, pid: u32) -> Vec<(crate::daemon::ports::Binding, String, u16)> {
++        c.pid = if pid == 0 { self.pid } else { pid };
++        c.ip = self.ip;
++        c.first_if = self.first_if;
++        c.extra_ips = self.extra_ips;
++        c.extra_ifs = self.extra_ifs;
++        c.ip6 = self.ip6;
++        c.extra_ip6s = self.extra_ip6s;
++        c.paused = self.paused;
++        c.live = true;
++        self.bound
++    }
++}
++
++/// What became of a container that ran when the last daemon went.
++#[derive(Debug, PartialEq, Eq)]
++pub(super) enum Fate {
++    /// It runs, as this process (0: it is just ending, and its exit follows).
++    Runs(u32),
++    Ended { code: i32, oom: bool, at_ns: u64 },
++}
++
++/// The agent an earlier daemon left running, and what it says runs.
++pub(super) struct Survivor {
++    guest: Guest,
++    runs: HashMap<String, KeeperInventoryEntry>,
++}
++
++impl Survivor {
++    pub(super) fn fate(&self, id: &str) -> Option<Fate> {
++        fate(self.runs.get(id)?)
++    }
++}
++
++fn fate(e: &KeeperInventoryEntry) -> Option<Fate> {
++    match e.state.as_str() {
++        "running" => Some(Fate::Runs(e.pid)),
++        "exited" => Some(Fate::Ended { code: e.exit_code, oom: e.oom_killed, at_ns: e.exited_at_ns.max(0) as u64 }),
++        // `held`: a start the last daemon did not finish.
++        _ => None,
++    }
++}
++
++/// Whether a container that ended with no daemon there starts again, by the
++/// rules its exit would have gone by (`comes_back` has the other two).
++pub(super) fn restarts_after(c: &Container, code: i32) -> bool {
++    let p = &c.spec.restart;
++    comes_back(c) || (p.name == "on-failure" && code != 0 && !c.stopped_by_user && !c.spec.auto_remove && (p.max_retries == 0 || c.restart_count < p.max_retries))
++}
++
++/// `agent.running`: which process the agent is, for the next daemon.
++#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
++struct AgentRecord {
++    dir: PathBuf,
++    pid: u32,
++    starttime: u64,
++    /// A pid and a start time say nothing after a reboot.
++    boot_id: String,
++    /// Its network namespace. The containers' bridges are in it, so a daemon
++    /// in another one can do nothing with them.
++    netns: u64,
++}
++
++fn boot_id() -> Option<String> {
++    std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok().map(|s| s.trim().to_owned())
++}
++
++fn netns_of(pid: &str) -> Option<u64> {
++    std::fs::metadata(format!("/proc/{pid}/ns/net")).ok().map(|m| m.ino())
++}
++
++impl AgentRecord {
++    fn path(root: &Path) -> PathBuf {
++        root.join("agent.running")
++    }
++
++    fn read(root: &Path) -> Option<AgentRecord> {
++        serde_json::from_slice(&std::fs::read(Self::path(root)).ok()?).ok()
++    }
++
++    /// Whether it still runs: the same process, since the same boot.
++    fn runs(&self) -> bool {
++        boot_id().is_some_and(|b| b == self.boot_id) && kiri_vmm::process_starttime(self.pid) == Some(self.starttime)
++    }
++
++    /// Asks it to stop, which ends every container it runs, and waits.
++    fn stop(&self) {
++        let deadline = std::time::Instant::now() + Duration::from_secs(20);
++        let mut signal = libc::SIGTERM;
++        while self.runs() {
++            let left = deadline.saturating_duration_since(std::time::Instant::now());
++            if left < Duration::from_secs(5) {
++                signal = libc::SIGKILL;
++            }
++            if left.is_zero() {
++                return;
++            }
++            // SAFETY: a signal to a process just checked by its start time.
++            unsafe { libc::kill(self.pid as libc::pid_t, signal) };
++            // The agent takes one SIGTERM and does the rest itself.
++            let again = std::time::Instant::now() + Duration::from_secs(5);
++            while self.runs() && std::time::Instant::now() < again {
++                std::thread::sleep(Duration::from_millis(20));
++            }
++        }
++    }
++}
++
++impl Engine {
++    /// Notes where the agent that was just started is, for a daemon that
++    /// comes after this one.
++    pub(super) fn note_agent(&self, vm: &kiri_vmm::Vm) {
++        let (Some((pid, starttime)), Some(boot_id), Some(netns)) = (vm.agent_process(), boot_id(), netns_of("self")) else { return };
++        let record = AgentRecord { dir: vm.agent_dir().to_owned(), pid, starttime, boot_id, netns };
++        let written = serde_json::to_vec(&record)
++            .map_err(io::Error::other)
++            .and_then(|json| kiri_image::jsonfile::replace(&AgentRecord::path(self.store.root()), &json, kiri_image::jsonfile::Durable::Later));
++        if let Err(e) = written {
++            crate::diag::error!("containers would not outlive this daemon: where their agent is could not be noted", error = e);
++        }
++    }
++
++    /// The agent an earlier daemon left, if it runs and can be worked with.
++    /// One that cannot is stopped, and its containers with it: they start
++    /// again by their restart policies.
++    pub(super) fn find_survivor(&self) -> Option<Survivor> {
++        if crate::node::node_mode() {
++            return None;
++        }
++        let root = self.store.root();
++        let record = AgentRecord::read(root)?;
++        if !record.runs() {
++            return None;
++        }
++        let t0 = std::time::Instant::now();
++        let met = if netns_of("self") != Some(record.netns) {
++            Err(io::Error::other("it runs in another network namespace"))
++        } else {
++            Guest::adopt(&record.dir, record.pid, record.starttime)
++        };
++        match met {
++            Ok((guest, lines)) => {
++                let runs: HashMap<String, KeeperInventoryEntry> = lines.iter().filter_map(|l| KeeperInventoryEntry::parse_line(l)).map(|e| (e.id.clone(), e)).collect();
++                crate::diag::info!("found the agent of the last daemon", pid = record.pid, containers = runs.values().filter(|e| e.state == "running").count(), ms = t0.elapsed().as_millis());
++                Some(Survivor { guest, runs })
++            }
++            Err(e) => {
++                crate::diag::warn!("the agent of the last daemon cannot be taken over: stopping it and what it runs", pid = record.pid, error = e);
++                record.stop();
++                None
++            }
++        }
++    }
++
++    /// Goes on with what the last daemon's agent runs. `ours` are the
++    /// containers taken over, each with the host ports it had; anything else
++    /// it runs (a build step, a start that was not finished) is ended.
++    pub(super) fn take_over(&self, survivor: Survivor, ours: &HashMap<String, Vec<(crate::daemon::ports::Binding, String, u16)>>) {
++        let strays: Vec<String> = survivor.runs.values().filter(|e| e.state != "exited" && !ours.contains_key(&e.id)).map(|e| e.id.clone()).collect();
++        *self.survivor.lock().unwrap_or_else(|e| e.into_inner()) = Some(survivor.guest);
++        let vm = match self.vm() {
++            Ok(vm) => vm,
++            Err(e) => {
++                // It went between answering and now, and they with it.
++                crate::diag::error!("the last daemon's containers could not be taken over", error = e);
++                return self.on_event(LinkId::AGENT, Event::Lost);
++            }
++        };
++        self.sync_internal_subnets();
++        // Not while the list may be missing some: it may be someone's.
++        if !self.keeps_everything() {
++            for id in &strays {
++                crate::diag::info!("ending what the last daemon left half done", id = &id[..id.len().min(12)]);
++                let _ = vm.kill(id, libc::SIGKILL as u32);
++            }
++        }
++        for (id, bound) in ours {
++            vm.adopt_process(id);
++            self.republish(&vm, id, bound);
++            self.regain_gpu(id);
++        }
++        // The ports nobody asked for again were of containers that are gone.
++        if let Err(e) = vm.resume() {
++            crate::diag::warn!("the last daemon's port rules were not cleared", error = e);
++        }
++        for id in ours.keys() {
++            self.health_resume(id);
++        }
++        crate::diag::info!("containers taken over from the last daemon", containers = ours.len());
++        // It reads and writes the disk, and a busy one is no reason to keep
++        // the ports waiting.
++        if let Err(e) = self.tidy_guest(&vm) {
++            crate::diag::error!("what the last daemon's agent keeps was not compared with the images", error = e);
++        }
++        self.save();
++    }
++
++    /// Opens a taken-over container's ports again, on the host ports it had.
++    /// One that cannot be opened (another program was quicker) does not stop
++    /// the container: it ran on until here, and goes on.
++    fn republish(&self, vm: &Arc<VmLink>, id: &str, bound: &[(crate::daemon::ports::Binding, String, u16)]) {
++        let Some(asked) = self.lock().containers.get(id).map(|c| c.spec.ports.clone()).filter(|p| !p.is_empty()) else { return };
++        let ports = rebind_bindings(&asked, bound);
++        if let Err(e) = self.publish_started_ports(Some(vm), id, &ports) {
++            crate::diag::error!("a container runs on without its published ports", id = &id[..12], error = format!("{e:?}"));
++            return;
++        }
++        if let Some(fw) = self.lock().containers.get_mut(id).and_then(|c| c.forwards.as_mut()) {
++            restore_binding_host_ports(&asked, &ports, &mut fw.bound);
++        }
++    }
++
++    /// An exec in a GPU container needs what its start resolved.
++    fn regain_gpu(&self, id: &str) {
++        let Some((host_opts, privileged)) = self.lock().containers.get(id).map(|c| (c.spec.host_opts.clone(), c.spec.privileged)) else { return };
++        match crate::daemon::gpu::resolve_request_for_host(&host_opts, privileged) {
++            Ok(edits) if !edits.is_empty() => {
++                if let Some(c) = self.lock().containers.get_mut(id) {
++                    c.runtime_gpu = Some(edits);
++                }
++            }
++            Ok(_) => {}
++            Err(e) => crate::diag::warn!("an exec in this container gets no GPU until it restarts", id = &id[..12], error = e),
++        }
++    }
++
++    /// Ends the daemon and leaves its containers running, for the one that
++    /// comes next (`live-restore`).
++    pub fn leave(&self) {
++        let running = self.each(|c| (c.status == Status::Running).then_some(())).len();
++        crate::diag::info!("daemon stopping; its containers run on", containers = running);
++        self.plugins.shutdown();
++        SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
++        // A start under way gets its agent first, or none.
++        drop(self.waking.lock().unwrap_or_else(|e| e.into_inner()));
++        // What the agent has sent is in no log yet, and what it sends from
++        // here on is for the next daemon.
++        LEAVING.store(true, std::sync::atomic::Ordering::SeqCst);
++        if let Some(vm) = self.awake()
++            && !vm.part(Duration::from_secs(2))
++        {
++            crate::diag::warn!("the agent did not let go in time; the containers' newest output may be missing in their logs");
++        }
++        self.save();
++        for log in self.each(|c| Some(c.log.clone())) {
++            lock_log(&log).flush();
++        }
++        self.syncer.lock().unwrap_or_else(|e| e.into_inner()).take();
++        let _one_writer = self.saving.lock().unwrap_or_else(|e| e.into_inner());
++        self.sync_records();
++    }
++
++    /// Whether a daemon asked to stop now leaves something running.
++    pub fn leaves_containers(&self) -> bool {
++        crate::daemon::daemon_json::live_restore() && self.awake().is_some() && !self.each(|c| (c.status == Status::Running).then_some(())).is_empty()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn entry(state: &str) -> KeeperInventoryEntry {
++        let line = format!("c1\tcontainer\t42\t7\t/kiri/c1\t99\t{state}\t3\t1\t5000\t\t0\t0\t0\t0");
++        KeeperInventoryEntry::parse_line(&line).unwrap()
++    }
++
++    #[test]
++    fn a_start_that_was_not_finished_is_not_taken_over() {
++        assert_eq!(fate(&entry("running")), Some(Fate::Runs(42)));
++        assert_eq!(fate(&entry("exited")), Some(Fate::Ended { code: 3, oom: true, at_ns: 5000 }));
++        assert_eq!(fate(&entry("held")), None);
++    }
++
++    /// The record names one process of one boot: this test's own.
++    #[test]
++    fn an_agent_is_only_found_while_it_is_the_same_process() {
++        let me = std::process::id();
++        let record = |starttime, boot_id: String| AgentRecord { dir: "/run/x".into(), pid: me, starttime, boot_id, netns: 1 };
++        let started = kiri_vmm::process_starttime(me).unwrap();
++        assert!(record(started, boot_id().unwrap()).runs());
++        assert!(!record(started + 1, boot_id().unwrap()).runs(), "the pid was given to another process");
++        assert!(!record(started, "another boot".into()).runs());
++    }
++}
+diff --git a/crates/kiri/src/daemon/mod.rs b/crates/kiri/src/daemon/mod.rs
+index ff95147..14f8ff8 100644
+--- a/crates/kiri/src/daemon/mod.rs
++++ b/crates/kiri/src/daemon/mod.rs
+@@ -255,9 +255,13 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+         libc::sigemptyset(&mut set);
+         libc::sigaddset(&mut set, libc::SIGINT);
+         libc::sigaddset(&mut set, libc::SIGTERM);
++        // dockerd reads its settings again on SIGHUP. Here all but one are
++        // read whenever the file changes (`daemon_json::reload`).
++        libc::sigaddset(&mut set, libc::SIGHUP);
+         libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+         set
+     };
++    daemon_json::reload();
+     #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+     let mut socket = socket_path()?;
+     #[cfg(target_os = "linux")]
+@@ -539,8 +543,13 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+     let sock = socket.clone();
+     std::thread::Builder::new().name("kiri-signals".into()).spawn(move || {
+         let mut sig = 0;
+-        // SAFETY: waits on the blocked set; writes the signal number to `sig`.
+-        unsafe { libc::sigwait(&set, &mut sig) };
++        while sig != libc::SIGINT && sig != libc::SIGTERM {
++            // SAFETY: waits on the blocked set; writes the signal number to `sig`.
++            unsafe { libc::sigwait(&set, &mut sig) };
++            if sig == libc::SIGHUP {
++                daemon_json::reload();
++            }
++        }
+         diag::info!("engine shutting down", signal = sig);
+         #[cfg(target_os = "macos")]
+         nfs::unmount();
+@@ -564,6 +573,8 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+         #[cfg(target_os = "linux")]
+         if crate::node::node_mode() {
+             on_signal.detach();
++        } else if on_signal.leaves_containers() {
++            on_signal.leave();
+         } else {
+             on_signal.shutdown();
+         }
+diff --git a/crates/kiri/src/daemon/network.rs b/crates/kiri/src/daemon/network.rs
+index 5fd62da..4049b0e 100644
+--- a/crates/kiri/src/daemon/network.rs
++++ b/crates/kiri/src/daemon/network.rs
+@@ -312,6 +312,19 @@ impl Network {
+         Ok(())
+     }
+ 
++    /// Counts an address a running container already has as taken, whoever
++    /// chose it. False when it is no address of this network (any more).
++    fn retake(&mut self, ip: [u8; 4]) -> bool {
++        self.contains(ip) && self.used.insert(u32::from_be_bytes(ip).wrapping_sub(u32::from_be_bytes(self.subnet)))
++    }
++
++    fn retake6(&mut self, ip: [u8; 16]) -> bool {
++        self.v6.as_mut().is_some_and(|v6| {
++            let host = v6.host(ip);
++            in_subnet6(ip, v6.subnet, v6.prefix) && v6.used.insert(host)
++        })
++    }
++
+     fn release(&mut self, ip: [u8; 4]) {
+         let host = u32::from_be_bytes(ip).wrapping_sub(u32::from_be_bytes(self.subnet));
+         self.used.remove(&host);
+@@ -995,6 +1008,15 @@ impl Networks {
+         self.find_mut(name).ok_or_else(|| format!("network {name} not found"))?.reserve(ip)
+     }
+ 
++    /// Marks the address of a container an earlier daemon started as taken.
++    pub fn retake(&mut self, name: &str, ip: [u8; 4]) -> bool {
++        self.find_mut(name).is_some_and(|n| n.retake(ip))
++    }
++
++    pub fn retake6(&mut self, name: &str, ip: [u8; 16]) -> bool {
++        self.find_mut(name).is_some_and(|n| n.retake6(ip))
++    }
++
+     pub fn release(&mut self, name: &str, ip: [u8; 4]) {
+         if let Some(n) = self.find_mut(name) {
+             n.release(ip);
+diff --git a/crates/kiri/src/daemon/vmlink.rs b/crates/kiri/src/daemon/vmlink.rs
+index aad9f4e..d70ce9d 100644
+--- a/crates/kiri/src/daemon/vmlink.rs
++++ b/crates/kiri/src/daemon/vmlink.rs
+@@ -153,6 +153,8 @@ struct Channel {
+     /// First client-side reason why this link was torn down (RPC timeout or
+     /// write stall), surfaced on `Event::Lost` (#1444).
+     disconnect_reason: Arc<Mutex<Option<String>>>,
++    /// The reader has read everything the other side sent, and is done.
++    read_out: Arc<std::sync::atomic::AtomicBool>,
+ }
+ 
+ struct LongCallGuard<'a>(&'a std::sync::atomic::AtomicUsize);
+@@ -424,6 +426,8 @@ impl Channel {
+         let last_progress_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+         let progress = last_progress_ms.clone();
+         let disconnect_reason = Arc::new(Mutex::new(None));
++        let read_out = Arc::new(std::sync::atomic::AtomicBool::new(false));
++        let done = read_out.clone();
+         std::thread::Builder::new().name("kiri-vm-reader".into()).spawn(move || {
+             let mut frame = Vec::with_capacity(64 * 1024);
+             while read_frame(&mut reader, &mut frame).is_ok() {
+@@ -490,6 +494,7 @@ impl Channel {
+                     let _ = slot.send(reply);
+                 }
+             }
++            done.store(true, std::sync::atomic::Ordering::Release);
+             // Publish loss before waking callers: a retry must not borrow
+             // this dead link while the engine is still accounting exits.
+             wins.lose();
+@@ -512,9 +517,29 @@ impl Channel {
+             progress_seq,
+             last_progress_ms,
+             disconnect_reason,
++            read_out,
+         })
+     }
+ 
++    /// Closes this side only, and waits until the reader has read what the
++    /// other had sent.
++    #[cfg(target_os = "linux")]
++    fn part(&self, timeout: std::time::Duration) -> bool {
++        use std::os::fd::AsRawFd;
++        // SAFETY: `abort_conn` owns a live stream socket for the lifetime of `Channel`.
++        unsafe {
++            libc::shutdown(self.abort_conn.as_raw_fd(), libc::SHUT_WR);
++        }
++        let deadline = std::time::Instant::now() + timeout;
++        while !self.read_out.load(std::sync::atomic::Ordering::Acquire) {
++            if std::time::Instant::now() >= deadline {
++                return false;
++            }
++            std::thread::sleep(std::time::Duration::from_millis(1));
++        }
++        true
++    }
++
+     /// Marks the link lost, records & logs `reason`, and shuts down the socket
+     /// without locking `writer`, waking `kiri-vm-reader` (and any stalled
+     /// writer) so `pending` drains and `Event::Lost` fires.
+@@ -952,6 +977,20 @@ impl VmLink {
+         self.ack("Go", |o| Msg::Go { id }.encode(o))
+     }
+ 
++    /// Takes over a process an earlier daemon started: input goes to it as
++    /// to one this daemon did.
++    #[cfg(target_os = "linux")]
++    pub fn adopt_process(&self, id: &str) {
++        self.rpc.windows.open(id);
++    }
++
++    /// Says that every port of the containers taken over was asked for: the
++    /// agent drops the rules an earlier daemon left.
++    #[cfg(target_os = "linux")]
++    pub fn resume(&self) -> io::Result<()> {
++        self.ack("Resume", |o| Msg::Resume.encode(o))
++    }
++
+     /// Asks the node agent to double-fork and exec a per-pod keeper for
+     /// `pod_id`, returning its `(pid, starttime)` once `ctl.sock` is listening.
+     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+@@ -1281,6 +1320,13 @@ impl VmLink {
+         let _ = self.send("Shutdown", |o| Msg::Shutdown.encode(o));
+     }
+ 
++    /// Says goodbye to an agent that stays: nothing more goes to it, and
++    /// what it had sent is read to the end. False if it took longer.
++    #[cfg(target_os = "linux")]
++    pub fn part(&self, timeout: std::time::Duration) -> bool {
++        self.rpc.part(timeout)
++    }
++
+     /// Success confirms both shutdown and release of the old generation's
+     /// resources, even while relay threads retain this link.
+     pub fn retire(&self) -> io::Result<()> {
+diff --git a/crates/kiri/src/diag/console.rs b/crates/kiri/src/diag/console.rs
+index c160805..841460a 100644
+--- a/crates/kiri/src/diag/console.rs
++++ b/crates/kiri/src/diag/console.rs
+@@ -20,6 +20,26 @@ pub fn capture(path: &Path) -> io::Result<OwnedFd> {
+     Ok(fd)
+ }
+ 
++/// The log of a Linux host's agent, for it to write to itself: it outlives
++/// this daemon, and a line written to a reader that is gone would end it,
++/// with every container it holds.
++#[cfg(target_os = "linux")]
++pub fn open(path: &Path) -> io::Result<OwnedFd> {
++    super::append_to(path, "=== agent ===", MAX_FILE)?;
++    std::fs::OpenOptions::new().append(true).open(path).map(Into::into)
++}
++
++/// Keeps the log of an agent that runs on within bounds. It is cut in place
++/// (the agent appends to the file it holds open), after a copy.
++#[cfg(target_os = "linux")]
++pub fn trim(path: &Path) -> io::Result<()> {
++    if std::fs::metadata(path).map_or(0, |m| m.len()) <= MAX_FILE {
++        return Ok(());
++    }
++    std::fs::copy(path, super::rotated(path, 1))?;
++    std::fs::OpenOptions::new().write(true).open(path)?.set_len(0)
++}
++
+ fn capture_to(
+     path: &Path,
+     max: u64,
+@@ -129,6 +149,20 @@ mod tests {
+         std::fs::remove_dir_all(dir).unwrap();
+     }
+ 
++    #[test]
++    #[cfg(target_os = "linux")]
++    fn an_agent_log_is_cut_in_place() {
++        let dir = dir("agent");
++        let path = dir.join("agent.log");
++        let mut log = std::fs::File::from(open(&path).unwrap());
++        log.write_all(&vec![b'x'; MAX_FILE as usize]).unwrap();
++        trim(&path).unwrap();
++        log.write_all(b"after\n").unwrap();
++        assert_eq!(std::fs::read(&path).unwrap(), b"after\n");
++        assert!(std::fs::metadata(super::super::rotated(&path, 1)).unwrap().len() > MAX_FILE);
++        std::fs::remove_dir_all(dir).unwrap();
++    }
++
+     #[test]
+     fn rotation_failure_does_not_grow_the_current_file() {
+         let dir = dir("rotation-error");
+diff --git a/crates/kiri/src/diag/mod.rs b/crates/kiri/src/diag/mod.rs
+index 4178919..1f03cb2 100644
+--- a/crates/kiri/src/diag/mod.rs
++++ b/crates/kiri/src/diag/mod.rs
+@@ -482,6 +482,7 @@ pub fn capture_stderr() {
+             libc::sigemptyset(&mut set);
+             libc::sigaddset(&mut set, libc::SIGINT);
+             libc::sigaddset(&mut set, libc::SIGTERM);
++            libc::sigaddset(&mut set, libc::SIGHUP);
+             libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+         }
+         let mut r = BufReader::new(reader);
+diff --git a/crates/kiri/src/guest.rs b/crates/kiri/src/guest.rs
+index 1ea7c2c..abaae02 100644
+--- a/crates/kiri/src/guest.rs
++++ b/crates/kiri/src/guest.rs
+@@ -164,7 +164,11 @@ fn console_output(opts: &BootOptions) -> io::Result<Option<OwnedFd>> {
+     if let Some(path) = &opts.console_log {
+         // The log is for diagnosis: a log that can't be written (a full disk,
+         // a file made read-only) must not stop the VM booting.
+-        match crate::diag::console::capture(path) {
++        #[cfg(target_os = "linux")]
++        let log = crate::diag::console::open(path);
++        #[cfg(not(target_os = "linux"))]
++        let log = crate::diag::console::capture(path);
++        match log {
+             Ok(fd) => Ok(Some(fd)),
+             Err(e) => {
+                 crate::diag::warn!("guest console is not being saved", file = path.display(), error = e);
+@@ -364,7 +368,61 @@ impl Guest {
+                 init: Duration::ZERO,
+             },
+         };
+-        guest.hello = match guest.read()? {
++        guest.greet()?;
++        guest.timings.agent_ready = t0.elapsed();
++        // The guest has no real-time clock source of its own.
++        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
++        guest.send(Msg::SetTime(now.as_nanos() as u64))?;
++        guest.timings.kernel = Duration::from_nanos(guest.hello.init_start_ns);
++        guest.timings.init = Duration::from_nanos(guest.hello.ready_ns - guest.hello.init_start_ns);
++        Ok(guest)
++    }
++
++    /// Takes over the agent of a daemon that is gone, and asks it what runs:
++    /// the `Msg::Inventory` lines. From its answer on, it reports to this
++    /// daemon.
++    #[cfg(target_os = "linux")]
++    pub fn adopt(dir: &std::path::Path, pid: u32, starttime: u64) -> io::Result<(Guest, Vec<String>)> {
++        use std::os::fd::AsRawFd;
++        if let Ok(log) = crate::diag::console::path() {
++            let _ = crate::diag::console::trim(&log);
++        }
++        let t0 = Instant::now();
++        let (vm, conn) = Vm::adopt(dir, kiri_proto::RESUME_PORT, pid, starttime)?;
++        let conn = File::from(conn);
++        // An agent that hangs must not hang the daemon's start with it.
++        let wait = |secs| {
++            let t = libc::timeval { tv_sec: secs, tv_usec: 0 };
++            // SAFETY: a socket option from a struct of the size given.
++            unsafe {
++                libc::setsockopt(conn.as_raw_fd(), libc::SOL_SOCKET, libc::SO_RCVTIMEO, (&raw const t).cast(), std::mem::size_of::<libc::timeval>() as libc::socklen_t)
++            }
++        };
++        wait(10);
++        let mut guest = Guest {
++            vm,
++            conn: conn.try_clone()?,
++            frame: Vec::with_capacity(256),
++            out: Vec::with_capacity(64),
++            rtts: Vec::new(),
++            seq: 0,
++            hello: GuestHello::default(),
++            timings: BootTimings { vm_started: Duration::ZERO, agent_ready: Duration::ZERO, kernel: Duration::ZERO, init: Duration::ZERO },
++        };
++        guest.greet()?;
++        guest.send(Msg::InventoryQuery)?;
++        let lines = match guest.read()? {
++            Msg::Inventory(list) => list.iter().map(str::to_owned).collect(),
++            other => return Err(unexpected("Inventory", &other)),
++        };
++        wait(0);
++        guest.timings.agent_ready = t0.elapsed();
++        Ok((guest, lines))
++    }
++
++    /// Reads the agent's `Hello`, and holds it to this daemon's protocol.
++    fn greet(&mut self) -> io::Result<()> {
++        self.hello = match self.read()? {
+             Msg::Hello(h) => GuestHello {
+                 protocol: h.protocol,
+                 init_start_ns: h.init_start_ns,
+@@ -375,17 +433,11 @@ impl Guest {
+             },
+             other => return Err(io::Error::other(format!("expected Hello, got {other:?}"))),
+         };
+-        // The agent comes from the same install, so another version means the
+-        // files changed under a running Kiri: stop rather than misread it.
+-        kiri_proto::check_protocol(guest.hello.protocol).map_err(|e| io::Error::other(e.to_string()))?;
+-        guest.hello.store_id = validate_store_id(&guest.hello.store_id)?;
+-        guest.timings.agent_ready = t0.elapsed();
+-        // The guest has no real-time clock source of its own.
+-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+-        guest.send(Msg::SetTime(now.as_nanos() as u64))?;
+-        guest.timings.kernel = Duration::from_nanos(guest.hello.init_start_ns);
+-        guest.timings.init = Duration::from_nanos(guest.hello.ready_ns - guest.hello.init_start_ns);
+-        Ok(guest)
++        // The agent comes from the same install, or outlived the daemon of
++        // another: one that speaks another protocol is not guessed at.
++        kiri_proto::check_protocol(self.hello.protocol).map_err(|e| io::Error::other(e.to_string()))?;
++        self.hello.store_id = validate_store_id(&self.hello.store_id)?;
++        Ok(())
+     }
+ 
+     /// Measures `n` sequential round trips over the agent connection.
+diff --git a/stack.log b/stack.log
+new file mode 100644
+index 0000000..a9f489e
+--- /dev/null
++++ b/stack.log
+@@ -0,0 +1 @@
++sh: line 0: can't open /checkstack-each.sh: no such file

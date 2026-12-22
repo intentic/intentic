@@ -706,6 +706,21 @@ enum EngineCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Which daemon the engine runs: `dockerd`, or `engined`, a fork of Kiri that starts containers faster and keeps
+    /// them running when it crashes. Each has its own images, volumes and containers. Without one, says which it is
+    Daemon {
+        /// dockerd or engined
+        daemon: Option<String>,
+        /// The build of engined to run (what engine/daemon/build.sh makes), put into the engine first
+        #[arg(long, requires = "daemon")]
+        from: Option<std::path::PathBuf>,
+        /// Skip the confirmation: changing it stops everything on the engine
+        #[arg(short = 'y', long = "yes")]
+        yes: bool,
+        /// One line of JSON, when only asking which it is
+        #[arg(long, conflicts_with = "daemon")]
+        json: bool,
+    },
     /// Stop the engine without removing it (same as stop today)
     Hold,
     /// Stop the engine and start it again: for one that is up and does not answer
@@ -2134,6 +2149,12 @@ fn execute(mut cli: Cli) -> i32 {
             }) => engine::run_stop_until_app_opens(),
             Some(EngineCommand::Stop { .. }) => engine::run_stop(),
             Some(EngineCommand::Mode { mode, json }) => engine::run_mode(mode.as_deref(), json),
+            Some(EngineCommand::Daemon {
+                daemon,
+                from,
+                yes,
+                json,
+            }) => engine::run_daemon(daemon.as_deref(), from.as_deref(), yes, json),
             Some(EngineCommand::Hold) => engine::run_hold(),
             Some(EngineCommand::Restart { wsl, quiet, app }) => {
                 engine::run_restart(wsl, quiet, app)
@@ -2312,6 +2333,7 @@ fn allowed_during_a_move(command: &Command) -> bool {
             command,
             None | Some(EngineCommand::Status { .. })
                 | Some(EngineCommand::Mode { mode: None, .. })
+                | Some(EngineCommand::Daemon { daemon: None, .. })
                 | Some(EngineCommand::Fetch)
                 | Some(EngineCommand::Disk {
                     relieve: false,

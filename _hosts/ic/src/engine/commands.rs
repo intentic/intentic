@@ -1,5 +1,6 @@
 use intentic_ic_client::engine::{hold_kind, EngineRecord, HoldKind, Mode};
 
+use super::daemon::{self, Daemon, Plan};
 use super::{fetch, Kind, Status};
 use super::{fetch::FetchOutcome, pins};
 use crate::ui;
@@ -49,6 +50,7 @@ pub fn status_json(
         "distro": status.distro,
         "network": status.network,
         "diskReadOnly": status.disk_read_only,
+        "daemon": status.daemon,
         "pipe": status.pipe,
         "mode": status.mode,
         "hold": status.hold,
@@ -189,6 +191,83 @@ pub fn run_mode(word: Option<&str>, json: bool) -> Result<()> {
         ui::later(&[(
             "change it".to_string(),
             "ic engine mode always|when-open|off".to_string(),
+        )]);
+    }
+    Ok(())
+}
+
+/// `ic engine daemon [dockerd|engined]`: which daemon the engine runs (daemon.rs), shown, or changed.
+pub fn run_daemon(
+    word: Option<&str>,
+    build: Option<&std::path::Path>,
+    yes: bool,
+    json: bool,
+) -> Result<()> {
+    let now = super::daemon().map_err(Fail::from)?;
+    let Some(word) = word else {
+        if json {
+            // allow(terminal-output): --json: one document on stdout.
+            println!(
+                "{}",
+                serde_json::json!({ "daemon": now.daemon.id(), "engined": now.engined })
+            );
+            return Ok(());
+        }
+        ui::report("intentic · engine daemon", None);
+        ui::fields(&[
+            ("Runs".to_string(), now.daemon.id().to_string()),
+            (
+                "engined".to_string(),
+                now.engined.unwrap_or_else(|| "not installed".to_string()),
+            ),
+        ]);
+        ui::later(&[(
+            "change it".to_string(),
+            format!("ic engine daemon {}", now.daemon.other().id()),
+        )]);
+        return Ok(());
+    };
+    let next = Daemon::parse(word)
+        .ok_or_else(|| Fail(format!("{word} is not a daemon: dockerd or engined.")))?;
+    if next == Daemon::Dockerd && build.is_some() {
+        return Err(Fail(
+            "--from is a build of engined; dockerd comes with ic.".to_string(),
+        ));
+    }
+    match daemon::plan(&now, next, build.is_some()) {
+        Plan::Nothing => {
+            ui::done(&format!("The engine already runs {}.", next.id()));
+            return Ok(());
+        }
+        Plan::NoBuild => {
+            return Err(Fail(
+                "there is no engined in this engine yet, and no release of it to fetch. Build one (_hosts/ic/engine/daemon/build.sh) and name it: ic engine daemon engined --from <engined-…-x86_64.tar.gz>"
+                    .to_string(),
+            ))
+        }
+        Plan::Renew => {}
+        Plan::Switch => {
+            if !ui::confirm(
+                &format!("Run the intentic engine on {}?", next.id()),
+                &format!(
+                    "Everything on it stops first. {next} and {now} each keep their own images, volumes and containers: the sandboxes here now are not carried across, and are back when you go back (ic engine daemon {now}).",
+                    next = next.id(),
+                    now = now.daemon.id()
+                ),
+                yes,
+            )? {
+                ui::cancelled();
+                return Ok(());
+            }
+        }
+    }
+    ui::act(&format!("Putting the intentic engine on {}", next.id()));
+    super::set_daemon(next, build).map_err(Fail::from)?;
+    ui::done(&format!("The intentic engine runs {}.", next.id()));
+    if next != now.daemon {
+        ui::later(&[(
+            "go back to the sandboxes you had".to_string(),
+            format!("ic engine daemon {}", now.daemon.id()),
         )]);
     }
     Ok(())
@@ -359,6 +438,9 @@ fn print_human_status(kind: Kind, status: &Status) {
         if let Some(version) = &status.version {
             fields.push(("Version".to_string(), version.clone()));
         }
+        if let Some(daemon) = status.daemon {
+            fields.push(("Daemon".to_string(), daemon.to_string()));
+        }
         fields.push(("Distro".to_string(), status.distro.clone()));
         if let Some(network) = &status.network {
             fields.push((
@@ -428,6 +510,7 @@ mod tests {
             distro: "intentic-engine".into(),
             network: Some("isolated".into()),
             disk_read_only: true,
+            daemon: Some("engined"),
             pipe: Some("npipe:////./pipe/intentic-engine.me".into()),
             mode: Some("whenOpen"),
             hold: Some("closed"),
@@ -448,6 +531,7 @@ mod tests {
         assert_eq!(json["distro"], "intentic-engine");
         assert_eq!(json["network"], "isolated");
         assert_eq!(json["diskReadOnly"], true);
+        assert_eq!(json["daemon"], "engined");
         assert_eq!(json["pipe"], "npipe:////./pipe/intentic-engine.me");
         assert_eq!(json["canMove"], true);
         // The move is offered, and Docker Desktop is the person's own to keep running until it happens.

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use intentic_ic_client::engine::{self as kept, EngineRecord, HoldKind, Mode, DISTRO};
 
 use super::background;
+use super::daemon::{Chosen, Daemon};
 use super::fetch::{self, FetchOutcome};
 use super::in_order;
 use super::install_plan::{self, InstallFacts, InstallStep};
@@ -45,10 +46,10 @@ pub fn status() -> Status {
         .as_ref()
         .filter(|record| record.is_ours())
         .is_some_and(engine_answers);
-    let (network, disk_read_only) = if running {
+    let notes = if running {
         keeper_notes_of(&distro)
     } else {
-        (None, false)
+        in_order::KeeperNotes::default()
     };
     let pipe = record
         .as_ref()
@@ -64,8 +65,10 @@ pub fn status() -> Status {
         active: record.as_ref().is_some_and(EngineRecord::is_active),
         held: kept::hold_kind().is_some(),
         distro,
-        network,
-        disk_read_only,
+        network: notes.network,
+        disk_read_only: notes.disk_read_only,
+        // A keeper that says nothing of it runs dockerd, the only one it knew.
+        daemon: running.then(|| notes.daemon.unwrap_or(Daemon::Dockerd).id()),
         pipe,
         mode: record.is_some().then(|| mode().id()),
         hold: kept::hold_kind().map(HoldKind::id),
@@ -73,10 +76,10 @@ pub fn status() -> Status {
     }
 }
 
-/// What the keeper wrote about the network its dockerd runs in, and about a disk that can only be read
-/// (in_order.rs `keeper_notes`).
-fn keeper_notes_of(distro: &str) -> (Option<String>, bool) {
-    // `cat` ends with 1 when either file is missing, which the second almost always is.
+/// What the keeper wrote about its daemon, the network that runs in, and a disk that can only be read (in_order.rs
+/// `keeper_notes`).
+fn keeper_notes_of(distro: &str) -> in_order::KeeperNotes {
+    // `cat` ends with 1 when one of the files is missing, which the second almost always is.
     wsl::run_wsl(
         &[
             "-d",
@@ -87,6 +90,7 @@ fn keeper_notes_of(distro: &str) -> (Option<String>, bool) {
             "cat",
             "/run/intentic-engine/network",
             "/run/intentic-engine/read-only",
+            "/run/intentic-engine/daemon",
         ],
         Duration::from_secs(15),
     )
@@ -609,7 +613,105 @@ fn hand_over_possible(record: &EngineRecord) -> bool {
         docker::READ_LIMIT,
     )
     .is_ok_and(|said| {
-        said.code == Some(0) && in_order::can_hand_over(&said.stdout, pins::docker_linux_version())
+        let daemon = keeper_notes_of(&record.distro)
+            .daemon
+            .unwrap_or(Daemon::Dockerd);
+        said.code == Some(0)
+            && in_order::can_hand_over(&said.stdout, daemon, pins::docker_linux_version())
+    })
+}
+
+/// The daemon this engine is set to run, and the build of engined in its distro (daemon.rs).
+pub fn daemon() -> Result<Chosen, String> {
+    let record = EngineRecord::load()
+        .filter(EngineRecord::is_ours)
+        .ok_or("the intentic engine is not installed on this device.")?;
+    let (code, said, stderr) = wsl::run_wsl(
+        &[
+            "-d",
+            &record.distro,
+            "-u",
+            "root",
+            "--exec",
+            "sh",
+            "-c",
+            super::daemon::READ,
+        ],
+        Duration::from_secs(30),
+    )?;
+    if code != 0 {
+        return Err(nonempty(&stderr, &said).trim().to_string());
+    }
+    Ok(super::daemon::chosen(&said))
+}
+
+/// `ic engine daemon <next>`: a build of engined put into the distro when one is given, and the engine on `next`. A
+/// running engine that only gets another build of the daemon it runs is handed over, its sandboxes left running, where
+/// it can be; any other ends in order and starts again. One that does not come up on `next` goes back to the daemon it
+/// ran.
+pub fn set_daemon(next: Daemon, build: Option<&Path>) -> Result<(), String> {
+    let mut record =
+        EngineRecord::load().ok_or("the intentic engine is not installed on this device.")?;
+    let before = daemon()?.daemon;
+    let answers = engine_answers(&record);
+    if let Some(build) = build {
+        ui::detail("putting engined into the engine's distro");
+        install_engined(&record.distro, build)?;
+    }
+    if before == next {
+        if !answers {
+            return Ok(());
+        }
+        if hand_over_possible(&record) && hand_over(&record).is_ok() {
+            keep_relay(&mut record, false);
+            return Ok(());
+        }
+        return restart();
+    }
+    let was_held = kept::hold_kind().is_some();
+    if !was_held {
+        kept::hold(HoldKind::Stopped, "stopped by `ic engine daemon`")?;
+    }
+    if answers {
+        pause_sandboxes(
+            &record,
+            "`ic engine daemon` starts the engine on another daemon; the sandbox is back when it is changed back.",
+        );
+        end_in_order()?;
+    } else {
+        terminate()?;
+    }
+    write_into_distro(&record.distro, super::daemon::CHOICE_PATH, next.id())?;
+    if was_held {
+        return Ok(());
+    }
+    start().map_err(|problem| {
+        let _ = terminate();
+        let back = write_into_distro(&record.distro, super::daemon::CHOICE_PATH, before.id())
+            .and_then(|()| start());
+        match back {
+            Ok(()) => format!("{problem}\nThe engine is back on {}.", before.id()),
+            Err(again) => format!(
+                "{problem}\nGoing back to {} did not work out either: {again}",
+                before.id()
+            ),
+        }
+    })
+}
+
+fn install_engined(distro: &str, build: &Path) -> Result<(), String> {
+    let tarball = std::fs::read(build).map_err(|error| format!("{}: {error}", build.display()))?;
+    feed_into_distro(
+        distro,
+        super::daemon::INSTALL,
+        &tarball,
+        Duration::from_secs(120),
+    )
+    .map_err(|problem| {
+        format!(
+            "{} is not a build of engined this engine can run: {problem}",
+            build.display()
+        )
     })
 }
 
@@ -956,22 +1058,28 @@ openssl x509 -req -days 3650 -sha256 -in client.csr -CA ca.pem -CAkey ca-key.pem
 pub(super) fn write_into_distro(distro: &str, path: &str, text: &str) -> Result<(), String> {
     let script =
         format!("cat > '{path}.new' && chmod 755 '{path}.new' && mv -f '{path}.new' '{path}'");
+    feed_into_distro(distro, &script, text.as_bytes(), Duration::from_secs(30))
+}
+
+/// `script` in the distro, with `input` on its stdin.
+fn feed_into_distro(
+    distro: &str,
+    script: &str,
+    input: &[u8],
+    limit: Duration,
+) -> Result<(), String> {
     let mut command = Command::new("wsl.exe");
-    command.args(["-d", distro, "-u", "root", "--exec", "sh", "-c", &script]);
-    // Its exit heard as it happens; the text written on a thread of its own, so a WSL that never reads it cannot hold
+    command.args(["-d", distro, "-u", "root", "--exec", "sh", "-c", script]);
+    // Its exit heard as it happens; the input written on a thread of its own, so a WSL that never reads it cannot hold
     // the deadline up either.
-    let ran = intentic_bounded::capture_with_input(
-        command,
-        text.as_bytes(),
-        Duration::from_secs(30),
-        intentic_bounded::Reach::Child,
-    )
-    .map_err(|error| format!("wsl: {error}"))?;
+    let ran =
+        intentic_bounded::capture_with_input(command, input, limit, intentic_bounded::Reach::Child)
+            .map_err(|error| format!("wsl: {error}"))?;
     if ran.success() {
         return Ok(());
     }
     if ran.timed_out {
-        return Err(format!("writing {path} into {distro} did not finish"));
+        return Err(format!("writing into {distro} did not finish"));
     }
     Err(ran.stderr.trim().to_string())
 }

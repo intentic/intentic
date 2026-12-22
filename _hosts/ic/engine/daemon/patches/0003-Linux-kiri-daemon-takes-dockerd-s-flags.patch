@@ -1,0 +1,1573 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Intentic <engine@intentic.invalid>
+Date: Tue, 22 Dec 2026 23:17:21 +0000
+Subject: [PATCH] Linux: `kiri daemon` takes dockerd's flags
+
+So that it can be started in dockerd's place by what already starts dockerd:
+--host (unix and tcp), --tlsverify and its certificates, --data-root,
+--config-file, --pidfile, --group, --bip, --default-address-pool, --log-opt,
+--mtu, --default-network-opt and --host-gateway-ip. One it does not know ends
+it, as with dockerd.
+
+tcp:// is served over TLS to clients with a certificate of the given CA, and
+only so (daemon/remote.rs).
+
+With any of them it keeps to what dockerd does: no container domains on ports
+80 and 443, no containerd API, no update checks, no crash reports; everything
+is under --data-root; `docker info` says what a client of dockerd looks at;
+container logs are written as they come rather than once a second. Without any,
+nothing changes.
+
+diff --git a/crates/kiri-init/src/linux/container.rs b/crates/kiri-init/src/linux/container.rs
+index 4943b8e..90c2f96 100644
+--- a/crates/kiri-init/src/linux/container.rs
++++ b/crates/kiri-init/src/linux/container.rs
+@@ -2671,7 +2671,10 @@ fn write_etc_files(spec: &RunSpec<'_>, base: &std::path::Path, upstream: &[[u8;
+     // `--network host`), matching Docker Desktop.
+     let host_addr = net::ip_str(net::HOST_ADDR);
+     let host_net = spec.flags & run_flags::NET_HOST != 0;
+-    let mapped = host_etc_target(super::transport::is_host_process(), net::wsl_host_relay_active(), host_net, spec.net.gateway);
++    let mapped = match net::given_host_gateway() {
++        Some(ip) => Some(net::ip_str(ip)),
++        None => host_etc_target(super::transport::is_host_process(), net::wsl_host_relay_active(), host_net, spec.net.gateway),
++    };
+     for line in spec.net.extra_hosts.iter() {
+         check_etc_line("extra_hosts", line)?;
+         if let Some(target) = mapped.as_deref() {
+diff --git a/crates/kiri-init/src/linux/net.rs b/crates/kiri-init/src/linux/net.rs
+index de1d8e1..964f300 100644
+--- a/crates/kiri-init/src/linux/net.rs
++++ b/crates/kiri-init/src/linux/net.rs
+@@ -74,9 +74,19 @@ pub fn wsl_host_relay_active() -> bool {
+ /// `gateway.docker.internal` in the embedded DNS: `192.168.65.254` on WSL 2
+ /// when the Windows host relay is active, else `HOST_ADDR`.
+ pub fn effective_host_addr() -> [u8; 4] {
++    if let Some(ip) = given_host_gateway() {
++        return ip;
++    }
+     effective_host_addr_for(super::transport::is_host_process(), wsl_host_relay_active())
+ }
+ 
++/// `KIRI_HOST_GATEWAY_IP`: where containers reach the host, for a daemon
++/// whose bridge leads to a network namespace and not to the host itself.
++pub fn given_host_gateway() -> Option<[u8; 4]> {
++    static GIVEN: std::sync::OnceLock<Option<[u8; 4]>> = std::sync::OnceLock::new();
++    *GIVEN.get_or_init(|| std::env::var("KIRI_HOST_GATEWAY_IP").ok().and_then(|v| parse_ip(&v)))
++}
++
+ pub fn effective_host_addr_for(host_process: bool, wsl_relay_active: bool) -> [u8; 4] {
+     if host_process && wsl_relay_active { WSL_HOST_ADDR } else { HOST_ADDR }
+ }
+@@ -86,6 +96,14 @@ pub const EGRESS_RELAY_PORT: u16 = 1038;
+ /// Container interfaces stay below this, so any uplink MTU fits.
+ const CONTAINER_MTU: u32 = 1500;
+ 
++/// `KIRI_CONTAINER_MTU` where the uplink takes more, as a user-space network
++/// (pasta, 65520) does: there a container's upload is as fast as its packets
++/// are large.
++fn container_mtu() -> u32 {
++    static MTU: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    *MTU.get_or_init(|| std::env::var("KIRI_CONTAINER_MTU").ok().and_then(|v| v.parse().ok()).filter(|m| (1280..=65535).contains(m)).unwrap_or(CONTAINER_MTU))
++}
++
+ #[derive(Debug, Clone, Default)]
+ pub struct Lease {
+     pub ip: [u8; 4],
+@@ -146,6 +164,8 @@ pub struct Plug {
+     /// is an isolated bridge port, so it reaches no other container on the
+     /// network, only the gateway and beyond.
+     pub no_icc: bool,
++    /// `com.docker.network.driver.mtu`; `None` is every container's.
++    pub mtu: Option<u32>,
+ }
+ 
+ impl Plug {
+@@ -157,6 +177,7 @@ impl Plug {
+             no_ipv4: has(k::NO_IPV4),
+             no_gateway4: has(k::NO_GATEWAY4),
+             no_icc: has(k::NO_ICC),
++            mtu: k::values(opts, k::MTU).next().and_then(|v| v.parse().ok()),
+         }
+     }
+ 
+@@ -1652,7 +1673,7 @@ fn attach_with_ns(
+         let host = bridges.route_nl()?;
+         // A stopped container's veth may still hold this address and MAC.
+         delete_retired(host);
+-        netlink::create_veth(host, host_ifname, bridge_index, netns, CONTAINER_MTU, &ifname, mac, no_icc)?;
++        netlink::create_veth(host, host_ifname, bridge_index, netns, plug.mtu.unwrap_or_else(container_mtu), &ifname, mac, no_icc)?;
+     }
+     if !no_ipv4 && !internal
+         && let Ok(veth_idx) = netlink::index_of(host_ifname)
+@@ -1828,7 +1849,7 @@ mod tests {
+         let mut buf = Vec::new();
+         kiri_proto::encode_net_attach(&mut buf, "c1", "eth1", "kiri2", [10, 5, 0, 2], 24, [10, 5, 0, 1], &[], &["internal=1", "nogw4=1", "noicc=1"]);
+         let Ok(kiri_proto::Msg::NetAttach { net, .. }) = kiri_proto::decode(&buf) else { panic!() };
+-        assert_eq!(Plug::from_opts(net.opts), Plug { internal: true, no_ipv4: false, no_gateway4: true, no_icc: true });
++        assert_eq!(Plug::from_opts(net.opts), Plug { internal: true, no_ipv4: false, no_gateway4: true, no_icc: true, mtu: None });
+     }
+ 
+     #[test]
+diff --git a/crates/kiri-init/src/linux/netlink.rs b/crates/kiri-init/src/linux/netlink.rs
+index 784908e..450d2c4 100644
+--- a/crates/kiri-init/src/linux/netlink.rs
++++ b/crates/kiri-init/src/linux/netlink.rs
+@@ -927,6 +927,14 @@ pub fn mask_ipv4(ip: [u8; 4], prefix: u8) -> [u8; 4] {
+     [ip[0] & m[0], ip[1] & m[1], ip[2] & m[2], ip[3] & m[3]]
+ }
+ 
++/// `ip daddr != addr`, if there is one: what a rule for a whole range leaves
++/// alone (the address `KIRI_HOST_GATEWAY_IP` gives the host may be link-local).
++fn match_not_ipv4_daddr(rule: &mut Msg, addr: Option<[u8; 4]>) {
++    let Some(addr) = addr else { return };
++    rule.nest(1).attr_str(1, "payload").nest(2).attr_be32(1, 1).attr_be32(2, 1).attr_be32(3, 16).attr_be32(4, 4).end().end();
++    rule.nest(1).attr_str(1, "cmp").nest(2).attr_be32(1, 1).attr_be32(2, 1).nest(3).attr(1, &addr).end().end().end();
++}
++
+ /// Matches an IPv4 header address (`offset` = 12 for saddr, 16 for daddr) against
+ /// `addr/prefix`. A `/0` prefix matches everything and emits no expressions.
+ fn match_ipv4_addr_prefix(rule: &mut Msg, offset: u32, addr: [u8; 4], prefix: u8) {
+@@ -1521,6 +1529,7 @@ fn forward_filter_in(family: u8, bridges: &[String], internal: &[String], foreig
+             &|r| {
+                 ifname(6, 0)(r);
+                 match_ipv4_addr_prefix(r, 16, [169, 254, 0, 0], 16);
++                match_not_ipv4_daddr(r, super::net::given_host_gateway());
+             },
+             drop,
+         ));
+@@ -1576,6 +1585,7 @@ fn localnet_guard_rule(addr: [u8; 4], prefix: u8) -> Msg {
+     rule.nest(1).attr_str(1, "meta").nest(2).attr_be32(1, 1).attr_be32(2, 6).end().end();
+     rule.nest(1).attr_str(1, "cmp").nest(2).attr_be32(1, 1).attr_be32(2, 0).nest(3).attr(1, BRIDGE_PREFIX).end().end().end();
+     match_ipv4_addr_prefix(&mut rule, 16, addr, prefix);
++    match_not_ipv4_daddr(&mut rule, super::net::given_host_gateway());
+     // ct state & (established|related) == 0; ct status & dnat == 0
+     for (key, mask) in [(0, CT_ESTABLISHED | CT_RELATED), (2, CT_STATUS_DNAT)] {
+         rule.nest(1).attr_str(1, "ct").nest(2).attr_be32(1, 1).attr_be32(2, key).end().end();
+@@ -3132,6 +3142,24 @@ mod tests {
+         be32(get(&attrs(get(&attrs(get(data, 2)), 2)), 1))
+     }
+ 
++    #[test]
++    fn an_address_given_to_the_host_is_let_through() {
++        let rule = |host| {
++            let mut r = nft(NFT_MSG_NEWRULE, 0);
++            r.attr_str(1, "kiri").attr_str(2, "forward");
++            r.nest(4);
++            match_not_ipv4_daddr(&mut r, host);
++            r.end();
++            r
++        };
++        assert!(names(&rule(None)).is_empty(), "nothing is matched where none is given");
++        let given = rule(Some([169, 254, 231, 1]));
++        assert_eq!(names(&given), ["payload", "cmp"]);
++        let e = exprs(&given);
++        assert_eq!(be32(get(&e[1].1, 2)), 1, "not equal");
++        assert_eq!(get(&attrs(get(&e[1].1, 3)), 1), &[169, 254, 231, 1]);
++    }
++
+     #[test]
+     fn forward_keeps_networks_apart() {
+         let msgs = forward_filter(&["kiri1".to_owned(), "kiri22".to_owned()], &[]);
+diff --git a/crates/kiri-proto/src/lib.rs b/crates/kiri-proto/src/lib.rs
+index dbd381a..af664f5 100644
+--- a/crates/kiri-proto/src/lib.rs
++++ b/crates/kiri-proto/src/lib.rs
+@@ -1207,6 +1207,9 @@ pub mod net_opts {
+     /// the container's bridge port is isolated, so it reaches no other
+     /// container on that network (#213).
+     pub const NO_ICC: &str = "noicc";
++    /// `mtu=1400`: the container's interface on this network, where it is not
++    /// every container's (`com.docker.network.driver.mtu`).
++    pub const MTU: &str = "mtu";
+     /// `dnsbridge=kiri3`, one per network: a user network the container
+     /// joins once it runs (`NetAttach`). Its embedded DNS answers that
+     /// network's names from the start, as Docker's does with every network
+@@ -1243,6 +1246,7 @@ pub mod net_opts {
+                 | UTSNS
+                 | NO_GATEWAY4
+                 | NO_ICC
++                | MTU
+                 | DNS_BRIDGE
+                 | NETWORK
+                 | POD_ID
+diff --git a/crates/kiri/src/daemon/api.rs b/crates/kiri/src/daemon/api.rs
+index cb6fb9a..fca012c 100644
+--- a/crates/kiri/src/daemon/api.rs
++++ b/crates/kiri/src/daemon/api.rs
+@@ -751,7 +751,7 @@ pub const ENGINE_VERSION: &str = "28.0.0";
+ pub(super) fn version() -> Value {
+     let kiri = env!("CARGO_PKG_VERSION");
+     json!({
+-        "Platform": {"Name": "Kiri"},
++        "Platform": {"Name": if super::flags::get().is_some() { super::flags::PRODUCT } else { "Kiri" }},
+         "Components": [
+             {"Name": "Engine", "Version": ENGINE_VERSION, "Details": {"ApiVersion": http::API_VERSION, "MinAPIVersion": "1.24", "Arch": go_arch(), "Os": "linux", "KernelVersion": kernel_version(), "GoVersion": "n/a (Rust)", "GitCommit": ""}},
+             {"Name": "Kiri", "Version": kiri, "Details": {}},
+@@ -775,9 +775,63 @@ fn info_mem_total(guest_memory: Option<(u64, u64)>, fallback: u64) -> u64 {
+         .unwrap_or(fallback)
+ }
+ 
++/// What the daemon says of itself in dockerd's place, over `v`, Kiri's own
++/// answer: its name and where it keeps things are this installation's, and a
++/// client that asks what it may limit, or whether containers outlive the
++/// daemon, is told.
++fn as_dockerd(v: &mut Value, engine: &Engine, flags: &super::flags::Flags) {
++    let limits = |file: &str| containers_cgroup().is_some_and(|c| c.join(file).exists());
++    v["OperatingSystem"] = json!(super::flags::PRODUCT);
++    v["Name"] = json!(std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim());
++    v["ID"] = json!(engine_id(engine.store.root()));
++    if let Some(root) = &flags.data_root {
++        v["DockerRootDir"] = json!(root);
++    }
++    v["LiveRestoreEnabled"] = json!(super::daemon_json::live_restore());
++    v["MemoryLimit"] = json!(limits("memory.max"));
++    v["SwapLimit"] = json!(limits("memory.swap.max"));
++    v["CpuCfsPeriod"] = json!(limits("cpu.max"));
++    v["CpuCfsQuota"] = json!(limits("cpu.max"));
++    v["CPUShares"] = json!(limits("cpu.weight"));
++    v["CPUSet"] = json!(limits("cpuset.cpus"));
++    v["PidsLimit"] = json!(limits("pids.max"));
++    v["IPv4Forwarding"] = json!(true);
++    v["LoggingDriver"] = json!("json-file");
++    v["Plugins"] = json!({"Volume": ["local"], "Network": ["bridge", "host", "null"], "Authorization": null, "Log": ["json-file"]});
++    v["Swarm"] = json!({"NodeID": "", "NodeAddr": "", "LocalNodeState": "inactive", "ControlAvailable": false, "Error": "", "RemoteManagers": null});
++}
++
++/// The cgroup every container is under, which kiri-init makes: in this
++/// daemon's own, or beside it at the root.
++fn containers_cgroup() -> Option<std::path::PathBuf> {
++    let root = std::path::Path::new("/sys/fs/cgroup");
++    let own = std::fs::read_to_string("/proc/self/cgroup").ok()?;
++    let own = root.join(own.lines().find_map(|l| l.strip_prefix("0::/"))?);
++    [own.join("kiri"), root.join("kiri"), own].into_iter().find(|p| p.join("cgroup.controllers").exists())
++}
++
++/// This engine's ID, made once and kept with its data, as dockerd's is.
++fn engine_id(root: &std::path::Path) -> String {
++    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
++    ID.get_or_init(|| {
++        let file = root.join("engine-id");
++        if let Some(id) = std::fs::read_to_string(&file).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
++            return id;
++        }
++        let r = super::engine::random_hex(16);
++        let id = [&r[..8], &r[8..12], &r[12..16], &r[16..20], &r[20..]].join("-");
++        if let Err(e) = std::fs::write(&file, &id) {
++            crate::diag::warn!("the engine's ID is not kept", file = file.display(), error = e);
++        }
++        id
++    })
++    .clone()
++}
++
+ fn info(engine: &Engine) -> Value {
+     let states = engine.each(|c| Some(c.status));
+     let running = states.iter().filter(|s| **s == Status::Running).count();
++    let paused = engine.each(|c| (c.status == Status::Running && c.paused).then_some(())).len();
+     let images = engine.store.images().map(|v| v.len()).unwrap_or(0);
+     // Asleep, there is no guest to ask: report the current configured memory
+     // ceiling on macOS (or physical memory on Linux/WSL), not 0, which tools
+@@ -793,8 +847,8 @@ fn info(engine: &Engine) -> Value {
+         "ID": "kiri",
+         "Name": "kiri",
+         "Containers": states.len(),
+-        "ContainersRunning": running,
+-        "ContainersPaused": 0,
++        "ContainersRunning": running - paused,
++        "ContainersPaused": paused,
+         "ContainersStopped": states.len() - running,
+         "Images": images,
+         "Driver": "overlayfs",
+@@ -839,6 +893,9 @@ fn info(engine: &Engine) -> Value {
+         "KiriStorageZfs": engine.storage_zfs(),
+         "Warnings": engine.records_damage().into_iter().chain(engine.image_damage()).chain(engine.host_warnings()).collect::<Vec<_>>(),
+     });
++    if let Some(flags) = super::flags::get() {
++        as_dockerd(&mut v, engine, flags);
++    }
+     v["KiriMemoryAvailable"] = json!(engine.memory_available_bytes());
+     v["KiriMemoryBalloon"] = json!(mem_status.balloon_bytes);
+     v["KiriMemoryCommitted"] = json!(mem_status.committed_bytes);
+@@ -3350,6 +3407,9 @@ fn resolve_server(host: &str) -> Option<String> {
+         if crate::hostrelay::wsl_host_active() {
+             return Some(crate::hostrelay::WSL_HOST_ADDR_STR.to_owned());
+         }
++        if let Some(ip) = super::flags::get().and_then(|f| f.host_gateway) {
++            return Some(ip.to_string());
++        }
+     }
+     let addrs: Vec<std::net::SocketAddr> = (host, 0).to_socket_addrs().ok()?.collect();
+     addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).map(|a| a.ip().to_string())
+diff --git a/crates/kiri/src/daemon/builder.rs b/crates/kiri/src/daemon/builder.rs
+index 3dd726b..a7dfe83 100644
+--- a/crates/kiri/src/daemon/builder.rs
++++ b/crates/kiri/src/daemon/builder.rs
+@@ -1265,7 +1265,7 @@ pub fn build(req: &Request, engine: &Arc<Engine>, w: &mut UnixStream, r: &mut Bu
+     // (kiri-init maps it there).
+     let host = if crate::hostrelay::wsl_host_active() {
+         crate::hostrelay::WSL_HOST_ADDR_STR.to_owned()
+-    } else if cfg!(target_os = "linux") && o.network == "host" {
++    } else if cfg!(target_os = "linux") && o.network == "host" && super::flags::get().is_none_or(|f| f.host_gateway.is_none()) {
+         "127.0.0.1".to_owned()
+     } else {
+         super::mirror::host_addr(engine)
+diff --git a/crates/kiri/src/daemon/daemon_json.rs b/crates/kiri/src/daemon/daemon_json.rs
+index b08860e..bf88fa7 100644
+--- a/crates/kiri/src/daemon/daemon_json.rs
++++ b/crates/kiri/src/daemon/daemon_json.rs
+@@ -34,7 +34,12 @@ const MAX_PROBLEMS: usize = 32;
+ /// without being repeated back.
+ const MAX_ENTRY: usize = 600;
+ 
++/// The file, or the one `KIRI_DAEMON_JSON` names (dockerd's
++/// `--config-file`).
+ pub fn path() -> Option<PathBuf> {
++    if let Some(p) = std::env::var_os("KIRI_DAEMON_JSON").filter(|p| !p.is_empty()) {
++        return Some(p.into());
++    }
+     super::state_dir().ok().map(|d| d.join("daemon.json"))
+ }
+ 
+@@ -286,7 +291,13 @@ fn parse_keep_storage(v: &Value, problems: &mut Problems) -> Option<u64> {
+             return None;
+         }
+     };
+-    match gc.get("defaultKeepStorage") {
++    // The most the cache may hold: Docker 28's name for it, else the one
++    // before (which Docker still reads).
++    let (key, given) = match gc.get("defaultMaxUsedSpace") {
++        None | Some(Value::Null) => ("builder.gc.defaultKeepStorage", gc.get("defaultKeepStorage")),
++        given => ("builder.gc.defaultMaxUsedSpace", given),
++    };
++    match given {
+         None | Some(Value::Null) => None,
+         Some(Value::String(s)) => {
+             let t = s.trim();
+@@ -295,7 +306,7 @@ fn parse_keep_storage(v: &Value, problems: &mut Problems) -> Option<u64> {
+             }
+             let Some(bytes) = crate::forge_rpc::ram_in_bytes(t).and_then(|b| u64::try_from(b).ok()) else {
+                 let shown = entry(t).unwrap_or("too-long");
+-                problems.push(|| format!("builder.gc.defaultKeepStorage: invalid size {shown:?}"));
++                problems.push(|| format!("{key}: invalid size {shown:?}"));
+                 return None;
+             };
+             (bytes > 0).then_some(bytes)
+@@ -304,12 +315,12 @@ fn parse_keep_storage(v: &Value, problems: &mut Problems) -> Option<u64> {
+             Some(0) => None,
+             Some(bytes) => Some(bytes),
+             None => {
+-                problems.push(|| "builder.gc.defaultKeepStorage: must be a non-negative integer byte count".into());
++                problems.push(|| format!("{key}: must be a non-negative integer byte count"));
+                 None
+             }
+         },
+         Some(other) => {
+-            problems.push(|| format!("builder.gc.defaultKeepStorage must be a size string or byte count, not {}", kind(other)));
++            problems.push(|| format!("{key} must be a size string or byte count, not {}", kind(other)));
+             None
+         }
+     }
+@@ -906,6 +917,10 @@ mod tests {
+         assert_eq!(p.builder_keep_storage, None);
+         assert_eq!(p.problems.len(), 1, "{:?}", p.problems);
+ 
++        // Docker 28's names: the ceiling is what counts, whatever is kept.
++        let p = parse_all(br#"{"builder": {"gc": {"enabled": true, "defaultReservedSpace": "20GB", "defaultMaxUsedSpace": "80GB", "defaultKeepStorage": "5GB"}}}"#);
++        assert_eq!((p.builder_keep_storage, p.problems), (Some(80 << 30), vec![]));
++
+         // Unrelated saves keep builder.gc.defaultKeepStorage intact.
+         let d = scratch("keep-storage");
+         let f = d.join("daemon.json");
+diff --git a/crates/kiri/src/daemon/engine.rs b/crates/kiri/src/daemon/engine.rs
+index 9c4f0d6..e6132d6 100644
+--- a/crates/kiri/src/daemon/engine.rs
++++ b/crates/kiri/src/daemon/engine.rs
+@@ -7528,6 +7528,7 @@ impl Engine {
+                         if n.icc_disabled() {
+                             net6_opts.push(format!("{}=1", kiri_proto::net_opts::NO_ICC));
+                         }
++                        net6_opts.extend(n.mtu().map(|m| format!("{}={m}", kiri_proto::net_opts::MTU)));
+                         net6_opts.push(format!("{}={}", kiri_proto::net_opts::NETWORK, n.name));
+                     }
+                     Err(e) => {
+@@ -9331,6 +9332,7 @@ impl Engine {
+         if net.icc_disabled() {
+             opts.push(format!("{}=1", kiri_proto::net_opts::NO_ICC));
+         }
++        opts.extend(net.mtu().map(|m| format!("{}={m}", kiri_proto::net_opts::MTU)));
+         opts.push(format!("{}={}", kiri_proto::net_opts::NETWORK, net.name));
+         let attached = {
+             #[cfg(test)]
+diff --git a/crates/kiri/src/daemon/flags.rs b/crates/kiri/src/daemon/flags.rs
+new file mode 100644
+index 0000000..f9395d9
+--- /dev/null
++++ b/crates/kiri/src/daemon/flags.rs
+@@ -0,0 +1,283 @@
++//! `kiri daemon` with dockerd's flags: the daemon in dockerd's place, under
++//! whatever ran dockerd until now (a WSL distro's keeper, an init script).
++//!
++//! A flag means what it means to dockerd, and one that is not known is
++//! refused rather than ignored: whoever passes it counts on it. Started with
++//! any, the daemon is a dockerd and nothing more. It opens only the sockets
++//! it was given (no web names on ports 80 and 443, no containerd API), keeps
++//! everything under `--data-root`, and asks nobody for updates. Without
++//! flags it is Kiri's own, as ever.
++
++use std::collections::BTreeMap;
++use std::net::{Ipv4Addr, SocketAddr};
++use std::path::{Path, PathBuf};
++use std::sync::OnceLock;
++
++/// What this build of Kiri calls itself in dockerd's place. It is a fork:
++/// the name, and the logo, are Kiri's own.
++pub const PRODUCT: &str = "Intentic Engine";
++
++/// A range networks take their subnets from, and how large each is.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Pool {
++    pub base: [u8; 4],
++    pub prefix: u8,
++    pub size: u8,
++}
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Tls {
++    pub ca: PathBuf,
++    pub cert: PathBuf,
++    pub key: PathBuf,
++}
++
++#[derive(Debug, Clone, Default, PartialEq, Eq)]
++pub struct Flags {
++    /// `--host=unix://…`: the first is the daemon's own.
++    pub sockets: Vec<PathBuf>,
++    /// `--host=tcp://…`, with TLS and the client's certificate checked.
++    pub remotes: Vec<SocketAddr>,
++    pub tls: Option<Tls>,
++    pub data_root: Option<PathBuf>,
++    pub config_file: Option<PathBuf>,
++    pub pidfile: Option<PathBuf>,
++    pub group: Option<String>,
++    /// The default bridge's own address and its network's size.
++    pub bip: Option<([u8; 4], u8)>,
++    pub pools: Vec<Pool>,
++    /// What a container's log gets where it asks for nothing else.
++    pub log_opts: BTreeMap<String, String>,
++    pub mtu: Option<u32>,
++    /// `--default-network-opt=bridge=com.docker.network.driver.mtu=…`: the
++    /// networks people make, where `--mtu` is the default bridge's.
++    pub network_mtu: Option<u32>,
++    pub host_gateway: Option<Ipv4Addr>,
++}
++
++static FLAGS: OnceLock<Flags> = OnceLock::new();
++
++/// The flags the daemon was started with, if with any.
++pub fn get() -> Option<&'static Flags> {
++    FLAGS.get()
++}
++
++/// Takes the flags, before anything reads a setting and before the first
++/// thread: what the rest of Kiri reads from its environment is set there.
++pub fn take(args: &[String]) -> Result<(), String> {
++    let flags = parse(args)?;
++    let mut set = |key: &str, value: &std::ffi::OsStr| {
++        // SAFETY: called before the process has a second thread.
++        unsafe { std::env::set_var(key, value) }
++    };
++    if let Some(socket) = flags.sockets.first() {
++        set("KIRI_SOCKET", socket.as_os_str());
++    }
++    if let Some(root) = &flags.data_root {
++        set("KIRI_DATA_DIR", root.as_os_str());
++        // The daemon's own state goes with the data (`state_dir`).
++        set("HOME", root.as_os_str());
++    }
++    if let Some(file) = &flags.config_file {
++        set("KIRI_DAEMON_JSON", file.as_os_str());
++    }
++    if let Some(mtu) = flags.mtu {
++        set("KIRI_CONTAINER_MTU", mtu.to_string().as_ref());
++    }
++    if let Some(ip) = flags.host_gateway {
++        set("KIRI_HOST_GATEWAY_IP", ip.to_string().as_ref());
++    }
++    let _ = FLAGS.set(flags);
++    Ok(())
++}
++
++fn parse(args: &[String]) -> Result<Flags, String> {
++    let mut f = Flags::default();
++    let (mut verify, mut ca, mut cert, mut key) = (false, None, None, None);
++    let mut args = args.iter();
++    while let Some(arg) = args.next() {
++        let (name, given) = match arg.split_once('=') {
++            Some((n, v)) => (n, Some(v.to_owned())),
++            None => (arg.as_str(), None),
++        };
++        // `--flag value` is `--flag=value`, but for a switch.
++        if matches!(name, "--tlsverify" | "--tls") {
++            verify = match given.as_deref() {
++                None | Some("true" | "1") => true,
++                Some("false" | "0") => false,
++                Some(v) => return Err(format!("invalid argument {v:?} for {name}")),
++            };
++            continue;
++        }
++        if !KNOWN.contains(&name) {
++            return Err(format!("unknown flag: {name}"));
++        }
++        let value = given.or_else(|| args.next().cloned()).ok_or_else(|| format!("flag needs an argument: {name}"))?;
++        let bad = |why: &str| format!("invalid argument {value:?} for {name}: {why}");
++        match name {
++            "--host" | "-H" => match value.split_once("://") {
++                Some(("unix", path)) if path.starts_with('/') => f.sockets.push(path.into()),
++                Some(("tcp", addr)) => f.remotes.push(addr.parse().map_err(|_| bad("an address and a port are needed"))?),
++                _ => return Err(bad("unix:///path or tcp://address:port")),
++            },
++            "--tlscacert" => ca = Some(PathBuf::from(value)),
++            "--tlscert" => cert = Some(PathBuf::from(value)),
++            "--tlskey" => key = Some(PathBuf::from(value)),
++            "--data-root" => f.data_root = Some(absolute(&value).ok_or_else(|| bad("not an absolute path"))?),
++            "--config-file" => f.config_file = Some(value.into()),
++            "--pidfile" | "-p" => f.pidfile = Some(value.into()),
++            "--group" | "-G" => f.group = Some(value),
++            "--bip" => {
++                let (ip, prefix) = cidr(&value).ok_or_else(|| bad("an address with its prefix is needed"))?;
++                if u32::from_be_bytes(ip) != first(ip, prefix) {
++                    return Err(bad("the bridge takes its network's first address"));
++                }
++                f.bip = Some((ip, prefix));
++            }
++            "--default-address-pool" => f.pools.push(pool(&value).ok_or_else(|| bad("base=<range>,size=<prefix> is needed"))?),
++            "--log-opt" => {
++                let (k, v) = value.split_once('=').ok_or_else(|| bad("name=value is needed"))?;
++                f.log_opts.insert(k.to_owned(), v.to_owned());
++            }
++            "--mtu" => f.mtu = Some(mtu(&value).ok_or_else(|| bad("not an MTU"))?),
++            "--default-network-opt" => {
++                let n = value.strip_prefix("bridge=com.docker.network.driver.mtu=").ok_or_else(|| bad("only a bridge's com.docker.network.driver.mtu can be given"))?;
++                f.network_mtu = Some(mtu(n).ok_or_else(|| bad("not an MTU"))?);
++            }
++            "--host-gateway-ip" => f.host_gateway = Some(value.parse().map_err(|_| bad("not an IPv4 address"))?),
++            _ => unreachable!("{name} is in KNOWN"),
++        }
++    }
++    if f.sockets.is_empty() {
++        return Err("a --host=unix:///path is needed".into());
++    }
++    if !f.remotes.is_empty() {
++        // Whoever reaches the API is root here. dockerd warns about an open
++        // port for a while and then opens it; this does not open it.
++        f.tls = match (verify, ca, cert, key) {
++            (true, Some(ca), Some(cert), Some(key)) => Some(Tls { ca, cert, key }),
++            _ => return Err("a --host=tcp:// needs --tlsverify, --tlscacert, --tlscert and --tlskey".into()),
++        };
++    }
++    let log = super::logfile::LogConfig { config: f.log_opts.clone(), ..Default::default() };
++    log.limits().map_err(|e| format!("--log-opt: {e}"))?;
++    Ok(f)
++}
++
++const KNOWN: &[&str] = &[
++    "--host",
++    "-H",
++    "--tlscacert",
++    "--tlscert",
++    "--tlskey",
++    "--data-root",
++    "--config-file",
++    "--pidfile",
++    "-p",
++    "--group",
++    "-G",
++    "--bip",
++    "--default-address-pool",
++    "--log-opt",
++    "--mtu",
++    "--default-network-opt",
++    "--host-gateway-ip",
++];
++
++fn absolute(s: &str) -> Option<PathBuf> {
++    Path::new(s).is_absolute().then(|| s.into())
++}
++
++fn mtu(s: &str) -> Option<u32> {
++    s.parse().ok().filter(|m| (1280..=65535).contains(m))
++}
++
++fn cidr(s: &str) -> Option<([u8; 4], u8)> {
++    let (ip, prefix) = s.split_once('/')?;
++    Some((ip.parse::<Ipv4Addr>().ok()?.octets(), prefix.parse().ok().filter(|p| (8..=29).contains(p))?))
++}
++
++/// The first address of the network `ip` is in.
++fn first(ip: [u8; 4], prefix: u8) -> u32 {
++    (u32::from_be_bytes(ip) & (u32::MAX << (32 - prefix))) + 1
++}
++
++/// `base=192.168.240.0/20,size=26`.
++fn pool(s: &str) -> Option<Pool> {
++    let (mut base, mut size) = (None, None);
++    for part in s.split(',') {
++        match part.split_once('=')? {
++            ("base", v) => base = Some(cidr(v)?),
++            ("size", v) => size = v.parse::<u8>().ok(),
++            _ => return None,
++        }
++    }
++    let ((base, prefix), size) = (base?, size?);
++    (size >= prefix && size <= 29).then_some(Pool { base, prefix, size })
++}
++
++impl Pool {
++    /// Its networks, in order.
++    pub fn blocks(self) -> impl Iterator<Item = ([u8; 4], u8)> {
++        let base = u32::from_be_bytes(self.base) & (u32::MAX << (32 - self.prefix));
++        (0..1u32 << (self.size - self.prefix)).map(move |i| ((base + (i << (32 - self.size))).to_be_bytes(), self.size))
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn read(args: &str) -> Result<Flags, String> {
++        parse(&args.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
++    }
++
++    #[test]
++    fn a_whole_dockerd_command_line_is_read() {
++        let f = read(
++            "--host=unix:///var/run/docker.sock --host=tcp://127.0.0.1:2378 --tlsverify --tlscacert=/t/ca.pem --tlscert=/t/cert.pem --tlskey /t/key.pem \
++             --data-root=/var/lib/docker --bip=192.168.239.1/24 --default-address-pool=base=192.168.240.0/20,size=26 --log-opt=max-size=20m --log-opt max-file=3 \
++             --config-file=/etc/e/daemon.json --host=unix:///mnt/wsl/e/docker.sock --group=998 --host-gateway-ip=169.254.231.1 --mtu=65520 \
++             --default-network-opt=bridge=com.docker.network.driver.mtu=1400",
++        )
++        .unwrap();
++        assert_eq!(f.sockets, [PathBuf::from("/var/run/docker.sock"), PathBuf::from("/mnt/wsl/e/docker.sock")]);
++        assert_eq!(f.remotes, ["127.0.0.1:2378".parse().unwrap()]);
++        assert_eq!(f.tls.unwrap().key, PathBuf::from("/t/key.pem"));
++        assert_eq!(f.bip, Some(([192, 168, 239, 1], 24)));
++        assert_eq!((f.mtu, f.network_mtu), (Some(65520), Some(1400)));
++        assert_eq!(f.log_opts["max-size"], "20m");
++        assert_eq!(f.host_gateway, Some(Ipv4Addr::new(169, 254, 231, 1)));
++        assert_eq!(f.group.as_deref(), Some("998"));
++    }
++
++    #[test]
++    fn what_it_cannot_do_is_refused() {
++        for (args, why) in [
++            ("--data-root=/d", "--host=unix"),
++            ("--host=unix:///s --live-restore", "unknown flag: --live-restore"),
++            ("--host=unix:///s --storage-driver=overlay2", "unknown flag"),
++            ("--host=unix:///s --host=tcp://127.0.0.1:2378", "--tlsverify"),
++            ("--host=unix:///s --host=tcp://127.0.0.1:2378 --tlscacert=a --tlscert=b --tlskey=c", "--tlsverify"),
++            ("--host=unix:///s --host=tcp://:2378", "address"),
++            ("--host=unix:///s --bip=192.168.239.7/24", "first address"),
++            ("--host=unix:///s --default-address-pool=base=10.0.0.0/20,size=16", "base="),
++            ("--host=unix:///s --log-opt=max-size=many", "invalid size"),
++            ("--host=unix:///s --mtu=9", "MTU"),
++            ("--host=unix:///s --data-root", "needs an argument"),
++            ("--host=unix:///s --data-root=here", "absolute"),
++        ] {
++            let e = read(args).expect_err(args);
++            assert!(e.contains(why), "{args}: {e}");
++        }
++    }
++
++    #[test]
++    fn a_pool_is_cut_into_its_networks() {
++        let p = pool("base=192.168.240.0/20,size=26").unwrap();
++        let blocks: Vec<_> = p.blocks().collect();
++        assert_eq!(blocks.len(), 64);
++        assert_eq!((blocks[0], blocks[1], blocks[63]), (([192, 168, 240, 0], 26), ([192, 168, 240, 64], 26), ([192, 168, 255, 192], 26)));
++        assert_eq!(pool("base=10.0.0.0/24,size=24").unwrap().blocks().count(), 1);
++    }
++}
+diff --git a/crates/kiri/src/daemon/logfile.rs b/crates/kiri/src/daemon/logfile.rs
+index f015f97..b924cca 100644
+--- a/crates/kiri/src/daemon/logfile.rs
++++ b/crates/kiri/src/daemon/logfile.rs
+@@ -11,7 +11,9 @@
+ //!
+ //! Writes go to a buffer and reach the file every 32 KiB or second, never
+ //! with an fsync: a crash of the Mac loses at most that much. Readers flush
+-//! it first, so `docker logs` always sees everything.
++//! it first, so `docker logs` always sees everything. A daemon started with
++//! dockerd's flags writes each piece of output as it comes, as dockerd does:
++//! its containers outlive it, and so must the last second of their logs.
+ //!
+ //! The default is 10 MB × 3 files a container. Docker's `local` driver
+ //! keeps 20 MB × 5, but these files sit on the Mac's own disk beside
+@@ -147,7 +149,9 @@ impl LogConfig {
+ 
+     /// (max-size in bytes, max-file), from the options or the defaults.
+     pub fn limits(&self) -> Result<(u64, u32), String> {
+-        let size = match self.config.get("max-size").map(String::as_str) {
++        // What the container asked for, else the daemon's `--log-opt`.
++        let opt = |key: &str| self.config.get(key).or_else(|| super::flags::get()?.log_opts.get(key)).map(String::as_str);
++        let size = match opt("max-size") {
+             None | Some("") | Some("-1") => DEFAULT_MAX_SIZE,
+             Some(s) => {
+                 let n = parse_size(s).ok_or_else(|| format!("invalid size: '{s}'"))?;
+@@ -157,7 +161,7 @@ impl LogConfig {
+                 n
+             }
+         };
+-        let files = match self.config.get("max-file").map(String::as_str) {
++        let files = match opt("max-file") {
+             None | Some("") => DEFAULT_MAX_FILE,
+             Some(s) => {
+                 let n: i64 = s.parse().map_err(|_| format!("strconv.Atoi: parsing \"{s}\": invalid syntax"))?;
+@@ -245,6 +249,8 @@ pub struct Log {
+     size: u64,
+     buf: Vec<u8>,
+     flushed: Instant,
++    /// Nothing waits in `buf`.
++    at_once: bool,
+     /// `docker logs -f` readers, sent each record as it is kept.
+     followers: Vec<Follower>,
+     /// Kept in memory, not on disk (see `keep_in_memory`).
+@@ -291,6 +297,7 @@ impl Log {
+             size: 0,
+             buf: Vec::new(),
+             flushed: Instant::now(),
++            at_once: super::flags::get().is_some(),
+             followers: Vec::new(),
+             ring: None,
+         }
+@@ -340,7 +347,7 @@ impl Log {
+             encode(&mut self.buf, stream, time, line);
+             self.size += len;
+         }
+-        if self.buf.len() >= FLUSH_BYTES || self.flushed.elapsed() >= FLUSH_AFTER {
++        if self.buf.len() >= FLUSH_BYTES || self.at_once || self.flushed.elapsed() >= FLUSH_AFTER {
+             self.flush();
+         }
+     }
+diff --git a/crates/kiri/src/daemon/mirror.rs b/crates/kiri/src/daemon/mirror.rs
+index 7b6f49d..6b94854 100644
+--- a/crates/kiri/src/daemon/mirror.rs
++++ b/crates/kiri/src/daemon/mirror.rs
+@@ -106,13 +106,20 @@ pub fn port() -> Option<u16> {
+     LISTENING.get().copied().flatten().map(|l| l.port)
+ }
+ 
++/// This computer's loopback, for the mirror. In dockerd's place it is one
++/// nobody else looks at: what listens on 127.0.0.1 there may be passed on as
++/// a published port is (a WSL engine's, to Windows).
++fn loopback() -> &'static str {
++    if super::flags::get().is_some() { "127.0.47.91" } else { "127.0.0.1" }
++}
++
+ /// Reserves the loopback listener and returns its port so the Linux host
+ /// agent receives `mirror-port` before `Engine::boot` starts any container.
+ pub fn init_listener() -> Option<u16> {
+     LISTENING
+         .get_or_init(|| {
+             let wanted = if crate::flavor::dev() { DEV_PORT } else { PORT };
+-            let listener = TcpListener::bind(("127.0.0.1", wanted)).or_else(|_| TcpListener::bind(("127.0.0.1", 0))).ok()?;
++            let listener = TcpListener::bind((loopback(), wanted)).or_else(|_| TcpListener::bind((loopback(), 0))).ok()?;
+             let port = listener.local_addr().ok()?.port();
+             std::thread::Builder::new().name("kiri-build-mirror".into()).spawn(move || serve(listener)).ok()?;
+             crate::diag::info!("image mirror for builds", port = port);
+@@ -193,6 +200,10 @@ fn mirror_host(_networks: &super::network::Networks) -> String {
+ /// (and Windows' engine in WSL2) that's the default bridge's gateway, as
+ /// for `docker run`; 198.19.248.254 only leads anywhere in the Mac's VM.
+ pub fn host_addr(engine: &Engine) -> String {
++    // `--host-gateway-ip`: the host is not where the bridge is.
++    if let Some(ip) = super::flags::get().and_then(|f| f.host_gateway) {
++        return ip.to_string();
++    }
+     mirror_host(&engine.lock_net())
+ }
+ 
+@@ -339,7 +350,7 @@ pub fn upload_endpoint(engine: &Engine, host_net: bool) -> Option<String> {
+         }
+         return Some(format!("{}:{}", super::network::ip_str(gateway), listen.port));
+     }
+-    let addr = if cfg!(target_os = "linux") && host_net { "127.0.0.1".to_owned() } else { mirror_host(&engine.lock_net()) };
++    let addr = if cfg!(target_os = "linux") && host_net { loopback().to_owned() } else { mirror_host(&engine.lock_net()) };
+     Some(format!("{addr}:{}", listen.port))
+ }
+ 
+diff --git a/crates/kiri/src/daemon/mod.rs b/crates/kiri/src/daemon/mod.rs
+index 14f8ff8..fb68c1c 100644
+--- a/crates/kiri/src/daemon/mod.rs
++++ b/crates/kiri/src/daemon/mod.rs
+@@ -30,6 +30,10 @@ mod events;
+ mod filter;
+ mod filters;
+ mod gc;
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++pub mod flags;
++#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++mod remote;
+ pub(crate) mod gpu;
+ pub(crate) mod gpu_bridge;
+ mod ingest;
+@@ -311,7 +315,22 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+     // group access (`docker` when present), so containerized SDK clients
+     // whose numeric uid has no host account can connect via socket gid.
+     let access_group = std::env::var_os("KIRI_SOCKET_GROUP");
+-    let listener = bind_daemon_socket(&socket, access_group.as_deref()).map_err(|e| enrich_rofs(e, None))?;
++    // In dockerd's place the socket is its `--group`'s, as dockerd's is.
++    let given = flags::get();
++    let socket_group = given.map_or(access_group.as_deref(), |f| f.group.as_deref().map(std::ffi::OsStr::new));
++    let listener = bind_daemon_socket(&socket, socket_group).map_err(|e| enrich_rofs(e, None))?;
++    let more_sockets = given
++        .map_or(&[][..], |f| &f.sockets[1..])
++        .iter()
++        .map(|path| bind_daemon_socket(path, socket_group))
++        .collect::<io::Result<Vec<_>>>()?;
++    let remotes = match given.and_then(|f| f.tls.as_ref().map(|tls| (f, tls))) {
++        Some((f, tls)) => f.remotes.iter().map(|addr| remote::open(*addr, tls)).collect::<io::Result<Vec<_>>>()?,
++        None => Vec::new(),
++    };
++    if let Some(pidfile) = given.and_then(|f| f.pidfile.as_ref()) {
++        std::fs::write(pidfile, format!("{}\n", std::process::id()))?;
++    }
+     // On a Linux host (and WSL) containers that mount the engine's socket
+     // are given this one instead (binds.rs), so the API knows their
+     // connections by where they arrive (caller.rs). Made as the daemon's
+@@ -320,7 +339,7 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+     #[cfg(target_os = "linux")]
+     let for_containers = {
+         let path = caller::container_socket(&socket);
+-        let listener = bind_daemon_socket(&path, access_group.as_deref()).map_err(|e| enrich_rofs(e, None))?;
++        let listener = bind_daemon_socket(&path, socket_group).map_err(|e| enrich_rofs(e, None))?;
+         (listener, path)
+     };
+     #[cfg(target_os = "linux")]
+@@ -334,7 +353,7 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+     // connections are checked against the group when made and while open, so
+     // a member removed is let go at once, whatever the list still says.
+     #[cfg(target_os = "linux")]
+-    let gate = match &access_group {
++    let gate = match access_group.as_ref().filter(|_| given.is_none()) {
+         Some(group) => {
+             let mut gated = vec![socket.as_path(), for_containers.1.as_path()];
+             if let Some((_, ref home_path)) = extra_home {
+@@ -423,10 +442,12 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+     diag::info!("engine ready", version = env!("CARGO_PKG_VERSION"), ms = t0.elapsed().as_millis(), socket = format!("unix://{}", socket.display()));
+     // Settings → Storage moved the data and started this daemon on it.
+     storage::after_restart(&engine);
+-    // Crash files from earlier runs, if the person said they may go.
+-    diag::report::spawn_crash_sender(Duration::from_secs(30), Some(Duration::from_secs(6 * 3600)));
+-    // Check for newer releases every 6 hours from the core daemon.
+-    crate::update::spawn_daemon_recheck();
++    if given.is_none() {
++        // Crash files from earlier runs, if the person said they may go.
++        diag::report::spawn_crash_sender(Duration::from_secs(30), Some(Duration::from_secs(6 * 3600)));
++        // Check for newer releases every 6 hours from the core daemon.
++        crate::update::spawn_daemon_recheck();
++    }
+     // Container files in Finder, at ~/Kiri. A Linux host has them on its
+     // own disk already.
+     #[cfg(target_os = "macos")]
+@@ -453,7 +474,7 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+     {
+         diag::warn!("pinning kiri-init descriptor", error = e);
+     }
+-    let ctrd_socket = match containerd::start(engine.clone()) {
++    let ctrd_socket = if given.is_some() { None } else { Some(containerd::start(engine.clone())) }.and_then(|started| match started {
+         Ok(path) => {
+             diag::info!("containerd API", socket = format!("unix://{}", path.display()));
+             Some(path)
+@@ -462,7 +483,7 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+             diag::warn!("containerd API off", error = e);
+             None
+         }
+-    };
++    });
+     // One collector for Docker's images and containerd's namespaces: a
+     // blob a namespace holds outlives Docker's removal of its image.
+     engine.store.set_keeper(gc::keeper(&engine));
+@@ -490,8 +511,10 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+     // Kiri Dev leaves *.kiri.local and ports 80 and 443 to the installed
+     // Kiri, unless given ports of its own (Settings → Domains, or
+     // KIRI_HTTP_PORT and KIRI_HTTPS_PORT).
+-    let routers = !crate::flavor::dev() || domains::own_ports();
+-    if crate::flavor::dev() {
++    let routers = given.is_none() && (!crate::flavor::dev() || domains::own_ports());
++    if given.is_some() {
++        diag::info!("started in dockerd's place: no container domains, no containerd API");
++    } else if crate::flavor::dev() {
+         if !routers {
+             diag::info!(format!("{}: container domains off (ports in Settings → Domains turn them on)", crate::flavor::APP));
+         }
+@@ -562,6 +585,11 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+         if let Some(ref extra) = extra_sock {
+             let _ = std::fs::remove_file(extra);
+         }
++        if let Some(f) = flags::get() {
++            for path in f.sockets.iter().skip(1) {
++                let _ = std::fs::remove_file(path);
++            }
++        }
+         if let Some(ws) = WSL_SOCKETS.get() {
+             ws.remove_socket_files();
+         }
+@@ -582,11 +610,26 @@ pub fn run(_args: &[String]) -> io::Result<()> {
+         on_signal.shutdown();
+         // Give the guest a moment to power off before the VM is released.
+         std::thread::sleep(std::time::Duration::from_millis(50));
++        // Last: until it is gone, a daemon started in its place would find
++        // this one still at work.
++        if let Some(pidfile) = flags::get().and_then(|f| f.pidfile.as_ref()) {
++            let _ = std::fs::remove_file(pidfile);
++        }
+         std::process::exit(0);
+     })?;
+ 
++    for endpoint in remotes {
++        let engine = engine.clone();
++        remote::start(endpoint, open_conns_for(&caller::Caller::Host).clone(), move |conn| {
++            let _ = api::serve(conn, engine.clone(), caller::Caller::Host);
++        })?;
++    }
+     #[cfg(target_os = "linux")]
+     {
++        for extra_listener in more_sockets {
++            let (engine_extra, gate_extra) = (engine.clone(), gate.clone());
++            std::thread::Builder::new().name("kiri-api-more".into()).spawn(move || accept(&extra_listener, &engine_extra, &gate_extra, caller::Caller::Host))?;
++        }
+         if let Some((extra_listener, _)) = extra_home {
+             let (engine_extra, gate_extra) = (engine.clone(), gate.clone());
+             std::thread::Builder::new().name("kiri-api-home".into()).spawn(move || accept(&extra_listener, &engine_extra, &gate_extra, caller::Caller::Host))?;
+@@ -1160,6 +1203,10 @@ fn default_socket_access_with(
+ }
+ 
+ fn lookup_group_gid(group: &std::ffi::OsStr) -> io::Result<u32> {
++    // `--group=998`: a group of another distro's, which has no name here.
++    if let Some(gid) = group.to_str().and_then(|g| g.parse().ok()) {
++        return Ok(gid);
++    }
+     #[cfg(target_os = "linux")]
+     {
+         access::group_gid(group)
+diff --git a/crates/kiri/src/daemon/network.rs b/crates/kiri/src/daemon/network.rs
+index 4049b0e..a01af4a 100644
+--- a/crates/kiri/src/daemon/network.rs
++++ b/crates/kiri/src/daemon/network.rs
+@@ -198,6 +198,14 @@ impl Network {
+         self.internal && (opt_str(&self.options, GATEWAY_MODE4_OPT) == Some("isolated") || opt_str(&self.options, INHIBIT_IPV4_OPT).and_then(go_bool) == Some(true))
+     }
+ 
++    /// Its containers' MTU, where the network says one
++    /// (`--opt com.docker.network.driver.mtu=1400`) or the daemon was given
++    /// one for the networks people make; else it is every container's.
++    pub fn mtu(&self) -> Option<u32> {
++        let own = opt_str(&self.options, MTU_OPT).and_then(|v| v.parse().ok()).filter(|m| (68..=65535).contains(m));
++        own.or_else(|| super::flags::get()?.network_mtu.filter(|_| !self.builtin()))
++    }
++
+     pub fn builtin(&self) -> bool {
+         matches!(self.name.as_str(), "bridge" | "host" | "none")
+     }
+@@ -410,6 +418,8 @@ pub const BRIDGE_NAME_OPT: &str = "com.docker.network.bridge.name";
+ /// address a published port of this network binds when it names none itself.
+ pub const HOST_BINDING_OPT: &str = "com.docker.network.bridge.host_binding_ipv4";
+ 
++const MTU_OPT: &str = "com.docker.network.driver.mtu";
++
+ /// `--opt com.docker.network.bridge.enable_icc=false`: no traffic between
+ /// the network's containers, enforced by isolating each one's bridge port.
+ pub const ENABLE_ICC_OPT: &str = "com.docker.network.bridge.enable_icc";
+@@ -795,6 +805,9 @@ impl Networks {
+     /// container is using it: called on engine sleep/restart and when Windows'
+     /// host network list arrives after startup in WSL2.
+     pub fn refresh_default_bridge(&mut self) -> Option<([u8; 4], u8)> {
++        if super::flags::get().is_some_and(|f| f.bip.is_some()) {
++            return None;
++        }
+         #[allow(unused_mut)]
+         let mut routes = host_routes_from(&host_networks());
+         #[cfg(not(test))]
+@@ -815,7 +828,7 @@ impl Networks {
+         let was = b.subnet_str();
+         b.subnet = subnet;
+         b.prefix = prefix;
+-        b.gateway = [subnet[0], subnet[1], subnet[2], 1];
++        b.gateway = first_of(subnet);
+         crate::diag::info!("default bridge moved", from = was, to = b.subnet_str());
+         Some((subnet, prefix))
+     }
+@@ -920,12 +933,11 @@ impl Networks {
+                 let subnet = free_subnet(&taken, false)
+                     .or_else(|| s.no_ipv4.then(|| pick(None, &taken, false, &[])).flatten())
+                     .ok_or_else(|| match super::pool::custom() {
++                        _ if given_pools().is_some() => "all predefined address pools have been fully subnetted".to_owned(),
+                         Some(pool) => format!("no free subnet left in the container address pool {} (Settings -> Network -> Container addresses)", super::pool::cidr(pool)),
+                         None => "no free subnet left".to_owned(),
+                     })?;
+-                let mut gateway = subnet.0;
+-                gateway[3] = 1;
+-                (subnet, gateway)
++                (subnet, first_of(subnet.0))
+             }
+         };
+         let v6 = if s.ipv6 {
+@@ -1074,6 +1086,10 @@ fn pick_default_bridge(pool: Option<([u8; 4], u8)>, taken: &[([u8; 4], u8)], rou
+ }
+ 
+ fn default_bridge_subnet(taken: &[([u8; 4], u8)], host: &[HostNet]) -> io::Result<([u8; 4], u8)> {
++    // `--bip` says where, whatever else is there, as it does to dockerd.
++    if let Some((ip, prefix)) = super::flags::get().and_then(|f| f.bip) {
++        return Ok(((u32::from_be_bytes(ip) & mask4(prefix)).to_be_bytes(), prefix));
++    }
+     #[allow(unused_mut)]
+     let mut routes = host_routes_from(host);
+     #[cfg(not(test))]
+@@ -1089,9 +1105,21 @@ const NO_FREE_SUBNET: &str = "no free subnet for the default bridge: 172.17.0.0/
+ fn free_subnet(taken: &[([u8; 4], u8)], default_bridge: bool) -> Option<([u8; 4], u8)> {
+     let mut routes = host_routes_from(&host_networks());
+     routes.extend(super::pool::avoid());
++    if let Some(pools) = given_pools() {
++        return pick_given(pools, taken, &routes);
++    }
+     pick(super::pool::custom(), taken, default_bridge, &routes)
+ }
+ 
++/// `--default-address-pool`, if any was given.
++fn given_pools() -> Option<&'static [super::flags::Pool]> {
++    super::flags::get().map(|f| f.pools.as_slice()).filter(|p| !p.is_empty())
++}
++
++fn pick_given(pools: &[super::flags::Pool], taken: &[([u8; 4], u8)], routes: &[(u32, u32)]) -> Option<([u8; 4], u8)> {
++    pools.iter().flat_map(|p| p.blocks()).find(|b| is_free(*b, taken, routes))
++}
++
+ /// The first free subnet against `host`'s networks, as `free_subnet` does
+ /// against the live host's. Split out so tests can feed it a host.
+ fn free_subnet_with(taken: &[([u8; 4], u8)], default_bridge: bool, host: &[HostNet]) -> Option<([u8; 4], u8)> {
+@@ -1099,9 +1127,22 @@ fn free_subnet_with(taken: &[([u8; 4], u8)], default_bridge: bool, host: &[HostN
+     let mut routes = host_routes_from(host);
+     #[cfg(not(test))]
+     routes.extend(super::pool::avoid());
++    if let Some(pools) = given_pools() {
++        return pick_given(pools, taken, &routes);
++    }
+     pick(super::pool::custom(), taken, default_bridge, &routes)
+ }
+ 
++/// A network's first address: its gateway's.
++fn first_of(subnet: [u8; 4]) -> [u8; 4] {
++    (u32::from_be_bytes(subnet) + 1).to_be_bytes()
++}
++
++fn is_free(s: ([u8; 4], u8), taken: &[([u8; 4], u8)], routes: &[(u32, u32)]) -> bool {
++    let (net, mask) = (u32::from_be_bytes(s.0), mask4(s.1));
++    !taken.iter().any(|t| overlaps(*t, s)) && !routes.iter().any(|(rn, rm)| (net & rm) == *rn || (rn & mask) == net)
++}
++
+ fn host_routes_from(host: &[HostNet]) -> Vec<(u32, u32)> {
+     host.iter().map(|h| (h.net, h.mask)).collect()
+ }
+@@ -1113,10 +1154,7 @@ fn host_routes_from(host: &[HostNet]) -> Vec<(u32, u32)> {
+ /// default bridge's, which other networks take only when nothing else is
+ /// free.
+ fn pick(pool: Option<([u8; 4], u8)>, taken: &[([u8; 4], u8)], default_bridge: bool, routes: &[(u32, u32)]) -> Option<([u8; 4], u8)> {
+-    let free = |(s, p): &([u8; 4], u8)| {
+-        let (net, mask) = (u32::from_be_bytes(*s), mask4(*p));
+-        !taken.iter().any(|t| overlaps(*t, (*s, *p))) && !routes.iter().any(|(rn, rm)| (net & rm) == *rn || (rn & mask) == net)
+-    };
++    let free = |s: &([u8; 4], u8)| is_free(*s, taken, routes);
+     let Some(pool) = pool else {
+         let first = if default_bridge { 17 } else { 18 };
+         return (first..=31u8).map(|b| ([172, b, 0, 0], 16u8)).chain((0..=255u8).map(|c| ([10, 89, c, 0], 24u8))).find(free);
+@@ -1229,7 +1267,7 @@ impl Network {
+         let was = format!("{} ({} {} as {})", self.subnet_str(), if h.saved { "Docker keeps" } else { "on" }, h.dev, h.cidr());
+         self.subnet = s;
+         self.prefix = p;
+-        self.gateway = [s[0], s[1], s[2], 1];
++        self.gateway = first_of(s);
+         Ok(Some(was))
+     }
+ }
+@@ -1277,6 +1315,10 @@ fn host_networks() -> Vec<HostNet> {
+ /// very first start picks a subnet around what the host has.
+ #[cfg(target_os = "linux")]
+ fn docker_saved() -> Vec<HostNet> {
++    // In its place there is no dockerd to come back.
++    if super::flags::get().is_some() {
++        return Vec::new();
++    }
+     // daemon.json's data-root, else /var/lib/docker; the snap's own.
+     let root = std::fs::read("/etc/docker/daemon.json")
+         .ok()
+@@ -1865,6 +1907,41 @@ mod tests {
+         HostNet::new(dev, addr, mask4(prefix))
+     }
+ 
++    #[test]
++    fn given_pools_are_used_in_order_and_around_what_is_there() {
++        let pool = |c, prefix, size| super::super::flags::Pool { base: [192, 168, c, 0], prefix, size };
++        let pools = [pool(240, 25, 26), pool(250, 24, 24)];
++        assert_eq!(pick_given(&pools, &[], &[]), Some(([192, 168, 240, 0], 26)));
++        let mut taken = vec![([192, 168, 240, 0], 26)];
++        assert_eq!(pick_given(&pools, &taken, &[]), Some(([192, 168, 240, 64], 26)));
++        // The office network has the other half.
++        let office = [(u32::from_be_bytes([192, 168, 240, 64]), mask4(26))];
++        assert_eq!(pick_given(&pools, &taken, &office), Some(([192, 168, 250, 0], 24)));
++        taken.push(([192, 168, 250, 0], 24));
++        assert_eq!(pick_given(&pools, &taken, &office), None);
++        assert_eq!(first_of([192, 168, 240, 64]), [192, 168, 240, 65]);
++    }
++
++    #[test]
++    fn a_running_containers_address_is_not_given_to_another() {
++        let dir = std::env::temp_dir().join(format!("kiri-networks-retake-{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        let mut n = Networks::load(&dir).unwrap();
++        let made = n.create("auto", Settings { ipv6: true, ..Settings::default() }).unwrap();
++        for name in ["bridge", "auto"] {
++            let ip = n.allocate_avoiding(name, &[]).unwrap();
++            n.release(name, ip);
++            assert!(n.retake(name, ip), "{name}: neither is one a container may ask for an address on");
++            assert!(!n.retake(name, ip), "{name}: twice is one too many");
++            assert_ne!(n.allocate_avoiding(name, &[]).unwrap(), ip);
++        }
++        assert!(!n.retake("auto", [8, 8, 8, 8]) && !n.retake("gone", [8, 8, 8, 8]));
++        let mut ip = made.v6.unwrap().subnet;
++        ip[15] = 9;
++        assert!(n.retake6("auto", ip) && !n.retake6("auto", ip) && !n.retake6("bridge", ip));
++        std::fs::remove_dir_all(dir).unwrap();
++    }
++
+     #[test]
+     fn default_bridge_skips_a_subnet_an_interface_address_uses() {
+         // docker0 with 172.17.0.1/16 and no carrier, as in #489: its route
+diff --git a/crates/kiri/src/daemon/remote.rs b/crates/kiri/src/daemon/remote.rs
+new file mode 100644
+index 0000000..2261c94
+--- /dev/null
++++ b/crates/kiri/src/daemon/remote.rs
+@@ -0,0 +1,366 @@
++//! The Docker API over TCP (`--host=tcp://…`, flags.rs), for clients that
++//! show a certificate of the authority the daemon was given (`--tlsverify`).
++//!
++//! The API is served on Unix sockets (api.rs), and a request can take its
++//! connection over: `attach`, `exec`, a build's session. So each TLS
++//! connection gets a socket pair, the API serves one end, and a thread here
++//! carries bytes between the other and the network. Each side's end is
++//! passed on by itself: `docker exec -i` with its input at an end still
++//! reads its output.
++
++use std::io::{self, Read, Write};
++use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
++use std::os::fd::AsRawFd;
++use std::os::unix::net::UnixStream;
++use std::path::Path;
++use std::sync::Arc;
++use std::time::{Duration, Instant};
++
++use rustls::pki_types::pem::PemObject;
++use rustls::pki_types::{CertificateDer, PrivateKeyDer};
++use rustls::{RootCertStore, ServerConfig, ServerConnection};
++
++use super::flags::Tls;
++
++/// A client that has not shown its certificate by then is let go.
++const HANDSHAKE: Duration = Duration::from_secs(10);
++/// How long a client may take to read an answer's end once the API is done
++/// with it. Closed under it, the kernel would throw away what it had not
++/// read yet.
++const LINGER: Duration = Duration::from_secs(5);
++/// Bytes carried at a time, the most TLS puts in four records.
++const CHUNK: usize = 64 << 10;
++
++/// An address taken before the engine starts, so that one in use, or a
++/// certificate that can't be read, ends the start. Whoever connects waits.
++pub struct Endpoint {
++    listener: TcpListener,
++    config: Arc<ServerConfig>,
++}
++
++pub fn open(addr: SocketAddr, tls: &Tls) -> io::Result<Endpoint> {
++    let config = config(tls)?;
++    let listener = TcpListener::bind(addr).map_err(|e| io::Error::new(e.kind(), format!("{addr}: {e}")))?;
++    Ok(Endpoint { listener, config })
++}
++
++/// Lets the clients of its authority in; `serve` gets each one's
++/// connection, on a thread of its own.
++pub(super) fn start(Endpoint { listener, config }: Endpoint, cap: Arc<super::ConnCap>, serve: impl Fn(UnixStream) + Send + Sync + 'static) -> io::Result<()> {
++    let serve = Arc::new(serve);
++    std::thread::Builder::new().name("kiri-api-tls".into()).spawn(move || {
++        for conn in listener.incoming() {
++            let Ok(conn) = conn else { continue };
++            let Some(permit) = cap.try_acquire() else {
++                cap.warn_full();
++                continue;
++            };
++            let (config, serve) = (config.clone(), serve.clone());
++            let spawned = std::thread::Builder::new().name("kiri-tls".into()).spawn(move || {
++                let _permit = permit;
++                // A client that goes away, or was never let in, is its own
++                // affair; it was told in TLS.
++                let _ = carry(conn, config, move |plain| serve(plain));
++            });
++            if let Err(e) = spawned {
++                crate::diag::error!("cannot start a connection thread", error = e);
++            }
++        }
++    })?;
++    Ok(())
++}
++
++fn config(tls: &Tls) -> io::Result<Arc<ServerConfig>> {
++    let wrong = |path: &Path, why: &dyn std::fmt::Display| io::Error::other(format!("{}: {why}", path.display()));
++    let certs = |path: &Path| -> io::Result<Vec<CertificateDer<'static>>> {
++        let found: Vec<_> = CertificateDer::pem_file_iter(path).and_then(Iterator::collect).map_err(|e| wrong(path, &e))?;
++        if found.is_empty() { Err(wrong(path, &"holds no certificate")) } else { Ok(found) }
++    };
++    let mut roots = RootCertStore::empty();
++    for ca in certs(&tls.ca)? {
++        roots.add(ca).map_err(|e| wrong(&tls.ca, &e))?;
++    }
++    let provider = Arc::new(rustls::crypto::ring::default_provider());
++    let clients = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone()).build().map_err(|e| wrong(&tls.ca, &e))?;
++    let key = PrivateKeyDer::from_pem_file(&tls.key).map_err(|e| wrong(&tls.key, &e))?;
++    let mut config = ServerConfig::builder_with_provider(provider)
++        .with_safe_default_protocol_versions()
++        .map_err(io::Error::other)?
++        .with_client_cert_verifier(clients)
++        .with_single_cert(certs(&tls.cert)?, key)
++        .map_err(|e| wrong(&tls.cert, &e))?;
++    config.alpn_protocols = vec![b"http/1.1".to_vec()];
++    Ok(Arc::new(config))
++}
++
++/// One client's connection, from its greeting to its end. `serve` gets the
++/// API's end once the client is known.
++fn carry(mut tcp: TcpStream, config: Arc<ServerConfig>, serve: impl FnOnce(UnixStream) + Send + 'static) -> io::Result<()> {
++    let mut tls = ServerConnection::new(config).map_err(io::Error::other)?;
++    tcp.set_nodelay(true)?;
++    // Bounded here: a chunk goes in only once the last is out.
++    tls.set_buffer_limit(None);
++    let until = Instant::now() + HANDSHAKE;
++    while tls.is_handshaking() {
++        let left = until.saturating_duration_since(Instant::now());
++        if left.is_zero() {
++            return Err(io::ErrorKind::TimedOut.into());
++        }
++        tcp.set_read_timeout(Some(left))?;
++        tcp.set_write_timeout(Some(left))?;
++        // On a refusal this has sent the client why.
++        tls.complete_io(&mut tcp)?;
++    }
++    let (mut plain, api) = UnixStream::pair()?;
++    std::thread::Builder::new().name("kiri-api".into()).spawn(move || serve(api))?;
++    tcp.set_nonblocking(true)?;
++    plain.set_nonblocking(true)?;
++
++    // What the client sent and the API has not taken: more is read from the
++    // client only once it has, and more from the API only once the client
++    // has taken what there was. So neither can fill this process.
++    let (mut inbound, mut taken) = (Vec::with_capacity(CHUNK), 0);
++    let mut chunk = vec![0u8; CHUNK];
++    let (mut client_done, mut api_done) = (false, false);
++    loop {
++        // Everything that can move without waiting.
++        while taken < inbound.len() {
++            match plain.write(&inbound[taken..]) {
++                Ok(n) => taken += n,
++                Err(e) if would_block(&e) => break,
++                // The API is done with this client, whatever else it says.
++                Err(_) => {
++                    inbound.clear();
++                    taken = 0;
++                    client_done = true;
++                }
++            }
++        }
++        if taken == inbound.len() {
++            inbound.clear();
++            taken = 0;
++            match tls.reader().read(&mut chunk) {
++                Ok(0) if !client_done => {
++                    client_done = true;
++                    let _ = plain.shutdown(Shutdown::Write);
++                }
++                Ok(n) if n > 0 => {
++                    inbound.extend_from_slice(&chunk[..n]);
++                    continue;
++                }
++                Err(e) if !would_block(&e) && !client_done => {
++                    // Gone without a goodbye: its input has ended all the same.
++                    client_done = true;
++                    let _ = plain.shutdown(Shutdown::Write);
++                }
++                _ => {}
++            }
++        }
++        while tls.wants_write() {
++            match tls.write_tls(&mut tcp) {
++                Ok(_) => {}
++                Err(e) if would_block(&e) => break,
++                Err(e) => return Err(e),
++            }
++        }
++        if api_done && !tls.wants_write() {
++            break;
++        }
++
++        let wants_client = inbound.is_empty() && !client_done;
++        let mut fds = [
++            libc::pollfd {
++                fd: tcp.as_raw_fd(),
++                events: if wants_client { libc::POLLIN } else { 0 } | if tls.wants_write() { libc::POLLOUT } else { 0 },
++                revents: 0,
++            },
++            libc::pollfd {
++                fd: plain.as_raw_fd(),
++                events: if tls.wants_write() || api_done { 0 } else { libc::POLLIN } | if inbound.is_empty() { 0 } else { libc::POLLOUT },
++                revents: 0,
++            },
++        ];
++        // SAFETY: polls the two descriptors above, both open here.
++        if unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) } < 0 {
++            let e = io::Error::last_os_error();
++            if e.kind() == io::ErrorKind::Interrupted {
++                continue;
++            }
++            return Err(e);
++        }
++        const GONE: libc::c_short = libc::POLLHUP | libc::POLLERR;
++        if fds[0].revents & GONE != 0 && !wants_client {
++            // The client is gone in both directions: nobody reads the rest.
++            return Ok(());
++        }
++        if wants_client && fds[0].revents != 0 {
++            match tls.read_tls(&mut tcp) {
++                Ok(_) => {
++                    tls.process_new_packets().map_err(io::Error::other)?;
++                }
++                Err(e) if would_block(&e) => {}
++                Err(e) => return Err(e),
++            }
++        }
++        if fds[1].revents & (libc::POLLIN | GONE) != 0 && !tls.wants_write() && !api_done {
++            match plain.read(&mut chunk) {
++                Ok(0) => {
++                    api_done = true;
++                    tls.send_close_notify();
++                }
++                Ok(n) => tls.writer().write_all(&chunk[..n])?,
++                Err(e) if would_block(&e) => {}
++                Err(_) => api_done = true,
++            }
++        }
++    }
++    // The answer is sent. The client reads it and closes.
++    tcp.shutdown(Shutdown::Write)?;
++    tcp.set_nonblocking(false)?;
++    let until = Instant::now() + LINGER;
++    while !client_done {
++        let left = until.saturating_duration_since(Instant::now());
++        if left.is_zero() {
++            break;
++        }
++        tcp.set_read_timeout(Some(left))?;
++        if tcp.read(&mut chunk)? == 0 {
++            break;
++        }
++    }
++    Ok(())
++}
++
++fn would_block(e: &io::Error) -> bool {
++    matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use rustls::pki_types::ServerName;
++    use rustls::{ClientConfig, ClientConnection, StreamOwned};
++
++    struct Pki {
++        dir: std::path::PathBuf,
++        ca: rcgen::Issuer<'static, rcgen::KeyPair>,
++        ca_der: CertificateDer<'static>,
++    }
++
++    impl Pki {
++        fn new(name: &str) -> Pki {
++            let dir = std::env::temp_dir().join(format!("kiri-remote-{name}-{}", std::process::id()));
++            std::fs::create_dir_all(&dir).unwrap();
++            let key = rcgen::KeyPair::generate().unwrap();
++            let mut params = rcgen::CertificateParams::default();
++            params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
++            let cert = params.self_signed(&key).unwrap();
++            std::fs::write(dir.join("ca.pem"), cert.pem()).unwrap();
++            let ca_der = cert.der().clone();
++            Pki { ca: rcgen::Issuer::new(params, key), dir, ca_der }
++        }
++
++        fn issue(&self) -> (String, String) {
++            let key = rcgen::KeyPair::generate().unwrap();
++            let mut params = rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()]).unwrap();
++            params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth, rcgen::ExtendedKeyUsagePurpose::ClientAuth];
++            (params.signed_by(&key, &self.ca).unwrap().pem(), key.serialize_pem())
++        }
++
++        fn server(&self) -> Arc<ServerConfig> {
++            let (cert, key) = self.issue();
++            std::fs::write(self.dir.join("cert.pem"), cert).unwrap();
++            std::fs::write(self.dir.join("key.pem"), key).unwrap();
++            config(&Tls { ca: self.dir.join("ca.pem"), cert: self.dir.join("cert.pem"), key: self.dir.join("key.pem") }).unwrap()
++        }
++
++        /// A client that trusts this authority, with a certificate or none.
++        fn client(&self, addr: SocketAddr, identity: Option<(String, String)>) -> StreamOwned<ClientConnection, TcpStream> {
++            let mut roots = RootCertStore::empty();
++            roots.add(self.ca_der.clone()).unwrap();
++            let builder = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_root_certificates(roots);
++            let config = match identity {
++                Some((cert, key)) => builder
++                    .with_client_auth_cert(vec![CertificateDer::from_pem_slice(cert.as_bytes()).unwrap()], PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap())
++                    .unwrap(),
++                None => builder.with_no_client_auth(),
++            };
++            let conn = ClientConnection::new(Arc::new(config), ServerName::try_from("127.0.0.1").unwrap()).unwrap();
++            StreamOwned::new(conn, TcpStream::connect(addr).unwrap())
++        }
++    }
++
++    impl Drop for Pki {
++        fn drop(&mut self) {
++            let _ = std::fs::remove_dir_all(&self.dir);
++        }
++    }
++
++    /// Carries one connection to `serve`, and gives where to connect.
++    fn one(config: Arc<ServerConfig>, serve: impl FnOnce(UnixStream) + Send + 'static) -> (SocketAddr, std::thread::JoinHandle<io::Result<()>>) {
++        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++        let addr = listener.local_addr().unwrap();
++        (addr, std::thread::spawn(move || carry(listener.accept().unwrap().0, config, serve)))
++    }
++
++    #[test]
++    fn input_ends_by_itself_and_the_answer_still_comes_whole() {
++        let pki = Pki::new("half-close");
++        const SIZE: usize = 5 << 20;
++        let (addr, server) = one(pki.server(), |mut api| {
++            let mut got = Vec::new();
++            api.read_to_end(&mut got).unwrap();
++            // The client's end is reached before a byte is answered.
++            assert_eq!(got.len(), SIZE);
++            got.reverse();
++            api.write_all(&got).unwrap();
++        });
++        let sent: Vec<u8> = (0..SIZE).map(|i| (i * 7 % 251) as u8).collect();
++        let mut client = pki.client(addr, Some(pki.issue()));
++        client.write_all(&sent).unwrap();
++        client.conn.send_close_notify();
++        client.flush().unwrap();
++        let mut back = Vec::new();
++        client.read_to_end(&mut back).unwrap();
++        back.reverse();
++        assert!(back == sent, "{} of {SIZE} bytes came back", back.len());
++        drop(client);
++        server.join().unwrap().unwrap();
++    }
++
++    #[test]
++    fn both_directions_at_once() {
++        let pki = Pki::new("duplex");
++        let (addr, server) = one(pki.server(), |api| {
++            let mut from = api.try_clone().unwrap();
++            let mut to = api;
++            io::copy(&mut from, &mut to).unwrap();
++        });
++        let mut client = pki.client(addr, Some(pki.issue()));
++        for i in 0..200u32 {
++            let line = [i.to_le_bytes(); 300].concat();
++            client.write_all(&line).unwrap();
++            let mut back = vec![0; line.len()];
++            client.read_exact(&mut back).unwrap();
++            assert_eq!(back, line);
++        }
++        client.conn.send_close_notify();
++        client.flush().unwrap();
++        assert_eq!(client.read(&mut [0; 8]).unwrap(), 0);
++        drop(client);
++        server.join().unwrap().unwrap();
++    }
++
++    #[test]
++    fn only_this_authoritys_clients_reach_the_api() {
++        let (pki, other) = (Pki::new("ours"), Pki::new("theirs"));
++        let config = pki.server();
++        for identity in [None, Some(other.issue())] {
++            let (addr, server) = one(config.clone(), |_| panic!("the API was reached"));
++            let mut client = pki.client(addr, identity);
++            let _ = client.write_all(b"GET /info HTTP/1.1\r\n\r\n");
++            assert!(client.read(&mut [0; 8]).is_err(), "the client is told");
++            assert!(server.join().unwrap().is_err());
++        }
++    }
++}
+diff --git a/crates/kiri/src/guest.rs b/crates/kiri/src/guest.rs
+index dc2d294..045dfbe 100644
+--- a/crates/kiri/src/guest.rs
++++ b/crates/kiri/src/guest.rs
+@@ -598,6 +598,10 @@ pub(crate) fn validate_store_id(store_id: &str) -> io::Result<String> {
+ /// onto `/var/lib/kiri`. None when using the default folder or `KIRI_DATA_DIR`.
+ #[cfg(target_os = "linux")]
+ fn linux_agent_data() -> io::Result<Option<PathBuf>> {
++    // In dockerd's place everything is under its --data-root.
++    if let Some(root) = crate::daemon::flags::get().and_then(|f| f.data_root.as_ref()) {
++        return Ok(Some(root.join("agent")));
++    }
+     if std::env::var_os("KIRI_DATA_DIR").is_some() {
+         return Ok(None);
+     }
+diff --git a/crates/kiri/src/main.rs b/crates/kiri/src/main.rs
+index 99b5c72..9b5ee68 100644
+--- a/crates/kiri/src/main.rs
++++ b/crates/kiri/src/main.rs
+@@ -231,7 +231,7 @@ const WINDOWS_DAEMON_ERROR: &str = "on Windows, Kiri's engine runs in WSL withou
+ 
+ const START_USAGE: &str = "usage: kiri start                 start Kiri after a Stop (the window's Start)";
+ #[cfg(unix)]
+-const DAEMON_USAGE: &str = "usage: kiri daemon";
++const DAEMON_USAGE: &str = "usage: kiri daemon\n       kiri daemon --host=unix:///path [--host=tcp://address:port --tlsverify --tlscacert=... --tlscert=... --tlskey=...] [--data-root=...] [--config-file=...] [--pidfile=...] [--group=...] [--bip=...] [--default-address-pool=...] [--default-network-opt=...] [--host-gateway-ip=...] [--mtu=...] [--log-opt=...]\n\nWith flags it takes dockerd's place: they mean what they mean to dockerd.";
+ #[cfg(unix)]
+ const RAW_USAGE: &str = "usage: kiri raw run [--rm] [-e KEY=VALUE]... [-u USER] [-w DIR] [--timings] IMAGE [COMMAND...]\n       kiri raw pull <image> | raw images | raw rmi <image>...";
+ #[cfg(any(target_os = "macos", target_os = "linux", test))]
+@@ -538,12 +538,19 @@ fn main() -> ExitCode {
+     {
+         let asking_help = args.iter().any(|a| matches!(a.as_str(), "-h" | "--help"))
+             || matches!(args.get(1).map(String::as_str), Some("help"));
++        // Before the log is opened, whose place they decide.
++        if matches!(args.first().map(String::as_str), Some("daemon")) && args.len() > 1 && !asking_help
++            && let Err(e) = daemon::flags::take(&args[1..])
++        {
++            eprintln!("kiri daemon: {e}");
++            return ExitCode::FAILURE;
++        }
+         #[cfg(all(target_os = "linux", feature = "window"))]
+         if !asking_help && matches!(args.first().map(String::as_str), Some("ui")) {
+             fontconfig::reexec_if_bypassed(&raw_args);
+         }
+         diag::init(match args.first().map(String::as_str) {
+-            Some("daemon") if !asking_help && args.len() == 1 => diag::Part::Daemon,
++            Some("daemon") if !asking_help => diag::Part::Daemon,
+             // Only a build with the window: elsewhere `kiri ui` is a plain
+             // command whose message must reach the terminal, not the log's pipe.
+             #[cfg(any(target_os = "macos", all(target_os = "linux", feature = "window")))]
+@@ -562,8 +569,6 @@ fn main() -> ExitCode {
+             {
+                 println!("{DAEMON_USAGE}");
+                 Ok(())
+-            } else if !rest.is_empty() {
+-                Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, DAEMON_USAGE))
+             } else {
+                 daemon::run(rest)
+             }

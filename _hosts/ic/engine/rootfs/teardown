@@ -6,6 +6,8 @@
 # only when docker0 is ours, since a person's own dockerd in another distro would be using the same ones.
 set +e
 pkill dockerd 2>/dev/null
+# engined where it runs in dockerd's place, and engined-init, which takes its containers' networks out as it ends.
+pkill engined 2>/dev/null
 # The keeper holds its lock (fd 9 on keeper.lock) until dockerd has ended and it has stopped its helpers: waiting for the
 # lock is waiting for exactly that, where a fixed two seconds was a guess. Bounded, and a rootfs without flock waits
 # the old two seconds.

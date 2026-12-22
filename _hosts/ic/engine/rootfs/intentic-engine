@@ -1,5 +1,5 @@
 #!/bin/sh
-# Foreground keeper: dockerd for the intentic-engine WSL distro. Started by `ic engine start` on Windows, which writes
+# Foreground keeper: dockerd, or engined in its place, for the intentic-engine WSL distro. Started by `ic engine start` on Windows, which writes
 # this file into the distro before every start (engine/windows.rs `KEEPER`), so a change here ships with ic.
 set -eu
 
@@ -70,11 +70,13 @@ background() {
   echo "$!" >"$STATE/$name.pid"
 }
 
-# Ends a loop `background` started, and what it is waiting on: a killed shell leaves its child running.
+# Ends a loop `background` started, and what it is waiting on: a killed shell leaves its child running. `alone` leaves
+# what it started.
 end_background() {
   if pid_alive "$STATE/$1.pid" intentic-engine; then
     loop="$(cat "$STATE/$1.pid")"
-    children="$(pgrep -P "$loop" 2>/dev/null || true)"
+    children=""
+    [ "${2:-}" = "alone" ] || children="$(pgrep -P "$loop" 2>/dev/null || true)"
     # shellcheck disable=SC2086
     kill "$loop" $children 2>/dev/null || true
   fi
@@ -221,6 +223,22 @@ if [ ! -f "$TLS_DIR/server-cert.pem" ]; then
   exit 1
 fi
 
+# WHICH DAEMON (`ic engine daemon`, src/engine/daemon.rs). dockerd, or engined: our fork of Kiri (engine/daemon), which
+# speaks dockerd's API, takes its flags and starts a container in a tenth of the time. Each keeps its own images,
+# volumes and containers and sees nothing of the other's. The choice without its binaries is an engine that does not
+# start: dockerd would come up with none of the sandboxes made on engined.
+DAEMON="$(cat /etc/intentic-engine/daemon 2>/dev/null || true)"
+case "$DAEMON" in
+  engined)
+    if [ ! -x /usr/local/bin/engined ] || [ ! -x /usr/local/bin/engined-init ]; then
+      say "this engine runs engined, and its binaries are not in /usr/local/bin: \`ic engine daemon\` puts them there, or goes back to dockerd"
+      exit 1
+    fi
+    ;;
+  *) DAEMON=dockerd ;;
+esac
+echo "$DAEMON" >"$STATE/daemon"
+
 # Docker's own 172.17.0.0/16 is the range VPNs and office networks most often route, and the routes of this PC's network
 # are copied into the namespace too (pasta): the bridge and the networks dockerd makes come from a rarely used range.
 # The image store: the containerd one, as Docker Desktop's and every fresh Docker 29's, for a new engine. Not overlay2,
@@ -229,13 +247,16 @@ fi
 # keeps an image twice (its compressed layers and their snapshots), as Docker Desktop does, and gives an image the ID
 # Docker Desktop gives it. An engine that already holds images on overlay2 (1.1.0's, and 1.2.0's before this) keeps
 # them there.
-STORE=""
-if [ -d /var/lib/docker/image/overlay2 ]; then
-  STORE="--storage-driver=overlay2"
+DAEMON_DATA="/var/lib/docker"
+if [ "$DAEMON" = "engined" ]; then
+  # On the same disk (use_data_disk). engined writes no pid file unless it is told where.
+  DAEMON_DATA="/var/lib/intentic-engine/engined --pidfile=/var/run/docker.pid"
+elif [ -d /var/lib/docker/image/overlay2 ]; then
+  DAEMON_DATA="$DAEMON_DATA --storage-driver=overlay2"
 fi
 DOCKERD_ARGS="--host=unix:///var/run/docker.sock --host=tcp://127.0.0.1:${PORT} --tlsverify \
   --tlscacert=$TLS_DIR/ca.pem --tlscert=$TLS_DIR/server-cert.pem --tlskey=$TLS_DIR/server-key.pem \
-  --data-root=/var/lib/docker $STORE \
+  --data-root=$DAEMON_DATA \
   --bip=192.168.239.1/24 --default-address-pool=base=192.168.240.0/20,size=26 \
   --log-opt=max-size=20m --log-opt=max-file=3"
 
@@ -255,6 +276,8 @@ if [ ! -f /etc/docker/daemon.json ]; then
   DOCKERD_ARGS="$DOCKERD_ARGS --config-file=$CONFIG"
 else
   CONFIG=""
+  # Where dockerd looks by itself.
+  [ "$DAEMON" = "dockerd" ] || DOCKERD_ARGS="$DOCKERD_ARGS --config-file=/etc/docker/daemon.json"
 fi
 
 # CONTAINERS THAT OUTLIVE DOCKERD (live-restore). Without it a dockerd that crashed took every sandbox with it: the next
@@ -264,9 +287,10 @@ fi
 #   network than the one the containers left running are on, so there it must end them and start them again, which is
 #   what a dockerd without live-restore does.
 # - Not on an engine in swarm mode, where dockerd refuses to start with it.
+# engined has it too. Its containers outlive a crash whatever this says; it decides only what a planned stop does.
 keep_containers() {
   [ -n "$CONFIG" ] || return 0
-  [ ! -s /var/lib/docker/swarm/docker-state.json ] || return 0
+  [ "$DAEMON" = "engined" ] || [ ! -s /var/lib/docker/swarm/docker-state.json ] || return 0
   write_config true
 }
 
@@ -434,6 +458,7 @@ start_sound() {
 # hook it falls through to AMD's CDI driver: "failed to discover GPU vendor from CDI", or "AMD CDI spec not found".
 # So the keeper writes the spec nvidia-ctk's WSL mode would write, minus its hooks (the device node, the driver
 # libraries mounted where WSL keeps them, nvidia-smi on the PATH), and a hook stub that this spec never calls.
+# engined serves `--gpus=all` from the same spec, so a container gets the GPU alike on both daemons.
 # (2026-11-03) The spec names where the libraries are (INTENTIC_GPU_LIBRARY_PATH) and does NOT put them on the
 # container's LD_LIBRARY_PATH. With them there, every process in a sandbox (the daemon, every agent shell, its
 # browsers) loaded Mesa's d3d12 driver and rendered on the owner's display GPU unasked: 65 conversations on rog did,
@@ -647,16 +672,21 @@ listening_ports() {
     | while read -r hex; do printf '%d\n' "0x$hex"; done
 }
 
+# Where a forward goes. One that finds nobody there tries on for five seconds: the daemon is being replaced, and a client
+# that waits for the next one is better off than one that is turned away.
+FORWARD_TO="TCP:127.0.0.1"
+FORWARD_HOW="netns=$NS_NAME,retry=100,interval=0.05"
+
 start_forward() {
   port="$1"
-  socat -d0 TCP-LISTEN:"$port",bind=127.0.0.1,reuseaddr,fork TCP:127.0.0.1:"$port",netns="$NS_NAME" \
+  socat -d0 TCP-LISTEN:"$port",bind=127.0.0.1,reuseaddr,fork "$FORWARD_TO:$port,$FORWARD_HOW" \
     </dev/null >/dev/null 2>>/var/log/intentic-forwards.log 3>&- 9>&- &
   pid=$!
   echo "$pid" >"$FORWARDS/$port"
   # ::1 too, as Docker publishes on [::] beside 0.0.0.0: a client that tries `localhost` as ::1 first finds it there.
   # Best effort, never retried: a distro without IPv6 loopback just has the 127.0.0.1 one.
   if [ -n "$IPV6_LOOPBACK" ]; then
-    socat -d0 TCP6-LISTEN:"$port",bind=[::1],ipv6only=1,reuseaddr,fork TCP:127.0.0.1:"$port",netns="$NS_NAME" \
+    socat -d0 TCP6-LISTEN:"$port",bind=[::1],ipv6only=1,reuseaddr,fork "$FORWARD_TO:$port,$FORWARD_HOW" \
       </dev/null >/dev/null 2>/dev/null 3>&- 9>&- &
     echo "$!" >"$FORWARDS/$port.6"
   fi
@@ -708,25 +738,32 @@ forward_ports() {
     fi
     recently_failed "$port" || start_forward "$port"
   done
+  gone=""
   for held in "$FORWARDS"/*; do
     [ -f "$held" ] || continue
     port="${held##*/}"
     case "$port" in *.*) continue ;; esac
-    case " $(echo $ports) " in
-      *" $port "*) ;;
-      *)
-        kill "$(cat "$held")" 2>/dev/null
-        pid_alive "$held.6" socat && kill "$(cat "$held.6")" 2>/dev/null
-        rm -f "$held" "$held.6"
-        ;;
-    esac
+    case " $(echo $ports) " in *" $port "*) ;; *) gone="$gone $port" ;; esac
+  done
+  unsure=""
+  [ -n "$gone" ] || return 0
+  # A daemon that crashed or is being replaced takes its listeners along, and the next one has them back before it
+  # answers: until one does, a port that is not there says nothing, and its forward stays.
+  case "$(engine_api /_ping)" in *OK*) ;; *) unsure=1; return 0 ;; esac
+  ports="$(listening_ports || true)"
+  for port in $gone; do
+    case " $(echo $ports) " in *" $port "*) continue ;; esac
+    held="$FORWARDS/$port"
+    kill "$(cat "$held")" 2>/dev/null
+    pid_alive "$held.6" socat && kill "$(cat "$held.6")" 2>/dev/null
+    rm -f "$held" "$held.6"
   done
 }
 
 # Looks when something wakes it, once more a second later (dockerd reports a container's end before its port is let go),
 # and then not until the next event. Two things have no event, and are looked for at an interval while they last: the
 # ports a container on the engine's own network opens (`--network=host`), every second, and one this distro's loopback
-# already has, every ten.
+# already has, every ten. A daemon that is away is looked for every second too.
 keep_forwards() {
   # A loop that must outlast every command in it that fails (a forward already gone when it is stopped, a scan that
   # finds nothing): not one of them ends it.
@@ -738,7 +775,7 @@ keep_forwards() {
   # Both ways, so the FIFO always has a reader and a writer.
   exec 3<>"$WAKE"
   woken=1
-  # allow(product-polling): blocks on the FIFO until an event; an interval only while a host-network container runs (its listeners have no event) or a port could not be bound.
+  # allow(product-polling): blocks on the FIFO until an event; an interval only while a host-network container runs (its listeners have no event), the daemon is away or a port could not be bound.
   while :; do
     forward_ports
     link_homes
@@ -748,7 +785,7 @@ keep_forwards() {
       woken=""
       again=1
       case "$(engine_api "$ON_HOST_NETWORK")" in *'[{'*) host_network=1 ;; *) host_network="" ;; esac
-    elif [ -n "$host_network" ]; then
+    elif [ -n "$host_network$unsure" ]; then
       again=1
     elif ls "$FORWARDS"/*.failed >/dev/null 2>&1; then
       again=10
@@ -772,11 +809,11 @@ start_forwards() {
   background distros-watch watch_distros
 }
 
-# The loops that end with the keeper whoever comes next. pasta can go on under another one.
+# The loops that end with the keeper whoever comes next. pasta and the forwards can go on under another one.
 stop_loops() {
   end_background dockerd-watch
   end_background distros-watch
-  end_background forwarding
+  end_background forwarding alone
   end_background disk
 }
 
@@ -796,21 +833,32 @@ stop_helpers() {
 # network does too.
 stop_leftovers() {
   stop_loops
-  if pid_alive /var/run/docker.pid dockerd; then
-    say "stopping the dockerd an earlier keeper left running"
+  if daemon_alive; then
+    say "stopping the daemon an earlier keeper left running"
     kill "$(cat /var/run/docker.pid)" 2>/dev/null || true
     waited=0
     # allow(product-polling): the leftover dockerd is no child of this shell, so its exit cannot be waited on; looked at once a second, thirty seconds at most, before it is killed outright.
-    while pid_alive /var/run/docker.pid dockerd && [ "$waited" -lt 30 ]; do
+    while daemon_alive && [ "$waited" -lt 30 ]; do
       sleep 1
       waited=$((waited + 1))
     done
-    if pid_alive /var/run/docker.pid dockerd; then
+    if daemon_alive; then
       kill -KILL "$(cat /var/run/docker.pid)" 2>/dev/null || true
     fi
   fi
   # A dockerd that was killed leaves its pid file, and the next one refuses to start over a pid that still answers.
   rm -f /var/run/docker.pid
+  # Containers the other daemon left running: this one cannot take them over, and they hold its addresses and ports.
+  if [ "$DAEMON" = "engined" ]; then
+    # Only where there are some: end_containers ends every containerd shim too, and a sandbox on engined has its own.
+    ! grep -qs 'populated 1' /sys/fs/cgroup/docker/cgroup.events || end_containers
+  else
+    end_engined_containers
+  fi
+}
+
+daemon_alive() {
+  pid_alive /var/run/docker.pid dockerd || pid_alive /var/run/docker.pid engined
 }
 
 # What an engine that ran in WSL's shared network before (1.0.0, or a fallback run) left there: its loopback rule, its
@@ -864,12 +912,35 @@ uptime_seconds() {
 # left 82 MB in the two after a few image loads, and this 41, for a tenth more CPU while an image loads and none idle.
 HEAP_GROWTH=40
 
+# The daemon in this process's place, so the pid is its own.
+daemon() {
+  if [ "$DAEMON" = "engined" ]; then
+    set -- engined daemon "$@"
+  else
+    export GOGC="$HEAP_GROWTH"
+    set -- dockerd "$@"
+  fi
+  if [ "$(cat "$STATE/network")" = "isolated" ]; then
+    set -- nsenter -n"$NS" "$@"
+  fi
+  exec "$@"
+}
+
+# The code the keeper ends with for a daemon that ended with $1. 3 to 6 are the keeper's own, which `ic engine start` puts
+# into words, so a daemon that happens to end with one of them has just failed.
+as_ours() {
+  case "$1" in
+    3 | 4 | 5 | 6) echo 1 ;;
+    *) echo "$1" ;;
+  esac
+}
+
 run_dockerd() {
   while :; do
     began="$(uptime_seconds)"
     # shellcheck disable=SC2086
-    GOGC="$HEAP_GROWTH" nsenter -n"$NS" dockerd $DOCKERD_ARGS --host-gateway-ip="$HOST_ALIAS" --mtu="$MTU" \
-      --default-network-opt=bridge=com.docker.network.driver.mtu="$MTU" </dev/null >>"$LOG" 2>&1 9>&- &
+    ( exec 9>&-; daemon $DOCKERD_ARGS --host-gateway-ip="$HOST_ALIAS" --mtu="$MTU" \
+      --default-network-opt=bridge=com.docker.network.driver.mtu="$MTU" ) </dev/null >>"$LOG" 2>&1 &
     DOCKERD=$!
     # Waited on rather than run in the foreground, so a stop asked of the keeper reaches dockerd at once (a trap waits
     # for a foreground child), and pasta and the forwards end with it.
@@ -878,15 +949,15 @@ run_dockerd() {
     [ "$status" -ne 0 ] || return 0
     ran=$(($(uptime_seconds) - began))
     [ "$ran" -ge "$LEAST_RUN_SECONDS" ] || return "$status"
-    say "dockerd ended by itself after $ran seconds (exit $status); starting it again, the sandboxes run on"
+    say "$DAEMON ended by itself after $ran seconds (exit $status); starting it again, the sandboxes run on"
   done
 }
 
 # USR1, from `ic engine update`: ic has written the next keeper and Docker's next binaries, and both take over here.
-# dockerd ends and leaves the containers running, pasta stays as it is, and this process becomes the next keeper, which
-# starts the next dockerd. A published port is away for the second or two that takes, since docker-proxy ends with
-# dockerd. A dockerd without live-restore (swarm, a daemon.json of the person's own) would take the containers with it,
-# so ic asks for this only when it has read that this one has it.
+# dockerd ends and leaves the containers running, pasta and the forwards stay as they are, and this process becomes the
+# next keeper, which starts the next dockerd. A new connection to a published port waits for that one; an open one ends
+# with dockerd, whose docker-proxy carried it. A dockerd without live-restore (swarm, a daemon.json of the person's own)
+# would take the containers with it, so ic asks for this only when it has read that this one has it.
 hand_over() {
   # Caught rather than ignored: what is ignored here stays so through the exec, and the next keeper could not trap it.
   trap : USR1
@@ -909,7 +980,7 @@ isolated() {
   keep_containers
   start_disk_watch
   start_sound
-  say "dockerd in its own network namespace ($NS_NAME), API on 127.0.0.1:$PORT"
+  say "$DAEMON in its own network namespace ($NS_NAME), API on 127.0.0.1:$PORT"
   trap 'stop_helpers' EXIT
   trap 'end_dockerd_in_order "$DOCKERD"; wait "$DOCKERD" || true; stop_helpers; exit 143' INT TERM
   trap 'hand_over' USR1
@@ -937,10 +1008,24 @@ end_containers() {
   pkill -KILL -x containerd-shim 2>/dev/null || true
 }
 
+# engined's containers end with their parent, engined-init, which takes its networks out as it goes.
+end_engined_containers() {
+  pkill -TERM -x engined-init 2>/dev/null || return 0
+  say "ending the containers engined left running"
+  waited=0
+  # allow(product-polling): engined-init is no child of this shell, so its exit cannot be waited on; looked at ten times a second, twenty seconds at most, before it is killed outright.
+  while pgrep -x engined-init >/dev/null 2>&1 && [ "$waited" -lt 200 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  pkill -KILL -x engined-init 2>/dev/null || true
+}
+
 shared() {
   # What an earlier keeper or an isolated() that did not work out left: neither pasta nor a forward has a use here.
   stop_helpers
   end_containers
+  end_engined_containers
   rm -f /var/run/intentic-engine.refused
   if ip addr show dev docker0 2>/dev/null | grep -q 'inet ' \
     && ! ip addr show dev docker0 2>/dev/null | grep -q 'inet 192\.168\.239\.1/'; then
@@ -958,12 +1043,12 @@ shared() {
   # A child waited on, not exec'd: the keeper keeps the lock while dockerd runs, and dockerd's own children (containerd's
   # shims outlive it) do not inherit it.
   # shellcheck disable=SC2086
-  dockerd $DOCKERD_ARGS </dev/null >>"$LOG" 2>&1 9>&- &
+  ( exec 9>&-; daemon $DOCKERD_ARGS ) </dev/null >>"$LOG" 2>&1 &
   DOCKERD=$!
   trap 'kill -TERM "$DOCKERD" 2>/dev/null; wait "$DOCKERD" || true; end_background disk; exit 143' INT TERM
   status=0
   wait "$DOCKERD" || status=$?
-  exit "$status"
+  exit "$(as_ours "$status")"
 }
 
 # Which network this run uses is decided afresh: a file from an earlier keeper in the same distro session says nothing.
@@ -976,6 +1061,6 @@ isolated_status=0
 isolated || isolated_status=$?
 if [ "$(cat "$STATE/network" 2>/dev/null)" = "isolated" ]; then
   # dockerd ran in its own namespace and has ended: the keeper ends with it, as it always has.
-  exit "$isolated_status"
+  exit "$(as_ours "$isolated_status")"
 fi
 shared
