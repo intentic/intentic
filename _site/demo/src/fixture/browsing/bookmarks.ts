@@ -5,7 +5,7 @@ import type { BookmarkAdd, BookmarkChanged, BookmarkEdit, BookmarkMove, Bookmark
 // of the visit, and is pushed as the daemon pushes it (`bookmarks`), so the star, the bar and the manager agree.
 
 // A site's icon: a rounded square in its colour with its letter, as small as a tab's.
-const icon = (letter: string, colour: string): string =>
+export const siteIcon = (letter: string, colour: string): string =>
     `data:image/svg+xml;base64,${btoa(
         `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${colour}"/><text x="8" y="12" font-family="sans-serif" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">${letter}</text></svg>`,
     )}`;
@@ -15,8 +15,8 @@ const at = Date.now();
 
 const seed = (): BookmarkNode[] => [
     { id: `bar`, kind: `folder`, title: `Bookmarks bar`, added: at - 90 * DAY },
-    { id: `bk-fritz`, kind: `url`, title: `FRITZ!Box`, url: `http://192.168.0.168/`, parent: `bar`, added: at - 60 * DAY, favicon: icon(`F`, `#d9372b`) },
-    { id: `bk-gh`, kind: `url`, title: `GitHub`, url: `https://github.com/`, parent: `bar`, added: at - 50 * DAY, favicon: icon(`G`, `#24292f`) },
+    { id: `bk-fritz`, kind: `url`, title: `FRITZ!Box`, url: `http://192.168.0.168/`, parent: `bar`, added: at - 60 * DAY, favicon: siteIcon(`F`, `#d9372b`) },
+    { id: `bk-gh`, kind: `url`, title: `GitHub`, url: `https://github.com/`, parent: `bar`, added: at - 50 * DAY, favicon: siteIcon(`G`, `#24292f`) },
     { id: `bk-work`, kind: `folder`, title: `Work`, parent: `bar`, added: at - 40 * DAY },
     {
         id: `bk-prs`,
@@ -25,13 +25,13 @@ const seed = (): BookmarkNode[] => [
         url: `https://github.com/intentic/intentic/pulls`,
         parent: `bk-work`,
         added: at - 30 * DAY,
-        favicon: icon(`G`, `#24292f`),
+        favicon: siteIcon(`G`, `#24292f`),
     },
-    { id: `bk-stripe`, kind: `url`, title: `Stripe dashboard`, url: `https://dashboard.stripe.com/`, parent: `bk-work`, added: at - 20 * DAY, favicon: icon(`S`, `#635bff`) },
-    { id: `bk-vue`, kind: `url`, title: `Vue.js guide`, url: `https://vuejs.org/guide/introduction.html`, parent: `bar`, added: at - 10 * DAY, favicon: icon(`V`, `#42b883`) },
-    { id: `bk-hn`, kind: `url`, title: `Hacker News`, url: `https://news.ycombinator.com/`, parent: `bar`, added: at - 5 * DAY, favicon: icon(`Y`, `#ff6600`) },
+    { id: `bk-stripe`, kind: `url`, title: `Stripe dashboard`, url: `https://dashboard.stripe.com/`, parent: `bk-work`, added: at - 20 * DAY, favicon: siteIcon(`S`, `#635bff`) },
+    { id: `bk-vue`, kind: `url`, title: `Vue.js guide`, url: `https://vuejs.org/guide/introduction.html`, parent: `bar`, added: at - 10 * DAY, favicon: siteIcon(`V`, `#42b883`) },
+    { id: `bk-hn`, kind: `url`, title: `Hacker News`, url: `https://news.ycombinator.com/`, parent: `bar`, added: at - 5 * DAY, favicon: siteIcon(`Y`, `#ff6600`) },
     { id: `other`, kind: `folder`, title: `Other bookmarks`, added: at - 90 * DAY },
-    { id: `bk-mdn`, kind: `url`, title: `CSS flexible box layout - MDN`, url: `https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_flexible_box_layout`, parent: `other`, added: at - 3 * DAY, favicon: icon(`M`, `#1b1b1b`) },
+    { id: `bk-mdn`, kind: `url`, title: `CSS flexible box layout - MDN`, url: `https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_flexible_box_layout`, parent: `other`, added: at - 3 * DAY, favicon: siteIcon(`M`, `#1b1b1b`) },
     { id: `bk-recipes`, kind: `url`, title: `Pierogi recipe`, url: `https://food.example/pierogi`, parent: `other`, added: at - 2 * DAY },
 ];
 

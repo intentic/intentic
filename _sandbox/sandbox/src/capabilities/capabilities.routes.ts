@@ -34,6 +34,7 @@ import { installRefs, RemoteRefsError } from "./remote-refs.js";
 import { probeCapability } from "./probe.js";
 import { capabilityRecommendations } from "./offers/recommend.js";
 import { registry } from "./registry.js";
+import { connectionIcons } from "./icons/site-icons.js";
 import { createStatusCache, type StatusCache } from "./status/status-cache.js";
 import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
 import { publishRuntimeChange, runtimeGeneration } from "../seams/runtime-feed.js";
@@ -278,6 +279,10 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             ]);
             statuses.keepOnly(new Set(capabilities.map((capability) => capability.id)));
             return { capabilities: rows, recommendations };
+        }),
+        icons: i.icons.handler(async () => {
+            const [capabilities, connectors] = await Promise.all([services.capabilities.list(), contributionRegistry(services)]);
+            return { icons: await connectionIcons(capabilities, connectors) };
         }),
         add: i.add.handler(async function* ({ input, context }) {
             // Its id would become the `mcp__<id>__` server name for the turn, which must not shadow a daemon server.

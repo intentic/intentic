@@ -20,6 +20,7 @@ const { idle = false } = defineProps<{
     prefix?: string | undefined;
     description?: string | undefined;
     logo?: string | undefined;
+    favicon?: string | undefined;
     icon?: string | undefined;
     art?: string | undefined;
     /** Present but not doing anything (blocked, nothing to install, switched off): the mark and the name go quiet together. */
@@ -50,7 +51,17 @@ const pressAttrs = () => {
         >
             <!-- `#mark` for a thing that wears a mark of its own rather than a brand's plate (a program's app icon, Get apps). -->
             <slot name="mark">
-                <BrandMark flush class="border-r border-line" :size="44" :name="name" :art="art" :logo="logo" :icon="icon" :idle="idle" />
+                <BrandMark
+                    flush
+                    class="border-r border-line"
+                    :size="44"
+                    :name="name"
+                    :art="art"
+                    :logo="logo"
+                    :favicon="favicon"
+                    :icon="icon"
+                    :idle="idle"
+                />
             </slot>
             <span class="min-w-0 flex-1 px-2.5 py-2">
                 <span class="flex items-center gap-x-1.5">

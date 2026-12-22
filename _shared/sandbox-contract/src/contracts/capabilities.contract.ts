@@ -5,6 +5,7 @@ import {
     CapabilitiesListSchema,
     CapabilityAccessTokenSchema,
     CapabilityEntryParamSchema,
+    CapabilityIconsSchema,
     CapabilityConnectionSchema,
     CapabilityIdParamSchema,
     CapabilityLoginSchema,
@@ -47,6 +48,16 @@ export const capabilitiesContract = {
                 "Each connection with its live state, the settings that are safe to show, and the names of the credentials it holds. The values of those credentials are never in the answer, on any route but one.",
         })
         .output(CapabilitiesListSchema),
+    // Beside `list`, never in it: the first read of a site waits on that site, and the list waits on nobody.
+    icons: capabilityRoute
+        .route({
+            method: "GET",
+            path: "/capabilities/icons",
+            summary: "The icons of the sites your accounts are on",
+            description:
+                "For each browser session and email identity, the icon of its website or mail provider, fetched by the sandbox without signing in and kept in memory. A site that has none, or does not answer in time, is left out.",
+        })
+        .output(CapabilityIconsSchema),
     add: capabilityRoute
         .route({
             method: "POST",

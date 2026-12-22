@@ -526,6 +526,23 @@ export const CapabilitiesListSchema = z.object({
             "Things worth connecting, worked out from what is actually in the workspace rather than from anything you configured. Re-derived on every read, so one whose evidence has moved simply stops being suggested.",
         ),
 });
+// Each icon once, with every connection it stands for: fifteen accounts on one site carry one picture. Data: URLs the
+// daemon built from bytes it fetched itself, so the page asks no third party and no site which accounts it holds.
+export const CapabilityIconsSchema = z.object({
+    icons: z
+        .array(
+            z.object({
+                icon: z
+                    .string()
+                    .max(64 * 1024)
+                    .regex(/^data:image\//)
+                    .describe("The site's icon as a data: URL."),
+                connections: z.array(z.string()).describe("The connections it stands for, by id."),
+            }),
+        )
+        .describe("One entry per icon found. A connection whose site has none, or whose own tile has a logo, is in no entry."),
+});
+export type CapabilityIcons = z.infer<typeof CapabilityIconsSchema>;
 export const CapabilityIdParamSchema = z.object({ id: z.string().describe("Which connection.") });
 // One capability's config verbatim, secrets included, for capabilities.connection; never served to a browser, since its
 // handler accepts only daemon header grants, not a member identity.

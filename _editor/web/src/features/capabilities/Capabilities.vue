@@ -52,6 +52,7 @@ import CapabilityRenameDialog from "./connect/CapabilityRenameDialog.vue";
 import { useFieldStandIns } from "./model/fieldStandIns";
 import SyncOnlyDeviceRow from "./connect/SyncOnlyDeviceRow.vue";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
+import { useCapabilityIcons } from "../../models/capabilities/useCapabilityIcons";
 import { useConnectionActions } from "./connectionActions";
 import { entryDescription, entryName } from "../../models/capabilities/catalogCopy";
 import type { ConnectionSources } from "./model/connectionRows";
@@ -157,6 +158,7 @@ const catalog = useCapabilityCatalog({
 });
 const { tiles, pinnedScopes, allScope, categoryScopes, inCategory, groupedCatalog, connectionGroups } = catalog;
 const { showingConnections, nothingMatches, description: sliceDescription, badgeEffects } = catalog;
+const siteIcons = useCapabilityIcons(capabilities, showingConnections);
 const activeScope = computed(() =>
     onDevices.value ? (pinnedScopes.value.find((scope) => scope.key === MACHINES) ?? catalog.activeScope.value) : catalog.activeScope.value,
 );
@@ -633,7 +635,7 @@ onBeforeUnmount(() => {
                 <!-- `pr-2` keeps tiles clear of the scrollbar; the reserved gutter stops the grid shifting when a filter removes the last row. -->
                 <div class="scrollbar-stable @container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-2">
                     <!-- The one slice that isn't a shorter catalog: it answers "what have I got" with the connections themselves, named and stated. -->
-                    <CapabilityConnections v-if="showingConnections" :groups="connectionGroups" @open="openConnection" />
+                    <CapabilityConnections v-if="showingConnections" :groups="connectionGroups" :icons="siteIcons" @open="openConnection" />
 
                     <!-- Headings only when the grid spans more than one category; a single category's heading is already the page description. -->
                     <template v-else>

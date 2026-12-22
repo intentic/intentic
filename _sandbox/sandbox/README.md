@@ -1224,7 +1224,10 @@ flowchart LR
   site's icon as a data: URL of at most 4 KB (`favicons.ts`, `page-favicon.ts`): the address Chromium settled on
   (`faviconUrl` on its DevTools list), fetched through the tab's own network stack (`Network.loadNetworkResource`),
   so the person's browser never asks a third-party origin for anything; a multi-size .ico gives up its 32-pixel
-  picture, and icons are cached by address. A running window keeps the tabs it closed, newest first
+  picture, and icons are cached by address. A connection has no tab to ask, so the Connected list's icons
+  (`GET /capabilities/icons`, `capabilities/icons/site-icons.ts`) are fetched by the daemon itself, with no cookie: a browser
+  session's site and an identity's mail provider, once per site, under the public-address guard of the MCP sign-ins.
+  A running window keeps the tabs it closed, newest first
   (`closed-tabs.ts`), and Reopen closed tab brings one back at the place it had. The person's own window loads a tiny
   extension (`tab-helper.ts`) the daemon drives over CDP, for what CDP cannot say or do: whether a tab plays sound,
   muting it, a copy and a reopen that keep the tab's back and forward (Chromium's own `chrome.sessions`, which

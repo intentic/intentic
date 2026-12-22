@@ -138,9 +138,12 @@ const icoEntries = (bytes: Buffer): IcoEntry[] | undefined => {
 
 // The picture a tab draws best: the wanted size, else the smallest larger one, else the largest smaller; the most colours
 // among equals.
-export const pickIcoEntry = <E extends { readonly size: number; readonly bits: number }>(entries: readonly E[]): E | undefined =>
+export const pickIcoEntry = <E extends { readonly size: number; readonly bits: number }>(
+    entries: readonly E[],
+    wantedPx: number = WANTED_PX,
+): E | undefined =>
     entries.toSorted((left, right) => {
-        const rank = (entry: E): number => (entry.size >= WANTED_PX ? entry.size - WANTED_PX : 1000 + WANTED_PX - entry.size);
+        const rank = (entry: E): number => (entry.size >= wantedPx ? entry.size - wantedPx : 1000 + wantedPx - entry.size);
         return rank(left) - rank(right) || right.bits - left.bits;
     })[0];
 
@@ -235,8 +238,8 @@ export const dibToRgba = (dib: Buffer): { width: number; height: number; rgba: U
 };
 
 // The picture a .ico holds for a tab, as PNG bytes: a PNG it embeds as it is, a bitmap one encoded.
-const icoToPng = (bytes: Buffer): Buffer | undefined => {
-    const picked = pickIcoEntry(icoEntries(bytes) ?? []);
+const icoToPng = (bytes: Buffer, wantedPx: number): Buffer | undefined => {
+    const picked = pickIcoEntry(icoEntries(bytes) ?? [], wantedPx);
     if (picked === undefined) {
         return undefined;
     }
@@ -250,13 +253,13 @@ const icoToPng = (bytes: Buffer): Buffer | undefined => {
 
 // What the editor draws for a tab, from the bytes its icon's address answered: a data: URL within the cap, or
 // undefined for something that is no image, an image this cannot read, or one too large to send.
-export const iconDataUrl = (raw: Uint8Array, maxBytes: number = FAVICON_MAX_BYTES): string | undefined => {
+export const iconDataUrl = (raw: Uint8Array, maxBytes: number = FAVICON_MAX_BYTES, wantedPx: number = WANTED_PX): string | undefined => {
     const bytes = Buffer.from(raw);
     const kind = sniffImage(bytes);
     if (kind === undefined || kind === "bmp") {
         return undefined;
     }
-    const image = kind === "ico" ? icoToPng(bytes) : bytes;
+    const image = kind === "ico" ? icoToPng(bytes, wantedPx) : bytes;
     const mime = kind === "ico" ? MIME.png : MIME[kind];
     if (image === undefined || image.length === 0 || image.length > maxBytes) {
         return undefined;
@@ -285,10 +288,12 @@ export class FaviconCache {
     readonly #inflight = new Map<string, Promise<string | undefined>>();
     readonly #limit: number;
     readonly #now: () => number;
+    readonly #read: (bytes: Uint8Array) => string | undefined;
 
-    constructor(limit: number = CACHE_ENTRIES, now: () => number = Date.now) {
+    constructor(limit: number = CACHE_ENTRIES, now: () => number = Date.now, read: (bytes: Uint8Array) => string | undefined = iconDataUrl) {
         this.#limit = limit;
         this.#now = now;
+        this.#read = read;
     }
 
     // The icon for an address, fetching it once when it is not held (or its miss has gone stale).
@@ -308,7 +313,7 @@ export class FaviconCache {
             // allow(silent-catch): an icon that cannot be fetched is a tab drawn with its glyph, and held as a miss.
             .catch(() => undefined)
             .then((bytes) => {
-                const icon = bytes === undefined ? undefined : iconDataUrl(bytes);
+                const icon = bytes === undefined ? undefined : this.#read(bytes);
                 this.#set(url, icon);
                 return icon;
             })

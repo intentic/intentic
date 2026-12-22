@@ -13,6 +13,7 @@ const {
     name,
     art,
     logo,
+    favicon,
     icon,
     tint,
     idle = false,
@@ -27,6 +28,8 @@ const {
     art?: string | undefined;
     /** A simple-icons slug; colour comes from the fetched brand, so a leftover `<slug>/<hex>` has its hex dropped. */
     logo?: string | undefined;
+    /** The icon of the site the thing is on, as a data: URL the daemon fetched: for a thing with no brand here, over the glyph. */
+    favicon?: string | undefined;
     /** A name from the app's icon set; an unknown one is expected and falls to the monogram, not a blank. */
     icon?: string | undefined;
     /** The brand's official colour (`#rrggbb`) for a glyph drawn from the app's own set (an OS mark, say): painted on
@@ -110,6 +113,15 @@ const palette = computed(() => brand.value?.palette ?? (drawing.value === undefi
              Out of flow, so it fills the box without sizing it: in flow, a flush mark (whose size comes from the row it stretches
              along) takes the drawing's own pixel size instead, and a 512px SVG turns a tile's band into a giant square. -->
         <img v-if="drawing !== undefined" :src="drawing" alt="" class="absolute inset-0 h-full w-full object-cover" draggable="false" />
+        <!-- Whole, at the size a brand's glyph takes: a site draws its icon for a browser's tab, in its own colours and shape. -->
+        <img
+            v-else-if="brand === undefined && favicon !== undefined"
+            :src="favicon"
+            alt=""
+            class="rounded-md object-contain"
+            :style="{ width: basePx(size * 0.625), height: basePx(size * 0.625) }"
+            draggable="false"
+        />
         <template v-else-if="brand === undefined">
             <Icon
                 v-if="glyph !== undefined"

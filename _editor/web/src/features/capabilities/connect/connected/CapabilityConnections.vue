@@ -45,7 +45,11 @@ import { Section, StatusBadge, toneDot } from "@intentic/ui";
 import CatalogTile from "../../../../components/catalog/CatalogTile.vue";
 import { capitalized } from "../secrets/secretFacts";
 
-defineProps<{ groups: readonly CapabilityConnectionGroup[] }>();
+const { icons = new Map() } = defineProps<{
+    groups: readonly CapabilityConnectionGroup[];
+    /** Each connection's site icon, by its id, where it has one (useCapabilityIcons). */
+    icons?: ReadonlyMap<string, string>;
+}>();
 const emit = defineEmits<{ open: [entryId: string, connectionId: string] }>();
 
 // How many of the grid's columns a category takes, by how many tiles it holds, and the columns inside it. The widths are
@@ -83,6 +87,7 @@ const lineOf = (row: CapabilityConnection): string =>
                         :key="`${row.entryId}:${row.id}`"
                         :name="row.title"
                         :logo="row.logo"
+                        :favicon="icons.get(row.id)"
                         :icon="row.icon"
                         :idle="resting(row)"
                         @click="emit(`open`, row.entryId, row.id)"

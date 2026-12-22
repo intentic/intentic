@@ -26,7 +26,7 @@ afterEach(() => {
     }
 });
 
-const tileOf = (row: CapabilityConnection, attention = false) => {
+const tileOf = (row: CapabilityConnection, attention = false, icons?: ReadonlyMap<string, string>) => {
     const el = document.createElement(`div`);
     document.body.append(el);
     const opened: string[][] = [];
@@ -34,6 +34,7 @@ const tileOf = (row: CapabilityConnection, attention = false) => {
         render: () =>
             h(CapabilityConnections, {
                 groups: [{ label: `Servers`, attention, rows: [row] }],
+                icons,
                 onOpen: (entryId: string, id: string) => opened.push([entryId, id]),
             }),
     });
@@ -81,6 +82,16 @@ it(`signals what is left in a few words where one needs attention, never the dae
 it(`shows the code to type before anything else that tells it apart`, () => {
     const pairing = connection({ state: `needs setup`, tone: `warning`, note: `Type this code on the phone.`, tell: `ops`, code: `ABCD-1234` });
     expect(tileOf(pairing, true).text).toBe(`opsNeeds setup · ABCD-1234`);
+});
+
+it(`wears its site's icon where it has one, and its tile's glyph otherwise`, () => {
+    const icon = `data:image/png;base64,AAAA`;
+    expect(
+        tileOf(connection({}), true, new Map([[`ops`, icon]]))
+            .button.querySelector(`img`)
+            ?.getAttribute(`src`),
+    ).toBe(icon);
+    expect(tileOf(connection({}), true, new Map([[`other`, icon]])).button.querySelector(`img`)).toBeNull();
 });
 
 it(`opens the connection it draws`, () => {

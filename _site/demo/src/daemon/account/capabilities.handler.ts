@@ -1,3 +1,4 @@
+import { siteIcon } from "../../fixture/browsing/bookmarks";
 import { demoRegistry } from "../../fixture/registry";
 import {
     addCapability,
@@ -19,6 +20,8 @@ import { certificateRequest, deviceSignInStart, deviceSignInWait, mcpAuthCheck, 
 // what its next read says, and an add streams its apply.
 export const capabilitiesDoors = {
     list: () => capabilityList(),
+    // The brand's own site is the one site here with an icon to fetch; X and Reddit wear their tile's logo.
+    icons: () => ({ icons: [{ icon: siteIcon(`A`, `#2f6f5e`), connections: [`brand`] }] }),
     status: ({ id }) => capabilityStatus(id),
     add: (capability) => addCapability(capability),
     probe: (capability) => probeCapability(capability),
