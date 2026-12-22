@@ -3,14 +3,15 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { userRow } from "@intentic/sandbox-contract/transcript-fold";
 import type { HarnessConnection } from "./connection.js";
 import { harnessState } from "./engines.js";
+import { NO_PROGRESS, progressAfter } from "./progress.js";
 import { createRun, type Run } from "./run.js";
 import type { HostFolder, HostState, Live, Queued } from "./state.js";
 import type { StoredConversation } from "./store.js";
 import { runTurn, type TurnOutcome } from "./turn.js";
 
 // A TURN'S LIFE IN ITS CONVERSATION: started with the reader's words, driven over its harness (turn.ts), followed for
-// what its card says meanwhile, and settled into the record when it ends. One turn at a time per conversation; what
-// the reader says while it runs waits and goes out as the next turn.
+// what its card says meanwhile, and settled into the record when it ends. One turn at a time per conversation; what the
+// reader says while it runs is said into it where the agent takes that, and otherwise waits and goes out as the next turn.
 
 // What a turn's frame changes on its record, if anything.
 const recordChange = (held: StoredConversation, event: AgentEvent): Partial<StoredConversation> | undefined => {
@@ -26,8 +27,8 @@ const recordChange = (held: StoredConversation, event: AgentEvent): Partial<Stor
     return undefined;
 };
 
-// A turn's frames as its card reads them: how many tools ran, how full the context is, and what it waits on, which is
-// said to the board at once since "needs you" is what a reader elsewhere is watching for.
+// A turn's frames as its card reads them: how many tools ran, how full the context is, and the step it is on or the
+// answer it waits for (progress.ts), which are said to the board at once: they are what a reader elsewhere watches for.
 const follow = (state: HostState, id: string, turn: Live, event: AgentEvent): void => {
     const held = state.records.get(id);
     if (held === undefined) {
@@ -41,15 +42,10 @@ const follow = (state: HostState, id: string, turn: Live, event: AgentEvent): vo
         state.commands.set(held.provider, event.items);
     } else if (event.kind === `error`) {
         turn.failure = event.message;
-    } else if (event.kind === `permission` || event.kind === `question`) {
-        turn.cards.set(event.requestId, event.kind);
-    } else if (event.kind === `resolved`) {
-        turn.cards.delete(event.requestId);
     }
-    const parked = new Set(turn.cards.values());
-    const waiting = { permission: parked.has(`permission`), question: parked.has(`question`) };
-    if (waiting.permission !== turn.waiting.permission || waiting.question !== turn.waiting.question) {
-        turn.waiting = waiting;
+    const progress = progressAfter(turn.progress, event);
+    if (progress !== turn.progress) {
+        turn.progress = progress;
         state.broadcast(held.folder);
     }
 };
@@ -62,6 +58,57 @@ export const followedRun = (state: HostState, id: string, turn: Live): Run => ({
         turn.run.publish(event);
     },
 });
+
+// Held behind the running turn, and listed on its card meanwhile so every window draws it as waiting.
+const hold = (state: HostState, folder: HostFolder, turn: Live, queued: Queued): void => {
+    turn.queueRevision += 1;
+    turn.queue.push({
+        ...queued,
+        id: queued.ask.messageId ?? `${turn.run.id}-waiting-${turn.queueRevision}`,
+        queuedAt: state.now(),
+        revision: turn.queueRevision,
+    });
+    state.broadcast(folder.root);
+};
+
+// What became of a message, as the sender is told it (the contract's MessageReceipt).
+type Said = { readonly delivered: `started` | `steered`; readonly run: string } | { readonly delivered: `queued` };
+
+/**
+ * Words for a conversation whose turn is running: said into that turn where its agent takes them now, else held for the
+ * next one. Words never overtake others already waiting, nor go to another agent than the one they were written for.
+ */
+export const sayInto = async (state: HostState, folder: HostFolder, turn: Live, record: StoredConversation, queued: Queued): Promise<Said> => {
+    const { prompt, attachments, ask } = queued;
+    const elsewhere = ask.agent !== undefined && ask.agent !== record.provider;
+    const { reach } = turn;
+    if (reach !== undefined && turn.queue.length === 0 && !elsewhere) {
+        const host = state.hostFor(folder.place);
+        const files = attachments.map((path) => host.join(state.cwdOf(folder), path));
+        const heard = await reach.steer(prompt, files).catch((error: Error) => {
+            state.log(`could not say words into ${turn.run.id}: ${errorMessage(error)}`);
+            return false;
+        });
+        if (heard) {
+            const said: Extract<AgentEvent, { kind: `steer` }> = { kind: `steer`, text: prompt, sentAt: state.now() };
+            if (attachments.length > 0) {
+                said.attachments = [...attachments];
+            }
+            if (ask.messageId !== undefined) {
+                said.messageId = ask.messageId;
+            }
+            turn.run.publish(said);
+            return { delivered: `steered`, run: turn.run.id };
+        }
+    }
+    // The turn may have ended while its agent was asked, and what waited behind it started another.
+    const running = state.live.get(record.id);
+    if (running === undefined) {
+        return { delivered: `started`, run: beginTurn(state, folder, state.records.get(record.id) ?? record, queued).id };
+    }
+    hold(state, folder, running, queued);
+    return { delivered: `queued` };
+};
 
 const failed = (run: Run, sessionId: string | undefined, message: string, own: boolean): TurnOutcome => {
     run.publish(own ? { kind: `error`, own: true, message } : { kind: `error`, message });
@@ -118,7 +165,28 @@ const drive = async (state: HostState, folder: HostFolder, id: string, turn: Liv
             mcpServers: browser === undefined ? [] : [browser],
             model: queued.ask.model,
             effort: queued.ask.effort,
-            permissionMode: queued.ask.permissionMode,
+            plans: queued.ask.permissionMode === `plan`,
+            allowsAll: () => state.records.get(id)?.autoApprove === true,
+            allowAll: () => {
+                const held = state.records.get(id);
+                if (held !== undefined) {
+                    state.allowAll(held, true);
+                }
+            },
+            // Words the reader wrote with an answer, under the picks of the turn they answered.
+            say: (text, when) => {
+                const { messageId: _answered, permissionMode, ...picks } = queued.ask;
+                const held = state.records.get(id);
+                if (when === `next` || held === undefined) {
+                    // What a plan was sent back with is planned from, not carried out.
+                    hold(state, folder, turn, { prompt: text, attachments: [], ask: permissionMode === undefined ? picks : { ...picks, permissionMode } });
+                } else {
+                    void sayInto(state, folder, turn, held, { prompt: text, attachments: [], ask: picks });
+                }
+            },
+            onReach: (reach) => {
+                turn.reach = reach;
+            },
             signal: turn.stop.signal,
             onSession: (sessionId) => {
                 const held = state.records.get(id);
@@ -223,10 +291,10 @@ export const beginTurn = (state: HostState, folder: HostFolder, record: StoredCo
     const turn: Live = {
         run,
         stop: new AbortController(),
-        cards: new Map(),
         queue: [],
         queueRevision,
-        waiting: { permission: false, question: false },
+        progress: NO_PROGRESS,
+        reach: undefined,
         stopping: false,
         failure: undefined,
     };

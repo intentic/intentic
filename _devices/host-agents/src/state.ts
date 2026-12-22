@@ -11,9 +11,11 @@ import { harnessState } from "./engines.js";
 import { type HarnessFacts, readHarnessFacts } from "./harness-facts.js";
 import { HARNESSES, type HarnessSpec } from "./harnesses.js";
 import { type Place, type PlaceHost, placeHosts } from "./place.js";
+import type { Progress } from "./progress.js";
 import type { Run } from "./run.js";
 import { createSignIns, type SignIns } from "./sign-in.js";
 import { type ConversationStore, conversationStore, type StoredConversation } from "./store.js";
+import type { TurnReach } from "./turn.js";
 
 // WHAT ONE PROCESS KNOWS OF THE AGENTS ON THIS COMPUTER: every conversation's record, the turns running now, who
 // listens for the roster, and what each harness last said of itself. One of these stands behind every window of the
@@ -51,12 +53,12 @@ export type Waiting = Queued & WaitingMessage;
 // A turn running now.
 export interface Live extends LiveTurn {
     readonly stop: AbortController;
-    // The cards it is parked on, by request id.
-    readonly cards: Map<string, `permission` | `question`>;
     // Messages sent while it runs: the next turn's words.
     readonly queue: Waiting[];
     queueRevision: number;
-    waiting: { permission: boolean; question: boolean };
+    progress: Progress;
+    // How the running turn is reached from outside, once its session is open.
+    reach: TurnReach | undefined;
     stopping: boolean;
     // What its last error frame said, for the card of a turn that failed.
     failure: string | undefined;
@@ -211,6 +213,27 @@ export class HostState {
     amend(record: StoredConversation, patch: Partial<StoredConversation>): StoredConversation {
         const next = { ...record, ...patch };
         this.keep(next);
+        this.broadcast(record.folder);
+        return next;
+    }
+
+    // The reader's yes to everything in a conversation, put on or taken back. A turn running now follows at once: what it
+    // was waiting to be allowed goes ahead, and its agent is put in the mode that asks as much as the reader now wants.
+    allowAll(record: StoredConversation, on: boolean): StoredConversation {
+        const { autoApprove: _mark, ...rest } = record;
+        const next: StoredConversation = on ? { ...rest, autoApprove: true } : rest;
+        this.keep(next);
+        const turn = this.live.get(record.id);
+        turn?.reach?.repose();
+        if (on && turn !== undefined) {
+            for (const [requestId, card] of turn.progress.parked) {
+                // Only the agent's own calls, which their cards name: a site in the reader's browser, and a payment there, is
+                // allowed on its own card and no other way (browser/consent.ts).
+                if (card.kind === `permission` && card.ofCall === true) {
+                    turn.run.resolve({ kind: `permission`, requestId, decision: `everything` });
+                }
+            }
+        }
         this.broadcast(record.folder);
         return next;
     }

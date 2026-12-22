@@ -2,6 +2,7 @@ import type { TranscriptPatch } from "@intentic/sandbox-contract/events/transcri
 import type { TurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import { t } from "@intentic/ui/i18n";
 import { importOrReload } from "../../../lib/staleChunk";
+import { localFace } from "../../../app/environments/local";
 import { boundSession } from "../run/turnRequest";
 import type { AttachEntry, TurnContext } from "../../../client/sandbox/streams/turnStream";
 import type { Conversation } from "./conversation";
@@ -114,9 +115,15 @@ const FACTS: { readonly [K in TurnFact["kind"]]: FactConsequence<K> } = {
             conversation.transcript.notice(t(`chat.turnFacts.worktreeUnenforced`, { branch: fact.branch }), `happened`);
         }
     },
-    // The turn's live posture, echoed back or moved by the agent; drives the selector, not the pick.
+    // The turn's live posture, echoed back or moved by the agent; drives the selector, not the pick. On this computer an
+    // approved plan also spends the pick that asked for one: whether the chat asks from then on is its mark (computerPosture.ts),
+    // and a pick left on Plan would have the next message plan all over again.
     mode: (conversation, fact) => {
-        conversation.turn.liveMode.value = fact.mode;
+        const { turn, selection } = conversation;
+        if (localFace() !== undefined && turn.liveMode.value === `plan` && fact.mode !== `plan`) {
+            selection.apply({ kind: `set`, picks: { modePick: fact.mode } });
+        }
+        turn.liveMode.value = fact.mode;
     },
     // The provider's slash commands (ACP agents), replaced whole, for the composer's `/` popover.
     commands: (conversation, fact) => {

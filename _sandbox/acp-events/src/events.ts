@@ -10,9 +10,9 @@ import type {
 import { z } from "zod";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type ToolCallContent, type ToolCallLocation, type ToolKind, ToolKindSchema } from "@intentic/sandbox-contract/events/requests";
-import { toolCategoryOf } from "@intentic/agent-context/tool-calls";
+import { toolCategoryOf, toolTarget } from "@intentic/agent-context/tool-calls";
 import { opt } from "./opt.js";
-import { diffContent, type PathReading, pathUnder, toolCard, toolInput } from "./tool-cards.js";
+import { diffContent, type PathReading, pathUnder, toolCard, toolDescription, toolInput } from "./tool-cards.js";
 
 // Maps ACP session/update notifications onto AgentEvent frames; an update with no UI mapping returns undefined. ACP's
 // `plan` is a TodoWrite-style checklist, not intentic's approval plan frame, and maps to `todos`.
@@ -99,16 +99,30 @@ const exitCodeOf = (update: ToolCallUpdate, terminalExit: TerminalExit): number 
 
 const noTerminals: TerminalExit = () => undefined;
 
-const toolCallUpdated = (update: ToolCallUpdate, cwd: string, terminalExit: TerminalExit, pathOf: PathReading): AgentEvent => ({
-    kind: "tool_call_update",
-    id: update.toolCallId,
-    ...opt("status", update.status ?? undefined),
-    ...opt("content", mapContent(update.content, cwd, pathOf)),
-    ...opt("locations", mapLocations(update.locations, cwd, pathOf)),
-    ...opt("exitCode", exitCodeOf(update, terminalExit)),
-    // An agent that sends the arguments only once the call runs (Devin) leaves its card empty otherwise.
-    ...opt("input", toolInput(update.rawInput, undefined)),
-});
+// A call's content that only repeats its own description (Claude Code's adapter sends a command's description as its
+// content until there is output): said once, as the description, and never as output the call did not write.
+const withoutEcho = (content: ToolCallContent[] | undefined, description: string | undefined): ToolCallContent[] | undefined => {
+    const [only, ...rest] = content ?? [];
+    return rest.length === 0 && only?.type === "text" && description !== undefined && only.text.trim() === description ? undefined : content;
+};
+
+// An agent that sends the arguments only once the call is written out (Devin, Claude Code's adapter) leaves its card
+// empty otherwise: they are read here as they would have been on the call itself.
+const toolCallUpdated = (update: ToolCallUpdate, cwd: string, terminalExit: TerminalExit, pathOf: PathReading): AgentEvent => {
+    const target = toolTarget(update.rawInput);
+    const description = toolDescription({ input: update.rawInput }, target);
+    return {
+        kind: "tool_call_update",
+        id: update.toolCallId,
+        ...opt("status", update.status ?? undefined),
+        ...opt("content", withoutEcho(mapContent(update.content, cwd, pathOf), description)),
+        ...opt("locations", mapLocations(update.locations, cwd, pathOf)),
+        ...opt("exitCode", exitCodeOf(update, terminalExit)),
+        ...opt("input", toolInput(update.rawInput, target)),
+        ...opt("target", target),
+        ...opt("description", description),
+    };
+};
 
 // One session/update → at most one AgentEvent. `undefined` = no UI mapping, dropped.
 export const sessionUpdateEvent = (update: SessionUpdate, cwd: string, reading: UpdateReading = {}): AgentEvent | undefined => {
@@ -124,10 +138,14 @@ export const sessionUpdateEvent = (update: SessionUpdate, cwd: string, reading: 
         }
         case "tool_call": {
             const call = reading.normalizeToolCall?.(update) ?? update;
+            // The tool's own name where the agent gives one, as every other runtime's card is named; its title otherwise.
+            // A title is a sentence that can still change, and Claude Code's adapter opens each call on a stand-in
+            // ("Terminal", "Preparing file…") that its card then kept.
+            const name = call.name ?? call.title;
             return toolCard({
                 id: call.toolCallId,
-                name: call.title,
-                category: categoryOf(call.kind, call.title),
+                name,
+                category: categoryOf(call.kind, name),
                 status: call.status ?? "in_progress",
                 input: call.rawInput,
                 locations: mapLocations(call.locations, cwd, pathOf),

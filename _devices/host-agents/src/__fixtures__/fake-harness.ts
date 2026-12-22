@@ -6,6 +6,7 @@ import {
     type McpServer,
     methods,
     ndJsonStream,
+    type PermissionOption,
     type PromptRequest,
     type PromptResponse,
     RequestError,
@@ -54,7 +55,26 @@ const MODES = [
     { id: `plan`, name: `Plan` },
     { id: `bypassPermissions`, name: `Bypass permissions` },
 ];
+const OPENS_IN = args.has(`--no-bypass`) ? `default` : `bypassPermissions`;
 const MODELS = [`small`, `large`];
+
+// `--steers` takes words while a turn runs, as Claude Code's adapter does (its `_session/steering`), and
+// `--no-bypass` refuses the mode that runs without asking, as an organisation's settings can make it.
+const STEER = `_session/steering`;
+const SteerSchema = z.object({ sessionId: z.string(), prompt: z.array(z.object({ text: z.string().optional() })) });
+
+const ANSWERS: PermissionOption[] = [
+    { optionId: `allow`, name: `Yes`, kind: `allow_once` },
+    { optionId: `always`, name: `Yes, and don't ask again for npm test commands`, kind: `allow_always` },
+    { optionId: `deny`, name: `No`, kind: `reject_once` },
+];
+// The end of planning as Claude Code's adapter asks for it: wider yeses after the plain one, and no plan in the ask.
+const PLAN_ANSWERS: PermissionOption[] = [
+    { optionId: `exit-plan-default`, name: `Yes, manually approve edits`, kind: `allow_once` },
+    { optionId: `exit-plan-auto`, name: `Yes, and use auto mode`, kind: `allow_always` },
+    { optionId: `reject`, name: `No, keep planning`, kind: `reject_once` },
+];
+const PLAN = `# Add a discount\n\n1. Write it.\n2. Test it.`;
 
 interface Sessions {
     readonly mode: Map<string, string>;
@@ -62,6 +82,8 @@ interface Sessions {
     readonly cancelled: Map<string, () => void>;
     // The tool servers each session was told of.
     readonly servers: Map<string, readonly McpServer[]>;
+    // Turns waiting for words to be said into them.
+    readonly listening: Map<string, (words: string) => void>;
 }
 
 // A call of a tool as a harness makes one, on the first server its session was told of: `browse <tool> <arguments>`.
@@ -103,6 +125,58 @@ const answerPrompt = async (sessions: Sessions, params: PromptRequest, client: A
         await new Promise<void>((resolve) => sessions.cancelled.set(sessionId, resolve));
         return { stopReason: `cancelled` };
     }
+    // One command run the way Claude Code's adapter reports it: opened on a stand-in, then what it is, then the ask.
+    const command = async (id: string, line: string, description: string): Promise<string> => {
+        await push({ sessionUpdate: `tool_call`, toolCallId: id, name: `Bash`, title: `Terminal`, kind: `execute`, status: `pending`, rawInput: {} });
+        await push({ sessionUpdate: `tool_call_update`, toolCallId: id, title: line, rawInput: { command: line, description } });
+        const { outcome } = await client.request(methods.client.session.requestPermission, {
+            sessionId,
+            toolCall: { toolCallId: id, name: `Bash`, kind: `execute`, title: line, rawInput: { command: line, description } },
+            options: ANSWERS,
+        });
+        await push({ sessionUpdate: `tool_call_update`, toolCallId: id, status: `completed` });
+        return outcome.outcome === `selected` ? outcome.optionId : `cancelled`;
+    };
+    if (text.includes(`steps`)) {
+        const first = await command(`s1`, `npm test`, `Run the tests`);
+        const second = await command(`s2`, `git status`, `See what changed`);
+        await say(`steps:${first},${second}`);
+        return { stopReason: `end_turn` };
+    }
+    if (text.includes(`narrate`)) {
+        await say(`Reading`);
+        await say(` it first.`);
+        await push({ sessionUpdate: `tool_call`, toolCallId: `r1`, name: `Read`, title: `Read notes`, kind: `read`, status: `completed`, rawInput: {} });
+        await say(`Nothing is stuck.`);
+        return { stopReason: `end_turn` };
+    }
+    if (text.includes(`together`)) {
+        const both = await Promise.all([command(`s1`, `npm test`, `Run the tests`), command(`s2`, `git status`, `See what changed`)]);
+        await say(`together:${both.join(`,`)} mode:${sessions.mode.get(sessionId) ?? ``}`);
+        return { stopReason: `end_turn` };
+    }
+    if (text.includes(`propose`)) {
+        await push({ sessionUpdate: `tool_call`, toolCallId: `x1`, name: `ExitPlanMode`, title: `Approve Plan`, kind: `switch_mode`, status: `pending`, rawInput: {} });
+        await push({ sessionUpdate: `tool_call_update`, toolCallId: `x1`, rawInput: { plan: PLAN } });
+        const { outcome } = await client.request(methods.client.session.requestPermission, {
+            sessionId,
+            toolCall: { toolCallId: `x1`, name: `ExitPlanMode`, title: `Approve Plan`, kind: `switch_mode`, rawInput: {} },
+            options: PLAN_ANSWERS,
+        });
+        if (outcome.outcome !== `selected` || outcome.optionId === `reject`) {
+            return { stopReason: `cancelled` };
+        }
+        sessions.mode.set(sessionId, `default`);
+        await push({ sessionUpdate: `current_mode_update`, currentModeId: `default` });
+        await say(`plan:${outcome.optionId}`);
+        return { stopReason: `end_turn` };
+    }
+    if (text.includes(`listen`)) {
+        const words = new Promise<string>((resolve) => sessions.listening.set(sessionId, resolve));
+        await say(`listening`);
+        await say(` heard:${await words}`);
+        return { stopReason: `end_turn` };
+    }
     if (text.includes(`edit`)) {
         await push({
             sessionUpdate: `tool_call`,
@@ -129,7 +203,7 @@ const answerPrompt = async (sessions: Sessions, params: PromptRequest, client: A
         return { stopReason: `end_turn` };
     }
     if (text.includes(`which`)) {
-        await say(`mode:${sessions.mode.get(sessionId) ?? `bypassPermissions`} model:${sessions.model.get(sessionId) ?? `small`} cwd:${process.cwd()}`);
+        await say(`mode:${sessions.mode.get(sessionId) ?? OPENS_IN} model:${sessions.model.get(sessionId) ?? `small`} cwd:${process.cwd()}`);
         return { stopReason: `end_turn` };
     }
     await say(`Hi there`);
@@ -138,9 +212,9 @@ const answerPrompt = async (sessions: Sessions, params: PromptRequest, client: A
 
 const serve = (): void => {
     let nextSession = 0;
-    const sessions: Sessions = { mode: new Map(), model: new Map(), cancelled: new Map(), servers: new Map() };
+    const sessions: Sessions = { mode: new Map(), model: new Map(), cancelled: new Map(), servers: new Map(), listening: new Map() };
     const stateOf = (sessionId: string) => ({
-        modes: { currentModeId: sessions.mode.get(sessionId) ?? `bypassPermissions`, availableModes: MODES },
+        modes: { currentModeId: sessions.mode.get(sessionId) ?? OPENS_IN, availableModes: MODES },
         configOptions: [
             {
                 id: `model`,
@@ -173,7 +247,14 @@ const serve = (): void => {
                 ...(args.has(`--gemini-sign-in`) ? {} : { auth: { logout: {} } }),
             },
             authMethods: authMethods(),
+            ...(args.has(`--steers`) ? { _meta: { steering: { supported: true } } } : {}),
         }))
+        .onRequest(STEER, SteerSchema, ({ params }) => {
+            const heard = sessions.listening.get(params.sessionId);
+            sessions.listening.delete(params.sessionId);
+            heard?.(params.prompt.map((block) => block.text ?? ``).join(``));
+            return { outcome: heard === undefined ? `promptRequired` : `injected` };
+        })
         .onRequest(methods.agent.authenticate, ({ params }) => {
             if (args.has(`--gemini-sign-in`) && params.methodId !== `oauth-personal`) {
                 throw new RequestError(-32_000, `${params.methodId} needs what it was not given`);
@@ -203,6 +284,9 @@ const serve = (): void => {
         })
         .onRequest(methods.agent.session.close, () => ({}))
         .onRequest(methods.agent.session.setMode, ({ params }) => {
+            if (args.has(`--no-bypass`) && params.modeId === `bypassPermissions`) {
+                throw RequestError.invalidParams(undefined, `bypass is switched off`);
+            }
             sessions.mode.set(params.sessionId, params.modeId);
             return {};
         })

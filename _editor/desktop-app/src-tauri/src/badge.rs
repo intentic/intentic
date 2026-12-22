@@ -103,11 +103,14 @@ fn tooltip_of(said: Option<&str>) -> String {
 
 /// Put the workspace tab's mark on the app's icon: the tray at once, the taskbar button as the button of the face whose
 /// page sent it (`from`, a webview's label; any window but a face counts as the workspace), worn while that face is
-/// drawn. An image that will not decode is the app's own icon, never a blank one.
+/// drawn. This computer's page marks its own button alone: the tray and the dock's count are the workspace's to say, and
+/// two pages saying them would each take down the other's. An image that will not decode is the app's own icon, never a
+/// blank one.
 pub fn show(app: &AppHandle, args: BadgeArgs, from: Option<&str>) {
     let face = from.and_then(crate::frame::face_label).unwrap_or(WORKSPACE);
     let icon = args.icon.as_deref().and_then(image_of);
-    if let Some(tray) = app.tray_by_id(TRAY) {
+    let tray = (face == WORKSPACE).then(|| app.tray_by_id(TRAY)).flatten();
+    if let Some(tray) = tray {
         let icon = icon.or_else(|| app.default_window_icon().cloned().map(Image::to_owned));
         if let Err(error) = tray.set_icon(icon) {
             eprintln!("intentic: the tray icon could not be marked: {error}");
@@ -133,7 +136,7 @@ pub fn show(app: &AppHandle, args: BadgeArgs, from: Option<&str>) {
                 identity,
             },
         );
-        standing.count.replace(count) != Some(count)
+        face == WORKSPACE && standing.count.replace(count) != Some(count)
     };
     if crate::frame::shown() == Some(face) {
         if let Some(frame) = crate::frame::frame(app) {

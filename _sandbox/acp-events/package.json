@@ -22,6 +22,17 @@
                 "default": "./dist/events.js"
             }
         },
+        "./prose": {
+            "types": "./dist/prose.d.ts",
+            "import": {
+                "@intentic/src": "./src/prose.ts",
+                "default": "./dist/prose.js"
+            },
+            "require": {
+                "@intentic/src": "./src/prose.ts",
+                "default": "./dist/prose.js"
+            }
+        },
         "./tool-cards": {
             "types": "./dist/tool-cards.d.ts",
             "import": {

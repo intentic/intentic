@@ -4,6 +4,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { TranscriptFold, userRow } from "@intentic/sandbox-contract/transcript-fold";
 import { IconStub } from "@intentic/ui/testing";
 import { type App, createApp, h } from "vue";
+import { setDaemonRoutes } from "../../../../client/sandbox/useDaemonRoutes";
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import ChatPermissionCard from "./ChatPermissionCard.vue";
@@ -196,5 +197,42 @@ describe(`the command a request holds`, () => {
         expect(bare.querySelector(`[data-command-place]`)).toBeNull();
         expect(bare.querySelector(`[data-command-environment]`)).toBeNull();
         expect(bare.querySelector(`[data-command-folder]`)).toBeNull();
+    });
+});
+
+// An agent on this computer itself asks about every call it makes (host-agents), and nobody judged the command first.
+describe(`a request from an agent on this computer`, () => {
+    const asked = {
+        title: `Run this command?`,
+        call: `call-1`,
+        alwaysLabel: undefined,
+        program: { text: `docker ps\ndocker logs web`, language: `bash`, truncated: false, spans: [] },
+    } as const;
+    beforeEach(() => setDaemonRoutes([`agent.run`], undefined, `folder`));
+    afterEach(() => setDaemonRoutes(undefined));
+
+    it(`offers the yes to everything beside the yes to this one, with no menu to look for it in`, () => {
+        const card = mount({ ...asked, program: { ...asked.program, spans: [] } });
+
+        // The command block's own Copy leads; the answers follow it, with no caret behind them.
+        expect(row(card).map((button) => button.label)).toEqual([`Copy`, `Skip`, `Stop`, `Allow all`, `Allow once`]);
+        press(card, `Allow all`);
+        expect(sent).toEqual([{ kind: `permission`, decision: `everything` }]);
+    });
+
+    // The browser's tools ask for themselves, and name no call: no yes to everything reaches a site, or a payment on one.
+    it(`offers no yes to everything on a site in the reader's browser`, () => {
+        const site = { toolName: `Intentic Browser`, title: `Open shop.example in your browser`, alwaysLabel: `Let it read shop.example in this conversation` };
+        expect(row(mount(site)).map((button) => button.label)).toEqual([`Skip`, `Stop`, `Allow once`, `More ways to allow`]);
+        app?.unmount();
+        document.body.innerHTML = ``;
+        expect(row(mount({ ...site, alwaysLabel: undefined, alwaysAsks: true })).map((button) => button.label)).toEqual([`Skip`, `Stop`, `Allow once`]);
+    });
+
+    it(`shows the whole command while it waits, with nothing to open`, () => {
+        const card = mount({ ...asked, program: { ...asked.program, spans: [] } });
+
+        expect(card.querySelector(`pre`)?.textContent).toContain(`docker logs web`);
+        expect(card.querySelector(`[data-command-pill]`)).toBeNull();
     });
 });

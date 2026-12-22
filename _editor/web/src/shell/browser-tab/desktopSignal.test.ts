@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
-import { BURST, type NoticeChoice, type NoticeSubject, noticesFor, settledAsks } from "./desktopSignal";
+import { BURST, conversationPath, type NoticeChoice, type NoticeSubject, noticesFor, settledAsks } from "./desktopSignal";
 import type { NewsItems, TabFrame } from "./tabSignal";
 
 // The tab's news as the desktop app's notifications: one per caller and per finished turn, a burst counted in one, the
@@ -38,6 +38,18 @@ describe(`the notifications for a reading's news`, () => {
         ]);
         const finished = noticesFor({ asked: [], finished: keys.map((key) => `sbx/${key}`) }, fleetNames, all);
         expect(finished.map((notice) => [notice.key, notice.title])).toEqual([[`finished:many`, `4 turns finished`]]);
+    });
+
+    it(`opens an agent on this computer in the window that told of it, by that window's own addresses`, () => {
+        expect(conversationPath(`sbx`, `a`)).toBe(`/?sandbox=sbx&conversation=a`);
+        window.__INTENTIC_LOCAL__ = { daemonUrl: `http://127.0.0.1:1`, token: `t`, id: `w1`, name: `folder`, path: `/home/me/folder` };
+        try {
+            expect(conversationPath(`local-w1`, `a`)).toBe(`/agents?focus=a`);
+            const keys = Array.from({ length: BURST + 1 }, (_, index) => `agent${index}`);
+            expect(noticesFor({ asked: asked(...keys), finished: [] }, fleetNames, all).map((notice) => notice.path)).toEqual([`/agents`]);
+        } finally {
+            delete window.__INTENTIC_LOCAL__;
+        }
     });
 
     it(`tells up to a burst one by one`, () => {

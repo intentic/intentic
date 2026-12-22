@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -21,8 +22,33 @@ struct Posted {
     key: String,
     /// The app's own name for it, on the toast's link and as its tag.
     token: String,
-    /// The workspace route a press on it opens.
+    /// The route a press on it opens: the workspace's, or its own window's for one a local window put up.
     path: Option<String>,
+    /// The local window whose agents it is about; none for the workspace's page and for the app itself.
+    from: Option<LocalPage>,
+}
+
+/// A window on a folder of this computer that put a notification up. Its agents go on when it is closed, so its folder is
+/// kept beside its label: a press then opens that folder again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalPage {
+    label: String,
+    folder: Option<PathBuf>,
+}
+
+impl LocalPage {
+    pub fn of(app: &AppHandle, label: &str) -> Self {
+        Self {
+            label: label.to_string(),
+            folder: crate::local::folder_of(app, label),
+        }
+    }
+}
+
+impl Posted {
+    fn is_from(&self, page: Option<&str>) -> bool {
+        self.from.as_ref().map(|from| from.label.as_str()) == page
+    }
 }
 
 /// What is up, oldest first.
@@ -39,21 +65,36 @@ impl Book {
         key: &str,
         token: String,
         path: Option<String>,
+        from: Option<LocalPage>,
     ) -> (Option<Posted>, Vec<Posted>) {
-        let replaced = self.take_key(key);
+        let replaced = self.take_key(key, from.as_ref().map(|page| page.label.as_str()));
         self.posted.push(Posted {
             key: key.to_string(),
             token,
             path,
+            from,
         });
         let over = self.posted.len().saturating_sub(KEPT);
         let pushed_out = self.posted.drain(..over).collect();
         (replaced, pushed_out)
     }
 
-    fn take_key(&mut self, key: &str) -> Option<Posted> {
-        let at = self.posted.iter().position(|posted| posted.key == key)?;
+    /// The one `from` put up under `key`: two pages may name theirs alike.
+    fn take_key(&mut self, key: &str, from: Option<&str>) -> Option<Posted> {
+        let at = self
+            .posted
+            .iter()
+            .position(|posted| posted.key == key && posted.is_from(from))?;
         Some(self.posted.remove(at))
+    }
+
+    /// Every one `from` put up.
+    fn take_from(&mut self, from: Option<&str>) -> Vec<Posted> {
+        let (taken, kept) = std::mem::take(&mut self.posted)
+            .into_iter()
+            .partition(|posted| posted.is_from(from));
+        self.posted = kept;
+        taken
     }
 
     fn take_token(&mut self, token: &str) -> Option<Posted> {
@@ -80,13 +121,18 @@ fn mint_token() -> String {
 
 /// Put up the page's notification, replacing the one it had under the same key.
 pub fn show(app: &AppHandle, args: NoticeArgs) {
+    show_from(app, args, None);
+}
+
+/// [`show`], for the page that asked: `from` is the local window it is, none for the workspace's.
+pub fn show_from(app: &AppHandle, args: NoticeArgs, from: Option<LocalPage>) {
     let token = mint_token();
-    let (replaced, pushed_out) =
-        app.state::<Notices>()
-            .0
-            .lock()
-            .unwrap()
-            .post(&args.key, token.clone(), args.path.clone());
+    let (replaced, pushed_out) = app.state::<Notices>().0.lock().unwrap().post(
+        &args.key,
+        token.clone(),
+        args.path.clone(),
+        from,
+    );
     let app = app.clone();
     later(move || {
         for gone in &pushed_out {
@@ -98,21 +144,40 @@ pub fn show(app: &AppHandle, args: NoticeArgs) {
 
 /// Take down the page's notification under `key`, which is no longer true.
 pub fn withdraw(app: &AppHandle, key: &str) {
-    let Some(posted) = app.state::<Notices>().0.lock().unwrap().take_key(key) else {
+    withdraw_from(app, key, None);
+}
+
+/// [`withdraw`], for the page that asked: only one of its own.
+pub fn withdraw_from(app: &AppHandle, key: &str, from: Option<&str>) {
+    let Some(posted) = app.state::<Notices>().0.lock().unwrap().take_key(key, from) else {
         return;
     };
     let app = app.clone();
     later(move || platform::withdraw(&app, &posted));
 }
 
-/// Take down every notification the app put up: the reader is back, and the workspace in front of them says it all.
-pub fn clear(app: &AppHandle) {
-    let all = app.state::<Notices>().0.lock().unwrap().take_all();
-    if all.is_empty() {
+/// Take down every notification the page `from` put up, the app's own with the workspace's: the reader is back in front of
+/// it, and it says it all. What another window's agents wait on is not on that screen, so theirs stays.
+pub fn clear(app: &AppHandle, from: Option<&str>) {
+    let (gone, others) = {
+        let notices = app.state::<Notices>();
+        let mut book = notices.0.lock().unwrap();
+        let gone = book.take_from(from);
+        (gone, !book.posted.is_empty())
+    };
+    if gone.is_empty() {
         return;
     }
     let app = app.clone();
-    later(move || platform::clear(&app, &all));
+    later(move || {
+        if !others {
+            platform::clear(&app, &gone);
+            return;
+        }
+        for posted in &gone {
+            platform::withdraw(&app, posted);
+        }
+    });
 }
 
 /// How long the app's end waits for its notifications to go: they are worth tidying away, not worth a hung quit.
@@ -152,6 +217,15 @@ pub const PROCESS: &str = "intentic-app:process:";
 pub fn open(app: &AppHandle, token: &str) {
     let press = crate::windows::present::Press::by(crate::windows::present::Asked::Notification);
     let posted = app.state::<Notices>().0.lock().unwrap().take_token(token);
+    if let Some(Posted {
+        from: Some(page),
+        path,
+        ..
+    }) = posted
+    {
+        open_local(app, press, &page, path.as_deref());
+        return;
+    }
     match posted.and_then(|posted| posted.path) {
         Some(path) if path == THIS_DEVICE => crate::windows::show_device(app, press),
         Some(path) if path.starts_with(FOLDER) => {
@@ -162,6 +236,27 @@ pub fn open(app: &AppHandle, token: &str) {
         }
         Some(path) => crate::windows::show_workspace_at(app, press, Some(&path)),
         None => crate::windows::show_workspace(app, press),
+    }
+}
+
+/// A press on one a local window put up: that window at the route it was about, This computer's face or the folder's own
+/// window, opened again when it has been closed since.
+fn open_local(
+    app: &AppHandle,
+    press: crate::windows::present::Press,
+    page: &LocalPage,
+    path: Option<&str>,
+) {
+    let route = path.unwrap_or(crate::windows::AGENTS_ROUTE);
+    if page.label == crate::windows::HOME {
+        crate::windows::show_home_route(app, press, route);
+        return;
+    }
+    if let Some(window) = app.get_webview(&page.label) {
+        crate::local::navigate(&window, route);
+    }
+    if let Some(folder) = &page.folder {
+        crate::local::open_later(app, folder.clone());
     }
 }
 
@@ -668,7 +763,35 @@ mod tests {
             key,
             token.to_string(),
             Some(format!("/?conversation={key}")),
+            None,
         )
+    }
+
+    fn local(label: &str) -> Option<LocalPage> {
+        Some(LocalPage {
+            label: label.to_string(),
+            folder: None,
+        })
+    }
+
+    #[test]
+    fn a_page_replaces_withdraws_and_clears_only_what_it_put_up_itself() {
+        let mut book = Book::default();
+        posted(&mut book, "many", "workspace");
+        let route = Some("/agents".to_string());
+        assert_eq!(
+            book.post("many", "home".into(), route.clone(), local("home"))
+                .0,
+            None,
+            "the workspace's notification of the same name stays up"
+        );
+        book.post("a", "files".into(), route, local("files-1"));
+        assert_eq!(book.take_key("a", None), None);
+        assert_eq!(book.take_key("a", Some("home")), None);
+        let tokens = |gone: Vec<Posted>| gone.into_iter().map(|it| it.token).collect::<Vec<_>>();
+        assert_eq!(tokens(book.take_from(None)), vec!["workspace"]);
+        assert_eq!(tokens(book.take_from(Some("home"))), vec!["home"]);
+        assert_eq!(tokens(book.take_all()), vec!["files"]);
     }
 
     #[test]
@@ -713,10 +836,10 @@ mod tests {
         posted(&mut book, "b", "t2");
         posted(&mut book, "c", "t3");
         assert_eq!(
-            book.take_key("b").map(|it| it.token),
+            book.take_key("b", None).map(|it| it.token),
             Some("t2".to_string())
         );
-        assert_eq!(book.take_key("b"), None);
+        assert_eq!(book.take_key("b", None), None);
         assert_eq!(
             book.take_token("t1").map(|it| it.key),
             Some("a".to_string())

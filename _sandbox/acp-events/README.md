@@ -15,7 +15,8 @@ flowchart LR
   context use, the agent's own slash commands), a session's modes and which of them a turn's posture maps onto, its
   model and reasoning-depth options, what a prompt's answer says the turn cost, a refusal that means the session is
   gone, a person's yes or no as one of the options the agent offered, and a form the agent asks for as the question
-  card. Every function is pure: it holds no process, no socket and no conversation.
+  card. Every function is pure: it holds no process, no socket and no conversation. The one with a memory is
+  `proseBlocks`, a turn's own: it says when a paragraph the agent was writing is over, which the protocol never does.
 - **What is not.** Starting the agent, pooling its process, the turn's loop, who answers a permission (a rulebook, a
   card, a person) and where a question card parks stay with each caller: the daemon's
   [`runtimes/acp`](../sandbox/src/runtimes/acp) and [`host-agents`](../../_devices/host-agents).
@@ -47,6 +48,7 @@ flowchart LR
 ## Key files
 
 - [src/events.ts](src/events.ts) — one `session/update` to at most one `AgentEvent`.
+- [src/prose.ts](src/prose.ts) — where one paragraph of the agent's ends and the next begins.
 - [src/tool-cards.ts](src/tool-cards.ts) — the tool card every runtime builds, its bounded input, diffs, and `pathUnder`.
 - [src/modes.ts](src/modes.ts) — an agent's modes by id or name, and the mode a turn's posture maps onto.
 - [src/model.ts](src/model.ts) — the model and reasoning-depth options an agent offers, and the choice a turn names.

@@ -76,6 +76,9 @@ export interface AgentMenuFacts {
     readonly href?: (agent: FleetAgent) => string;
     // The turn is running, which a discard waits for (the worktree is in use).
     readonly streaming?: boolean;
+    // An agent on this computer itself, outside every sandbox: nothing publishes its chat, so there is no Share, and it has
+    // no hard rules or subagents of a sandbox's for auto-approve to speak of.
+    readonly computer?: boolean;
 }
 
 /** What each row does. The shared ones every surface hands; the rest only where it draws what they open. */
@@ -191,7 +194,7 @@ const conversationRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMe
     return [
         ...(rename === undefined ? [] : [{ label: t(`ui.action.rename`), icon: `pencil`, shortcut: own.renameShortcut, command: () => rename() }]),
         ...(react === undefined ? [] : [{ label: t(`agents.agentReactions.addReaction`), icon: `face-smile`, command: () => react() }]),
-        ...(recorded && facts.here ? [{ label: t(`chat.chatTabList.share`), icon: `send`, command: () => act.share(agent) }] : []),
+        ...(recorded && facts.here && facts.computer !== true ? [{ label: t(`chat.chatTabList.share`), icon: `send`, command: () => act.share(agent) }] : []),
         ...(branch === undefined || facts.nameDrawn === true
             ? []
             : [{ label: t(`agents.agentsView.copySessionName`), icon: `code`, command: () => act.copySessionName(branch) }]),
@@ -315,7 +318,7 @@ const askingRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActi
     const together = selected.length > 1 && selected.some((card) => card.id === agent.id) ? selected : [agent];
     const on = agent.autoApprove !== `own`;
     const ids = together.map((card) => card.id);
-    return [...proceed, { label: autoApproveLabel(on, ids.length), hint: autoApproveHint(agent, on), icon: on ? `bolt` : `shield`, command: () => act.setAutoApprove(ids, on) }];
+    return [...proceed, { label: autoApproveLabel(on, ids.length), hint: autoApproveHint(agent, on, facts.computer === true), icon: on ? `bolt` : `shield`, command: () => act.setAutoApprove(ids, on) }];
 };
 
 /** The auto-approve press from a menu, which closes on it: the card's mark moving is the answer, a refusal a receipt. */
@@ -337,9 +340,12 @@ const autoApproveLabel = (on: boolean, count: number): string => {
 };
 
 // What the press changes, and for a card that already follows its parent's mark, that it does.
-const autoApproveHint = (agent: FleetAgent, on: boolean): string => {
+const autoApproveHint = (agent: FleetAgent, on: boolean, computer: boolean): string => {
     if (!on) {
         return t(`agents.autoApprove.unmarkHint`);
+    }
+    if (computer) {
+        return t(`agents.autoApprove.markHintComputer`);
     }
     return agent.autoApprove === `inherited` ? t(`agents.autoApprove.inheritedHint`) : t(`agents.autoApprove.markHint`);
 };

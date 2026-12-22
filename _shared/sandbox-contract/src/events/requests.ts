@@ -119,6 +119,15 @@ export const PermissionAskSchema = z.object({
     // Short noun phrase for the allow button ("Read file").
     displayName: z.string().optional().describe("A short phrase for the button, such as read file."),
     description: z.string().optional().describe("More about what it is asking for."),
+    // The call it holds, by the id its own step carries, where the runtime draws that step before it asks (an agent on the
+    // reader's own computer asks about every call it makes). Answered yes, the step already says everything the request
+    // did, so a reader draws the step and no request beside it.
+    call: z
+        .string()
+        .optional()
+        .describe(
+            "The id of the tool call this request is about, where that call stands in the same row. Once allowed, the call is the record of it and the request needs no drawing of its own.",
+        ),
     // Why the prompt fired ('rule' | 'mode' | 'classifier' | …), shown as the request's muted subline.
     reason: z.string().optional().describe("Why it is asking at all: a rule, the current mode, something that looked risky."),
     // Set where outside content in the turn is the whole reason it asks (the child-agent gate's taint floor), so the card

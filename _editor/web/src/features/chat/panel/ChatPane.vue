@@ -7,9 +7,9 @@ import { RouterLink, useRouter } from "vue-router";
 import { loopDesignWords } from "../models/run-settings/loopDesignWords";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { useAgents } from "../../../models/fleet/useAgents";
-import { stopAgent } from "../../../models/fleet/agentActions";
+import { boardPaneView } from "../../../models/fleet/presses/paneView";
 import { useChat } from "../../../models/conversations/run/useChat";
-import { conversationView, PANE_VIEW } from "../../../models/conversations/panel/useChat-view";
+import { PANE_VIEW } from "../../../models/conversations/panel/useChat-view";
 import { useChatRoute } from "../routing/chatRoute";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useDriveRefusal } from "../session/driveRefusal";
@@ -114,9 +114,7 @@ const emit = defineEmits<{ focus: []; close: [] }>();
 
 // The prop as a ref, for the view and composables that follow this pane from one chat to the next.
 const chat = computed(() => props.conversation);
-// The board's card for this chat is what its live turn is drawn from (ConversationView.ending, turnLive), so the two
-// agree; a turn only the card says runs is stopped as the board stops it, by the run the card shows.
-const paneView = conversationView(chat, (id) => useAgents().agentById(id), (stopped) => stopAgent(stopped.conversationId, stopped.box.value));
+const paneView = boardPaneView(chat);
 provide(PANE_VIEW, paneView);
 // A failure that comes back the same however often it is sent (wayOut.ts): its ways out stand where Continue would.
 const { messages, streaming, turnStoppable, ending, mode, provider, model, draft, attachments, staged, connected, editing, wayOut } = paneView;
@@ -736,20 +734,21 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                         <div
                                             class="composer-chips scrollbar-none contents @max-md:flex @max-md:min-w-0 @max-md:items-center @max-md:gap-0.5 @max-md:overflow-x-auto"
                                         >
-                                            <!-- Mode follows the model and effort controls in the shaping group. -->
+                                            <!-- Mode follows the model and effort controls in the shaping group. With an agent on this computer it keeps
+                                                 its word in a narrow row too: nothing else says whether the next command asks first. -->
                                             <button
                                                 v-if="inRow.mode"
                                                 ref="modePill"
                                                 type="button"
-                                                class="composer-ghost composer-glyph h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium max-md:h-11"
-                                                :class="{ 'composer-steered': pickedWorkflow !== undefined }"
+                                                class="composer-ghost h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium whitespace-nowrap max-md:h-11"
+                                                :class="{ 'composer-glyph': controlSituation.computer !== true, 'composer-steered': pickedWorkflow !== undefined }"
                                                 :disabled="pickedWorkflow !== undefined"
                                                 @click="modeOpen = !modeOpen"
                                                 :aria-expanded="modeOpen"
                                                 :aria-label="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)"
                                             >
                                                 <Icon :name="modeIcon" class="text-2xs text-link" />
-                                                <span class="@max-md:hidden">{{ modeLabel }}</span>
+                                                <span :class="{ '@max-md:hidden': controlSituation.computer !== true }">{{ modeLabel }}</span>
                                                 <Icon name="chevron-down" class="text-2xs text-subtle @max-md:hidden" />
                                             </button>
 

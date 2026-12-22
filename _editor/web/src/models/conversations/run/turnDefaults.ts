@@ -47,7 +47,8 @@ const writeHarnesses = (picks: HarnessPicks): string =>
         .map(([provider, harness]) => `${provider}=${harness}`)
         .join(`,`);
 
-// Turn prefs a new conversation seeds from; permission mode is not one of them (see startingMode, per conversation).
+// Turn prefs a new conversation seeds from. In a sandbox permission mode is not one of them (see startingMode, per
+// conversation); on this computer, whether an agent asks is.
 export const turnDefaults = {
     provider: definePreference<AgentProvider | undefined>({
         key: TURN_DEFAULT_KEYS.provider,
@@ -90,6 +91,13 @@ export const turnDefaults = {
         key: TURN_DEFAULT_KEYS.auto,
         read: (raw) => raw === `true`,
         write: String,
+    }),
+    // Whether a new chat with an agent on this computer itself asks before it acts (startingMode): the reader's last pick
+    // between the two, made in the mode menu. Asking until they have made one.
+    computerMode: definePreference<`default` | `bypassPermissions`>({
+        key: TURN_DEFAULT_KEYS.computerMode,
+        read: (raw) => (raw === `bypassPermissions` ? raw : `default`),
+        write: (mode) => mode,
     }),
 };
 
@@ -166,12 +174,12 @@ export const startsIsolated = (): boolean => localFace() === undefined;
 
 // An isolated conversation (its own throwaway worktree) runs unattended; a main-tree one proposes a plan first. Not
 // persisted with the turn prefs: this is a per-task posture the agent can escalate mid-turn, and remembering it would
-// leak one agent's escalation onto the next agent's start. On this computer, outside every sandbox, a conversation
-// starts by asking before each action, whatever it would have started on in one: nothing there contains the agent, so
-// the unattended posture a container makes safe is never the default.
+// leak one agent's escalation onto the next agent's start. On this computer, outside every sandbox, nothing contains the
+// agent, so a conversation starts by asking until the reader has once picked otherwise in the mode menu, and then as they
+// picked: whether agents may act unasked on this computer is about the computer and the reader, not about one task.
 export const startingMode = (isolated: boolean): PermissionMode => {
     if (localFace() !== undefined) {
-        return `default`;
+        return turnDefaults.computerMode.value;
     }
     return isolated ? `bypassPermissions` : `plan`;
 };

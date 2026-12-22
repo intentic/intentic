@@ -1260,11 +1260,13 @@
             "mark": "Zatwierdzaj wszystko automatycznie",
             "markSelected": "Zatwierdzaj automatycznie zaznaczone rozmowy ({count})",
             "markHint": "Nigdy więcej nie pytaj cię o zgodę tutaj ani w jej subagentach, także przy twoich twardych regułach",
+            "markHintComputer": "Uruchamia polecenia i zmienia pliki bez pytania cię",
             "unmark": "Przestań zatwierdzać automatycznie",
             "unmarkSelected": "Przestań zatwierdzać automatycznie zaznaczone rozmowy ({count})",
             "unmarkHint": "Jej prośby o zgodę znów czekają na ciebie",
             "inheritedHint": "Już zatwierdzana automatycznie przez rozmowę, która ją uruchomiła",
             "ownTip": "Automatycznie zatwierdza każdą zgodę, także twoje twarde reguły. Wyłącz to w menu tej rozmowy.",
+            "ownTipComputer": "Działa bez pytania. Wyłączysz to w trybie czatu albo w tym menu.",
             "inheritedTip": "Automatycznie zatwierdza każdą zgodę, bo robi to rozmowa, która ją uruchomiła.",
             "label": "Automatyczne zatwierdzanie",
             "failed": "Nie udało się zmienić automatycznego zatwierdzania"
@@ -6016,11 +6018,12 @@
             },
             "mode": {
                 "ask": "Najpierw pytaj",
-                "askNote": "Agent pyta, zanim coś zrobi, z wyjątkiem tego, na co już pozwalają jego własne ustawienia na tym komputerze.",
+                "askNote": "Pyta przed wszystkim, na co nie pozwalają już jego własne ustawienia.",
                 "planNote": "Czyta i proponuje plan. Niczego nie zmienia, dopóki nie zatwierdzisz.",
-                "acceptEdits": "Akceptuj zmiany",
-                "acceptEditsNote": "Zmienia pliki bez pytania; polecenia nadal wymagają zgody, chyba że pozwalają na nie jego własne ustawienia."
+                "autoNote": "Uruchamia polecenia i zmienia pliki bez pytania. Obowiązuje też w nowych czatach."
             },
+            "allowAll": "Zezwól na wszystko",
+            "allowAllTip": "Przestaje pytać",
             "waitsForTurn": "Czeka na koniec tej tury",
             "harness": {
                 "setUp": "Skonfiguruj {harness} na tym komputerze",

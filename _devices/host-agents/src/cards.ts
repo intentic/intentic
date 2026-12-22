@@ -1,4 +1,5 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { activityOf, checklistOf, type Parked, permissionAskOf, type Progress } from "./progress.js";
 import type { Run } from "./run.js";
 import type { StoredConversation } from "./store.js";
 
@@ -9,8 +10,8 @@ import type { StoredConversation } from "./store.js";
 // What a running turn adds to its conversation's card.
 export interface LiveTurn {
     readonly run: Run;
-    // The cards the turn is parked on, by kind, for the board's "needs you".
-    readonly waiting: { readonly permission: boolean; readonly question: boolean };
+    // The step it is on, its list, and the cards it is parked on, for the board's "needs you".
+    readonly progress: Progress;
     readonly stopping: boolean;
     // What the reader said while it ran, in the order it goes out as the next turn.
     readonly queue: readonly WaitingMessage[];
@@ -29,7 +30,7 @@ export interface WaitingMessage {
 
 // The waiting messages as the chat draws them under the running turn (the contract's ConversationQueue). Nothing here
 // holds them back: they go out, as one turn, the moment this one ends.
-const queueOf = (live: LiveTurn): NonNullable<AgentSummary[`queue`]> => ({
+export const queueOf = (live: LiveTurn): NonNullable<AgentSummary[`queue`]> => ({
     revision: live.queueRevision,
     items: live.queue.map((message) => {
         const item: NonNullable<AgentSummary[`queue`]>[`items`][number] = {
@@ -50,7 +51,33 @@ const liveStatus = (live: LiveTurn): AgentSummary[`status`] => {
     if (live.stopping) {
         return `stopping`;
     }
-    return live.waiting.permission || live.waiting.question ? `awaiting` : `running`;
+    return live.progress.parked.size > 0 ? `awaiting` : `running`;
+};
+
+const waitsOn = (live: LiveTurn | undefined, kind: Parked[`kind`]): boolean =>
+    live !== undefined && [...live.progress.parked.values()].some((card) => card.kind === kind);
+
+// What only a running turn can say of its conversation.
+const liveFacts = (live: LiveTurn): Partial<AgentSummary> => {
+    const facts: Partial<AgentSummary> = { startedAt: live.run.startedAt, run: live.run.id };
+    const activity = activityOf(live.progress);
+    if (activity !== undefined) {
+        facts.activity = activity;
+    }
+    const checklist = checklistOf(live.progress);
+    if (checklist !== undefined) {
+        facts.checklist = checklist;
+    }
+    const permissionAsk = permissionAskOf(live.progress);
+    if (permissionAsk !== undefined) {
+        facts.permissionAsk = permissionAsk;
+    }
+    // Said for as long as the turn has ever had one, the drained one included: a reader replaces its copy by
+    // revision and keeps the last it heard when a card names none, so an empty queue has to be said to be seen.
+    if (live.queueRevision > 0) {
+        facts.queue = queueOf(live);
+    }
+    return facts;
 };
 
 export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): AgentSummary => {
@@ -61,9 +88,9 @@ export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): 
         harness: `native`,
         updatedAt: record.updatedAt,
         attention: {
-            plan: false,
-            question: live?.waiting.question === true,
-            permission: live?.waiting.permission === true,
+            plan: waitsOn(live, `plan`),
+            question: waitsOn(live, `question`),
+            permission: waitsOn(live, `permission`),
             capability: false,
             credential: false,
             conflict: false,
@@ -83,6 +110,9 @@ export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): 
     }
     if (record.effort !== undefined) {
         card.effort = record.effort;
+    }
+    if (record.autoApprove === true) {
+        card.autoApprove = `own`;
     }
     if (record.failure !== undefined && live === undefined) {
         card.failure = record.failure;
@@ -105,14 +135,5 @@ export const cardOf = (record: StoredConversation, live: LiveTurn | undefined): 
     if (record.contextWindow !== undefined) {
         card.contextWindow = record.contextWindow;
     }
-    if (live !== undefined) {
-        card.startedAt = live.run.startedAt;
-        card.run = live.run.id;
-        // Said for as long as the turn has ever had one, the drained one included: a reader replaces its copy by
-        // revision and keeps the last it heard when a card names none, so an empty queue has to be said to be seen.
-        if (live.queueRevision > 0) {
-            card.queue = queueOf(live);
-        }
-    }
-    return card;
+    return live === undefined ? card : { ...card, ...liveFacts(live) };
 };

@@ -91,9 +91,11 @@ test("a finished tool_call_update carries the exit code rawOutput or its embedde
     expect(Object.keys(sessionUpdateEvent({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "in_progress", rawOutput: { exitCode: 1 } }, CWD) ?? {})).not.toContain("exitCode");
 });
 
-// An agent that sends a call's arguments only once it runs (Devin) would otherwise leave its card with none.
-test("a tool_call_update carries the input its rawInput names, capped like a card's", () => {
-    expect(sessionUpdateEvent({ sessionUpdate: "tool_call_update", toolCallId: "t1", rawInput: { path: "src/a.ts" } }, CWD)).toMatchObject({ input: '{"path":"src/a.ts"}' });
+// An agent that sends a call's arguments only once it runs (Devin) would otherwise leave its card with none: read as a
+// card's own are, a target where they name one and the raw input otherwise.
+test("a tool_call_update carries what its rawInput names, capped like a card's", () => {
+    expect(sessionUpdateEvent({ sessionUpdate: "tool_call_update", toolCallId: "t1", rawInput: { path: "src/a.ts" } }, CWD)).toMatchObject({ target: "src/a.ts" });
+    expect(sessionUpdateEvent({ sessionUpdate: "tool_call_update", toolCallId: "t1", rawInput: { ref: "e12" } }, CWD)).toMatchObject({ input: '{"ref":"e12"}' });
     expect(Object.keys(sessionUpdateEvent({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }, CWD) ?? {})).not.toContain("input");
 });
 

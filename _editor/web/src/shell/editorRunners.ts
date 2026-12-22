@@ -1,4 +1,4 @@
-import { type App, onScopeDispose } from "vue";
+import { type App, effectScope, onScopeDispose, watch } from "vue";
 import type { Router } from "vue-router";
 import { localFace } from "../app/environments/local";
 import { activeSandboxId } from "../app/storage/activeSandbox";
@@ -101,6 +101,26 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     // The browser tab tells what needs the reader, what finished while they were away and whether work is under way, in
     // its title, its icon and (when they asked for it) a sound. A popped-out window names itself (FloatingSection.vue).
     { name: `browser-tab`, lifetime: `session`, start: () => startBrowserTab() },
+    // The same news from the agents of a window on this computer, which has no session: for as long as it shows a folder,
+    // since the app builds some windows before it says what they are.
+    {
+        name: `computer-tab`,
+        lifetime: `window`,
+        start: ({ app }) => {
+            watch(
+                () => localFace() !== undefined,
+                (worn, _before, onCleanup) => {
+                    if (!worn) {
+                        return;
+                    }
+                    const scope = effectScope(true);
+                    app.runWithContext(() => scope.run(() => startBrowserTab()));
+                    onCleanup(() => scope.stop());
+                },
+                { immediate: true },
+            );
+        },
+    },
 
     { name: `phone-wake`, lifetime: `sandbox`, start: () => followPhoneWake({ ...usePeerConnect(PEER_DOORS.phone), canShip: useTier().canShip }) },
     { name: `idle-rebuild`, lifetime: `sandbox`, start: () => startIdleRebuildWatch() },

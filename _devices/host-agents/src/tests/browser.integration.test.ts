@@ -166,6 +166,33 @@ describe(`an agent on this computer in the person's browser`, () => {
         expect(cardsIn(watched).map((card) => card.alwaysAsks)).toEqual([undefined, true, true]);
     });
 
+    // A yes to everything answers the agent's own calls (asks.ts). A site, and a payment on one, waits for its own card.
+    it(`asks about a site and about money in a conversation allowed everything, before it was and after`, async () => {
+        await started();
+        app.page.element = { name: `Pay now`, sensitive: true };
+        const allowAll = () => at.agents.proceduresFor(at.folder).agents.autoApprove?.({ ids: [`otter-k7mq`], on: true }, CALL);
+        await say([`browse open {"url":"shop.example"}`, `browse click {"ref":"e0"}`].join(`\n`));
+        const allowed = new Set<string>();
+        const opened: number[] = [];
+        const watched = await watch(at.agents, at.folder, `otter-k7mq`, (seen) => {
+            const card = cardsIn(seen).find((one) => one.status === `pending` && !allowed.has(one.requestId));
+            if (card !== undefined) {
+                allowed.add(card.requestId);
+                void Promise.resolve(allowAll()).then(async () => {
+                    // Still the reader's to answer: nothing moved on the yes to everything.
+                    opened.push(app.did(`open`).length);
+                    await agent().reply?.({ kind: `permission`, requestId: card.requestId, decision: `once` }, CALL);
+                });
+            }
+            return false;
+        });
+        expect(cardsIn(watched).map((card) => [card.title, card.status])).toEqual([
+            [`Open shop.example in your browser`, `allowed`],
+            [`Click “Pay now” on shop.example`, `allowed`],
+        ]);
+        expect(opened).toEqual([0, 1]);
+    });
+
     it(`does nothing at all while the person has agents paused`, async () => {
         await started();
         app.page.paused = true;

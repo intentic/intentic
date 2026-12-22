@@ -3,13 +3,14 @@ import { oneLine } from "@intentic/base/one-line";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import { clipTitle, newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { Run } from "../run.js";
+import { queueOf } from "../cards.js";
 import { type HostFolder, type HostState, type Queued, type RunAsk } from "../state.js";
 import type { StoredConversation } from "../store.js";
-import { beginTurn } from "../turns.js";
+import { beginTurn, sayInto } from "../turns.js";
 
-// THE CONTRACT'S `agent` GROUP ON THIS COMPUTER: say something to an agent, watch its turn, answer its cards, stop it.
-// Steering a running turn, rewinding, and the queue's own doors are a sandbox's: here a message sent mid-turn waits and
-// goes out as the next turn, and the hello frame leaves the rest out so the chat never offers them.
+// THE CONTRACT'S `agent` GROUP ON THIS COMPUTER: say something to an agent, watch its turn, answer its cards, take back
+// what still waits, stop it. Rewinding and the queue's other doors (rewording, booking, holding) are a sandbox's: the
+// hello frame leaves them out, so the chat never offers them.
 
 // How long an attach waits for the run after one the reader watched end: a waiting message's turn starts within a moment.
 const NEXT_RUN_WAIT_MS = 3_000;
@@ -33,6 +34,11 @@ const opened = (state: HostState, folder: HostFolder, id: string, ask: RunAsk, p
         toolUses: 0,
         rows: [],
     };
+    // Opened to run without asking. From here on the conversation's own mark says it (`agents.autoApprove`), not each
+    // message: one sent from a window that has not heard the mark was taken off would put it back.
+    if (ask.permissionMode === `bypassPermissions`) {
+        record.autoApprove = true;
+    }
     const title = ask.title ?? (prompt.trim() === `` ? undefined : clipTitle(oneLine(prompt)));
     if (title !== undefined) {
         record.title = title;
@@ -84,17 +90,8 @@ export const agentProcedures = (state: HostState, folder: HostFolder) =>
                 return refuse(`That conversation works in another folder.`, 409);
             }
             const turn = state.live.get(id);
-            if (turn !== undefined) {
-                // Held behind the running turn, and listed on its card meanwhile so every window draws it as waiting.
-                turn.queueRevision += 1;
-                turn.queue.push({
-                    ...queued,
-                    id: ask.messageId ?? `${turn.run.id}-waiting-${turn.queueRevision}`,
-                    queuedAt: state.now(),
-                    revision: turn.queueRevision,
-                });
-                state.broadcast(folder.root);
-                return { delivered: `queued` as const };
+            if (turn !== undefined && held !== undefined) {
+                return sayInto(state, folder, turn, held, queued);
             }
             const record = held ?? opened(state, folder, id, ask, prompt);
             return { delivered: `started` as const, run: beginTurn(state, folder, record, queued).id };
@@ -130,6 +127,23 @@ export const agentProcedures = (state: HostState, folder: HostFolder) =>
             turn.stop.abort();
             state.broadcast(folder.root);
             return { stopped: true };
+        },
+        // A waiting message taken back before it goes out, as the window read it.
+        queueRemove: async ({ conversationId, id, revision }) => {
+            await state.loaded;
+            const turn = state.liveIn(folder, conversationId);
+            const at = turn?.queue.findIndex((message) => message.id === id) ?? -1;
+            const waiting = turn?.queue[at];
+            if (turn === undefined || waiting === undefined) {
+                return refuse(`That message has already gone out.`, 404);
+            }
+            if (waiting.revision !== revision) {
+                return refuse(`That message changed since you read it.`, 412);
+            }
+            turn.queue.splice(at, 1);
+            turn.queueRevision += 1;
+            state.broadcast(folder.root);
+            return queueOf(turn);
         },
         commands: ({ agent }) => ({ commands: [...(state.commands.get(agent ?? ``) ?? [])] }),
         refusals: () => ({ refusals: {}, switchOffs: {} }),

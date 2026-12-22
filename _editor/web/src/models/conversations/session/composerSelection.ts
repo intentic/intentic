@@ -13,7 +13,7 @@ import { runServing } from "../accounts/runServing";
 import { modelOnKeySignIn } from "../endings/sameModelElsewhere";
 import { runningHarness } from "../../providers/access";
 import { clampEffort, ownsReasoning } from "../../providers/effortScale";
-import { capabilitiesHere } from "../run/computerRuntime";
+import { capabilitiesHere } from "../computer/computerRuntime";
 import { rememberedHarnessFor, rememberedModelFor, rememberedProviderFor, rememberHarness, rememberPick, turnDefaults } from "../run/turnDefaults";
 import { accountIntent, readsAsContinuing, type SessionRef, type TurnSettings } from "../run/turnRequest";
 import type { Conversation } from "./conversation";
@@ -171,7 +171,7 @@ export class ComposerSelection {
 
     // What this provider/harness pair can actually do (capabilitiesOf), the record the daemon plans the turn against; for
     // an agent on this computer itself, what its harness can do there (computerRuntime.ts).
-    readonly capabilities = computed(() => capabilitiesHere(capabilitiesOf(this.provider.value, this.harness.value)));
+    readonly capabilities = computed(() => capabilitiesHere(this.provider.value, capabilitiesOf(this.provider.value, this.harness.value)));
 
     // Whether the running turn can absorb a mid-flight message; used only for wording ("steer" vs "queue").
     readonly steerable = computed(() => this.capabilities.value.steering);

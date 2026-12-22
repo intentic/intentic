@@ -4,6 +4,7 @@ import {
     type AgentCapabilities,
     type AuthMethod,
     client,
+    type ClientCapabilities,
     type ClientConnection,
     type CreateElicitationRequest,
     type CreateElicitationResponse,
@@ -42,6 +43,8 @@ export interface HarnessConnection {
     readonly capabilities: AgentCapabilities;
     // The ways the agent says it can be signed in, in its own order.
     readonly authMethods: readonly AuthMethod[];
+    // Whether it takes words while a turn runs (its own extension, turn.ts `STEER`); one that says nothing does not.
+    readonly steers: boolean;
     readonly launch: HarnessLaunch;
     readonly alive: () => boolean;
     readonly stderrTail: () => string;
@@ -61,6 +64,7 @@ const STDERR_TAIL = 2_000;
 
 const DECLINED: CreateElicitationResponse = { action: `decline` };
 const SessionScopeSchema = z.object({ sessionId: z.string() });
+const SteeringSchema = z.object({ steering: z.object({ supported: z.boolean() }) });
 
 const tailOf = (child: ChildProcess): (() => string) => {
     let tail = ``;
@@ -69,6 +73,15 @@ const tailOf = (child: ChildProcess): (() => string) => {
         tail = (tail + chunk).slice(-STDERR_TAIL);
     });
     return () => tail;
+};
+
+// No file or terminal methods: the agent reads, writes and runs on this computer itself, as it does in the reader's own
+// terminal. `auth.terminal` lets an agent whose sign-in is a command of its own name it.
+const CLIENT_CAPABILITIES: ClientCapabilities = {
+    fs: { readTextFile: false, writeTextFile: false },
+    terminal: false,
+    elicitation: { form: {} },
+    auth: { terminal: true },
 };
 
 const connect = async (host: PlaceHost, launch: HarnessLaunch, cwd: string, log: (line: string) => void, gone: (connection: HarnessConnection) => void): Promise<HarnessConnection> => {
@@ -137,14 +150,7 @@ const connect = async (host: PlaceHost, launch: HarnessLaunch, cwd: string, log:
     const init = await withTimeout(
         conn.agent.request(methods.agent.initialize, {
             protocolVersion: PROTOCOL_VERSION,
-            // No file or terminal methods: the agent reads, writes and runs on this computer itself, as it does in the
-            // reader's own terminal. `auth.terminal` lets an agent whose sign-in is a command of its own name it.
-            clientCapabilities: {
-                fs: { readTextFile: false, writeTextFile: false },
-                terminal: false,
-                elicitation: { form: {} },
-                auth: { terminal: true },
-            },
+            clientCapabilities: CLIENT_CAPABILITIES,
         }),
         INIT_TIMEOUT_MS,
     ).catch((error: Error) => {
@@ -158,6 +164,7 @@ const connect = async (host: PlaceHost, launch: HarnessLaunch, cwd: string, log:
         agent: conn.agent,
         capabilities: init.agentCapabilities ?? {},
         authMethods: init.authMethods ?? [],
+        steers: SteeringSchema.safeParse(init["_meta"]).data?.steering.supported === true,
         launch,
         alive: () => !dead,
         stderrTail,

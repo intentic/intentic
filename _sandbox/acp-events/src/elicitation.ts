@@ -9,6 +9,8 @@ import { z } from "zod";
 // - an array whose items carry `enum` or `anyOf`: several choices;
 // - a boolean: Yes or No;
 // - a plain string, a number or an integer: the card's own free-text answer, a number read back as one.
+// - a plain string that is a choice's own-words box (`<key>_custom` beside `<key>`, as Claude Code's adapter sends its
+//   questions): no question of its own, since every question on the card already takes own words. They answer that box.
 // A property no question fits (a future type) is left out when optional; a required one declines the whole form, since
 // no answer the card could collect would satisfy it. URL elicitation is never asked on a card. Where the card parks and
 // who answers it is each caller's own: the daemon's parked cards (its runtimes/acp/acp-elicitation.ts), a computer's turn.
@@ -36,6 +38,8 @@ interface Field {
     readonly label: string;
     readonly description: string | undefined;
     readonly read: (picks: readonly string[]) => ElicitationContentValue | undefined;
+    // The property a choice's own words go to, and what of an answer they are; absent where the form has none.
+    readonly own?: { readonly key: string; readonly read: (picks: readonly string[]) => string | undefined };
 }
 
 // A text the agent may or may not fill: blank or another type reads as absent rather than failing the form.
@@ -140,6 +144,74 @@ const fieldOf = (key: string, property: Property, required: boolean): Field | un
     }
 };
 
+// The box that takes a choice's own words, as Claude Code's adapter names it beside the choice (`question_0_custom`).
+const OWN_WORDS = "_custom";
+
+// The choice a property is the own-words box of: a free, optional text named after a choice in the same form.
+const ownWordsOf = (key: string, properties: ReadonlyMap<string, Property>, required: ReadonlySet<string>): string | undefined => {
+    const choice = key.endsWith(OWN_WORDS) ? key.slice(0, -OWN_WORDS.length) : undefined;
+    const box = properties.get(key);
+    if (choice === undefined || required.has(key) || box?.type !== "string" || box.oneOf !== undefined || box.enum !== undefined) {
+        return undefined;
+    }
+    const asked = properties.get(choice);
+    return asked?.type === "array" || (asked?.type === "string" && (asked.oneOf ?? asked.enum) !== undefined) ? choice : undefined;
+};
+
+// A choice with an own-words box: whatever of an answer is none of its choices is said there.
+const withOwnWords = (field: Field, box: string): Field => ({
+    ...field,
+    own: {
+        key: box,
+        read: (picks) => {
+            const words = picks.filter((pick) => pick.trim() !== "" && !field.question.options.some((option) => option.label === pick) && field.read([pick]) === undefined);
+            return words.length === 0 ? undefined : words.join("\n");
+        },
+    },
+});
+
+// The form's fields in its own order, or undefined when a required property fits no question.
+const fieldsOf = (schema: z.infer<typeof FormSchema>): readonly Field[] | undefined => {
+    const required = new Set(schema.required ?? []);
+    const properties = new Map(
+        Object.entries(schema.properties ?? {}).flatMap(([key, raw]): [string, Property][] => {
+            const parsed = PropertySchema.safeParse(raw);
+            return parsed.success ? [[key, parsed.data]] : [];
+        }),
+    );
+    const boxes = new Map([...properties.keys()].flatMap((key): [string, string][] => {
+        const choice = ownWordsOf(key, properties, required);
+        return choice === undefined ? [] : [[choice, key]];
+    }));
+    const taken = new Set(boxes.values());
+    const fields: Field[] = [];
+    for (const key of Object.keys(schema.properties ?? {})) {
+        if (taken.has(key)) {
+            continue;
+        }
+        const property = properties.get(key);
+        const field = property === undefined ? undefined : fieldOf(key, property, required.has(key));
+        const box = boxes.get(key);
+        if (field !== undefined) {
+            fields.push(box === undefined ? field : withOwnWords(field, box));
+        } else if (required.has(key)) {
+            return undefined;
+        }
+    }
+    return fields;
+};
+
+// How one field reads on the card. A choice with an own-words box is a question its agent wrote as one: its words are the
+// property's description, or the form's message when it asks nothing else, and its title is the short name for it. Any
+// other property is named by its title, and the form's message opens the first.
+const wordedOf = (field: Field, index: number, message: string): { readonly question: string; readonly header: string } => {
+    if (field.own !== undefined) {
+        return { question: field.description ?? (message === "" ? field.label : message), header: field.label };
+    }
+    const own = field.description === undefined || field.description === field.label ? field.label : `${field.label}: ${field.description}`;
+    return { question: index === 0 && message !== "" ? `${message}\n\n${own}` : own, header: HEADER };
+};
+
 // The card for one form, and how its reply becomes the agent's content; undefined when the card cannot ask it.
 export const elicitationForm = (
     request: CreateElicitationRequest,
@@ -155,29 +227,18 @@ export const elicitationForm = (
     if (request.mode !== "form" || !("requestedSchema" in request)) {
         return undefined;
     }
-    const schema = FormSchema.parse(request.requestedSchema);
-    const required = new Set(schema.required ?? []);
-    const fields: Field[] = [];
-    for (const [key, raw] of Object.entries(schema.properties ?? {})) {
-        const parsed = PropertySchema.safeParse(raw);
-        const field = parsed.success ? fieldOf(key, parsed.data, required.has(key)) : undefined;
-        if (field === undefined) {
-            if (required.has(key)) {
-                return undefined;
-            }
-            continue;
-        }
-        fields.push(field);
+    const fields = fieldsOf(FormSchema.parse(request.requestedSchema));
+    if (fields === undefined) {
+        return undefined;
     }
-    // Answers are keyed by question text, so each must be its own: the form's message opens the first, and a label
-    // that would repeat another's carries its property's key.
+    // Answers are keyed by question text, so each must be its own: one that would repeat another's carries its
+    // property's key.
     const seen = new Set<string>();
     const asked = fields.map((field, index) => {
-        const own = field.description === undefined || field.description === field.label ? field.label : `${field.label}: ${field.description}`;
-        const opening = index === 0 && request.message.trim() !== "" ? `${request.message.trim()}\n\n${own}` : own;
+        const { question: opening, header } = wordedOf(field, index, request.message.trim());
         const question = seen.has(opening) ? `${opening} (${field.key})` : opening;
         seen.add(question);
-        return { field, question: { question, header: HEADER, ...field.question } };
+        return { field, question: { question, header, ...field.question } };
     });
     // A form with nothing to ask is still a request for a yes: it asks the message alone.
     const questions: AskQuestion[] =
@@ -196,10 +257,15 @@ export const elicitationForm = (
             }
             const content: Record<string, ElicitationContentValue> = {};
             for (const { field, question } of asked) {
-                const value = field.read(reply.answers?.[question.question] ?? []);
+                const picks = reply.answers?.[question.question] ?? [];
+                const value = field.read(picks);
+                const words = field.own?.read(picks);
+                if (words !== undefined) {
+                    content[field.own!.key] = words;
+                }
                 if (value !== undefined) {
                     content[field.key] = value;
-                } else if (field.required) {
+                } else if (field.required && words === undefined) {
                     // An answer the schema can't take: the agent hears a no rather than a value it never asked for.
                     return ELICITATION_DECLINED;
                 }

@@ -109,6 +109,22 @@ describe("foldTurn", () => {
         expect(Object.keys(bash ?? {})).not.toContain("input");
     });
 
+    // Claude Code over ACP opens every card empty and says what it runs an update later.
+    it("takes what a late update says the call acts on, in place of raw input, and never over a target it opened with", () => {
+        const events: AgentEvent[] = [
+            { kind: "tool_call", id: "t1", name: "Bash", category: "execute", status: "in_progress" },
+            { kind: "tool_call", id: "t2", name: "Bash", category: "execute", status: "in_progress", target: "ls" },
+            { kind: "tool_call_update", id: "t1", input: '{"command":' },
+            { kind: "tool_call_update", id: "t1", target: "docker ps", description: "List the containers" },
+            { kind: "tool_call_update", id: "t2", target: "ls -la", description: "List everything" },
+        ];
+        const [late, opened] = foldOf("act", events).flatMap((message) => message.tools ?? []);
+        expect(late).toMatchObject({ target: "docker ps", description: "List the containers" });
+        expect(Object.keys(late ?? {})).not.toContain("input");
+        expect(opened).toMatchObject({ target: "ls" });
+        expect(Object.keys(opened ?? {})).not.toContain("description");
+    });
+
     it("marks an unanswered call interrupted when the turn ends", () => {
         const events: AgentEvent[] = [{ kind: "tool_call", id: "t1", name: "Bash", category: "execute", status: "in_progress" }];
         expect(foldOf("run", events).at(-1)?.tools?.[0]?.status).toBe("interrupted");

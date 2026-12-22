@@ -544,6 +544,12 @@ flowchart LR
   outside the run. The toasts go out under the app's id, which the installer puts on the Start menu shortcut
   (tauri-bundler's `SetLnkAppUserModelId`), or PowerShell's for a copy run from the build tree.
 
+  An agent on this computer is news in the same way. Its own window's page puts its notifications up and takes down
+  only those (`notice.rs` `LocalPage`), and a press on one brings that window back on that conversation. The mark on the
+  taskbar button is This computer's to draw while it is the face shown; the tray and the dock's count stay the
+  workspace's. _(2026-12-22) Until then no local window was heard on either, so an agent that waited here for a yes said
+  so nowhere but in its own chat._
+
   A system with notifications switched off drops every one without a word, so Settings ▸ Notifications asks the app
   (`notice?do=status`) and says where to switch them on: Windows answers per app (`ToastNotifier.Setting`), a Linux
   desktop only whether a notification service answers.

@@ -32,22 +32,38 @@ flowchart LR
   and the app passed that yes on (`accepted()`). The owner judged the extra step a place a new reader turned back. The
   chat's own "This computer · no sandbox" badge still says, every time, that nothing contains the agent, and the
   posture below did not change._
-- **The posture is not a sandbox's.** There a container is the boundary and a turn may run without asking. Here every
-  call the agent asks about goes to the reader on a permission card, a turn is put in the agent's asking mode before it
-  is prompted, and no turn is ever put in an agent's run-without-asking mode: the contract's `bypassPermissions` is
-  served as "accept file edits without a card", where the agent has such a mode (`turn.ts` `hostModeFor`). A harness's
-  own allow rules still apply, as they do in the reader's terminal: one that allow-lists its shell asks nothing before
-  running it (measured 2026-11-24 with Claude Code: a file written with no card, a web fetch outside its list asked
-  about).
+- **It asks until the reader says otherwise, once.** In a sandbox a container is the boundary and a turn runs without
+  asking; here a conversation starts in the agent's own asking mode, and every call it asks about goes to the reader on a
+  permission card (`posture.ts`, `asks.ts`). A yes to everything is a mark on the conversation (`autoApprove`), not on one
+  turn: it is put on by "Allow all" on a card about one of its calls, by the composer's Auto, or from the board, holds
+  for every later message, and can be taken back while a turn runs. From then on the agent is put in its own run-without-asking mode;
+  where it has none or refuses it (Claude Code withholds its own from root), in the one that asks least, and what it still
+  asks is answered yes. The card already waiting, and any other beside it, goes ahead at once. A plan and the agent's own
+  questions always reach the reader. A harness's own allow rules still apply, as they do in the reader's terminal: one
+  that allow-lists its shell asks nothing before running it.
+  _(2026-12-22) Until then `bypassPermissions` was served as "accept file edits without a card" and a yes to everything
+  ended with the turn it was given in, with no word of it on the card. The owner, sending an agent here to free a sandbox
+  that was stuck, was asked about every command and found no way to allow them all. Asking first is still where a new
+  reader starts, since nothing contains the agent; the editor remembers the last pick between the two on this computer._
 - **The person's browser, by the person's leave** (2026-12-22, [`src/browser/`](src/browser),
   [browser.md](../../docs/architecture/browser.md)). Each conversation's session is told of an MCP server at this
   process, with a bearer of its own, whose tools open, read and work pages in Intentic Browser. A site is allowed on a
   card in the conversation: once, for the conversation, or for good, which the app keeps. Money, passwords and deletion
   are asked about every time. These tools ask for themselves, so a harness's own question about one is answered yes
-  (`asksItself`); every other call still gets its card. A card outlives the call that raised it, since a harness gives up
-  on a tool after a minute (Codex) or five: the agent is told to try again, and finds the answer waiting. A request that
-  carries an `Origin` is a web page's and is turned away. An agent inside a WSL distro has no browser: the distro's
-  loopback is not this computer's.
+  (`asksItself`), and a yes to everything in the conversation does not reach them: it answers the agent's own calls and
+  no card of the browser's. A card outlives the call that raised it, since a harness gives up on a tool after a minute
+  (Codex) or five: the agent is told to try again, and finds the answer waiting. A request that carries an `Origin` is a
+  web page's and is turned away. An agent inside a WSL distro has no browser: the distro's loopback is not this
+  computer's.
+- **A plan is approved on the plan card.** Claude Code asks for leave to end planning as it asks about any call, with the
+  plan in the call rather than in the ask; it is read out of either and raised as the contract's `plan`. A yes goes on in
+  the conversation's own posture, and words written with it are said into the turn. A no keeps the agent planning, and
+  the words are what it plans from next.
+- **What is said while a turn runs is heard in it, where the agent can hear.** Claude Code's adapter takes words into a
+  running turn (`_session/steering`, named in its answer to `initialize`); every other harness's wait on the card as a
+  queue, where one can be taken back, and go out together as the next turn.
+- **A card says what its agent is doing** (`progress.ts`): the step it is on, its checklist, and the request it waits on
+  with its command, so the board can answer it without the chat being opened, as it can for an agent in a sandbox.
 - **A conversation works in its window's folder, where the folder is** (`place.ts`). On this computer's own side the
   harness is started directly. For a folder inside a WSL distro (`\\wsl.localhost\<distro>\…`) it is started inside
   that distro, where the reader's tools and that side's sign-in live. Either way it is started with the environment the
@@ -87,12 +103,15 @@ flowchart LR
   the harness's own session. Only a crash loses a running turn's rows: no run is journalled as it goes.
 - **One harness process per side of the computer**, kept across turns and ended after a quarter of an hour idle
   (`connection.ts`). Every one of them ends with this process, which ends with the app: nothing of an agent outlives
-  it. A message sent while a turn runs waits on that turn's card and goes out as the next turn.
+  it.
 
 ## Key files
 
 - [src/host-agents.ts](src/host-agents.ts) — what the file server holds: the procedures for a folder, the roster's listeners, how many turns run.
-- [src/turn.ts](src/turn.ts) — one turn over a harness's connection: session, mode, model, prompt, permission and question cards.
+- [src/turn.ts](src/turn.ts) — one turn over a harness's connection: session, mode, model, prompt, and what reaches it while it runs.
+- [src/asks.ts](src/asks.ts) — what a turn asks the reader: a call, a plan, the agent's own questions.
+- [src/posture.ts](src/posture.ts) — which of an agent's own modes each of the reader's three answers means.
+- [src/progress.ts](src/progress.ts) — a turn's frames as its card says them.
 - [src/turns.ts](src/turns.ts) — a turn's life in its conversation: started, followed for its card, settled into the record.
 - [src/place.ts](src/place.ts) — the two sides of a computer, and the login environment a harness is started with.
 - [src/browser/consent.ts](src/browser/consent.ts) — what an agent may do in the person's browser, and how it is asked.

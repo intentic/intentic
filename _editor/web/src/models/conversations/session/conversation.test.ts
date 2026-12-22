@@ -4186,3 +4186,27 @@ describe(`a turn relayed from a runner`, () => {
         expect(chat.agentBrowser.value).toBe(`rog~browser-9`);
     });
 });
+
+// On this computer the pick that asked for a plan is spent by its approval: left standing, the next message planned again.
+describe(`a plan approved with an agent on this computer`, () => {
+    afterEach(() => {
+        window.__INTENTIC_LOCAL__ = undefined;
+    });
+    const TURN: TurnContext = { run: `run-1`, provider: `claude`, account: undefined, harness: `native` };
+    const planned = (): Conversation => {
+        const chat = new Conversation(`conv-1`);
+        chat.selection.apply({ kind: `set`, picks: { modePick: `plan` } });
+        applyTurnEntry(chat, { kind: `fact`, seq: 1, fact: { kind: `mode`, mode: `plan` } }, TURN, false);
+        applyTurnEntry(chat, { kind: `fact`, seq: 2, fact: { kind: `mode`, mode: `default` } }, TURN, false);
+        return chat;
+    };
+
+    it(`leaves the next message on the posture the turn moved to`, () => {
+        window.__INTENTIC_LOCAL__ = { daemonUrl: `http://127.0.0.1:4100`, token: `t`, id: `f`, name: `notes`, path: `/home/me/notes` };
+        expect(planned().selection.mode.value).toBe(`default`);
+    });
+
+    it(`keeps the pick in a sandbox, where a chat's mode is its own`, () => {
+        expect(planned().selection.mode.value).toBe(`plan`);
+    });
+});

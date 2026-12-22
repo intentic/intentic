@@ -1,15 +1,18 @@
 import type { AgentCommand } from "@intentic/sandbox-contract/events/requests";
+import type { AutoApproveMark } from "@intentic/sandbox-contract/schemas/auto-approve";
 import type { AgentHarness, AgentProvider, EditorContext, PermissionMode, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
-import { computed, type ComputedRef, inject, type InjectionKey, shallowRef, watch } from "vue";
-import { type AgentStanding, turnInFlight } from "../../agent-status/agentStatus-standing";
+import { computed, type ComputedRef, inject, type InjectionKey, shallowRef, watch, type WritableComputedRef } from "vue";
+import { type AgentStanding, turnInFlight, unregistered } from "../../agent-status/agentStatus-standing";
+import { localFace } from "../../../app/environments/local";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
 import { Conversation } from "../session/conversation";
 import { seedFork } from "../session/forkSeed";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
 import { providerCommands } from "../../providers/providerCatalog";
-import type { TurnPick } from "../run/turnDefaults";
+import { computerMode, markOf } from "../computer/computerPosture";
+import { turnDefaults, type TurnPick } from "../run/turnDefaults";
 import { type ContinueOptions, type PickUp, pickUpOfPress, withCardBooking } from "../endings/pickUp";
 import { wayOutOf } from "../endings/wayOut";
 import type { ForkLink } from "../run/turnRequest";
@@ -32,6 +35,8 @@ import { useAuth } from "../../../client/auth/useAuth";
 // the fleet store; a view handed none reads only what its own window saw. The run it names and when it last moved are
 // what tell a card that has not yet caught up with a run this window followed to its end (liveView).
 type PaneCard = AgentStanding & {
+    // Whether everything it asks is allowed without asking (modeOf).
+    readonly autoApprove?: AutoApproveMark;
     readonly run?: string | undefined;
     readonly updatedAt?: number | undefined;
     // How many turns in a row ended on the same failure before the model answered (AgentSummary.failureRepeats).
@@ -42,6 +47,9 @@ type CardOf = (conversationId: string) => PaneCard | undefined;
 // How the pane stops a turn its card says runs while this window follows no stream of it: the board's own Stop
 // (agentActions.stopAgent), naming the run the card shows, handed in for the same reason as the card.
 type StopCard = (conversation: Conversation) => Promise<void>;
+
+// How the pane puts a conversation's auto-approve mark on or takes it off (the board menu's own press), handed in likewise.
+type MarkCard = (conversationId: string, on: boolean) => void;
 
 // The run this window last stopped following, and what the card said of it at that moment.
 interface LetGo {
@@ -198,6 +206,39 @@ const queueReadings = (conversation: ComputedRef<Conversation>) => ({
     sending: computed(() => conversation.value.turn.sending.shown.value),
 });
 
+// Reads the running turn's own posture when one is live (a pick can't override an agent already in plan mode); a pick
+// replaces it once made. In a sandbox it is not persisted to defaults: mode belongs to the conversation, not the next one.
+// With an agent on this computer itself, whether it asks is the conversation's own mark (computerPosture.ts), which a pick
+// moves at once, a running turn's included, and which the next new chat starts on.
+const modeOf = (conversation: ComputedRef<Conversation>, cardOf: CardOf | undefined, markCard: MarkCard | undefined): WritableComputedRef<PermissionMode> => {
+    // A chat not sent yet has a card drawn from its composer alone, which carries no mark: nothing is on record.
+    const card = computed(() => {
+        const drawn = cardOf?.(conversation.value.conversationId);
+        return drawn === undefined || unregistered(drawn.status) ? undefined : drawn;
+    });
+    return computed<PermissionMode>({
+        get: () => {
+            const { turn, selection } = conversation.value;
+            return localFace() === undefined
+                ? (turn.liveMode.value ?? selection.mode.value)
+                : computerMode({ live: turn.liveMode.value, streaming: turn.streaming.value, picked: selection.mode.value, card: card.value });
+        },
+        set: (value) => {
+            const { turn, selection, conversationId } = conversation.value;
+            selection.apply({ kind: `set`, picks: { modePick: value } });
+            turn.liveMode.value = undefined;
+            if (localFace() === undefined || value === `plan`) {
+                return;
+            }
+            turnDefaults.computerMode.value = value === `bypassPermissions` ? value : `default`;
+            const mark = markOf(value, card.value);
+            if (mark !== undefined) {
+                markCard?.(conversationId, mark);
+            }
+        },
+    });
+};
+
 // The signed-in person, as a prompt names its author (promptAuthor.ts); undefined with nobody signed in.
 const { user } = useAuth();
 const selfAuthor = computed<PromptAuthor | undefined>(() => {
@@ -217,7 +258,7 @@ const authorsView = (conversation: ComputedRef<Conversation>) => ({
 
 // One conversation, as a panel binds it: the facade every chat surface renders through. Built per pane rather than over
 // `active`, since the floating window shows several conversations at once.
-export const conversationView = (conversation: ComputedRef<Conversation>, cardOf?: CardOf, stopCard?: StopCard) => ({
+export const conversationView = (conversation: ComputedRef<Conversation>, cardOf?: CardOf, stopCard?: StopCard, markCard?: MarkCard) => ({
     conversation,
     messages: computed(() => conversation.value.transcript.messages.value),
     ...authorsView(conversation),
@@ -246,15 +287,8 @@ export const conversationView = (conversation: ComputedRef<Conversation>, cardOf
     capabilities: computed(() => conversation.value.selection.capabilities.value),
     activeModel: computed(() => conversation.value.activeModel.value),
     contextUsage: computed(() => conversation.value.contextUsage.value),
-    // Reads the running turn's own posture when one is live (a pick can't override an agent already in plan mode); a
-    // pick replaces it once made. Not persisted to defaults: mode belongs to the conversation, not the next one.
-    mode: computed<PermissionMode>({
-        get: () => conversation.value.turn.liveMode.value ?? conversation.value.selection.mode.value,
-        set: (value) => {
-            conversation.value.selection.apply({ kind: `set`, picks: { modePick: value } });
-            conversation.value.turn.liveMode.value = undefined;
-        },
-    }),
+    // How much it does before asking (modeOf).
+    mode: modeOf(conversation, cardOf, markCard),
     // Turn settings (read+write) the composer binds to a tab; all switchable mid-chat, taking effect at the next send.
     provider: computed<AgentProvider>(() => conversation.value.selection.provider.value),
     selectProvider: (p: AgentProvider): void => {

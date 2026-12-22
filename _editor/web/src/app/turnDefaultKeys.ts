@@ -19,4 +19,5 @@ export const TURN_DEFAULT_KEYS = {
     effort: settingKey(`ui-chat-effort`),
     thinking: settingKey(`ui-chat-thinking`),
     auto: settingKey(`ui-chat-auto`),
+    computerMode: settingKey(`ui-chat-computer-mode`),
 } as const;

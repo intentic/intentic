@@ -1,6 +1,6 @@
 import { holdsRequest } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
-import type { ChatMessage, ChatTurn } from "../../../../models/conversations/transcript/transcript";
+import { allowedAsStep, type ChatMessage, type ChatTurn } from "../../../../models/conversations/transcript/transcript";
 import { jobPhase } from "../jobPhase";
 
 // A STEP GROUP: rows that, with tool calls hidden, would each fold to a band of their own, standing as ONE band. A
@@ -30,7 +30,8 @@ const hasRun = (message: ChatMessage): boolean => (message.tools?.length ?? 0) >
 // A job start with no context of its own to show.
 const isJob = (message: ChatMessage): boolean => message.role === `notice` && message.backgroundJob !== undefined && !message.notes?.length;
 
-// An agent row that draws nothing but its run: no words, checklist, card, page, review or note beside it.
+// An agent row that draws nothing but its run: no words, checklist, card, page, review or note beside it. A call allowed
+// on a card draws that card no longer (allowedAsStep), so its row is one.
 const isRunOnly = (message: ChatMessage): boolean =>
     message.role === `assistant` &&
     hasRun(message) &&
@@ -40,7 +41,7 @@ const isRunOnly = (message: ChatMessage): boolean =>
     !message.placed &&
     message.page === undefined &&
     message.review === undefined &&
-    !holdsRequest(message);
+    (!holdsRequest(message) || allowedAsStep(message));
 
 interface GroupsBuilt {
     readonly heads: Map<number, StepGroup>;

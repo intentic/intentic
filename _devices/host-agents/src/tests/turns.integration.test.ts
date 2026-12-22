@@ -48,9 +48,9 @@ describe(`a turn on this computer`, () => {
 
         await say(`otter-k7mq`, `which`, { permissionMode: `plan` });
         expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toContain(`mode:plan`);
-        // The most a turn here is given: file edits without a card each, never the harness's run-without-asking mode.
-        await say(`otter-k7mq`, `which`, { permissionMode: `bypassPermissions` });
-        expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toContain(`mode:acceptEdits`);
+        // The turn after a planning one asks again, whatever mode the session was left in.
+        await say(`otter-k7mq`, `which`);
+        expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toContain(`mode:default`);
     });
 
     it(`carries the conversation on in the harness's own session`, async () => {
@@ -110,6 +110,12 @@ describe(`a turn on this computer`, () => {
         const tool = watched.rows.flatMap((row) => row.tools ?? [])[0];
         expect(tool).toMatchObject({ name: `Edit`, status: `completed`, locations: [{ path: `src/app.ts`, line: 3 }] });
         expect((await card(`otter-k7mq`))?.toolUses).toBe(1);
+    });
+
+    it(`keeps what the agent says before a step and after it as two paragraphs`, async () => {
+        await say(`otter-k7mq`, `narrate`);
+        const watched = await watch(at.agents, at.folder, `otter-k7mq`);
+        expect(said(watched.rows)).toBe(`Reading it first.\nNothing is stuck.`);
     });
 
     it(`stops a running turn, and holds what was said meanwhile for the next one`, async () => {

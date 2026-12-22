@@ -2,6 +2,7 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { AgentStatus, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { type AgentPress, NO_PRESS } from "@intentic/sandbox-contract/schemas/agent-press";
+import type { AutoApproveMark } from "@intentic/sandbox-contract/schemas/auto-approve";
 import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
 import { computed, shallowRef } from "vue";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
@@ -24,21 +25,24 @@ const { conversationView } = await import("./useChat-view");
 const { stopAgent } = await import("../../fleet/agentActions");
 const { setAgents } = await import("../../fleet/useAgents-registry");
 const { withCardBooking } = await import("../endings/pickUp");
+const { turnDefaults } = await import("../run/turnDefaults");
 
-type Card = AgentStanding & { readonly run?: string; readonly updatedAt?: number };
-const cardOf = (status: AgentStatus, more: Partial<Card> = {}): Card => ({ status, attention: NO_ATTENTION, ...more });
+type Card = AgentStanding & { readonly run?: string; readonly updatedAt?: number; readonly autoApprove?: AutoApproveMark };
+const cardOf = (status: AgentStanding["status"], more: Partial<Card> = {}): Card => ({ status, attention: NO_ATTENTION, ...more });
 
 // A view over a fresh chat, its card whatever the case sets, and the board's Stop caught.
 const viewOf = (initial?: Card) => {
     const chat = new Conversation(`c1`);
     const card = shallowRef<Card | undefined>(initial);
     const stopCard = jest.fn((_: InstanceType<typeof Conversation>) => Promise.resolve());
+    const markCard = jest.fn();
     const view = conversationView(
         computed(() => chat),
         () => card.value,
         stopCard,
+        markCard,
     );
-    return { chat, card, stopCard, view };
+    return { chat, card, stopCard, markCard, view };
 };
 
 afterEach(() => {
@@ -400,5 +404,37 @@ describe(`the strip's pick-up`, () => {
         // Once it lands and says, it is the word.
         card.value = cardOf(`error`, { press: NO_PRESS });
         expect(view.pickUp.value).toBeUndefined();
+    });
+});
+
+// With an agent on this computer, whether it asks is the conversation's own mark, and a pick moves it at once.
+describe(`the mode picked for an agent on this computer`, () => {
+    beforeEach(() => {
+        window.__INTENTIC_LOCAL__ = { daemonUrl: `http://127.0.0.1:4100`, token: `t`, id: `f`, name: `notes`, path: `/home/me/notes` };
+    });
+    afterEach(() => {
+        turnDefaults.computerMode.value = `default`;
+        window.__INTENTIC_LOCAL__ = undefined;
+    });
+
+    // The board draws an unsent chat's card off its composer, with no mark: read as one on record, it put Auto straight back.
+    it(`holds in a chat not sent yet, whose card says nothing of it`, () => {
+        const { view, markCard } = viewOf(cardOf(`draft`));
+
+        view.mode.value = `bypassPermissions`;
+        expect(view.mode.value).toBe(`bypassPermissions`);
+        expect(markCard).not.toHaveBeenCalled();
+    });
+
+    it(`marks a chat on record, and is what the next new chat starts on`, () => {
+        const { view, markCard } = viewOf(cardOf(`running`));
+
+        view.mode.value = `bypassPermissions`;
+        expect(markCard).toHaveBeenCalledWith(`c1`, true);
+        expect(turnDefaults.computerMode.value).toBe(`bypassPermissions`);
+        // Plan asks for one plan, and leaves both alone.
+        view.mode.value = `plan`;
+        expect(markCard).toHaveBeenCalledTimes(1);
+        expect(turnDefaults.computerMode.value).toBe(`bypassPermissions`);
     });
 });

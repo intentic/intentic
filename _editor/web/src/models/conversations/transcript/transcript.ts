@@ -229,6 +229,19 @@ export interface ChatTurn {
     readonly folded: readonly ChatMessage[];
 }
 
+// A call allowed on a card that names it (PermissionAsk.call), whose own step stands in the same row: the step is the
+// record of it, so the card goes and the row reads as any other run of steps. An agent on this computer asks about every
+// call it makes, and each yes used to stay in the chat as a card of its own, a screen of "Allowed" between two sentences.
+// A refusal keeps its card: what did not happen has no step to say so.
+export const allowedAsStep = (message: ChatMessage): boolean => {
+    const { permission } = message;
+    return (
+        permission?.call !== undefined &&
+        (permission.status === `allowed` || permission.status === `always` || permission.status === `everything`) &&
+        (message.tools ?? []).some((tool) => tool.id === permission.call)
+    );
+};
+
 // Count of rows the daemon's record holds for these bubbles, the prefix count a fork copies. Excludes `local` rows and
 // an opened-but-unwritten bubble, which the daemon drops rather than records.
 export const recordedRows = (messages: readonly ChatMessage[]): number =>

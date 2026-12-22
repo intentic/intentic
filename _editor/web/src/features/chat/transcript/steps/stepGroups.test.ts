@@ -99,3 +99,19 @@ it(`folds only with tool calls hidden and every job over`, () => {
     expect(stepsFold(group, over, true)).toBe(false);
     expect(stepsFold(group, [{ id: `job-1`, label: `Check 1`, session: `s`, startedAt: 1000 }], false)).toBe(false);
 });
+
+// An agent on this computer asks about every call, and each yes stood in the chat as a card of its own (2026-12-22).
+it(`groups the calls allowed on a card with the steps around them, and leaves a refused or waiting one standing`, () => {
+    const asked = (id: number, status: `allowed` | `everything` | `denied` | `pending`, call: string | undefined = `tool-${id}`): ChatMessage => ({
+        ...calls(id), permission: { requestId: `ask-${id}`, toolName: `Bash`, status, ...(call === undefined ? {} : { call }) },
+    });
+    const folds = (row: ChatMessage) => groups([turn(job(1), row, job(3))]).folded;
+
+    expect(folds(asked(2, `allowed`))).toEqual([2, 3]);
+    expect(folds(asked(2, `everything`))).toEqual([2, 3]);
+    expect(folds(asked(2, `denied`))).toEqual([]);
+    expect(folds(asked(2, `pending`))).toEqual([]);
+    // One that names no call, or a call whose step is not in the row, has nothing else to say it was made.
+    expect(folds({ ...asked(2, `allowed`), permission: { requestId: `ask-2`, toolName: `Bash`, status: `allowed` } })).toEqual([]);
+    expect(folds(asked(2, `allowed`, `tool-9`))).toEqual([]);
+});

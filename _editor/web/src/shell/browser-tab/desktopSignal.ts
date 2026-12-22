@@ -1,9 +1,11 @@
+import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { t } from "@intentic/ui/i18n";
 import { attentionReason } from "../../models/agent-status/agentStatus-attention";
 import { agentDisplayTitle } from "../../models/agent-status/agentStatus-meta";
 import type { AgentStanding } from "../../models/agent-status/agentStatus-standing";
 import { fleet } from "../../models/fleet/useAgents-fleet";
 import { heldWakes } from "../../models/fleet/useAgents-registry";
+import { localFace } from "../../app/environments/local";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { here, hereIn, page } from "../../lib/routes/links";
 import { clearDesktopNotices, type DesktopNotice, desktopNotices, postDesktopNotice, withdrawDesktopNotice } from "../../app/environments/desktopNotices";
@@ -52,7 +54,7 @@ export const noticesFor = (
     const notices: Omit<DesktopNotice, `silent`>[] = [];
     const group = (kind: DesktopNotice[`kind`], keyed: readonly (readonly [string, NoticeSubject])[], many: (count: number) => string): void => {
         if (keyed.length > BURST) {
-            notices.push({ key: `${kind}:many`, kind, title: many(keyed.length), body: keyed.map(([, subject]) => subject.title).join(` · `), path: here(page.agents()) });
+            notices.push({ key: `${kind}:many`, kind, title: many(keyed.length), body: keyed.map(([, subject]) => subject.title).join(` · `), path: boardPath() });
             return;
         }
         for (const [key, subject] of keyed) {
@@ -94,7 +96,11 @@ export const settledAsks = (posted: ReadonlySet<string>, after: TabFrame): reado
 
 const HELD = `#held`;
 
-const conversationPath = (sandbox: string, id: string): string => `/?${new URLSearchParams({ sandbox, conversation: id }).toString()}`;
+// Where a press opens it: the workspace, by the address a phone's push uses too; for an agent on this computer, the board
+// of the window that said so, which the app brings back there (notice.rs).
+export const conversationPath = (sandbox: string, id: string): string =>
+    localFace() === undefined ? `/?${new URLSearchParams({ sandbox, conversation: id }).toString()}` : localPath(`agents`, {}, { query: { focus: id } });
+const boardPath = (): string => (localFace() === undefined ? here(page.agents()) : localPath(`agents`));
 
 // What the ask's line says: the reason the board's card gives (attentionReason), behind "Needs you".
 const askLine = (agent: AgentStanding): string => {

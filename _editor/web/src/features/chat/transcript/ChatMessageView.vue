@@ -8,7 +8,7 @@ import { computed, defineAsyncComponent, nextTick, reactive, ref, useTemplateRef
 import { loadChunk } from "@intentic/ui/chunk";
 import { attachmentPreview } from "../drafts/attachmentPreviews";
 import { errandLine, errandOf } from "../../../models/conversations/run/errands";
-import { changedNothing, type ChatMessage, type ChecklistView, continuationKind, foldsIntoTurn } from "../../../models/conversations/transcript/transcript";
+import { allowedAsStep, changedNothing, type ChatMessage, type ChecklistView, continuationKind, foldsIntoTurn } from "../../../models/conversations/transcript/transcript";
 import { pinPrompt } from "./promptPins";
 import { watchClamp } from "./clampWatch";
 import { type CardAnswer, requestIdOf } from "../../../models/conversations/session/cardReplies";
@@ -111,8 +111,8 @@ const reply = async (answer: CardAnswer): Promise<void> => {
 // What a row draws inline (a page, a review's findings): loaded the first time a chat draws one, since most never do.
 const ChatInlineBlocks = defineAsyncComponent(() => loadChunk(() => import(`./ChatInlineBlocks.vue`)));
 
-// The card this row holds, by its field (CARDS); a row holds at most one.
-const card = computed(() => REQUEST_FIELDS.find((field) => props.message[field] !== undefined));
+// The card this row holds, by its field (CARDS); a row holds at most one, and none where its step stands for it.
+const card = computed(() => (allowedAsStep(props.message) ? undefined : REQUEST_FIELDS.find((field) => props.message[field] !== undefined)));
 
 // The ask this row was made in, by the key the dock above the composer lists it under: a card, or a need it raised.
 // While the dock carries that ask's whole card, the row draws a one-line stub in its place (ChatAskStub), so one live

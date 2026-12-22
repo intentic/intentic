@@ -148,6 +148,16 @@ describe(`the one agent menu`, () => {
     });
 
     // A discard drops the worktree the turn writes in, so it waits for the turn; a collaborator is never offered it.
+    // Nothing publishes a chat held on this computer, and it has no hard rules or subagents of a sandbox's to speak of.
+    it(`offers no Share for an agent on this computer, and says what going ahead means there`, () => {
+        const items = agentMenuItems(card(), facts({ computer: true }), actions());
+        const hints = items.map((item) => (item as { readonly hint?: string }).hint);
+
+        expect(rows(items)).not.toContain(t(`chat.chatTabList.share`));
+        expect(hints).toContain(t(`agents.autoApprove.markHintComputer`));
+        expect(hints).not.toContain(t(`agents.autoApprove.markHint`));
+    });
+
     it(`offers a discard only to a maintainer, and not while the turn runs`, () => {
         const discard = t(`ui.action.discard`);
         expect(find(agentMenuItems(card(), facts(), actions()), discard)).toMatchObject({ danger: true });

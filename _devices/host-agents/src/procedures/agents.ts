@@ -115,5 +115,15 @@ export const agentsProcedures = (state: HostState, folder: HostFolder) =>
             await state.loaded;
             return state.card(state.amend(state.recordIn(folder, id), { seenAt: state.now() }));
         },
+        // The reader's yes to everything in these conversations, put on or taken back, cards already waiting included. One
+        // of another folder is left alone.
+        autoApprove: async ({ ids, on }) => {
+            await state.loaded;
+            const marked = ids.flatMap((id) => {
+                const record = state.records.get(id);
+                return record === undefined || record.folder !== folder.root ? [] : [state.card(state.allowAll(record, on))];
+            });
+            return { agents: marked };
+        },
         ...filingProcedures(state, folder),
     }) satisfies FixtureRouter[`agents`];

@@ -244,6 +244,10 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
         // kept by a card that has neither target nor input yet. Until 2026-10-27 it was dropped: 57% of Devin's tool
         // cards since 10-23 had no input at all.
         input: z.string().optional(),
+        // What such late input says the call acts on, and the agent's own words for it, read as `tool_call`'s are: taken by
+        // a card that opened without a target (Claude Code over ACP opens every card empty), in place of its raw `input`.
+        target: z.string().optional(),
+        description: z.string().optional(),
     }),
     // The agent started running Bash in its live `agent-<id>` tmux session; one per turn, reused across all of a turn's
     // commands including subagents'.

@@ -4,10 +4,11 @@ import { computerCapabilities } from "./computerRuntime";
 // What a turn on this computer can do, read off the sandbox's own table and narrowed to what the sidecar serves.
 describe(`a harness's capabilities on this computer`, () => {
     const sandbox = capabilitiesOf(`claude`, `native`);
-    const here = computerCapabilities(sandbox);
+    const here = computerCapabilities(`claude`, sandbox);
 
-    it(`takes a message said mid-turn as the next turn, never into the one running`, () => {
-        expect(here.steering).toBe(false);
+    it(`promises a message said mid-turn to the running turn only where the harness takes one`, () => {
+        expect(here.steering).toBe(true);
+        expect(computerCapabilities(`codex`, capabilitiesOf(`codex`, `native`)).steering).toBe(false);
     });
 
     it(`offers the three modes, with no fast speed and no warm session`, () => {

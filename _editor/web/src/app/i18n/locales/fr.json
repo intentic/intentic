@@ -1260,11 +1260,13 @@
             "mark": "Tout approuver automatiquement",
             "markSelected": "Approuver automatiquement les conversations sélectionnées ({count})",
             "markHint": "Ne plus jamais vous demander la permission ici ni dans ses sous-agents, vos règles strictes comprises",
+            "markHintComputer": "Il exécute des commandes et modifie des fichiers sans vous demander",
             "unmark": "Ne plus approuver automatiquement",
             "unmarkSelected": "Ne plus approuver automatiquement les conversations sélectionnées ({count})",
             "unmarkHint": "Ses demandes de permission vous attendent à nouveau",
             "inheritedHint": "Déjà approuvée automatiquement par la conversation qui l'a lancée",
             "ownTip": "Approuve automatiquement chaque permission, vos règles strictes comprises. Retirez-le depuis le menu de cette conversation.",
+            "ownTipComputer": "Travaille sans vous demander. À désactiver dans le mode du chat ou dans ce menu.",
             "inheritedTip": "Approuve automatiquement chaque permission, car la conversation qui l'a lancée le fait.",
             "label": "Approbation automatique",
             "failed": "Impossible de modifier l'approbation automatique"
@@ -6016,11 +6018,12 @@
             },
             "mode": {
                 "ask": "Demander d'abord",
-                "askNote": "L'agent demande avant d'agir, sauf pour ce que ses propres réglages sur cet ordinateur autorisent déjà.",
+                "askNote": "Demande avant tout ce que ses propres réglages n'autorisent pas déjà.",
                 "planNote": "Lit et propose un plan. Ne modifie rien avant votre accord.",
-                "acceptEdits": "Accepter les modifications",
-                "acceptEditsNote": "Modifie les fichiers sans demander ; les commandes demandent toujours, sauf si ses propres réglages les autorisent."
+                "autoNote": "Exécute des commandes et modifie des fichiers sans demander. Conservé pour les nouveaux chats."
             },
+            "allowAll": "Tout autoriser",
+            "allowAllTip": "Ne demande plus",
             "waitsForTurn": "Attend la fin de ce tour",
             "harness": {
                 "setUp": "Installer {harness} sur cet ordinateur",

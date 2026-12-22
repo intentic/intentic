@@ -1,5 +1,5 @@
 import { methods, type NewSessionResponse, RequestError } from "@agentclientprotocol/sdk/unstable";
-import { sessionModelsOf, sessionThoughtsOf, thoughtTiers } from "@intentic/acp-events/model";
+import { type ModelChoice, sessionModelsOf, sessionThoughtsOf, thoughtTiers } from "@intentic/acp-events/model";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
 import type { HarnessConnection } from "./connection.js";
@@ -48,6 +48,23 @@ const statedSignIn = async (connection: HarnessConnection): Promise<Pick<Harness
     return state === `unauthenticated` ? { signedIn: `no` } : undefined;
 };
 
+// A choice that is called only the default, named by the model it is: Claude Code lists its own as "Default (recommended)"
+// and says which that is in its description alone ("Opus", "Use the default model (currently Sonnet 5.5) · …"), so every
+// conversation started on it read "Default (recommended)" on the board. A family is told as the one release listed under it.
+export const choiceLabel = (choice: ModelChoice, choices: readonly ModelChoice[]): string => {
+    if (!/^default\b/iu.test(choice.name)) {
+        return choice.name;
+    }
+    const said = choice.description ?? ``;
+    const named = /\bcurrently ([^)·]+)/iu.exec(said)?.[1]?.trim() ?? said.split(`·`)[0]?.trim() ?? ``;
+    // A sentence is not a name.
+    if (named === `` || named.split(/\s+/u).length > 3) {
+        return choice.name;
+    }
+    const releases = choices.filter((other) => other !== choice && other.name.toLowerCase().startsWith(`${named.toLowerCase()} `));
+    return `${(releases.length === 1 ? releases[0]?.name : undefined) ?? named} (default)`;
+};
+
 /** Asks a running harness for its facts, opening one session in `cwd` to read its models and letting it go again. */
 export const readHarnessFacts = async (connection: HarnessConnection, cwd: string): Promise<HarnessFacts> => {
     const stated = await statedSignIn(connection);
@@ -67,8 +84,8 @@ export const readHarnessFacts = async (connection: HarnessConnection, cwd: strin
         // A session that opened is the only evidence an agent without a status method gives.
         signedIn: stated?.signedIn ?? `yes`,
         account: stated?.account,
-        models: (models?.choices ?? []).map((choice): Model => {
-            const model: Model = { id: choice.value, label: choice.name };
+        models: (models?.choices ?? []).map((choice, _index, choices): Model => {
+            const model: Model = { id: choice.value, label: choiceLabel(choice, choices) };
             if (choice.description !== undefined) {
                 model.description = choice.description;
             }

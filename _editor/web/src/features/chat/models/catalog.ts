@@ -29,14 +29,13 @@ const sandboxModes = () =>
     }) satisfies ModeTable;
 
 // The same three, as they read for an agent that runs on this computer itself (local/agents/, _devices/host-agents).
-// A sandbox's third mode runs everything without asking, because the container is what holds the agent; nothing holds
-// one here, so the furthest that mode goes is file edits without a card each, with a command still asked about, and it
-// is worded as that. The first is the default there and says what it does rather than "Manual".
+// The first is what a chat there starts on until the reader picks otherwise, and says what it does rather than "Manual";
+// the third is the sandbox's Auto, worded for what it reaches here.
 const computerModes = () =>
     ({
         default: { label: t(`chat.computer.mode.ask`), icon: `question-circle`, description: t(`chat.computer.mode.askNote`) },
         plan: { label: t(`chat.catalog.plan`), icon: `list-check`, description: t(`chat.computer.mode.planNote`) },
-        bypassPermissions: { label: t(`chat.computer.mode.acceptEdits`), icon: `pencil`, description: t(`chat.computer.mode.acceptEditsNote`) },
+        bypassPermissions: { label: t(`chat.catalog.auto`), icon: `forward`, description: t(`chat.computer.mode.autoNote`) },
     }) satisfies ModeTable;
 
 /** How each mode reads, in a sandbox or (`computer`) for an agent on this computer itself. Pure but for the catalog. */

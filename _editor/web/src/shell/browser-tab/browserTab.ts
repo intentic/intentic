@@ -12,6 +12,7 @@ import { useAlertDesk } from "../../models/alerts/useAlertDesk";
 import { parentOf } from "../../models/agent-status/ownership";
 import { type FleetAgent, fleet } from "../../models/fleet/useAgents-fleet";
 import { heldHeard, heldWakes, rosterHeard } from "../../models/fleet/useAgents-registry";
+import { localFace } from "../../app/environments/local";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useSandboxAvailability } from "../../features/sandbox/overview/useSandboxAvailability";
@@ -90,8 +91,10 @@ export const startBrowserTab = (): void => {
     if (floatingWindowPanel.value !== undefined) {
         return;
     }
+    // A window on this computer: its agents ask and finish as a sandbox's do, and it has no sandbox to be offline.
+    const face = localFace();
     // The title is read in the tab strip while the tab is in the background, so its "offline" still arrives there.
-    const availability = useSandboxAvailability(undefined, { whileHidden: true });
+    const availability = face === undefined ? useSandboxAvailability(undefined, { whileHidden: true }) : undefined;
     const { active, connection } = useSandbox();
     // Answered before, here or anywhere: a sandbox still being set up has never announced, and is not "Offline".
     // One /setup opened moments ago counts as still being set up until it answers here (justSetUp.ts).
@@ -153,7 +156,7 @@ export const startBrowserTab = (): void => {
         const mark = tabMark({
             alert: alert.value !== undefined && isOpenAlert(alert.value) ? alert.value.title : undefined,
             asks: agentsAttention.value,
-            offline: tabOffline(availability.value, seen.value),
+            offline: availability !== undefined && tabOffline(availability.value, seen.value),
             doneAway: doneAway.value,
             working: fleet.value.some(turnWorking),
         });
@@ -170,12 +173,16 @@ export const startBrowserTab = (): void => {
     // rather than moving it to the app's own and back.
     const sandbox = computed(() => {
         const id = active.value?.id ?? activeSandboxId.value;
-        return id === undefined ? undefined : { id, name: active.value?.id === id ? active.value.name : undefined };
+        return id === undefined || face !== undefined ? undefined : { id, name: active.value?.id === id ? active.value.name : undefined };
     });
-    watch([shown, logo, sandbox], ([mark, image, open]) => showDesktopBadge(mark, image, open), { immediate: true });
+    // This computer's page shares the app's button with the workspace, each wearing its own mark while it is the one
+    // drawn; a folder's window has a button of its own, which the app marks for nobody.
+    if (face === undefined || face.home === true) {
+        watch([shown, logo, sandbox], ([mark, image, open]) => showDesktopBadge(mark, image, open), { immediate: true });
+        onScopeDispose(() => showDesktopBadge(undefined));
+    }
     onScopeDispose(() => {
         setTabLogo(undefined);
         setTabMark(undefined);
-        showDesktopBadge(undefined);
     });
 };

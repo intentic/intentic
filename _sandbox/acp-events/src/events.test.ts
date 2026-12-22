@@ -75,3 +75,28 @@ test("the agent's own commands carry a hint only where it gives one, and an upda
     expect(sessionUpdateEvent({ sessionUpdate: "current_mode_update", currentModeId: "plan" }, CWD)).toBeUndefined();
     expect(sessionUpdateEvent({ sessionUpdate: "usage_update", used: 0, size: 0 }, CWD)).toBeUndefined();
 });
+
+// Claude Code's adapter opens every call on a stand-in title and no arguments, then says what it is on an update.
+test("a call is named by its tool, and an update that brings its arguments says what it acts on", () => {
+    expect(sessionUpdateEvent({ sessionUpdate: "tool_call", toolCallId: "t5", name: "Bash", title: "Terminal", kind: "execute", status: "pending", rawInput: {} }, CWD)).toEqual({
+        kind: "tool_call",
+        id: "t5",
+        name: "Bash",
+        category: "execute",
+        status: "pending",
+    });
+    const words = "Run the tests";
+    expect(
+        sessionUpdateEvent(
+            {
+                sessionUpdate: "tool_call_update",
+                toolCallId: "t5",
+                title: "npm test",
+                rawInput: { command: "npm test", description: words },
+                // The description again, standing in for output there is none of yet.
+                content: [{ type: "content", content: { type: "text", text: words } }],
+            },
+            CWD,
+        ),
+    ).toEqual({ kind: "tool_call_update", id: "t5", target: "npm test", description: words });
+});

@@ -13,7 +13,8 @@ pub enum Source<'a> {
     /// A window on a folder of the user's own disk (local.rs), by label. Local content, like the app's own
     /// faces, but it draws documents nobody vouched for (a Word file, an SVG, an EPUB), so it is believed about
     /// its own window and the folder it shows and about nothing else: never a setup, a sync, a recreate, a
-    /// sign-in. See [`LocalVerb`].
+    /// sign-in. Its agents' notifications are about its own window too: a press on one brings back that window and
+    /// no other (notice.rs). See [`LocalVerb`].
     Files {
         window: &'a str,
     },
@@ -23,6 +24,11 @@ pub enum Source<'a> {
 impl<'a> Source<'a> {
     pub fn is_app(self) -> bool {
         matches!(self, Source::App { .. })
+    }
+
+    /// This computer's own window, the one local window that is a face of the app's frame.
+    pub fn is_home(self) -> bool {
+        matches!(self, Source::Files { window } if window == crate::windows::HOME)
     }
 
     /// The window a title-bar press came from, for the two kinds of window that draw their own bar.
@@ -1218,11 +1224,13 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
     // A local window is heard on its own bar and its own folder, and on nothing else (see [`Source::Files`]), but for
     // the system bar: its hello, which changes nothing, from any of them, and from This computer's own window, which
     // draws that bar on Intentic OS, its presses, which only move the screen (`shell_target`). (2026-12-03: refused
-    // there, every press on the bar in This computer did nothing, its sound and network signs and its sandboxes.)
+    // there, every press on the bar in This computer did nothing, its sound and network signs and its sandboxes.) And but
+    // for what its own agents need: a notification from any of them, and the mark on the taskbar button This computer
+    // wears. (2026-12-22: refused there, an agent on this computer waited on an answer nobody was told of.)
     if matches!(source, Source::Files { .. })
-        && !matches!(host, "window" | "local")
+        && !matches!(host, "window" | "local" | "notice")
         && !(host == "shell" && is_status_hello(&parsed))
-        && !(host == "shell" && source.window() == Some(crate::windows::HOME))
+        && !(matches!(host, "shell" | "badge") && source.is_home())
     {
         return None;
     }
@@ -1324,7 +1332,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             crate::presence::list_of(&get("list")?).map(Link::Presence)
         }
         "presence" => None,
-        "badge" if source.is_app() => badge_of(get).map(Link::Badge),
+        "badge" if source.is_app() || source.is_home() => badge_of(get).map(Link::Badge),
         "badge" => None,
         // The workspace's own page and no other: a floating panel is the same page, and has no ears (wake.rs).
         "wake"
@@ -1341,8 +1349,10 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         // A press on a notification is heard from anywhere, by a token only this run issued (see [`NoticeVerb`]);
         // putting one up, withdrawing one and clearing them all only from the app's own windows.
         "notice" => Some(Link::Notice(match get("do")?.as_str() {
+            // The system says so, never a page: least of all one drawing documents nobody vouched for.
+            "open" if matches!(source, Source::Files { .. }) => return None,
             "open" => NoticeVerb::Open(get("token").filter(|token| is_notice_token(token))?),
-            _ if !source.is_app() => return None,
+            _ if source == Source::External => return None,
             "show" => NoticeVerb::Show(NoticeArgs {
                 key: get("key").filter(|key| is_notice_key(key))?,
                 kind: match get("kind")?.as_str() {
@@ -2929,7 +2939,7 @@ L"}"#,
         assert_eq!(args.cf_token.as_deref(), Some("cf"));
     }
 
-    /* A LOCAL WINDOW draws documents nobody vouched for, so it is heard on its own bar and its own folder alone. */
+    /* A LOCAL WINDOW draws documents nobody vouched for, so it is heard on its own bar, its own folder and its own agents' news alone. */
 
     const FILES: Source<'static> = Source::Files { window: "files-1" };
 
@@ -3295,9 +3305,14 @@ L"}"#,
         assert!(badge_of_link(&fine, APP).is_some());
         assert_eq!(parse_link(&fine, Source::External), None);
         assert_eq!(parse_link(&fine, FILES), None);
+        // This computer's page marks the button it shares with the workspace.
+        let home = Source::Files {
+            window: crate::windows::HOME,
+        };
+        assert!(badge_of_link(&fine, home).is_some());
     }
 
-    /* THE SYSTEM'S NOTIFICATIONS, FOR THE WORKSPACE. */
+    /* THE SYSTEM'S NOTIFICATIONS, FOR THE WORKSPACE AND A LOCAL WINDOW'S OWN AGENTS. */
 
     #[test]
     fn the_workspace_puts_up_a_notification_and_takes_it_down() {
@@ -3364,8 +3379,8 @@ L"}"#,
         }
     }
 
-    /// Only the app's own windows put notifications up or take them down; a press on one comes back from anywhere, by
-    /// a token and nothing else.
+    /// Only the app's own windows put notifications up or take them down, the ones on a folder of this computer among
+    /// them, whose agents wait on the reader too; a press on one comes back from anywhere, by a token and nothing else.
     #[test]
     fn a_press_on_a_notification_is_heard_from_anywhere_and_nothing_else_is() {
         for link in [
@@ -3375,7 +3390,8 @@ L"}"#,
             "intentic://notice?do=status",
         ] {
             assert_eq!(parse_link(link, Source::External), None, "{link}");
-            assert_eq!(parse_link(link, FILES), None, "{link}");
+            assert_eq!(parse_link(link, FILES), parse_link(link, APP), "{link}");
+            assert!(parse_link(link, FILES).is_some(), "{link}");
         }
         assert_eq!(
             parse_link("intentic://notice?do=open&token=a1b2c3", Source::External),

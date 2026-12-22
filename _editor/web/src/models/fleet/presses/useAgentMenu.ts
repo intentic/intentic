@@ -2,7 +2,7 @@ import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
-import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
+import { computerAgents, supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useTier } from "../../../client/sandbox/useTier";
 import { startOperation } from "../../../workbench/operations/operations";
 import { askConversationShare } from "../../share-links/shareLinkAsk";
@@ -34,11 +34,12 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
     // An action stays out until the reader's access is known (useAccess), as every other offer of one does.
     const may = (route: MenuRoute): boolean => supportsRoute(route) && can(route);
     const facts = computed(
-        (): Pick<AgentMenuFacts, `canShip` | `may` | `me` | `shared` | `proceedsByDefault`> => ({
+        (): Pick<AgentMenuFacts, `canShip` | `may` | `me` | `shared` | `proceedsByDefault` | `computer`> => ({
             canShip: canShip.value,
             may,
             me: user.value?.email,
             shared: sharedAccess.value,
+            computer: computerAgents.value,
             proceedsByDefault: guardrails.decide(`agents.questions`)?.rule === `allow`,
         }),
     );

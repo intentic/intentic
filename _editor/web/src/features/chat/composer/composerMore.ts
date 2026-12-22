@@ -127,7 +127,9 @@ const offeredIn = (situation: ComposerControlSituation) => {
 // Whether a control is doing something to the next send; the whole rule turns on this predicate. A
 // running loop counts (its badge is also its stop), and so does a mode the agent moved itself into.
 const setIn = (situation: ComposerControlSituation): Record<ComposerControl, boolean> => ({
-    mode: situation.mode !== situation.startingMode,
+    // Always on the row for an agent on this computer: whether it asks before it runs something there is never one of the
+    // details More holds, and it is the way back from having said yes to everything.
+    mode: situation.computer === true || situation.mode !== situation.startingMode,
     placement: situation.placed,
     startFrom: situation.startSet === true,
     seal: situation.sealOwn === true,

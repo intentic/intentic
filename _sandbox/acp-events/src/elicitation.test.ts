@@ -62,3 +62,45 @@ test("a required property no card can ask declines the form outright; an optiona
 test("URL elicitation is never asked on a card", () => {
     expect(elicitationForm({ sessionId: "s", mode: "url", message: "Sign in", elicitationId: "e", url: "https://example.com" })).toBeUndefined();
 });
+
+// The two shapes Claude Code's adapter sends its own question tool in: one question's words are the form's message, several
+// carry their own, and each choice has a free-text box beside it.
+const sandboxes = { type: "string", title: "Sandbox", oneOf: [{ const: "shop", title: "shop", description: "Busy for 2 hours" }, { const: "blog", title: "blog" }] };
+const ownWordsBox = { type: "string", title: "Other", description: "Type your own answer, or add a note to the option you chose above (optional)." };
+
+test("a choice's own-words box is no question of its own, and the question reads as its agent wrote it", () => {
+    const asked = elicitationForm(form({ question_0: sandboxes, question_0_custom: ownWordsBox }, [], "Which sandbox should I restart?"));
+    expect(asked?.questions.map((question) => [question.header, question.question, question.options.map((option) => option.label)])).toEqual([
+        ["Sandbox", "Which sandbox should I restart?", ["shop", "blog"]],
+    ]);
+    expect(asked?.answer(reply({ "Which sandbox should I restart?": ["shop"] }))).toEqual({ action: "accept", content: { question_0: "shop" } });
+    expect(asked?.answer(reply({ "Which sandbox should I restart?": ["neither, wait"] }))).toEqual({ action: "accept", content: { question_0_custom: "neither, wait" } });
+});
+
+test("several questions each keep their own words and name, and a multiple choice takes picks and own words together", () => {
+    const asked = elicitationForm(
+        form(
+            {
+                question_0: { ...sandboxes, description: "Which sandbox should I restart?" },
+                question_0_custom: ownWordsBox,
+                question_1: { type: "array", title: "Keep", description: "What must survive?", items: { anyOf: [{ const: "files", title: "files" }, { const: "ports", title: "ports" }] } },
+                question_1_custom: ownWordsBox,
+            },
+            [],
+            "Please answer the following questions.",
+        ),
+    );
+    expect(asked?.questions.map((question) => [question.header, question.question])).toEqual([
+        ["Sandbox", "Which sandbox should I restart?"],
+        ["Keep", "What must survive?"],
+    ]);
+    expect(asked?.answer(reply({ "Which sandbox should I restart?": ["blog"], "What must survive?": ["ports", "the open terminals"] }))).toEqual({
+        action: "accept",
+        content: { question_0: "blog", question_1: ["ports"], question_1_custom: "the open terminals" },
+    });
+});
+
+test("a text named like a box but beside no choice, or required, is still asked", () => {
+    expect(elicitationForm(form({ name_custom: { type: "string" } }))?.questions).toHaveLength(1);
+    expect(elicitationForm(form({ question_0: sandboxes, question_0_custom: ownWordsBox }, ["question_0_custom"]))?.questions).toHaveLength(2);
+});

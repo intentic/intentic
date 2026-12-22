@@ -14,6 +14,7 @@ import CommandPlace from "../../../../components/card/CommandPlace.vue";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import ChatCard, { CARD_ANSWERS_WITHHELD } from "../../../../components/ChatCard.vue";
 import ChatChildAgentAsk from "./ChatChildAgentAsk.vue";
+import ChatToolDiff from "../../tools/ChatToolDiff.vue";
 import ChatDecisionButton from "../../../../components/ChatDecisionButton.vue";
 import { permissionStatus } from "./cardStatus";
 
@@ -87,10 +88,20 @@ const outside = computed(() =>
 );
 const allowLabel = computed(() => (child.value === undefined ? t(`chat.chatMessageView.allowOnce`) : childVerb(child.value.move)));
 
-// Command disclosure, closed by default, per-decision only: the card's title already states the safety judgment.
+// Command disclosure, closed by default, per-decision only: the card's title already states the safety judgment. Nobody
+// judged the command of an agent on this computer, and it is what the reader is asked about, so there it stands open while
+// it waits, with no pill to fold it into.
 const commandOpen = ref(false);
+const commandStands = computed(() => computerAgents.value && pending.value);
 // The judge's sentence when it adds to the title, else the runtime's own description; one line with the command's pill.
 const sentence = computed(() => card.value.explain ?? card.value.description);
+// What an edit would change, off the step the card is about (PermissionAsk.call): asked before it is made, so the reader
+// says yes to the change rather than to a file's name. Only while it waits; settled, the step says it.
+const edits = computed(() => {
+    const { call } = card.value;
+    const step = !pending.value || call === undefined ? undefined : props.message.tools?.find((tool) => tool.id === call);
+    return (step?.content ?? []).flatMap((entry) => (entry.type === `diff` ? [entry] : []));
+});
 // The pill previews the program's first line, so a settled card says what ran without being opened.
 const commandHead = computed(() => card.value.program?.text.split(`\n`).find((line) => line.trim() !== ``)?.trim());
 const toggleCommand = (): void => {
@@ -98,7 +109,7 @@ const toggleCommand = (): void => {
 };
 // The sentence opens the command too, but not under a hand selecting words in it to copy.
 const toggleFromSentence = (): void => {
-    if (card.value.program !== undefined && (window.getSelection()?.toString() ?? ``) === ``) {
+    if (card.value.program !== undefined && !commandStands.value && (window.getSelection()?.toString() ?? ``) === ``) {
         toggleCommand();
     }
 };
@@ -118,9 +129,13 @@ const allow = (decision: Allowing = `once`, keep?: true): Promise<void> => {
 // host added to a secret's host guard, only the owner's pick of which is kept), then everything in this conversation. A card
 // that always asks (a hard rule, a restart other conversations feel, an owner-only change) offers no "everything",
 // since no standing yes would answer it. Each row answers at once: picking a scope is the decision, not a setting.
-// Nor does an agent on this computer itself (local/agents/): a yes to everything there is the run-without-asking
-// posture nothing contains, and there is no Allowed list to take it back from.
+// An agent on this computer itself (local/agents/) asks about every call it makes, so there the yes to everything is a
+// press of its own beside this one rather than a row to go looking for; the composer's mode says so from then on, and is
+// where it is taken back.
 const menu = ref<{ show: (event: Event) => void }>();
+// Only on a call of the agent's own, which its card names: a site in the reader's browser, and a payment there, is allowed
+// on its own card and by no yes to everything (host-agents browser/consent.ts).
+const offersAll = computed(() => computerAgents.value && card.value.call !== undefined && card.value.alwaysAsks !== true);
 const wider = computed<MenuItem[]>(() => [
     ...(card.value.alwaysLabel === undefined ? [] : [{ label: card.value.alwaysLabel, icon: `lock`, command: () => void allow(`always`) }]),
     ...(card.value.keepLabel === undefined ? [] : [{ label: card.value.keepLabel, icon: `globe`, command: () => void allow(`always`, true) }]),
@@ -181,17 +196,17 @@ const allowItems = computed<MenuItem[]>(() => [
                  left, the command's pill on the right. Click-to-reveal, not a hover, so the command stays reachable on touch
                  and keyboard; the pill is the control, and a press on the sentence opens it too. -->
             <!-- Wraps rather than squeezes: in a narrow pane the pill drops under the sentence instead of folding it into a column. -->
-            <div v-if="sentence || card.program" class="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+            <div v-if="sentence || (card.program && !commandStands)" class="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
                 <span
                     v-if="sentence"
                     class="min-w-0 grow basis-64 text-xs leading-relaxed text-content/85"
-                    :class="card.program && `cursor-pointer transition-colors hover:text-content`"
+                    :class="card.program && !commandStands && `cursor-pointer transition-colors hover:text-content`"
                     data-permission-sentence
                     @click="toggleFromSentence"
                     >{{ sentence }}</span
                 >
                 <button
-                    v-if="card.program"
+                    v-if="card.program && !commandStands"
                     type="button"
                     :class="ui.chip({ on: commandOpen }, `mt-px max-w-[min(18rem,100%)] shrink-0`)"
                     :aria-expanded="commandOpen"
@@ -206,7 +221,17 @@ const allowItems = computed<MenuItem[]>(() => [
             </div>
             <!-- Shown on the card before the command is opened, since the owner's yes is kept for this folder and environment. -->
             <CommandPlace v-if="card.program" :cwd="card.program.cwd" :environment="card.program.in" />
-            <ChatCommandBlock v-if="card.program && commandOpen" :program="card.program" />
+            <ChatCommandBlock v-if="card.program && (commandOpen || commandStands)" :program="card.program" />
+
+            <ChatToolDiff
+                v-for="edit in edits"
+                :key="edit.path"
+                class="max-h-64 !ml-0 overflow-y-auto"
+                :path="edit.path"
+                :old-text="edit.oldText"
+                :new-text="edit.newText"
+                :truncated="edit.truncated"
+            />
 
             <span v-if="card.path" class="font-mono text-2xs leading-snug text-subtle">{{ card.path }}</span>
             <span v-if="card.reason && !child" class="text-2xs leading-snug text-subtle">{{
@@ -231,6 +256,14 @@ const allowItems = computed<MenuItem[]>(() => [
                 v-tooltip.bottom="t(`chat.words.stopsTurn`)"
                 @click="reply({ kind: 'permission', decision: 'deny' })"
                 >{{ t(`ui.action.stop`) }}</ChatDecisionButton
+            >
+            <ChatDecisionButton
+                v-if="offersAll"
+                tone="secondary"
+                :disabled="settling"
+                v-tooltip.bottom="t(`chat.computer.allowAllTip`)"
+                @click="allow(`everything`)"
+                >{{ t(`chat.computer.allowAll`) }}</ChatDecisionButton
             >
             <!-- One split control: the press is Allow once, the caret opens every wider yes this card can take. -->
             <span class="inline-flex items-stretch gap-px">

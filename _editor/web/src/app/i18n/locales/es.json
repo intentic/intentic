@@ -1260,11 +1260,13 @@
             "mark": "Aprobar todo automáticamente",
             "markSelected": "Aprobar automáticamente las conversaciones seleccionadas ({count})",
             "markHint": "No volver a pedirte permiso aquí ni en sus subagentes, incluidas tus reglas estrictas",
+            "markHintComputer": "Ejecuta comandos y edita archivos sin preguntarte",
             "unmark": "Dejar de aprobar automáticamente",
             "unmarkSelected": "Dejar de aprobar automáticamente las conversaciones seleccionadas ({count})",
             "unmarkHint": "Sus solicitudes de permiso vuelven a esperarte",
             "inheritedHint": "Ya se aprueba automáticamente por la conversación que la inició",
             "ownTip": "Aprueba automáticamente cada permiso, incluidas tus reglas estrictas. Quítalo desde el menú de esta conversación.",
+            "ownTipComputer": "Funciona sin preguntarte. Desactívalo en el modo del chat o en este menú.",
             "inheritedTip": "Aprueba automáticamente cada permiso, porque la conversación que la inició lo hace.",
             "label": "Aprobación automática",
             "failed": "No se pudo cambiar la aprobación automática"
@@ -6016,11 +6018,12 @@
             },
             "mode": {
                 "ask": "Preguntar primero",
-                "askNote": "El agente pregunta antes de actuar, salvo en lo que su propia configuración en este equipo ya permite.",
+                "askNote": "Pregunta antes de todo lo que su propia configuración no permita ya.",
                 "planNote": "Lee y propone un plan. No cambia nada hasta que lo apruebas.",
-                "acceptEdits": "Aceptar ediciones",
-                "acceptEditsNote": "Edita archivos sin preguntar; los comandos siguen preguntando, salvo que su propia configuración los permita."
+                "autoNote": "Ejecuta comandos y edita archivos sin preguntar. Se mantiene en los chats nuevos."
             },
+            "allowAll": "Permitir todo",
+            "allowAllTip": "Deja de preguntar",
             "waitsForTurn": "Espera a que termine este turno",
             "harness": {
                 "setUp": "Configurar {harness} en este equipo",

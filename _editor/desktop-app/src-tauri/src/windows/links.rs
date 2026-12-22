@@ -149,9 +149,14 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         Some(Link::Presence(told)) => crate::presence::heard(app, told),
         // The workspace tab's mark, for the app's icon (badge.rs); its notifications, for the system's (notice.rs).
         Some(Link::Badge(args)) => crate::badge::show(app, args, source.window()),
-        Some(Link::Notice(NoticeVerb::Show(args))) => crate::notice::show(app, args),
-        Some(Link::Notice(NoticeVerb::Withdraw(key))) => crate::notice::withdraw(app, &key),
-        Some(Link::Notice(NoticeVerb::Clear)) => crate::notice::clear(app),
+        Some(Link::Notice(NoticeVerb::Show(args))) => {
+            let from = local_window(source).map(|label| crate::notice::LocalPage::of(app, label));
+            crate::notice::show_from(app, args, from);
+        }
+        Some(Link::Notice(NoticeVerb::Withdraw(key))) => {
+            crate::notice::withdraw_from(app, &key, local_window(source));
+        }
+        Some(Link::Notice(NoticeVerb::Clear)) => crate::notice::clear(app, local_window(source)),
         Some(Link::Notice(NoticeVerb::Open(token))) => crate::notice::open(app, &token),
         Some(Link::Notice(NoticeVerb::Status)) => {
             if let Some(window) = source.window() {
@@ -199,6 +204,14 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
             }
         }
         None => {}
+    }
+}
+
+/// The local window a link came from, by label: whose agents a notification is about (notice.rs).
+fn local_window(source: Source<'_>) -> Option<&str> {
+    match source {
+        Source::Files { window } => Some(window),
+        Source::App { .. } | Source::External => None,
     }
 }
 

@@ -1260,11 +1260,13 @@
             "mark": "Alles automatisch erlauben",
             "markSelected": "Ausgewählte Unterhaltungen automatisch erlauben ({count})",
             "markHint": "Nie mehr um Erlaubnis fragen, hier und in seinen Subagenten, auch bei Ihren harten Regeln",
+            "markHintComputer": "Er führt Befehle aus und ändert Dateien, ohne dich zu fragen",
             "unmark": "Nicht mehr automatisch erlauben",
             "unmarkSelected": "Ausgewählte Unterhaltungen nicht mehr automatisch erlauben ({count})",
             "unmarkHint": "Seine Berechtigungsanfragen warten wieder auf Sie",
             "inheritedHint": "Bereits automatisch erlaubt durch die Unterhaltung, die sie gestartet hat",
             "ownTip": "Erlaubt jede Berechtigung automatisch, auch Ihre harten Regeln. Im Menü dieser Unterhaltung wieder abschalten.",
+            "ownTipComputer": "Läuft, ohne dich zu fragen. Abschalten im Modus des Chats oder in diesem Menü.",
             "inheritedTip": "Erlaubt jede Berechtigung automatisch, weil die Unterhaltung, die sie gestartet hat, das tut.",
             "label": "Automatisch erlauben",
             "failed": "Automatisches Erlauben konnte nicht geändert werden"
@@ -6016,11 +6018,12 @@
             },
             "mode": {
                 "ask": "Erst fragen",
-                "askNote": "Der Agent fragt, bevor er handelt, außer bei dem, was seine eigenen Einstellungen auf diesem Computer bereits erlauben.",
+                "askNote": "Fragt vor allem, was seine eigenen Einstellungen nicht schon erlauben.",
                 "planNote": "Liest und schlägt einen Plan vor. Ändert nichts, bis du zustimmst.",
-                "acceptEdits": "Änderungen annehmen",
-                "acceptEditsNote": "Dateiänderungen ohne Rückfrage; Befehle fragen weiterhin, sofern seine eigenen Einstellungen sie nicht erlauben."
+                "autoNote": "Führt Befehle aus und ändert Dateien, ohne zu fragen. Gilt auch für neue Chats."
             },
+            "allowAll": "Alles erlauben",
+            "allowAllTip": "Fragt nicht mehr",
             "waitsForTurn": "Wartet, bis dieser Durchgang endet",
             "harness": {
                 "setUp": "{harness} auf diesem Computer einrichten",

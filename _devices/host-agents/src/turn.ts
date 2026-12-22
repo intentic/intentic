@@ -1,72 +1,32 @@
 import { pathToFileURL } from "node:url";
-import {
-    type ContentBlock,
-    type CreateElicitationRequest,
-    type CreateElicitationResponse,
-    type McpServer,
-    methods,
-    type PromptResponse,
-    RequestError,
-    type RequestPermissionRequest,
-    type RequestPermissionResponse,
-} from "@agentclientprotocol/sdk/unstable";
-import { CANCELLED, personAnswer, type PersonDecision } from "@intentic/acp-events/answers";
-import { ELICITATION_CANCELLED, ELICITATION_DECLINED, elicitationForm } from "@intentic/acp-events/elicitation";
+import { type ContentBlock, type McpServer, methods, type PromptResponse, RequestError } from "@agentclientprotocol/sdk/unstable";
 import { sessionUpdateEvent } from "@intentic/acp-events/events";
+import { proseBlocks } from "@intentic/acp-events/prose";
 import { offeredChoice, recordOptions, thoughtFor } from "@intentic/acp-events/model";
-import { noteMode, planModeOf, recordModes, type SessionModes } from "@intentic/acp-events/modes";
+import { noteMode, planModeOf, recordModes } from "@intentic/acp-events/modes";
 import { sessionMissing } from "@intentic/acp-events/session-missing";
-import { pathUnder } from "@intentic/acp-events/tool-cards";
 import { promptUsage } from "@intentic/acp-events/usage";
 import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
-import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { z } from "zod";
-import { asksItself } from "./browser/tools.js";
+import { askForm, askPermission, type AskScope, noteCall } from "./asks.js";
 import type { HarnessConnection } from "./connection.js";
+import { hostModesFor } from "./posture.js";
 import type { Run } from "./run.js";
 
 // ONE TURN OVER A HARNESS'S CONNECTION: the session found or opened, its mode, model and effort settled, the prompt
 // sent, and everything the agent says read into the chat's frames by the reading the sandbox daemon uses
-// (@intentic/acp-events). The posture is not the daemon's: there, the container is the boundary and a turn may run
-// without asking. Here nothing stands between the agent and the reader's own files, so every call the agent asks about
-// goes to the reader on a card, and no turn is ever put in the agent's run-without-asking mode.
+// (@intentic/acp-events). The posture a conversation starts in is not the daemon's: there, the container is the boundary
+// and a turn runs without asking. Here nothing stands between the agent and the reader's own files, so it asks until the
+// reader says otherwise, once, for the conversation (posture.ts, asks.ts).
 
 // What the protocol's auth_required refusal carries (-32000).
 const AUTH_REQUIRED = RequestError.authRequired().code;
 
 /** Whether a refusal says the harness is not signed in. */
 export const needsSignIn = (error: RequestError): boolean => error.code === AUTH_REQUIRED;
-
-// Lower-cased with punctuation and spacing dropped, as the shared mode reading compares names.
-const normalized = (text: string): string => text.toLowerCase().replaceAll(/[^a-z0-9]/g, ``);
-const named = (modes: SessionModes, names: ReadonlySet<string>): string | undefined =>
-    modes.available.find((mode) => names.has(normalized(mode.id)) || names.has(normalized(mode.name)))?.id;
-
-// The mode in which an agent asks before it changes anything, by the names harnesses give it (Claude Code's `default`,
-// shown as Manual; Devin's `ask`).
-const ASKS = new Set([`default`, `manual`, `ask`, `alwaysask`, `askbeforeedits`]);
-// The mode in which it edits files without asking and still asks before it runs a command.
-const ACCEPTS_EDITS = new Set([`acceptedits`, `autoedit`, `autoacceptedits`]);
-
-/**
- * The agent's own mode for a turn's posture on this computer:
- * - `plan`: its read-only planning mode, where it has one;
- * - `bypassPermissions`: never its run-without-asking mode. The furthest a turn here goes is accepting file edits
- *   without a card each, where the agent has such a mode; commands are still asked about;
- * - `default`, or nothing named: the mode in which it asks first.
- * Without the mode asked for, the asking one; without that, the agent's own default as its session first stated it,
- * which the shared reading already keeps off any bypass or plan mode.
- */
-export const hostModeFor = (modes: SessionModes, permissionMode: PermissionMode | undefined): string => {
-    const asks = named(modes, ASKS) ?? modes.home;
-    if (permissionMode === `plan`) {
-        return planModeOf(modes) ?? asks;
-    }
-    return permissionMode === `bypassPermissions` ? (named(modes, ACCEPTS_EDITS) ?? asks) : asks;
-};
 
 export interface TurnAsk {
     readonly conversationId: string;
@@ -82,12 +42,29 @@ export interface TurnAsk {
     readonly mcpServers: readonly McpServer[];
     readonly model: string | undefined;
     readonly effort: string | undefined;
-    readonly permissionMode: PermissionMode | undefined;
+    // Whether this turn plans first; whether it asks at all is `allowsAll`, the conversation's own.
+    readonly plans: boolean;
+    // Whether the reader said yes to everything in this conversation, read at each ask since it can change meanwhile.
+    readonly allowsAll: () => boolean;
+    // The reader said so on a card of this turn.
+    readonly allowAll: () => void;
+    // Words given with an answer, said into this turn or kept for the next.
+    readonly say: (text: string, when: `now` | `next`) => void;
+    // The turn can be reached from outside from here on, until it ends.
+    readonly onReach: (reach: TurnReach) => void;
     readonly signal: AbortSignal;
     // Told the session the turn runs on as soon as it is known, so a stop or a restart can name it.
     readonly onSession: (sessionId: string) => void;
     // A fresh request id for a card.
     readonly mintId: () => string;
+}
+
+/** What can be done to a turn while it runs. */
+export interface TurnReach {
+    // Says words into it; false when this agent cannot take any now, and they wait for the next turn.
+    readonly steer: (prompt: string, attachments: readonly string[]) => Promise<boolean>;
+    // Puts the agent in the mode the conversation's posture now asks for, and tells every window which that is.
+    readonly repose: () => void;
 }
 
 export interface TurnOutcome {
@@ -167,92 +144,39 @@ const settleOptions = async (connection: HarnessConnection, sessionId: string, a
     return connection.models.get(sessionId)?.current ?? ask.model;
 };
 
+// Puts the session in the first of the posture's modes the agent takes: one it refuses gives way to the next.
 const settleMode = async (connection: HarnessConnection, sessionId: string, permissionMode: PermissionMode | undefined): Promise<void> => {
     const modes = connection.modes.get(sessionId);
     if (modes === undefined) {
         return;
     }
-    const target = hostModeFor(modes, permissionMode);
-    if (target !== modes.current) {
-        await connection.agent.request(methods.agent.session.setMode, { sessionId, modeId: target });
-        noteMode(connection.modes, sessionId, target);
+    const targets = hostModesFor(modes, permissionMode);
+    for (const [index, modeId] of targets.entries()) {
+        if (modeId === modes.current) {
+            return;
+        }
+        try {
+            await connection.agent.request(methods.agent.session.setMode, { sessionId, modeId });
+            noteMode(connection.modes, sessionId, modeId);
+            return;
+        } catch (error) {
+            if (!(error instanceof RequestError) || index === targets.length - 1) {
+                throw error;
+            }
+        }
     }
 };
 
-const promptBlocks = (ask: TurnAsk): ContentBlock[] => [
-    { type: `text`, text: ask.prompt },
-    ...ask.attachments.map(
+const promptBlocks = (platform: NodeJS.Platform, prompt: string, attachments: readonly string[]): ContentBlock[] => [
+    { type: `text`, text: prompt },
+    ...attachments.map(
         (path): ContentBlock => ({
             type: `resource_link`,
-            uri: ask.platform === process.platform ? pathToFileURL(path).href : `file://${path}`,
+            uri: platform === process.platform ? pathToFileURL(path).href : `file://${path}`,
             name: path.split(/[\\/]/).at(-1) ?? path,
         }),
     ),
 ];
-
-// The card for one call the agent asks about: its own title for the call, the file it concerns, and an "always" only
-// where the agent offered one to remember.
-const permissionFrame = (asked: RequestPermissionRequest, requestId: string, path: string | undefined): Extract<AgentEvent, { kind: `permission` }> => {
-    const toolName = asked.toolCall.title ?? asked.toolCall.kind ?? `tool`;
-    const card: Extract<AgentEvent, { kind: `permission` }> = {
-        kind: `permission`,
-        requestId,
-        toolName,
-        reason: `Nothing on this computer is sandboxed, so the agent asks before it acts.`,
-    };
-    if (path !== undefined) {
-        card.path = path;
-    }
-    if (asked.options.some((option) => option.kind === `allow_always`)) {
-        card.alwaysLabel = `Don't ask again for ${toolName}`;
-    }
-    return card;
-};
-
-type PermissionReply = Extract<AgentReply, { kind: `permission` }>;
-const decisionOf = (reply: PermissionReply): PersonDecision => (reply.decision === `deny` ? `deny` : reply.decision === `always` ? `always` : `once`);
-
-const askPermission =
-    (ask: TurnAsk, run: Run, standing: { everything: boolean }) =>
-    async (request: RequestPermissionRequest): Promise<RequestPermissionResponse> => {
-        if (ask.signal.aborted) {
-            return CANCELLED;
-        }
-        // The reader already said yes to everything this turn asks, or the tool asks them itself, site by site.
-        if (standing.everything || asksItself(request.toolCall.title)) {
-            return personAnswer(request, `once`);
-        }
-        const requestId = ask.mintId();
-        const location = request.toolCall.locations?.[0]?.path;
-        run.publish(permissionFrame(request, requestId, location === undefined ? undefined : pathUnder(location, ask.cwd)));
-        const reply = await run.park(requestId);
-        if (reply?.kind !== `permission`) {
-            run.publish({ kind: `resolved`, requestId });
-            return CANCELLED;
-        }
-        run.publish({ kind: `resolved`, requestId, reply });
-        standing.everything ||= reply.decision === `everything`;
-        return personAnswer(request, decisionOf(reply));
-    };
-
-// A form the agent asks the reader to fill, on the question card every runtime shares.
-const askForm =
-    (ask: TurnAsk, run: Run) =>
-    async (request: CreateElicitationRequest): Promise<CreateElicitationResponse> => {
-        const form = elicitationForm(request);
-        if (form === undefined) {
-            return ELICITATION_DECLINED;
-        }
-        const requestId = ask.mintId();
-        run.publish({ kind: `question`, requestId, questions: [...form.questions] });
-        const reply = await run.park(requestId);
-        if (reply?.kind !== `question`) {
-            run.publish({ kind: `resolved`, requestId });
-            return ELICITATION_CANCELLED;
-        }
-        run.publish({ kind: `resolved`, requestId, reply });
-        return form.answer(reply);
-    };
 
 // What a refusal carries beside its headline: the protocol's own errors say "Internal error" and put the agent's words
 // in `data`.
@@ -268,36 +192,154 @@ const failureWords = (said: string, connection: HarnessConnection): string => {
     return tail === `` ? said : `${said}\n${tail}`;
 };
 
+// Words said into a running turn, by the extension Claude Code's adapter names in its answer to `initialize`
+// (connection.ts `steers`). `promptRequired` hands the words back when the turn ended first, so they start the next one.
+const STEER = `_session/steering`;
+const SteeredSchema = z.object({ outcome: z.string() });
+
+type Publish = Run[`publish`];
+
+// Two things an agent says with a call between them are two paragraphs, not one sentence run into the next.
+const inParagraphs = (run: Run): Publish => {
+    const owed = proseBlocks();
+    return (event) => {
+        const closing = owed(event);
+        if (closing !== undefined) {
+            run.publish(closing);
+        }
+        run.publish(event);
+    };
+};
+
+// The turn an agent refused, or could not go on with, said as its last frame.
+const refused = (error: unknown, connection: HarnessConnection, sessionId: string | undefined, publish: Publish): TurnOutcome => {
+    if (error instanceof RequestError && needsSignIn(error)) {
+        publish({ kind: `error`, code: `acp-auth-required`, own: true, message: `This agent isn't signed in on this computer yet.` });
+        return { sessionId, ending: `failed`, signIn: true };
+    }
+    publish({ kind: `error`, message: failureWords(wordsOf(error), connection) });
+    return { sessionId, ending: `failed` };
+};
+
+// How much a running turn asks, read each time since the reader and the agent both move it.
+interface TurnPosture {
+    readonly inPlanMode: () => boolean;
+    readonly allowsAll: () => boolean;
+    // Says it where it changed: what the pill reads while the turn runs. The agent moves it too (it starts to plan by
+    // itself, or a plan was approved).
+    readonly tell: () => void;
+}
+
+const postureOf = (connection: HarnessConnection, sessionId: string, ask: TurnAsk, publish: Publish): TurnPosture => {
+    const inPlanMode = (): boolean => {
+        const modes = connection.modes.get(sessionId);
+        return modes !== undefined && planModeOf(modes) === modes.current;
+    };
+    // An agent with no planning mode of its own was asked to plan and could do the work instead: this turn asks about
+    // every call, whatever the conversation allows.
+    const unplanned = ask.plans && !inPlanMode();
+    const allowsAll = (): boolean => !unplanned && ask.allowsAll();
+    let told: PermissionMode | undefined;
+    return {
+        inPlanMode,
+        allowsAll,
+        tell: () => {
+            const mode = inPlanMode() ? `plan` : allowsAll() ? `bypassPermissions` : `default`;
+            if (mode !== told) {
+                told = mode;
+                publish({ kind: `mode`, mode });
+            }
+        },
+    };
+};
+
+const reachOf = (connection: HarnessConnection, sessionId: string, ask: TurnAsk, publish: Publish, posture: TurnPosture, over: () => boolean): TurnReach => ({
+    steer: async (prompt, attachments) => {
+        if (!connection.steers || over() || ask.signal.aborted) {
+            return false;
+        }
+        const answered = await connection.agent.request(STEER, {
+            sessionId,
+            prompt: promptBlocks(ask.platform, prompt, attachments),
+            _meta: { steering: { idleBehavior: `promptRequired` } },
+        });
+        return SteeredSchema.safeParse(answered).data?.outcome === `injected`;
+    },
+    repose: () => {
+        posture.tell();
+        if (over() || posture.inPlanMode()) {
+            return;
+        }
+        settleMode(connection, sessionId, posture.allowsAll() ? `bypassPermissions` : `default`).catch(() => {
+            // Going without asking needs no mode of the agent's (asks.ts answers for the reader). Asking again does:
+            // an agent left running without asking is not going to be asked for anything by this turn.
+            if (!posture.allowsAll()) {
+                publish({ kind: `agent_notice`, level: `warning`, text: `The agent could not be set back to asking while it runs. It asks again from your next message.` });
+            }
+        });
+    },
+});
+
+// The prompt sent and answered; undefined when the agent was told to stop and never settled it.
+const prompted = async (connection: HarnessConnection, sessionId: string, ask: TurnAsk): Promise<PromptResponse | undefined> => {
+    const answer = connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(ask.platform, ask.prompt, ask.attachments) });
+    const stopped = new Promise<undefined>((resolve) => {
+        ask.signal.addEventListener(`abort`, () => void sleep(STOP_GRACE_MS, { unref: true }).then(() => resolve(undefined)), { once: true });
+    });
+    const response = await Promise.race([answer, stopped]);
+    if (response === undefined) {
+        // Its process is every conversation's on this harness, so it is left running and only this session's turn is let go.
+        // allow(silent-catch): the abandoned prompt's own ending, whenever it comes, is nobody's to read.
+        void answer.catch(() => undefined);
+    }
+    return response;
+};
+
 /** Runs one turn to its end, publishing every frame into `run`. Never throws: a failure is the turn's last frame. */
 export const runTurn = async (connection: HarnessConnection, ask: TurnAsk, run: Run): Promise<TurnOutcome> => {
-    let sessionId = ask.sessionId;
-    const publish = (event: AgentEvent): void => run.publish(event);
+    const publish = inParagraphs(run);
+    let opened = ask.sessionId;
     try {
-        sessionId = await Promise.race([
+        opened = await Promise.race([
             sessionFor(connection, ask, publish),
             sleep(SESSION_TIMEOUT_MS, { unref: true }).then((): never => {
                 throw new Error(`The agent did not open a session within a minute.`);
             }),
         ]);
-        ask.onSession(sessionId);
-        publish({ kind: `session`, sessionId });
-        const model = await settleOptions(connection, sessionId, ask);
-        await settleMode(connection, sessionId, ask.permissionMode);
+        ask.onSession(opened);
+        publish({ kind: `session`, sessionId: opened });
+        const model = await settleOptions(connection, opened, ask);
+        await settleMode(connection, opened, ask.plans ? `plan` : ask.allowsAll() ? `bypassPermissions` : `default`);
         if (model !== undefined) {
             publish({ kind: `init`, model });
         }
     } catch (error) {
-        if (error instanceof RequestError && needsSignIn(error)) {
-            publish({ kind: `error`, code: `acp-auth-required`, own: true, message: `This agent isn't signed in on this computer yet.` });
-            return { sessionId, ending: `failed`, signIn: true };
-        }
-        publish({ kind: `error`, message: failureWords(wordsOf(error), connection) });
-        return { sessionId, ending: `failed` };
+        return refused(error, connection, opened, publish);
     }
-    const session = sessionId;
-    const standing = { everything: false };
-    const unbind = connection.bindTurn(session, {
+    const sessionId = opened;
+    const posture = postureOf(connection, sessionId, ask, publish);
+    let over = false;
+    let planKept = false;
+    const scope: AskScope = {
+        publish,
+        park: run.park,
+        cwd: ask.cwd,
+        signal: ask.signal,
+        mintId: ask.mintId,
+        allowsAll: posture.allowsAll,
+        allowAll: ask.allowAll,
+        say: ask.say,
+        planKept: () => {
+            planKept = true;
+        },
+    };
+    const calls = new Map();
+    const unbind = connection.bindTurn(sessionId, {
         onUpdate: ({ update }) => {
+            noteCall(calls, update);
+            if (update.sessionUpdate === `current_mode_update`) {
+                posture.tell();
+            }
             // Paths are read against the folder as its own place names it (a distro's are POSIX while this process is
             // Windows'), which the shared reading tells from the folder's shape.
             const event = sessionUpdateEvent(update, ask.cwd);
@@ -305,47 +347,36 @@ export const runTurn = async (connection: HarnessConnection, ask: TurnAsk, run: 
                 publish(event);
             }
         },
-        permission: askPermission(ask, run, standing),
-        elicit: askForm(ask, run),
+        permission: askPermission(scope, calls),
+        elicit: askForm(scope),
     });
-    // The cancel is a notice: the prompt settles when the agent has stopped, or the grace below gives up on it.
+    posture.tell();
+    ask.onReach(reachOf(connection, sessionId, ask, publish, posture, () => over));
+    // The cancel is a notice: the prompt settles when the agent has stopped, or the grace (`prompted`) gives up on it.
     const cancel = (): void => {
         // allow(silent-catch): a cancel refused is a turn already over; the grace ends the wait either way.
-        void connection.agent.notify(methods.agent.session.cancel, { sessionId: session }).catch(() => undefined);
+        void connection.agent.notify(methods.agent.session.cancel, { sessionId }).catch(() => undefined);
     };
     ask.signal.addEventListener(`abort`, cancel, { once: true });
     if (ask.signal.aborted) {
         cancel();
     }
     try {
-        const prompted = connection.agent.request(methods.agent.session.prompt, { sessionId: session, prompt: promptBlocks(ask) });
-        const stopped = new Promise<`gave-up`>((resolve) => {
-            ask.signal.addEventListener(`abort`, () => void sleep(STOP_GRACE_MS, { unref: true }).then(() => resolve(`gave-up`)), { once: true });
-        });
-        const response: PromptResponse | `gave-up` = await Promise.race([prompted, stopped]);
-        if (response === `gave-up`) {
-            // The agent never settled its prompt: its process is every conversation's on this harness, so it is left
-            // running and only this session's turn is let go.
-            // allow(silent-catch): the abandoned prompt's own ending, whenever it comes, is nobody's to read.
-            void prompted.catch(() => undefined);
-            return { sessionId: session, ending: `stopped` };
+        const response = await prompted(connection, sessionId, ask);
+        if (response === undefined) {
+            return { sessionId, ending: `stopped` };
         }
-        const used = promptUsage(connection, session, response);
+        const used = promptUsage(connection, sessionId, response);
         if (used !== undefined) {
             publish(used);
         }
-        return { sessionId: session, ending: ask.signal.aborted || response.stopReason === `cancelled` ? `stopped` : `settled` };
+        // An agent whose plan was sent back may end its turn there and then, as its own prompt does in a terminal.
+        const cut = ask.signal.aborted || (response.stopReason === `cancelled` && !planKept);
+        return { sessionId, ending: cut ? `stopped` : `settled` };
     } catch (error) {
-        if (ask.signal.aborted) {
-            return { sessionId: session, ending: `stopped` };
-        }
-        if (error instanceof RequestError && needsSignIn(error)) {
-            publish({ kind: `error`, code: `acp-auth-required`, own: true, message: `This agent isn't signed in on this computer yet.` });
-            return { sessionId: session, ending: `failed`, signIn: true };
-        }
-        publish({ kind: `error`, message: failureWords(wordsOf(error), connection) });
-        return { sessionId: session, ending: `failed` };
+        return ask.signal.aborted ? { sessionId, ending: `stopped` } : refused(error, connection, sessionId, publish);
     } finally {
+        over = true;
         ask.signal.removeEventListener(`abort`, cancel);
         unbind();
     }
