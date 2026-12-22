@@ -961,7 +961,7 @@ const grab = (event: PointerEvent): void => {
             </CardRing>
             <span class="hidden @[3.25rem]:flex"><AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" /></span>
         </button>
-        <ResponsiveOverlay v-model="warmOpen" :anchor="warmAnchor" cross="end" :header="t(`agents.keepWarm.title`)" panel-class="w-80">
+        <ResponsiveOverlay v-model="warmOpen" :anchor="warmAnchor" cross="end" :header="t(`agents.keepWarm.title`)" panel-class="w-80" padded>
             <KeepWarmPanel :agent="agent" @done="warmOpen = false" />
         </ResponsiveOverlay>
     </div>

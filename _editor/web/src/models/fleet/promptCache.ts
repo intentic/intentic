@@ -60,7 +60,11 @@ export interface WarmChoice {
 
 // Presets a press offers, each cut at what the daemon says can honestly be kept (its provider's prices, the date change,
 // what a live hold already spent); two presets the cut makes equal collapse into the first.
-export const warmChoices = (cache: CacheClock & { readonly keepableUntil?: number }, now: number, hours: readonly number[] = [1, 2, 4, 8]): WarmChoice[] => {
+export const warmChoices = (
+    cache: CacheClock & { readonly keepableUntil?: number },
+    now: number,
+    hours: readonly number[] = [1, 2, 4, 8],
+): WarmChoice[] => {
     const cap = cache.keepableUntil ?? now;
     const seen = new Set<number>();
     return hours.flatMap((count) => {
@@ -76,6 +80,33 @@ export const warmChoices = (cache: CacheClock & { readonly keepableUntil?: numbe
 
 /** How many minutes apart a hold's refreshes run. */
 export const refreshMinutes = (ttlMs: number): number => Math.round((ttlMs - keepWarmLeadMs(ttlMs)) / 60_000);
+
+/** The refreshes a hold until `until` pays for, each at the instant the entry it renews would have gone cold: as many as `keepWarmRefreshes` counts. */
+export const warmRefreshTimes = (cache: CacheClock, until: number): number[] =>
+    Array.from(
+        { length: keepWarmRefreshes(cache, until) },
+        (_, index) => cache.at + cache.ttlMs + index * (cache.ttlMs - keepWarmLeadMs(cache.ttlMs)),
+    );
+
+/** Where an instant falls along the band drawn over the choices, 0 to 1: each choice sits over the middle of its own button, so hours are not to scale between them. */
+export const warmBandAt = (choices: readonly WarmChoice[], now: number, at: number): number => {
+    const last = choices.at(-1);
+    if (last === undefined) {
+        return 0;
+    }
+    const stops = [
+        { at: now, share: 0 },
+        ...choices.map((choice, index) => ({ at: choice.until, share: (index + 0.5) / choices.length })),
+        // Past the last choice the band runs out over as long again.
+        { at: last.until + (last.until - now), share: 1 },
+    ];
+    const next = stops.findIndex((stop) => stop.at >= at);
+    const [from, to] = [stops[next - 1], stops[next]];
+    if (to === undefined) {
+        return 1;
+    }
+    return from === undefined ? 0 : from.share + ((at - from.at) / (to.at - from.at)) * (to.share - from.share);
+};
 
 export interface WarmMark {
     readonly icon: `sun` | `moon`;
@@ -126,12 +157,6 @@ export const warmMark = (agent: CacheStanding): WarmMark | undefined => {
         },
         cold: true,
     };
-};
-
-/** Why a hold stopped, in a sentence, with the daemon's specifics where it gave any. */
-export const endedLine = (ended: NonNullable<KeepWarm[`ended`]>): string => {
-    const reason = t(`agents.promptCache.ended.${ended.reason}`);
-    return ended.detail === undefined ? reason : `${reason} (${ended.detail})`;
 };
 
 // Phrase and clock in the watch line's grammar, so the board has one shape for "this card is on a timer". Undefined for

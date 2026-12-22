@@ -259,7 +259,7 @@ const balanceChip = computed(() => {
                         <Icon :name="cacheChip.icon" class="text-2xs" />
                         <span class="tabular-nums @max-xs:hidden">{{ cacheChip.text }}</span>
                     </button>
-                    <ResponsiveOverlay v-model="cacheOpen" :anchor="cacheTrigger" cross="end" :header="t(`agents.keepWarm.title`)" panel-class="w-80">
+                    <ResponsiveOverlay v-model="cacheOpen" :anchor="cacheTrigger" cross="end" :header="t(`agents.keepWarm.title`)" panel-class="w-80" padded>
                         <KeepWarmPanel :agent="card" @done="cacheOpen = false" />
                     </ResponsiveOverlay>
                 </template>

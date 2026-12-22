@@ -1,4 +1,4 @@
-import { cacheCooling, cacheWarm, type CacheStanding, warmChoices, warmMark, warmOffer } from "./promptCache";
+import { cacheCooling, cacheWarm, type CacheStanding, warmBandAt, warmChoices, warmMark, warmOffer, warmRefreshTimes } from "./promptCache";
 
 // No mocks: promptCache is a pure-function leaf over agentStatus, like the projections it sits beside.
 const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
@@ -131,6 +131,29 @@ describe("warmChoices", () => {
     });
 });
 
+// The panel draws a hold as a band: a choice's end over its own button, and one ember per refresh the button is priced at.
+describe("the warm band", () => {
+    const cache = { at: NOW - 6 * MINUTE, ttlMs: HOUR, keepableUntil: NOW + 9 * HOUR };
+    const choices = warmChoices(cache, NOW);
+
+    it("lights as many embers under a choice as its button says it costs", () => {
+        for (const choice of choices) {
+            const times = warmRefreshTimes(cache, choice.until);
+            expect(times).toHaveLength(choice.refreshes);
+            expect(times.every((at) => at > NOW && at < choice.until)).toBe(true);
+        }
+        expect(warmRefreshTimes(cache, NOW + 30 * MINUTE)).toEqual([]);
+    });
+
+    it("stands each choice over the middle of its button, and everything else between them", () => {
+        expect(choices.map((choice) => warmBandAt(choices, NOW, choice.until))).toEqual([0.125, 0.375, 0.625, 0.875]);
+        expect(warmBandAt(choices, NOW, NOW + 3 * HOUR)).toBe(0.5);
+        expect(warmBandAt(choices, NOW, NOW - MINUTE)).toBe(0);
+        expect(warmBandAt(choices, NOW, NOW + 100 * HOUR)).toBe(1);
+        expect(warmBandAt([], NOW, NOW + HOUR)).toBe(0);
+    });
+});
+
 describe("warmMark", () => {
     it("says until when a running hold keeps the cache", () => {
         const mark = warmMark(agent({ keepWarm: { since: NOW, until: NOW + 4 * HOUR, refreshes: 2, readTokens: 250_000 } }));
@@ -139,7 +162,9 @@ describe("warmMark", () => {
     });
 
     it("says why a hold stopped early, and nothing for one that ran its course", () => {
-        const stopped = warmMark(agent({ keepWarm: { since: NOW, until: NOW + HOUR, refreshes: 1, ended: { at: NOW, reason: `allowance`, detail: `88%` } } }));
+        const stopped = warmMark(
+            agent({ keepWarm: { since: NOW, until: NOW + HOUR, refreshes: 1, ended: { at: NOW, reason: `allowance`, detail: `88%` } } }),
+        );
         expect(stopped?.cold).toBe(true);
         expect(stopped?.hint.rows).toEqual([
             { label: `Why`, value: `Account limit` },
