@@ -97,6 +97,7 @@ const stars = await githubStars();
                                     rel={entry.external ? "noopener" : undefined}
                                 >
                                     {entry.label}
+                                    {entry.note && <span class="mobile-nav-note">{entry.note}</span>}
                                     {entry.external && <ExternalIcon />}
                                 </a>
                             </li>
@@ -226,6 +227,17 @@ const stars = await githubStars();
     }
     .mobile-nav-heading:focus-visible {
         outline-offset: -2px;
+    }
+
+    /* A page's one-word answer, at the edge where the groups keep their chevrons. */
+    .mobile-nav-note {
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        font-size: 0.875rem;
+        line-height: 1.2;
+        font-weight: var(--font-weight-medium);
+        color: var(--color-gold-bright);
+        background: var(--role-chip-fill);
     }
 
     .mobile-chevron {

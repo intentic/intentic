@@ -41,7 +41,13 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
                             class:list={["bar-link", { active: isCurrentSection(entry, currentPath) }]}
                             aria-current={isCurrentSection(entry, currentPath) ? "page" : undefined}
                         >
-                            {entry.label}
+                            {entry.note ? (
+                                <span class="bar-noted">
+                                    {entry.label} <span class="bar-note">{entry.note}</span>
+                                </span>
+                            ) : (
+                                entry.label
+                            )}
                         </a>
                     ) : (
                         <div class="menu" data-menu>
@@ -557,6 +563,21 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
     .bar-link.active:hover {
         background: var(--role-nav-pick);
         opacity: 1;
+    }
+    /* A link's one-word answer, small and in the accent's ink, on the label's own baseline. */
+    .bar-noted {
+        display: flex;
+        align-items: baseline;
+        gap: 0.4rem;
+        white-space: nowrap;
+    }
+    .bar-note {
+        padding: 0.1rem 0.4rem;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        line-height: 1.2;
+        color: var(--color-gold-bright);
+        background: var(--role-chip-fill);
     }
     .chev {
         opacity: 0.7;

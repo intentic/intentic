@@ -45,6 +45,8 @@ export type NavEntry =
           type: "link";
           label: string;
           href: string;
+          /** The page's answer in a word, set beside its label for a reader who never opens it. */
+          note?: string;
           /** Every path prefix this label is current for: Docs spans /docs and the API reference under /api. */
           prefixes: string[];
           external?: boolean;
@@ -118,10 +120,12 @@ export const navEntries: NavEntry[] = [
         href: docsHref(""),
         prefixes: ["/docs", "/api"],
     },
-    // Highest-intent click on a dev-tool site; a visitor who finds no pricing link assumes it's hidden.
+    // Highest-intent click on a dev-tool site; a visitor who finds no pricing link assumes it's hidden. The note is there
+    // because the word alone says "paid product" to everyone who does not click it.
     {
         type: "link",
         label: "Pricing",
+        note: "Free",
         href: "/pricing/",
         prefixes: ["/pricing"],
     },

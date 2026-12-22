@@ -191,7 +191,8 @@ doors). Each pain from positioning.md (P1–P7) surfaces where its band lands.
 **Free, and no pricing band on the landing page.** The page says free softly: the hero chip, the
 economics band, the price on each starting door, the FAQ answer "Is any of it paid?". Do not add a pricing section to it.
 `/pricing/` and a bar link exist (2026-09-06): "pricing" is the highest-intent click on a developer-tool
-site, and a visitor who finds no link assumes the price is hidden. Copy in `site-content/src/pricing.ts`,
+site, and a visitor who finds no link assumes the price is hidden. The bar link reads "Pricing" with a small
+"Free" beside it (2026-12-22), because the word alone says "paid product" to everyone who does not click. Copy in `site-content/src/pricing.ts`,
 figures from `hosted.ts`. The page sells one thing, a hosted sandbox, and says so as "whose machine": the
 free column is your machine, the other is ours.
 

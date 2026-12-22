@@ -404,6 +404,11 @@ the highest-intent click on a developer-tool site, and a visitor who finds no li
 hidden, not that the product is free. Copy is `site-content/src/pricing.ts`; every figure derives from
 `hosted.ts`. The one paid thing is a hosted sandbox.
 
+Reviewed 2026-12-22, on the worry that a pricing link makes intentic look paid: kept in the bar, now with "Free"
+beside the label (`note` in `nav.ts`). In the 60 days before, `/pricing/` was the most-read page after the home page
+(302 daily visitors), and 44% of home-page visitors outside Poland who opened a second page opened it. Taking
+the link away would leave that question unanswered, not unasked.
+
 Note for any auto-improver (`loop.md`): **do not** add a pricing band to the landing page, **do not** delete
 the pricing page as a rule violation, and **do not** re-add deployment-engine framing: the deployment engine
 is not part of the product.
