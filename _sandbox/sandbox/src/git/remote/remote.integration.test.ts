@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { createBranch, deleteBranch, listBranches } from "../ops/branches.js";
+import { undoableAction } from "../ops/undo.js";
+import { followTracked } from "./follow-upstream.js";
 import { fetchRemote, pullRemote, pushBranch, remoteState } from "./remote.js";
 
 const exec = promisify(execFile);
@@ -314,6 +316,66 @@ test("pullRemote leaves branch and tree as they were when a local commit conflic
     expect(result).toEqual({ ok: false, reason: "1 local commit conflict with origin/main; rebase in a terminal to resolve them" });
     expect(await sh(clone, "rev-parse", "HEAD")).toBe(before);
     expect(await sh(clone, "status", "--porcelain")).toBe("");
+});
+
+// Local work already brought level once, the way following the remote does it by itself (follow-upstream.ts): a merge
+// commit the remote does not hold yet, above a local commit.
+const followedOnce = async (): Promise<{ clone: string; push: (name: string, body: string) => Promise<void> }> => {
+    const { clone, origin } = await cloned();
+    const push = await upstreamPusher(origin);
+    await commit(clone, "local.txt", "local");
+    await push("d.txt", "four");
+    expect(await fetchRemote(clone)).toEqual({ ok: true });
+    const followed = await followTracked(clone, { branch: "main", upstream: "origin/main", remote: "origin" }, { author: AUTHOR });
+    expect(followed).toMatchObject({ status: "merged" });
+    return { clone, push };
+};
+
+test("pullRemote merges when the local commits already hold a merge, which no replay carries, and the push goes", async () => {
+    const { clone, push } = await followedOnce();
+    const before = await sh(clone, "rev-parse", "HEAD");
+    await push("e.txt", "five");
+    await writeFile(join(clone, "staged.txt"), "staged\n");
+    await sh(clone, "add", "staged.txt");
+    await writeFile(join(clone, "a.txt"), "edited, not committed\n");
+
+    expect(await pullRemote(clone, AUTHOR)).toEqual({ ok: true });
+
+    // Every local commit keeps its sha: the new tip sits on both sides as they were.
+    expect(await sh(clone, "log", "-1", "--format=%P|%s")).toBe(`${before} ${await sh(clone, "rev-parse", "origin/main")}|Merge remote-tracking branch 'origin/main'`);
+    expect(existsSync(join(clone, "e.txt"))).toBe(true);
+    expect(await sh(clone, "status", "--porcelain")).toBe("M a.txt\nA  staged.txt");
+    expect(await undoableAction(clone)).toMatchObject({ kind: "pull", previousSha: before });
+    expect(await pushBranch(clone, {})).toEqual({ ok: true });
+    expect(await remoteState(clone)).toMatchObject({ ahead: 0, behind: 0 });
+});
+
+test("pullRemote leaves branch and tree as they were when that merge conflicts with upstream", async () => {
+    const { clone, push } = await followedOnce();
+    await push("local.txt", "theirs");
+    const before = await sh(clone, "rev-parse", "HEAD");
+
+    expect(await pullRemote(clone, AUTHOR)).toEqual({ ok: false, reason: "2 local commits conflict with origin/main; merge in a terminal to resolve them" });
+
+    expect(await sh(clone, "rev-parse", "HEAD")).toBe(before);
+    expect(await sh(clone, "status", "--porcelain")).toBe("");
+});
+
+test("pullRemote names the uncommitted file in the way of a merge or a fast-forward, and leaves it", async () => {
+    const merging = await followedOnce();
+    const { clone: behind, origin } = await cloned();
+    const pushBehind = await upstreamPusher(origin);
+    for (const { clone, push } of [merging, { clone: behind, push: pushBehind }]) {
+        await push("a.txt", "theirs");
+        await writeFile(join(clone, "a.txt"), "draft\n");
+        const before = await sh(clone, "rev-parse", "HEAD");
+
+        const result = await pullRemote(clone, AUTHOR);
+
+        expect(result).toEqual({ ok: false, reason: expect.stringMatching(/would be overwritten by merge: a\.txt$/) });
+        expect(await sh(clone, "rev-parse", "HEAD")).toBe(before);
+        expect(await sh(clone, "diff", "--", "a.txt")).toContain("+draft");
+    }
 });
 
 test("pullRemote refuses, naming the file, when an uncommitted edit overlaps what the replay would move", async () => {

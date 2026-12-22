@@ -16579,7 +16579,7 @@
             "onePerRepo": "One per repo",
             "otherRepos": "the other {count} repos",
             "pull": "Pull",
-            "rebasesNeverMerges": "Rebases, never merges",
+            "rebasesUnlessMerged": "Rebases, unless you've already merged",
             "repoLabel": "Repo | Repos",
             "repos": "· {count} repo | · {count} repos",
             "resolveConflictsFirst": "Resolve conflicts first",

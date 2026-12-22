@@ -95,7 +95,7 @@ export const useSyncPress = (scannable: Readonly<Ref<readonly RepoChanges[]>>) =
                 value: syncRepos.value.map((repo) => repo.repo).join(`, `),
             },
         ],
-        note: behindTotal.value > 0 ? t(`workspace.reviewPanel.rebasesNeverMerges`) : undefined,
+        note: behindTotal.value > 0 ? t(`workspace.reviewPanel.rebasesUnlessMerged`) : undefined,
     }));
     // The repos it spans ride the line's hover (syncTip), not the line: in a sidebar their count cut the counts short.
     const syncLine = computed<string | undefined>(() => countSentence(syncVerb.value, aheadTotal.value, behindTotal.value));

@@ -6,6 +6,7 @@ import { upstreamOf } from "../ops/branches.js";
 import type { ActionResult } from "../changes/changes-commits.js";
 import { gitFailureReason, identity } from "../git.js";
 import { headBranchFromFiles } from "../../store/git/head-files.js";
+import { integrateUpstream } from "./follow-upstream.js";
 
 type Author = { readonly name: string; readonly email: string };
 
@@ -97,20 +98,27 @@ const refusedPaths = (error: unknown): string[] =>
         .filter((line) => line.startsWith("error:"))
         .flatMap((line) => /'([^']+)'/.exec(line)?.[1] ?? []);
 
+const localCommits = (ahead: number): string => (ahead === 1 ? "1 local commit" : `${ahead} local commits`);
+
+// Whether a merge sits among the commits only this branch has. Following the remote makes one whenever both sides moved
+// (follow-upstream.ts), and `git replay` refuses a range that holds one, so a remote that moved again before the push
+// left Sync with nothing but that refusal (2026-12-15, 2026-12-22).
+const holdsMerge = async (dir: string, branch: string, upstream: string, git: GitRunner): Promise<boolean> =>
+    (await git(dir, ["rev-list", "--merges", "--max-count=1", `${upstream}..refs/heads/${branch}`])).stdout.trim() !== "";
+
 // Local-only commits rebuilt on `upstream` by `git replay`, which writes no file, index or ref; `reset --keep` then moves
 // the checkout as a fast-forward would, refusing rather than touching an uncommitted file the move would change.
 // `replay.refAction=print` keeps it that way: git 2.53 made replay move the refs itself by default, which would move the
 // checked-out branch under an index and worktree left at the old tip. Older git ignores the key, and only prints.
 const replayOnto = async (dir: string, branch: string, upstream: string, ahead: number, author: Author, git: GitRunner): Promise<ActionResult> => {
-    const local = ahead === 1 ? "1 local commit" : `${ahead} local commits`;
     let replayed: string;
     try {
         const replay = ["-c", "replay.refAction=print", "replay", "--onto", upstream, `${upstream}..refs/heads/${branch}`];
         replayed = (await git(dir, [...identity(author), ...replay])).stdout;
     } catch (error) {
-        // Exit 1 with nothing printed is a conflict; any other exit prints its own reason (a merge commit in range).
+        // Exit 1 with nothing printed is a conflict; any other exit prints its own reason.
         return exitCodeOf(error) === 1
-            ? { ok: false, reason: `${local} conflict with ${upstream}; rebase in a terminal to resolve them` }
+            ? { ok: false, reason: `${localCommits(ahead)} conflict with ${upstream}; rebase in a terminal to resolve them` }
             : { ok: false, reason: gitFailureReason(error, "git replay failed") };
     }
     const prefix = `update refs/heads/${branch} `;
@@ -130,6 +138,25 @@ const replayOnto = async (dir: string, branch: string, upstream: string, ahead: 
         return paths.length === 0
             ? { ok: false, reason: gitFailureReason(error, "git reset failed") }
             : { ok: false, reason: `uncommitted changes to ${paths.join(", ")} overlap ${upstream}; commit or discard them, then sync` };
+    }
+};
+
+// The branch brought up to `upstream` as following the remote does it (follow-upstream.ts), every local commit kept as it is.
+const integrated = async (
+    dir: string,
+    upstream: string,
+    counts: { readonly ahead: number; readonly behind: number },
+    author: Author,
+    git: GitRunner,
+): Promise<ActionResult> => {
+    const outcome = await integrateUpstream(dir, upstream, counts, { author, reflogAction: `pull: ${upstream}` }, git);
+    switch (outcome.status) {
+        case "conflicted":
+            return { ok: false, reason: `${localCommits(counts.ahead)} conflict with ${upstream}; merge in a terminal to resolve them` };
+        case "refused":
+            return { ok: false, reason: outcome.reason };
+        default:
+            return { ok: true };
     }
 };
 
@@ -164,8 +191,9 @@ const pullTarget = async (dir: string, git: GitRunner): Promise<(Destination & {
     return destination === undefined || destination === "unborn" ? undefined : { branch, ...destination };
 };
 
-// Levels a branch with its upstream, never with a merge commit: behind-only fast-forwards, diverged replays the
-// local-only commits onto upstream. Every refusal leaves branch, index and worktree exactly as they were.
+// Levels a branch with its upstream: behind-only fast-forwards, diverged replays the local-only commits onto upstream. Only
+// where those already hold a merge does it merge again: replaying them flat would lose how that merge resolved its
+// conflicts. Every refusal leaves branch, index and worktree exactly as they were.
 export const pullRemote = async (dir: string, author: Author, git: GitRunner = defaultGit): Promise<ActionResult> => {
     let tracked: Awaited<ReturnType<typeof pullTarget>>;
     try {
@@ -197,10 +225,13 @@ export const pullRemote = async (dir: string, author: Author, git: GitRunner = d
     if (behind === 0) {
         return { ok: true };
     }
-    if (ahead === 0) {
-        return run(dir, ["merge", "--ff-only", "--quiet", tracked.upstream], git);
+    try {
+        return ahead > 0 && !(await holdsMerge(dir, tracked.branch, tracked.upstream, git))
+            ? await replayOnto(dir, tracked.branch, tracked.upstream, ahead, author, git)
+            : await integrated(dir, tracked.upstream, { ahead, behind }, author, git);
+    } catch (error) {
+        return { ok: false, reason: gitFailureReason(error, "git merge failed") };
     }
-    return replayOnto(dir, tracked.branch, tracked.upstream, ahead, author, git);
 };
 
 // The checked-out branch and what it tracks; undefined when detached, unborn or tracking nothing.

@@ -15833,7 +15833,7 @@
             "onePerRepo": "Jeden na repozytorium",
             "otherRepos": "pozostałe repozytoria ({count})",
             "pull": "Ściągnij",
-            "rebasesNeverMerges": "Rebase, nigdy merge",
+            "rebasesUnlessMerged": "Rebase, chyba że jest już merge",
             "repoLabel": "Repozytorium | Repozytoria | Repozytoria",
             "repos": "· {count} repozytorium | · {count} repozytoria | · {count} repozytoriów",
             "resolveConflictsFirst": "Najpierw rozwiąż konflikty",

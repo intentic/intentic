@@ -87,6 +87,23 @@ export const replay = (repo: Repo, commits: readonly Commit[], base: string): st
     return tip;
 };
 
+/** The commit that merges `theirs` into `head`, which nothing points at yet; undefined where git would stop on a conflict. */
+export const mergeOf = (repo: Repo, head: string, theirs: string): string | undefined => {
+    const base = mergeBase(repo, head, theirs);
+    const files: { path: string; after: Body | undefined }[] = [];
+    for (const path of touched(onlyIn(repo, theirs, head))) {
+        const ours = contentAt(repo, head, path);
+        const merged = merge3(base === undefined ? undefined : contentAt(repo, base, path), ours, contentAt(repo, theirs, path));
+        if (merged === CONFLICTED) {
+            return undefined;
+        }
+        if (merged !== ours) {
+            files.push({ path, after: merged });
+        }
+    }
+    return addCommit(repo, { parents: [head, theirs], subject: `Merge ${labelOf(repo, theirs)}`, author: AGENT_AUTHOR, files }).sha;
+};
+
 // Every git verb here runs against the repo as it stands, after a `user` checkpoint labelled the daemon's way.
 const guarded = (id: string, label: string, run: (repo: Repo, head: string) => GitActionResult): GitActionResult => {
     const repo = graphOf(id);
@@ -114,20 +131,11 @@ export const merge = (id: string, sha: string): GitActionResult =>
             moveHead(repo, theirs, `merge ${label}: Fast-forward`);
             return OK;
         }
-        const base = mergeBase(repo, head, theirs);
-        const files: { path: string; after: Body | undefined }[] = [];
-        for (const path of touched(onlyIn(repo, theirs, head))) {
-            const ours = contentAt(repo, head, path);
-            const merged = merge3(base === undefined ? undefined : contentAt(repo, base, path), ours, contentAt(repo, theirs, path));
-            if (merged === CONFLICTED) {
-                return CONFLICT;
-            }
-            if (merged !== ours) {
-                files.push({ path, after: merged });
-            }
+        const made = mergeOf(repo, head, theirs);
+        if (made === undefined) {
+            return CONFLICT;
         }
-        const made = addCommit(repo, { parents: [head, theirs], subject: `Merge ${label}`, author: AGENT_AUTHOR, files });
-        moveHead(repo, made.sha, `merge ${label}: Merge made by the 'ort' strategy.`);
+        moveHead(repo, made, `merge ${label}: Merge made by the 'ort' strategy.`);
         return OK;
     });
 

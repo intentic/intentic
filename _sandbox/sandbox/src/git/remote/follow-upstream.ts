@@ -8,8 +8,8 @@ import { gitFailureReason, identity } from "../git.js";
 // memory (`merge-tree`, `commit-tree`) and the checkout only moves by a fast-forward onto the result, so a conflict,
 // an uncommitted file the move would change, or a HEAD that moved meanwhile refuses and touches nothing.
 //
-// A merge, not the replay the Pull button does (remote.ts `pullRemote`): an agent's worktree is cut from main's local
-// commits and measures its own work from where it forked (conversations/land/agent-changes.ts `checkpointOf`), so
+// A merge, not the replay a Sync press does where it can (remote.ts `pullRemote`): an agent's worktree is cut from main's
+// local commits and measures its own work from where it forked (conversations/land/agent-changes.ts `checkpointOf`), so
 // rewriting the commits no remote holds yet would hand every idle conversation the owner's commits as its own diff.
 
 type Author = { readonly name: string; readonly email: string };
@@ -105,32 +105,43 @@ export interface FollowOptions {
     readonly author: Author;
     // Runs once, right before the checkout moves, and only if it is about to: the place for a checkpoint.
     readonly beforeMove?: () => Promise<void>;
+    // What the branch's reflog calls the move, which is what Undo names it by; `follow <upstream>` where nobody pressed anything.
+    readonly reflogAction?: string;
 }
 
-// Integrates what `fetchTracked` last brought in. The caller holds whatever serializes writers of this checkout.
-export const followTracked = async (dir: string, tracked: Tracked, options: FollowOptions, git: GitRunner = defaultGit): Promise<FollowOutcome> => {
-    const { ahead, behind } = await upstreamOf(dir, tracked.branch, git);
-    if (behind === 0) {
-        return { status: "current", ahead };
-    }
+// Brings the checked-out branch, `ahead` of `upstream` and `behind` it (at least one), up to it: a fast-forward with
+// nothing of its own, else a merge. The caller holds whatever serializes writers of this checkout.
+export const integrateUpstream = async (
+    dir: string,
+    upstream: string,
+    { ahead, behind }: { readonly ahead: number; readonly behind: number },
+    options: FollowOptions,
+    git: GitRunner = defaultGit,
+): Promise<Exclude<FollowOutcome, { readonly status: "current" }>> => {
     const ours = await shaOf(dir, "HEAD", git);
-    const theirs = await shaOf(dir, tracked.upstream, git);
+    const theirs = await shaOf(dir, upstream, git);
     let target = theirs;
     if (ahead > 0) {
         const merged = await mergedTree(dir, ours, theirs, git);
         if ("conflicted" in merged) {
             return { status: "conflicted", commits: behind, ahead, paths: merged.conflicted };
         }
-        const message = `Merge remote-tracking branch '${tracked.upstream}'`;
+        const message = `Merge remote-tracking branch '${upstream}'`;
         target = (await git(dir, [...identity(options.author), "commit-tree", merged.tree, "-p", ours, "-p", theirs, "-m", message])).stdout.trim();
     }
     await options.beforeMove?.();
     try {
         // A fast-forward: git refuses rather than overwrite an uncommitted or untracked file the move would change, and
         // refuses if HEAD moved on from `ours` meanwhile, since `target` does not descend from the commit it moved to.
-        await git(dir, ["merge", "--ff-only", "--quiet", target], { GIT_REFLOG_ACTION: `follow ${tracked.upstream}` });
+        await git(dir, ["merge", "--ff-only", "--quiet", target], { GIT_REFLOG_ACTION: options.reflogAction ?? `follow ${upstream}` });
     } catch (cause) {
         return { status: "refused", commits: behind, reason: moveRefusal(cause) };
     }
     return ahead === 0 ? { status: "fast-forwarded", commits: behind, head: target } : { status: "merged", commits: behind, ahead, head: target };
+};
+
+// Integrates what `fetchTracked` last brought in, under the same lock as `integrateUpstream`.
+export const followTracked = async (dir: string, tracked: Tracked, options: FollowOptions, git: GitRunner = defaultGit): Promise<FollowOutcome> => {
+    const { ahead, behind } = await upstreamOf(dir, tracked.branch, git);
+    return behind === 0 ? { status: "current", ahead } : integrateUpstream(dir, tracked.upstream, { ahead, behind }, options, git);
 };

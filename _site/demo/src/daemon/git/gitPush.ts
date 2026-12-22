@@ -6,7 +6,7 @@ import { REMOTE_REPOS, writeFile } from "../../fixture/workspace";
 import { checkpoint } from "./checkpoints";
 import { gitView, viewKey } from "./gitView";
 import { addCommit, graphOf, isAncestor, moveHead, onlyIn, REMOTE, refsMoved, type Repo, tipOf } from "./gitGraph";
-import { replay } from "./gitRewrite";
+import { mergeOf, replay } from "./gitRewrite";
 
 // The remote side of git against a simulated `origin`: fetch brings down what it holds, pull levels the branch onto it,
 // a push runs as the daemon runs one (push-run.ts: started, answered at once, polled until it settles) at a pace a
@@ -49,8 +49,8 @@ export const fetch = async (id: string): Promise<GitActionResult> => {
     return { ok: true } as const;
 };
 
-// Fetch, then level the branch onto its upstream: a fast-forward, or the local commits replayed on top (the daemon's
-// `git replay`), refused when both sides changed the same file.
+// Fetch, then level the branch onto its upstream: a fast-forward, or the local commits replayed on top, or merged where they
+// already hold a merge (the daemon's git/remote/remote.ts `pullRemote`), refused when both sides changed the same file.
 export const pull = async (id: string): Promise<GitActionResult> => {
     const repo = graphOf(id);
     checkpoint(`user`, `before pull`);
@@ -70,11 +70,12 @@ export const pull = async (id: string): Promise<GitActionResult> => {
         moveHead(repo, theirs, `pull: Fast-forward`);
     } else {
         const mine = onlyIn(repo, head, theirs);
-        const tip = mine.some((commit) => commit.parents.length > 1) ? undefined : replay(repo, mine, theirs);
+        const merges = mine.some((commit) => commit.parents.length > 1);
+        const tip = merges ? mergeOf(repo, head, theirs) : replay(repo, mine, theirs);
         if (tip === undefined) {
-            return { ok: false, reason: `${branch} and ${upstream} conflict; rebase in a terminal to resolve them` };
+            return { ok: false, reason: `${branch} and ${upstream} conflict; ${merges ? `merge` : `rebase`} in a terminal to resolve them` };
         }
-        moveHead(repo, tip, `pull: replayed ${String(mine.length)} onto ${upstream}`);
+        moveHead(repo, tip, merges ? `pull: ${upstream}: Fast-forward` : `pull: replayed ${String(mine.length)} onto ${upstream}`);
     }
     refsMoved(id);
     return { ok: true } as const;

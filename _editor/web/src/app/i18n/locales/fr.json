@@ -16579,7 +16579,7 @@
             "onePerRepo": "Un par dépôt",
             "otherRepos": "les {count} autres dépôts",
             "pull": "Récupérer",
-            "rebasesNeverMerges": "Rebase, jamais de merge",
+            "rebasesUnlessMerged": "Rebase, sauf s'il y a déjà un merge",
             "repoLabel": "Dépôt | Dépôts",
             "repos": "· {count} dépôt | · {count} dépôts",
             "resolveConflictsFirst": "Résolvez d'abord les conflits",
