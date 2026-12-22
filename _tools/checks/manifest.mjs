@@ -7,6 +7,8 @@
 // check at a turn's end only when the change touched a path it matches, since one whose inputs did not move cannot have
 // found anything the change added. Absent is "anything", and the check is always asked. A scoped check needs none: the
 // turn asks it about the changed files alone. Declared where the inputs are plain to read; widen it with the check.
+// beside: it also reads the workspace's folders beside this repository, which no commit here holds, so what it said at a
+// commit is never kept for another checkout (check-snapshot.mjs).
 const SKILLS = /(?:^|\/)(?:seed-)?skills\/[^/]+\/SKILL\.md$/u;
 const MANIFESTS = /(?:^|\/)package\.json$|^pnpm-(?:lock|workspace)\.yaml$/u;
 const DAEMON_SOURCE = /^_sandbox\/sandbox\/src\//u;
@@ -483,8 +485,9 @@ export const CHECKS = [
         id: "extension-kit",
         file: "extension-kit.mjs",
         needs: "checkout",
+        beside: true,
         gate: "code",
         about: "every extension, in this repo and beside it, uses the kit as it stands and imports nothing its engines.intentic floor lacks",
     },
-    { id: "extension-siblings", file: "extension-siblings.mjs", needs: "checkout", gate: "code", about: "workspace extensions/ holds only logs, scrub and intentic-saldeo" },
+    { id: "extension-siblings", file: "extension-siblings.mjs", needs: "checkout", beside: true, gate: "code", about: "workspace extensions/ holds only logs, scrub and intentic-saldeo" },
 ];

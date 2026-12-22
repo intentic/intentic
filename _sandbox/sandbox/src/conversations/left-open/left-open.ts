@@ -15,10 +15,10 @@ import { leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, onlyShips } from ".
    So nothing is asked of the agent. As each turn settles, its closing words are read (left-open-read.ts); when they
    speak of something not done, or earlier items still stand, the `left-open` job sorts them. Two kinds are kept: work,
    and what only a person can decide or do. The rest have a kind so the model has somewhere to put them, and are dropped:
-   finished work that only has to land or deploy (`ship`), and a check not run or already failing (`check`). What is left is written
-   on the record (`leftOpen`) and keeps the card out of Finished (agent-standing.ts `blocked`) until a later turn's
-   closing shows it done, or a person sets it aside. With no model set for the job the closing's own lines stand
-   unsorted.
+   finished work that only has to land or deploy (`ship`), and a check not run or already failing (`check`). What is
+   left is written on the record (`leftOpen`) and keeps the card out of Finished (agent-standing.ts `blocked`) until a
+   later turn's closing shows it done, or a person sets it aside. With no model set for the job the closing's own lines
+   stand unsorted.
 
    Shipping was a kept kind (`rollout`) until 2026-12-22, when the owner asked for it gone: this workspace lands, commits
    and deploys everything, so "needs a deploy" is a fact of every turn. An audit of that day's and the day before's 44

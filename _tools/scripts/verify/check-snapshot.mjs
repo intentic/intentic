@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { constants as osConstants, homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { CHECKS } from "../../checks/manifest.mjs";
 import { git } from "../lib/git.mjs";
 import { blindAtBase, findingCounts, problemLines } from "./turn-findings.mjs";
 
@@ -357,7 +358,7 @@ export const reportsAt = (root, rev, ids) => {
     if (ids.length === 0) {
         return undefined; // nothing askable
     }
-    const kept = keptReports(root, rev, ids);
+    const kept = keptReports(root, rev, ids.filter((id) => !BESIDE.has(id)));
     const asked = ids.filter((id) => !kept.reports.has(id));
     if (asked.length === 0) {
         return kept.reports;
@@ -370,7 +371,7 @@ export const reportsAt = (root, rev, ids) => {
                   verdicts.map((verdict) => {
                       // `findings` keys each line with the source it anchors to in the snapshot, read before it is removed.
                       const report = { ok: verdict.ok, lines: problemLines(verdict), findings: findingCounts(verdict, snapshot), blind: blindAtBase(verdict, lent) };
-                      if (lent) {
+                      if (lent && !BESIDE.has(verdict.id)) {
                           kept.keep(verdict.id, report);
                       }
                       return [verdict.id, report];
@@ -385,8 +386,14 @@ export const reportsAt = (root, rev, ids) => {
  * commit, used to ask the base again (measured 2026-12-14: 31 s of a 107 s Stop, re-running the eight tidy checks main
  * itself fails). Kept per commit and check, so a turn failing other checks reuses what overlaps; kept only from a
  * snapshot that had node_modules lent and read only by a checkout that has them to lend, so a blind answer never stands
- * in for a seeing one; in the repository's pool folder, which every checkout of it shares, for REPORTS_KEPT_MS. */
+ * in for a seeing one; in the repository's pool folder, which every checkout of it shares, for REPORTS_KEPT_MS.
+ *
+ * Not for a check that reads beside the repository (manifest.mjs `beside`): those folders are each checkout's own, so the
+ * commit does not fix its answer. extension-kit's at 94900fb84 was kept from a checkout that had already moved whatsapp
+ * out of `../extensions`, and the next four conversations on that commit were each charged with its three standing
+ * findings (2026-12-22, conversation tulip-9hb7). */
 const REPORTS_KEPT_MS = 3 * 24 * 3_600_000;
+const BESIDE = new Set(CHECKS.filter((check) => check.beside === true).map(({ id }) => id));
 
 const keptReports = (root, rev, ids) => {
     const pool = snapshotPoolOf(root);

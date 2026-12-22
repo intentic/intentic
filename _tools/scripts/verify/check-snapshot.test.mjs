@@ -269,7 +269,7 @@ test("a snapshot reads the same neighbours as the checkout, and taking it back l
 
 // What the checks said at a commit is asked of a snapshot once: a second Stop on the same base reads the kept answer,
 // and a check the first run did not ask is still asked (reportsAt's REPORTS_KEPT_MS).
-test("the base's answer is kept per commit and check, and asked again only for checks never asked", () => {
+test("the base's answer is kept per commit and check, and asked again only for checks never asked or that read beside the repository", () => {
     const root = mkdtempSync(join(tmpdir(), "check-snapshot-kept-"));
     const run = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
     const asked = `${root}.asked`;
@@ -299,7 +299,11 @@ test("the base's answer is kept per commit and check, and asked again only for c
         assert.equal(first.get("x").ok, false);
         const third = reportsAt(root, "HEAD", ["y", "z"]);
         assert.deepEqual([...third.keys()].sort(), ["y", "z"]);
-        assert.deepEqual(readFileSync(asked, "utf8").trim().split("\n"), ["x,y", "z"]);
+        // One that reads `../extensions` is asked each time: another checkout's answer is about its own neighbours.
+        for (let ask = 0; ask < 2; ask += 1) {
+            assert.deepEqual([...reportsAt(root, "HEAD", ["x", "extension-kit"]).keys()].sort(), ["extension-kit", "x"]);
+        }
+        assert.deepEqual(readFileSync(asked, "utf8").trim().split("\n"), ["x,y", "z", "extension-kit", "extension-kit"]);
     } finally {
         if (before === undefined) {
             delete process.env.CHECK_SNAPSHOT_ASKED;
