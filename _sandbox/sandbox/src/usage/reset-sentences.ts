@@ -62,6 +62,14 @@ const loopZone = (): Zone => localZone();
 const AT_INSTANT =
     /\b(?:try\s+again|resets?|available\s+again)\s+(?:at|after|on)\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)/i;
 
+/* "Your limit will reset at 2026-12-27 10:00:00": Z.ai's codes 1308 and 1310, the one vendor here that writes a whole
+   instant and no zone. It is China's clock, UTC+8 the year round: a 429 logged at 20:04:01Z carried the request id
+   20261206040400, eight hours on, beside a reset on the same clock (pingdotgg/t3code#49653), and two other clients
+   measured the same (NousResearch/hermes-agent#170517, jsboige/claudish#875). Read as UTC it held a plan eight hours past
+   its reset. Z.ai's documentation names no zone. BigModel writes the same instant as "您的限额将在 … 重置". */
+// allow(dependency-text): Z.ai's documented error codes; an unread instant names no reset, as before.
+const AT_ZONELESS = /(?:\bresets?\s+at|限额将在)\s*(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(?!\s*(?:Z\b|UTC|GMT|[+-]\d))/i;
+
 // A JSON body's own count: `"reset_seconds": 3600`, `"resets_in_seconds": 3600`.
 const SECONDS_FIELD = /"(?:reset_seconds|resets_in_seconds|reset_after_seconds)"\s*:\s*(\d+(?:\.\d+)?)/;
 
@@ -157,7 +165,8 @@ export const namedReset = (message: string, now: number = Date.now(), zone: Zone
             return inRange(nowSeconds + seconds, nowSeconds);
         }
     }
-    const instant = AT_INSTANT.exec(message)?.[1];
+    const zoneless = AT_ZONELESS.exec(message);
+    const instant = zoneless === null ? AT_INSTANT.exec(message)?.[1] : `${zoneless[1]}T${zoneless[2]}+08:00`;
     if (instant !== undefined) {
         const parsed = Date.parse(instant);
         if (!Number.isNaN(parsed)) {

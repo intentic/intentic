@@ -196,6 +196,17 @@ afterEach(async () => {
     queryClient.clear();
 });
 
+// A device sign-in as the daemon starts one: a page to open, nothing to bring back.
+const deviceStart = (handshake: string) => ({
+    url: `https://vendor.test/device`,
+    code: `WDJB-MJHT`,
+    state: ``,
+    flow: `device`,
+    variant: ``,
+    handshake,
+    expiresAt: Date.now() + 600_000,
+});
+
 describe(`useChat provider reconciliation`, () => {
     it(`settles a repeated ChatGPT sign-in when the same account was replaced in place`, async () => {
         jest.useFakeTimers();
@@ -337,6 +348,9 @@ describe(`useChat provider reconciliation`, () => {
                 accounts = [minted];
                 return Promise.resolve({});
             }
+            if (procedure === `accounts.status` && field(input, `handshake`) === `h4`) {
+                return Promise.resolve(accounts.length > 0 ? { status: `ok`, account: minted } : { status: `wait` });
+            }
             return undefined;
         });
         mockConnections({ accounts: (provider) => (provider === `zai` ? accounts : []) });
@@ -402,6 +416,53 @@ describe(`useChat provider reconciliation`, () => {
         ]);
         // Each read rides the attempt's own signal, so a cancel can take back the one in flight.
         expect(reads.every(([, , options]) => options?.signal instanceof AbortSignal)).toBe(true);
+    });
+
+    // A device sign-in the vendor turned away once its page was approved: the daemon knows at once, and the card said
+    // nothing until the attempt expired, for Meta ten minutes later.
+    it(`says why a sign-in the vendor turned away failed, instead of waiting for it to expire`, async () => {
+        jest.useFakeTimers();
+        resetSandboxScope();
+        const chat = useChat();
+        chat.setManagedProvider(`meta`);
+        const reason = `That Meta account has no active Muse Code plan: subscribe, then connect it here.`;
+        daemonAnswers((procedure) => {
+            if (procedure === `accounts.start`) {
+                return Promise.resolve(deviceStart(`h-meta`));
+            }
+            return procedure === `accounts.status` ? Promise.resolve({ status: `error`, error: reason }) : undefined;
+        });
+        mockConnections({ accounts: () => [] });
+
+        await chat.startConnect();
+        await advanceTimersByTimeAsync(3_000);
+        expect(chat.nativeConnectFlow.value).toBeUndefined();
+        expect(chat.signInFailure.value).toMatchObject({ provider: `meta`, kind: `refused`, message: expect.stringContaining(reason) });
+    });
+
+    // An older sandbox's Cursor door answers a status read with a 412: its account list still lands the sign-in.
+    it(`lands a sign-in off the account list where the sandbox keeps no status of it`, async () => {
+        jest.useFakeTimers();
+        resetSandboxScope();
+        const chat = useChat();
+        chat.setManagedProvider(`cursor`);
+        const added = { id: `cursor-1`, label: `dev@example.com`, connectedAt: 2 };
+        let accounts: unknown[] = [];
+        daemonAnswers((procedure) => {
+            if (procedure === `accounts.start`) {
+                return Promise.resolve(deviceStart(`h-cursor`));
+            }
+            return procedure === `accounts.status` ? Promise.reject(daemonRefusal(412, `A cursor sign-in is watched through its account list.`)) : undefined;
+        });
+        mockConnections({ accounts: (provider) => (provider === `cursor` ? accounts : []) });
+
+        await chat.startConnect();
+        await advanceTimersByTimeAsync(3_000);
+        expect(chat.nativeConnectFlow.value?.handshake).toBe(`h-cursor`);
+        accounts = [added];
+        await advanceTimersByTimeAsync(3_000);
+        expect(chat.nativeConnectFlow.value).toBeUndefined();
+        expect(chat.managedAccounts.value).toEqual([added]);
     });
 
     // A read still out when the sign-in is put down must not land it, or fail it, a moment later: it is cancelled.
@@ -912,24 +973,24 @@ describe(`one sign-in at a time`, () => {
         const first = { id: `first`, label: `Work`, connectedAt: 1000 };
         const second = { id: `second`, label: `Home`, connectedAt: 2000 };
         let accounts: unknown[] = [first];
-        mockConnections({ accounts: (provider) => (provider === `claude` ? accounts : []) });
+        mockConnections({ accounts: (provider) => (provider === `grok` ? accounts : []) });
         daemonAnswers((procedure) =>
             procedure === `accounts.start`
-                ? Promise.resolve({ url: `https://claude.ai/device`, code: `ABCD`, state: ``, flow: `device`, variant: ``, handshake: `h2`, expiresAt: Date.now() + 900_000 })
+                ? Promise.resolve({ url: `https://accounts.x.ai/device`, code: `ABCD`, state: ``, flow: `device`, variant: ``, handshake: `h2`, expiresAt: Date.now() + 900_000 })
                 : undefined,
         );
         await refreshConnections(true);
-        chat.setManagedProvider(`claude`);
+        chat.setManagedProvider(`grok`);
 
         await chat.startConnect();
         await advanceTimersByTimeAsync(3_000);
-        expect(chat.liveSignIn.value).toEqual({ kind: `native`, provider: `claude` });
+        expect(chat.liveSignIn.value).toEqual({ kind: `native`, provider: `grok` });
         expect(chat.signInLanded.value).toBeUndefined();
 
         accounts = [first, second];
         await advanceTimersByTimeAsync(3_000);
         expect(chat.liveSignIn.value).toBeUndefined();
-        expect(chat.signInLanded.value?.provider).toBe(`claude`);
+        expect(chat.signInLanded.value?.provider).toBe(`grok`);
     });
 
     it(`counts a reconnect as landed when the account that needed it serves again, on the same id`, async () => {
@@ -937,23 +998,23 @@ describe(`one sign-in at a time`, () => {
         const chat = useChat();
         const signedOut = { id: `only`, label: `Work`, connectedAt: 1000, needsReauth: true };
         let accounts: unknown[] = [signedOut];
-        mockConnections({ accounts: (provider) => (provider === `claude` ? accounts : []) });
+        mockConnections({ accounts: (provider) => (provider === `grok` ? accounts : []) });
         daemonAnswers((procedure) =>
             procedure === `accounts.start`
-                ? Promise.resolve({ url: `https://claude.ai/device`, code: `ABCD`, state: ``, flow: `device`, variant: ``, handshake: `h3`, expiresAt: Date.now() + 900_000 })
+                ? Promise.resolve({ url: `https://accounts.x.ai/device`, code: `ABCD`, state: ``, flow: `device`, variant: ``, handshake: `h3`, expiresAt: Date.now() + 900_000 })
                 : undefined,
         );
         await refreshConnections(true);
-        chat.setManagedProvider(`claude`);
+        chat.setManagedProvider(`grok`);
 
         await chat.startConnect();
         await advanceTimersByTimeAsync(3_000);
-        expect(chat.liveSignIn.value).toEqual({ kind: `native`, provider: `claude` });
+        expect(chat.liveSignIn.value).toEqual({ kind: `native`, provider: `grok` });
 
         accounts = [{ ...signedOut, needsReauth: false }];
         await advanceTimersByTimeAsync(3_000);
         expect(chat.liveSignIn.value).toBeUndefined();
-        expect(chat.signInLanded.value?.provider).toBe(`claude`);
+        expect(chat.signInLanded.value?.provider).toBe(`grok`);
     });
 
     it(`records a sign-in the provider refused, with the provider's reason`, async () => {

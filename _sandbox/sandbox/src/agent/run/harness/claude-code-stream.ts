@@ -15,10 +15,11 @@ import { agentSessionName, browserSessionName } from "@intentic/sandbox-contract
 import { browserServerOfTool } from "../../../browser/sessions/browser-sessions.js";
 import { localCommandText, unknownCommandName } from "../../providers/agent-commands.js";
 import type { SteeringQueue } from "../../checkpoints/agent-steering.js";
-import { apiErrorMessage, contextOverflowFrame, deadKeyFrame, errorFrame, keyMissingFrame, modelUnavailableFrame, retryLimitFrame, retryStormFrame, safeguardFrame } from "../frames/error-frames.js";
+import { retriedRefusal } from "../frames/asked-refusal.js";
+import { apiErrorMessage, contextOverflowFrame, deadKeyFrame, errorFrame, keyMissingFrame, retryLimitFrame, retryStormFrame, safeguardFrame } from "../frames/error-frames.js";
 import { fallbackNotice, isSafeguardRefusal, RefusalFork } from "../refusal-fork.js";
 import { InformationalLines } from "../informational.js";
-import { probeRoutedEndpoint, type RoutedEndpoint } from "../../providers/routed-refusal.js";
+import type { RoutedEndpoint } from "../../providers/routed-refusal.js";
 import type { TurnAllowance } from "../../providers/harness-credentials.js";
 import { opt } from "../../../opt.js";
 import { type CacheCreationBuckets, ttlFromCacheCreation } from "../turn/prompt-cache.js";
@@ -811,17 +812,16 @@ class TurnFold {
         yield this.calls.result({ id: toolUseId, content, failed });
     }
 
-    // Whether a retry is worth waiting out. Probes the routed endpoint once per turn to catch a refused model early (a
-    // 5xx that is really the plan; a rate limit is never that, so it asks nothing); past MAX_IN_TURN_RETRIES, ends the
-    // turn for the resume scheduler to wait instead, as a throttle where the retry it ends on was a rate limit that
-    // showed nothing spent (retryLimitFrame had answered it).
+    // Whether a retry is worth waiting out. Asks the routed endpoint once per turn, to end early on a refusal no retry
+    // lifts, save for a rate limit the sandbox's own readings already answered (retryLimitFrame). Past
+    // MAX_IN_TURN_RETRIES the turn ends for the resume scheduler to wait instead, as a throttle after a rate limit.
     private async endRetrying(attempt: number, status: number | undefined, rateLimited: boolean): Promise<AgentEvent | undefined> {
         const routed = this.args.routed;
-        if (routed !== undefined && !rateLimited && !this.routedProbed) {
+        if (routed !== undefined && !this.routedProbed && !(rateLimited && this.args.allowance?.capacity !== undefined)) {
             this.routedProbed = true;
-            const refusal = await probeRoutedEndpoint(routed);
+            const refusal = await retriedRefusal(routed, rateLimited);
             if (refusal !== undefined) {
-                return modelUnavailableFrame(routed.model, refusal);
+                return refusal;
             }
         }
         return attempt >= MAX_IN_TURN_RETRIES ? retryStormFrame(attempt, status, rateLimited) : undefined;

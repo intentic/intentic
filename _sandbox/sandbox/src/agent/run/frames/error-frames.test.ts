@@ -1,6 +1,6 @@
 import type { AgentErrorCode } from "@intentic/sandbox-contract/events/agent-events";
 import { isRateLimited, withStderrTail } from "../../../engines/failure-sentences.js";
-import { codedFailure, type FailureRule, retryLimitFrame } from "./error-frames.js";
+import { codedFailure, type FailureRule, refusalBehindFailure, retryLimitFrame } from "./error-frames.js";
 import { THROTTLE_WORDS } from "./limits/limit-cause.testing.js";
 
 /* ONE READING OF A FAILURE'S WORDS, FOR EVERY RUNTIME. Each loop used to read its vendor's sentences with its own list,
@@ -17,6 +17,21 @@ const CODED: readonly (readonly [string, AgentErrorCode])[] = [
     ["Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 65h4m34s.", "rate_limit"],
     ["You've reached your 5-hour usage limit. Your quota will reset when the current 5-hour window ends.", "rate_limit"],
     ["Failed to authenticate. API Error: 403 You've reached your weekly (7-day) usage limit. Your quota will reset when the current 7-day window ends.", "rate_limit"],
+    // Z.ai's documented codes, each a 429 as Claude Code words one (docs.z.ai/api-reference/api-code, 2026-12-22): its two
+    // pools run out, a model the plan lacks, a plan that expired. Read by the status all but the first were a throttle.
+    ["API Error: Request rejected (429) · Usage limit reached for 5 hour. Your limit will reset at 2026-12-23 02:10:11", "rate_limit"],
+    ["API Error: Request rejected (429) · Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00", "rate_limit"],
+    ["API Error: Request rejected (429) · Your current subscription plan does not yet include access to GLM-5.4", "model-unavailable"],
+    ["API Error: Request rejected (429) · Your GLM Coding Plan package has expired and is temporarily unavailable.", "account-not-entitled"],
+    // The same on BigModel, its mainland estate, in its own table's words, and what both answer a dead key with (read live).
+    ["您已达到每周/每月使用上限，您的限额将在 2026-12-27 10:00:00 重置", "rate_limit"],
+    ["当前订阅套餐暂未开放GLM-5.4权限", "model-unavailable"],
+    ["您的 GLM Coding Plan 套餐已到期，暂无法使用，前往官方续订后即可恢复", "account-not-entitled"],
+    ["您的账户已欠费，请充值后重试", "key-refused"],
+    ["身份验证失败。", "key-refused"],
+    // Cursor, five turns in eight minutes on one model (2026-12-22), and Muse Code's own words for a model it is refused.
+    ["Claude Opus 5.6 is not included in your weekly usage Buy credits or switch to a Grok model to continue.", "model-unavailable"],
+    ["model `muse-spark-1.3` does not exist or you lack access. Run `/model` to pick an available model.", "model-unavailable"],
     ["prompt is too long: maximum context length is 200000 tokens", "context-overflow"],
     ["400 invalid_request_error: Unsupported parameter: prompt_cache_retention is not found for this model", "provider-outage"],
     // A key's prepaid credit spent (2026-11-07, two Anthropic keys): the key's wall, which another model gets past.
@@ -135,6 +150,22 @@ test("a runtime's own rules are read before the shared ones, and an unsent param
         kind: "error",
         code: "provider-outage",
         message: `${refused} This parameter was not sent by intentic. Usually clears on retry; work so far is kept.`,
+    });
+});
+
+/* What an endpoint says when it is asked for the words a loop kept back (routed-refusal.ts askRefusal): only a refusal no
+   wait inside the turn lifts ends the wait. */
+describe("a rate limit's own words, asked for", () => {
+    test("end the wait for a spent allowance, a model or a plan the account lacks, and a key with no credit", () => {
+        expect(refusalBehindFailure("Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00", "glm-5.4")).toMatchObject({ code: "rate_limit" });
+        expect(refusalBehindFailure("Your current subscription plan does not yet include access to GLM-5.4", "glm-5.4")).toMatchObject({ code: "model-unavailable" });
+        expect(refusalBehindFailure("Your GLM Coding Plan package has expired and is temporarily unavailable.", "glm-5.4")).toMatchObject({ code: "account-not-entitled" });
+        expect(refusalBehindFailure("Insufficient balance or no resource package. Please recharge.", "glm-5.4")).toMatchObject({ code: "key-refused" });
+    });
+
+    test("leave a throttle, and words nobody foresaw, to the wait", () => {
+        expect(refusalBehindFailure("Rate limit reached for requests", "glm-5.4")).toBeUndefined();
+        expect(refusalBehindFailure("The service may be temporarily overloaded, please try again later", "glm-5.4")).toBeUndefined();
     });
 });
 

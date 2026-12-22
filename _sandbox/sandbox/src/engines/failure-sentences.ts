@@ -24,7 +24,8 @@ export const isAuthFailureText = (text: string): boolean => text.startsWith(AUTH
 // (Anthropic's `invalid x-api-key`, OpenAI's `Incorrect API key provided`, `invalid_api_key`). Every model behind that
 // key is refused alike, so it says nothing about the model a turn named: it must not be filed as that model being off
 // the plan, which hid the model for a day, and worded the dead key as "until the plan covers it" (2026-11-06).
-const DEAD_KEY = /invalid[ _-]?x-api-key|invalid[ _-]api[ _-]key|incorrect api key|api key (?:is )?(?:invalid|expired|revoked|not valid)/i;
+// "身份验证失败。" (authentication failed) is what both of Z.ai's estates answer a dead key with, whatever language is asked for.
+const DEAD_KEY = /invalid[ _-]?x-api-key|invalid[ _-]api[ _-]key|incorrect api key|api key (?:is )?(?:invalid|expired|revoked|not valid)|身份验证失败/i;
 
 export const isDeadKeyText = (text: string): boolean => DEAD_KEY.test(text);
 
@@ -33,7 +34,8 @@ export const isDeadKeyText = (text: string): boolean => DEAD_KEY.test(text);
 // until somebody tops the key up, so it reached the chat uncoded and every Continue ran into it again (2026-11-07, four
 // chats on two Anthropic keys).
 // allow(dependency-text): each vendor's out-of-credit prose; an unmatched wording stays an uncoded failure.
-const OUT_OF_CREDIT = /credit balance is too low|insufficient (?:account )?balance|insufficient credits?\b/i;
+// "您的账户已欠费" (your account is in arrears) is BigModel's, for the code Z.ai words as "Insufficient balance".
+const OUT_OF_CREDIT = /credit balance is too low|insufficient (?:account )?balance|insufficient credits?\b|账户已欠费/i;
 
 export const isOutOfCreditText = (text: string): boolean => OUT_OF_CREDIT.test(text);
 
@@ -165,7 +167,10 @@ export const isToolCallStandIn = (text: string): boolean => text.trim() !== "" &
 // here, Google's "Your quota will reset after 3s", the endpoint slowing requests down, was a spent allowance whatever
 // the seconds, each account that gave it filed spent and re-read, as a throttle was before 2026-11-14.
 // allow(dependency-text): each vendor's spent-allowance prose; an unmatched wording stays an uncoded failure.
-const SPENT_ALLOWANCE_PHRASES = ["usage limit", "billing cycle", "out of usage"];
+// "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00" is Z.ai's code 1310, its GLM Coding Plan's
+// long pool run out; its five-hour one (1308) says "Usage limit reached". BigModel, its mainland estate, says "使用上限"
+// (usage cap) for both.
+const SPENT_ALLOWANCE_PHRASES = ["usage limit", "billing cycle", "out of usage", "weekly/monthly limit exhausted", "使用上限"];
 const SPENT_QUOTA =
     /(?<!disk )\bquota\b[^.\n]{0,40}?\b(?:exceeded|exhausted|reached|spent|used up|refreshed|resets?\b(?!\s+(?:in|after)\s+\d))\b|\b(?:exceeded|exhausted|reached|out of)\b[^.\n]{0,40}?(?<!disk )\bquota\b|\binsufficient_quota\b/i;
 
@@ -241,6 +246,15 @@ export const isEntitlementRefusalText = (text: string): boolean => NOT_ENTITLED_
    allow(dependency-text): Anthropic's API, as the Claude CLI matches it; an unseen wording loses the probe's verdict and
    the early hint, while a refused turn still files the mark through the CLI's category. */
 const ORG_OAUTH_DISALLOWED = "oauth authentication is currently not allowed for this organization";
+
+// A plan that ran out as a whole, not its allowance: Z.ai's codes 1309 ("Your GLM Coding Plan package has expired and is
+// temporarily unavailable. You can resume using it after renewing the subscription…") and 1314 ("Your enterprise package has
+// expired."), both sent as a 429, and BigModel's Chinese for the same two. No wait lifts it and no model of the account is
+// served.
+// allow(dependency-text): Z.ai's documented error codes; an unseen wording is read as the rate limit its status says.
+const PLAN_EXPIRED = /\b(?:plan|enterprise) package has expired\b|套餐已(?:到期|失效)/i;
+
+export const isPlanExpiredText = (text: string): boolean => PLAN_EXPIRED.test(text);
 
 // Words that say the organisation switched the seat off, in the CLI's or the API's own; how far to believe them depends
 // on which request they answered (above).

@@ -160,7 +160,7 @@ export const startMintedLogin = async (deps: MintedLoginDeps): Promise<StartedMi
                 ...(credential.email !== undefined ? { email: credential.email } : {}),
             });
             deps.onConnected();
-            settleOutcome(handshake, deps.provider, { status: "ok" });
+            settleOutcome(handshake, deps.provider, { status: "ok", account });
             deps.logger.info({ provider: deps.provider, variant: variant.id, account: account.id }, "minted provider: sign-in completed");
         })
         .catch((error: unknown) => {

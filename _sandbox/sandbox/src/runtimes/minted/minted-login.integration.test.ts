@@ -203,6 +203,28 @@ test("a Meta account with no active plan is refused rather than stored", async (
     expect(await connected(store)).toEqual([]);
 });
 
+// What the card says of a sign-in that went through and still connected nothing, in Meta's own shapes: no plan is a 200 with
+// an empty key and the page to subscribe at; an account not set up is a 403 with its reason.
+test.each([
+    [
+        "no plan",
+        () => ({ api_key: "", require_payment: true, is_subs_active: false, action_url: "https://accountscenter.meta.com/muse_code/?ep=no_payg" }),
+        "That Meta account has no active Muse Code plan: subscribe (https://accountscenter.meta.com/muse_code/?ep=no_payg), then connect it here.",
+    ],
+    [
+        "not set up",
+        () => Response.json({ title: "Onboarding required", detail: "Finish setting up your account.", action_url: "https://dev.meta.ai" }, { status: 403 }),
+        "Signed in, but Meta would not issue a key for that account (403): Finish setting up your account. (https://dev.meta.ai)",
+    ],
+    ["no reason given", () => new Response("<html>", { status: 502 }), "Signed in, but Meta would not issue a key for that account (502)."],
+])("a Meta account that gets no key (%s) is told why", async (_case, mint, said) => {
+    const vendor = metaVendor({ tokenAnswers: [() => ({ access_token: "dca:device-token" })], mint });
+    const { store, started } = await startMeta(vendor);
+    await advanceTimersByTimeAsync(6_000);
+    expect(await connected(store)).toEqual([]);
+    expect(mintedLoginStatus("meta", started.handshake)).toMatchObject({ error: said });
+});
+
 test("cancelling a Meta sign-in stops its poll", async () => {
     const vendor = metaVendor({ tokenAnswers: [() => ({ error: "authorization_pending" })] });
     const { store, started } = await startMeta(vendor);
@@ -302,6 +324,30 @@ test("an international Z.ai sign-in whose key secret cannot be read connects not
     expect(await connected(store)).toEqual([]);
 });
 
+// A key made in a team's project spends the team's plan: Z.ai's own client passes those over for a person's.
+test("a Z.ai key is made in the person's own project, not a team's listed before it", async () => {
+    const vendor = fakeVendor({
+        [`${ZAI_HOSTS.oauthBase}/oauth/cli/init`]: () =>
+            envelope({ flow_id: "flow-1", poll_token: "server-poll-token", authorize_url: "https://z.ai/authorize?flow=1", poll_interval_sec: 2 }),
+        [`${ZAI_HOSTS.oauthBase}/oauth/cli/poll/`]: () =>
+            envelope({ status: "ready", token: "zc-token", user: { email: "plan@example.com", name: "" }, zai: { access_token: "z-access" } }),
+        [`${ZAI_HOSTS.zaiBiz}/api/auth/z/login`]: () => envelope({ access_token: "biz-token" }),
+        ...zaiBusinessRoutes(ZAI_HOSTS.zaiBiz),
+        [`${ZAI_HOSTS.zaiBiz}/api/biz/customer/getCustomerInfo`]: () =>
+            envelope({
+                organizations: [
+                    { organizationId: "org-team", organizationName: "默认机构", projects: [{ projectId: "proj-team", projectName: "默认项目", projectType: 2 }] },
+                    { organizationId: "org-1", organizationName: "Mine", projects: [{ projectId: "proj-1", projectName: "Mine", projectType: 1 }] },
+                ],
+            }),
+    });
+    const store = memoryMintedStore("Z.ai");
+    await startMintedLogin({ provider: "zai", variant: "zai", driver: zaiLoginDriver(ZAI_HOSTS), store, logger, onConnected: () => {}, fetchImpl: vendor.fetchImpl });
+    await advanceTimersByTimeAsync(5_000);
+    expect(await connected(store)).toHaveLength(1);
+    expect(vendor.calls.some((call) => call.url.includes("proj-team"))).toBe(false);
+});
+
 /* --- Z.ai mainland: the redirect that dead-ends, and comes back through the user ------------------------- */
 
 const startBigModel = async (vendor: ReturnType<typeof fakeVendor>) => {
@@ -396,7 +442,7 @@ test("a mainland sign-in watched on the owner's device finishes from the caught 
     expect((await connected(store))[0]?.apiKey).toBe("ak-made.sk-secret");
     const exchanged = vendor.calls.find((call) => call.url === `${ZAI_HOSTS.oauthBase}/oauth/token`);
     expect(JSON.parse(exchanged?.body ?? "{}")).toMatchObject({ code: "caught", state: started.state });
-    expect(mintedLoginStatus("zai", started.handshake)).toEqual({ status: "ok" });
+    expect(mintedLoginStatus("zai", started.handshake)).toMatchObject({ status: "ok", account: { label: "mainland@example.com" } });
 });
 
 // Checked against our own copy: a second tab or old paste carries somebody else's grant.

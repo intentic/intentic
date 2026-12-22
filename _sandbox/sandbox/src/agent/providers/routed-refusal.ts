@@ -1,5 +1,6 @@
 import type { HarnessCredential } from "./agent-request.js";
 import { parseJsonOr } from "@intentic/base/json";
+import { isDeadKeyText } from "../../engines/failure-sentences.js";
 
 // Distinguishes an auth refusal (a subscription that excludes the model, which the proxy then answers instantly and
 // forever) from a real outage; the harness sees both as a bare 5xx and retries either way. Reads the response body as
@@ -7,10 +8,23 @@ import { parseJsonOr } from "@intentic/base/json";
 
 // The plan doesn't include this model, in the vendors' own wording: ChatGPT's `model_not_found` ("The 'gpt-6.1-terra'
 // model is not supported when using Codex with a ChatGPT account."), Kimi's "Your current subscription does not have
-// access to kimi-for-coding-highspeed. Upgrade to higher-tier Kimi Code plans.". Read in lower case. The translator
-// gateway reads the same words as one account's plan, and asks the next (translator-gateway.ts outcomeOf).
-// allow(dependency-text): ChatGPT's and Kimi's own refusals as the translator relays them; an unseen wording is handed on.
-const PLAN_LACKS_MODEL = ["model_not_found", "does not have access", "upgrade to higher-tier"] as const;
+// access to kimi-for-coding-highspeed. Upgrade to higher-tier Kimi Code plans.", Z.ai's code 1311 ("Your current
+// subscription plan does not yet include access to GLM-5.4"), Muse Code's "model `…` does not exist or you lack access",
+// Cursor's "Claude Opus 5.6 is not included in your weekly usage Buy credits or switch to a Grok model to continue.",
+// which went out uncoded, so the model stayed on offer and five turns were sent to it in eight minutes (2026-12-22).
+// Read in lower case. The translator gateway reads the same words as one account's plan, and asks the next
+// (translator-gateway.ts outcomeOf).
+// allow(dependency-text): each vendor's own refusal, ChatGPT's and Kimi's as the translator relays them; an unseen wording is handed on.
+const PLAN_LACKS_MODEL = [
+    "model_not_found",
+    "does not have access",
+    "upgrade to higher-tier",
+    "does not yet include access to",
+    // The same code on BigModel, Z.ai's mainland estate: "当前订阅套餐暂未开放GLM-5.4权限".
+    "当前订阅套餐暂未开放",
+    "does not exist or you lack access",
+    "is not included in your weekly usage",
+] as const;
 
 // Markers for refusals that won't clear on retry; each names the credential or model, not the moment.
 const TERMINAL_REFUSALS = [
@@ -39,7 +53,7 @@ export const planLacksModel = (body: string): boolean => {
 // shape, since the wrapping around the vendor's sentence changes across releases.
 export const routedRefusal = (body: string): string | undefined => {
     const haystack = body.toLowerCase();
-    if (!TERMINAL_REFUSALS.some((marker) => haystack.includes(marker))) {
+    if (!TERMINAL_REFUSALS.some((marker) => haystack.includes(marker)) && !isDeadKeyText(body)) {
         return undefined;
     }
     // The envelope names the credential whatever went wrong, so the cause decides: a stalled dial is this minute's
@@ -47,7 +61,14 @@ export const routedRefusal = (body: string): string | undefined => {
     if (transientUpstream(body)) {
         return undefined;
     }
-    return upstreamSentence(body) ?? body.trim().slice(0, REFUSAL_CHARS);
+    return sentenceIn(body);
+};
+
+// The vendor's sentence, with the dead key still named where only the body's code named it: Meta words one as a bare
+// "Unauthorized" under `invalid_api_key`, which alone read as the plan lacking the model.
+const sentenceIn = (body: string): string => {
+    const said = upstreamSentence(body) ?? body.trim().slice(0, REFUSAL_CHARS);
+    return isDeadKeyText(body) && !isDeadKeyText(said) ? `${said.replace(/[.!]+$/u, "")}: invalid API key` : said;
 };
 
 // Causes that clear on their own, in the words the proxy's Go transport and the vendors' gateways use. The proxy files
@@ -74,8 +95,8 @@ const upstreamCause = (text: string): string | undefined => /last upstream error
 // Extracts the vendor's own sentence from the proxy's error envelope: the tail after 'last upstream error' when
 // present, else the whole message. Undefined when there's no JSON to read.
 const upstreamSentence = (body: string): string | undefined => {
-    const parsed = parseJsonOr(body, undefined) as { error?: { message?: unknown }; message?: unknown } | null | undefined;
-    const message = parsed?.error?.message ?? parsed?.message;
+    const parsed = parseJsonOr(body, undefined) as { error?: { message?: unknown }; message?: unknown; msg?: unknown } | null | undefined;
+    const message = parsed?.error?.message ?? parsed?.message ?? parsed?.msg;
     if (typeof message !== "string") {
         return undefined;
     }
@@ -88,24 +109,41 @@ export interface RoutedEndpoint {
     readonly model: string;
 }
 
+// The smallest legal request on each wire a loop may have been refused on, and where under the base it goes.
+const PROBES = {
+    "anthropic-messages": { path: "/v1/messages", body: { max_tokens: 1, messages: [{ role: "user", content: "ping" }] } },
+    "openai-responses": { path: "/responses", body: { max_output_tokens: 16, input: "ping", store: false } },
+} as const;
+type ProbedWire = keyof typeof PROBES;
+
 // A turn's routed endpoint, or undefined for a native Claude turn, which has nothing to ask.
 export const routedEndpointOf = (credential: HarnessCredential, model: string | undefined): RoutedEndpoint | undefined =>
     credential.kind === "routed" && model !== undefined
         ? { baseUrl: credential.baseUrl, authToken: credential.authToken, model }
         : undefined;
 
-// Smallest legal Messages request: one token out, one word in, no tools. Never throws; any failure to read an answer
-// just means carry on as before, since ending the turn sooner is this function's only power.
-export const probeRoutedEndpoint = async (
-    endpoint: RoutedEndpoint,
-    options: { readonly fetchFn?: typeof fetch; readonly signal?: AbortSignal; readonly timeoutMs?: number } = {},
-): Promise<string | undefined> => {
+export interface ProbeOptions {
+    readonly fetchFn?: typeof fetch;
+    readonly signal?: AbortSignal;
+    readonly timeoutMs?: number;
+    readonly wire?: ProbedWire;
+}
+
+// Whether a body served as a success says in itself that it is not one.
+const refusedInside = (body: string): boolean => (parseJsonOr(body, undefined) as { success?: unknown } | null | undefined)?.success === false;
+
+// Smallest legal request: a token or a few out, one word in, no tools. The body of a refusal, or undefined where the
+// endpoint served it or gave no answer. A refusal can come as a 200: Z.ai's Responses endpoint answers a dead key with
+// `{"code":1000,"msg":"身份验证失败。","success":false}` (read live 2026-12-22). Never throws; any failure to read one just means carry on as before, since
+// ending the turn sooner is all an answer is used for.
+const refusedBody = async (endpoint: RoutedEndpoint, options: ProbeOptions): Promise<string | undefined> => {
     const fetchFn = options.fetchFn ?? fetch;
     // Short: the instant refusal this hunts for arrives in milliseconds; anything slower isn't it.
     const timeout = AbortSignal.timeout(options.timeoutMs ?? 10_000);
     const signal = options.signal === undefined ? timeout : AbortSignal.any([options.signal, timeout]);
     try {
-        const response = await fetchFn(`${endpoint.baseUrl.replace(/\/$/, "")}/v1/messages`, {
+        const probe = PROBES[options.wire ?? "anthropic-messages"];
+        const response = await fetchFn(`${endpoint.baseUrl.replace(/\/$/, "")}${probe.path}`, {
             method: "POST",
             headers: {
                 "content-type": "application/json",
@@ -113,14 +151,31 @@ export const probeRoutedEndpoint = async (
                 authorization: `Bearer ${endpoint.authToken}`,
                 "x-api-key": endpoint.authToken,
             },
-            body: JSON.stringify({ model: endpoint.model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }),
+            body: JSON.stringify({ model: endpoint.model, ...probe.body }),
             signal,
         });
-        if (response.ok) {
-            return undefined;
-        }
-        return routedRefusal(await response.text());
+        const body = await response.text();
+        return response.ok && !refusedInside(body) ? undefined : body;
     } catch {
+        // allow(silent-catch): an endpoint that gives no answer says nothing about the refusal, and the loop's own retry goes on.
         return undefined;
     }
+};
+
+/** The vendor's sentence where the endpoint refuses this model for good, or undefined if a retry might still outlast it. */
+export const probeRoutedEndpoint = async (endpoint: RoutedEndpoint, options: ProbeOptions = {}): Promise<string | undefined> => {
+    const body = await refusedBody(endpoint, options);
+    return body === undefined ? undefined : routedRefusal(body);
+};
+
+/**
+ * What the endpoint says when it turns a request away, whatever it says: for a loop that kept the vendor's words to
+ * itself. Claude Code retries every 429 without quoting it; Codex ends on "exceeded retry limit, last status: 429 Too
+ * Many Requests", or on "stream disconnected before completion" where the refusal came as a 200. So Z.ai's
+ * "Weekly/Monthly Limit Exhausted" read as a throttle on the one and a dropped connection on the other.
+ */
+export const askRefusal = async (endpoint: RoutedEndpoint, options: ProbeOptions = {}): Promise<string | undefined> => {
+    const body = await refusedBody(endpoint, options);
+    const said = body === undefined ? "" : sentenceIn(body);
+    return said === "" ? undefined : said;
 };

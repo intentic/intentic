@@ -8,6 +8,7 @@ import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers
 import type { LoginFlow, OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { loopDoors, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { type NativeProvider, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
+import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { SignInCatcher } from "@intentic/sandbox-contract/schemas/loopback-catch";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
 import { hasSignIn } from "../../providers/access";
@@ -367,6 +368,10 @@ const pollNativeList = async (target: AgentProvider, until: number, before: Acco
     }
 };
 
+// A door that keeps no record of its sign-ins, as an older sandbox's Cursor door does (accounts.routes.ts): its account
+// list is all there is to watch.
+const KEEPS_NO_STATUS = 412;
+
 // Polls a sign-in the daemon keeps a record of (every one somebody of the owner's is watching the landing for): reads the
 // attempt itself, so adding a second account is not mistaken for done because the first exists.
 const pollNativeStatus = async (target: AgentProvider, handshake: string, until: number): Promise<void> => {
@@ -375,7 +380,13 @@ const pollNativeStatus = async (target: AgentProvider, handshake: string, until:
     const outcome = await pollFor(
         async () => {
             // SAFETY: a native flow is only ever started by startConnect, through the accounts door, for a native provider.
-            const result = await sandboxRpc.accounts.status({ provider: target as NativeProvider, handshake }, { signal });
+            const result = await orRefusal(sandboxRpc.accounts.status({ provider: target as NativeProvider, handshake }, { signal }));
+            if (result instanceof SandboxHttpError) {
+                if (result.status === KEEPS_NO_STATUS) {
+                    return `unkept` as const;
+                }
+                throw result;
+            }
             if (result.status === `wait`) {
                 keepWatchers(result.catchers, nativeConnectFlow, (flow) => flow.handshake === handshake);
                 return undefined;
@@ -390,6 +401,12 @@ const pollNativeStatus = async (target: AgentProvider, handshake: string, until:
     }
     if (outcome.kind === `expired`) {
         expireNative(target);
+        return;
+    }
+    if (outcome.value === `unkept`) {
+        if (nativeBefore !== undefined) {
+            void pollNativeList(target, until, nativeBefore);
+        }
         return;
     }
     if (outcome.value.status === `error`) {
@@ -465,11 +482,13 @@ export const startConnect = async (variant?: string, tab?: SignInTab): Promise<v
         };
         // Read by attempt, not by object: a redeemed grant re-stamps the same attempt as a new object.
         handOff(tab, body.url, body.code, () => nativeConnectFlow.value?.handshake === body.handshake);
-        // A watched sign-in can finish with nobody touching this tab, so it polls the attempt itself, and so does a loop's
-        // own CLI sign-in (Grok Build, Kimi CLI), whose CLI can be turned away by the vendor after the code was shown:
-        // only the attempt says so. Otherwise paste-back never polls, and every other shape watches the account list.
+        // A watched sign-in can finish with nobody touching this tab, so it polls the attempt itself, and so does one that
+        // can be turned away by the vendor after its page was shown, where the daemon keeps how it ended (a loop's own CLI
+        // sign-in, `tellsSignIn`): only the attempt says so. Otherwise paste-back never polls, and every other shape
+        // watches the account list.
         // All until the daemon's own `expiresAt`, not a local deadline, since that's the attempt that actually expires.
-        if ((body.catchers ?? []).length > 0 || loopDoors(target).some((door) => door.door === body.variant)) {
+        const told = body.flow !== `paste` && providerHas(target, `tellsSignIn`);
+        if ((body.catchers ?? []).length > 0 || told || loopDoors(target).some((door) => door.door === body.variant)) {
             void pollNativeStatus(target, body.handshake, body.expiresAt);
         } else if (body.flow !== `paste`) {
             void pollNativeList(target, body.expiresAt, before);

@@ -1,6 +1,7 @@
 import { sameAccount } from "../../../agent/providers/accounts/account-identity.js";
 import { randomUUID } from "node:crypto";
-import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import { errorMessage } from "@intentic/base/errors";
+import type { LoginStatus, OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { accountFiles } from "../../../agent/providers/accounts/account-files.js";
@@ -90,10 +91,30 @@ export const fileCursorStore = (dir: string, logger: Logger): CursorStore => {
 
 // Cursor's login is PKCE; the verifier is redeemable on its own, so unlike Claude's paste-back flow no part of the
 // handshake reaches the wire. The daemon holds the verifier, polls Cursor itself, and writes the account when the
-// browser completes; the caller gets a URL and a cancel handle, and learns the outcome by watching the account list.
+// browser completes; the caller gets a URL and a cancel handle, and reads how it ended from cursorLoginStatus.
 
 // Handshake id to cancel handle; in memory, so a daemon restart correctly drops any sign-in in flight.
 const pending = new Map<string, { readonly abort: AbortController; readonly expiresAt: number }>();
+
+// How each attempt ended, kept a while after it left `pending` for the card asking about it (cursorLoginStatus): a sign-in
+// Cursor turned away was only a line in the log, and its card waited out the whole window.
+const OUTCOME_KEPT_MS = 15 * 60_000;
+const outcomes = new Map<string, { readonly status: LoginStatus; readonly at: number }>();
+const settleOutcome = (handshake: string, status: LoginStatus): void => {
+    const now = Date.now();
+    for (const [id, outcome] of outcomes) {
+        if (now - outcome.at > OUTCOME_KEPT_MS) {
+            outcomes.delete(id);
+        }
+    }
+    outcomes.set(handshake, { status, at: now });
+};
+
+/** Where one sign-in stands: waiting, connected with the account it made, or failed with why. */
+export const cursorLoginStatus = (handshake: string): LoginStatus =>
+    pending.has(handshake)
+        ? { status: "wait" }
+        : (outcomes.get(handshake)?.status ?? { status: "error", error: "That sign-in is no longer waiting: start it again." });
 
 // Answerable window; a little under the SDK's own ~20-minute poll, so the card times out with its own sentence.
 const LOGIN_WINDOW_MS = 18 * 60_000;
@@ -141,22 +162,32 @@ export const startCursorLogin = async (deps: CursorLoginDeps): Promise<StartedLo
                 const match = sameAccount(await deps.store.list(), (result.email !== undefined ? { email: result.email } : {}));
                 const kept = match === undefined ? undefined : await deps.store.read(match.id);
                 const id = kept?.id ?? handshake;
-                await deps.store.write({
+                const account: StoredCursorAccount = {
                     id,
                     ...(kept?.label !== undefined ? { label: kept.label } : {}),
                     ...(result.email !== undefined ? { email: result.email } : {}),
                     apiKey: result.apiKey,
                     apiKeyExpiresAtMs: result.apiKeyExpiresAtMs,
                     connectedAt: kept?.connectedAt ?? Date.now(),
-                });
+                };
+                await deps.store.write(account);
+                settleOutcome(handshake, { status: "ok", account: toAccount(account) });
                 await deps.connected();
                 deps.store.logger.info({ account: id, reconnected: kept !== undefined }, "cursor: account connected");
             })
             .catch((error: unknown) => {
                 if (abort.signal.aborted) {
+                    settleOutcome(handshake, { status: "error", error: "The sign-in was stopped or ran out of time: start it again." });
                     deps.store.logger.info({ handshake }, "cursor: sign-in abandoned");
                     return;
                 }
+                const reason = errorMessage(error) || "The sign-in failed.";
+                // A key that landed stays landed: only what follows it (the overlay's recomposition) failed.
+                if (outcomes.get(handshake)?.status.status !== "ok") {
+                    settleOutcome(handshake, { status: "error", error: reason });
+                }
+                // Before the page: the route is still waiting on it, and is told the same. A no-op after.
+                fail(new Error(`Cursor did not hand back a sign-in page: ${reason}`, { cause: error }));
                 deps.store.logger.warn({ err: error, handshake }, "cursor: sign-in failed");
             })
             .finally(() => {

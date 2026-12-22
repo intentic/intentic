@@ -52,7 +52,15 @@ const MintedKeySchema = z.object({
     user_email: z.string().default(""),
     is_subs_active: z.boolean().optional(),
     require_payment: z.boolean().optional(),
+    // Where Meta sends the person to put it right, and its reason where it refuses outright (an account not set up yet).
+    action_url: z.string().nullish(),
+    require_payment_action_url: z.string().nullish(),
+    title: z.string().nullish(),
+    detail: z.string().nullish(),
 });
+
+// Meta's own page to finish at, as a clause; only an https address is repeated.
+const actionClause = (url: string | null | undefined): string => (url?.startsWith("https://") === true ? ` (${url})` : "");
 
 // One poll tick's outcome, in the vendor's own terms rather than a generic failure. An unparseable body reads as
 // `pending`, not a decline: a proxy error on one tick isn't a vendor refusal, and the deadline ends the wait.
@@ -152,7 +160,8 @@ export const metaLoginDriver =
     };
 
 // The exchange: a separate step because it fails differently than the device flow. Success there proves sign-in;
-// failure here means the account has no live Muse Code plan.
+// failure here means the account has no live Muse Code plan, or is not set up for one. The plan is read first: without
+// one Meta answers 200 with an empty key and the page to subscribe at, which read as "issued no key" gave no way on.
 const mintKey = async (input: {
     readonly fetchImpl: typeof fetch;
     readonly hosts: MetaLoginHosts;
@@ -173,17 +182,19 @@ const mintKey = async (input: {
         .catch((error: unknown) => {
             throw new Error("Signed in, but Meta could not be reached to issue this sandbox's key.", { cause: error });
         });
-    if (!response.ok) {
-        throw new Error(`Signed in, but Meta would not issue a key for that account (${response.status}).`);
-    }
     const minted = MintedKeySchema.safeParse(await response.json().catch(() => undefined));
-    if (!minted.success || minted.data.api_key === "") {
-        throw new Error("Signed in, but Meta issued no key for that account.");
+    const page = actionClause(minted.data?.require_payment_action_url ?? minted.data?.action_url);
+    if (minted.data?.require_payment === true) {
+        // Storing a key that came with it would draw a connected row that refuses every turn, the reason visible only in
+        // that refusal.
+        throw new Error(`That Meta account has no active Muse Code plan: subscribe${page}, then connect it here.`);
     }
-    if (minted.data.require_payment === true) {
-        // Storing the key anyway would draw a connected row that refuses every turn, the reason visible only in that
-        // refusal.
-        throw new Error("That Meta account has no active Muse Code plan: subscribe, then connect it here.");
+    if (!response.ok) {
+        const reason = minted.data?.detail ?? minted.data?.title ?? "";
+        throw new Error(`Signed in, but Meta would not issue a key for that account (${response.status})${reason === "" ? "." : `: ${reason}`}${page}`);
+    }
+    if (!minted.success || minted.data.api_key === "") {
+        throw new Error(`Signed in, but Meta issued no key for that account${page}.`);
     }
     return { apiKey: minted.data.api_key, ...(minted.data.user_email !== "" ? { email: minted.data.user_email } : {}) };
 };

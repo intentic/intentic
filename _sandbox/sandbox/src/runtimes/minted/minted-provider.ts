@@ -24,17 +24,19 @@ import { ensureMuseCli } from "../muse/muse-cli.js";
 // off the spec row. `Record`, not a list, so a provider added without a floor is a compile error; going stale costs
 // nothing since the live read always replaces it.
 const SEED_MODELS: Record<MintedProvider, readonly Model[]> = {
-    // Newer checkpoint leads, matching the vendor's own default. The `-contributor` tier (same checkpoint, discounted
-    // for training on prompts) is absent: that's a dashboard decision, not a picker default.
+    // Muse Code's own default leads (dev.meta.ai/docs/models, read 2026-12-22). The `-contributor` tier (same checkpoint,
+    // discounted for training on prompts) is absent: that's a dashboard decision, not a picker default.
     meta: [
-        { id: "muse-spark-1.2", label: "Muse Spark 1.2" },
-        { id: "muse-spark-1.1", label: "Muse Spark 1.1" },
+        { id: "muse-spark-1.3", label: "Muse Spark 1.3" },
+        { id: "muse-wonder-1.0", label: "Muse Wonder 1.0" },
+        { id: "muse-ember-1.1", label: "Muse Ember 1.1" },
     ],
-    // 5.3 is a fresh plan's default; 4.7 is what an older entitlement still reaches, listed so that plan isn't left
-    // with one unusable row.
+    // The GLM Coding Plan's line (docs.z.ai/devpack/overview, read 2026-12-22). 5.3 stays beside 5.4, which Z.ai refuses
+    // to a plan that does not include it yet.
     zai: [
+        { id: "glm-5.4", label: "GLM-5.4" },
         { id: "glm-5.3", label: "GLM-5.3" },
-        { id: "glm-4.7", label: "GLM-4.7" },
+        { id: "glm-5.3-flash", label: "GLM-5.3-Flash" },
     ],
 };
 

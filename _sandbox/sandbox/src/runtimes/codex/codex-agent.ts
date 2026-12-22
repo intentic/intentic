@@ -11,8 +11,8 @@ import { splitAttachments, withFileNote } from "../../sessions/vocabulary/attach
 import { opt } from "../../opt.js";
 import { type EmulatedPlan, planMode } from "../decorators/plan-mode.js";
 import { POST_PLAN_MODE } from "../../agent/run/harness/claude-code-runner.js";
-import { codedFailure, type FailureRule } from "../../agent/run/frames/error-frames.js";
 import { limitFrame } from "../../agent/run/frames/limits/limit-cause.js";
+import { codexFailure, explainedFailure } from "./turn/codex-failures.js";
 import { handedOverFrame, type LimitWait, limitWait, limitWaitOptions } from "./turn/limit-wait.js";
 import { isRateLimited } from "../../engines/failure-sentences.js";
 import { transientUpstream } from "../../agent/providers/routed-refusal.js";
@@ -50,7 +50,7 @@ import { codexAllowlistConfig, codexHooksConfig, type CodexHookSession, createCo
 import { GATE_SERVER } from "../daemon-tools/policy-gate-server.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
 import { CODEX_FAST_TIER } from "./codex-model-list.js";
-import { CODEX_ADVISORY, CODEX_COMPACTION_NOTICE, CODEX_MODEL_RESUMED_ELSEWHERE, CODEX_RECONNECTING, isCodexModelInvalid, isCodexSafetyFlag } from "./codex-models.js";
+import { CODEX_ADVISORY, CODEX_COMPACTION_NOTICE, CODEX_MODEL_RESUMED_ELSEWHERE, CODEX_RECONNECTING } from "./codex-models.js";
 import { type Person, personOfTurn } from "../../agent/person/person.js";
 import { yielding } from "../decorators/vendor-ask.js";
 import { nightPickedNote } from "../../sessions/vocabulary/question-answers.js";
@@ -300,13 +300,6 @@ const codexError = (event: Extract<CodexEvent, { type: "error" }>, retries: { co
     return { frames: [failureFrame(event.message, event.info)], errored: true };
 };
 
-// Codex's own words for a model it cannot use, read before the sentences every runtime shares (codedFailure), so the
-// client reloads the catalog and drops the bad pin; and OpenAI's safety flag, held for a person rather than retried.
-const CODEX_FAILURES: readonly FailureRule[] = [
-    [isCodexModelInvalid, "codex-model-invalid"],
-    [isCodexSafetyFlag, "safeguard-flagged"],
-];
-
 // Waits before re-running a turn the translator never got to the model, in ms: long enough for a stalled resolver or a
 // refused dial to pass, short enough that the user is still watching. One entry per retry, so the list is the cap.
 const UPSTREAM_WAITS_MS = [3_000, 8_000] as const;
@@ -357,6 +350,7 @@ async function* consumeAttempt(
     turn: AsyncGenerator<AgentEvent>,
     attempt: number,
     surfaced: string | undefined,
+    explain: (event: ErrorFrame) => Promise<ErrorFrame>,
 ): AsyncGenerator<AgentEvent, AttemptOutcome> {
     let shown = surfaced;
     // A re-run re-sends the prompt, so only an attempt that produced nothing may be retried.
@@ -375,15 +369,14 @@ async function* consumeAttempt(
             }
             if (shown === undefined) {
                 shown = event.message;
-                // A failure Codex typed is already coded; only an untyped one is read by its sentence.
-                yield codedFailure(event, CODEX_FAILURES);
+                yield await explain(event);
             }
         }
     } catch (error) {
         // The app-server died: its own message stands only when the turn hasn't already said what went wrong.
         if (shown === undefined) {
             shown = thrownMessage(error);
-            yield codedFailure({ kind: "error", message: shown }, CODEX_FAILURES);
+            yield codexFailure({ kind: "error", message: shown });
         }
     }
     return attemptOutcome(shown);
@@ -1246,7 +1239,7 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
         try {
             // allow(product-polling): a retry backoff, not a look: Codex said this attempt failed retryably and how long to wait; the wait stops the moment the turn is cancelled, since a turn nobody is waiting for must not hold the run open
             for (let attempt = 1; ; attempt += 1) {
-                const outcome = yield* consumeAttempt(runAttempt(), attempt, surfaced);
+                const outcome = yield* consumeAttempt(runAttempt(), attempt, surfaced, (event) => explainedFailure(event, request));
                 surfaced = outcome.surfaced;
                 if (outcome.waitMs === undefined) {
                     break;

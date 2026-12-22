@@ -41,6 +41,17 @@ describe("an execution's failure", () => {
         expect(executionErrorFrame(body, GOOGLE)).toEqual({ kind: "error", code: "rate_limit", message: "429 Too Many Requests" });
     });
 
+    // Z.ai refuses a model its plan lacks, and a plan that expired, with a 429, which OpenCode types as a quota run out:
+    // held for a reset that never comes, where another model, or a renewed plan, is the way on.
+    test("a plan that lacks the model, or expired, is not a spent allowance, whatever OpenCode typed it", () => {
+        const zai = { provider: "intentic-route-zai", model: "glm-5.4" };
+        const lacks = failure("provider.quota", "Your current subscription plan does not yet include access to GLM-5.4", 429);
+        const expired = failure("provider.quota", "Your GLM Coding Plan package has expired and is temporarily unavailable.", 429);
+        expect(executionErrorFrame(lacks, zai)).toMatchObject({ code: "model-unavailable" });
+        expect(executionErrorFrame(expired, zai)).toMatchObject({ code: "account-not-entitled" });
+        expect(retryHandover({ attempt: 1, at: 5_000, error: lacks }, 60_000, 0)).toMatchObject({ code: "model-unavailable" });
+    });
+
     test("a model OpenCode cannot route is off the picker on Google, and reloads xAI's catalog on Grok", () => {
         const unroutable = failure("provider.no-route", "Model unavailable: intentic-gemini/gemini-pro-agent");
 

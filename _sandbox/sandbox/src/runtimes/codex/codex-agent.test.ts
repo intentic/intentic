@@ -539,6 +539,40 @@ test("a hosted route's turn drops the fallback-metadata advisory its model alway
     ]);
 });
 
+/* Codex says nothing of why a hosted endpoint turned it away: a 429 is "exceeded retry limit", and Z.ai's refusal served as
+   a 200 is a stream that closed. The endpoint is asked, and its own words are the failure where no wait lifts them. */
+describe("a hosted endpoint's refusal Codex kept to itself", () => {
+    const refusedBy = async (body: unknown, status: number, message: string) => {
+        const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json(body, { status }) });
+        try {
+            const { runner } = fakeCodexRunner([{ type: "thread.started", thread_id: "thr-z" }, { type: "error", message }]);
+            const events = await collect(createTestAgent(runner), {
+                ...request,
+                spec: { ...request.spec, model: "glm-5.4" },
+                credential: { kind: "codex-endpoint", baseUrl: `http://127.0.0.1:${String(server.port)}`, authToken: "key", hosted: { id: "intentic-zai", path: "/v1" }, allowance: { vendor: "Z.ai" } },
+            });
+            return events.filter((event) => event.kind === "error");
+        } finally {
+            await server.stop(true);
+        }
+    };
+
+    test("is said in the vendor's words, as what it is", async () => {
+        const spent = "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00";
+        expect(await refusedBy({ error: { code: "1310", message: spent } }, 429, "exceeded retry limit, last status: 429 Too Many Requests")).toEqual([
+            { kind: "error", code: "rate_limit", message: spent },
+        ]);
+        const dead = { code: 1000, msg: "身份验证失败。", success: false };
+        expect(await refusedBy(dead, 200, "stream disconnected before completion: stream closed before response.completed")).toMatchObject([{ code: "key-refused" }]);
+    });
+
+    test("leaves the failure as Codex told it where the endpoint has nothing standing to say", async () => {
+        const dropped = "stream disconnected before completion: stream closed before response.completed";
+        expect(await refusedBy({ id: "resp_1", output: [] }, 200, dropped)).toMatchObject([{ message: dropped }]);
+        expect(await refusedBy({ error: { code: "1302", message: "Rate limit reached for requests" } }, 429, dropped)).toMatchObject([{ message: dropped }]);
+    });
+});
+
 test("a plan turn survives an advisory and still proposes its plan", async () => {
     // An advisory must not mark the planning phase errored, or plan-emulation would abandon a turn that produced a
     // plan.

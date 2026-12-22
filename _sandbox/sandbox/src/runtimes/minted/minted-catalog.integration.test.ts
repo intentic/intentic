@@ -104,3 +104,19 @@ describe.each(estates)("$name's catalog read", ({ provider, variant }) => {
         expect(catalog.models.length).toBeGreaterThan(0);
     });
 });
+
+// What each vendor's platform lists beside its chat models (dev.meta.ai/docs/models and docs.z.ai, read 2026-12-22). The
+// head of the list is what a fresh conversation opens on, and Meta's was an image segmenter.
+test.each([
+    [
+        "meta",
+        ["sam-3.1", "muse-image-2.0", "muse-video-2.0", "muse-voice-transcribe-1.0", "muse-realtime-voice-1.0", "muse-ember-1.1", "muse-spark-1.3", "muse-wonder-1.0"],
+        ["muse-spark-1.3", "muse-wonder-1.0", "muse-ember-1.1"],
+    ],
+    ["zai", ["glm-asr-2512", "glm-image", "glm-ocr", "cogview-4", "glm-5.3-flash", "glm-5.3", "glm-5.4"], ["glm-5.4", "glm-5.3", "glm-5.3-flash"]],
+] as const)("%s's picker offers the models that chat, its best one first", async (provider, listed, offered) => {
+    const variant = mintedVariants(provider)?.[0];
+    const { catalog } = await catalogFor(provider, variant!, () => listing(listed));
+    expect(catalog.models.map((model) => model.id)).toEqual([...offered]);
+    expect(catalog.default).toBe(offered[0]);
+});

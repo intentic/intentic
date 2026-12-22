@@ -24,8 +24,11 @@ const MODELS_TTL_MS = 60_000;
 const DISCOVERY_TIMEOUT_MS = 10_000;
 
 // Non-chat rows a vendor lists beside its chat models; an embedding/etc. model in the picker is a row whose every turn
-// fails.
-const isChatModel = (model: Model): boolean => !/(embedding|embed|whisper|tts|audio|rerank|moderation|image-generation)/i.test(model.id);
+// fails. Meta lists its whole platform (`sam-3.1`, `muse-image-2.0`, `muse-video-2.0`, `muse-voice-transcribe-1.0`,
+// `muse-realtime-voice-1.0`), and with the first of those left in, an image segmenter's 3.1 outranked Spark's 1.3 and
+// was the model a fresh Meta conversation opened on. Z.ai sells `glm-image`, `glm-ocr`, `glm-asr-2512` and `cogview-4` beside GLM.
+const NOT_CHAT = /embed|whisper|tts|audio|rerank|moderation|image|video|voice|transcribe|realtime|(?:^|[-/])(?:sam|ocr|asr)(?:-|$)|cogview|cogvideo/i;
+const isChatModel = (model: Model): boolean => !NOT_CHAT.test(model.id);
 
 // Label for a model with no vendor-published name; the id itself is never touched. A repo-qualified id keeps only its
 // last segment.

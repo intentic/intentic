@@ -1,6 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { isContextOverflowText, isModelRefusalText, isRateLimited, isUnsentParameterRefusalText } from "../../engines/failure-sentences.js";
-import { codedFailure, type FailureRule, modelUnavailableFrame, unsentParameterFrame } from "../../agent/run/frames/error-frames.js";
+import { codedFailure, type FailureRule, modelUnavailableFrame, standingFrame, unsentParameterFrame } from "../../agent/run/frames/error-frames.js";
 import { type LimitEvidence, limitCause, throttled } from "../../agent/run/frames/limits/limit-cause.js";
 import { opt } from "../../opt.js";
 import { latestOf, namedReset } from "../../usage/reset-sentences.js";
@@ -107,8 +107,9 @@ const typedFrame = (error: StructuredError, kind: FailureKind, target: FailureTa
 
 /**
  * An execution's failure as its frame. A parameter this sandbox never sent is read first, then a session past its window,
- * whatever type it came under (an overflow is an invalid request to most providers), then OpenCode's own type, and the
- * sentence last (codedFailure).
+ * whatever type it came under (an overflow is an invalid request to most providers), then a plan that lacks the model or
+ * expired, which Z.ai sends as a 429 and OpenCode types `provider.quota`, then OpenCode's own type, and the sentence last
+ * (codedFailure).
  */
 export const executionErrorFrame = (error: StructuredError, target: FailureTarget): ErrorFrame => {
     const plain: ErrorFrame = { kind: "error", message: error.message };
@@ -118,7 +119,7 @@ export const executionErrorFrame = (error: StructuredError, target: FailureTarge
     if (isContextOverflowText(error.message)) {
         return { ...plain, code: "context-overflow" };
     }
-    return typedFrame(error, kindOf(error), target) ?? codedFailure(plain, SENTENCE_RULES);
+    return standingFrame(error.message, target.model) ?? typedFrame(error, kindOf(error), target) ?? codedFailure(plain, SENTENCE_RULES);
 };
 
 // How long a rate limit OpenCode means to wait out in-turn is left to it is the one figure every loop shares
@@ -148,6 +149,10 @@ export const retryHandover = (retry: ScheduledRetry, capRemainingMs: number, now
     const wait = retry.at - now;
     const pastCap = wait >= capRemainingMs;
     if (kind === "rate-limit") {
+        const standing = standingFrame(retry.error.message, undefined);
+        if (standing !== undefined) {
+            return standing;
+        }
         // OpenCode's own retry is capped at fifteen minutes, so it is a floor: the vendor's countdown in the error or its
         // body ("Resets in 166h40m39s") is when the quota reopens (usage/reset-sentences.ts).
         const retryAt = Math.ceil(retry.at / 1_000);

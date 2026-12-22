@@ -97,7 +97,15 @@ const CustomerInfoSchema = z.object({
             z.object({
                 organizationId: z.string().default(""),
                 organizationName: z.string().default(""),
-                projects: z.array(z.object({ projectId: z.string().default(""), projectName: z.string().default("") })).default([]),
+                projects: z
+                    .array(
+                        z.object({
+                            projectId: z.string().default(""),
+                            projectName: z.string().default(""),
+                            projectType: z.union([z.string(), z.number()]).nullish(),
+                        }),
+                    )
+                    .default([]),
             }),
         )
         .default([]),
@@ -361,7 +369,7 @@ const resolveKeysUrl = async (input: {
     if (!info.success || info.data.organizations.length === 0) {
         throw new Error(`Signed in, but that ${input.estate} account has no organisation: is the GLM Coding Plan active on it?`);
     }
-    const organization = pickOrganization(info.data.organizations);
+    const organization = pickOrganization(personalFirst(info.data.organizations));
     const project = organization?.projects.find((entry) => entry.projectName.includes(DEFAULT_PROJECT_NAME)) ?? organization?.projects[0];
     if (organization === undefined || project === undefined || organization.organizationId === "" || project.projectId === "") {
         throw new Error(`Signed in, but no project could be found on that ${input.estate} account to make a key in.`);
@@ -397,6 +405,15 @@ const businessAuthorization = async (input: {
         throw new Error("Signed in, but Z.ai would not open the console session a key is made through.");
     }
     return `Bearer ${parsed.data.access_token}`;
+};
+
+// A team's project, whose keys spend the team's plan and not the person's: Z.ai's own client leaves them out when it makes
+// a personal key. Kept only where the account has no other, so a team seat still connects.
+const TEAM_PROJECT = "2";
+type CustomerOrganization = z.infer<typeof CustomerInfoSchema>["organizations"][number];
+const personalFirst = (organizations: readonly CustomerOrganization[]): readonly CustomerOrganization[] => {
+    const personal = organizations.map((entry) => ({ ...entry, projects: entry.projects.filter((project) => String(project.projectType ?? "").trim() !== TEAM_PROJECT) }));
+    return personal.some((entry) => entry.projects.length > 0) ? personal : organizations;
 };
 
 // The vendor's default org among those with a project, else the first with one, else the first at all, so the "no

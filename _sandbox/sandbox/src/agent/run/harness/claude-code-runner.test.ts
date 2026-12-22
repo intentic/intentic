@@ -1492,6 +1492,30 @@ test("a rate-limited retry with a short wait is ridden out live, not ended as a 
     ]);
 });
 
+/* 2026-12-22: Z.ai answers a spent week, a model its plan lacks and an expired plan with a 429 each, and Claude Code retries
+   every one without quoting it. The turn sat seventy seconds and ended on "nothing it said shows an allowance spent". An
+   endpoint whose allowance the sandbox has no reading of is asked on the first retry. */
+test("a rate-limited retry on an endpoint nobody reads the allowance of ends at once on what the endpoint says", async () => {
+    let said = { status: 429, message: "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00" };
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json({ error: { code: "1310", message: said.message } }, { status: said.status }) });
+    const retry = { type: "system", subtype: "api_retry", session_id: "s", attempt: 1, max_retries: 10, retry_delay_ms: 600, error_status: 429, error: "rate_limit" } as const;
+    const routed = {
+        ...request,
+        spec: { ...request.spec, model: "glm-5.4" },
+        credential: { kind: "routed" as const, baseUrl: `http://127.0.0.1:${String(server.port)}`, authToken: "key", allowance: { vendor: "Z.ai" } },
+    };
+    try {
+        expect(await collect(routed, fakeQuery(retry))).toContainEqual({ kind: "error", code: "rate_limit", message: said.message });
+        said = { status: 429, message: "Your current subscription plan does not yet include access to GLM-5.4" };
+        expect(await collect(routed, fakeQuery(retry))).toContainEqual(expect.objectContaining({ kind: "error", code: "model-unavailable" }));
+        // A throttle is still the CLI's to wait out.
+        said = { status: 429, message: "Rate limit reached for requests" };
+        expect((await collect(routed, fakeQuery(retry))).filter((event) => event.kind === "error")).toEqual([]);
+    } finally {
+        await server.stop(true);
+    }
+});
+
 test("a retry storm short of the bound is still absorbed in place: the turn keeps its session and says so", async () => {
     const events = await collect(
         request,

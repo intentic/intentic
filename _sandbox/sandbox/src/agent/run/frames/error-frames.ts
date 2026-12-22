@@ -11,6 +11,7 @@ import {
     isDeadKeyText,
     isEntitlementRefusalText,
     isOutOfCreditText,
+    isPlanExpiredText,
     isRateLimited,
     isRequestParameterRefusalText,
     isUnsentParameterRefusalText,
@@ -23,6 +24,7 @@ import { opt } from "../../../opt.js";
 import type { RefusalPoint } from "../refusal-fork.js";
 import type { TurnRefusal } from "../../providers/adapter.js";
 import { planLacksModel } from "../../providers/routed-refusal.js";
+import { namedReset } from "../../../usage/reset-sentences.js";
 import { limitCause, limitFrame, throttled } from "./limits/limit-cause.js";
 
 type ErrorEvent = Extract<AgentEvent, { kind: "error" }>;
@@ -92,7 +94,7 @@ const rateLimitFrame = async (allowance: TurnAllowance | undefined, named: numbe
    account of the turn's allowance read spent. Anything else is a throttle, an outage the breaker waits out with nothing
    filed. Before 2026-11-19 every one was a spent allowance, so a native Claude account was held spent by an API 429. */
 const rateLimitedFrame = async (explained: string | undefined, allowance: TurnAllowance | undefined): Promise<ErrorEvent> => {
-    const named = explained === undefined ? undefined : proxyCooldownReset(explained);
+    const named = explained === undefined ? undefined : (proxyCooldownReset(explained) ?? namedReset(explained));
     const capacity = await capacityOf(allowance);
     const cause = limitCause({ said: explained, retryAt: named, spent: capacity?.kind === "spent" });
     // With no words of the provider's, the throttle is said in the sandbox's own.
@@ -162,7 +164,7 @@ export const modelUnavailableFrame = (model: string, refusal: string): ErrorEven
     return {
         kind: "error",
         code: "model-unavailable",
-        message: `${refusal} Nothing here can retry past that: pick another model for this chat (${model} is off the list until the plan covers it).`,
+        message: `${sentenceOf(refusal.trim(), "")} Nothing here can retry past that: pick another model for this chat (${model} is off the list until the plan covers it).`,
     };
 };
 
@@ -244,7 +246,9 @@ export const safeguardFrame = (message: SDKAssistantMessage, point: RefusalPoint
 export const errorFrame = async (message: SDKAssistantMessage, allowance: TurnAllowance | undefined, model?: string): Promise<ErrorEvent> => {
     // A spent allowance or a throttle, by the evidence; the only path that can read the translator's own reset.
     if (message.error === "rate_limit") {
-        return rateLimitedFrame(explainedBy(message), allowance);
+        const explained = explainedBy(message);
+        // The words before the category: a model or a plan the account does not have arrives as a 429 too (Z.ai's).
+        return (explained === undefined ? undefined : standingFrame(explained, model)) ?? rateLimitedFrame(explained, allowance);
     }
     if (message.error === "server_error" || message.error === "overloaded") {
         return { kind: "error", code: "provider-outage", message: apiErrorMessage(message) };
@@ -310,13 +314,42 @@ const sentenceFrame = (explained: string, category: SDKAssistantMessage["error"]
 // One way a runtime recognises a failure only its own loop words (a model id its server refuses), and the code it carries.
 export type FailureRule = readonly [recognizes: (message: string) => boolean, code: AgentErrorCode];
 
+// Refusals no wait lifts, read before a rate limit, since Z.ai sends both of its as a 429 and read by that status each was
+// a throttle, tried again on the provider's backoff for as long as the plan stayed as it was. Only past the words for a
+// spent allowance, which outrank them (modelUnavailableFrame).
+const STANDING_RULES: readonly FailureRule[] = [
+    // The plan not covering the model, in any vendor's words (routed-refusal.ts): the model leaves the picker, and the
+    // account is not blamed for one model it cannot serve.
+    [planLacksModel, "model-unavailable"],
+    [isPlanExpiredText, "account-not-entitled"],
+];
+const standingRefusal = (said: string): AgentErrorCode | undefined =>
+    mentionsSpentAllowance(said) ? undefined : STANDING_RULES.find(([recognizes]) => recognizes(said))?.[1];
+
+/** A standing refusal as its frame, whatever status or type it came under; undefined for any other words. */
+export const standingFrame = (said: string, model: string | undefined): ErrorEvent | undefined => {
+    const code = standingRefusal(said);
+    if (code === undefined) {
+        return undefined;
+    }
+    return code === "model-unavailable" && model !== undefined ? modelUnavailableFrame(model, said) : { kind: "error", code, message: said };
+};
+
+/**
+ * A failed request's refusal as the endpoint words it (routed-refusal.ts askRefusal), where the words show no wait inside
+ * the turn lifts it: a spent allowance, a model or a plan the account does not have, a key turned away. Undefined for a
+ * throttle and for anything the words do not name, which stands as the loop reported it.
+ */
+export const refusalBehindFailure = (said: string, model: string | undefined): ErrorEvent | undefined => {
+    const coded = standingFrame(said, model) ?? codedFailure({ kind: "error", message: said });
+    return coded.code !== undefined && ENDS_THE_WAIT.has(coded.code) ? coded : undefined;
+};
+const ENDS_THE_WAIT: ReadonlySet<AgentErrorCode> = new Set(["rate_limit", "key-refused", "model-unavailable", "account-not-entitled"]);
+
 // What every runtime's words are read for, after its own rules and a rate limit (below): a session past its window, and
 // a routed account the provider will not serve until its owner verifies it. A provider's wording does not depend on the
 // loop in front of it, so neither does this list.
 const SHARED_RULES: readonly FailureRule[] = [
-    // The plan not covering the model, in any vendor's words (routed-refusal.ts): the model leaves the picker, and the
-    // account is not blamed for one model it cannot serve.
-    [planLacksModel, "model-unavailable"],
     [isContextOverflowText, "context-overflow"],
     [isVerificationAskText, "account-not-verified"],
 ];
@@ -357,6 +390,10 @@ export const codedFailure = (frame: ErrorEvent, rules: readonly FailureRule[] = 
     const own = rules.find(([recognizes]) => recognizes(said));
     if (own !== undefined) {
         return { ...frame, code: own[1], message: sentenceOf(said, frame.message) };
+    }
+    const standing = standingRefusal(said);
+    if (standing !== undefined) {
+        return { ...frame, code: standing, message: sentenceOf(said, frame.message) };
     }
     // A rate limit in any vendor's words: a spent allowance where the words show one, else the throttle it is (limit-cause.ts).
     if (isRateLimited(said)) {

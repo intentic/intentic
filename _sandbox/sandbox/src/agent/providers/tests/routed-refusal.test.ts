@@ -1,4 +1,4 @@
-import { probeRoutedEndpoint, routedRefusal, routedEndpointOf, transientUpstream } from "../routed-refusal.js";
+import { askRefusal, probeRoutedEndpoint, routedRefusal, routedEndpointOf, transientUpstream } from "../routed-refusal.js";
 
 // Pins the distinction the module exists for: a 5xx to ride out vs. one to never wait for, both arriving from the SDK
 // as `server_error` with no body. Strings below are verbatim from this sandbox's translator.
@@ -146,4 +146,38 @@ test("a probe that cannot reach the endpoint changes nothing", async () => {
         },
     );
     expect(refusal).toBeUndefined();
+});
+
+/* Asked for the words a loop kept back: whatever the endpoint says when it turns the request away, in each shape Z.ai uses.
+   The dead key on Responses is what api.z.ai answered live on 2026-12-22: HTTP 200, no stream, an error inside. */
+describe("asking an endpoint why it refused", () => {
+    const ENDPOINT = { baseUrl: "https://api.z.test/api/v1", authToken: "key", model: "glm-5.4" };
+    const answering = (body: unknown, status: number) => {
+        const asked: { url: string; body: unknown }[] = [];
+        const fetchFn = (async (url: string, init?: RequestInit) => {
+            asked.push({ url, body: JSON.parse(String(init?.body)) });
+            return Response.json(body, { status });
+        }) as unknown as typeof fetch;
+        return { asked, fetchFn };
+    };
+
+    test("goes to the wire the loop was refused on, and hands back the vendor's sentence", async () => {
+        const said = "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00";
+        const { asked, fetchFn } = answering({ error: { code: "1310", message: said } }, 429);
+        expect(await askRefusal(ENDPOINT, { wire: "openai-responses", fetchFn })).toBe(said);
+        expect(asked).toEqual([{ url: "https://api.z.test/api/v1/responses", body: { model: "glm-5.4", max_output_tokens: 16, input: "ping", store: false } }]);
+    });
+
+    test("reads a refusal served as a success, and nothing into an answer", async () => {
+        const refused = answering({ code: 1000, msg: "身份验证失败。", success: false }, 200);
+        expect(await askRefusal(ENDPOINT, { wire: "openai-responses", fetchFn: refused.fetchFn })).toBe("身份验证失败。");
+        const served = answering({ id: "resp_1", output: [] }, 200);
+        expect(await askRefusal(ENDPOINT, { wire: "openai-responses", fetchFn: served.fetchFn })).toBeUndefined();
+    });
+
+    // Meta's own body for one (read live 2026-12-22): its sentence alone read as the plan lacking the model.
+    test("keeps a dead key's name where only the body's code gives it", async () => {
+        const { fetchFn } = answering({ error: { code: "invalid_api_key", message: "Unauthorized", type: "authentication_error" } }, 401);
+        expect(await probeRoutedEndpoint(ENDPOINT, { fetchFn })).toBe("Unauthorized: invalid API key");
+    });
 });

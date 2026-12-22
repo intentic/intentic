@@ -59,6 +59,10 @@ export interface ProviderTraits {
     readonly pasteBack: "code" | "token";
     // Its device sign-in opens with the code already filled in, so there is nothing to type.
     readonly signInCodePrefilled: boolean;
+    // Its account door keeps how each sign-in ended (the daemon's AccountDoor.status), so a card waiting on one asks that
+    // and says why it failed. Watched through the account list alone, a sign-in the vendor turned away (a Meta account with
+    // no plan) read as still waiting until it expired. Off for Grok, whose default door keeps none.
+    readonly tellsSignIn: boolean;
     // The loop on which its models make pictures with a tool of their own, on the provider's own route only: Codex's
     // built-in image generation, through the ChatGPT plan's translator or an OpenAI key. Another provider's model on that
     // loop rides a hosted route, which refuses the tool (codex-config.ts `hostedProvider`), and the provider's models on
@@ -82,6 +86,7 @@ const plain = {
     opencodeWire: "openai-chat",
     pasteBack: "code",
     signInCodePrefilled: false,
+    tellsSignIn: false,
 } as const;
 
 // In PROVIDER_SPECS' order but for Z.ai before Meta: a derived list keeps the table's order, and HUB_ACCOUNT_PROVIDERS'
@@ -96,6 +101,7 @@ export const PROVIDER_TRAITS = {
         seatProbe: true,
         placesByModel: true,
         childPlacement: "per-account",
+        tellsSignIn: true,
     },
     codex: {
         ...plain,
@@ -120,10 +126,10 @@ export const PROVIDER_TRAITS = {
     // A level goes out only as one of the variants the OpenCode config declares from a model's published scale
     // (opencode-config.ts effortVariants), so a model publishing none takes none.
     gemini: { ...plain, translatorSignIn: "redirect", needsProject: true, refusesClaudeCodeMentions: true, effortScale: "published" },
-    cursor: { ...plain, hubAccount: true, placesByModel: true },
-    devin: { ...plain, hubAccount: true, oneAllowance: true, pasteBack: "token" },
-    zai: { ...plain, hubAccount: true, openWeight: true, destination: { hosts: ["api.z.ai"], operator: "Z.ai", thirdCountry: true } },
-    meta: { ...plain, hubAccount: true, destination: { hosts: ["api.meta.ai"], operator: "Meta Platforms", region: "US", thirdCountry: true } },
+    cursor: { ...plain, hubAccount: true, placesByModel: true, tellsSignIn: true },
+    devin: { ...plain, hubAccount: true, oneAllowance: true, pasteBack: "token", tellsSignIn: true },
+    zai: { ...plain, hubAccount: true, openWeight: true, tellsSignIn: true, destination: { hosts: ["api.z.ai"], operator: "Z.ai", thirdCountry: true } },
+    meta: { ...plain, hubAccount: true, tellsSignIn: true, destination: { hosts: ["api.meta.ai"], operator: "Meta Platforms", region: "US", thirdCountry: true } },
 } as const satisfies Record<NativeProvider, ProviderTraits>;
 
 type Table = typeof PROVIDER_TRAITS;

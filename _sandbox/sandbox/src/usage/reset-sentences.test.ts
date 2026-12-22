@@ -85,6 +85,11 @@ test("reads a dated wall clock, Codex's wording for a reset on another day", () 
 
 test("reads an instant written out whole, and a body's own seconds", () => {
     expect(namedReset(`Quota resets at 2026-10-17T20:00:00Z.`, NOW)).toBe(Date.parse(`2026-10-17T20:00:00Z`) / 1000);
+    // Z.ai writes China's clock and names no zone; one that names its zone is not read as that.
+    expect(namedReset(`Usage limit reached for 5 hour. Your limit will reset at 2026-10-18 04:00:00`, NOW)).toBe(Date.parse(`2026-10-17T20:00:00Z`) / 1000);
+    expect(namedReset(`Usage limit reached for the past 5 hours. Resets at 2026-10-18 04:00:00.`, NOW)).toBe(Date.parse(`2026-10-17T20:00:00Z`) / 1000);
+    expect(namedReset(`您已达到每周/每月使用上限，您的限额将在 2026-10-18 04:00:00 重置`, NOW)).toBe(Date.parse(`2026-10-17T20:00:00Z`) / 1000);
+    expect(namedReset(`Your limit will reset at 2026-10-17 20:00:00 UTC`, NOW)).toBeUndefined();
     expect(namedReset(`{"error":{"type":"model_cooldown","reset_seconds":1800}}`, NOW)).toBe(at(1_800));
 });
 

@@ -1,7 +1,7 @@
 import type { Services } from "../../../composition.js";
 import { forgetAccountState, signInIdentity } from "../../../agent/providers/accounts/account-identity.js";
 import type { AccountDoor } from "../../../agent/providers/provider-module.js";
-import { cancelCursorLogin, startCursorLogin, toAccount } from "./cursor-credentials.js";
+import { cancelCursorLogin, cursorLoginStatus, startCursorLogin, toAccount } from "./cursor-credentials.js";
 
 // Cursor's account door (agent/provider-module.ts): start begins a device-style flow, keeps the PKCE verifier in memory
 // (never leaves the daemon), polls until sign-in completes, then mints a 90-day user key. Cursor publishes nothing about
@@ -20,6 +20,7 @@ export const cursorAccountDoor = (services: CursorAccountDeps): AccountDoor => (
         const started = await startCursorLogin({ store: services.cursorStore, keyName: keyName(), connected: () => services.composeEnvironment() });
         return { url: started.url, code: "", state: "", flow: "device", variant: "", handshake: started.handshake, expiresAt: started.expiresAt };
     },
+    status: cursorLoginStatus,
     cancel: cancelCursorLogin,
     list: async () => services.cursorStore.list(),
     rename: async (id, label) => {
