@@ -832,6 +832,58 @@ it(`leaves the held gate the moment Restart now is pressed, before the machine h
     expect(runDeviceCommand).toHaveBeenCalledWith(HOST, `dev-rebuild-release`);
 });
 
+// 2026-12-22: the platform this sandbox's tunnel rides went down while a rebuild had been held at its gate for seven hours.
+// ic cannot pass the gate while the hold file is there, so the silence was the connection's, whatever the page thought.
+it(`keeps a held gate held through a silence, which cannot be its restart`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(heldAtGate());
+    const { run, start } = useDevRebuild(slug);
+    await start(HOST);
+    await nextPoll(1);
+
+    runDeviceCommand.mockRejectedValue(severed);
+    await nextPoll(40);
+    expect(run.phase).toBe(`building`);
+    expect(run.waiting).toBe(true);
+    expect(run.stage).toBe(`image`);
+    expect(run.trouble).toBe(`The sandbox stopped responding.`);
+    expect(outOfContact(run, Date.now())).toBe(false);
+
+    runDeviceCommand.mockResolvedValue(heldAtGate());
+    await nextPoll(1);
+    expect(run.waiting).toBe(true);
+    expect(run.trouble).toBeUndefined();
+});
+
+it(`does not take a silence while the packages compile for the restart, with an image still to build`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, `@intentic/sandbox:build: cache miss, executing 1a`));
+    const { run, start } = useDevRebuild(slug);
+    await start(HOST);
+    await nextPoll(1);
+
+    runDeviceCommand.mockRejectedValue(severed);
+    await nextPoll(1);
+    expect(run.phase).toBe(`building`);
+    expect(run.stage).toBe(`compile`);
+});
+
+// "Once no agent is mid-turn": the sandbox lets the gate through itself, and the silence that follows IS the restart.
+it(`reads the silence after the sandbox let its own gate through as the restart`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(heldAtGate());
+    const { run, start, letThrough } = useDevRebuild(slug);
+    await start(HOST);
+    await nextPoll(1);
+
+    letThrough();
+    expect(run.waiting).toBe(false);
+    expect(run.stage).toBe(`swap`);
+    runDeviceCommand.mockRejectedValue(severed);
+    await nextPoll(1);
+    expect(run.phase).toBe(`restarting`);
+});
+
 it(`keeps the press through a read that finds the gate not yet looked, and lets the gate's own word take over`, async () => {
     const slug = nextSlug();
     runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(heldAtGate());

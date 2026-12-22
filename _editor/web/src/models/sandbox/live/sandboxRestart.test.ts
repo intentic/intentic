@@ -72,6 +72,26 @@ describe(`what the app knows about a coming restart`, () => {
         expect(restartWaiting(`sbx-1`)).toBeUndefined();
     });
 
+    // 2026-12-22: a rebuild held at its gate for seven hours, and a tunnel that dropped six times in eight minutes. Each
+    // drop was called the restart.
+    it(`explains no silence with work whose restart cannot happen yet, which runs all the same`, () => {
+        const end = expectRestart(work({ notYet: true }));
+        expect(restartExpected(`sbx-1`)).toBeUndefined();
+        expect(restartRunning(`sbx-1`)).toBe(`Rebuilding from your checkout`);
+        expectRestart(work({ notYet: false }));
+        end();
+        expect(restartExpected(`sbx-1`)?.quiet).toEqual(quiet);
+    });
+
+    it(`keeps what the surface still holding the work says, once another lets go of it`, () => {
+        expectRestart(work({ notYet: true }));
+        const pressed = expectRestart(work({ fromPress: true }));
+        expect(restartExpected(`sbx-1`)?.fromPress).toBe(true);
+        pressed();
+        expect(restartExpected(`sbx-1`)).toBeUndefined();
+        expect(JSON.parse(localStorage.getItem(`intentic.restart.sbx-1.dev-rebuild`) ?? `{}`)).toMatchObject({ notYet: true });
+    });
+
     it(`counts producers rather than listing them`, () => {
         expectRestart(work());
         expectRestart(work({ id: `update`, what: `Restarting this sandbox` }));
@@ -123,6 +143,12 @@ describe(`a reader who reloads mid-swap`, () => {
         store();
         const again = await reload();
         expect(again.restartExpected(`sbx-1`)?.quiet.title).toBe(quiet.title);
+    });
+
+    it(`does not take a silence for a restart that could not happen yet when the page went`, async () => {
+        store({ notYet: true });
+        const again = await reload();
+        expect(again.restartExpected(`sbx-1`)).toBeUndefined();
     });
 
     it(`never claims the work is being followed here, since nothing in this tab could end it`, async () => {

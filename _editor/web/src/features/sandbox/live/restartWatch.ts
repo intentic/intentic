@@ -1,3 +1,4 @@
+import type { EnvironmentDevSwapWait } from "@intentic/sandbox-contract/schemas/environment";
 import { computed, effectScope, type EffectScope, shallowRef, watch } from "vue";
 import { navigation } from "../../../workbench/navigation/navigation";
 import { here, isPage, page } from "../../../lib/routes/links";
@@ -13,6 +14,7 @@ import {
     useDevRebuild,
 } from "../environment/rebuild/useDevRebuild";
 import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
+import { useEnvironment } from "../../../models/sandbox/environment/useEnvironment";
 import { SANDBOX_DEFAULT_SECTION } from "../../../models/sandbox/sandboxNav";
 import { useHostedBuild } from "../secrets/useHostedBuild";
 import { RESTART_STORY, restartAwaits, restartFinished } from "../../../models/sandbox/live/sandboxRestart";
@@ -112,10 +114,26 @@ export const heldCard = (run: DevRebuildRun, release: () => Promise<unknown>, mi
     };
 };
 
+/**
+ * "Once no agent is mid-turn" lets the gate through from the sandbox, which says so (`phase`) seconds before it goes: the
+ * same moment as a press of Restart now, and the last word this page may hear before the silence.
+ */
+export const onOwnRelease = (phase: () => EnvironmentDevSwapWait["phase"] | undefined, letThrough: () => void): void => {
+    watch(
+        () => phase() === `released`,
+        (released) => {
+            if (released) {
+                letThrough();
+            }
+        },
+    );
+};
+
 export const startRestartWatch = (): void => {
     const { activeSandboxId, active, reachable } = useSandbox();
     const { report, hold } = useNotifications();
     const { slug, localImage } = useSandboxVersion();
+    const { state: environment } = useEnvironment();
     const { fleet } = useAgents();
 
     // The sandbox answered, so whatever restart this browser was waiting on has happened. Immediate as well as on
@@ -158,6 +176,7 @@ export const startRestartWatch = (): void => {
                 follower.adopt(id);
                 followed.value = follower.run;
                 releaser.value = follower.release;
+                onOwnRelease(() => environment.value?.devSwapWhenIdle?.phase, follower.letThrough);
             });
         },
         { immediate: true },

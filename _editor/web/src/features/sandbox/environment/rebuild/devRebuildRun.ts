@@ -164,3 +164,15 @@ export const liveOnMachine = (log: DevRebuildLog): boolean => {
     }
     return log.alive ?? (log.waiting || (log.quietFor !== undefined && log.quietFor <= ADOPT_WITHIN_S));
 };
+
+// WHETHER THE RESTART CAN HAPPEN FROM HERE, which is what lets a silence be read as it. Not while the packages compile,
+// with an image still to build, and not while the hold file is there, since ic waits at the gate for as long as it is.
+// An unheld build passes its gate the moment its image is done, seconds before the container goes, so its whole image
+// step counts: the read that would have said so may never land. A daemon too old to report the hold says only whether
+// the gate is holding.
+export const restartCanLand = (run: DevRebuildRun): boolean => {
+    if (run.swapping || run.releasedAt !== undefined) {
+        return true;
+    }
+    return !(run.hold ?? run.waiting) && run.stage !== `compile`;
+};

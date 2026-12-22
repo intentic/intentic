@@ -1,11 +1,13 @@
 //
 // Needs jsdom: the follow's import chain reaches the app's router and theme, both of which touch the document.
 import "@intentic/testing/dom";
+import type { EnvironmentDevSwapWait } from "@intentic/sandbox-contract/schemas/environment";
+import { effectScope, nextTick, ref } from "vue";
 import type { DevRebuildRun } from "../environment/rebuild/useDevRebuild";
 
 jest.doMock(`../../../router`, () => ({ router: { push: jest.fn(), currentRoute: { value: { name: `chat`, params: {} } } } }));
 
-const { heldCard, rebuildReceipt } = await import("./restartWatch");
+const { heldCard, onOwnRelease, rebuildReceipt } = await import("./restartWatch");
 
 // A rebuild takes minutes and interrupts nothing, which is exactly why nobody watches it land: the reader is on
 // another screen by then, and that is where the result has to arrive.
@@ -108,4 +110,25 @@ describe(`the card a held restart raises`, () => {
         finish?.();
         await pressed;
     });
+});
+
+// "Once no agent is mid-turn": the sandbox lets the gate through itself, seconds before it goes, and its word for it is
+// drawn as a press of Restart now is.
+it(`takes the sandbox's word that it let its held gate through, once, and none of its others`, async () => {
+    const phase = ref<EnvironmentDevSwapWait["phase"] | undefined>(undefined);
+    const letThrough = jest.fn();
+    const scope = effectScope();
+    scope.run(() => onOwnRelease(() => phase.value, letThrough));
+    for (const said of [`waiting`, `failed`, `waiting`] as const) {
+        phase.value = said;
+        await nextTick();
+    }
+    expect(letThrough).not.toHaveBeenCalled();
+
+    phase.value = `released`;
+    await nextTick();
+    phase.value = undefined;
+    await nextTick();
+    scope.stop();
+    expect(letThrough).toHaveBeenCalledTimes(1);
 });

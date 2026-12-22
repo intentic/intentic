@@ -34,6 +34,9 @@ const claim = (slug: string, { sandbox, quiet }: PressedRestart): void => {
     presses.set(slug, expectRestart({ sandbox, id: `dev-rebuild`, what: quiet.title, quiet, fromPress: true }));
 };
 
+/** Whether a press's claim on the restart stands, which already says everything the run's own claim would. */
+export const pressClaimed = (slug: string): boolean => presses.has(slug);
+
 /** Ends a press's claim on the restart: the run settled, a new one began, or the press was put back. */
 export const unpress = (slug: string): void => {
     presses.get(slug)?.();
@@ -72,6 +75,24 @@ export const pressStands = (run: DevRebuildRun, slug: string, holding: boolean):
 };
 
 /**
+ * Draws a held gate as let through, before its own word says so: by a press here, or by the sandbox itself once no agent
+ * is mid-turn (it says so a few seconds before it goes). Nothing for a gate not holding, or let through already.
+ */
+export const gateLetThrough = (slug: string, run: DevRebuildRun, restart: PressedRestart): void => {
+    if (run.releasedAt !== undefined || !rebuildRunning(run.phase) || !run.waiting) {
+        return;
+    }
+    const { waiting, waitingSince, waits, stage, stageAt, fraction, detail, layers } = run;
+    beforePress.set(slug, { waiting, waitingSince, waits, stage, stageAt: { ...stageAt }, fraction, detail, layers });
+    noteWait(run, false);
+    run.releasedAt = Date.now();
+    if (reach(run, `swap`)) {
+        fill(run, stageStart(`swap`));
+    }
+    claim(slug, restart);
+};
+
+/**
  * Lets the restart through. A gate holding is let through from the press, before the machine has answered, and put back
  * if it refuses; a gate not holding yet only has its timing changed, as any pick of it does. Answers the refusal's
  * sentence, or undefined when it took.
@@ -83,14 +104,7 @@ export const releaseGate = async (slug: string, run: DevRebuildRun, hostId: stri
     if (!rebuildRunning(run.phase) || !run.waiting) {
         return setSwapPolicy(slug, run, hostId, `built`);
     }
-    const { waiting, waitingSince, waits, stage, stageAt, fraction, detail, layers } = run;
-    beforePress.set(slug, { waiting, waitingSince, waits, stage, stageAt: { ...stageAt }, fraction, detail, layers });
-    noteWait(run, false);
-    run.releasedAt = Date.now();
-    if (reach(run, `swap`)) {
-        fill(run, stageStart(`swap`));
-    }
-    claim(slug, restart);
+    gateLetThrough(slug, run, restart);
     const refused = await setSwapPolicy(slug, run, hostId, `built`, t(`sandbox.useDevRebuild.restartNotLetThrough`));
     // Only while the press still stands: a gate that has spoken since, or a run that ended, said its own word.
     if (refused !== undefined && run.releasedAt !== undefined) {

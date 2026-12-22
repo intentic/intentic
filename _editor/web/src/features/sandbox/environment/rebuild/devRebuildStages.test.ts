@@ -96,6 +96,19 @@ it(`reads a warning before the gate as the image step's, not the restart startin
     expect(read?.stage).toBe(`image`);
 });
 
+// rog's log of 2026-12-21: recreate.sh hands over to ic, and ic then builds the overlay for minutes before the gate.
+it(`reads the hand-over to ic as the image step's, since the overlay is built after it`, () => {
+    const read = readRebuildProgress([
+        `intentic: building the checkout's ic CLI…`,
+        `intentic: [running-ic] handing over to ic…`,
+        `intentic: building intentic-sandbox-dev-env-box:cfc5308459de — the overlay's tooling on top of intentic-sandbox:dev…`,
+        `#16 [stage-1 11/15] COPY --link --parents --from=sandbox-image /opt/sandbox /`,
+    ]);
+
+    expect(read?.stage).toBe(`image`);
+    expect(read?.layers).toEqual({ done: 11, total: 15 });
+});
+
 it(`fills the compile's share from turbo's own count of the tasks it has started`, () => {
     expect(compileFraction(0, 48)).toBe(0);
     expect(compileFraction(24, 48)).toBeCloseTo(stageStart(`image`) / 2, 5);

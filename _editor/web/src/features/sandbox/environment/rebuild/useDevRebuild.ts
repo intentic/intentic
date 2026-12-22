@@ -12,11 +12,12 @@ import {
     noteWait,
     reach,
     rebuildRunning,
+    restartCanLand,
     STAGE_ORDER,
     type SwapPolicy,
 } from "./devRebuildRun";
 import { cancelRebuild, setSwapPolicy } from "./devRebuildLevers";
-import { pressStands, releaseGate, unpress } from "./devRebuildPress";
+import { gateLetThrough, type PressedRestart, pressClaimed, pressStands, releaseGate, unpress } from "./devRebuildPress";
 import { keepRebuild, pastRebuild } from "./rebuildHistory";
 import { forgetRetirement, retireLater } from "./rebuildRetirement";
 import { runDeviceCommand } from "../../../../models/sandbox/devices/useDevices";
@@ -141,39 +142,45 @@ const probedAt = new Map<string, number>();
 const ENVIRONMENT_ROW = hubWorkKey(`sandbox`, `environment`);
 // A function, so the label is said in the language active when the build is marked.
 const what = (): string => t(`sandbox.useDevRebuild.rebuildingFromCheckout`);
-// The card's own `restarting` line, said to a reader who is no longer on the card. Hedged on WHEN, not on what: a
-// poll four seconds stale can't tell the swap from a machine the build has buried, and both are this rebuild's doing.
+// The card's own `restarting` line, said to a reader who is no longer on the card, and only once the restart can land.
 const quiet = (): RestartQuiet => ({
     title: t(`sandbox.useDevRebuild.restartingOntoImageBuilt`),
     detail: t(`common.restartQuiet.detail`),
 });
-// Each mark's end, and the sandbox it was laid for: the one a press of Restart now restarts (devRebuildPress.ts).
-const marks = new Map<string, { readonly sandbox: string | undefined; readonly end: () => void }>();
 
-const mark = (slug: string): void => {
-    if (marks.has(slug)) {
+interface Mark {
+    /** The sandbox it was laid for: the one a press of Restart now restarts (devRebuildPress.ts). */
+    readonly sandbox: string | undefined;
+    /** Whether the claim says a silence is the restart. */
+    readonly due: boolean;
+    readonly endRow: () => void;
+    readonly endClaim: (() => void) | undefined;
+}
+const marks = new Map<string, Mark>();
+
+// Lays the run's marks, and moves its claim as the run moves: a build, or a gate still held, is work that ends in a
+// restart and no reason for a silence. The new claim is laid before the old one ends, so the tile never lets go of it.
+// A press of Restart now has a claim of its own that says more, and this one is left as it was beside it.
+const mark = (run: DevRebuildRun, slug: string): void => {
+    const laid = marks.get(slug);
+    const due = restartCanLand(run);
+    if (laid !== undefined && (laid.due === due || pressClaimed(slug))) {
         return;
     }
     // No sandbox selected means nothing is reading the ledger either: the hub row still marks, and the expectation
     // would have no surface to appear on.
-    const sandbox = useSandbox().activeSandboxId.value;
-    const ends = [
-        beginHubWork(ENVIRONMENT_ROW, what()),
-        ...(sandbox === undefined ? [] : [expectRestart({ sandbox, id: `dev-rebuild`, what: what(), quiet: quiet() })]),
-    ];
-    marks.set(slug, {
-        sandbox,
-        end: () => {
-            for (const end of ends) {
-                end();
-            }
-        },
-    });
+    const sandbox = laid === undefined ? useSandbox().activeSandboxId.value : laid.sandbox;
+    const endRow = laid?.endRow ?? beginHubWork(ENVIRONMENT_ROW, what());
+    const endClaim = sandbox === undefined ? undefined : expectRestart({ sandbox, id: `dev-rebuild`, what: what(), quiet: quiet(), notYet: !due });
+    laid?.endClaim?.();
+    marks.set(slug, { sandbox, due, endRow, endClaim });
 };
 
 const unmark = (slug: string): void => {
     unpress(slug);
-    marks.get(slug)?.end();
+    const laid = marks.get(slug);
+    laid?.endRow();
+    laid?.endClaim?.();
     marks.delete(slug);
 };
 
@@ -313,8 +320,9 @@ const absorb = (run: DevRebuildRun, slug: string, text: string): void => {
 // the tunnel sulking — is worth another try in four seconds.
 const DRIFTED: ReadonlySet<number> = new Set([400, 404]);
 
-// A read that never arrived. The daemon going quiet mid-build is MOST OFTEN the swap onto the new image — it is this
-// container being replaced — whereas an answer that says the device is away leaves the build itself unjudged.
+// A read that never arrived. The daemon going quiet once the restart can land is MOST OFTEN the swap onto the new image —
+// it is this container being replaced — whereas an answer that says the device is away leaves the build itself unjudged,
+// and so does a silence before then: that is this page's connection, and the build is where it was.
 const unread = (run: DevRebuildRun, slug: string, error: unknown): void => {
     if (error instanceof SandboxHttpError) {
         if (DRIFTED.has(error.status)) {
@@ -322,6 +330,10 @@ const unread = (run: DevRebuildRun, slug: string, error: unknown): void => {
             return;
         }
         run.trouble = error.message;
+        return;
+    }
+    if (!restartCanLand(run)) {
+        run.trouble = t(`sandbox.useSandboxLiveness.sandboxStoppedResponding`);
         return;
     }
     run.phase = "restarting";
@@ -374,6 +386,7 @@ const poll = async (slug: string, hostId: string): Promise<void> => {
         settle(run, slug, "lost", run.trouble);
         return;
     }
+    mark(run, slug);
     keepRestart(run, slug);
     // No wall-clock ceiling on the follow: a log still growing after two hours is a slow build, not a lost one, and
     // this repo's own rebuild has taken that long on a laptop. What ends a follow is the exit mark arriving, or one of
@@ -417,10 +430,17 @@ const probe = async (slug: string, hostId: string): Promise<void> => {
 const adoptRead = (run: DevRebuildRun, slug: string, hostId: string, log: ReturnType<typeof readDevRebuildLog>): void => {
     // No `startedAt`: the log's age says when this build last printed, not when it began, and the card would rather
     // show no clock than one counting from the wrong moment.
-    Object.assign(run, idleRun(), { phase: "building", lines: log.lines, quietFor: log.waiting ? 0 : log.quietFor, heardAt: Date.now() });
+    Object.assign(run, idleRun(), {
+        phase: "building",
+        lines: log.lines,
+        quietFor: log.waiting ? 0 : log.quietFor,
+        heardAt: Date.now(),
+        hold: log.hold,
+        swapping: log.swapping,
+    });
     noteProgress(run, log.lines);
     noteWait(run, log.waiting);
-    mark(slug);
+    mark(run, slug);
     follow(slug, hostId);
 };
 
@@ -445,6 +465,8 @@ export interface DevRebuildFollower {
      * the press when the gate is holding (the restart under way, claimed at once) and put back if the machine refuses.
      */
     release: (hostId: string) => Promise<string | undefined>;
+    /** Draws the held gate as let through by the sandbox itself (`devSwapWhenIdle` released), as a press of it is. */
+    letThrough: () => void;
     /** Stops the build, before the swap only. Answers the machine's sentence when it refused (the swap had begun). */
     cancel: (hostId: string) => Promise<string | undefined>;
 }
@@ -484,7 +506,7 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         unpress(slug);
         // A build this browser started has a first stage it watched begin, which is the one thing an adopted run lacks.
         Object.assign(run, idleRun(), { phase: "starting", startedAt: Date.now(), heardAt: Date.now(), stageAt: { compile: Date.now() } });
-        mark(slug);
+        mark(run, slug);
         storeValue(markerKey(slug), String(run.startedAt));
         removeStoredValue(restartKey(slug));
         try {
@@ -534,7 +556,7 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
                 reach(run, "swap");
                 fill(run, stageStart("swap"));
             }
-            mark(slug);
+            mark(run, slug);
             follow(slug, hostId);
             return;
         }
@@ -545,6 +567,8 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         probedAt.set(slug, Date.now());
         void probe(slug, hostId);
     };
+
+    const restart = (): PressedRestart => ({ sandbox: marks.get(slug)?.sandbox, quiet: quiet() });
 
     const elapsed = computed(() => {
         const from = run.startedAt;
@@ -557,7 +581,8 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         start,
         adopt,
         setPolicy: (hostId, next) => setSwapPolicy(slug, run, hostId, next),
-        release: (hostId) => releaseGate(slug, run, hostId, { sandbox: marks.get(slug)?.sandbox, quiet: quiet() }),
+        release: (hostId) => releaseGate(slug, run, hostId, restart()),
+        letThrough: () => gateLetThrough(slug, run, restart()),
         cancel: (hostId) => cancelRebuild(slug, run, hostId, () => follow(slug, hostId)),
         dismiss: () => {
             if (!rebuildRunning(run.phase)) {

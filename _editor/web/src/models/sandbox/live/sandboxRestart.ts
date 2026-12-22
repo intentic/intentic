@@ -48,6 +48,12 @@ export interface RestartWork {
      * `untilAnswered` record that follows, so a swap that never drops the sandbox cannot leave the card standing.
      */
     readonly fromPress?: boolean;
+    /**
+     * The restart cannot happen yet: the work is still being built, or is built and held at its gate. It runs, and the
+     * tile says so, but it explains no silence. On 2026-12-22 a rebuild had been held for seven hours when the
+     * platform's own dev server went down, and each drop of the tunnel was called "Restarting onto your new build".
+     */
+    readonly notYet?: boolean;
     readonly startedAt: number;
 }
 
@@ -156,10 +162,13 @@ export const expectRestart = (work: Omit<RestartWork, "startedAt">): (() => void
     storeValue(key, JSON.stringify(claim.work));
     return (): void => {
         claims.value = claims.value.filter((current) => current.token !== claim.token);
-        // The record outlives this claim if another surface still holds the same work.
-        if (!claims.value.some((current) => keyOf(current.work) === key)) {
+        // The record outlives this claim if another surface still holds the same work, and says what that one says.
+        const left = claims.value.findLast((current) => keyOf(current.work) === key);
+        if (left === undefined) {
             removeStoredValue(key);
             dropAwaiting(key);
+        } else {
+            storeValue(key, JSON.stringify(left.work));
         }
     };
 };
@@ -181,12 +190,14 @@ export const restartFinished = (sandbox: string | undefined): void => {
     claims.value = claims.value.filter((claim) => !done(claim.work));
 };
 
-/** What to say about this sandbox being quiet; the newest record wins. Undefined when nothing here asked for one. */
+/** What to say about this sandbox being quiet; the newest record wins. Undefined when nothing here could have restarted it. */
 export const restartExpected = (sandbox: string | undefined): RestartWork | undefined => {
     if (sandbox === undefined) {
         return undefined;
     }
-    return [...held(sandbox), ...carried.value.filter((record) => record.sandbox === sandbox)].sort((a, b) => b.startedAt - a.startedAt)[0];
+    return [...held(sandbox), ...carried.value.filter((record) => record.sandbox === sandbox)]
+        .filter((work) => work.notYet !== true)
+        .sort((a, b) => b.startedAt - a.startedAt)[0];
 };
 
 /**

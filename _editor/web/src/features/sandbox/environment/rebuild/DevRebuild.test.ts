@@ -58,7 +58,7 @@ jest.doMock(`./useDevSwapWhenIdle`, () => ({
 const { default: DevRebuild } = await import("./DevRebuild.vue");
 // The same module instance the card uses, so a test can put a run in flight without driving the confirm dialog first.
 const { OUT_OF_CONTACT_MS, useDevRebuild: followRebuild } = await import("./useDevRebuild");
-const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
+const { forgetRestarts, restartExpected, restartRunning } = await import("../../../../models/sandbox/live/sandboxRestart");
 // Each test's own followers inside its own scope, stopped with the test, as a mounted card's are: the clock a follower
 // counts by is the window's one shared clock, and one left running would tick on the timers of a test long over.
 let scope = effectScope();
@@ -680,6 +680,49 @@ it(`holds the restart when the owner picks "When I say", and lets it through fro
     expect(buttonSaying(`Restart now`)).toBeUndefined();
     expect(el.textContent).toContain(`Restarting onto the new image`);
     // Every surface says the sandbox is restarting from the press, not from when it goes quiet seconds later.
+    expect(restartExpected(`sbx-1`)).toMatchObject({ fromPress: true, quiet: { title: `Restarting onto your new build` } });
+    forgetRestarts();
+});
+
+// What the lane, the gate and the recovery panel ask when the sandbox goes quiet, wherever the reader is: whether that is
+// this rebuild's restart. Every drop of a tunnel used to be, for as long as the rebuild ran or was held.
+it(`explains a silence only once the restart can land, and not while the build runs or its gate is held`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 1`, `@intentic/sandbox:build: cache miss, executing 1a`));
+    const follower = useDevRebuild(slug);
+    await follower.start(`host-1`);
+    await settleUi(POLL_MS);
+    expect(restartRunning(`sbx-1`)).toBe(`Rebuilding from your checkout`);
+    expect(restartExpected(`sbx-1`)).toBeUndefined();
+
+    const held = log(`1`, `${DEV_REBUILD_HOLD_MARK} 1`, `#27 naming to intentic-sandbox:dev`, DEV_REBUILD_WAITING_MARK);
+    runDeviceCommand.mockResolvedValue(held);
+    await settleUi(POLL_MS);
+    expect(restartExpected(`sbx-1`)).toBeUndefined();
+    runDeviceCommand.mockRejectedValue(new TypeError(`Failed to fetch`));
+    await settleUi(POLL_MS);
+    expect(restartExpected(`sbx-1`)).toBeUndefined();
+
+    // Let through from another window: the hold file is gone, and ic looks for it within two seconds.
+    runDeviceCommand.mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, `#27 naming to intentic-sandbox:dev`, DEV_REBUILD_WAITING_MARK));
+    await settleUi(POLL_MS);
+    expect(restartExpected(`sbx-1`)?.quiet.title).toBe(`Restarting onto your new build`);
+
+    runDeviceCommand.mockResolvedValue(log(`0`, `${DEV_REBUILD_EXIT_MARK} 0`));
+    await settleUi(POLL_MS);
+    expect(restartExpected(`sbx-1`)).toBeUndefined();
+    expect(restartRunning(`sbx-1`)).toBeUndefined();
+});
+
+it(`says the restart from the moment the sandbox lets its own held gate through, before it drops`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 1`, `#27 naming to intentic-sandbox:dev`, DEV_REBUILD_WAITING_MARK));
+    const follower = useDevRebuild(slug);
+    await follower.start(`host-1`);
+    await settleUi(POLL_MS);
+    expect(restartExpected(`sbx-1`)).toBeUndefined();
+
+    follower.letThrough();
     expect(restartExpected(`sbx-1`)).toMatchObject({ fromPress: true, quiet: { title: `Restarting onto your new build` } });
     forgetRestarts();
 });

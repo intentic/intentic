@@ -74,7 +74,8 @@ const SWAP_LINE = /^intentic: /;
 // A warning is no step at all: dev-sandbox.sh says one when the checkout's ic fails to build and it falls back to the
 // released one, before the gate. Read as the swap, it dated the restart at the gate's start, and a held restart's whole
 // hold was taken for the restart's length (rog, 2026-12-15: "~56m 15s" for "Restarting onto it").
-const PREP_LINE = /^intentic: (?:mounting|building|warning)\b/;
+// `[running-ic]` is recreate.sh handing over to ic, which builds the overlay after it.
+const PREP_LINE = /^intentic: (?:(?:mounting|building|warning)\b|\[running-ic\])/;
 // The prepare script's last word: the only marker for the gap between the compile ending and docker's first line.
 const TREES_READY = /image trees ready in/;
 // BuildKit's own step counter — the one honest fraction anything in this build reports.
