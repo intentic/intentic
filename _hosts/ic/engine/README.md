@@ -34,8 +34,11 @@ person's own dockerd in another distro flushes them. Docker Desktop keeps its en
 - gives it the PC's network from user space with pasta (passt): ordinary sockets of this distro, so nothing is routed or
   NATed in the shared namespace and no firewall rule there is touched;
 - forwards every TCP port listening inside the namespace (the engine's API, each port a sandbox publishes) from the same
-  port on this distro's `127.0.0.1`, which WSL hands to Windows' own `127.0.0.1`, rescanning every second. Loopback
+  port on this distro's `127.0.0.1`, which WSL hands to Windows' own `127.0.0.1`. dockerd's event stream says when to
+  look again, so a published port appears within about 0.1 s and an idle engine does nothing; only a container on the
+  engine's own network (`--network=host`), whose ports have no event, is rescanned every second while it runs. Loopback
   only: pasta's own forwarding binds every address, and under mirrored networking that is the LAN;
+- gives new networks packets of 65520 bytes ([below](#packet-size));
 - maps `169.254.231.1` to this distro's loopback and starts dockerd with `--host-gateway-ip` set to it, so
   `host.docker.internal` reaches the host as on Docker Desktop;
 - keeps the bridge on `192.168.239.1/24` and the networks it makes on `192.168.240.0/20`, since pasta copies the PC's
@@ -45,6 +48,9 @@ person's own dockerd in another distro flushes them. Docker Desktop keeps its en
 
 Only one keeper runs per distro (`flock` on `/run/intentic-engine/keeper.lock`): a second ends at once with exit 4, and
 `ic engine start` waits for the first. One that finds a killed keeper's helpers or dockerd still running stops them first.
+Nothing the keeper leaves running holds that lock: its loops start through `background`, which closes the lock's
+descriptor in the loop's own shell (`<function> 9>&- &` keeps a copy, and until 2026-12-22 a killed keeper's loops kept
+every later keeper out).
 A first keeper that holds the lock while its dockerd never answers is wedged: every start ends saying so, and only
 `ic engine restart` (the distro terminated, then started) gets past it. The desktop app's keeper runs
 `ic engine restart --quiet --app` for its next try after a start that ended that way (2026-12-13: one PC's engine
@@ -93,6 +99,41 @@ pipe ([below](#its-named-pipe)) takes it past Docker Desktop. A sandbox moved fr
 Docker Desktop answered `/health` from Windows, reached the internet, and ran Docker in Docker. Two starts at once ended
 with one keeper and both `ic engine start`s answered in 3.6 s; a start after the keeper was killed stopped the dockerd
 and pasta it left and answered in 7.7 s; the desktop app's keeper brought a killed engine back in 34 s.
+
+## When dockerd ends
+
+In its own network the engine runs with Docker's live restore: containers outlive a dockerd that crashed or was replaced,
+and the next one takes them over. Before 2026-12-22 a crashed dockerd took every sandbox with it, and
+`--restart=unless-stopped` did not bring them back.
+
+- **A crash.** The keeper starts dockerd again at once. A sandbox keeps running; its published ports are away for about a
+  second, since docker-proxy ends with dockerd. A dockerd that ends within its first 30 seconds ends the keeper instead,
+  and `ic engine start` says why.
+- **pasta** runs under the keeper too and is started again the moment it ends.
+- **A planned stop** (`ic engine compact`, `ic engine restart`, an update that cannot be handed over) sends the keeper
+  `TERM`. It switches live restore off first, so dockerd ends every container in order, and dockerd starts them again
+  next time. `ic engine stop`, `hold` and the app's quit terminate the distro at once, as before.
+- **An update** sends it `USR1` ([below](#update-policy)).
+- **Not everywhere.** The shared fallback, an engine in swarm mode, and one with a person's own `/etc/docker/daemon.json`
+  run without it. Docker refuses `docker swarm init` while it is on.
+- **A disk that went read-only.** dockerd still answers then, and nothing can write. The keeper does not start on one
+  (exit 6), notices one within ten seconds while it runs, and `ic engine status` says so (`diskReadOnly`).
+  `ic engine restart --wsl` attaches the disk again.
+
+`src/engine/in_order.rs` holds what ic sends and when it may hand over.
+
+## Packet size
+
+pasta reads the namespace's packets one at a time, so what a container sends is as fast as its packets are large. At the
+usual 1500 bytes pasta also loses some under load. A container sending to another machine managed 0.05–0.5 Gbit/s, and
+7–44 with 65520 bytes from the container to pasta (2026-12-22, in a container on rog's WSL kernel; neither a newer pasta
+nor a longer queue helped). TCP leaves the PC cut to the real network's size either way.
+
+- **Networks made from now on.** One that exists keeps its size, so a sandbox made before this keeps 1500 until it is
+  made on a new network.
+- **Tunnels.** WireGuard and IPsec wrap packets in datagrams, which pasta sends on in the size they were made, and their
+  clients size those after the interface. A sandbox therefore gives a tunnel that names no MTU one that fits the internet
+  (`src/tunnel/path-mtu.ts` in the sandbox).
 
 ## Sound from sandbox windows
 
@@ -330,7 +371,11 @@ Windows smoke's tier 4 runs.
 ## Update policy
 
 `ic engine update` replaces only the static Linux docker binaries inside an existing distro so `/var/lib/docker` in the
-distro VHDX is kept, and the Windows CLI and its buildx plugin beside them; the keeper itself is refreshed by every start. An engine whose
+distro VHDX is kept, and the Windows CLI and its buildx plugin beside them; the keeper itself is refreshed by every start.
+A running engine is handed over with its sandboxes running when it has live restore and both dockers are of one release
+(29.9.x to 29.9.y; Docker supports no more than that): the keeper ends dockerd, becomes the new keeper and starts the new
+dockerd, and connections the sandboxes have open to the network stay open. Any other running engine tells its sandboxes,
+ends in order and starts again. An engine whose
 record names an older `engine_version` gets the same at its next start from down (it is not serving then): on omen
 an engine installed at 1.1.0 (docker 27.5.1) came up on 29.9.0 in 64 s with its container and volume as they were. The
 cache names each download by its version, so an older one is never resumed into a newer one. When `engine_version` in `pins.toml` changes, the

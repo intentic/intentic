@@ -1,5 +1,5 @@
 import type { IpsecVpnConfig } from "@intentic/sandbox-contract/schemas/vpn";
-import { ipsecConnConfig, ipsecFailureHint, ipsecSecretsConfig, ipsecUpdownScript, parseIpsecLoaded, parseIpsecStatus } from "./ipsec.js";
+import { ipsecConnConfig, ipsecFailureHint, ipsecSecretsConfig, ipsecSizedFor, ipsecUpdownScript, parseIpsecLoaded, parseIpsecStatus } from "./ipsec.js";
 import { ipsecUpdownPath } from "./vpn-paths.js";
 
 // FortiClient <ipsecvpn> shape: IKEv1 aggressive, a group PSK, a phase-1 local ID, and per-user XAuth.
@@ -72,6 +72,14 @@ test("the updown script caps the network's own table-220 route, both families, a
     // An earlier cap is stripped before the new one, so a rerun on a surviving route does not stack two.
     expect(script).toContain("s/ mtu lock [0-9]*//");
     expect(ipsecUpdownScript("x", 1400)).toContain("family=-6 mtu=1400 advmss=1340");
+});
+
+test("caps the tunnel's networks where the sandbox's interface takes more than the internet does", () => {
+    expect(ipsecSizedFor(systemEg, 1500).mtu).toBeUndefined();
+    expect(ipsecSizedFor(systemEg, undefined).mtu).toBeUndefined();
+    expect(ipsecSizedFor(systemEg, 65520).mtu).toBe(1400);
+    // One the person named is theirs, larger or smaller.
+    expect(ipsecSizedFor({ ...systemEg, mtu: 1190 }, 65520).mtu).toBe(1190);
 });
 
 test("omits aggressive mode for IKEv2 and for an explicitly disabled IKEv1 tunnel", () => {

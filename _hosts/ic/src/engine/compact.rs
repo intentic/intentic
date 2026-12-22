@@ -191,7 +191,7 @@ fn run_windows(args: Args) -> Result<Report> {
     fstrim(&record.distro)?;
     // Told through the docker ic uses, which is this engine only while it is the one in use.
     if record.is_active() {
-        pause(&running);
+        pause(&running, PAUSE_REASON);
     }
     if let Err(stop) = super::stop_in_order() {
         return match super::start() {
@@ -276,14 +276,14 @@ fn run_windows(args: Args) -> Result<Report> {
 /// A PLANNED PAUSE, NOT A CRASH (2026-12-22): every running sandbox is told why it goes down and asked to go on with the
 /// turns this cuts once it is back (sandbox/resume.rs), before the engine ends its containers in order. Compaction used to
 /// terminate the engine under them, so a turn it cut read as a crash. Noted in the ledger like any restart made through ic,
-/// which a probation watch never counts as a crash. Best-effort, as before a restart.
+/// which a probation watch never counts as a crash. Best-effort, as before a restart. `reason`: what stops the engine.
 #[cfg(windows)]
-fn pause(slugs: &[String]) {
+pub(super) fn pause(slugs: &[String], reason: &str) {
     use crate::sandbox::{container_of, intent, ledger, resume};
 
     for slug in slugs {
         let container = container_of(slug);
-        intent::leave(&container, intent::Action::Restart, PAUSE_REASON);
+        intent::leave(&container, intent::Action::Restart, reason);
         resume::ask(&container);
         ledger::note(slug, ledger::RESTART, false);
     }
@@ -354,7 +354,7 @@ pub(super) fn fstrim_said(
 }
 
 #[cfg(windows)]
-fn running_sandboxes(target: &Target) -> Result<Vec<String>> {
+pub(super) fn running_sandboxes(target: &Target) -> Result<Vec<String>> {
     let filter = format!("name=^{}", crate::sandbox::CONTAINER_PREFIX);
     let output = docker::capture_on(
         target,

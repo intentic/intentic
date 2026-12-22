@@ -4,6 +4,7 @@ import { basename, dirname } from "node:path";
 import { promisify } from "node:util";
 import { errorMessage } from "@intentic/base/errors";
 import { toolMissing } from "./net-probe.js";
+import { outwardMtu, tunnelMtu } from "./path-mtu.js";
 
 // wg-quick, shared by both tunnel kinds. A dial is synchronous, so no client process to supervise: the interface is the
 // tunnel, `wg show` answers liveness, and the conf is dialled by PATH, never written to /etc/wireguard.
@@ -24,11 +25,23 @@ export const wireguardMissing = async (): Promise<string | undefined> => ((await
 // [Peer] Endpoint for display; parsed leniently since a conf with no endpoint (dial-in only peer) is legal.
 export const wireguardEndpoint = (conf: string): string | undefined => /^\s*Endpoint\s*=\s*(\S+)/im.exec(conf)?.[1];
 
+// What wg-quick works out for itself on a 1500-byte interface: 80 bytes less, the most its own headers take over IPv6.
+const WIREGUARD_MTU = 1420;
+
+// The conf with an MTU for its interface where wg-quick would read a wrong one off the sandbox's (path-mtu.ts). One the
+// conf names is the person's, and stays.
+export const wireguardConfFor = (conf: string, interfaceMtu: number | undefined): string => {
+    const named = /^\s*MTU\s*=\s*(\d+)/im.exec(conf)?.[1];
+    const mtu = tunnelMtu(named === undefined ? undefined : Number(named), interfaceMtu, WIREGUARD_MTU);
+    return named !== undefined || mtu === undefined ? conf : conf.replace(/^\s*\[Interface\].*$/im, (header) => `${header}\nMTU = ${mtu}`);
+};
+
 // Conf holds the interface's private key: written 0600 in a 0700 dir, and only its path ever reaches a command line,
 // never the key itself.
 export const writeWireguardConf = async (path: string, conf: string): Promise<void> => {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    await writeFile(path, conf.endsWith("\n") ? conf : `${conf}\n`, { mode: 0o600 });
+    const sized = wireguardConfFor(conf, await outwardMtu());
+    await writeFile(path, sized.endsWith("\n") ? sized : `${sized}\n`, { mode: 0o600 });
 };
 
 export const wireguardDial = async (confPath: string): Promise<void> => {

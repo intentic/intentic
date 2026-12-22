@@ -48,6 +48,7 @@ pub fn status_json(
         "held": status.held,
         "distro": status.distro,
         "network": status.network,
+        "diskReadOnly": status.disk_read_only,
         "pipe": status.pipe,
         "mode": status.mode,
         "hold": status.hold,
@@ -369,6 +370,12 @@ fn print_human_status(kind: Kind, status: &Status) {
                 },
             ));
         }
+        if status.disk_read_only {
+            fields.push((
+                "Disk".to_string(),
+                "can only be read: nothing in any sandbox can write to it".to_string(),
+            ));
+        }
         if let Some(record) = EngineRecord::load() {
             fields.push(("Endpoint".to_string(), record.host));
         }
@@ -394,6 +401,12 @@ fn print_human_status(kind: Kind, status: &Status) {
     if status.held {
         ui::later(&[("start it".to_string(), "ic engine start".to_string())]);
     }
+    if status.disk_read_only {
+        ui::later(&[(
+            "attach the disk again (restarts WSL, Docker Desktop too)".to_string(),
+            "ic engine restart --wsl".to_string(),
+        )]);
+    }
 }
 
 pub fn default_action() -> Result<()> {
@@ -414,6 +427,7 @@ mod tests {
             held: false,
             distro: "intentic-engine".into(),
             network: Some("isolated".into()),
+            disk_read_only: true,
             pipe: Some("npipe:////./pipe/intentic-engine.me".into()),
             mode: Some("whenOpen"),
             hold: Some("closed"),
@@ -433,6 +447,7 @@ mod tests {
         assert_eq!(json["dockerDesktop"], true);
         assert_eq!(json["distro"], "intentic-engine");
         assert_eq!(json["network"], "isolated");
+        assert_eq!(json["diskReadOnly"], true);
         assert_eq!(json["pipe"], "npipe:////./pipe/intentic-engine.me");
         assert_eq!(json["canMove"], true);
         // The move is offered, and Docker Desktop is the person's own to keep running until it happens.

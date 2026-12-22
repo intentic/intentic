@@ -17,6 +17,19 @@ SHARED="/mnt/wsl/${WSL_DISTRO_NAME:-intentic-engine}"
 # as Docker Desktop's name reaches the host (`ic` rewrites a platform on localhost to that name, sandbox-run adds it).
 HOST_ALIAS="169.254.231.1"
 
+# A DISK THAT CAN ONLY BE READ. After an error on the disk (Windows' drive full under it, a detached VHDX) Linux stops
+# writing to it: ext4 goes read-only, or WSL mounts it that way at the next start. dockerd still answers then, and every
+# write in every sandbox fails. Answers the mount it found, and nothing when both can be written. The last line for a
+# folder counts: it is the mount on top.
+read_only_disk() {
+  awk '$2 == "/" || $2 == "/var/lib/docker" { on[$2] = "," $4 "," }
+    END { for (at in on) if (on[at] ~ /,(ro|emergency_ro|shutdown),/) { print at; exit } }' /proc/mounts
+}
+# Looked at before anything below writes, since the log is on the same disk: ic says it from the exit code alone.
+if [ -n "$(read_only_disk)" ]; then
+  exit 6
+fi
+
 mkdir -p /var/run "$TLS_DIR" /var/lib/docker /var/log "$STATE"
 chmod 700 "$TLS_DIR"
 
@@ -31,6 +44,9 @@ if command -v flock >/dev/null 2>&1 && ! flock -n 9; then
   echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') intentic-engine: a keeper is already running; this one ends" >>"$LOG"
   exit 4
 fi
+# Who ic signals: TERM ends the engine in order, USR1 hands it over to the keeper ic has just written (engine/windows.rs).
+echo "$$" >"$STATE/keeper.pid"
+rm -f "$STATE/read-only"
 
 # A log that only grows: the last one is kept, the one before it goes.
 for log in "$LOG" /var/log/intentic-pasta.log /var/log/intentic-forwards.log; do
@@ -41,6 +57,46 @@ done
 
 say() {
   echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') intentic-engine: $*" >>"$LOG"
+}
+
+# `background <name> <function>`: a loop beside the keeper, its pid in $STATE/<name>.pid. The lock is closed in a shell of
+# the loop's own before the loop runs: `<function> 9>&- &` puts fd 9 aside while the function runs, to give it back
+# after, and that copy held the lock for as long as the loop lived. A keeper that was killed then left a lock no other
+# keeper could take, and the engine stayed down until the distro was terminated.
+background() {
+  name="$1"
+  shift
+  ( exec 9>&-; "$@" ) </dev/null >/dev/null 2>&1 &
+  echo "$!" >"$STATE/$name.pid"
+}
+
+# Ends a loop `background` started, and what it is waiting on: a killed shell leaves its child running.
+end_background() {
+  if pid_alive "$STATE/$1.pid" intentic-engine; then
+    loop="$(cat "$STATE/$1.pid")"
+    children="$(pgrep -P "$loop" 2>/dev/null || true)"
+    # shellcheck disable=SC2086
+    kill "$loop" $children 2>/dev/null || true
+  fi
+  rm -f "$STATE/$1.pid"
+}
+
+# A process that runs under the name given (a shell pattern): not a zombie left to be reaped, and not another process
+# the kernel has since handed a recorded pid to.
+running() {
+  [ -r "/proc/$1/stat" ] || return 1
+  [ "$(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -c1)" != "Z" ] || return 1
+  # shellcheck disable=SC2254
+  case "$(cat "/proc/$1/comm" 2>/dev/null || true)" in
+    $2) return 0 ;;
+  esac
+  return 1
+}
+
+# The process a pid file names, when it still runs under the name given.
+pid_alive() {
+  pid="$(cat "$1" 2>/dev/null || true)"
+  [ -n "$pid" ] && running "$pid" "$2"
 }
 
 # cgroup v2 on Alpine without OpenRC: mount if the kernel did not already.
@@ -190,11 +246,51 @@ DOCKERD_ARGS="--host=unix:///var/run/docker.sock --host=tcp://127.0.0.1:${PORT} 
 # floor GC leaves and 80 GB the ceiling it brings the cache back under. In a file of the keeper's own rather than
 # /etc/docker/daemon.json, whose keys dockerd would refuse beside the same ones given as flags here; one a person wrote
 # there is left in charge, as before.
+CONFIG="/etc/intentic-engine/daemon.json"
+write_config() {
+  printf '{"live-restore":%s,"builder":{"gc":{"enabled":true,"defaultReservedSpace":"20GB","defaultMaxUsedSpace":"80GB"}}}\n' "$1" >"$CONFIG"
+}
 if [ ! -f /etc/docker/daemon.json ]; then
-  printf '%s\n' '{"builder":{"gc":{"enabled":true,"defaultReservedSpace":"20GB","defaultMaxUsedSpace":"80GB"}}}' \
-    >/etc/intentic-engine/daemon.json
-  DOCKERD_ARGS="$DOCKERD_ARGS --config-file=/etc/intentic-engine/daemon.json"
+  write_config false
+  DOCKERD_ARGS="$DOCKERD_ARGS --config-file=$CONFIG"
+else
+  CONFIG=""
 fi
+
+# CONTAINERS THAT OUTLIVE DOCKERD (live-restore). Without it a dockerd that crashed took every sandbox with it: the next
+# one found them running, ended them, and `--restart=unless-stopped` did not bring them back. With it they run on, and
+# the dockerd that comes next takes them over.
+# - Only in the engine's own network (isolated() below switches it on). The shared fallback starts dockerd in another
+#   network than the one the containers left running are on, so there it must end them and start them again, which is
+#   what a dockerd without live-restore does.
+# - Not on an engine in swarm mode, where dockerd refuses to start with it.
+keep_containers() {
+  [ -n "$CONFIG" ] || return 0
+  [ ! -s /var/lib/docker/swarm/docker-state.json ] || return 0
+  write_config true
+}
+
+# One request to dockerd on its socket: `engine_api <path>`, headers and body as they come. HTTP/1.0, so the answer is
+# not chunked and dockerd closes after it; shut-none, since it drops a request whose sender has closed its half.
+engine_api() {
+  printf 'GET %s HTTP/1.0\r\n\r\n' "$1" | socat -t 10 - UNIX-CONNECT:/var/run/docker.sock,shut-none 2>/dev/null
+}
+
+# Ends dockerd with every container stopped first, as it does without live-restore, which is switched off for that:
+# dockerd reads the setting again on HUP. One that does not say so within ten seconds is ended as it is.
+end_dockerd_in_order() {
+  if [ -n "$CONFIG" ] && grep -q '"live-restore":true' "$CONFIG"; then
+    write_config false
+    kill -HUP "$1" 2>/dev/null || true
+    waited=0
+    # allow(product-polling): dockerd says nowhere but in its answer that it has read its settings again; asked four times a second, ten seconds at most, once as the engine stops.
+    while [ "$waited" -lt 40 ] && ! engine_api /info | grep -q '"LiveRestoreEnabled":false'; do
+      sleep 0.25
+      waited=$((waited + 1))
+    done
+  fi
+  kill -TERM "$1" 2>/dev/null || true
+}
 
 # ---------------------------------------------------------------------------------------------------------------------
 # THE DISK'S BALLAST (2026-11-03). Every sandbox and every compose project on this engine writes to this distro's one
@@ -234,6 +330,14 @@ keep_disk() {
     full=$((total / 100 * CRITICAL_BELOW_PERCENT))
     [ "$want" -lt "$full" ] && full="$want"
     room=$((total / 100 * LOW_BELOW_PERCENT + want))
+    if [ ! -f "$STATE/read-only" ]; then
+      at="$(read_only_disk)"
+      # Into $STATE, which is memory: `ic engine status` reads it there. The log may be on the disk that stopped.
+      if [ -n "$at" ]; then
+        echo "$at" >"$STATE/read-only"
+        say "the disk under $at can only be read now: nothing on this engine can write until it is attached again"
+      fi
+    fi
     if [ -f "$BALLAST" ]; then
       if [ "$left" -lt "$full" ]; then
         rm -f "$BALLAST" \
@@ -257,16 +361,7 @@ keep_disk() {
 
 start_disk_watch() {
   pid_alive "$STATE/disk.pid" intentic-engine && return 0
-  keep_disk </dev/null >/dev/null 2>&1 9>&- &
-  echo "$!" >"$STATE/disk.pid"
-}
-
-stop_disk_watch() {
-  if pid_alive "$STATE/disk.pid" intentic-engine; then
-    kill "$(cat "$STATE/disk.pid")" 2>/dev/null || true
-  fi
-  rm -f "$STATE/disk.pid"
-  return 0
+  background disk keep_disk
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -327,8 +422,7 @@ start_sound() {
   mkdir -p "$SOUND"
   # A FIFO an earlier keeper's player is gone from would read as one that is served.
   rm -f "$SOUND"/*/sound
-  keep_sound </dev/null >/dev/null 2>&1 9>&- &
-  echo "$!" >"$STATE/sound.pid"
+  background sound keep_sound
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -482,37 +576,63 @@ make_namespace() {
   nsenter -n"$NS" ip link set lo up
 }
 
-# A process that runs under the name given (a shell pattern): not a zombie left to be reaped, and not another process
-# the kernel has since handed a recorded pid to.
-running() {
-  [ -r "/proc/$1/stat" ] || return 1
-  [ "$(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -c1)" != "Z" ] || return 1
-  # shellcheck disable=SC2254
-  case "$(cat "/proc/$1/comm" 2>/dev/null || true)" in
-    $2) return 0 ;;
-  esac
-  return 1
-}
-
-# The process a pid file names, when it still runs under the name given.
-pid_alive() {
-  pid="$(cat "$1" 2>/dev/null || true)"
-  [ -n "$pid" ] && running "$pid" "$2"
-}
-
 pasta_alive() {
   pid_alive "$STATE/pasta.pid" 'pas*'
 }
 
+# THE NETWORK'S PACKET SIZE. pasta reads the namespace's packets one at a time from user space, so what a sandbox sends is
+# as fast as its packets are large. At the usual 1500 bytes pasta also drops some under load, and TCP slows down for
+# each one: a container sent to another computer at 0.05 to 0.5 Gbit/s, and at 7 to 44 with pasta's own 65520 all the
+# way in. pasta re-cuts everything to the real network's size, so nothing larger than that leaves the PC. For networks made
+# from now on; one that exists keeps its size. What a sandbox wraps in UDP itself (a WireGuard or IPsec tunnel) is cut
+# to 1500 by the sandbox (its vpn/ folder), since pasta sends a datagram on in the size it gets.
+MTU=65520
+PASTA="--config-net --netns $NS --runas 0:0 -m $MTU -t none -u none -T none -U none --map-host-loopback $HOST_ALIAS"
+
+# pasta in the foreground of a loop, which so hears it end at once and starts it again: without it the namespace has no
+# way out. One that ends before it was ever up is a PC where it does not work, and ends the loop.
+keep_pasta() {
+  set +e
+  # allow(product-polling): no interval here: each turn waits for pasta itself to end, and the sleep only spaces out one that will not stay up.
+  while :; do
+    rm -f "$STATE/pasta.pid"
+    # shellcheck disable=SC2086
+    pasta -f $PASTA -q -P "$STATE/pasta.pid" -l /var/log/intentic-pasta.log
+    [ -s "$STATE/pasta.pid" ] || return 1
+    say "pasta ended; starting it again"
+    sleep 1
+  done
+}
+
+# --runas 0:0: the namespace is root's, and pasta's default drop to `nobody` could not enter it. No port forwarding of
+# pasta's own in either direction (-t/-u/-T/-U none): the forwards below are loopback-only. Its pid file is written once
+# it serves the namespace; one that fails to set up can hang instead (omen, 2026-10-10), so it gets 30 seconds. One an
+# earlier keeper left running the same way is kept, and with it every connection the sandboxes have open.
 start_pasta() {
-  rm -f "$STATE/pasta.pid"
-  # --runas 0:0: the namespace is root's, and pasta's default drop to `nobody` could not enter it. No port forwarding
-  # of pasta's own in either direction (-t/-u/-T/-U none): the forwards below are loopback-only. pasta returns once
-  # its daemon runs; one that fails to set up can hang instead (omen, 2026-10-10), so it gets 30 seconds.
-  timeout -s KILL 30 pasta --config-net --netns "$NS" --runas 0:0 \
-    -t none -u none -T none -U none \
-    --map-host-loopback "$HOST_ALIAS" \
-    -q -P "$STATE/pasta.pid" -l /var/log/intentic-pasta.log </dev/null >/dev/null 2>&1 9>&-
+  if pasta_alive && pid_alive "$STATE/pasta-loop.pid" intentic-engine && [ "$(cat "$STATE/pasta.how" 2>/dev/null)" = "$PASTA" ]; then
+    return 0
+  fi
+  stop_pasta
+  background pasta-loop keep_pasta
+  waited=0
+  # allow(product-polling): pasta says it is ready by writing its pid file; looked at ten times a second, thirty seconds at most, once as the engine starts.
+  while ! pasta_alive; do
+    if [ "$waited" -ge 300 ] || ! pid_alive "$STATE/pasta-loop.pid" intentic-engine; then
+      stop_pasta
+      return 1
+    fi
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  echo "$PASTA" >"$STATE/pasta.how"
+}
+
+stop_pasta() {
+  end_background pasta-loop
+  if pasta_alive; then
+    kill "$(cat "$STATE/pasta.pid")" 2>/dev/null || true
+  fi
+  rm -f "$STATE/pasta.pid" "$STATE/pasta.how"
 }
 
 # The TCP ports listening inside the namespace on its loopback or on every address, IPv4 and IPv6, as decimal numbers.
@@ -530,14 +650,14 @@ listening_ports() {
 start_forward() {
   port="$1"
   socat -d0 TCP-LISTEN:"$port",bind=127.0.0.1,reuseaddr,fork TCP:127.0.0.1:"$port",netns="$NS_NAME" \
-    </dev/null >/dev/null 2>>/var/log/intentic-forwards.log 9>&- &
+    </dev/null >/dev/null 2>>/var/log/intentic-forwards.log 3>&- 9>&- &
   pid=$!
   echo "$pid" >"$FORWARDS/$port"
   # ::1 too, as Docker publishes on [::] beside 0.0.0.0: a client that tries `localhost` as ::1 first finds it there.
   # Best effort, never retried: a distro without IPv6 loopback just has the 127.0.0.1 one.
   if [ -n "$IPV6_LOOPBACK" ]; then
     socat -d0 TCP6-LISTEN:"$port",bind=[::1],ipv6only=1,reuseaddr,fork TCP:127.0.0.1:"$port",netns="$NS_NAME" \
-      </dev/null >/dev/null 2>/dev/null 9>&- &
+      </dev/null >/dev/null 2>/dev/null 3>&- 9>&- &
     echo "$!" >"$FORWARDS/$port.6"
   fi
   # A port this distro's loopback already has (another distro's server, an older forward) does not bind: tried again in
@@ -554,70 +674,128 @@ recently_failed() {
   [ -f "$FORWARDS/$1.failed" ] && [ $(($(date +%s) - $(cat "$FORWARDS/$1.failed"))) -lt 10 ]
 }
 
-# Rescanned every second: how a port a sandbox publishes appears on Windows, and how one it stops publishing goes.
-# pasta is watched here too, and started again if it ends, since without it the namespace has no way out.
+# WHAT WAKES THE FORWARDS. Every line in this FIFO is a reason to look again:
+# - dockerd's own events, for a port a sandbox publishes or stops publishing. The stream ends with dockerd, and is asked
+#   for again until the next one answers;
+# - a folder made or touched in $SHARED/distros, for a WSL distro just integrated (rootfs/integrate).
+WAKE="$STATE/wake"
+EVENTS='/events?filters=%7B%22event%22%3A%5B%22start%22%2C%22die%22%2C%22connect%22%2C%22disconnect%22%5D%7D'
+ON_HOST_NETWORK='/containers/json?filters=%7B%22network%22%3A%5B%22host%22%5D%7D'
+
+watch_dockerd() {
+  set +e
+  # allow(product-polling): no interval while dockerd runs: each turn reads its event stream until it ends. Without a dockerd it is asked for once a second, for the seconds one takes to come up.
+  while :; do
+    printf 'GET %s HTTP/1.0\r\n\r\n' "$EVENTS" \
+      | socat -t 1000000000 - UNIX-CONNECT:/var/run/docker.sock,shut-none 2>/dev/null >"$WAKE"
+    echo >"$WAKE"
+    sleep 1
+  done
+}
+
+watch_distros() {
+  mkdir -p "$SHARED/distros"
+  inotifyd - "$SHARED/distros:ne" >"$WAKE"
+  return 0
+}
+
+# How a port a sandbox publishes appears on Windows, and how one it stops publishing goes.
+forward_ports() {
+  ports="$(listening_ports || true)"
+  for port in $ports; do
+    if pid_alive "$FORWARDS/$port" socat; then
+      continue
+    fi
+    recently_failed "$port" || start_forward "$port"
+  done
+  for held in "$FORWARDS"/*; do
+    [ -f "$held" ] || continue
+    port="${held##*/}"
+    case "$port" in *.*) continue ;; esac
+    case " $(echo $ports) " in
+      *" $port "*) ;;
+      *)
+        kill "$(cat "$held")" 2>/dev/null
+        pid_alive "$held.6" socat && kill "$(cat "$held.6")" 2>/dev/null
+        rm -f "$held" "$held.6"
+        ;;
+    esac
+  done
+}
+
+# Looks when something wakes it, once more a second later (dockerd reports a container's end before its port is let go),
+# and then not until the next event. Two things have no event, and are looked for at an interval while they last: the
+# ports a container on the engine's own network opens (`--network=host`), every second, and one this distro's loopback
+# already has, every ten.
 keep_forwards() {
   # A loop that must outlast every command in it that fails (a forward already gone when it is stopped, a scan that
   # finds nothing): not one of them ends it.
   set +e
   mkdir -p "$FORWARDS"
-  rm -f "$FORWARDS"/*
+  rm -f "$FORWARDS"/*.failed
   IPV6_LOOPBACK=""
   grep -q '^00000000000000000000000000000001 ' /proc/net/if_inet6 2>/dev/null && IPV6_LOOPBACK=1
-  # allow(product-polling): KEPT FOR NOW, NOT RIGHT: a rescan every second for as long as dockerd runs. Ports published through docker could follow dockerd's /events (socat on its socket), but a host-network container's listener, pasta ending (it daemonizes, so this shell cannot wait on it) and a newly integrated distro's /home have no event this shell can wait on; replacing it needs a run on a real WSL engine first.
+  # Both ways, so the FIFO always has a reader and a writer.
+  exec 3<>"$WAKE"
+  woken=1
+  # allow(product-polling): blocks on the FIFO until an event; an interval only while a host-network container runs (its listeners have no event) or a port could not be bound.
   while :; do
-    ports="$(listening_ports || true)"
-    for port in $ports; do
-      if pid_alive "$FORWARDS/$port" socat; then
-        continue
-      fi
-      recently_failed "$port" || start_forward "$port"
-    done
-    for held in "$FORWARDS"/*; do
-      [ -f "$held" ] || continue
-      port="${held##*/}"
-      case "$port" in *.*) continue ;; esac
-      case " $(echo $ports) " in
-        *" $port "*) ;;
-        *)
-          kill "$(cat "$held")" 2>/dev/null
-          pid_alive "$held.6" socat && kill "$(cat "$held.6")" 2>/dev/null
-          rm -f "$held" "$held.6"
-          ;;
-      esac
-    done
+    forward_ports
     link_homes
-    if ! pasta_alive; then
-      say "pasta ended; starting it again"
-      start_pasta || say "pasta would not start again"
-    fi
     # Forwards stopped above, or ended by themselves, are reaped here rather than left as zombies for days.
     jobs >/dev/null 2>&1
-    sleep 1
+    if [ -n "$woken" ]; then
+      woken=""
+      again=1
+      case "$(engine_api "$ON_HOST_NETWORK")" in *'[{'*) host_network=1 ;; *) host_network="" ;; esac
+    elif [ -n "$host_network" ]; then
+      again=1
+    elif ls "$FORWARDS"/*.failed >/dev/null 2>&1; then
+      again=10
+    else
+      again=""
+    fi
+    if read -r ${again:+-t "$again"} _ <&3; then
+      woken=1
+      # A `docker compose up` is dozens of events within a second: one look answers them all.
+      sleep 0.1
+      while read -r -t 0 _ <&3; do read -r _ <&3; done
+    fi
   done
 }
 
+start_forwards() {
+  rm -f "$WAKE"
+  mkfifo -m 600 "$WAKE" || return 1
+  background forwarding keep_forwards
+  background dockerd-watch watch_dockerd
+  background distros-watch watch_distros
+}
+
+# The loops that end with the keeper whoever comes next. pasta can go on under another one.
+stop_loops() {
+  end_background dockerd-watch
+  end_background distros-watch
+  end_background forwarding
+  end_background disk
+}
+
 stop_helpers() {
-  if pid_alive "$STATE/forwarding.pid" intentic-engine; then
-    kill "$(cat "$STATE/forwarding.pid")" 2>/dev/null || true
-  fi
+  stop_loops
   for held in "$FORWARDS"/*; do
     [ -f "$held" ] || continue
     case "$held" in *.failed) ;; *) pid_alive "$held" socat && kill "$(cat "$held")" 2>/dev/null ;; esac
     rm -f "$held"
   done
-  if pasta_alive; then
-    kill "$(cat "$STATE/pasta.pid")" 2>/dev/null || true
-  fi
-  rm -f "$STATE/forwarding.pid" "$STATE/pasta.pid"
-  stop_disk_watch
+  stop_pasta
 }
 
-# What a keeper that was killed left running: its helpers, and its dockerd, which outlive it and which nothing outside
-# the namespace can reach without it. The lock says no keeper runs now, so they are stopped before this one starts its
-# own (a second dockerd would not start beside the first).
+# What a keeper that was killed left running: its loops, and its dockerd, which outlive it. The lock says no keeper runs
+# now, so they are stopped before this one starts its own (a second dockerd would not start beside the first). The
+# sandboxes go on where that dockerd ran with live-restore, and with pasta (start_pasta) what they have open to the
+# network does too.
 stop_leftovers() {
-  stop_helpers
+  stop_loops
   if pid_alive /var/run/docker.pid dockerd; then
     say "stopping the dockerd an earlier keeper left running"
     kill "$(cat /var/run/docker.pid)" 2>/dev/null || true
@@ -631,7 +809,8 @@ stop_leftovers() {
       kill -KILL "$(cat /var/run/docker.pid)" 2>/dev/null || true
     fi
   fi
-  return 0
+  # A dockerd that was killed leaves its pid file, and the next one refuses to start over a pid that still answers.
+  rm -f /var/run/docker.pid
 }
 
 # What an engine that ran in WSL's shared network before (1.0.0, or a fallback run) left there: its loopback rule, its
@@ -671,28 +850,71 @@ clear_shared() {
   return 0
 }
 
+# dockerd until it is stopped. One that ends by itself after it has run is started again at once, under the containers it
+# left running and on the network it left. One that ends within its first half minute has something the next would meet
+# too, and ends the keeper, which `ic engine start` turns into a sentence.
+LEAST_RUN_SECONDS=30
+DOCKERD=""
+uptime_seconds() {
+  read -r up _ </proc/uptime
+  echo "${up%.*}"
+}
+
+# How far dockerd's and containerd's heaps may grow past what is live before they are collected, in percent. Go's own 100
+# left 82 MB in the two after a few image loads, and this 41, for a tenth more CPU while an image loads and none idle.
+HEAP_GROWTH=40
+
+run_dockerd() {
+  while :; do
+    began="$(uptime_seconds)"
+    # shellcheck disable=SC2086
+    GOGC="$HEAP_GROWTH" nsenter -n"$NS" dockerd $DOCKERD_ARGS --host-gateway-ip="$HOST_ALIAS" --mtu="$MTU" \
+      --default-network-opt=bridge=com.docker.network.driver.mtu="$MTU" </dev/null >>"$LOG" 2>&1 9>&- &
+    DOCKERD=$!
+    # Waited on rather than run in the foreground, so a stop asked of the keeper reaches dockerd at once (a trap waits
+    # for a foreground child), and pasta and the forwards end with it.
+    status=0
+    wait "$DOCKERD" || status=$?
+    [ "$status" -ne 0 ] || return 0
+    ran=$(($(uptime_seconds) - began))
+    [ "$ran" -ge "$LEAST_RUN_SECONDS" ] || return "$status"
+    say "dockerd ended by itself after $ran seconds (exit $status); starting it again, the sandboxes run on"
+  done
+}
+
+# USR1, from `ic engine update`: ic has written the next keeper and Docker's next binaries, and both take over here.
+# dockerd ends and leaves the containers running, pasta stays as it is, and this process becomes the next keeper, which
+# starts the next dockerd. A published port is away for the second or two that takes, since docker-proxy ends with
+# dockerd. A dockerd without live-restore (swarm, a daemon.json of the person's own) would take the containers with it,
+# so ic asks for this only when it has read that this one has it.
+hand_over() {
+  # Caught rather than ignored: what is ignored here stays so through the exec, and the next keeper could not trap it.
+  trap : USR1
+  trap - EXIT INT TERM
+  say "handing over to the keeper ic has just written; the sandboxes run on"
+  stop_loops
+  kill -TERM "$DOCKERD" 2>/dev/null || true
+  wait "$DOCKERD" || true
+  exec "$0" "$PORT"
+}
+
 isolated() {
   ensure_tools || { say "no pasta or socat: running in WSL's shared network"; return 1; }
   [ -c /dev/net/tun ] || { say "no /dev/net/tun: running in WSL's shared network"; return 1; }
-  stop_leftovers
   make_namespace || { say "could not make the network namespace: running in WSL's shared network"; return 1; }
   clear_shared
-  start_pasta || { say "pasta would not start: running in WSL's shared network"; stop_helpers; return 1; }
+  start_pasta || { say "pasta would not start: running in WSL's shared network"; return 1; }
+  start_forwards || { say "could not watch for ports to forward: running in WSL's shared network"; return 1; }
   echo isolated >"$STATE/network"
-  keep_forwards </dev/null >/dev/null 2>&1 9>&- &
-  echo "$!" >"$STATE/forwarding.pid"
+  keep_containers
   start_disk_watch
   start_sound
   say "dockerd in its own network namespace ($NS_NAME), API on 127.0.0.1:$PORT"
-  # shellcheck disable=SC2086
-  nsenter -n"$NS" dockerd $DOCKERD_ARGS --host-gateway-ip="$HOST_ALIAS" </dev/null >>"$LOG" 2>&1 9>&- &
-  DOCKERD=$!
-  # Waited on rather than run in the foreground, so a stop asked of the keeper reaches dockerd at once (a trap waits for
-  # a foreground child), and pasta and the forwards end with it.
   trap 'stop_helpers' EXIT
-  trap 'kill -TERM "$DOCKERD" 2>/dev/null; wait "$DOCKERD" || true; stop_helpers; exit 143' INT TERM
+  trap 'end_dockerd_in_order "$DOCKERD"; wait "$DOCKERD" || true; stop_helpers; exit 143' INT TERM
+  trap 'hand_over' USR1
   status=0
-  wait "$DOCKERD" || status=$?
+  run_dockerd || status=$?
   return "$status"
 }
 
@@ -705,7 +927,20 @@ isolated() {
 #   there flush each other's rules on every start. Its bridge is the sign: docker0 holding an address that is not ours.
 #   This engine then does not start, and says why (exit 3, which `ic engine start` turns into a sentence).
 # ---------------------------------------------------------------------------------------------------------------------
+
+# Containers a dockerd in its own network left running are on a network the shared one is not on. A dockerd without
+# live-restore that finds them alive ends them for good, whatever their restart policy says; found already ended, as
+# after a PC that lost its power, they are started again by it.
+end_containers() {
+  [ -e /sys/fs/cgroup/docker/cgroup.kill ] || return 0
+  echo 1 >/sys/fs/cgroup/docker/cgroup.kill 2>/dev/null || true
+  pkill -KILL -x containerd-shim 2>/dev/null || true
+}
+
 shared() {
+  # What an earlier keeper or an isolated() that did not work out left: neither pasta nor a forward has a use here.
+  stop_helpers
+  end_containers
   rm -f /var/run/intentic-engine.refused
   if ip addr show dev docker0 2>/dev/null | grep -q 'inet ' \
     && ! ip addr show dev docker0 2>/dev/null | grep -q 'inet 192\.168\.239\.1/'; then
@@ -719,13 +954,13 @@ shared() {
   echo shared >"$STATE/network"
   start_disk_watch
   start_sound
-  trap 'stop_disk_watch' EXIT
+  trap 'end_background disk' EXIT
   # A child waited on, not exec'd: the keeper keeps the lock while dockerd runs, and dockerd's own children (containerd's
   # shims outlive it) do not inherit it.
   # shellcheck disable=SC2086
   dockerd $DOCKERD_ARGS </dev/null >>"$LOG" 2>&1 9>&- &
   DOCKERD=$!
-  trap 'kill -TERM "$DOCKERD" 2>/dev/null; wait "$DOCKERD" || true; stop_disk_watch; exit 143' INT TERM
+  trap 'kill -TERM "$DOCKERD" 2>/dev/null; wait "$DOCKERD" || true; end_background disk; exit 143' INT TERM
   status=0
   wait "$DOCKERD" || status=$?
   exit "$status"
@@ -733,6 +968,7 @@ shared() {
 
 # Which network this run uses is decided afresh: a file from an earlier keeper in the same distro session says nothing.
 rm -f "$STATE/network"
+stop_leftovers
 if [ "${INTENTIC_ENGINE_NETWORK:-}" = "shared" ]; then
   shared
 fi

@@ -1053,7 +1053,8 @@ flowchart LR
     and `signIn` (`by`: `app`, `engine` or `none`; `disabledInWindows`). Code: [src/engine/background.rs](src/engine/background.rs).
   - **A VHDX WSL cannot reattach.** If Windows ran out of drive space under the engine disk, WSL can keep a broken
     attachment after `ic engine start` or a plain `ic engine restart`. They try the ordinary start first and report
-    when guest errors match the disk failure. `ic engine restart --wsl` then consents to `wsl --shutdown` and starts
+    when guest errors match the disk failure, or when Linux can only read the disk (`diskReadOnly` in
+    `ic engine status --json`, also seen while the engine runs). `ic engine restart --wsl` then consents to `wsl --shutdown` and starts
     the engine again; before shutdown it requires at least 5 GiB free on the drive containing the VHDX. This restarts
     Docker Desktop and every other WSL distro too. `ic sandbox fix` offers the same machine-wide repair as a consented
     step. Free space first when the drive is nearly full.

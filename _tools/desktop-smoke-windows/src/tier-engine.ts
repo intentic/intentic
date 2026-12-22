@@ -184,6 +184,7 @@ const exerciseEngine = async (harness: Harness, options: EngineTierOptions, env:
             `Windows reaches it at 127.0.0.1:${WEB_PORT}`,
             async () => (await httpStatus(`http://127.0.0.1:${WEB_PORT}/`)) === 200,
         );
+        await updateLeavesContainersRunning(harness, docker, ic);
     } else {
         harness.fail(`the engine would not run ${WEB_IMAGE}`, said(web));
     }
@@ -202,6 +203,31 @@ const exerciseEngine = async (harness: Harness, options: EngineTierOptions, env:
     } else {
         harness.fail(`ic engine remove exited ${removed.code}`, said(removed));
     }
+};
+
+// `ic engine update` hands a running engine over to the next dockerd with its containers running (_hosts/ic/src/engine/
+// in_order.rs). The web container has no restart policy, so an engine that ended it leaves it ended.
+const updateLeavesContainersRunning = async (
+    harness: Harness,
+    docker: (args: readonly string[], timeoutMs?: number) => Promise<RunResult>,
+    ic: (args: readonly string[], timeoutMs: number) => Promise<RunResult>,
+): Promise<void> => {
+    harness.section(`updated while it runs`);
+    const state = () => docker([`inspect`, `-f`, `{{.State.Running}} {{.State.StartedAt}}`, WEB]);
+    const before = await state();
+    const updated = await ic([`engine`, `update`], 10 * 60_000);
+    const after = await state();
+    if (updated.code === 0 && after.stdout.startsWith(`true `) && after.stdout === before.stdout) {
+        harness.pass(`ic engine update left a running container running`);
+    } else {
+        harness.fail(`a container did not run through \`ic engine update\``, `${said(updated)}\nbefore: ${said(before)}\nafter: ${said(after)}`);
+        return;
+    }
+    await harness.untilTrue(
+        30,
+        `its published port answers after the update`,
+        async () => (await httpStatus(`http://127.0.0.1:${WEB_PORT}/`)) === 200,
+    );
 };
 
 // A new engine keeps Docker's data on an XFS disk of its own, where checkouts share their blocks (_hosts/ic/engine/rootfs/

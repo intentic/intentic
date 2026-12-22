@@ -44,6 +44,12 @@ export const interfaceRoutes = async (name: string, table?: string): Promise<str
     return entries.flatMap((entry) => (entry.dst === undefined ? [] : [entry.dst === "default" ? "0.0.0.0/0" : entry.dst]));
 };
 
+// The interface the main table's default route leaves by, "eth0"; undefined without one.
+export const interfaceOfDefaultRoute = async (): Promise<string | undefined> => {
+    const [entry] = await ipJson<IpRouteEntry>(["route", "show", "default"]);
+    return entry?.dev;
+};
+
 // Resolvers currently in effect, read from /etc/resolv.conf as a tunnel's DNS push rewrites it; reported only while
 // that link is up.
 export const activeResolvers = async (): Promise<string[]> => {

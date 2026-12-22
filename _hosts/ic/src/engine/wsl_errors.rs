@@ -37,6 +37,22 @@ pub(crate) fn broken_disk_attachment(said: &str) -> bool {
         .any(|signature| lower.contains(signature))
 }
 
+/// The engine's disk attached, and Linux no longer writing to it (the keeper's exit 6). Kept as one phrase so a start's
+/// sentence is recognized again by `ic engine restart --wsl`, which attaches the disk anew.
+pub(crate) const READ_ONLY_DISK: &str = "the intentic engine's disk can only be read";
+
+/// Whether attaching the engine's disk anew is what `problem` needs.
+pub(crate) fn needs_reattaching(problem: &str) -> bool {
+    broken_disk_attachment(problem) || problem.contains(READ_ONLY_DISK)
+}
+
+/// The sentence for a keeper that found its disk read-only.
+pub(crate) fn read_only_disk_message() -> String {
+    format!(
+        "{READ_ONLY_DISK}, so no sandbox on it could start. Linux stops writing to a disk after an error on it, most often because Windows' drive under it was full. Free some space on that drive if it is short of it, then run `ic engine restart --wsl`, which attaches the disk again (`wsl --shutdown`: Docker Desktop and every other WSL distro restart too). A disk that is still read-only after that needs a repair: https://aka.ms/wsldiskmountrecovery"
+    )
+}
+
 /// Minimum Windows drive space needed to retry a damaged VHDX attachment safely: 5 GiB.
 pub(crate) const MIN_RECOVERY_FREE_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 
@@ -74,6 +90,15 @@ mod tests {
         }
         assert!(!broken_disk_attachment("Wsl/Service/WSAETIMEDOUT"));
         assert!(!broken_disk_attachment("getpwnam(root) failed 2"));
+    }
+
+    #[test]
+    fn a_disk_that_can_only_be_read_is_attached_again_by_the_same_restart() {
+        let said = read_only_disk_message();
+        assert!(said.contains("ic engine restart --wsl"));
+        assert!(needs_reattaching(&said));
+        assert!(needs_reattaching("Wsl/Service/CreateInstance/E_FAIL"));
+        assert!(!needs_reattaching("failed to start daemon: x"));
     }
 
     #[test]

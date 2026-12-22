@@ -6,6 +6,7 @@ import { pollUntil } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { IpsecVpnConfig, VpnConfig } from "@intentic/sandbox-contract/schemas/vpn";
 import { activeResolvers, toolMissing } from "../tunnel/net-probe.js";
+import { outwardMtu, tunnelMtu } from "../tunnel/path-mtu.js";
 import type { VpnDriver, VpnProbe } from "./vpn-driver.js";
 import { connName, IPSEC_INCLUDE_DIR, ipsecConnPath, ipsecSecretsPath, ipsecUpdownPath } from "./vpn-paths.js";
 
@@ -177,6 +178,15 @@ exec ip "$family" route replace $route table 220 mtu lock "$mtu" advmss "$advmss
 `;
 };
 
+// What the connection's networks are capped at where the sandbox's interface takes more than the internet does
+// (tunnel/path-mtu.ts) and the person named no MTU: 1500 less what ESP in UDP adds, with room for the ciphers that pad.
+const IPSEC_MTU = 1400;
+
+export const ipsecSizedFor = (raw: IpsecVpnConfig, interfaceMtu: number | undefined): IpsecVpnConfig => {
+    const mtu = tunnelMtu(raw.mtu, interfaceMtu, IPSEC_MTU);
+    return mtu === undefined ? raw : { ...raw, mtu };
+};
+
 // strongSwan has no drop-in directory for connections; these top-level files' include line is what makes per-connection
 // files work.
 const IPSEC_CONF = `# Written by the intentic sandbox daemon: do not edit by hand.
@@ -292,7 +302,7 @@ export const ipsecFailureHint = (log: string): string | undefined => {
 export const ipsecDriver: VpnDriver = {
     gateway: (raw) => config(raw).server,
     write: async (id, raw) => {
-        const ipsec = config(raw);
+        const ipsec = ipsecSizedFor(config(raw), await outwardMtu());
         await mkdir(IPSEC_INCLUDE_DIR, { recursive: true, mode: 0o700 });
         await writeFile("/etc/ipsec.conf", IPSEC_CONF, { mode: 0o644 });
         await writeFile("/etc/ipsec.secrets", IPSEC_SECRETS, { mode: 0o600 });

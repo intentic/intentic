@@ -44,13 +44,17 @@ pub fn cli_zip_name() -> String {
 /// The engine cache's copy of the static Linux bundle `ic engine update` installs, named by its version for the same
 /// reason.
 pub fn linux_tgz_name() -> String {
-    let version = DOCKER_LINUX_URL
+    format!("docker-linux-{}.tgz", docker_linux_version())
+}
+
+/// The version of that bundle, off its address: what the engine's dockerd is after an update.
+pub fn docker_linux_version() -> &'static str {
+    DOCKER_LINUX_URL
         .rsplit('/')
         .next()
         .and_then(|file| file.strip_prefix("docker-"))
         .and_then(|file| file.strip_suffix(".tgz"))
-        .unwrap_or("pinned");
-    format!("docker-linux-{version}.tgz")
+        .unwrap_or("pinned")
 }
 
 /// `docker compose` for a WSL distro the engine serves (`ic engine wsl enable`).

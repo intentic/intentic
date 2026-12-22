@@ -7,6 +7,7 @@ use intentic_ic_client::engine::{self as kept, EngineRecord, HoldKind, Mode, DIS
 
 use super::background;
 use super::fetch::{self, FetchOutcome};
+use super::in_order;
 use super::install_plan::{self, InstallFacts, InstallStep};
 use super::paths;
 use super::pins;
@@ -44,7 +45,11 @@ pub fn status() -> Status {
         .as_ref()
         .filter(|record| record.is_ours())
         .is_some_and(engine_answers);
-    let network = running.then(|| network_of(&distro)).flatten();
+    let (network, disk_read_only) = if running {
+        keeper_notes_of(&distro)
+    } else {
+        (None, false)
+    };
     let pipe = record
         .as_ref()
         .and_then(|record| record.pipe.clone())
@@ -60,6 +65,7 @@ pub fn status() -> Status {
         held: kept::hold_kind().is_some(),
         distro,
         network,
+        disk_read_only,
         pipe,
         mode: record.is_some().then(|| mode().id()),
         hold: kept::hold_kind().map(HoldKind::id),
@@ -67,9 +73,11 @@ pub fn status() -> Status {
     }
 }
 
-/// What the keeper wrote about the network its dockerd runs in (engine/rootfs/intentic-engine): `isolated` or `shared`.
-fn network_of(distro: &str) -> Option<String> {
-    let (code, said, _) = wsl::run_wsl(
+/// What the keeper wrote about the network its dockerd runs in, and about a disk that can only be read
+/// (in_order.rs `keeper_notes`).
+fn keeper_notes_of(distro: &str) -> (Option<String>, bool) {
+    // `cat` ends with 1 when either file is missing, which the second almost always is.
+    wsl::run_wsl(
         &[
             "-d",
             distro,
@@ -78,12 +86,12 @@ fn network_of(distro: &str) -> Option<String> {
             "--exec",
             "cat",
             "/run/intentic-engine/network",
+            "/run/intentic-engine/read-only",
         ],
         Duration::from_secs(15),
     )
-    .ok()?;
-    let mode = said.trim();
-    (code == 0 && matches!(mode, "isolated" | "shared")).then(|| mode.to_string())
+    .map(|(_, said, _)| in_order::keeper_notes(&said))
+    .unwrap_or_default()
 }
 
 pub fn download_bytes() -> u64 {
@@ -311,17 +319,17 @@ pub fn stop() -> Result<(), String> {
 /// `--stop-timeout`) and dockerd's few after the last.
 const IN_ORDER_LIMIT: Duration = Duration::from_secs(90);
 
-/// Ends dockerd and waits for its keeper, whose lock is free once dockerd has stopped every container and the keeper its
-/// helpers (engine/rootfs/teardown waits the same way). dockerd starts what it stopped this way again at its next start.
-const END_IN_ORDER: &str =
-    "pkill -TERM dockerd; timeout 80 flock /run/intentic-engine/keeper.lock true";
-
-/// Stop, with every container ended by dockerd first. `wsl --terminate` on its own ends the distro's processes where
-/// they stand: a sandbox gets no SIGTERM, so its daemon writes nothing down and its next boot reads a crash. For a stop
-/// somebody planned (`ic engine compact`). An engine that will not end in time is terminated as a plain stop does it.
+/// Stop, with every container ended by dockerd first, for a stop somebody planned (`ic engine compact`).
 pub fn stop_in_order() -> Result<(), String> {
     kept::hold(HoldKind::Stopped, "stopped by `ic engine compact`")?;
     super::relay::stop();
+    end_in_order()
+}
+
+/// The distro stopped, every container in it ended by dockerd first. `wsl --terminate` on its own ends the distro's
+/// processes where they stand: a sandbox gets no SIGTERM, so its daemon writes nothing down and its next boot reads a
+/// crash. An engine that will not end in time is terminated as a plain stop does it.
+fn end_in_order() -> Result<(), String> {
     let distro = distro();
     let _ = wsl::run_wsl(
         &[
@@ -332,7 +340,7 @@ pub fn stop_in_order() -> Result<(), String> {
             "--exec",
             "sh",
             "-c",
-            END_IN_ORDER,
+            in_order::END_IN_ORDER,
         ],
         IN_ORDER_LIMIT,
     );
@@ -462,21 +470,47 @@ pub fn terminate() -> Result<(), String> {
     Ok(())
 }
 
-/// Stop, then start: for an engine that is up and does not answer.
+/// Stop, then start. An engine that answers ends in order, its sandboxes told first; one that is up and does not answer
+/// is terminated, since nothing in it would hear the stop.
 pub fn restart() -> Result<(), String> {
-    terminate()?;
+    end_for_restart()?;
     std::thread::sleep(Duration::from_secs(2));
     start()
+}
+
+fn end_for_restart() -> Result<(), String> {
+    match EngineRecord::load().filter(engine_answers) {
+        Some(record) => {
+            pause_sandboxes(
+                &record,
+                "`ic engine restart` starts the engine over; the sandbox starts again with it.",
+            );
+            end_in_order()
+        }
+        None => terminate(),
+    }
+}
+
+/// Every running sandbox told that the engine goes down on purpose and comes back (compact.rs `pause`). Best effort, and
+/// only on the engine ic's own docker reaches.
+fn pause_sandboxes(record: &EngineRecord, reason: &str) {
+    if !record.is_active() {
+        return;
+    }
+    let target = docker::Target::Intentic(env_of(record));
+    if let Ok(running) = super::compact::running_sandboxes(&target) {
+        super::compact::pause(&running, reason);
+    }
 }
 
 /// Try the normal restart first. Only the explicit `--wsl` option authorizes the machine-wide WSL shutdown needed to
 /// detach a VHDX that Windows could not read after its host drive filled.
 pub fn restart_with_wsl(consent: bool) -> Result<(), String> {
-    terminate()?;
+    end_for_restart()?;
     std::thread::sleep(Duration::from_secs(2));
     match start() {
         Ok(()) => Ok(()),
-        Err(problem) if super::wsl_errors::broken_disk_attachment(&problem) && consent => {
+        Err(problem) if super::wsl_errors::needs_reattaching(&problem) && consent => {
             recover_broken_attachment()
         }
         Err(problem) => Err(problem),
@@ -519,19 +553,96 @@ fn nonempty<'a>(preferred: &'a str, fallback: &'a str) -> &'a str {
     }
 }
 
+/// The engine brought up to this ic's: Docker's binaries, the Windows CLI beside them, and the keeper.
+///
+/// A running engine whose containers can outlive its dockerd (in_order.rs `can_hand_over`) is handed over with every
+/// sandbox running. Any other one ends in order first, its sandboxes told, and starts again after, held down in between so
+/// the desktop app does not start the half of it that is there.
 pub fn update() -> Result<(), String> {
     let mut record =
         EngineRecord::load().ok_or("the intentic engine is not installed on this device.")?;
+    let answers = engine_answers(&record);
+    if answers && hand_over_possible(&record) {
+        ui::detail("the sandboxes keep running while it updates");
+        upgrade_in_place(&mut record)?;
+        return match hand_over(&record) {
+            Ok(()) => {
+                keep_relay(&mut record, false);
+                Ok(())
+            }
+            Err(problem) => {
+                ui::note(&format!(
+                    "the running engine could not be handed over ({problem}); starting it over."
+                ));
+                restart()
+            }
+        };
+    }
     let was_held = kept::hold_kind().is_some();
-    terminate()?;
-    upgrade_in_place(&mut record)?;
+    if !was_held {
+        kept::hold(HoldKind::Stopped, "stopped by `ic engine update`")?;
+    }
+    if answers {
+        pause_sandboxes(
+            &record,
+            "`ic engine update` puts the engine's new version in place; the sandbox starts again with it.",
+        );
+    }
+    let ended = if answers { end_in_order() } else { terminate() };
+    let updated = ended.and_then(|()| upgrade_in_place(&mut record));
     if record.is_active() {
         sync_docker_env(&record);
     }
     if was_held {
-        return Ok(());
+        return updated;
     }
-    start()
+    // Lifts the hold, and brings the sandboxes back also where the update did not work out.
+    let started = start();
+    updated.and(started)
+}
+
+/// Whether the running engine can be handed over (in_order.rs `can_hand_over`); one that cannot say is not.
+fn hand_over_possible(record: &EngineRecord) -> bool {
+    docker::capture_on(
+        &docker::Target::Intentic(env_of(record)),
+        &["info", "--format", in_order::RUNNING_FORMAT],
+        docker::READ_LIMIT,
+    )
+    .is_ok_and(|said| {
+        said.code == Some(0) && in_order::can_hand_over(&said.stdout, pins::docker_linux_version())
+    })
+}
+
+/// The keeper written and the running one asked to give way to it, then the engine waited for.
+fn hand_over(record: &EngineRecord) -> Result<(), String> {
+    write_into_distro(&record.distro, KEEPER_PATH, KEEPER)?;
+    let (code, _, stderr) = wsl::run_wsl(
+        &[
+            "-d",
+            &record.distro,
+            "-u",
+            "root",
+            "--exec",
+            "sh",
+            "-c",
+            in_order::HAND_OVER,
+        ],
+        IN_ORDER_LIMIT,
+    )?;
+    if code != 0 {
+        return Err(nonempty(&stderr, "no new dockerd came up")
+            .trim()
+            .to_string());
+    }
+    let deadline = Instant::now() + START_WAIT;
+    // allow(product-polling): dockerd inside the distro answering on its TCP port has no signal to wait on from Windows; asked once a second after a handover, bounded.
+    while Instant::now() < deadline {
+        if engine_answers(record) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    Err(not_answering(record, START_WAIT, false))
 }
 
 /// The pinned docker binaries into the stopped distro, the pinned CLI beside them, and the record's version: an engine
@@ -930,11 +1041,23 @@ fn install_cli() -> Result<(), String> {
     if code != 0 {
         return Err(stderr);
     }
-    let src = extract.join("docker").join("docker.exe");
-    let copied = std::fs::copy(&src, bin.join("docker.exe"));
+    let staging = bin.join("docker.exe.intentic-part");
+    let placed = std::fs::copy(extract.join("docker").join("docker.exe"), &staging)
+        .and_then(|_| place_exe(&staging, &bin.join("docker.exe")));
     let _ = std::fs::remove_dir_all(&extract);
-    copied.map_err(|error| format!("could not install docker.exe: {error}"))?;
-    Ok(())
+    placed.map_err(|error| format!("could not install docker.exe: {error}"))
+}
+
+/// `staged` as `target`. Windows does not let a program somebody runs be replaced, and an update now leaves `docker logs
+/// -f` and the like running, but it can be renamed: the old one steps aside, to go at the next install.
+fn place_exe(staged: &Path, target: &Path) -> std::io::Result<()> {
+    let aside = target.with_extension("exe.old");
+    let _ = std::fs::remove_file(&aside);
+    if std::fs::rename(staged, target).is_ok() {
+        return Ok(());
+    }
+    std::fs::rename(target, &aside)?;
+    std::fs::rename(staged, target)
 }
 
 const BUILDX_EXE: &str = "docker-buildx.exe";
@@ -1060,6 +1183,8 @@ const KEEPER_REFUSED: i32 = 3;
 /// The keeper exited on purpose: one already runs in the distro (two starts at once, or a start while the first keeper
 /// still brings dockerd up), and the engine is on its way rather than broken.
 const KEEPER_ALREADY_RUNNING: i32 = 4;
+/// The keeper exited on purpose: the engine's disk can only be read, and nothing on it could be started.
+const KEEPER_READ_ONLY: i32 = 6;
 /// wsl.exe's own exit when it could not run the keeper at all, rather than a code of the keeper's: nothing reached the
 /// distro, and its log says nothing. A fresh import's first start answered it once with the distro up a moment before
 /// (the nightly Windows smoke, 2026-11-06, right after `--set-sparse` found the new disk still held), and the same start
@@ -1148,6 +1273,9 @@ fn keeper_ended(record: &EngineRecord, code: Option<i32>) -> String {
 /// Pure: the sentence for a keeper that ended with `code`, from what the distro said (the refusal's owner on its first
 /// line when there was one, then the log's last lines).
 pub(super) fn keeper_sentence(code: Option<i32>, said: &str) -> String {
+    if code == Some(KEEPER_READ_ONLY) {
+        return super::wsl_errors::read_only_disk_message();
+    }
     let mut lines = said.lines();
     let owner = lines.next().unwrap_or_default().trim();
     if code == Some(KEEPER_REFUSED) {
@@ -1348,8 +1476,10 @@ TGZ="$(wslpath -a '{tgz_win}')"
 WORK=/tmp/intentic-engine-update
 rm -rf "$WORK" && mkdir -p "$WORK"
 tar -xzf "$TGZ" -C "$WORK"
+# Beside the old one and moved over it: an engine that is handed over still runs the old one.
 for b in dockerd containerd containerd-shim-runc-v2 runc docker-init docker-proxy; do
-  install -m 755 "$WORK/docker/$b" "/usr/local/bin/$b"
+  install -m 755 "$WORK/docker/$b" "/usr/local/bin/$b.new"
+  mv -f "/usr/local/bin/$b.new" "/usr/local/bin/$b"
 done
 rm -rf "$WORK"
 "#
@@ -1398,6 +1528,9 @@ mod tests {
         assert!(sentence.contains("another Docker engine is running inside WSL"));
         assert!(sentence.contains("172.17.0.1/16"));
         assert!(sentence.contains("systemctl disable --now docker"));
+        let read_only = keeper_sentence(Some(6), "\n");
+        assert!(read_only.contains("can only be read"));
+        assert!(read_only.contains("ic engine restart --wsl"));
         let crashed = keeper_sentence(Some(1), "\nfailed to start daemon: x\n");
         assert!(crashed.contains("exit 1"));
         assert!(crashed.contains("failed to start daemon: x"));

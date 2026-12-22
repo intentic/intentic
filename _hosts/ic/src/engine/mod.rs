@@ -23,6 +23,7 @@ pub fn engine_disk_available() -> Option<u64> {
     }
 }
 pub(crate) mod fetch;
+mod in_order;
 mod install_plan;
 pub mod leave;
 pub mod moves;
@@ -116,6 +117,8 @@ pub struct Status {
     /// The network the running engine's dockerd is in, as its keeper wrote it: `isolated` (a namespace of its own, the
     /// way it runs since 2026-10-10) or `shared` (WSL's, the fallback). None when it is not running.
     pub network: Option<String>,
+    /// The engine's disk went read-only under it: dockerd still answers, and nothing in any sandbox can write.
+    pub disk_read_only: bool,
     /// The named pipe the relay serves the engine on (engine/relay.rs), when it is there now: docker reaches the
     /// engine through it, and over TLS on TCP without it.
     pub pipe: Option<String>,
