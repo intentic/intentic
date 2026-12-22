@@ -12,15 +12,27 @@ restart or recreate it makes of a running sandbox (a fix's restart, `ic sandbox 
 rebuild, a reshape, the probation going back), so a turn a restart cut runs again on the far side of it. `askedAt` is the
 container's own clock, since the daemon compares it with its own. A person who would rather the cut turns wait for them
 passes `--no-resume`, which also withdraws an ask still standing from an earlier restart, as the daemon's own unticked
-box does. */
+box does. A stop leaves no ask, since nobody said it is coming back; `ic sandbox stop --resume` says it is (a planned
+pause: the engine's disk compacted, the PC restarted by a script), and the ask then waits for the start that follows. */
 
 pub const FILE: &str = "/history/restart-resume.json";
 
 static ASKED: AtomicBool = AtomicBool::new(true);
+static PAUSED: AtomicBool = AtomicBool::new(false);
 
 /// `--no-resume`: the restarts of this run leave what they cut for a person.
 pub fn decline() {
     ASKED.store(false, Ordering::SeqCst);
+}
+
+/// `ic sandbox stop --resume`: the stops of this run are pauses, whose cut turns go on at the next start.
+pub fn pause() {
+    PAUSED.store(true, Ordering::SeqCst);
+}
+
+/// Whether this run's stops are pauses.
+pub fn paused() -> bool {
+    PAUSED.load(Ordering::SeqCst)
 }
 
 /// What the file says for this run's restarts: the ask, its moment left for `inside` to fill in, or the empty

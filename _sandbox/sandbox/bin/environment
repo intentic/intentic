@@ -59,7 +59,7 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
                           capability brings (office: LibreOffice and poppler, for \`fileq render\`). Answers at once
                           when this image already bakes it. A pack whose tools nixpkgs has (office) is answered with
                           the \`environment nix add\` for them first (exit 4), as for a tool; --overlay files the pack.
-  environment nix add|remove <attr>… | switch | rollback | list | generations
+  environment nix add|remove <attr>… | switch | rollback | list | generations | clean
                           CLIs and toolchains from nixpkgs in this sandbox's own Nix profile: on PATH at once, kept
                           across image updates, no approval and no rebuild (\`environment nix --help\`).
   environment retire --check [<block>…]

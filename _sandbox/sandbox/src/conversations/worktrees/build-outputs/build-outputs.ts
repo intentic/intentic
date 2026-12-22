@@ -113,7 +113,7 @@ export const findBuildOutputs = async (root: string, depth = 0): Promise<string[
 
 // Ignored, and nothing under it tracked: a directory a repo commits (a fixture named `build`) is never output. Either
 // git read failing reads as "keep": `check-ignore` exits 1 for a path it does not ignore, which is its answer.
-const disposable = async (checkout: string, path: string): Promise<boolean> => {
+export const disposable = async (checkout: string, path: string): Promise<boolean> => {
     const rel = relative(checkout, path);
     const ignored = await defaultGit(checkout, ["check-ignore", "-q", "--", rel]).then(
         () => true,
@@ -169,7 +169,7 @@ const incrementalDirs = async (target: string): Promise<string[]> => {
 };
 
 // A Cargo target by name beside its Cargo.toml, or by Cargo's own tag.
-const isCargoTarget = async (path: string): Promise<boolean> =>
+export const isCargoTarget = async (path: string): Promise<boolean> =>
     (basename(path) === "target" && (await pathExists(join(dirname(path), "Cargo.toml")))) || cargoTagged(path);
 
 // Which part of a build output a pass takes: all of it, or only Cargo's incremental caches.

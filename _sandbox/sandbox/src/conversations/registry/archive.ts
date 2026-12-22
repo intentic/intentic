@@ -344,19 +344,17 @@ export const sweepHeldCheckouts = async (deps: AgentArchiveDeps, now: number, re
 export interface CheckoutReclaimRule {
     readonly due: (agent: AgentSummary) => boolean;
     readonly confirm?: (entry: IsolatedAgent) => Promise<boolean>;
+    // Whose goes first, and how many at most this pass; the board's own order, and every one due, by default (quiet-checkouts.ts).
+    readonly order?: (left: AgentSummary, right: AgentSummary) => number;
+    readonly atMost?: number;
 }
-
-// A runner's checkout of a conversation its parent dispatched to it, quiet that long and settled, waiting on nothing
-// (runners/reclaim/runner-reclaim.ts). Any settled status: a runner never lands, so its cards stay `ready` for good, and
-// what decides is whether the parent already has the work, which the rule's `confirm` asks.
-export const runnerCheckoutByAge = (agent: AgentSummary, now: number, quietMs: number): boolean =>
-    quietMs > 0 && sweepable(agent) && now - agent.updatedAt >= quietMs;
 
 export const sweepQuietCheckouts = async (deps: AgentArchiveDeps, rule: CheckoutReclaimRule, runningJobs: RunningJobs): Promise<string[]> => {
     const reclaimed: string[] = [];
-    for (const agent of deps.agents.list()) {
-        if (!rule.due(agent) || deps.conversations.running(agent.id)) {
-            continue;
+    const due = deps.agents.list().filter((agent) => rule.due(agent) && !deps.conversations.running(agent.id));
+    for (const agent of rule.order === undefined ? due : due.toSorted(rule.order)) {
+        if (reclaimed.length === rule.atMost) {
+            break;
         }
         const entry = deps.agents.entry(agent.id);
         if (entry === undefined || !isIsolated(entry) || (await deps.agentWorktrees.presence(agent.id)) !== "present") {
@@ -476,7 +474,7 @@ export const quietOfSettings = (idleHours: number): BuildOutputQuiet => {
 };
 
 // Settled, and waiting on nothing that would use the checkout's build again: the clock may run.
-const sweepable = (agent: AgentSummary): boolean =>
+export const sweepable = (agent: AgentSummary): boolean =>
     agent.archivedAt === undefined &&
     SETTLED.has(agent.status) &&
     (agent.watches ?? []).length === 0 &&

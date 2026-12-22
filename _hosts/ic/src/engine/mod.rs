@@ -181,8 +181,8 @@ pub fn stamp() -> &'static str {
 
 /// The options every sandbox's and runner's run line gets from this side, beside its labels (connect.rs `stamped_run`,
 /// recreate.rs `stamp_args`, runner.rs `up`): the engine it runs on (`HOST_ENGINE`), its own slug as this computer names
-/// it (`HOST_SANDBOX_SLUG`: how a runner finds itself in the host's reserve file, reserve.json beside the hints), and on
-/// Windows the read-only mount of the host hint folder (host_disk.rs). Stamped afresh on every run, never replayed: a
+/// it (`HOST_SANDBOX_SLUG`: how a sandbox finds itself in the host's reserve file, reserve.json beside the hints), and on
+/// Windows, and in a WSL distro its engine serves, the read-only mount of the host hint folder (host_disk.rs). Stamped afresh on every run, never replayed: a
 /// move between engines or computers is a recreate, and the sandbox then runs on the other one.
 pub fn run_stamps(slug: &str) -> Vec<String> {
     let mut args = vec![
@@ -500,6 +500,12 @@ pub fn restart_with_wsl(consent: bool) -> Result<(), String> {
             restart()
         }
     }
+}
+
+/// Stop with every container ended by dockerd first (windows.rs `stop_in_order`).
+#[cfg(windows)]
+pub fn stop_in_order() -> Result<(), String> {
+    windows::stop_in_order()
 }
 
 pub fn hold() -> Result<(), String> {

@@ -54,6 +54,17 @@ describe("the main checkout's Cargo incremental caches", () => {
         expect(await quiet.free(async () => true)).toBe(1);
     });
 
+    test("go from a repository nested in the workspace too, by its own ignore rules", async () => {
+        crate();
+        execFileSync("git", ["-C", join(work, "integra"), "init", "-q"]);
+        const relief = mainIncrementalRelief({ workspaceRoot: work, historyRoot: history, programs: async () => [] });
+        // Its own repository does not ignore target/ yet, so it is nobody's to take.
+        expect(await relief.free(async () => false)).toBe(0);
+        writeFileSync(join(work, "integra/.gitignore"), "target/\n");
+        expect(await relief.free(async () => false)).toBe(2);
+        expect(existsSync(join(work, "integra/target/debug/incremental"))).toBe(false);
+    });
+
     test("a wrapped rustc is a build too; a shell standing in the crate is not", () => {
         expect(rustBuildRunning([{ argv: ["sccache", "/usr/local/rustup/toolchains/stable/bin/rustc", "--crate-name", "x"] }])).toBe(true);
         expect(rustBuildRunning([{ argv: ["/bin/zsh"], cwd: "/work/integra" }])).toBe(false);

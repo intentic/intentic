@@ -53,7 +53,7 @@ const LONG_IDLE_WINDOWS = 3;
 // still does, it gives back again what came free since (a turn that ended, a tree a line let go).
 const HOST_LOOK_MS = 60_000;
 const HOST_AGAIN_MS = 10 * 60_000;
-// The quiet a checkout needs when the host wants the disk back: none to speak of. archive.ts runnerCheckoutByAge reads 0 as
+// The quiet a checkout needs when the host wants the disk back: none to speak of. quiet-checkouts.ts runnerCheckoutByAge reads 0 as
 // "never", the idle setting's off switch, so the shortest spell it takes instead.
 const AT_ONCE_MS = 1;
 

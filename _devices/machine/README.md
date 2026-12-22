@@ -1514,6 +1514,10 @@ fleet keeper stopped CI, the tenant the owner wants guaranteed, while the runner
   by `HOST_SANDBOX_SLUG`, admits a job only when its expected growth fits the room, and treats a file older than ten
   minutes as no promise. The first read of a run carries ic's kept measurement (`--consumers --kept`), so the file names
   the runners at once. Rejected: one budget per runner. The room is shared, and only the drive says what is left.
+- **Whose share of the disk.** (2026-12-22) The same file names what every sandbox on the engine holds by that measurement
+  (`sandboxes`) and the size of the engine's disk, so each sandbox knows whether it is the one that should clean first
+  (`diskShareOf` in the contract, [sandbox README](../../_sandbox/sandbox/README.md)). Once the engine's disk is under 25%
+  free a measurement a day old is made again in the background, at most every twelve hours, since it walks every volume.
 - **Under the reserve** anyway (an estimate was wrong, or the owner or CI wrote more): ic clears what is nobody's data
   as at least `critical` (`--relieve --relieve-level critical`: all unused build cache and dangling images, never a
   volume) and trims the engine's disk so a sparse VHDX hands the freed blocks back (`--trim`), every ten minutes while it

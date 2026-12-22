@@ -16,7 +16,7 @@ import { namedByProgram, readRunningPrograms, type RunningProgram } from "../../
 import { removeQuietly } from "../build-outputs/build-outputs.js";
 import { warmCheckout, type WarmRequest } from "../build-outputs/warm-checkout.js";
 import type { SeedOutcome } from "../build-outputs/warm-seed.js";
-import { CHECKOUT_WORKERS } from "../lifecycle/checkout-aside.js";
+import { addWorktreeShared } from "../lifecycle/shared-checkout.js";
 import { discoverRepos } from "../../../workspace/layout/repo-discovery.js";
 
 // "BEFORE" IS ONE COMMAND (2026-11-19). To compare their change with what it changed, agents built the old version by
@@ -212,7 +212,7 @@ const standUp = async (ctx: Context, base: Located): Promise<boolean> => {
         // refuses to add a worktree where a missing one is registered.
         // allow(silent-catch): a link prune cannot drop is dropped by the next; the add below says what is wrong.
         await ctx.git(ctx.deps.mainDir(base.repo), ["worktree", "prune"]).catch(() => undefined);
-        await ctx.git(ctx.deps.mainDir(base.repo), [...CHECKOUT_WORKERS, "worktree", "add", "--detach", "-q", base.dir, base.commit]);
+        await addWorktreeShared(ctx.deps.mainDir(base.repo), base.dir, ["--detach", "-q", base.dir, base.commit], ctx.git);
     });
     return true;
 };

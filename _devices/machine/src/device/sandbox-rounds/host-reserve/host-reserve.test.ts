@@ -14,6 +14,7 @@ import {
     newHostReserveState,
     RELIEVE_AGAIN_MS,
     reliefDue,
+    SHARES_STALE_MS,
 } from "./host-reserve.js";
 import type { IcRun } from "../ic-rounds.js";
 
@@ -146,6 +147,12 @@ describe("the reserve", () => {
                 { slug: "runner-omen-runner", bytes: 103 * GB },
             ],
             measuredAt: 9 * HOUR,
+            diskTotalBytes: TOTAL,
+            sandboxes: [
+                { slug: "sandbox-a4ba63bf2aa5", bytes: 430 * GB },
+                { slug: "runner-omen", bytes: 191 * GB },
+                { slug: "runner-omen-runner", bytes: 103 * GB },
+            ],
         });
         expect(run.lines).toEqual([]);
     });
@@ -339,12 +346,15 @@ describe("the engine's own disk", () => {
         state.relievedAt = 0;
         expect(reliefDue(state, "critical", RELIEVE_AGAIN_MS - 1)).toBe(false);
         expect(reliefDue(state, "critical", RELIEVE_AGAIN_MS)).toBe(true);
-        expect(measureDue(state, false, 0)).toBe(false);
-        expect(measureDue(state, true, 0)).toBe(true);
+        expect(measureDue(state, undefined, 0)).toBe(false);
+        expect(measureDue(state, "short", 0)).toBe(true);
         state.measureTriedAt = 0;
-        expect(measureDue(state, true, MEASURE_RETRY_MS - 1)).toBe(false);
+        expect(measureDue(state, "short", MEASURE_RETRY_MS - 1)).toBe(false);
         state.consumersAt = MEASURE_RETRY_MS;
-        expect(measureDue(state, true, MEASURE_RETRY_MS + CONSUMERS_STALE_MS)).toBe(false);
-        expect(measureDue(state, true, MEASURE_RETRY_MS + CONSUMERS_STALE_MS + 1)).toBe(true);
+        expect(measureDue(state, "short", MEASURE_RETRY_MS + CONSUMERS_STALE_MS)).toBe(false);
+        expect(measureDue(state, "short", MEASURE_RETRY_MS + CONSUMERS_STALE_MS + 1)).toBe(true);
+        // For the sandboxes' shares alone, about once a day.
+        expect(measureDue(state, "shares", MEASURE_RETRY_MS + SHARES_STALE_MS)).toBe(false);
+        expect(measureDue(state, "shares", MEASURE_RETRY_MS + SHARES_STALE_MS + 1)).toBe(true);
     });
 });

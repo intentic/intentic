@@ -93,7 +93,8 @@ environment nix add ripgrep cargo-nextest   # declare and switch; a failed build
 environment nix remove cargo-nextest
 environment nix list                        # declared packages, and whether the running generation has each
 environment nix generations                 # every generation with what it carried
-environment nix rollback                    # the previous generation, with its declaration put back
+environment nix rollback                    # the previous generation, with its declaration put back; kept for a day at most
+environment nix clean                       # keep only the current generation, delete what nothing uses (runs daily by itself)
 environment nix switch                      # rebuild from the declaration after editing it by hand
 ```
 
@@ -157,8 +158,8 @@ What to know first:
   then costs its own closure. Measured on an 8-thread machine (2026-12): Rust, Tauri's libraries, clang, a JDK, Flutter
   and an Android SDK with an emulator and one system image came to a 17.5 GB closure and a 20-minute first switch (the
   Android parts are fetched from Google and unpacked locally; everything else comes from the cache). A later switch
-  that only adds a CLI takes under a minute. Old generations stay until someone removes them
-  (`nix-env -p /nix/var/nix/profiles/intentic --delete-generations +5`, then `nix-store --gc`).
+  that only adds a CLI takes under a minute. Once a day `environment nix clean` keeps the current generation alone and deletes
+  every store path nothing uses, a `nix shell`'s one-off packages included; programs already running keep theirs.
 - The drift sweep never drafts an overlay step for what the profile already provides.
 
 ### Moving overlay blocks to Nix

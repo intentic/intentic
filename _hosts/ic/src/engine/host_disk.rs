@@ -185,7 +185,47 @@ pub fn mount_args() -> Vec<String> {
             return vec!["-v".into(), format!("{source}:/run/intentic/host:ro")];
         }
     }
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = windows_hint_dir() {
+        return vec![
+            "-v".into(),
+            format!("{}:/run/intentic/host:ro", dir.display()),
+        ];
+    }
     Vec::new()
+}
+
+/// The same folder for an ic inside a WSL distro the intentic engine serves (`ic engine wsl enable`), whose sandboxes sit
+/// on that engine's disk beside the ones made from Windows. Until 2026-12-22 they got no mount: rog's second largest
+/// sandbox, 258 GB, was made this way and could not learn what share of the disk it held. The engine reads `/mnt/c` as
+/// this distro does. None when `docker` here reaches anything but that engine.
+#[cfg(target_os = "linux")]
+fn windows_hint_dir() -> Option<std::path::PathBuf> {
+    use std::path::Path;
+
+    if std::env::var_os("DOCKER_HOST").is_some_and(|host| !host.is_empty()) {
+        return None;
+    }
+    let engine = Path::new("/mnt/wsl")
+        .join(super::install_distro())
+        .join("docker.sock");
+    let socket = std::fs::read_link("/run/docker.sock").ok()?;
+    (socket == engine)
+        .then(|| hint_dir_among(Path::new("/mnt/c/Users")))
+        .flatten()
+}
+
+/// The one Windows account's hint folder under `users`: None where no account has one, or where two do and nothing here
+/// says which of them the engine is.
+#[cfg(target_os = "linux")]
+fn hint_dir_among(users: &std::path::Path) -> Option<std::path::PathBuf> {
+    let mut found = std::fs::read_dir(users)
+        .ok()?
+        .flatten()
+        .map(|account| account.path().join(".intentic").join("host"))
+        .filter(|dir| dir.join("disk-intentic.json").is_file());
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
 }
 
 pub fn mount_spec() -> Option<String> {
@@ -227,6 +267,28 @@ mod tests {
     use super::*;
 
     const GIB: u64 = 1024 * 1024 * 1024;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_hint_folder_of_the_one_account_with_an_engine_is_found_from_wsl() {
+        let users = tempfile::tempdir().unwrap();
+        let account = |name: &str, engine: bool| {
+            let dir = users.path().join(name).join(".intentic").join("host");
+            std::fs::create_dir_all(&dir).unwrap();
+            if engine {
+                std::fs::write(dir.join("disk-intentic.json"), "{}").unwrap();
+            }
+            dir
+        };
+        std::fs::create_dir_all(users.path().join("Public")).unwrap();
+        account("guest", false);
+        assert_eq!(hint_dir_among(users.path()), None);
+        let mine = account("me", true);
+        assert_eq!(hint_dir_among(users.path()), Some(mine));
+        account("other", true);
+        assert_eq!(hint_dir_among(users.path()), None);
+        assert_eq!(hint_dir_among(&users.path().join("missing")), None);
+    }
 
     #[test]
     fn a_dense_backing_disk_is_capped_by_the_remaining_windows_drive_space() {

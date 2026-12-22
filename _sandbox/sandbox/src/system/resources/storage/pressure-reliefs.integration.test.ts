@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { statePath } from "../../../state-paths.js";
 import { expireLeftovers, leftoversRelief, LEFTOVERS_KEEP_MS } from "./pressure-reliefs.js";
+import { SHELF_BYTES } from "./storage-catalog.js";
 
 let base: string;
 let work: string;
@@ -43,6 +44,27 @@ describe("week-old leftovers", () => {
         expect(existsSync(join(artifacts(), "capture-old"))).toBe(false);
         expect(existsSync(join(artifacts(), "capture-new"))).toBe(true);
         expect(existsSync(join(artifacts(), "attachments/49480a06/photo.png"))).toBe(true);
+    });
+
+    // A capture run added every day kept 78 GB of older ones on the disk (2026-12-22).
+    test("a big folder new runs keep landing in gives up its week-old runs; its new ones, its loose files and a small folder like it stay", async () => {
+        const old = LEFTOVERS_KEEP_MS + 60_000;
+        put(join(artifacts(), "motion/capture-old/0001.png"), old);
+        put(join(artifacts(), "motion/capture-new/0001.png"), 60_000);
+        put(join(artifacts(), "motion/index.html"), old);
+        // Sparse, so a gigabyte costs the test nothing.
+        truncateSync(join(artifacts(), "motion/capture-old/0001.png"), SHELF_BYTES);
+        utimesSync(join(artifacts(), "motion/capture-old/0001.png"), (Date.now() - old) / 1000, (Date.now() - old) / 1000);
+        put(join(artifacts(), "report/img/chart.png"), old);
+        put(join(artifacts(), "report/index.html"), 60_000);
+        put(join(artifacts(), "subagents/sub-old/shot.png"), old);
+        put(join(artifacts(), "subagents/sub-new/shot.png"), 60_000);
+        put(join(artifacts(), "pages/fair-sage-ey2r/1.html"), old);
+        expect(await relief().free(async () => false)).toBe(2);
+        expect(readdirSync(join(artifacts(), "motion")).toSorted()).toEqual(["capture-new", "index.html"]);
+        expect(existsSync(join(artifacts(), "report/img/chart.png"))).toBe(true);
+        expect(readdirSync(join(artifacts(), "subagents"))).toEqual(["sub-new"]);
+        expect(existsSync(join(artifacts(), "pages/fair-sage-ey2r/1.html"))).toBe(true);
     });
 
     test("none goes once the disk has room", async () => {

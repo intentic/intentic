@@ -1965,12 +1965,24 @@ flowchart LR
   `refs/intentic/carried` and `refs/intentic/dropped` markers (`conversations/land/parked-ref-retention.ts`), `/history/trash` past 14 days hourly, checkouts and overlays no
   conversation owns daily (`conversations/worktrees/orphan-checkouts.ts`), every pnpm store the Storage card lists daily,
   never while pnpm runs (`system/resources/storage/package-stores-chore.ts`), full clones on the reference shelf made
-  blobless in place daily (`system/resources/storage/reference-shelf/reference-clones.ts`), and the agents' dockerd's stopped
-  containers, dangling images and build cache past 5 GB daily when it already runs (`capabilities/handlers/docker-prune.ts`).
+  blobless in place daily (`system/resources/storage/reference-shelf/reference-clones.ts`), the agents' dockerd's stopped
+  containers, dangling images and build cache past 5 GB daily when it already runs (`capabilities/handlers/docker-prune.ts`),
+  and the Nix store down to the profile's current generation daily (`environment/nix/nix-clean-chore.ts`, below).
+- The volumes are measured once a week without anyone asking (`system/resources/storage/weekly-scan/storage-scan-chore.ts`,
+  2026-12-22), one folder at a time with a pause after each, so the disk-pressure warning and the Storage card name what
+  holds the disk this week. A scan a person starts takes its place at once and moves the next one a week on.
 - Held conversations (`ready`, `error`, `interrupted`, `conflict`) release their checkout and overlay after
   `heldCheckoutDays` quiet days (7 by default, zero disables), on the hourly archive pass. Work is committed first;
   the branch and board card stay, review and land read the refs, and the next turn restores the checkout. Watches,
   running turns, queued messages and unsent drafts prevent reclaim.
+- At most 25 checkouts stand at once (`CHECKOUT_CAP`, `conversations/registry/quiet-checkouts/quiet-checkouts.ts`, 2026-12-22; this repository's own
+  sandbox stood at 106). Past that the same hourly pass takes back those idle longest, by the same rules and ten at a
+  time, before their `heldCheckoutDays` are up; a zero there turns this off too. Only a conversation quiet for six hours gives its checkout up, so more than 25
+  busy ones all keep theirs.
+- A new checkout shares its files' blocks with the main one where the filesystem can (XFS, Btrfs;
+  `conversations/worktrees/lifecycle/shared-checkout.ts`, 2026-12-22): each file both indexes name the same blob for is
+  cloned, then git hashes them all and writes what is missing or differs. One of this repository (18,000 files) took 15 MB
+  instead of 256 on XFS, in 3.5 s against 1.5. On ext4 it is the same `git worktree add` as before.
 - A runner gives its disk back once its parent stops using it (`runners/reclaim/runner-reclaim.ts`, 2026-12-06: omen's
   two runners held 77 and 41.5 GB on their history volumes and 53 GB in one engine, on a C: drive that ran out). After
   `RUNNER_RECLAIM_HOURS` (24; the parent's, pushed to its runners) with no offloaded
@@ -2097,22 +2109,31 @@ flowchart LR
   conversation asked for a day and nothing runs inside it, or under disk pressure, unheld and least recently used first.
   Nothing is mirrored into a base: a JavaScript base runs its own install there.
 - The disk-pressure watch (`system/resources/storage/disk-pressure.ts`, 2026-11-03) reads the history volume once a
-  minute. Under 15% free it removes settled checkouts' build output
+  minute. Under 15% free (or by its share of the disk, below) it removes settled checkouts' build output
   at once, landed ones first and then the longest idle, until the volume is back over it. Still short, it goes on to
   its reliefs (2026-11-12), in order and only while the disk stays short: the main checkout's
-  Cargo `incremental/` caches (`build-outputs/main-incremental.ts`; none while any Cargo or rustc runs), then base
+  Cargo `incremental/` caches (`build-outputs/main-incremental.ts`; none while any Cargo or rustc runs) and then its whole
+  build profiles nothing built, read or ran for a week (`build-outputs/main-stale-output.ts`, 2026-12-22: 14 GB in four
+  cross-build profiles of one repository, last used six weeks before), both in every repository under the workspace root,
+  nested ones included, then base
   checkouts nothing runs in (`bases/base-checkouts.ts`, made again by the next `base` that asks), then the reference
   shelf's full clones made blobless (`storage/reference-shelf/reference-clones.ts`), then the agents' Docker where its data root shares
   the history volume's filesystem (`capabilities/handlers/docker-storage.ts`: unused build cache, dangling images,
   stopped containers a day old, unused images a week old; never a volume, and never a container of a compose project,
   stopped or not, so no image a stack's containers were made from either; the daily prune spares them the same way), then browser captures and artifacts untouched for a
-  week, oldest first, by the Storage cleaner's own rules (`storage/pressure-reliefs.ts`). The last only where the workspace shares the history volume's
+  week, oldest first, by the Storage cleaner's own rules (`storage/pressure-reliefs.ts`). An artifact folder over 1 GiB is
+  dated run by run, one level down (`storage-catalog.ts` `shelves`, 2026-12-22): new runs landing in it kept a folder of a
+  hundred old ones young for ever. The last only where the workspace shares the history volume's
   filesystem, since freeing a separate disk gives the history volume nothing. Under 10% and under 5% it
   tells the sandbox's owner and maintainers once per level, whatever the threshold, with a push
   (`notifyIfAway` at 10%, `notify` at 5%) and a "disk is nearly full" row at the head of the sandbox's attention
   list, saying what is left, what it removed and what holds the most, with a Clean press; the Windows host disk hint
   (2026-11-22) also clamps this reading and names the limiting drive. It says so again only after
-  the disk has been back over the threshold. `GET /system/disk-pressure` answers from its last reading, and the `disk` runtime
+  the disk has been back over the threshold. Sandboxes on one computer share its disk, so whose cleaning starts first goes
+  by who holds the most (`storage/disk-room/disk-share.ts`, 2026-12-22): one holding more than an equal share of it starts at 20%
+  free, one holding less waits for 10% while another is over, and each cleans back to 15% at least. The shares are the
+  host's own measurement (`HOST_SANDBOX_SLUG` in `/run/intentic/host/reserve.json`); without one, or once it is a week old,
+  15% as before. `GET /system/disk-pressure` answers from its last reading, and the `disk` runtime
   domain says when that moved. Hourly, a Cargo-tagged folder in `/tmp` (an agent's `CARGO_TARGET_DIR`) that no build
   wrote to for a day and that no running process names (argv, cwd or `CARGO_TARGET_DIR`) is removed the same way
   (`conversations/worktrees/build-outputs/tmp-cargo-targets.ts`). Not on archive of the conversation that made it: every Claude
@@ -2355,7 +2376,7 @@ What the smoke run showed (2026-12-21):
 ### The Nix profile (prototype, 2026-12)
 
 The overlay is built FROM the image, so each new image misses every one of its layers and reinstalls the whole
-environment, and any change recreates the container. `environment nix add|remove|switch|rollback|list|generations`
+environment, and any change recreates the container. `environment nix add|remove|switch|rollback|list|generations|clean`
 (`bin/environment-nix.mjs`) keeps CLIs and toolchains from nixpkgs out of the image altogether:
 
 - **The store** is `/nix`, which must be a real mount (Nix refuses a symlinked store). ic mounts a volume of the sandbox's
@@ -2396,7 +2417,9 @@ environment, and any change recreates the container. `environment nix add|remove
   others and the profile symlink flipped; a build that fails leaves the profile and the declaration as they were. Each
   generation carries the declaration it was built from (`share/intentic-environment/`), so `rollback`
   (`nix-env --rollback`) puts it back in the config folder too and the next switch builds what runs. The generation links
-  are the GC roots. Mutations run one at a time under `flock`.
+  are the GC roots. Mutations run one at a time under `flock`. Once a day (`nix-clean-chore.ts`, 2026-12-22)
+  `environment nix clean` deletes every generation but the current one and then what nothing refers to (`nix-store --gc`,
+  which spares what a running process still uses), so `rollback` undoes a change of the last day and no further.
 - **The store is a cache of the declaration**: a start that finds packages declared and either no profile for them (a
   new volume, a store left behind by a move), a profile lacking some of them, or a store whose Nix is another
   processor's (read off its ELF header) runs `environment nix restore` in the background, logged to

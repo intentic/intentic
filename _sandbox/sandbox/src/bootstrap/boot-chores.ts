@@ -7,7 +7,8 @@ import { panelKeyOf } from "@intentic/sandbox-contract/session-names";
 import { dockerPruneChore, pruneRunnerDocker } from "../capabilities/handlers/docker-prune.js";
 import { createDockerStorage } from "../capabilities/handlers/docker-storage.js";
 import { parkedRefRetentionChore } from "../conversations/land/parked-ref-retention.js";
-import { runnerCheckoutByAge, sweepAgedAgents, sweepHeldCheckouts, sweepQuietCheckouts } from "../conversations/registry/archive.js";
+import { sweepAgedAgents, sweepHeldCheckouts, sweepQuietCheckouts } from "../conversations/registry/archive.js";
+import { runnerCheckoutByAge, sweepCheckoutsOverCap } from "../conversations/registry/quiet-checkouts/quiet-checkouts.js";
 import { cargoWarmRoot, retireAllWarmSnapshots } from "../conversations/worktrees/cargo-warm.js";
 import { overlaysRoot } from "../conversations/worktrees/isolation.js";
 import { type BuildOutputReaper, createBuildOutputReaper } from "../conversations/registry/build-output-sweep/build-output-reaper.js";
@@ -25,6 +26,7 @@ import { logsRoot, pruneLogFiles } from "../logs/log-files.js";
 import { type Chore, DAY_MS, HOUR_MS, startChoreClock } from "../system/chore-clock.js";
 import { trashSweepChore } from "../system/resources/storage/trash-sweep.js";
 import { packageStoresChore } from "../system/resources/storage/package-stores-chore.js";
+import { nixCleanChore } from "../environment/nix/nix-clean-chore.js";
 import { referenceClonesChore, referenceClonesRelief } from "../system/resources/storage/reference-shelf/reference-clones.js";
 import { busySessions, coldSessionsChore, type ColdSessionsDeps, sweepColdSessions } from "../sessions/cold-sessions.js";
 import { sharedClaudeStore } from "../sessions/session-store.js";
@@ -32,11 +34,14 @@ import { listedSessionIds } from "../sessions/sessions.js";
 import { readHistorySpace } from "../system/resources/storage/checkout-admission.js";
 import { hostRejection } from "../system/resources/storage/disk-room/disk-room.js";
 import { type PressureRelief, startDiskPressureWatch } from "../system/resources/storage/disk-pressure.js";
-import { readLastStorageScan, resolveStorageRoots } from "../system/resources/storage/disk-storage.js";
+import { reapBelowByShare } from "../system/resources/storage/disk-room/disk-share.js";
+import { activeDiskStorage, readLastStorageScan, resolveStorageRoots } from "../system/resources/storage/disk-storage.js";
+import { storageScanChore } from "../system/resources/storage/weekly-scan/storage-scan-chore.js";
 import { expireLeftovers, leftoversRelief } from "../system/resources/storage/pressure-reliefs.js";
 import { handedBack, runnerReclaimChore } from "../runners/reclaim/runner-reclaim.js";
 import { CHILD_CHECKOUT_IDLE_GRACE_MS, idleChildCheckoutsRelief, retireIdleChildCheckouts } from "../agent/subagents/checkouts/child-checkout-retirement.js";
 import { mainIncrementalRelief } from "../conversations/worktrees/build-outputs/main-incremental.js";
+import { mainStaleOutputRelief } from "../conversations/worktrees/build-outputs/main-stale-output.js";
 import { orphanedOutputsChore } from "../conversations/worktrees/build-outputs/orphaned-outputs.js";
 import { baseCheckoutsOf } from "../conversations/worktrees/bases/base-checkouts.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -174,7 +179,12 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
                       run: async (): Promise<void> => {
                           const { agentRetentionDays, heldCheckoutDays } = await services.sandboxSettings.get();
                           await sweepAgedAgents(services, Date.now(), agentRetentionDays * DAY_MS);
-                          await sweepHeldCheckouts(services, Date.now(), heldCheckoutDays * DAY_MS, (id) => runningJobsOf(services.conversations, id).length);
+                          const runningJobs = (id: string): number => runningJobsOf(services.conversations, id).length;
+                          await sweepHeldCheckouts(services, Date.now(), heldCheckoutDays * DAY_MS, runningJobs);
+                          // Zero is the owner saying no checkout is taken back while its conversation stands: not for their number either.
+                          if (heldCheckoutDays > 0) {
+                              await sweepCheckoutsOverCap(services, Date.now(), runningJobs);
+                          }
                       },
                   },
                   {
@@ -248,6 +258,10 @@ const choresOf = (phase: BootPhase): Chore[] => {
                       prune: (storeDir) => pruneStore(storeDir, logger),
                       logger,
                   }),
+                  // What the disk holds, measured weekly for the pressure warning and the Storage card.
+                  storageScanChore({ storage: activeDiskStorage }),
+                  // The Nix profile down to its current generation, and the store to what something uses.
+                  nixCleanChore({ workspaceRoot: services.workspace.root, logger }),
                   // Full clones on the reference shelf turned blobless, as the skill asks them to be cloned.
                   referenceClonesChore({ roots: () => resolveStorageRoots(services.workspace.root, config.historyRoot), logger }),
                   // Claude sessions nobody touched in a week, compressed in place; every reader thaws one first.
@@ -352,11 +366,16 @@ const buildOutputRelief = (phase: BootPhase): PressureRelief => ({
     },
 });
 
+// One per daemon, as the reaper is: it remembers when it last found nothing to take.
+let staleOutput: PressureRelief | undefined;
+
 // What a short disk gives up besides settled checkouts' build output and child checkouts and leftovers, which the runner
-// reclaim has steps of its own for: the main checkout's Cargo incremental caches, and unused bases, made again by the next
-// `base` that asks for one, warm where a build already ran. Shared by the pressure watch and a runner's host trigger.
+// reclaim has steps of its own for: the main checkout's Cargo incremental caches, its build profiles nobody used for a
+// week, and unused bases, made again by the next `base` that asks for one, warm where a build already ran. Shared by the
+// pressure watch and a runner's host trigger.
 const regenerableReliefs = ({ config, services }: BootPhase): PressureRelief[] => [
     mainIncrementalRelief({ workspaceRoot: services.workspace.root, historyRoot: config.historyRoot }),
+    (staleOutput ??= mainStaleOutputRelief({ workspaceRoot: services.workspace.root, historyRoot: config.historyRoot, now: Date.now })),
     { name: "base checkouts", free: (enough) => baseCheckoutsOf(services).relieve(enough) },
 ];
 
@@ -369,6 +388,7 @@ const startDiskPressure = (phase: BootPhase): (() => void) => {
     const read = () => readHistorySpace(config.historyRoot);
     return startDiskPressureWatch({
         read,
+        reapBelow: () => reapBelowByShare(),
         reap: buildOutputRelief(phase).free,
         reliefs: [
             // A settled child's checkout is safe on its branch and can be restored; return this space before deleting

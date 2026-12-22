@@ -34,6 +34,7 @@ import {
     reserveGbOf,
     restoredRejections,
     runnersOf,
+    sandboxesOf,
     UNMEASURED_TEXT,
     underText,
     withRestored,
@@ -70,6 +71,8 @@ import { type IcRun, lastLine, type Rounds, startRounds } from "../ic-rounds.js"
      is nobody's data for that level (at full the ballast too), and one line names what takes the space and whose it is.
      Docker takes minutes to size every volume, so the line names the last measurement ic kept (`--kept`) and a fresh
      one is made in the background. Back to ok is said once.
+   - WHOSE TURN IT IS TO CLEAN (2026-12-22). The file also carries every sandbox's size on that disk, so one over its equal
+     share cleans first (diskShareOf in the contract; the sandbox's own watch acts on it).
    The `updates --disk` switch turns ic's clearing off for both; the reserve, its rejections and the words stay.
    Linux and macOS hosts are not covered yet: nothing binds the host's folder into their sandboxes. */
 
@@ -84,6 +87,11 @@ export const CONSUMERS_STALE_MS = 6 * 60 * 60_000;
 // A measurement that failed is tried again after this long: one that ran into ic's thirty minutes and was tried again
 // hourly would keep the disk busy half the time it is short.
 export const MEASURE_RETRY_MS = 3 * 60 * 60_000;
+// Each sandbox cleans by its share of the engine's disk (2026-12-22, diskShareOf), which needs the sizes while there is
+// still room to clean in: with less than this left they are measured about once a day, a failed try after half of one.
+const SHARES_BELOW = 0.25;
+export const SHARES_STALE_MS = 24 * 60 * 60_000;
+const SHARES_RETRY_MS = 12 * 60 * 60_000;
 // An ic that refused the reserve's flags (older than 2026-12-08) is asked without them for this long.
 const OLD_IC_MS = 60 * 60_000;
 // The cheap reading answers in a second; a WSL that hangs must not hold the round.
@@ -240,14 +248,26 @@ export const newHostReserveState = (): HostReserveState => ({
 export const reliefDue = (state: HostReserveState, level: DiskLevel, now: number): boolean =>
     level !== "ok" && (rank(level) > rank(state.relieved) || (rank(level) >= rank("critical") && now - state.relievedAt >= RELIEVE_AGAIN_MS));
 
-// Whether to measure what takes the space in the background: something is short (the engine's disk, or the drive under
-// the reserve, whose rejections choose by it), none running, the kept one old or unknown, and no attempt within the
-// retry. Pure.
-export const measureDue = (state: HostReserveState, short: boolean, now: number): boolean =>
-    short &&
+// What asks for the sizes: something is short (the engine's disk, or the drive under the reserve, whose rejections choose
+// by it), or the disk is filling and its sandboxes' shares are asked about; undefined while neither is.
+type MeasureFor = "short" | "shares" | undefined;
+const measureFor = (read: Space, broken: boolean): MeasureFor => {
+    const filling = read.totalBytes > 0 && read.availableBytes / read.totalBytes < SHARES_BELOW;
+    return read.level !== "ok" || broken ? "short" : filling ? "shares" : undefined;
+};
+
+const MEASURE_WAITS = {
+    short: { stale: CONSUMERS_STALE_MS, retry: MEASURE_RETRY_MS },
+    shares: { stale: SHARES_STALE_MS, retry: SHARES_RETRY_MS },
+} as const;
+
+// Whether to measure what takes the space in the background: something asks for it, none running, the kept one old or
+// unknown, and no attempt within the retry. Pure.
+export const measureDue = (state: HostReserveState, why: MeasureFor, now: number): boolean =>
+    why !== undefined &&
     state.measuring === undefined &&
-    now - state.measureTriedAt >= MEASURE_RETRY_MS &&
-    (state.consumersAt === undefined || now - state.consumersAt > CONSUMERS_STALE_MS);
+    now - state.measureTriedAt >= MEASURE_WAITS[why].retry &&
+    (state.consumersAt === undefined || now - state.consumersAt > MEASURE_WAITS[why].stale);
 
 export interface HostReserveDeps {
     readonly run: (args: readonly string[], deadlineMs: number) => Promise<IcRun>;
@@ -284,6 +304,7 @@ const learn = (state: HostReserveState, answer: DiskAnswer | undefined): void =>
     state.consumersAt = answer.consumersAt;
     state.consumers = answer.consumers ?? [];
     state.reserve.runners = runnersOf(answer);
+    state.reserve.sandboxes = sandboxesOf(answer);
     state.reserve.measuredAt = answer.consumersAt;
 };
 
@@ -531,6 +552,7 @@ export const hostReserveRound = async (state: HostReserveState, deps: HostReserv
     state.unwatched = undefined;
     state.unreadableTold = false;
     learn(state, answer);
+    state.reserve.diskTotalBytes = read.totalBytes;
     if (read.level === "ok") {
         settle(state, deps.log, read);
     }
@@ -539,7 +561,7 @@ export const hostReserveRound = async (state: HostReserveState, deps: HostReserv
     if (turn !== undefined) {
         await keepReserve(state, deps, turn, answer?.engine);
     }
-    if (measureDue(state, read.level !== "ok" || state.reserve.broken, deps.now())) {
+    if (measureDue(state, measureFor(read, state.reserve.broken), deps.now())) {
         state.measureTriedAt = deps.now();
         state.measuring = measure(state, deps).finally(() => {
             state.measuring = undefined;

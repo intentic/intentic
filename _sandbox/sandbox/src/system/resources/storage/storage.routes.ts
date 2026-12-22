@@ -9,7 +9,7 @@ import { systemContract } from "@intentic/sandbox-contract/contracts/system.cont
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../../app-env.js";
 import type { Services } from "../../../composition.js";
-import { createDiskStorage, type DiskStorageOptions } from "./disk-storage.js";
+import { createDiskStorage, type DiskStorageOptions, serveDiskStorage } from "./disk-storage.js";
 import { activeDiskPressure } from "./disk-pressure.js";
 import { readRunningPrograms } from "./running-programs.js";
 import { type CheckoutActions, CheckoutActionRefused, checkoutUsageOf } from "./checkout-usage.js";
@@ -36,7 +36,7 @@ export const createStorageRoutes = (
         prune,
     };
     const engine = docker === undefined ? options : { ...options, docker };
-    const storage = createDiskStorage(buildOutputs === undefined ? engine : { ...engine, buildOutputs });
+    const storage = serveDiskStorage(createDiskStorage(buildOutputs === undefined ? engine : { ...engine, buildOutputs }));
     const warnings = async () => {
         const historyDisk = await readHistorySpace(services.config.historyRoot)
             .then((space) => {

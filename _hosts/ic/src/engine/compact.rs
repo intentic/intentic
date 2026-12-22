@@ -10,6 +10,11 @@ const GIB: u64 = 1024 * 1024 * 1024;
 /// Avoid a disruptive compact when the guest has less than this much reclaimable space.
 pub const MIN_RECLAIM_BYTES: u64 = 5 * GIB;
 
+/// What a sandbox's restart intent says of the pause.
+#[cfg(windows)]
+const PAUSE_REASON: &str =
+    "`ic engine compact` gives the engine disk's free space back to Windows; the engine starts again right after.";
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Args {
     pub yes: bool,
@@ -174,7 +179,7 @@ fn run_windows(args: Args) -> Result<Report> {
         format!("Running sandboxes: {}.", running.join(", "))
     };
     let consequence = format!(
-        "The engine will stop while its VHDX is compacted; all workloads on it stop. {names} They should start again when the engine comes back."
+        "The engine will stop while its VHDX is compacted; all workloads on it stop. {names} They start again when the engine comes back, and their agents go on with the turns this cuts."
     );
     if !crate::ui::confirm("Compact the intentic engine disk?", &consequence, args.yes)? {
         return Err(Fail(
@@ -184,7 +189,11 @@ fn run_windows(args: Args) -> Result<Report> {
 
     crate::ui::note("trimming free blocks inside the running engine before compacting its VHDX.");
     fstrim(&record.distro)?;
-    if let Err(stop) = super::stop() {
+    // Told through the docker ic uses, which is this engine only while it is the one in use.
+    if record.is_active() {
+        pause(&running);
+    }
+    if let Err(stop) = super::stop_in_order() {
         return match super::start() {
             Ok(()) => Err(Fail(format!("could not stop the engine for compaction: {stop}"))),
             Err(start) => Err(Fail(format!(
@@ -264,6 +273,22 @@ fn run_windows(args: Args) -> Result<Report> {
     })
 }
 
+/// A PLANNED PAUSE, NOT A CRASH (2026-12-22): every running sandbox is told why it goes down and asked to go on with the
+/// turns this cuts once it is back (sandbox/resume.rs), before the engine ends its containers in order. Compaction used to
+/// terminate the engine under them, so a turn it cut read as a crash. Noted in the ledger like any restart made through ic,
+/// which a probation watch never counts as a crash. Best-effort, as before a restart.
+#[cfg(windows)]
+fn pause(slugs: &[String]) {
+    use crate::sandbox::{container_of, intent, ledger, resume};
+
+    for slug in slugs {
+        let container = container_of(slug);
+        intent::leave(&container, intent::Action::Restart, PAUSE_REASON);
+        resume::ask(&container);
+        ledger::note(slug, ledger::RESTART, false);
+    }
+}
+
 #[cfg(windows)]
 fn guest_used_reading(distro: &str) -> Result<u64> {
     use std::time::Duration;
@@ -301,6 +326,22 @@ fn fstrim(distro: &str) -> Result<()> {
     Ok(())
 }
 
+/// The `wsl.exe` arguments that trim the engine's disk. The applet is named by its full path: `--exec` starts it without a
+/// login shell, on WSL's own PATH, which has no `/sbin` in the engine's Alpine, so a bare `fstrim` ended with "No such
+/// file or directory" and every trim asked for this way did nothing (rog, 2026-12-22). Pure.
+pub(super) fn fstrim_args(distro: &str) -> [&str; 8] {
+    [
+        "-d",
+        distro,
+        "-u",
+        "root",
+        "--exec",
+        "/sbin/fstrim",
+        "-v",
+        "/",
+    ]
+}
+
 /// `fstrim -v /` in the intentic engine's running distro, within `limit`: what it said (`/: 12.3 GiB (…) trimmed`), or
 /// why it did not. Also `ic engine disk --trim`'s (disk.rs).
 #[cfg(windows)]
@@ -308,10 +349,7 @@ pub(super) fn fstrim_said(
     distro: &str,
     limit: std::time::Duration,
 ) -> std::result::Result<String, String> {
-    let (code, stdout, stderr) = super::wsl::run_wsl(
-        &["-d", distro, "-u", "root", "--exec", "fstrim", "-v", "/"],
-        limit,
-    )?;
+    let (code, stdout, stderr) = super::wsl::run_wsl(&fstrim_args(distro), limit)?;
     super::disk::trim_said(code, &stdout, &stderr, limit)
 }
 
@@ -472,6 +510,14 @@ mod tests {
         assert_eq!(
             diskpart_script(r"C:\data\ext4.vhdx"),
             "select vdisk file=\"C:\\data\\ext4.vhdx\"\r\nattach vdisk readonly\r\ncompact vdisk\r\ndetach vdisk\r\nexit\r\n"
+        );
+    }
+
+    #[test]
+    fn a_trim_names_fstrim_by_its_full_path() {
+        assert_eq!(
+            fstrim_args("intentic-engine").join(" "),
+            "-d intentic-engine -u root --exec /sbin/fstrim -v /"
         );
     }
 

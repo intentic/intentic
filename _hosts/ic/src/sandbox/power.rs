@@ -189,10 +189,11 @@ pub(crate) fn run_by_reading(
         Power::Stop => intent::leave(&container, Action::Stop, &asked(power, by)),
         Power::Start => false,
     };
-    // The turns a restart cuts are picked up again by the daemon's next boot (resume.rs).
-    if power == Power::Restart && resume::ask(&container) {
+    // The turns a restart cuts are picked up again by the daemon's next boot, and so are a pause's (resume.rs).
+    if picks_up(power, resume::paused()) && resume::ask(&container) {
         ui::note(&format!(
-            "{slug}'s agents pick up the turns this restart cuts once it is back."
+            "{slug}'s agents pick up the turns this {} cuts once it is back.",
+            power.verb()
         ));
     }
     /* NOTED BEFORE IT IS MADE: the ledger's moment then falls before the daemon start it causes, which is how the
@@ -220,6 +221,16 @@ pub(crate) fn run_by_reading(
     ui::done(&verdict(&slug, power, sidecar.is_some()));
     ui::later(&afterwards(&slug, power));
     Ok(())
+}
+
+/// Whether the turns a power change cuts are asked to go on at the next boot: a restart's always (`--no-resume` turns
+/// the ask into its withdrawal), a stop's only when it was asked for as a pause. Pure.
+fn picks_up(power: Power, paused: bool) -> bool {
+    match power {
+        Power::Restart => true,
+        Power::Stop => paused,
+        Power::Start => false,
+    }
 }
 
 /// What a power change says of itself in the sandbox's restart intent when its caller gave no reason of its own. Pure.
@@ -582,6 +593,16 @@ mod tests {
             assert_eq!(found_of(said, container, tunnel), None, "{said}");
         }
         assert_eq!(env_of(&serde_json::json!({})), "");
+    }
+
+    #[test]
+    fn a_restart_and_a_pause_ask_for_their_cut_turns_and_a_stop_does_not() {
+        for paused in [false, true] {
+            assert!(picks_up(Power::Restart, paused));
+            assert!(!picks_up(Power::Start, paused));
+        }
+        assert!(!picks_up(Power::Stop, false));
+        assert!(picks_up(Power::Stop, true));
     }
 
     #[test]

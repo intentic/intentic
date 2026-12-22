@@ -1,6 +1,7 @@
 import { lstat, opendir } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { join } from "node:path";
+import { sleep } from "@intentic/base/async";
 import { errnoCode } from "@intentic/base/errors";
 
 // A bounded, cancellable walk of one tree that never follows a link and never leaves the filesystem it started on. It
@@ -29,6 +30,8 @@ export interface WalkLimits {
     readonly deadline?: number;
     // Folders read at once; each holds one filesystem call in flight, so this bounds the daemon's share of the pool.
     readonly concurrency?: number;
+    // A pause after each folder, for a walk nobody waits for: the daemon's own thread and the disk go to everything else.
+    readonly restMs?: number;
 }
 
 export interface WalkOutcome {
@@ -100,6 +103,10 @@ export const walkTree = async <T>(root: string, context: T, visitor: TreeVisitor
                 break;
             }
             await visit(join(dir, entry.name), inherited);
+        }
+        if (limits.restMs !== undefined) {
+            // allow(product-polling): rate-limits the walk, waits for nothing.
+            await sleep(limits.restMs);
         }
     };
     await new Promise<void>((resolve, reject) => {

@@ -8,7 +8,7 @@ import {
     type StorageItem,
     type StorageScan,
 } from "@intentic/sandbox-contract/schemas/metrics";
-import { BROWSER_LOCK, type CleanCandidate, inFlight, planClean } from "./clean-plan.js";
+import { BROWSER_LOCK, type CleanCandidate, inFlight, planClean, shelved } from "./clean-plan.js";
 import { namedByProgram, type RunningProgram } from "./running-programs.js";
 import {
     buildOutputClassification,
@@ -20,7 +20,7 @@ import {
     type StorageRootKind,
     type StorageRoots,
 } from "./storage-catalog.js";
-import { abortError, type TreeVisitor, type WalkedFile, walkTree } from "./storage-walk.js";
+import { abortError, type TreeVisitor, type WalkedFile, type WalkLimits, walkTree } from "./storage-walk.js";
 
 // Sizes the sandbox's volumes by category in one bounded walk. Every file counts toward the item its path names, once
 // however many links it has; a cleanable category also works out what a clean would free now, through the plan the
@@ -39,7 +39,11 @@ interface ItemTally {
     // promisor remote, which a pack's `.promisor` marker says.
     objects: number;
     promisor: boolean;
+    // What each folder right below it holds, where the table lets the item be a shelf (storage-catalog.ts SHELF_BYTES).
+    readonly runs: Map<string, RunTally>;
 }
+
+type RunTally = Pick<ItemTally, "bytes" | "freeable" | "newestMs" | "busy">;
 
 interface CategoryTally {
     bytes: number;
@@ -63,6 +67,8 @@ export interface ScanOptions {
     readonly now: () => number;
     readonly budgetMs: number;
     readonly signal: AbortSignal;
+    // How hard the walk may go; the walker's own defaults without it.
+    readonly pace?: Pick<WalkLimits, "concurrency" | "restMs">;
     readonly programs: () => Promise<readonly RunningProgram[]>;
     // Build output inside conversation checkouts: how a folder is recognised as one, and whether a clean may take it now.
     readonly buildOutputs?: BuildOutputLookup;
@@ -83,7 +89,22 @@ export interface BuildOutputLookup {
     readonly reapable: (path: string) => boolean;
 }
 
-const emptyItem = (): ItemTally => ({ bytes: 0, freeable: 0, newestMs: 0, busy: false, folder: false, objects: 0, promisor: false });
+const emptyItem = (): ItemTally => ({ bytes: 0, freeable: 0, newestMs: 0, busy: false, folder: false, objects: 0, promisor: false, runs: new Map() });
+
+const emptyRun = (): RunTally => ({ bytes: 0, freeable: 0, newestMs: 0, busy: false });
+
+const tallyRun = (item: ItemTally, run: string, file: WalkedFile, freeable: number): void => {
+    // A file right on the shelf is no run: only the folders beside it are.
+    if (run === file.path) {
+        return;
+    }
+    const tally = item.runs.get(run) ?? emptyRun();
+    item.runs.set(run, tally);
+    tally.bytes += file.size;
+    tally.freeable += freeable;
+    tally.newestMs = Math.max(tally.newestMs, file.mtimeMs);
+    tally.busy ||= inFlight(file.path);
+};
 
 // A clone's object store, below its own folder, and a pack's marker that its objects came from a promisor remote.
 const OBJECTS = ".git/objects/";
@@ -97,15 +118,21 @@ const topItems = (items: ReadonlyMap<string, ItemTally>): StorageCategoryUsage["
 
 // What an entry clean would take of the items the walk tallied, by the same plan and the same running programs.
 const entryCleanable = (category: StorageCategoryId, items: ReadonlyMap<string, ItemTally>, options: ScanOptions, running: readonly RunningProgram[]) => {
-    const candidates: CleanCandidate[] = [...items].map(([path, item]) => ({
+    const now = options.now();
+    const candidate = (path: string, folder: boolean, tally: RunTally): CleanCandidate => ({
         path,
-        folder: item.folder,
-        bytes: item.bytes,
-        freeable: item.freeable,
-        newestMs: item.newestMs,
-        busy: item.busy || namedByProgram(running, path),
-    }));
-    return planClean(category, candidates, options.roots, options.now()).targets.reduce((total, target) => total + target.freeable, 0);
+        folder,
+        bytes: tally.bytes,
+        freeable: tally.freeable,
+        newestMs: tally.newestMs,
+        busy: tally.busy || namedByProgram(running, path),
+    });
+    const candidates = [...items].flatMap(([path, item]) =>
+        item.runs.size > 0 && shelved(item, removalOf(category)?.keepRecentMs ?? 0, now)
+            ? [...item.runs].map(([run, tally]) => candidate(run, true, tally))
+            : [candidate(path, item.folder, item)],
+    );
+    return planClean(category, candidates, options.roots, now).targets.reduce((total, target) => total + target.freeable, 0);
 };
 
 // Where the owner knows a path to be (`/work`, not the volume it links to), through the root it was walked under.
@@ -243,6 +270,9 @@ export const scanStorage = async (options: ScanOptions): Promise<StorageScan> =>
         item.newestMs = Math.max(item.newestMs, file.mtimeMs);
         item.busy ||= inFlight(file.path);
         item.folder ||= path !== file.path;
+        if (classified.run !== undefined) {
+            tallyRun(item, join(context.base, classified.run), file, freeable);
+        }
         if (removalOf(classified.category)?.unit === "compact") {
             tallyClone(item, relative(path, file.path), freeable);
         }
@@ -286,7 +316,7 @@ export const scanStorage = async (options: ScanOptions): Promise<StorageScan> =>
         if (base === undefined) {
             continue;
         }
-        const outcome = await walkTree(base, { root, base }, visitor, { signal, deadline });
+        const outcome = await walkTree(base, { root, base }, visitor, { signal, deadline, ...options.pace });
         unreadable += outcome.unreadable;
         complete &&= outcome.complete;
     }

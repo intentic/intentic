@@ -307,6 +307,38 @@ pub fn stop() -> Result<(), String> {
     terminate()
 }
 
+/// How long the engine has to end in order before it is ended anyway: each sandbox's own stop (30 seconds, its
+/// `--stop-timeout`) and dockerd's few after the last.
+const IN_ORDER_LIMIT: Duration = Duration::from_secs(90);
+
+/// Ends dockerd and waits for its keeper, whose lock is free once dockerd has stopped every container and the keeper its
+/// helpers (engine/rootfs/teardown waits the same way). dockerd starts what it stopped this way again at its next start.
+const END_IN_ORDER: &str =
+    "pkill -TERM dockerd; timeout 80 flock /run/intentic-engine/keeper.lock true";
+
+/// Stop, with every container ended by dockerd first. `wsl --terminate` on its own ends the distro's processes where
+/// they stand: a sandbox gets no SIGTERM, so its daemon writes nothing down and its next boot reads a crash. For a stop
+/// somebody planned (`ic engine compact`). An engine that will not end in time is terminated as a plain stop does it.
+pub fn stop_in_order() -> Result<(), String> {
+    kept::hold(HoldKind::Stopped, "stopped by `ic engine compact`")?;
+    super::relay::stop();
+    let distro = distro();
+    let _ = wsl::run_wsl(
+        &[
+            "-d",
+            &distro,
+            "-u",
+            "root",
+            "--exec",
+            "sh",
+            "-c",
+            END_IN_ORDER,
+        ],
+        IN_ORDER_LIMIT,
+    );
+    terminate()
+}
+
 pub fn hold() -> Result<(), String> {
     kept::hold(HoldKind::Stopped, "held by `ic engine hold`")?;
     super::relay::stop();

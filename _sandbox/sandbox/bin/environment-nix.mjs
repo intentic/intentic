@@ -24,6 +24,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync,
 import { dirname, join } from "node:path";
 import {
     boot,
+    cleanStore,
     detachedStore,
     ensureNix,
     ensureStore,
@@ -119,9 +120,12 @@ const USAGE = `environment nix — CLIs and toolchains from nixpkgs, kept across
                                    failed build the list is put back as it was
   environment nix remove <attr>…   take packages out of the declaration and switch
   environment nix switch           build the declaration (.intentic/config/nix/) as the profile's next generation
-  environment nix rollback         go back to the previous generation, and put its declaration back
+  environment nix rollback         go back to the previous generation, and put its declaration back; the daily cleanup
+                                   keeps only the current one, so this undoes a change of the last day
   environment nix list             the declared packages, and whether the current generation has each
   environment nix generations      the profile's generations, with what each one carried
+  environment nix clean            keep only the current generation and delete what nothing uses from the store; the
+                                   sandbox runs it once a day
 
 The profile is ${PROFILE}; its bin/ is on PATH in every shell and turn, after Intentic's own commands and before
 Debian's, so a switch reaches them at once. The first use installs Nix into the sandbox's own store at /nix (a few
@@ -401,11 +405,32 @@ const restore = async (config) => {
     await switchCommand(config);
 };
 
+// Whether any generation before `number` is still linked; the numbers need not be next to each other.
+const earlierGeneration = (number) => Array.from({ length: number - 1 }, (_, index) => index + 1).some((earlier) => existsSync(generationLink(earlier)));
+
+// The profile down to its current generation, and the store to what something uses (environment-nix-store.mjs).
+const clean = async () => {
+    refuseDetached();
+    if (!storeAvailable() || !existsSync(join(NIX_BIN, "nix-env"))) {
+        process.stdout.write("No Nix store here yet: nothing to clean.\n");
+        return;
+    }
+    const freed = await cleanStore();
+    const current = currentGeneration();
+    const kept = current === undefined ? "No generation to keep yet" : `Generation ${current} is the only one kept`;
+    process.stdout.write(`${kept}; ${freed ?? "the store holds nothing unused"}.\n`);
+};
+
 const rollback = async (config) => {
     ensureStore();
     const before = currentGeneration();
     if (before === undefined) {
         return die("there is no profile to roll back yet");
+    }
+    if (!earlierGeneration(before)) {
+        return die(
+            `generation ${before} is the only one kept: the daily cleanup (\`environment nix clean\`) removes the ones before it. Change the declaration back with \`environment nix add\` or \`remove\` instead`,
+        );
     }
     await ensureNix();
     await runOrDie(join(NIX_BIN, "nix-env"), ["-p", PROFILE, "--rollback"], "the profile is as it was");
@@ -476,7 +501,7 @@ const generations = async () => {
 
 // Mutations run one at a time across the sandbox: two agents adding at once would each rewrite the list and race on the
 // profile. The command runs again under flock(1) and the second waits for the first.
-const MUTATING = new Set(["add", "remove", "switch", "rollback", "suggest", "restore"]);
+const MUTATING = new Set(["add", "remove", "switch", "rollback", "suggest", "restore", "clean"]);
 
 // NIX BEFORE THE OVERLAY. `environment propose <tool>` asks this first (bin/environment): the nixpkgs package named like
 // the tool, at the workspace's pinned nixpkgs, as "<attr>\t<version>\t<description>" on stdout and exit 0; exit 1 where
@@ -546,7 +571,7 @@ export const nixCommand = async (args, config) => {
     if (verb === "boot") {
         return bootCommand(config);
     }
-    if (!["add", "remove", "switch", "rollback", "list", "generations", "suggest", "restore"].includes(verb)) {
+    if (!["add", "remove", "switch", "rollback", "list", "generations", "suggest", "restore", "clean"].includes(verb)) {
         process.stdout.write(`${USAGE}\n`);
         process.exit(2);
     }
@@ -565,6 +590,8 @@ export const nixCommand = async (args, config) => {
             return suggest(config, rest[0]);
         case "restore":
             return restore(config);
+        case "clean":
+            return clean();
         default:
             return generations();
     }

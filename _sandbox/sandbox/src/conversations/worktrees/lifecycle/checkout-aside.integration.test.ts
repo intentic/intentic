@@ -1,9 +1,11 @@
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { defaultGit, gitInit } from "@intentic/base/git";
+import { join, relative } from "node:path";
+import { pathExists } from "@intentic/base/fs";
+import { defaultGit, gitInit, type GitRunner } from "@intentic/base/git";
 import { createLogger } from "../../../logger.js";
 import { addWorktree } from "./checkout-aside.js";
+import type { Sharing } from "./shared-checkout.js";
 
 const logger = createLogger({ logLevel: "silent", logPretty: false, historyRoot: "" });
 const FILES = 240;
@@ -36,7 +38,7 @@ afterAll(async () => {
     await rm(base, { recursive: true, force: true });
 });
 
-const checkout = async (id: string, cone?: readonly string[]): Promise<string> => {
+const checkout = async (id: string, cone?: readonly string[], sharing?: Sharing): Promise<string> => {
     const target = join(base, id);
     await addWorktree(
         main,
@@ -47,6 +49,7 @@ const checkout = async (id: string, cone?: readonly string[]): Promise<string> =
         { historyRoot: join(base, "history"), logger, id, repo: "app", target },
         cone,
         defaultGit,
+        sharing,
     );
     return target;
 };
@@ -64,6 +67,76 @@ test("a checkout of many files is whole and clean", async () => {
     const target = await checkout("whole");
     await expectKept(target);
     expect((await readdir(join(target, "left", "deep"))).length).toBe(FILES);
+});
+
+// The filesystem under a suite may share no blocks, so the clone is a plain copy here: what is pinned is which files are
+// taken from the main checkout, and that git has the last word on every one.
+const copied = (over: Partial<Sharing> = {}): Sharing & { readonly taken: string[] } => {
+    const taken: string[] = [];
+    return {
+        taken,
+        can: async () => true,
+        clone: async (from, to) => {
+            taken.push(relative(main, from));
+            await copyFile(from, to);
+        },
+        ...over,
+    };
+};
+
+test("where files can share blocks, the main checkout's are taken and the checkout is whole and clean", async () => {
+    const sharing = copied();
+    const target = await checkout("shared", undefined, sharing);
+    await expectKept(target);
+    expect((await readdir(join(target, "left", "deep"))).length).toBe(FILES);
+    // Every plain file, and not the link.
+    expect(sharing.taken).toHaveLength(FILES * 2 + 3);
+    expect(sharing.taken).not.toContain("kept/link");
+});
+
+test("an edit in the main checkout, a file deleted there and one the branch has otherwise all come out as committed", async () => {
+    const committed = await readFile(join(main, "kept/deep/f1.txt"), "utf8");
+    await writeFile(join(main, "kept/deep/f1.txt"), "edited here, not committed\n");
+    await rm(join(main, "kept/deep/f2.txt"));
+    try {
+        const target = await checkout("edited", undefined, copied());
+        expect(await readFile(join(target, "kept/deep/f1.txt"), "utf8")).toBe(committed);
+        await expectKept(target);
+    } finally {
+        await git(main, "checkout", "--", "kept/deep");
+    }
+});
+
+test("a filesystem that refuses every clone costs a few tries, and git writes the files", async () => {
+    let tries = 0;
+    const refusing: Sharing = {
+        can: async () => true,
+        clone: async () => {
+            tries += 1;
+            throw new Error("EOPNOTSUPP");
+        },
+    };
+    await expectKept(await checkout("refused", undefined, refusing));
+    expect(tries).toBeLessThan(60);
+});
+
+test("a checkout that cannot be written leaves nothing behind, as git's own does", async () => {
+    const failing: GitRunner = (dir, args, ...rest) => (args.includes("checkout-index") ? Promise.reject(new Error("No space left on device")) : defaultGit(dir, args, ...rest));
+    const target = join(base, "full");
+    const adding = addWorktree(
+        main,
+        target,
+        "agent/full",
+        await git(main, "rev-parse", "HEAD"),
+        false,
+        { historyRoot: join(base, "history"), logger, id: "full", repo: "app", target },
+        undefined,
+        failing,
+        copied(),
+    );
+    await expect(adding).rejects.toThrow("No space left");
+    expect(await pathExists(target)).toBe(false);
+    expect(await git(main, "worktree", "list")).not.toContain(target);
 });
 
 test("a sparse checkout of many files holds its folders, whole and clean, and nothing else", async () => {

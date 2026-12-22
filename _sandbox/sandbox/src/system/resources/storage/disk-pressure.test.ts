@@ -1,5 +1,6 @@
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
-import { createDiskPressureWatch, type DiskPressureDeps, pressureLevel } from "./disk-pressure.js";
+import { createDiskPressureWatch, type DiskPressureDeps, LOW_BELOW, pressureLevel, REAP_BELOW } from "./disk-pressure.js";
+import { OVER_SHARE_BELOW, reapBelowFor } from "./disk-room/disk-share.js";
 import type { HistorySpace } from "./checkout-space.js";
 
 const TOTAL = 1000;
@@ -67,6 +68,64 @@ test("a watch reads its threshold each tick and reaps until the disk is back ove
     await watch.tick();
     expect(enoughAnswers).toEqual([true]);
     expect(watch.state()).toMatchObject({ level: "ok", freeBytes: 260, reaped: { bytes: 60, checkouts: 1, at: 42 } });
+});
+
+// A sandbox under its share waits for LOW_BELOW while a bigger one cleans (disk-share.ts); once it does start, it goes on to
+// the ordinary line, or it would stop at 10.1%, be back within the minute and tell the owner again each time.
+test("a threshold under the ordinary one only delays the start: the watch then frees up to 15% and tells the owner once", async () => {
+    let space = 120;
+    const told: string[] = [];
+    let reaps = 0;
+    const watch = createDiskPressureWatch({
+        read: async () => at(space),
+        reapBelow: async () => LOW_BELOW,
+        reap: async (enough) => {
+            reaps += 1;
+            while (space < 140 && !(await enough())) {
+                space += 10;
+            }
+            return 1;
+        },
+        lastScan: async () => undefined,
+        tell: async (level) => void told.push(level),
+        changed: () => {},
+        logger: { info: () => {}, warn: () => {} },
+        now: () => 42,
+    });
+    await watch.tick();
+    expect({ reaps, level: watch.state().level }).toEqual({ reaps: 0, level: "ok" });
+    space = 90;
+    await watch.tick();
+    // Past the 10% it started at, and still short of 15%.
+    expect({ reaps, space, level: watch.state().level }).toEqual({ reaps: 1, space: 140, level: "reaping" });
+    expect(told).toEqual([]);
+});
+
+test("the owner is told again only once the disk was back over 15%, whatever line this sandbox starts at", async () => {
+    let space = 90;
+    const told: string[] = [];
+    const watch = createDiskPressureWatch({
+        read: async () => at(space),
+        reapBelow: async () => LOW_BELOW,
+        reap: async () => 0,
+        lastScan: async () => undefined,
+        tell: async (level) => void told.push(level),
+        changed: () => {},
+        logger: { info: () => {}, warn: () => {} },
+        now: () => 42,
+    });
+    for (space of [90, 105, 90, 160, 90]) {
+        await watch.tick();
+    }
+    expect(told).toEqual(["low", "low"]);
+});
+
+test("who starts cleaning first follows from each sandbox's share, and nothing measured is the ordinary line", () => {
+    expect(reapBelowFor({ over: true, othersOver: true })).toBe(OVER_SHARE_BELOW);
+    expect(reapBelowFor({ over: true, othersOver: false })).toBe(OVER_SHARE_BELOW);
+    expect(reapBelowFor({ over: false, othersOver: true })).toBe(LOW_BELOW);
+    expect(reapBelowFor({ over: false, othersOver: false })).toBe(REAP_BELOW);
+    expect(reapBelowFor(undefined)).toBe(REAP_BELOW);
 });
 
 // Checkouts' build output first; then each relief in order, only while the disk is still short, and none after it has room.

@@ -86,6 +86,80 @@ enable_swap_limits() {
 }
 enable_swap_limits
 
+# ---------------------------------------------------------------------------------------------------------------------
+# THE DATA DISK (2026-12-22). WSL mounts a distro's own disk as ext4 and nothing else ("ext4" is a constant in WSL's
+# WslCoreVm.cpp), and ext4 cannot share one block between two files. XFS can, and a sandbox makes a full checkout of every
+# repository for every conversation, nearly all of it bytes its main checkout holds already: on XFS one of this
+# repository takes 15 MB instead of 256 (conversations/worktrees/lifecycle/shared-checkout.ts in the daemon). So a NEW
+# engine keeps Docker's data and the ballast on an XFS filesystem of its own, in one sparse file on the distro's disk.
+#
+# - Only an engine whose data root is still empty gets one. An engine that holds anything keeps it on ext4, untouched.
+# - The file is as long as what a process may still write to the disk it lies on, less DATA_DISK_SPARE_KIB, and nothing
+#   else in this distro grows: so XFS runs out before the disk under it does, and says "no space" where it would
+#   otherwise meet a write it cannot place and shut itself down.
+# - `discard`: what XFS frees is punched out of the file at once, so the disk under it, and the trim that hands it back
+#   to Windows, see it. Direct I/O on the loop device, so a page is cached once and not twice.
+# - The loop device ends with the mount (autoclear, which `mount -o loop` asks for): one left behind would hold the
+#   distro's disk after the distro is gone. Where an earlier run's is still there, that one is mounted again: a second
+#   device over the same file would be a second writer.
+# - Where the disk was made and cannot be mounted, the engine does not start. dockerd on the empty folder underneath
+#   would come up with no sandbox on it, and make new data there.
+# INTENTIC_ENGINE_DATA=ext4 in the keeper's environment keeps a new engine on ext4.
+# ---------------------------------------------------------------------------------------------------------------------
+DOCKER_DATA="${INTENTIC_ENGINE_DOCKER_DATA:-/var/lib/docker}"
+KEPT="${INTENTIC_ENGINE_KEPT:-/var/lib/intentic-engine}"
+DATA_DISK="${INTENTIC_ENGINE_DATA_DISK:-/var/lib/intentic-data.xfs}"
+DATA_MOUNT="${INTENTIC_ENGINE_DATA_MOUNT:-/mnt/intentic-data}"
+DATA_DISK_SPARE_KIB=4194304
+DATA_DISK_MIN_KIB=33554432
+
+make_data_disk() {
+  [ "${INTENTIC_ENGINE_DATA:-}" != "ext4" ] || return 1
+  command -v mkfs.xfs >/dev/null 2>&1 || return 1
+  [ -z "$(ls -A "$DOCKER_DATA" 2>/dev/null)" ] || return 1
+  left="$(df -Pk "${DATA_DISK%/*}" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+  case "$left" in '' | *[!0-9]*) return 1 ;; esac
+  size=$((left - DATA_DISK_SPARE_KIB))
+  [ "$size" -ge "$DATA_DISK_MIN_KIB" ] || return 1
+  # Under another name until it is whole: a keeper stopped halfway makes it again.
+  rm -f "$DATA_DISK.new"
+  if truncate -s "$((size * 1024))" "$DATA_DISK.new" && mkfs.xfs -q -m reflink=1 "$DATA_DISK.new" >>"$LOG" 2>&1 \
+    && mount_data_disk "$DATA_DISK.new"; then
+    mv "$DATA_DISK.new" "$DATA_DISK"
+    say "made the data disk $DATA_DISK, $((size / 1048576)) GiB of XFS"
+    return 0
+  fi
+  rm -f "$DATA_DISK.new"
+  say "could not make an XFS data disk here: Docker's data stays on the distro's own disk"
+  return 1
+}
+
+mount_data_disk() {
+  mkdir -p "$DATA_MOUNT"
+  held="$(losetup -n -O NAME -j "$1" 2>/dev/null | head -n 1)"
+  if [ -n "$held" ]; then
+    mount -t xfs -o discard "$held" "$DATA_MOUNT" 2>>"$LOG"
+    return
+  fi
+  mount -t xfs -o loop,discard "$1" "$DATA_MOUNT" 2>>"$LOG" || return 1
+  losetup --direct-io=on "$(losetup -n -O NAME -j "$1" | head -n 1)" 2>>"$LOG" || true
+}
+
+# Docker's data root and the ballast's folder are both on it, under the names everything knows them by.
+use_data_disk() {
+  mountpoint -q "$DOCKER_DATA" && return 0
+  [ -f "$DATA_DISK" ] || make_data_disk || return 0
+  mountpoint -q "$DATA_MOUNT" || mount_data_disk "$DATA_DISK" || return 1
+  mkdir -p "$DATA_MOUNT/docker" "$DATA_MOUNT/kept" "$DOCKER_DATA" "$KEPT"
+  chmod 710 "$DATA_MOUNT/docker"
+  mount --bind "$DATA_MOUNT/kept" "$KEPT" 2>>"$LOG" && mount --bind "$DATA_MOUNT/docker" "$DOCKER_DATA" 2>>"$LOG"
+}
+
+if ! use_data_disk; then
+  say "the data disk $DATA_DISK is there and could not be mounted: not starting without the sandboxes on it"
+  exit 5
+fi
+
 if [ ! -f "$TLS_DIR/server-cert.pem" ]; then
   say "TLS material missing in $TLS_DIR — run ic engine install on Windows first."
   exit 1

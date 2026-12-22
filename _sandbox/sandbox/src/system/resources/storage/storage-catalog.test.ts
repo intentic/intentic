@@ -49,6 +49,22 @@ describe("classifyStoragePath", () => {
             category: "artifacts",
             item: `${artifacts}/acceptance`,
         });
+        // A subagent's folder is an artifact of its own, whatever its siblings are writing; a chat's pages are the conversation's.
+        expect(classifyStoragePath("workspace", `${artifacts}/subagents`)).toMatchObject({ category: "artifacts", unit: false });
+        expect(classifyStoragePath("workspace", `${artifacts}/subagents/sub-flag-8a98/shots/1.png`)).toMatchObject({
+            category: "artifacts",
+            item: `${artifacts}/subagents/sub-flag-8a98`,
+        });
+        expect(classifyStoragePath("workspace", `${artifacts}/pages/fair-sage-ey2r/1.html`).category).toBe("conversations");
+        // A project's own folder is one artifact, and may be a shelf of runs: the folder below it is told apart.
+        expect(classifyStoragePath("workspace", `${artifacts}/motion`)).toEqual({ category: "artifacts", item: `${artifacts}/motion`, unit: true, settled: false });
+        expect(classifyStoragePath("workspace", `${artifacts}/motion/capture-dodge`)).toEqual({
+            category: "artifacts",
+            item: `${artifacts}/motion`,
+            run: `${artifacts}/motion/capture-dodge`,
+            unit: false,
+            settled: true,
+        });
         // A folder of generated images is not one artifact: each image is.
         expect(classifyStoragePath("workspace", `${artifacts}/imagegen`)).toMatchObject({ category: "artifacts", unit: false });
         expect(classifyStoragePath("workspace", `${artifacts}/imagegen/ig_1.png`)).toMatchObject({ category: "artifacts", unit: true });

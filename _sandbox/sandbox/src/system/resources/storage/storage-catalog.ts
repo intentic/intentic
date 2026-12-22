@@ -77,7 +77,16 @@ export interface StoragePathRule {
     readonly depth: number;
     // Nothing at or below the prefix is ever removed, whichever rule classifies it: credentials, conversation records, live checkouts.
     readonly protected?: true;
+    // An item here may be a shelf: a folder someone keeps adding runs to, whose runs (the folders right below it) are aged
+    // and removed one by one once it holds SHELF_BYTES.
+    readonly shelves?: true;
 }
+
+// SHELVES (2026-12-22). An entry is aged by the newest file anywhere in it, which is right for a page with its images and
+// wrong for a folder every run adds to: one sandbox's `artifacts/motion` held 78 GB of capture runs, 67 GB of it older than a
+// week, and `artifacts/subagents` 63 GB, all of it, and neither could go while one new run a day kept the folder young. A
+// folder under this size is one thing (a page and its images are a few hundred MB at most) and still goes whole or stays.
+export const SHELF_BYTES = 1024 ** 3;
 
 // A folder as a rule spells one: root-relative, with the trailing slash that keeps it off a sibling file's name.
 const folder = (path: string): string => `${path}/`;
@@ -168,9 +177,14 @@ const PATH_RULES: readonly StoragePathRule[] = [
     { root: "workspace", prefix: folder(dirname(stateRelPath(".intentic/identity/members.json"))), category: "state", depth: 0, protected: true },
     { root: "workspace", prefix: folder(dirname(stateRelPath(".intentic/config/settings.json"))), category: "state", depth: 0, protected: true },
     { root: "workspace", prefix: SESSIONS, category: "conversations", depth: 1, protected: true },
-    { root: "workspace", prefix: folder(stateRelPath(".intentic/records/artifacts/")), category: "artifacts", depth: 1 },
+    { root: "workspace", prefix: folder(stateRelPath(".intentic/records/artifacts/")), category: "artifacts", depth: 1, shelves: true },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/records/artifacts/", "imagegen")), category: "artifacts", depth: 1 },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/records/artifacts/", "workflow-runs")), category: "artifacts", depth: 1 },
+    // One folder per subagent (agent/subagents/starting/child-preamble.ts childArtifactsDir).
+    { root: "workspace", prefix: folder(stateRelPath(".intentic/records/artifacts/", "subagents")), category: "artifacts", depth: 1 },
+    // Pages drawn in a chat, which read back as long as their conversation does and are purged with it
+    // (sessions/conversation-purge.ts), so they are never a leftover to age.
+    { root: "workspace", prefix: folder(stateRelPath(".intentic/records/artifacts/", "pages")), category: "conversations", depth: 0, protected: true },
     { root: "workspace", prefix: folder(ATTACHMENTS_DIR), category: "conversations", depth: 0, protected: true },
     // A loop's memory between rounds, which a running loop reads back.
     { root: "workspace", prefix: folder(LOOP_DIR), category: "conversations", depth: 0, protected: true },
@@ -218,6 +232,8 @@ export interface StorageClassification {
     readonly item: string;
     // Whether the path IS one item, the unit an entry clean removes, rather than a folder that holds several.
     readonly unit: boolean;
+    // Where the item may be a shelf: the entry right below it that this path is or lies in, a run when it is a folder.
+    readonly run?: string;
     // Whether every path below classifies the same, category and item both, so a walk can stop asking.
     readonly settled: boolean;
 }
@@ -237,7 +253,16 @@ export const classifyStoragePath = (root: StorageRootKind, rel: string): Storage
     const path = segments(rel);
     const item = path.slice(0, Math.max(depth, segments(rule.prefix).length)).join("/");
     const nested = PATH_RULES.some((other) => other.root === root && other.prefix.startsWith(`${rel}/`));
-    return { category: rule.category, item, unit: path.length === depth, settled: path.length >= depth && !nested };
+    const run = rule.shelves === true && path.length > depth ? path.slice(0, depth + 1).join("/") : undefined;
+    // An item that may be a shelf still tells its runs apart, so it settles one folder further down.
+    const settledAt = depth + (rule.shelves === true ? 1 : 0);
+    return {
+        category: rule.category,
+        item,
+        unit: path.length === depth,
+        settled: path.length >= settledAt && !nested,
+        ...(run === undefined ? {} : { run }),
+    };
 };
 
 export const isProtectedStoragePath = (root: StorageRootKind, rel: string): boolean =>

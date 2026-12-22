@@ -48,7 +48,9 @@ flowchart LR
   moves the data to a trash that `restore` brings back and `purge` empties early. Before any restart or recreate of a
   running sandbox ic writes the daemon's resume ask (`/history/restart-resume.json`, `{"askedAt": <ms>}` on the
   container's clock, `resume.rs`), so the agent turns it cuts run again after it; `--no-resume` on `update`, `rollback`,
-  `rebuild`, `dev`, `reshape`, `shape`, `start` and `restart` leaves them for a person (2026-10-05). Before it stops,
+  `rebuild`, `dev`, `reshape`, `shape`, `start` and `restart` leaves them for a person (2026-10-05). A stop leaves no ask,
+  since nothing says the sandbox is coming back; `ic sandbox stop --resume` (2026-12-22) says it is, for a pause somebody
+  planned, and the next start within two hours goes on with the turns it cut. Before it stops,
   restarts or recreates a sandbox (a power verb, a swap, a sleep, a connect `--replace`, the probation going back, a
   fix's repair, a repair that restarts the engine) ic also says why on its volume, within three seconds and never at the
   act's expense: `/history/logs/restart-intent.json` (`intent.rs`: `at` as ISO-8601 UTC, `by` `ic` or `keeper`, `host`,
@@ -1051,7 +1053,8 @@ flowchart LR
     step. Free space first when the drive is nearly full.
   - **Compacting the engine disk.** `ic engine compact` measures the guest's used blocks and the VHDX's allocated size, and skips
     an estimated reclaim below 5 GiB unless `--force` is passed. It trims the running guest, then asks before stopping
-    the engine and its workloads (or accepts `--yes`). Once the VHDX is released it uses DiskPart's read-only attach and
+    the engine and its workloads (or accepts `--yes`). The stop is a pause: containers end in order and each sandbox's
+    agents go on with the turns it cut once the engine is back. Once the VHDX is released it uses DiskPart's read-only attach and
     compact steps through one administrator prompt; `--wsl` consents to `wsl --shutdown` if WSL still holds the file,
     restarting Docker Desktop and every other distro. `--json` returns the before/after VHDX size and Windows drive
     free space for a machine agent. It uses DiskPart on Windows Home, which does not include Optimize-VHD.

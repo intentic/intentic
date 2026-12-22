@@ -25,11 +25,15 @@ import type { RunningProgram } from "./running-programs.js";
 
 // Long enough for a million files on a busy volume; a scan that runs out answers `partial` rather than never.
 const SCAN_BUDGET_MS = 120_000;
+// A scan nobody waits for (storage-scan-chore.ts): one folder at a time with a pause after each, and as long as that takes.
+const GENTLE_BUDGET_MS = 45 * 60_000;
+const GENTLE_PACE = { concurrency: 1, restMs: 1 } as const;
 
 export interface DiskStorage {
     readonly report: () => Promise<StorageReport>;
-    // Joins the scan in flight, or starts one; resolves once it ends, with the previous result if it was cancelled.
-    readonly scan: () => Promise<StorageReport>;
+    // Joins the scan in flight, or starts one; resolves once it ends, with the previous result if it was cancelled. A
+    // `gentle` one runs in the background unseen, and gives way to one a person asks for meanwhile.
+    readonly scan: (how?: { readonly gentle?: boolean }) => Promise<StorageReport>;
     readonly cancel: () => void;
     readonly clean: (category: StorageCategoryId) => Promise<StorageCleanResult | "not cleanable" | "already cleaning">;
 }
@@ -67,11 +71,30 @@ const lastScanFile = (historyRoot: string) =>
 // The last finished scan as kept on the history volume, for a reader outside this module (the disk-pressure watch).
 export const readLastStorageScan = (historyRoot: string): Promise<StorageScan | undefined> => lastScanFile(historyRoot).read();
 
+// The one this daemon's routes serve, so a scan the housekeeping clock starts is the one the Storage card then shows.
+let active: DiskStorage | undefined;
+export const activeDiskStorage = (): DiskStorage | undefined => active;
+export const serveDiskStorage = (storage: DiskStorage): DiskStorage => (active = storage);
+
+const cleanDepsOf = async (options: DiskStorageOptions, now: () => number): Promise<CleanDeps> => {
+    const plain: CleanDeps = {
+        roots: await resolveStorageRoots(options.workspaceRoot, options.historyRoot),
+        now,
+        programs: options.programs,
+        prune: options.prune,
+        compact: (dir) => compactClone(dir, { logger: options.logger }),
+    };
+    const deps = options.docker === undefined ? plain : { ...plain, docker: options.docker.clean };
+    return options.buildOutputs === undefined
+        ? deps
+        : { ...deps, reapBuildOutputs: options.buildOutputs.reap, freeBytes: async () => (await readHistorySpace(options.historyRoot)).freeBytes };
+};
+
 export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
     const now = options.now ?? Date.now;
     const kept = lastScanFile(options.historyRoot);
     let last: StorageScan | undefined;
-    let scanning: { readonly controller: AbortController; readonly done: Promise<StorageReport> } | undefined;
+    let scanning: { readonly controller: AbortController; readonly done: Promise<StorageReport>; readonly gentle: boolean } | undefined;
     let cleaning: Promise<unknown> | undefined;
 
     // A scan that finishes before the kept one is read is newer, so the read never replaces it.
@@ -79,20 +102,24 @@ export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
     const loaded = kept.read().then((scan) => (last ??= scan), () => undefined);
     const report = async (): Promise<StorageReport> => {
         await loaded;
-        return { ...(last === undefined ? {} : { scan: last }), scanning: scanning !== undefined };
+        return { ...(last === undefined ? {} : { scan: last }), scanning: scanning !== undefined && !scanning.gentle };
     };
 
-    const run = async (controller: AbortController): Promise<StorageReport> => {
-        // A clean mid-flight would have the scan count what is about to go; it measures the disk after instead.
-        await cleaning;
+    const run = async (controller: AbortController, gentle: boolean, before?: Promise<unknown>): Promise<StorageReport> => {
+        // A clean mid-flight would have the scan count what is about to go; it measures the disk after instead. Read before
+        // the first wait: a clean that starts later stops this scan and waits for it, so waiting for that one would hang both.
+        const inFlight = cleaning;
+        await before;
+        await inFlight;
         try {
             const roots = await resolveStorageRoots(options.workspaceRoot, options.historyRoot);
             const scan: ScanOptions = {
                 roots,
                 shown: { workspace: options.workspaceRoot, history: options.historyRoot },
                 now,
-                budgetMs: options.budgetMs ?? SCAN_BUDGET_MS,
+                budgetMs: options.budgetMs ?? (gentle ? GENTLE_BUDGET_MS : SCAN_BUDGET_MS),
                 signal: controller.signal,
+                ...(gentle ? { pace: GENTLE_PACE } : {}),
                 programs: options.programs,
             };
             const engine = options.docker === undefined ? scan : { ...scan, docker: options.docker.measure };
@@ -105,7 +132,10 @@ export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
                 throw error;
             }
         } finally {
-            scanning = undefined;
+            // One that gave way leaves the scan that replaced it standing.
+            if (scanning?.controller === controller) {
+                scanning = undefined;
+            }
         }
         return report();
     };
@@ -114,13 +144,16 @@ export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
 
     return {
         report,
-        scan: () => {
-            if (scanning !== undefined) {
-                return scanning.done;
+        scan: ({ gentle = false } = {}) => {
+            const current = scanning;
+            if (current !== undefined && (gentle || !current.gentle)) {
+                return current.done;
             }
+            current?.controller.abort();
             const controller = new AbortController();
-            const done = run(controller);
-            scanning = { controller, done };
+            // allow(silent-catch): why the replaced scan failed is told to whoever asked for it; this one only waits for it to end
+            const done = run(controller, gentle, current?.done.catch(() => undefined));
+            scanning = { controller, done, gentle };
             return done;
         },
         cancel,
@@ -136,22 +169,7 @@ export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
             cancel();
             const work = (async (): Promise<StorageCleanResult> => {
                 await stopping;
-                const roots = await resolveStorageRoots(options.workspaceRoot, options.historyRoot);
-                const plain: CleanDeps = {
-                    roots,
-                    now,
-                    programs: options.programs,
-                    prune: options.prune,
-                    compact: (dir) => compactClone(dir, { logger: options.logger }),
-                };
-                const deps = options.docker === undefined ? plain : { ...plain, docker: options.docker.clean };
-                const outputs = options.buildOutputs;
-                return cleanCategory(
-                    category,
-                    outputs === undefined
-                        ? deps
-                        : { ...deps, reapBuildOutputs: outputs.reap, freeBytes: async () => (await readHistorySpace(options.historyRoot)).freeBytes },
-                );
+                return cleanCategory(category, await cleanDepsOf(options, now));
             })();
             cleaning = work.catch(() => undefined);
             try {

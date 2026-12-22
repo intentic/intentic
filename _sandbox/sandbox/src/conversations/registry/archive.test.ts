@@ -30,10 +30,10 @@ import {
     archiveAgents,
     goesWithParent,
     purgeArchived,
-    runnerCheckoutByAge,
     sweepAgedAgents,
     sweepQuietCheckouts,
 } from "./archive.js";
+import { CAP_QUIET_MS, runnerCheckoutByAge, sweepCheckoutsOverCap } from "./quiet-checkouts/quiet-checkouts.js";
 import { createLogger } from "../../logger.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import { drivenTurn } from "../../agent/subagents/child-spec.js";
@@ -556,6 +556,57 @@ describe("sweepHeldCheckouts never pulls a checkout out from under live work", (
         expect(await sweepHeldCheckouts(deps, now, now, runningJobs)).toEqual(["c1"]);
         expect(retire).toHaveBeenCalledTimes(1);
         expect(order).toEqual(["reap", "retire"]);
+    });
+});
+
+describe("more checkouts than the cap", () => {
+    const now = 14 * DAY;
+    // `count` settled cards, c0 idle the longest; `over` replaces some of them.
+    const fleet = (count: number, over: Record<string, Partial<AgentSummary>> = {}, gone: readonly string[] = []) => {
+        const cards = Array.from({ length: count }, (_, index) => {
+            const id = `c${index}`;
+            return card({ id, status: "landed", updatedAt: now - CAP_QUIET_MS - (count - index), ...over[id] });
+        });
+        const { deps, retire } = heldDeps();
+        return {
+            retire,
+            deps: {
+                ...deps,
+                agents: unstubbed<AgentArchiveDeps["agents"]>("agents", {
+                    // Newest first, as the board lists them: the sweep's own order decides who goes.
+                    list: () => cards.toReversed(),
+                    get: (id) => cards.find((held) => held.id === id),
+                    entry: () => isolatedAgent([]),
+                }),
+                agentWorktrees: unstubbed<AgentWorktrees>("worktrees", { presence: async (id) => (gone.includes(id) ? "restorable" : "present"), retire }),
+            } satisfies AgentArchiveDeps,
+        };
+    };
+
+    it("the longest idle give theirs back until the cap holds, whatever they are settled as", async () => {
+        const { deps, retire } = fleet(5, { c0: { status: "ready" }, c1: { status: "interrupted" } });
+        expect(await sweepCheckoutsOverCap(deps, now, () => 0, 3)).toEqual(["c0", "c1"]);
+        expect(retire).toHaveBeenCalledTimes(2);
+    });
+
+    it("counts only checkouts still on disk, and takes none at the cap", async () => {
+        expect(await sweepCheckoutsOverCap(fleet(5, {}, ["c0", "c3"]).deps, now, () => 0, 3)).toEqual([]);
+    });
+
+    it("passes over a home chat, a live or recent one, and one something waits in, taking the next longest idle", async () => {
+        const { deps } = fleet(8, {
+            c0: { home: true },
+            c1: { status: "running" },
+            c2: { updatedAt: now - CAP_QUIET_MS + 1 },
+            c3: { unsentAt: 1 },
+            c4: { watches: [{ id: "watch-k3f9", note: "CI", intervalSeconds: 60, deadlineAt: 1 }] },
+        });
+        const jobs = (id: string): number => (id === "c5" ? 1 : 0);
+        expect(await sweepCheckoutsOverCap(deps, now, jobs, 7)).toEqual(["c6"]);
+    });
+
+    it("spreads a long overdue backlog over passes", async () => {
+        expect(await sweepCheckoutsOverCap(fleet(40).deps, now, () => 0)).toHaveLength(10);
     });
 });
 

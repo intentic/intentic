@@ -49,7 +49,8 @@ A finished agent is archived after `agentRetentionDays` (default 3, Privacy & sa
 0 for never), or by hand from its card. The **Finished** lane's **Open the archive (N)** lists them with **Restore**.
 Archiving commits what the conversation still had in progress onto its branch and frees its working copy. An idle
 agent's working copy is committed and freed the same way after `heldCheckoutDays` (default 7, Keeping's Advanced side,
-**Idle agents' files**). A card still **Stopping** can be archived too and is filed away once the stop finishes.
+**Idle agents' files**), and sooner while more than 25 working copies stand: the ones idle longest go first, none idle
+under six hours. A card still **Stopping** can be archived too and is filed away once the stop finishes.
 
 A subagent rides in the tray under its parent's card. When it stops (an error, a spent allowance, a Stop) its parent
 is told, so the parent's card is in **Attention** only until the parent moved past it. What only a person can answer (a

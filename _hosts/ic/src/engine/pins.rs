@@ -1,7 +1,7 @@
 //! Pinned upstream versions for the intentic-engine rootfs and prefetch sizes. Keep in sync with `engine/pins.toml`.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-pub const ENGINE_VERSION: &str = "1.2.0";
+pub const ENGINE_VERSION: &str = "1.3.0";
 
 pub const DOCKER_CLI_VERSION: &str = "29.9.0";
 
@@ -15,11 +15,11 @@ pub const DOCKER_CLI_URL: &str =
 pub const DOCKER_CLI_SHA256: &str =
     "e3ff5d2e4cd1ad7e1c9bcb76f0df28a84853c43416a915323f08659d8487ad83";
 
-pub const TARBALL_NAME: &str = "intentic-engine-1.2.0-x86_64.tar.gz";
+pub const TARBALL_NAME: &str = "intentic-engine-1.3.0-x86_64.tar.gz";
 
-/// `intentic-engine-1.2.0-x86_64.tar.gz` from `engine/build.sh` on 2026-10-10 (60M: docker 29.9.0, with apk packages, passt and socat
-/// included).
-pub const DISTRO_TARBALL_BYTES: u64 = 62_819_786;
+/// `intentic-engine-1.3.0-x86_64.tar.gz` from `engine/build.sh` on 2026-12-22 (61M: docker 29.9.0, with apk packages, passt, socat
+/// and xfsprogs included).
+pub const DISTRO_TARBALL_BYTES: u64 = 63_773_347;
 /// `docker-29.9.0.zip` from download.docker.com, measured in the build sandbox.
 pub const DOCKER_CLI_ZIP_BYTES: u64 = 49_716_206;
 

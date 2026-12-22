@@ -180,11 +180,11 @@ export interface RunnerUse {
 const RUNNER_PREFIX = "runner-";
 
 /**
- * Each runner sandbox's footprint, heaviest first, or undefined while nothing was measured. Grouped by owner id: ic names
- * a runner's volumes and container as kind `runner` and, before 2026-12-08, its images as kind `sandbox`, under one id.
- * Only `runner-` slugs: the owner's own sandboxes are never a runner's to give back. Pure.
+ * Every sandbox's and runner's footprint, heaviest first, or undefined while nothing was measured: what each one's share
+ * of the engine's disk is judged by (sandbox-contract schemas/host-reserve.ts diskShareOf). Grouped by owner id: ic names a
+ * runner's volumes and container as kind `runner` and, before 2026-12-08, its images as kind `sandbox`, under one id. Pure.
  */
-export const runnersOf = (answer: DiskAnswer | undefined): readonly RunnerUse[] | undefined => {
+export const sandboxesOf = (answer: DiskAnswer | undefined): readonly RunnerUse[] | undefined => {
     if (answer?.consumersAt === undefined) {
         return undefined;
     }
@@ -194,7 +194,7 @@ export const runnersOf = (answer: DiskAnswer | undefined): readonly RunnerUse[] 
             : (answer.consumers ?? []).flatMap((consumer) => (consumer.owner === undefined ? [] : [{ ...consumer.owner, bytes: consumer.bytes }]));
     const totals = new Map<string, number>();
     for (const owner of owned) {
-        if (owner.kind !== "compose" && owner.id.startsWith(RUNNER_PREFIX) && owner.id.length > RUNNER_PREFIX.length) {
+        if (owner.kind !== "compose" && owner.id !== "") {
             totals.set(owner.id, (totals.get(owner.id) ?? 0) + owner.bytes);
         }
     }
@@ -202,6 +202,10 @@ export const runnersOf = (answer: DiskAnswer | undefined): readonly RunnerUse[] 
         .map(([slug, bytes]) => ({ slug, bytes: Math.floor(bytes) }))
         .toSorted((a, b) => b.bytes - a.bytes || a.slug.localeCompare(b.slug));
 };
+
+/** The runners among them: only `runner-` slugs, since the owner's own sandboxes are never a runner's to give back. Pure. */
+export const runnersOf = (answer: DiskAnswer | undefined): readonly RunnerUse[] | undefined =>
+    sandboxesOf(answer)?.filter(({ slug }) => slug.startsWith(RUNNER_PREFIX) && slug.length > RUNNER_PREFIX.length);
 
 /** What the reserve's keeper remembers between rounds. `rejected` outlives a restart through the file it writes. */
 export interface ReserveState {
@@ -219,6 +223,9 @@ export interface ReserveState {
     unmeasuredTold: boolean;
     compactAsked: boolean;
     runners: readonly RunnerUse[] | undefined;
+    // Every sandbox on the engine's disk by the same measurement, and that disk's size at the last reading.
+    sandboxes: readonly RunnerUse[] | undefined;
+    diskTotalBytes: number | undefined;
     measuredAt: number | undefined;
 }
 
@@ -232,6 +239,8 @@ export const newReserveState = (): ReserveState => ({
     unmeasuredTold: false,
     compactAsked: false,
     runners: undefined,
+    sandboxes: undefined,
+    diskTotalBytes: undefined,
     measuredAt: undefined,
 });
 
@@ -303,7 +312,7 @@ export const liftStep = (
 export const compactWanted = (state: ReserveState, drive: DriveReading): boolean =>
     reserveBroken(drive) && !state.compactAsked && drive.sparse === false && drive.slackBytes >= COMPACT_REQUEST_MIN_BYTES;
 
-/** The file every runner on this host reads. Pure. */
+/** The file every runner on this host reads, and every sandbox its share of the disk. Pure. */
 export const reserveFileOf = (drive: DriveReading, state: ReserveState, now: number): HostReserve => {
     const file: HostReserve = {
         v: 1,
@@ -317,6 +326,10 @@ export const reserveFileOf = (drive: DriveReading, state: ReserveState, now: num
     };
     if (state.runners !== undefined) {
         file.runners = [...state.runners];
+    }
+    if (state.sandboxes !== undefined && state.diskTotalBytes !== undefined) {
+        file.sandboxes = [...state.sandboxes];
+        file.diskTotalBytes = Math.floor(state.diskTotalBytes);
     }
     if (state.measuredAt !== undefined) {
         file.measuredAt = state.measuredAt;

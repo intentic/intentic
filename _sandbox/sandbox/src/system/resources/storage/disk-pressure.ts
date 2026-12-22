@@ -6,9 +6,9 @@ import type { HistorySpace } from "./checkout-space.js";
 // THE DISK-PRESSURE WATCH (2026-11-03). On 11-02 shinobi's history volume went from 4% free to nothing in seventeen
 // minutes; five conversations' rebases died half-written, and the only word anywhere was Claude Code's own "Disk full"
 // banner. Nothing in the sandbox looked at the disk between hourly sweeps. This looks once a minute, and:
-// - under REAP_BELOW free (the settings' threshold), removes build output from settled checkouts (landed first, then
-//   the longest idle) until the volume is back over it: the one thing on a full disk that is large, regenerable and
-//   nobody's work;
+// - under REAP_BELOW free, or the threshold this sandbox's share of the disk gives it (disk-share.ts), removes build
+//   output from settled checkouts (landed first, then the longest idle) until the volume is back over it: the one thing
+//   on a full disk that is large, regenerable and nobody's work;
 // - under LOW_BELOW and CRITICAL_BELOW, tells the owner once per level (a push, and the attention row the editor
 //   draws while the level stands), and again only after the disk has been back over REAP_BELOW, so a volume that
 //   hovers at 9% is said once, not every minute.
@@ -16,8 +16,8 @@ import type { HistorySpace } from "./checkout-space.js";
 // (2026-12-19) REAP_BELOW was the default of a setting, `diskReapBelowPercent`, which nobody set differently from what the
 // sandbox can judge for itself: build output is regenerable, so reaping it early costs a rebuild and reaping it late costs
 // the disk. It is the sandbox's own number now.
-const REAP_BELOW = 0.15;
-const LOW_BELOW = 0.1;
+export const REAP_BELOW = 0.15;
+export const LOW_BELOW = 0.1;
 const CRITICAL_BELOW = 0.05;
 
 const RANK = { ok: 0, reaping: 1, low: 2, critical: 3 } as const satisfies Record<DiskPressureLevel, number>;
@@ -55,7 +55,8 @@ export interface PressureRelief {
 
 export interface DiskPressureDeps {
     readonly read: () => Promise<HistorySpace>;
-    // The reaping threshold as a fraction of the volume, read each tick; REAP_BELOW where nothing sets it (a test's lever).
+    // The free fraction the watch starts removing under, read each tick: this sandbox's by its share of the disk
+    // (disk-share.ts), REAP_BELOW where nothing says. Once started it goes on until at least REAP_BELOW is free.
     readonly reapBelow?: () => Promise<number>;
     // Removes settled checkouts' build output until `enough`; resolves how many checkouts it took some from.
     readonly reap: (enough: () => Promise<boolean>) => Promise<number>;
@@ -118,9 +119,13 @@ export const createDiskPressureWatch = (deps: DiskPressureDeps): DiskPressureWat
     let told: DiskPressureLevel = "ok";
     const tick = async (): Promise<void> => {
         const before = await deps.read();
-        const reapBelow = (await deps.reapBelow?.()) ?? REAP_BELOW;
+        const startBelow = (await deps.reapBelow?.()) ?? REAP_BELOW;
+        // A sandbox that waits for LOW_BELOW does not stop a hair above it, or it would be back, and the owner told
+        // again, a minute later.
+        const reapBelow = Math.max(startBelow, REAP_BELOW);
+        const starting = pressureLevel(before, startBelow);
         let space = before;
-        let level = pressureLevel(before, reapBelow);
+        let level = starting;
         let reaped = state.reaped;
         if (level !== "ok") {
             const enough = async (): Promise<boolean> => pressureLevel(await deps.read(), reapBelow) === "ok";
@@ -152,7 +157,7 @@ export const createDiskPressureWatch = (deps: DiskPressureDeps): DiskPressureWat
             next.reaped = reaped;
         }
         state = next;
-        if (level === "ok") {
+        if (pressureLevel(space, reapBelow) === "ok") {
             told = "ok";
         } else if ((level === "low" || level === "critical") && RANK[level] > RANK[told]) {
             told = level;

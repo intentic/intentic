@@ -41,7 +41,7 @@ const CONF = process.env.INTENTIC_NIX_CONF ?? "/etc/nix/nix.conf";
 // The profile the packages are in: the one every shell and turn has on PATH.
 export const PROFILE = join(ROOT, "var/nix/profiles/intentic");
 // Nix itself, in a profile of its own, so the package list never has to name it and no garbage collection takes it.
-const NIX_PROFILE = join(ROOT, "var/nix/profiles/intentic-nix");
+export const NIX_PROFILE = join(ROOT, "var/nix/profiles/intentic-nix");
 export const NIX_BIN = process.env.INTENTIC_NIX_BIN ?? join(NIX_PROFILE, "bin");
 
 // The Nix release bootstrapped into the store, and the SHA-256 its own installer (https://nixos.org/nix/install) checks
@@ -445,4 +445,20 @@ export const wipeStore = () => {
     }
     mkdirSync(join(ROOT, "store"), { recursive: true });
     mkdirSync(join(ROOT, "var/nix/profiles"), { recursive: true });
+};
+
+// ONE GENERATION KEPT (2026-12-22). Nothing ever deleted a generation, and each is a garbage-collection root for its whole
+// closure: this sandbox's store stood at 24 GB with seven of them. Everything but the current generation goes, then every
+// store path nothing refers to. Nix itself decides what that is: the profiles, what a build under way holds, and what any
+// running process has open, mapped or named in its environment all stay, so a program started from an older generation
+// keeps running. What goes with them is fetched again when asked for: `nix shell`'s one-off packages, and nixpkgs' own
+// source, which the next switch downloads once. Under the same lock as every change, so never in the middle of a switch.
+// Answers what Nix says it freed, undefined where nothing was unused.
+export const cleanStore = async () => {
+    for (const profile of [PROFILE, NIX_PROFILE].filter((path) => existsSync(path))) {
+        await runOrDie(join(NIX_BIN, "nix-env"), ["-p", profile, "--delete-generations", "old"], "nothing was deleted from the store", { quiet: true });
+    }
+    const later = "the earlier generations are gone; the store keeps what they used until the next run";
+    const { tail, out } = await runOrDie(join(NIX_BIN, "nix-store"), ["--gc"], later, { capture: true, quiet: true });
+    return /[\d,]+ store paths deleted, [^\n]+ freed/.exec(`${tail}\n${out}`)?.[0];
 };

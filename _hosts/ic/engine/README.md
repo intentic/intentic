@@ -12,7 +12,8 @@ Desktop come over when their owner moves them (`ic engine move --to intentic`).
   an image of more than 125 layers, and a released sandbox image is 113 before its environment's overlay (a dev
   sandbox's was 137). It costs disk, every image kept twice (compressed and unpacked), as on Docker Desktop. An engine
   that already holds images on overlay2 keeps that store.
-- `iptables`, `ip6tables`, `openssl`, `ca-certificates`, `passt` (pasta) and `socat` from Alpine
+- `iptables`, `ip6tables`, `openssl`, `ca-certificates`, `passt` (pasta), `socat`, `xfsprogs` and util-linux's `mount` and
+  `losetup` from Alpine
 - `/usr/local/bin/intentic-engine` — foreground keeper started by `ic engine start`; on a PC with an NVIDIA GPU it also
   writes a CDI spec for it ([below](#the-nvidia-gpu)), and it holds the disk's ballast ([below](#its-disk))
 - `/etc/wsl.conf` — no Windows PATH append; automount stays on, at `/mnt/`, which is where `ic` and the desktop app
@@ -109,7 +110,8 @@ than its Windows drive does, and the level is the worse of the disk's and the dr
 Docker Desktop when one of its supported VHDX paths exists, and since 2026-12-05 `ic engine disk` reads and relieves
 Docker Desktop's disk too, on a PC whose sandboxes run there. The same folder holds `reserve.json` (2026-12-08), the
 share of the drive a computer lending itself as a runner keeps free for its owner and CI, written by the machine agent
-and read by its runners through the same bind (Windows-only for now: Linux and macOS hosts add no bind). The agent
+and read through the same bind: by its runners, and since 2026-12-22 by every sandbox, for the share of the disk it holds.
+A sandbox made from a WSL distro the engine serves gets the bind too; Linux and macOS hosts add none. The agent
 keeps it with `ic engine disk --relieve --relieve-level critical --trim`; the trim gives the drive back what the prunes
 freed only where the VHDX is sparse (`host.sparse` in the answer), which this engine's is not (a disk that is never
 sparse, [ic README](../README.md)): here it lets the VHDX reuse those blocks instead of growing.
@@ -135,6 +137,24 @@ where C: had 136 GiB free. For a dense VHDX the two are the same.
   each ballast it makes or gives back to `/var/log/intentic-engine.log`. The numbers are the same ones ic reads the
   disk by: a test in `src/engine/disk.rs` reads them off the keeper's text.
 
+## Its data disk
+
+Since rootfs 1.3.0 (2026-12-22) a new engine keeps Docker's data on XFS, which lets two files share the blocks they have in
+common. The daemon makes a full checkout of a repository for every conversation, and on XFS one of this repository takes
+15 MB instead of 256. WSL mounts a distro's own disk as ext4 and nothing else, so the keeper makes the XFS filesystem in one
+sparse file on it, `/var/lib/intentic-data.xfs`, and binds it over `/var/lib/docker` and the ballast's folder
+(`use_data_disk` in [rootfs/intentic-engine](rootfs/intentic-engine)).
+
+- **Which engines.** One whose data root is still empty at its start and whose rootfs has `mkfs.xfs`. An engine that holds
+  anything stays on ext4: moving it takes room for a second copy of everything and every sandbox stopped.
+  `INTENTIC_ENGINE_DATA=ext4` in the keeper's environment keeps a new one there too.
+- **It cannot outgrow the disk under it.** It is made 4 GiB shorter than what may still be written to that disk, and
+  nothing else in the distro grows. It reads as full before a write could fail to find a place.
+- **What it frees goes back.** It is mounted with `discard`, so a deleted file's blocks leave the sparse file at once, and
+  trimming and compacting work as they do on ext4.
+- **It fails closed.** A data disk that is there and cannot be mounted ends the keeper (exit 5) with the reason in its log.
+  Docker started on the empty folder underneath would show no sandboxes and make new data there.
+
 ## Compacting the Windows VHDX
 
 The engine VHDX is deliberately kept dense and is never touched while WSL has it attached read-write. `ic engine compact`
@@ -143,8 +163,10 @@ first reads ext4's used bytes with `df` while the distro runs and compares them 
 reclaim is under 5 GiB it skips the interruption unless `--force` is given. It then names running Intentic sandboxes
 and asks before stopping the engine; `--yes` answers that confirmation for an unattended caller.
 
-Compaction runs `fstrim -v /` in the guest, stops the engine through the same held-stop path as `ic engine stop`, and
-tries an exclusive file open to verify WSL released the VHDX. When WSL still holds it, `--wsl` consents to
+Compaction runs `/sbin/fstrim -v /` in the guest, then pauses the engine rather than ending it under its sandboxes: each
+running one is told why and asked to go on with the turns the pause cuts, and dockerd stops every container in order
+before the distro is terminated (`stop_in_order`, 2026-12-22). The engine is held stopped as by `ic engine stop`, and an
+exclusive file open verifies that WSL released the VHDX. When WSL still holds it, `--wsl` consents to
 `wsl --shutdown`; this also stops Docker Desktop and every other WSL distro. DiskPart then selects the VHDX, attaches it
 read-only, compacts it, and detaches it. Windows shows one administrator prompt; DiskPart is used because Windows Home
 does not include Optimize-VHD. Its output is saved under `%USERPROFILE%\.intentic\logs\`. ic starts the engine again and

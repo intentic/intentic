@@ -2,7 +2,7 @@ import { lstat, readdir, realpath, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { errnoCode } from "@intentic/base/errors";
 import type { StorageCategoryId, StorageCleanResult } from "@intentic/sandbox-contract/schemas/metrics";
-import { BROWSER_LOCK, type CleanCandidate, inFlight, planClean } from "./clean-plan.js";
+import { BROWSER_LOCK, type CleanCandidate, inFlight, planClean, shelved } from "./clean-plan.js";
 import { namedByProgram, pnpmRunning, type RunningProgram } from "./running-programs.js";
 import { categoryFolders, classifyStoragePath, locateStoragePath, removalOf, type StorageRoots } from "./storage-catalog.js";
 import { walkTree } from "./storage-walk.js";
@@ -101,15 +101,47 @@ const itemPaths = async (category: StorageCategoryId, roots: StorageRoots): Prom
     return [...found];
 };
 
-const itemCandidates = async (category: StorageCategoryId, deps: CleanDeps, running: readonly RunningProgram[]): Promise<CleanCandidate[]> => {
+// The runs on a shelf: the folders right below it, where the table lets its items be one; none elsewhere.
+const runPaths = async (category: StorageCategoryId, roots: StorageRoots, shelf: string): Promise<string[]> => {
+    const located = locateStoragePath(roots, shelf);
+    // allow(silent-catch): a shelf gone or unreadable has no runs to take; the clean takes it whole or not at all then
+    const entries = await readdir(shelf, { withFileTypes: true }).catch(() => []);
+    return located === undefined
+        ? []
+        : entries
+              .filter((entry) => entry.isDirectory())
+              .filter((entry) => {
+                  const rel = `${located.rel}/${entry.name}`;
+                  const classified = classifyStoragePath(located.root, rel);
+                  return classified.category === category && classified.run === rel;
+              })
+              .map((entry) => join(shelf, entry.name));
+};
+
+// Every item as the disk has it now, a shelf too young for `olderThanMs` replaced by its runs (clean-plan.ts shelved), each
+// of which answers for its own age and for what runs in it.
+const itemCandidates = async (
+    category: StorageCategoryId,
+    deps: CleanDeps,
+    running: readonly RunningProgram[],
+    olderThanMs = removalOf(category)?.keepRecentMs ?? 0,
+): Promise<CleanCandidate[]> => {
     const storeBusy = removalOf(category)?.unit === "prune" && pnpmRunning(running);
-    const measured = await Promise.all(
-        (await itemPaths(category, deps.roots)).map(async (path): Promise<CleanCandidate[]> => {
-            const facts = await measure(path);
-            return facts === undefined ? [] : [{ ...facts, path, busy: facts.busy || storeBusy || namedByProgram(running, path) }];
-        }),
-    );
-    return measured.flat();
+    const measureAll = async (paths: readonly string[]): Promise<CleanCandidate[]> => {
+        const measured = await Promise.all(
+            paths.map(async (path): Promise<CleanCandidate[]> => {
+                const facts = await measure(path);
+                return facts === undefined ? [] : [{ ...facts, path, busy: facts.busy || storeBusy || namedByProgram(running, path) }];
+            }),
+        );
+        return measured.flat();
+    };
+    const found: CleanCandidate[] = [];
+    for (const item of await measureAll(await itemPaths(category, deps.roots))) {
+        const runs = shelved(item, olderThanMs, deps.now()) ? await runPaths(category, deps.roots, item.path) : [];
+        found.push(...(runs.length === 0 ? [item] : await measureAll(runs)));
+    }
+    return found;
 };
 
 // Every file of the category below its folders; a folder another category claims is not entered.
@@ -236,7 +268,7 @@ export const expireCategory = async (
     if (removalOf(category)?.unit !== "entry") {
         return empty;
     }
-    const plan = planClean(category, await itemCandidates(category, deps, await deps.programs()), deps.roots, deps.now());
+    const plan = planClean(category, await itemCandidates(category, deps, await deps.programs(), olderThanMs), deps.roots, deps.now());
     const cutoff = deps.now() - olderThanMs;
     const due = plan.targets.filter((target) => target.newestMs <= cutoff).toSorted((left, right) => left.newestMs - right.newestMs);
     let result: StorageCleanResult = { ...empty, kept: plan.kept.length + plan.targets.length - due.length };

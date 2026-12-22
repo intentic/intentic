@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { statePath } from "../../../state-paths.js";
-import { type CleanCandidate, planClean } from "./clean-plan.js";
+import { type CleanCandidate, planClean, shelved } from "./clean-plan.js";
+import { SHELF_BYTES } from "./storage-catalog.js";
 
 // The plan is the last word before a removal: the cleaner runs it on candidates it just read from disk, and again on
 // each one right before it goes. These pin what stays and why, at the edges of every rule it applies.
@@ -92,6 +93,33 @@ describe("planClean", () => {
         );
         expect(plan.targets.map((target) => target.path)).toEqual([inBrowser("radarsuspam2")]);
         expect(plan.kept.map((kept) => kept.reason)).toEqual(["protected", "protected", "protected"]);
+    });
+
+    test("a run on a shelf goes on its own age; the loose file beside it and anything deeper do not go by themselves", () => {
+        const inArtifacts = (...segments: string[]): string => statePath(WORKSPACE_ROOT, ".intentic/records/artifacts/", ...segments);
+        const plan = planClean(
+            "artifacts",
+            [
+                candidate(inArtifacts("motion", "capture-dodge")),
+                candidate(inArtifacts("motion", "capture-today"), { newestMs: NOW - HOUR }),
+                candidate(inArtifacts("motion", "notes.md"), { folder: false }),
+                candidate(inArtifacts("motion", "capture-dodge", "side")),
+                // Its own items are its runs, so nothing below one is.
+                candidate(inArtifacts("subagents", "sub-flag-8a98", "shots")),
+            ],
+            roots,
+            NOW,
+        );
+        expect(plan.targets.map((target) => target.path)).toEqual([inArtifacts("motion", "capture-dodge")]);
+        expect(plan.kept.map((kept) => kept.reason)).toEqual(["recent", "elsewhere", "elsewhere", "elsewhere"]);
+    });
+
+    test("a folder is a shelf only while it is big and too young to go whole", () => {
+        const big = { folder: true, bytes: SHELF_BYTES, newestMs: NOW - HOUR };
+        expect(shelved(big, 24 * HOUR, NOW)).toBe(true);
+        expect(shelved({ ...big, bytes: SHELF_BYTES - 1 }, 24 * HOUR, NOW)).toBe(false);
+        expect(shelved({ ...big, folder: false }, 24 * HOUR, NOW)).toBe(false);
+        expect(shelved(big, HOUR, NOW)).toBe(false);
     });
 
     test("a file clean takes files at any depth of its category, but not its neighbour's", () => {

@@ -189,6 +189,8 @@ const exerciseEngine = async (harness: Harness, options: EngineTierOptions, env:
     }
     await docker([`rm`, `-f`, WEB]);
 
+    await dataDiskOutlivesARestart(harness, docker, ic);
+
     if (options.move) {
         await moveBothWays(harness, { ic, status, docker, options, env: asDockerDesktopPc });
     }
@@ -200,6 +202,32 @@ const exerciseEngine = async (harness: Harness, options: EngineTierOptions, env:
     } else {
         harness.fail(`ic engine remove exited ${removed.code}`, said(removed));
     }
+};
+
+// A new engine keeps Docker's data on an XFS disk of its own, where checkouts share their blocks (_hosts/ic/engine/rootfs/
+// intentic-engine, THE DATA DISK). WSL ends a distro without unmounting anything in it, so what was written before a
+// restart has to be there after one.
+const dataDiskOutlivesARestart = async (
+    harness: Harness,
+    docker: (args: readonly string[], timeoutMs?: number) => Promise<RunResult>,
+    ic: (args: readonly string[], timeoutMs: number) => Promise<RunResult>,
+): Promise<void> => {
+    harness.section(`its data disk`);
+    const onVolume = (command: string) => docker([`run`, `--rm`, `-v`, `${WEB}-disk:/disk`, WEB_IMAGE, `sh`, `-c`, command]);
+    const written = await onVolume(`echo kept > /disk/file && sync && grep " /disk " /proc/mounts`);
+    if (/ \/disk xfs /u.test(written.stdout)) {
+        harness.pass(`a volume on the new engine is on XFS`);
+    } else {
+        harness.fail(`a volume on the new engine is not on XFS: see /var/log/intentic-engine.log in its distro`, said(written));
+    }
+    const restarted = await ic([`engine`, `restart`], 5 * 60_000);
+    const read = await onVolume(`cat /disk/file`);
+    if (restarted.code === 0 && read.stdout.trim() === `kept`) {
+        harness.pass(`the engine restarts onto the same disk`);
+    } else {
+        harness.fail(`what was written before \`ic engine restart\` is not there after it`, `${said(restarted)}\n${said(read)}`);
+    }
+    await docker([`volume`, `rm`, `-f`, `${WEB}-disk`]);
 };
 
 interface MoveContext {

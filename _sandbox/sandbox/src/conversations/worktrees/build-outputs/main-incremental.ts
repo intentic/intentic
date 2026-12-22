@@ -1,13 +1,22 @@
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import type { PressureRelief } from "../../../system/resources/storage/disk-pressure.js";
 import { sameFilesystem } from "../../../system/resources/storage/pressure-reliefs.js";
 import { readRunningPrograms, type RunningProgram } from "../../../system/resources/storage/running-programs.js";
+import { discoverRepos } from "../../../workspace/layout/repo-discovery.js";
 import { pruneBuildOutputs, removeQuietly } from "./build-outputs.js";
 
 // A build in flight, by the program's own name: Cargo, or rustc however it was wrapped (sccache, the rustc-cached shim).
 const COMPILERS = new Set(["cargo", "rustc"]);
 export const rustBuildRunning = (programs: readonly RunningProgram[]): boolean =>
     programs.some((program) => program.argv.slice(0, 3).some((arg) => COMPILERS.has(basename(arg))));
+
+// EVERY REPOSITORY IN THE WORKSPACE (2026-12-22), the root one first. A search for build output stops at a nested
+// repository, whose own ignore rules judge it, so a pass over the root alone reached no `target/` below one: moving
+// integra out of the root repository on 12-17 took its 47 GB out of the watch's sight.
+export const mainCheckouts = async (workspaceRoot: string): Promise<string[]> => [
+    workspaceRoot,
+    ...(await discoverRepos(workspaceRoot)).map((repo) => join(workspaceRoot, repo)),
+];
 
 export interface MainIncrementalDeps {
     readonly workspaceRoot: string;
@@ -31,14 +40,18 @@ export const mainIncrementalRelief = (deps: MainIncrementalDeps): PressureRelief
         }
         let roomy = false;
         const remove = deps.remove ?? removeQuietly;
-        const pruned = await pruneBuildOutputs(deps.workspaceRoot, {
-            scope: "incremental",
-            proceed: () => !roomy,
-            remove: async (path) => {
-                await remove(path);
-                roomy = await enough();
-            },
-        });
-        return pruned.removed.length;
+        let removed = 0;
+        for (const checkout of await mainCheckouts(deps.workspaceRoot)) {
+            const pruned = await pruneBuildOutputs(checkout, {
+                scope: "incremental",
+                proceed: () => !roomy,
+                remove: async (path) => {
+                    await remove(path);
+                    roomy = await enough();
+                },
+            });
+            removed += pruned.removed.length;
+        }
+        return removed;
     },
 });

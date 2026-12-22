@@ -22,7 +22,8 @@ import { withConversationTrailer } from "../../git-identity.js";
 import { claudeStoreOf, type StoreOwner } from "../../sessions/session-store.js";
 import { mirroredDirs, overlaysDir, PACKAGE_STORE, type TurnIsolation } from "./isolation.js";
 import { coneForScope } from "./worktree-cone.js";
-import { addWorktree, CHECKOUT_WORKERS } from "./lifecycle/checkout-aside.js";
+import { addWorktree } from "./lifecycle/checkout-aside.js";
+import { addWorktreeShared } from "./lifecycle/shared-checkout.js";
 import { mirrorLinks } from "./mirror-links.js";
 import { keepLocalFiles } from "./lifecycle/local-files.js";
 import { includeIntoCheckout } from "./lifecycle/worktree-include.js";
@@ -411,10 +412,9 @@ export const createAgentWorktrees = (
         if (await pathExists(target)) {
             await relinkOne(id, repo);
         } else {
-            // One --force: git refuses a path whose registration outlived its directory ("missing but already
-            // registered worktree") without it. It still refuses a path that exists and is non-empty, and a LOCKED
-            // registration (that takes -f twice), so it never lands on files or overrides a lock.
-            await git(mainDir(repo), [...CHECKOUT_WORKERS, "worktree", "add", "--force", target, `agent/${id}`]).catch((error: unknown) =>
+            // One --force: without it git refuses a path whose registration outlived its directory. It still refuses a path
+            // that is not empty, and a LOCKED registration (that takes -f twice): it never lands on files or overrides a lock.
+            await addWorktreeShared(mainDir(repo), target, ["--force", target, `agent/${id}`], git).catch((error: unknown) =>
                 logger.warn({ err: error, repo }, "agents: worktree re-attach failed"),
             );
         }

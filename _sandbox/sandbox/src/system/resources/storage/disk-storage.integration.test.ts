@@ -57,6 +57,27 @@ test("two scans asked for at once are one scan, and the report says one is runni
     expect(held.reads()).toBe(1);
 });
 
+test("a background scan is not said to be running, and gives way to the one a person asks for", async () => {
+    const { roots } = await storageTree();
+    await plant(join(roots.history, "trash", "site-1789157842097", "index.html"), 500, NOW, OLD);
+    const held = heldPrograms();
+    let reads = 0;
+    const storage = storageOver(roots, { programs: () => (++reads === 1 ? held.programs() : Promise.resolve([])) });
+
+    const background = storage.scan({ gentle: true });
+    expect(await storage.report()).toEqual({ scanning: false });
+    // Asked for again in the background, it is the same one.
+    expect(storage.scan({ gentle: true })).toBe(background);
+
+    const pressed = storage.scan();
+    expect(pressed).not.toBe(background);
+    expect((await storage.report()).scanning).toBe(true);
+    held.release();
+    expect((await background).scan).toBeUndefined();
+    expect((await pressed).scan?.categories.map((category) => [category.id, category.bytes])).toEqual([["trash", 500]]);
+    expect((await storage.report()).scanning).toBe(false);
+});
+
 test("a cancelled scan leaves the last finished one standing", async () => {
     const { roots } = await storageTree();
     await plant(join(roots.history, "trash", "site-1789157842097", "index.html"), 500, NOW, OLD);
@@ -108,6 +129,22 @@ test("a clean stops a scan in flight first, so no size it reports was measured m
     // Cancelled before it could land: no scan has ever finished here.
     expect(await scanning).toEqual({ scanning: false });
     expect(await cleaning).toEqual({ category: "trash", freedBytes: 500, removed: 1, kept: 0, failed: 0 });
+});
+
+test("a clean asked for just after a scan took a background one's place stops both and still runs", async () => {
+    const { roots } = await storageTree();
+    await plant(join(roots.history, "trash", "site-1789157842097", "index.html"), 500, NOW, OLD);
+    const held = heldPrograms();
+    const storage = storageOver(roots, { programs: held.programs });
+
+    const background = storage.scan({ gentle: true });
+    const scanning = storage.scan();
+    const cleaning = storage.clean("trash");
+    held.release();
+    expect(await cleaning).toEqual({ category: "trash", freedBytes: 500, removed: 1, kept: 0, failed: 0 });
+    await background;
+    expect(await scanning).toEqual({ scanning: false });
+    expect(await storage.report()).toEqual({ scanning: false });
 });
 
 // Build output inside conversation checkouts: carved out of "checkouts" by the folder the lookup recognises, sized as

@@ -76,10 +76,12 @@ run_chroot() {
 }
 # passt (pasta) and socat give dockerd a network namespace of its own: the way out, and the loopback forwards in
 # (rootfs/intentic-engine). A distro imported from 1.0.0 fetches them on its first start of a newer keeper.
+# xfsprogs makes a new engine's data disk; util-linux's losetup and mount, over busybox's, which know neither direct I/O
+# nor which loop device already holds a file.
 # The Alpine CDN answers "temporary error" now and then, and apk does not retry an index fetch, so retry here.
 apk_attempt=1
 # allow(product-polling): retry backoff after the Alpine CDN refused an index fetch, five attempts at most (a build step, not the product).
-until run_chroot /sbin/apk add --no-cache iptables ip6tables openssl ca-certificates passt socat; do
+until run_chroot /sbin/apk add --no-cache iptables ip6tables openssl ca-certificates passt socat xfsprogs losetup mount umount; do
   if [ "$apk_attempt" -ge 5 ]; then
     echo "error: apk add failed after $apk_attempt attempts" >&2
     exit 1

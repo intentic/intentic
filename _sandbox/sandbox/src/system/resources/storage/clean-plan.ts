@@ -4,6 +4,7 @@ import {
     isProtectedStoragePath,
     locateStoragePath,
     removalOf,
+    SHELF_BYTES,
     type StorageClassification,
     type StorageRemoval,
     type StorageRoots,
@@ -40,15 +41,16 @@ export interface CleanPlan {
     readonly kept: readonly { readonly path: string; readonly reason: KeptReason }[];
 }
 
-// A file clean takes any file of its category; the other two remove exactly one item, never a folder of several.
-const itemOf = (category: StorageCategoryId, removal: StorageRemoval | undefined, classified: StorageClassification): boolean =>
-    classified.category === category && (removal?.unit === "file" || classified.unit);
+// A file clean takes any file of its category; the others remove exactly one item, or one run off a shelf (a folder right
+// below it, never the loose files beside them), and never a folder of several.
+const itemOf = (category: StorageCategoryId, removal: StorageRemoval | undefined, classified: StorageClassification, rel: string, folder: boolean): boolean =>
+    classified.category === category && (removal?.unit === "file" || classified.unit || (folder && classified.run === rel));
 
 // What the table says of the path itself, before anything about its contents: undefined when the category may take it.
 const placement = (category: StorageCategoryId, candidate: CleanCandidate, roots: StorageRoots): "elsewhere" | "protected" | undefined => {
     const located = locateStoragePath(roots, candidate.path);
     const removal = removalOf(category);
-    if (located === undefined || !itemOf(category, removal, classifyStoragePath(located.root, located.rel))) {
+    if (located === undefined || !itemOf(category, removal, classifyStoragePath(located.root, located.rel), located.rel, candidate.folder)) {
         return "elsewhere";
     }
     // No removal is a category no clean may touch; a folders-only one keeps the account files beside its folders.
@@ -69,6 +71,11 @@ const keptBecause = (category: StorageCategoryId, candidate: CleanCandidate, roo
     const window = removalOf(category)?.keepRecentMs;
     return window !== undefined && now - candidate.newestMs < window ? "recent" : undefined;
 };
+
+// Whether a candidate is a shelf whose runs answer for themselves: too big to be one thing, and too young as a whole for a
+// clean that takes only what sat untouched for `olderThanMs`. One old enough goes whole.
+export const shelved = (candidate: Pick<CleanCandidate, "bytes" | "folder" | "newestMs">, olderThanMs: number, now: number): boolean =>
+    candidate.folder && candidate.bytes >= SHELF_BYTES && now - candidate.newestMs < olderThanMs;
 
 export const planClean = (category: StorageCategoryId, candidates: readonly CleanCandidate[], roots: StorageRoots, now: number): CleanPlan => {
     const targets: CleanCandidate[] = [];

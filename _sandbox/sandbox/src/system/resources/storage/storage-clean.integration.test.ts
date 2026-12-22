@@ -1,8 +1,10 @@
-import { link, lstat, lutimes, mkdir, readdir, rm, symlink } from "node:fs/promises";
+import { link, lstat, lutimes, mkdir, readdir, rm, symlink, truncate, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { statePath } from "../../../state-paths.js";
 import type { RunningProgram } from "./running-programs.js";
+import { SHELF_BYTES } from "./storage-catalog.js";
 import { type CleanDeps, cleanCategory } from "./storage-clean.js";
+import { scanStorage } from "./storage-scan.js";
 import { plant, removeStorageTrees, storageTree } from "./storage.testing.js";
 
 // Cleans real temp trees: every category rule is exercised against the filesystem it will meet, links and hard links
@@ -156,6 +158,34 @@ describe("cleanCategory", () => {
             failed: 0,
         });
         expect(pruned).toEqual([store]);
+    });
+
+    test("a shelf's old runs go when a person cleans, and the scan promises exactly what goes", async () => {
+        const { roots } = await storageTree();
+        const motion = statePath(roots.workspace, ".intentic/records/artifacts/", "motion");
+        const frames = await plant(join(motion, "capture-dodge", "0001.png"), 1, NOW, OLD);
+        await truncate(frames, SHELF_BYTES);
+        await utimes(frames, new Date(NOW - OLD), new Date(NOW - OLD));
+        await plant(join(motion, "capture-today", "0001.png"), 300, NOW, HOUR);
+        await plant(join(motion, "notes.md"), 20, NOW, OLD);
+
+        const scan = await scanStorage({
+            roots,
+            shown: roots,
+            now: () => NOW,
+            budgetMs: 60_000,
+            signal: new AbortController().signal,
+            programs: async () => [],
+        });
+        expect(scan.categories.find((category) => category.id === "artifacts")?.cleanableBytes).toBe(SHELF_BYTES);
+        expect(await cleanCategory("artifacts", depsOver(roots))).toEqual({
+            category: "artifacts",
+            freedBytes: SHELF_BYTES,
+            removed: 1,
+            kept: 1,
+            failed: 0,
+        });
+        expect((await readdir(motion)).toSorted()).toEqual(["capture-today", "notes.md"]);
     });
 
     test("a category that may not be cleaned loses nothing, even asked directly", async () => {

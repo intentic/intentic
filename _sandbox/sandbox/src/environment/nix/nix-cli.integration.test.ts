@@ -62,7 +62,22 @@ case "$3" in
   --list-generations) n=1; while [ -e "$profile-$n-link" ]; do
       if [ "$n" = "$current" ]; then echo "   $n   2026-12-09 01:0$n:00   (current)"; else echo "   $n   2026-12-09 01:0$n:00   "; fi
       n=$((n + 1)); done ;;
+  --delete-generations) for link in "$profile"-*-link; do
+      [ "$link" = "$profile-$current-link" ] || rm "$link"; done ;;
 esac
+`;
+
+// `nix-store --gc`: every generation no link names any more goes, in Nix's words for it.
+const STUB_NIX_STORE = `#!/bin/sh
+set -eu
+[ "$1" = --gc ]
+n=0
+for gen in "$NIX_STUB_STORE"/gen-*; do
+  [ -e "$gen" ] || continue
+  used=; for link in "$INTENTIC_NIX_ROOT"/var/nix/profiles/*-link; do [ "$(readlink "$link")" = "$gen" ] && used=1; done
+  [ -n "$used" ] || { echo "deleting '$gen'"; rm -r "$gen"; n=$((n + 1)); }
+done >&2
+echo "$n store paths deleted, 1.5 GiB freed"
 `;
 
 // The flake.nix the prototype wrote (environment-nix-intentic.mjs FLAKE_V1_SHA256 is its hash).
@@ -162,6 +177,7 @@ describe("environment nix", () => {
         for (const [name, script] of [
             ["nix", STUB_NIX],
             ["nix-env", STUB_NIX_ENV],
+            ["nix-store", STUB_NIX_STORE],
         ] as const) {
             writeFileSync(join(root, "stub", name), script);
             chmodSync(join(root, "stub", name), 0o755);
@@ -307,6 +323,22 @@ describe("environment nix", () => {
         expect(rolled.status).toBe(0);
         expect(rolled.stdout).toContain("Rolled back from generation 3 to 2");
         expect(packages()).toContain("  ripgrep\n  jq\n");
+    });
+
+    it("keeps only the current generation when cleaned, frees what the others held, and says what rollback can no longer do", () => {
+        expect(nix("clean").stdout).toContain("No generation to keep yet");
+        nix("add", "ripgrep");
+        nix("add", "jq");
+        nix("remove", "ripgrep");
+        const cleaned = nix("clean");
+        expect(cleaned.stdout).toBe("Generation 3 is the only one kept; 2 store paths deleted, 1.5 GiB freed.\n");
+        expect(cleaned.stderr).not.toContain("deleting");
+        expect(nix("generations").stdout).not.toMatch(/ripgrep/);
+        expect(existsSync(profileBin("jq"))).toBe(true);
+        const rolled = nix("rollback");
+        expect(rolled.status).not.toBe(0);
+        expect(`${rolled.stdout}${rolled.stderr}`).toContain("generation 3 is the only one kept");
+        expect(packages()).toContain("  jq\n");
     });
 
     it("answers a proposal nixpkgs has with the Nix way, filing nothing, and leaves the rest to the overlay", () => {

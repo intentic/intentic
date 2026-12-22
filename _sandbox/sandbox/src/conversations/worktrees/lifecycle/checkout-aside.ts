@@ -7,6 +7,7 @@ import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
 import type { Logger } from "pino";
 import { opt } from "../../../opt.js";
 import { repositoryOf } from "../../../store/git/git-dir.js";
+import { addWorktreeShared, CHECKOUT_WORKERS, type Sharing } from "./shared-checkout.js";
 
 // WHAT A CONVERSATION WROTE WHERE A REPOSITORY'S CHECKOUT NOW HAS TO STAND. A nested repo the conversation does not
 // carry is a hole in its root checkout: the root excludes the path as it excludes every repo, so whatever a turn wrote
@@ -106,12 +107,11 @@ const carryOnto = async ({ logger, id, repo, target }: CheckoutPlace, aside: str
     }
 };
 
-// Runs `worktree add` (`args`, in the repo's main checkout) over whatever the hole holds, and rethrows a refusal once
-// the hole is put back.
-const addCheckoutOver = async (place: CheckoutPlace, main: string, args: readonly string[], git: GitRunner): Promise<void> => {
+// Runs `worktree add` (`add`) over whatever the hole holds, and rethrows a refusal once the hole is put back.
+const addCheckoutOver = async (place: CheckoutPlace, main: string, add: () => Promise<unknown>): Promise<void> => {
     const stood = await standAside(place, main);
     try {
-        await git(main, args);
+        await add();
     } catch (error) {
         await putBack(place, stood);
         throw error;
@@ -121,12 +121,7 @@ const addCheckoutOver = async (place: CheckoutPlace, main: string, args: readonl
     }
 };
 
-// Files are written out by four processes instead of one, since every other land, sync and turn open of that repository
-// waits on its lock meanwhile. Measured on 2026-12-22 on 18,119 files, load average 76: median 3.18 s with one, 1.77 s
-// with four, for 4% more CPU. Under 100 files git writes them itself.
-export const CHECKOUT_WORKERS = ["-c", "checkout.workers=4"] as const;
-
-/** Adds a sparse checkout without ever populating the excluded paths first. */
+/** Adds a checkout, sharing the main one's blocks where the disk can (shared-checkout.ts), and a sparse one without ever populating the excluded paths first. */
 export const addWorktree = async (
     main: string,
     target: string,
@@ -136,14 +131,14 @@ export const addWorktree = async (
     place: CheckoutPlace,
     cone: readonly string[] | undefined,
     git: GitRunner,
+    sharing?: Sharing,
 ): Promise<void> => {
-    const sparse = cone !== undefined;
-    const add = existingBranch
-        ? [...CHECKOUT_WORKERS, "worktree", "add", ...(sparse ? ["--no-checkout"] : []), target, branch]
-        : [...CHECKOUT_WORKERS, "worktree", "add", ...(sparse ? ["--no-checkout"] : []), "-b", branch, target, base];
-    await addCheckoutOver(place, main, add, git);
-    if (sparse) {
-        await git(target, ["sparse-checkout", "set", "--cone", ...cone]);
-        await git(target, [...CHECKOUT_WORKERS, "read-tree", "-mu", "HEAD"]);
+    const args = existingBranch ? [target, branch] : ["-b", branch, target, base];
+    if (cone === undefined) {
+        await addCheckoutOver(place, main, () => addWorktreeShared(main, target, args, git, sharing));
+        return;
     }
+    await addCheckoutOver(place, main, () => git(main, ["worktree", "add", "--no-checkout", ...args]));
+    await git(target, ["sparse-checkout", "set", "--cone", ...cone]);
+    await git(target, [...CHECKOUT_WORKERS, "read-tree", "-mu", "HEAD"]);
 };

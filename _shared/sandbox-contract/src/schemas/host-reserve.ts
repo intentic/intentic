@@ -63,9 +63,49 @@ export const HostReserveSchema = z.object({
     rejected: z.array(HostReserveRejectionSchema),
     // Each runner's footprint by the last measurement, heaviest first; absent while none was measured.
     runners: z.array(HostReserveRunnerSchema).optional(),
+    // The engine's disk, and what each sandbox and runner on it takes, heaviest first, by the same measurement
+    // (diskShareOf). Absent from an agent older than 2026-12-22, and while nothing was measured.
+    diskTotalBytes: z.number().int().nonnegative().optional(),
+    sandboxes: z.array(HostReserveRunnerSchema).optional(),
     measuredAt: z.number().int().nonnegative().optional(),
 });
 export type HostReserve = z.infer<typeof HostReserveSchema>;
+
+/* EACH SANDBOX'S SHARE OF THE ENGINE'S DISK (2026-12-22). Every sandbox on a computer watches one disk and used to clean
+   at the same free space, so the small ones emptied their caches for room one big one had taken: on rog eight sandboxes
+   shared a 1 TB disk, two of them holding 605 GB of the 690 GB all eight took. The share is equal, of what the disk may
+   hold before anyone cleans; a sandbox over it cleans earlier, and the ones under it wait while one is
+   (_sandbox/sandbox system/resources/storage/disk-room/disk-share.ts). It limits nothing: a sandbox may stand over its share for as
+   long as the disk has room. */
+
+// The part of the disk the shares divide: what is left once the fraction every sandbox cleans at is kept free.
+const SHARED_FRACTION = 0.85;
+// Sizes older than this no longer say who is big.
+export const DISK_SHARE_STALE_MS = 7 * 24 * 60 * 60_000;
+
+export interface DiskShare {
+    readonly bytes: number;
+    readonly shareBytes: number;
+    readonly over: boolean;
+    // Whether another sandbox on this disk is over the same share.
+    readonly othersOver: boolean;
+}
+
+/** `slug`'s share of the engine's disk and whether it is over it; undefined where the host measured nothing recent, or not this sandbox. Pure. */
+export const diskShareOf = (reserve: HostReserve, slug: string, now: number): DiskShare | undefined => {
+    const { diskTotalBytes, measuredAt, sandboxes = [] } = reserve;
+    const own = sandboxes.find((sandbox) => sandbox.slug === slug);
+    if (own === undefined || diskTotalBytes === undefined || measuredAt === undefined || now - measuredAt > DISK_SHARE_STALE_MS) {
+        return undefined;
+    }
+    const shareBytes = Math.floor((diskTotalBytes * SHARED_FRACTION) / sandboxes.length);
+    return {
+        bytes: own.bytes,
+        shareBytes,
+        over: own.bytes > shareBytes,
+        othersOver: sandboxes.some((sandbox) => sandbox !== own && sandbox.bytes > shareBytes),
+    };
+};
 
 /** Whether `slug` is told to take no new work, and why. Pure. */
 export const rejectionOf = (reserve: HostReserve, slug: string): HostReserveRejection | undefined =>

@@ -1324,6 +1324,9 @@ enum SandboxCommand {
     Stop {
         /// The sandbox to stop (omit when this device runs exactly one)
         slug: Option<String>,
+        /// A pause: the agents' turns this cuts go on when the sandbox next starts, within two hours
+        #[arg(long)]
+        resume: bool,
     },
     /// Make this machine the one that runs a sandbox ("run it here"): marks the takeover in its history and starts
     /// it, or restarts it if it runs; any other copy of it elsewhere goes on standby at its next check-in
@@ -1951,7 +1954,12 @@ fn execute(mut cli: Cli) -> i32 {
             SandboxCommand::Start { slug, no_resume } => resumed(no_resume, || {
                 sandbox::power::run(sandbox::power::Power::Start, slug)
             }),
-            SandboxCommand::Stop { slug } => sandbox::power::run(sandbox::power::Power::Stop, slug),
+            SandboxCommand::Stop { slug, resume } => {
+                if resume {
+                    sandbox::resume::pause();
+                }
+                sandbox::power::run(sandbox::power::Power::Stop, slug)
+            }
             SandboxCommand::Claim { slug } => sandbox::takeover::claim(slug),
             SandboxCommand::Restart { slug, no_resume } => resumed(no_resume, || {
                 sandbox::power::run(sandbox::power::Power::Restart, slug)
@@ -2220,7 +2228,7 @@ fn named_sandboxes(command: &mut Command) -> Vec<&mut String> {
             | SandboxCommand::Dev { slug, .. }
             | SandboxCommand::Egress { slug, .. }
             | SandboxCommand::Start { slug, .. }
-            | SandboxCommand::Stop { slug }
+            | SandboxCommand::Stop { slug, .. }
             | SandboxCommand::Claim { slug }
             | SandboxCommand::Restart { slug, .. }
             | SandboxCommand::Sleep { slug, .. }
@@ -4028,7 +4036,7 @@ mod tests {
             assert!(parse(&["sandbox", verb, "a", "b"]).is_err(), "{verb}");
         }
         let Ok(Cli {
-            command: Command::Sandbox(SandboxCommand::Stop { slug }),
+            command: Command::Sandbox(SandboxCommand::Stop { slug, .. }),
         }) = parse(&["sandbox", "stop", "abc123"])
         else {
             panic!("stop did not parse")
