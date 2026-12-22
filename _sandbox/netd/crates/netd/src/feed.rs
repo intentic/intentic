@@ -1052,7 +1052,16 @@ mod tests {
             .unwrap();
         let before = generation(&feed, &repo).await.unwrap();
         drop(opened);
-        assert!(generation(&feed, &repo).await.unwrap() > before);
+        // The kernel says it once the last copy of the descriptor closes, and a process another test is starting holds
+        // one from its fork to its exec: the close is this test's own, the moment it is said is not.
+        let moved = async {
+            while generation(&feed, &repo).await.unwrap() <= before {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), moved)
+            .await
+            .expect("a closed file went uncounted");
     }
 
     #[tokio::test]
