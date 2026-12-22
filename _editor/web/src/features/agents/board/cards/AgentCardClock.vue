@@ -9,10 +9,13 @@ import type { CardClock } from "./cardClock";
 // or booked for later) or a cache countdown. The running elapsed and the settled age are the header corner's
 // (AgentCardWhen); which of them speaks is decided once, in cardClock.ts. Live clock ticks redraw only this seat.
 
-const { clock, busy } = defineProps<{
+const { clock, busy, line } = defineProps<{
     clock: CardClock;
     // An action of the card's own is in flight, so the watch's stop press is pressed out.
     busy: boolean;
+    // On a line of its own (AgentCard's `watchAside`): the label starts at the card's left edge, as its other lines do,
+    // rather than closing up to the clock at the right.
+    line?: boolean;
 }>();
 const emit = defineEmits<{
     unwatch: [];
@@ -67,7 +70,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     under the press on a narrow card. -->
     <!-- Fills what the line leaves it, words in a size container like the running readout's below, so they never wrap the corner. -->
     <span v-if="prompt !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-warning" v-tooltip.top="prompt.hint">
-        <span class="@container min-w-4 flex-1 truncate text-right"
+        <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'"
             ><Icon name="terminal" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{
                 t(`agents.agentStatus.waitingForInput`)
             }}</span></span
@@ -88,7 +91,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     <!-- Same slot and grammar as the running tool and the settled date: a card is only ever one of those three things at a time. -->
     <!-- Fills what the line leaves it, words in a size container like the running readout's below: a watch's label names a whole CI run, and sized to that it pushed the corner onto a row of its own. -->
     <span v-else-if="watch !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-link">
-        <span class="@container min-w-4 flex-1 truncate text-right" v-tooltip.top="watch.hint"
+        <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'" v-tooltip.top="watch.hint"
             ><Icon name="eye" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{ watch.text }}</span></span
         >
         <!-- Countdown and press share one cell at the card's right edge: the press shows only on hover, and reserving its

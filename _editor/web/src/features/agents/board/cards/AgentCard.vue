@@ -38,9 +38,11 @@ import type { CardFit } from "../view/boardGrid";
 import CardRing from "./face/CardRing.vue";
 import CardTitle from "./face/CardTitle.vue";
 import CardStanding from "./face/CardStanding.vue";
+import CardDrill from "./face/CardDrill.vue";
 import CardEvidence from "./face/CardEvidence.vue";
 import CardFailure from "./face/CardFailure.vue";
 import CardNotices from "./face/CardNotices.vue";
+import CardPushed from "./face/CardPushed.vue";
 import CardResend from "./face/CardResend.vue";
 import CardFacts from "./face/CardFacts.vue";
 import CardStackFigures from "./face/CardStackFigures.vue";
@@ -352,7 +354,14 @@ const cardRoot = useTemplateRef<HTMLElement>(`cardRoot`);
 // card whose model line fills its width that empty row wrapped onto a line of its own and padded the card's foot. The
 // strip still mounts below the row (the v-else-if) so the header's picker has it to hang off.
 const marked = computed(() => reactable.value && (props.agent.reactions?.length ?? 0) > 0);
-const summary = computed(() => rowDrill.value || resendable.value || clock.row.value || marked.value);
+// A WATCH SHARES THE CLOSING LINE WITH THE FACTS ALONE (2026-12-22). Beside a press or marks, neither of which gives way, a
+// lane-wide card had room for neither its note nor its countdown: the note went and the clock ran past the card's edge
+// ("What's left", then "23h 2"). There it takes a line of its own above, its note readable again, and the press keeps its
+// seat at the card's right edge.
+const watchAside = computed(() => clock.watchingRow.value && (rowDrill.value || resendable.value || marked.value || landPresses.value));
+// The closing row's clock, as a boolean the template can read (a ref inside `clock` is not unwrapped there).
+const clockInFooter = computed(() => clock.row.value && !watchAside.value);
+const summary = computed(() => rowDrill.value || resendable.value || clockInFooter.value || marked.value);
 // Any block between the facts line and the footer pushes the facts onto its own line above.
 const hasMiddle = computed(
     () =>
@@ -370,8 +379,8 @@ const factsInFooter = computed(() => !landPresses.value && !hasMiddle.value);
 // it would only repeat. Never beside another bright press (an answer in place, a resolve, a land), which is the card's
 // step instead: there the corner keeps its lit word and the way on stays a link, so a card wears the tone once.
 const pressSays = computed(() => rowDrill.value && !hasMiddle.value && !landPresses.value && verbNamesReason(props.agent));
-// A watch or prompt readout carries a truncating label (AgentCardClock), so it shares width rather than locking shrink-0.
-const watchShown = computed(() => clock.watchingRow.value);
+// A watch or prompt readout carries a truncating label (AgentCardClock), so beside the facts it takes the width they leave.
+const watchShares = computed(() => clock.watchingRow.value && !watchAside.value);
 const hasFooter = computed(() => factsInFooter.value || landPresses.value || summary.value);
 const loopLine = computed(() => (props.agent.loop === undefined ? undefined : loopMeta(props.agent.loop)));
 // What vouches for its work, as stamps in its corner (useCardStamps.ts): its own last check, then each kind of check a
@@ -543,7 +552,7 @@ const pad = computed(() => {
 const retryable = computed(() => canShip.value && props.agent.archivedAt === undefined && retryLand(props.agent));
 // A tile's hover names it, and says why it asks for the reader when it does: the ring and its dot say only that it does.
 const tileTip = computed(() => (chip.value === undefined ? displayTitle.value : `${displayTitle.value} · ${chip.value.label}`));
-// The closing row's clock, as a boolean the template can read (a ref inside `clock` is not unwrapped there).
+// The compact card's clock, on a line of its own whatever it reads.
 const clockRow = computed(() => clock.row.value);
 const openPicker = (from: HTMLElement): void => reactionsStrip.value?.open(from);
 const reactQuick = (emoji: string): void => void reactionsStrip.value?.toggle(emoji);
@@ -675,20 +684,7 @@ const grab = (event: PointerEvent): void => {
                     <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
                     <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
                     <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
-                    <!-- A push it made itself put its work somewhere on purpose: a fact read on demand, so a glyph whose hover names
-                         every place, as on its rail row, rather than a line that wrapped to two under a long path. In `faint`, the ink of a
-                         receipt's landed disc: a push is a settled fact like a landing, and the pencil's link ink (words still waiting)
-                         must stand apart from both. Lifted a pixel: the cloud's arrow hangs to the glyph box's floor. -->
-                    <span
-                        v-if="reach?.tone === `neutral`"
-                        role="img"
-                        class="flex shrink-0 -translate-y-px items-center text-sm text-faint"
-                        :aria-label="reach.text"
-                        data-reach
-                        v-tooltip.bottom.lines="reach.detail"
-                    >
-                        <Icon name="cloud-upload" />
-                    </span>
+                    <CardPushed v-if="reach?.tone === `neutral`" :reach="reach" />
                     <CardStamps :stamps="stamps" :agent="agent" :quiet="receipt" below class="text-base" />
                     <CardStanding v-if="!pressSays" :chip="chip" :status="statusShown ? statusMeta : undefined" />
                 </span>
@@ -721,6 +717,19 @@ const grab = (event: PointerEvent): void => {
                     <span class="truncate">{{ loopLine?.text }}</span>
                 </p>
 
+                <!-- The watch's own line, when the footer's press or marks leave it no room (`watchAside`). In a row of blocks it
+                     asks for the width its note reads in, so a wide card keeps it beside the footer and a narrow one wraps it. -->
+                <span v-if="watchAside" data-card-watch class="flex min-w-0 items-center text-2xs" :class="dense ? 'grow basis-60' : 'w-full'">
+                    <AgentCardClock
+                        line
+                        :clock="clock"
+                        :busy="busy"
+                        @unwatch="emit(`unwatch`)"
+                        @stop-job="(jobId) => emit(`stopJob`, jobId)"
+                        @warm="openWarm"
+                    />
+                </span>
+
                 <!-- A permission its turn waits on, answered here: the reply floor is a collaborator's, as in the chat. -->
                 <CardPermissionAsk v-if="canReview" :agent="agent" :disabled="busy" :card="cardRoot ?? undefined" />
 
@@ -752,7 +761,8 @@ const grab = (event: PointerEvent): void => {
 
                 <!-- FOOTER: one non-wrapping row pairing the left slot (facts or land presses) with the closing corner (reactions,
                      drill-in/resend, clock). The left side shrinks by rank (CardFacts) or truncates (CardLandPresses) so the corner
-                     never drops to a second row while room remains. A watch/prompt shares width instead of locking shrink-0. -->
+                     never drops to a second row while room remains. A watch/prompt beside the facts alone shares width instead of
+                     locking shrink-0; beside anything else it has its own line above (`watchAside`). -->
                 <div
                     v-if="hasFooter"
                     data-card-footer
@@ -764,7 +774,7 @@ const grab = (event: PointerEvent): void => {
                         :agent="agent"
                         :receipt="receipt"
                         :stacked="stacked"
-                        :class="watchShown ? 'min-w-0 shrink' : 'min-w-0 flex-1'"
+                        :class="watchShares ? 'min-w-0 shrink' : 'min-w-0 flex-1'"
                     />
                     <CardLandPresses
                         v-else-if="landPresses"
@@ -772,20 +782,18 @@ const grab = (event: PointerEvent): void => {
                         :title="displayTitle"
                         :busy="busy"
                         :landing="landing"
-                        :class="watchShown ? 'min-w-0 shrink' : 'min-w-0 flex-1'"
+                        class="min-w-0 flex-1"
                         @land="emit('land')"
                     />
 
                     <!-- Closing corner: reactions, then the drill-in/resend and clock held right. `ml-auto` keeps it pinned right
-                         when the left slot is absent or `empty:hidden`. -->
+                         when the left slot is absent or `empty:hidden`. Beside a watch it is floored at the clock's own width (its note
+                         counts for a glyph there), so the facts give way and the countdown never leaves the card. -->
                     <div
                         v-if="summary"
                         data-card-summary
-                        class="ml-auto flex min-w-0 items-center justify-end gap-x-3 gap-y-1 text-2xs text-muted"
-                        :class="[
-                            marked ? 'flex-wrap' : '',
-                            watchShown ? 'flex-auto' : 'max-w-full shrink-0',
-                        ]"
+                        class="ml-auto flex items-center justify-end gap-x-3 gap-y-1 text-2xs text-muted"
+                        :class="[marked ? 'flex-wrap' : '', watchShares ? 'min-w-max flex-auto' : 'min-w-0 max-w-full shrink-0']"
                     >
                         <!-- Marks people left, drawn only when there are some: a strip that came and went with the pointer would resize every card it is on and flicker the lane around it. The press that adds one is in the header, with the card's other actions. -->
                         <AgentReactions
@@ -799,26 +807,16 @@ const grab = (event: PointerEvent): void => {
                         />
 
                         <span
-                            v-if="resendable || rowDrill || clockRow"
+                            v-if="resendable || rowDrill || clockInFooter"
                             class="inline-flex min-w-0 items-center justify-end gap-2 text-subtle"
-                            :class="watchShown ? 'flex-1' : 'max-w-full shrink-0'"
+                            :class="watchShares ? 'flex-1' : 'max-w-full shrink-0'"
                         >
                             <!-- A stranded turn's own press, in the drill-in's seat (see `resendable`). -->
                             <CardResend v-if="resendable" :resending="resending" :at-reset="atReset" :tip="resendTip" :disabled="busy" @resend="resend" />
-                            <!-- The tag's lit dot, so the step reads as the same "yours to do" the rail and a corner say. -->
-                            <Button v-else-if="pressSays" size="small" tier="accent" tone="warning" class="shrink-0" @click.stop="reviewCard">
-                                <Icon name="circle-fill" class="ui-tag-mark ui-tag-lamp" />{{ review }}
-                            </Button>
-                            <button
-                                v-else-if="rowDrill"
-                                type="button"
-                                class="inline-flex shrink-0 items-baseline gap-1 rounded font-medium text-link hover:underline"
-                                @click.stop="reviewCard"
-                            >
-                                {{ review }}<Icon name="arrow-right" class="text-2xs" />
-                            </button>
+                            <CardDrill v-else-if="rowDrill" :label="review" :step="pressSays" @review="reviewCard" />
                             <!-- The one part of the card that moves with the clock, so a tick redraws it and not the card around it. -->
                             <AgentCardClock
+                                v-if="clockInFooter"
                                 :clock="clock"
                                 :busy="busy"
                                 @unwatch="emit(`unwatch`)"
@@ -879,6 +877,7 @@ const grab = (event: PointerEvent): void => {
             <CardFailure v-if="failure !== undefined" :failure="failure" />
             <span v-if="clockRow" class="flex min-w-0 flex-wrap items-center gap-2 text-2xs text-subtle">
                 <AgentCardClock
+                    line
                     :clock="clock"
                     :busy="busy"
                     @unwatch="emit(`unwatch`)"

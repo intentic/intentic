@@ -1159,12 +1159,30 @@ it(`moves facts above the footer when land presses or a middle block is shown`, 
     expect(conflictCard.textContent).toContain(`Claude Code`);
 });
 
-// A watch or prompt readout carries a truncating label, so its footer lets both sides share width instead of locking shrink-0.
+// A watch or prompt readout carries a truncating label, so its footer lets both sides share width instead of locking
+// shrink-0, down to the clock's own width: narrower than that, the countdown ran past the card's edge.
 it(`shares footer width with a watch readout instead of locking it non-shrinking`, () => {
     const watchCard = mount(watching());
     const summaryEl = watchCard.querySelector(`[data-card-summary]`);
     expect(summaryEl?.className).toContain(`flex-auto`);
+    expect(summaryEl?.className).toContain(`min-w-max`);
     expect(summaryEl?.className).not.toContain(`shrink-0`);
+    expect(watchCard.querySelector(`[data-card-watch]`)).toBeNull();
+});
+
+// (2026-12-22) "What's left" and a watch's countdown on one line ran the countdown past the card's edge. Whatever else
+// holds the footer (a press, a land, marks), the watch reads on a line of its own above it, once.
+it.each([
+    [`the park's press`, { attention: { ...NO_ATTENTION, leftOpen: true } }],
+    [`a land`, { status: `ready` }],
+    [`people's marks`, { reactions: [{ emoji: `👍`, by: [{ email: `ada@acme.dev`, at: 1 }] }] }],
+] satisfies [string, Partial<FleetAgent>][])(`gives a watch its own line above a footer that holds %s`, (_what, over) => {
+    const card = mount(watching(over));
+    const line = card.querySelector(`[data-card-watch]`);
+    expect(line?.textContent).toContain(`pnpm verify gate in /work/intentic`);
+    expect(card.querySelector(`[data-card-footer]`)?.textContent).not.toContain(`pnpm verify gate`);
+    expect(card.textContent?.split(`pnpm verify gate`)).toHaveLength(2);
+    expect(stopWatchButton(card)).toEqual(expect.any(Object));
 });
 
 it(`leaves a person's own card its title, its branch and its count`, () => {

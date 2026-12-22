@@ -905,6 +905,19 @@ export const busyFleet = (now: number): AgentSummary[] => [
         awaitingWake: true,
         watches: [{ id: `watch_busy_ci`, note: `CI run 4821 on main`, intervalSeconds: 60, deadlineAt: now + minutes(112) }],
     }),
+    // A step left for the reader while a watch still runs: the press, the facts and the watch's countdown on one card.
+    busyCard(`cnv_busy_listener`, `Fix the unapproved listener imports in the chat daemon`, {
+        status: `landed`,
+        updatedAt: now - minutes(14),
+        diff: { files: 21, insertions: 2_043, deletions: 496 },
+        attention: { ...NO_ATTENTION, leftOpen: true },
+        leftOpen: {
+            at: now - minutes(14),
+            run: `run_busy_listener`,
+            items: [{ id: `open_busy_listener`, kind: `work`, text: `Remove the old listener once the staging run passes.` }],
+        },
+        watches: [{ id: `watch_busy_listener`, note: `Staging run 912 on the chat daemon`, intervalSeconds: 300, deadlineAt: now + minutes(23 * 60 + 25) }],
+    }),
     busyWorking(now, `cnv_busy_i18n`, `Translate the onboarding checklist`, 3, `Write`, `web/src/app/i18n/locales/pl.json`),
     busyCard(`cnv_busy_room`, `Rebuild the search index after the schema change`, {
         status: `idle`,
