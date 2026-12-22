@@ -17873,7 +17873,7 @@
             "snapshotNote": "Kopia, która otwiera się nawet wtedy, gdy ten sandbox jest wyłączony.",
             "heldApp": "Działającej aplikacji nie da się skopiować.",
             "heldNoPlatform": "Wymaga sandboxa połączonego z Intentic.",
-            "heldNotOffered": "Intentic nie przechowuje tu kopii.",
+            "heldNotOffered": "Migawki są wyłączone na tym serwerze Intentic.",
             "heldInOutbox": "Jest już w public/, na żywo tak, jak jest."
         },
         "shareLinkForm": {

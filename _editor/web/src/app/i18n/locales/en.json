@@ -17873,7 +17873,7 @@
             "snapshotNote": "A copy that opens even while this sandbox is off.",
             "heldApp": "A running app can't be copied.",
             "heldNoPlatform": "Needs this sandbox connected to Intentic.",
-            "heldNotOffered": "Intentic here keeps no copies.",
+            "heldNotOffered": "Snapshots are turned off on this Intentic server.",
             "heldInOutbox": "It's in public/ already, live as it is."
         },
         "shareLinkForm": {
