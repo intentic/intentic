@@ -15,19 +15,24 @@ docker_config_without_missing_helpers
 bash _tools/scripts/image/prepare-image-trees.sh
 node _tools/scripts/image/compose-image-dockerfile.mjs standard >.image-out/Dockerfile.standard
 
-# The `tools` stage first, under a tag named by its own id, which the image then names in its `dev.intentic.tools` label:
+# The `tools` stage first, tagged by its own id, which the image then names in its `dev.intentic.tools` label:
 # ic builds a sandbox's environment overlay FROM it and replays the per-commit stage on top (image-top.mjs), so the
 # overlay's layers survive a rebuild that changed only the daemon. The id is known only once it is built, hence two
 # builds; the second finds every `tools` step in the cache the first just wrote. No attestations on it: BuildKit's
 # provenance differs on every build, and as part of the image's index it gave an unchanged stage a new id each time,
 # which the overlay's FROM keys on (measured: every recipe step re-ran over a byte-identical `tools`).
 repo="${tag%:*}"
+# The name the stage is exported under until its id is known. Exported without one it is a dangling image for as long as
+# it unpacks, and the machine agent's disk relief runs `docker image prune -f` whenever the host is short of room: on rog
+# (2026-12-22) that fell inside a 50 s unpack, and the `docker tag` below ended the rebuild with "No such image". The
+# name is no part of the id. The last step here removes it with the earlier `tools` tags.
+tools_building="$repo:tools-building"
 # zstd level 1 for the new layers where the build compresses them before it unpacks them (the containerd image store,
 # which docker info names by its snapshotter): measured on rog, 2.2 GB of new layers exported in 49-62 s as gzip and
 # 8-27 s as zstd, the same size on disk. ic exports overlays the same way (docker.rs local_image_output).
-tools_out=() image_out=(-t "$tag")
+tools_out=(-t "$tools_building") image_out=(-t "$tag")
 if docker info --format '{{json .DriverStatus}}' 2>/dev/null | grep -q 'io.containerd.snapshotter'; then
-    tools_out=(--output "type=image,oci-mediatypes=true,compression=zstd,compression-level=1")
+    tools_out=(--output "type=image,name=$tools_building,oci-mediatypes=true,compression=zstd,compression-level=1")
     image_out=(--output "type=image,name=$tag,oci-mediatypes=true,compression=zstd,compression-level=1")
 fi
 tools_iid="$(mktemp)"
