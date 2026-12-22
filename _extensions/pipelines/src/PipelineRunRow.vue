@@ -28,7 +28,7 @@ import {
 } from "@intentic/extension-ui";
 import { type ComponentPublicInstance, computed, ref } from "vue";
 import type { CiFix } from "./fixes/ciFixes";
-import { compactAge, notCodeTipOf, stanceTone, type Tip } from "./fixes/fixChip";
+import { compactAge, notCodeTipOf, stanceNoteOf, stanceSaid, stanceTone, type Tip } from "./fixes/fixChip";
 import { useRunVerdict } from "./fixes/useRunVerdict";
 import NotCodeNote from "./fixes/NotCodeNote.vue";
 import { host } from "./host";
@@ -65,6 +65,8 @@ const props = defineProps<{
     // The step outside the repository this row's agent ended on (ciFixes.ts, ownerStepOf): no commit fixes the failure,
     // so the row says the step and hands its weight to Re-run, which measures it once the step is taken.
     ownerStep?: string | undefined;
+    // This row's agent pushed its fix itself (ciFixes.ts, pushOf): the run that push starts measures it.
+    pushed?: boolean;
 }>();
 const emit = defineEmits<{
     rerun: [run: PipelineRun];
@@ -121,7 +123,7 @@ const fixState = computed(() => {
     if (agent === undefined) {
         return undefined;
     }
-    const stance = fixStance(agent);
+    const stance = stanceSaid(agent, props.pushed);
     return { ...stance, ...fixStanceLook(stance.kind), link: agentLink(agent.id) };
 });
 // How a needs-you chip looks, worn by the step outside the repository too: the same ask of the reader.
@@ -273,7 +275,7 @@ const fixDetail = computed((): Tip | undefined => {
                   { label: t(`tip.error`), value: agent.failure ?? ``, tone: `danger` },
               ]
             : [],
-        note: state.kind === `landed` && isTagRef(props.run.branch) ? t(`pipelineRunRow.stanceNote.landedRelease`) : t(`pipelineRunRow.stanceNote.${state.kind}`),
+        note: stanceNoteOf(state.kind, { pushed: props.pushed, release: isTagRef(props.run.branch) }),
     };
 });
 // The step outside the repository as the chip's card: what to do, then the press that measures it.

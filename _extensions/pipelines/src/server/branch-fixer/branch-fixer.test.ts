@@ -1,7 +1,7 @@
 import { ciFixConversationId, fixAttemptId, legacyCiFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { agentCard, pipelineRun } from "../../testing.js";
-import { type BranchPicture, branchCandidates } from "./branch-fixer.js";
+import { type BranchPicture, branchCandidates, TRIES_IN_A_ROW } from "./branch-fixer.js";
 import type { CiProject } from "../repair.js";
 
 /* Which failing branches a fix agent may start on without a press (2026-12-21): the ones the Inbox would call nobody's,
@@ -18,7 +18,7 @@ const runsOf = (runs: readonly PipelineRun[], over: Partial<BranchPicture> = {})
 
 test("a failed run on a branch nobody is on is a candidate, named as the press would name its agent", () => {
     const failed = onBranch(7, { createdAt: 7_000 });
-    expect(candidatesOf([failed])).toEqual([{ id: ciFixConversationId(`web`, 7), since: 7_000, project: WEB, run: failed }]);
+    expect(candidatesOf([failed])).toEqual([{ id: ciFixConversationId(`web`, 7), since: 7_000, project: WEB, run: failed, earlier: [] }]);
 });
 
 test("a main line's failure is main's own fix agent's, and a repository no longer mapped is nobody's", () => {
@@ -78,4 +78,23 @@ test("a run already read as the runner's is passed over for the commit's next fa
     const failed = [onBranch(7, { workflow: `CI` }), onBranch(8, { workflow: `E2E` })];
     expect(runsOf(failed, { notCode: (run) => run.runId === 8 })).toEqual([7]);
     expect(runsOf(failed, { notCode: () => true })).toEqual([]);
+});
+
+// (2026-12-22) An agent pushes its fix, so one that did not work is a new commit with a failure nobody was put on: what
+// ends the chain is the branch's own count.
+test("a branch that failed on three commits in a row with an agent on each is the reader's, until it passes", () => {
+    const runs = [1, 2, 3, 4].map((n) => onBranch(n, { sha: `kit${n}` }));
+    const ended = [1, 2, 3].map((n) => agentCard(ciFixConversationId(`web`, n), { status: `idle` }));
+    expect(ended).toHaveLength(TRIES_IN_A_ROW);
+    // Two tried, one of them filed away since: the third is a candidate, told which came before it.
+    const [third] = candidatesOf(runs.slice(0, 3), { roster: ended.slice(1, 2), archivedIds: [ciFixConversationId(`web`, 1)] });
+    expect(third?.run.runId).toBe(3);
+    expect(third?.earlier.toSorted()).toEqual([1, 2].map((n) => ciFixConversationId(`web`, n)));
+    expect(runsOf(runs, { roster: ended })).toEqual([]);
+    // Two workflows failing on one commit are one try, whoever was put on both.
+    const twice = [onBranch(1, { sha: `kit1` }), onBranch(2, { sha: `kit1`, workflow: `E2E` }), onBranch(3, { sha: `kit3` }), onBranch(4, { sha: `kit4` })];
+    expect(runsOf(twice, { roster: ended })).toEqual([4]);
+    // A pass in between starts the count again, and another branch's tries are its own.
+    expect(runsOf([...runs.slice(0, 2), onBranch(3, { sha: `kit3`, status: `success` }), onBranch(4, { sha: `kit4` })], { roster: ended })).toEqual([4]);
+    expect(runsOf([...runs.slice(0, 3).map((run) => ({ ...run, branch: `other` })), onBranch(4, { sha: `kit4` })], { roster: ended })).toEqual([4]);
 });

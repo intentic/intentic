@@ -63,6 +63,13 @@
                 "title": "Push main's fixes",
                 "default": true,
                 "description": "Whether main's fix agent commits and pushes its fixes to the main line itself, its own commits alone and never by force, so the run they set off measures them at once. Off, its fixes wait on its branch for you to land, commit and push."
+            },
+            {
+                "key": "pushBranchFixes",
+                "type": "boolean",
+                "title": "Push branch fixes",
+                "default": true,
+                "description": "Whether the fix agent on any other failing branch pushes its fix to that branch itself, never by force and never to a fork. When the cause is in another repository of the workspace, it pushes there too, to its main line, if Push main's fixes is also on. Off, its fix waits on its own branch for you to land and push."
             }
         ],
         "tools": { "inbox": { "list": "findings" } },
@@ -70,7 +77,7 @@
             {
                 "id": "pipeline-fix",
                 "label": "Pipeline fixes",
-                "explanation": "The agent Fix starts on a failed pipeline. While this job is on a rung, the sandbox also starts it by itself, once, on a failed run of any branch but main's, never on a fork's pull request.",
+                "explanation": "The agent Fix starts on a failed pipeline. While this job is on a rung, the sandbox also starts it by itself on a failed run of any branch but main's, never on a fork's pull request, and leaves a branch to you once three fixes in a row did not help.",
                 "icon": "wave-pulse",
                 "setup": "high"
             },

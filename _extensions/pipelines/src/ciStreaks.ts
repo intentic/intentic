@@ -70,6 +70,16 @@ const commitsByBranch = (runs: readonly PipelineRun[]): BranchCommit[][] => {
     );
 };
 
+// A branch's commits back to its last passing one, or the window's oldest: the ones it has been failing on.
+const brokenOf = (commits: readonly BranchCommit[]): readonly BranchCommit[] => {
+    const clean = commits.findIndex((commit) => commit.failed.length === 0);
+    return clean === -1 ? commits : commits.slice(0, clean);
+};
+
+/** Every failed run of the branch since it last passed, whichever commit brought it. */
+export const failedSincePass = (runs: readonly PipelineRun[], repo: string, branch: string): PipelineRun[] =>
+    commitsByBranch(runs.filter((run) => run.repo === repo && run.branch === branch)).flatMap((commits) => brokenOf(commits).flatMap((commit) => [...commit.failed]));
+
 export const failureStreaks = (runs: readonly PipelineRun[]): FailureStreak[] => {
     const streaks: FailureStreak[] = [];
     for (const commits of commitsByBranch(runs)) {
@@ -79,8 +89,7 @@ export const failureStreaks = (runs: readonly PipelineRun[]): FailureStreak[] =>
             continue;
         }
         // Runs back to the last passing commit, or the window's oldest run; never looks newer than it is.
-        const clean = commits.findIndex((commit) => commit.failed.length === 0);
-        const broken = clean === -1 ? commits : commits.slice(0, clean);
+        const broken = brokenOf(commits);
         const failed = broken.flatMap((commit) => [...commit.failed]);
         streaks.push({
             repo: head.newest.repo,

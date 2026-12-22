@@ -3,9 +3,11 @@ import { isInfraStep } from "@intentic/constants/ci-infra-steps";
 import { z } from "zod";
 import { AgentRunPickSchema } from "./agent.js";
 import { CiItemFrameSchema, CiJobFailureSchema } from "./ci-feed-frames.js";
+import { CiFixPushSchema, CiOwnerStepSchema } from "./ci-fix-closings.js";
 
 // Split out to keep this module one reading (2026-11-26), served from this subpath as before.
 export * from "./ci-deployments.js";
+export * from "./ci-fix-closings.js";
 export * from "./command-run.js";
 export { type CiJobFailure, CiJobFailureSchema } from "./ci-feed-frames.js";
 // The daemon maps each workspace repo to its CI project via a connected github/gitlab capability, registers a webhook
@@ -271,25 +273,12 @@ export const CiForgetParamSchema = z.object({
         .describe("The workflow to stop tracking, by the name the failure lists it under. Leave it out to end the whole failure, every workflow on it."),
 });
 export type CiForgetParam = z.infer<typeof CiForgetParamSchema>;
-// A step only a person can take, outside the repository, that a CI fix agent ended its turn on: a field in a store's
-// dashboard, a secret's value, an account setting. No commit fixes such a failure, so the board shows the step on the
-// failed run instead of reading the agent's turn as a fix (ci/owner-steps.ts).
-export const CI_OWNER_STEP_MARK = "Owner step:";
-// The line a main-line fix agent that pushed its fix itself ends its turn on, followed by the commit it pushed: what the
-// board says measures the fix (`CiMainFailure.pushed`).
-export const CI_PUSHED_MARK = "Pushed:";
-export const CiOwnerStepSchema = z.object({
-    conversationId: z.string().describe("The fix agent that said it: which run's failure it answers is in its id."),
-    step: z.string().describe("What the owner has to do, and where, in the agent's own words."),
-    at: z.number().describe("When the turn that said it ended, in milliseconds."),
-});
-export type CiOwnerStep = z.infer<typeof CiOwnerStepSchema>;
 export const CiRunsResponseSchema = z.object({
     repos: z.array(CiRepoSchema).describe("Which workspace repositories are wired to a forge, and how each one's notifications are set up."),
     // Newest first, across all mapped repos.
     runs: z.array(PipelineRunSchema).describe("Runs across all of them, newest first."),
     // (2026-11-26) Filled by the pipelines extension's backend, whose board read answers this same shape; the daemon's own
-    // GET /ci/runs leaves both out since main's fix agent moved there, and an older daemon fills them itself.
+    // GET /ci/runs leaves them out since main's fix agent moved there, and an older daemon fills them itself.
     failures: z
         .array(CiMainFailureSchema)
         .optional()
@@ -298,6 +287,10 @@ export const CiRunsResponseSchema = z.object({
         .array(CiOwnerStepSchema)
         .optional()
         .describe("Steps outside the repository that CI fix agents ended their latest turn on, one per agent. Absent where nothing keeps them."),
+    pushes: z
+        .array(CiFixPushSchema)
+        .optional()
+        .describe("The commit each CI fix agent's latest turn pushed itself, one per agent that did. Absent where nothing keeps them."),
 });
 export type CiRunsResponse = z.infer<typeof CiRunsResponseSchema>;
 // 2026-11-17, the shinobi-society audit: conversation after conversation spent calls finding out whether a test that

@@ -34,7 +34,7 @@ test("lists the sandbox's own jobs first, then the two jobs Pipelines declares, 
         {
             id: "pipeline-fix",
             label: "Pipeline fixes",
-            blurb: "The agent Fix starts on a failed pipeline. While this job is on a rung, the sandbox also starts it by itself, once, on a failed run of any branch but main's, never on a fork's pull request.",
+            blurb: "The agent Fix starts on a failed pipeline. While this job is on a rung, the sandbox also starts it by itself on a failed run of any branch but main's, never on a fork's pull request, and leaves a branch to you once three fixes in a row did not help.",
             kind: "run",
             icon: "wave-pulse",
             setup: "high",

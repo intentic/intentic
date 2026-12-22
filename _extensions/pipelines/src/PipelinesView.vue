@@ -26,7 +26,7 @@ import {
 } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { z } from "zod";
-import { branchFixes, branchKey, fixesByRun, ownerStepOf } from "./fixes/ciFixes";
+import { branchFixes, branchKey, fixesByRun, ownerStepOf, pushOf } from "./fixes/ciFixes";
 import { arrivesOpen, openFailures, releaseFailures, supersededBy } from "./ciStreaks";
 import { useCiFixes } from "./fixes/useCiFixes";
 import { useVerdictRefresh } from "./fixes/useRunVerdict";
@@ -48,7 +48,7 @@ import { t } from "./i18n.js";
 // that is failing says so once at the head of its repository's runs, with the one fix agent the daemon put on it.
 
 const api = host();
-const { repos: allRepos, runs: allRuns, failures: allFailures, ownerSteps, loaded, rerun, cancel, dispatch, forget, fix } = usePipelines();
+const { repos: allRepos, runs: allRuns, failures: allFailures, ownerSteps, pushes, loaded, rerun, cancel, dispatch, forget, fix } = usePipelines();
 // The open project's rows only (api.workspace.inProject): runs come from the CI routes, not from repos(), so the view
 // narrows them itself and says on its chip how many repositories it put out of sight.
 const repos = computed(() => allRepos.value.filter((repo) => api.workspace.inProject(repo.repo)));
@@ -180,6 +180,7 @@ const rowProps = (run: PipelineRun, covered = false) => ({
     autoOpen: autoOpen.value.has(run),
     fix: fixByRun.value.get(run),
     ownerStep: ownerStepOf(fixByRun.value.get(run), ownerSteps.value),
+    pushed: pushOf(fixByRun.value.get(run), pushes.value) !== undefined,
     branchFix: branchFixFor(run),
     ledByBanner: bannerBranches.value.has(`${run.repo}\n${run.branch}`),
 });

@@ -2,10 +2,12 @@ import type { OwedProblem, Problem } from "@intentic/extension-api";
 import { ciFixBase, fixAttemptOf, isCiFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { type CiFeedEvent, isPipelineInFlight, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import { inFlightOnHead, isTagRef, openFailures } from "../../ciStreaks.js";
+import { failedSincePass, inFlightOnHead, isTagRef, openFailures } from "../../ciStreaks.js";
 import { branchFixes, branchKey, fixesByRun } from "../../fixes/ciFixes.js";
 import { ciFailureEvidence, ciProblem, PIPELINE_FIX } from "../ci-fix.js";
+import { opt } from "../opt.js";
 import { type CiProject, isMainLine, projectOf, type Repair } from "../repair.js";
+import { branchPushOf } from "./branch-push.js";
 
 /* A FIX AGENT ON A FAILING BRANCH WITHOUT A PRESS (2026-12-21). Until then only a main line's failure got its agent by
    itself (main-fixer.ts); a failed run on any other branch waited in the Inbox at "failed, nobody is on it" for somebody
@@ -21,8 +23,16 @@ import { type CiProject, isMainLine, projectOf, type Repair } from "../repair.js
    and what its logs print are a stranger's, and an agent that starts by itself on anybody's words is a way to spend the
    owner's allowance from outside, so only a person's press starts one there. A run the runner failed rather than the
    code starts nobody, as the press refuses it (the board says "Not the code" and offers Re-run). What it starts is the
-   press's own turn, as main's fix agent starts its own (no caller, the job's setup): its fix waits on its branch for
-   review, and nothing here pushes, re-runs or writes on a forge. */
+   press's own turn, as main's fix agent starts its own (no caller, the job's setup).
+
+   (2026-12-22) That agent pushes its fix to the branch itself (branch-push.ts), so a fix that did not work is a new commit
+   with a failure of its own, which nobody was ever put on: once per failure no longer ends it. A branch whose last
+   TRIES_IN_A_ROW commits each had an agent and failed anyway is the reader's until it passes, and each agent after the
+   first is told which came before it. With the setting off, the fix waits on the agent's branch for review, as every one did
+   until then. */
+
+// How many commits in a row a branch may fail on with a fix agent put on each before it is left to the reader.
+export const TRIES_IN_A_ROW = 3;
 
 // One failing branch an agent may start on: the conversation its attempts derive from, when it failed, its repository as
 // the core maps it, and the failed run its agent is handed.
@@ -31,6 +41,8 @@ export interface BranchFailure {
     readonly since: number;
     readonly project: CiProject;
     readonly run: PipelineRun;
+    // The fix agents already put on it since it last passed, by conversation id.
+    readonly earlier: readonly string[];
 }
 
 export interface BranchPicture {
@@ -48,13 +60,15 @@ export interface BranchPicture {
 /** The failing branches an agent may start on without a press, one candidate a branch: the newest failed run of its
  *  head commit that is the code's. Left out: a main line, a repository no longer mapped, a fork's commit, a branch any
  *  attempt was ever made at on that commit (live, ended or filed away), one with a fix still going from an older run,
- *  and one somebody pushed to since, whose runs have yet to say whether the failure stands. */
+ *  one that failed on TRIES_IN_A_ROW commits in a row with an agent on each, and one somebody pushed to since, whose runs
+ *  have yet to say whether the failure stands. */
 export const branchCandidates = ({ runs, lines, roster, archivedIds, notCode = () => false }: BranchPicture): BranchFailure[] => {
     const known = [...roster.map((agent) => agent.id), ...archivedIds];
-    const tried = (run: PipelineRun): boolean => {
+    const attemptsAt = (run: PipelineRun): string[] => {
         const base = ciFixBase(run.repo, run.runId, known);
-        return known.some((id) => fixAttemptOf(base, id) !== undefined);
+        return known.filter((id) => fixAttemptOf(base, id) !== undefined);
     };
+    const tried = (run: PipelineRun): boolean => attemptsAt(run).length > 0;
     // The browser's own readings (ciStreaks.ts, fixes/ciFixes.ts), so a branch the Inbox calls nobody's is one this
     // names, and no other.
     const ongoing = branchFixes(fixesByRun(runs, roster));
@@ -70,10 +84,26 @@ export const branchCandidates = ({ runs, lines, roster, archivedIds, notCode = (
         if (newest === undefined || going.some((run) => branchKey(run) === key && run.sha !== newest.sha)) {
             continue;
         }
-        candidates.push({ id: ciFixBase(newest.repo, newest.runId, known), since: newest.createdAt, project, run: newest });
+        const triedSince = failedSincePass(runs, newest.repo, newest.branch).filter(tried);
+        if (new Set(triedSince.map((run) => run.sha)).size >= TRIES_IN_A_ROW) {
+            continue;
+        }
+        candidates.push({
+            id: ciFixBase(newest.repo, newest.runId, known),
+            since: newest.createdAt,
+            project,
+            run: newest,
+            earlier: [...new Set(triedSince.flatMap(attemptsAt))],
+        });
     }
     return candidates;
 };
+
+// What an agent is told of the ones before it on a branch that still fails; undefined for the first.
+const earlierWords = (branch: string, earlier: readonly string[]): string | undefined =>
+    earlier.length === 0
+        ? undefined
+        : `Fix agents already worked on ${branch} since it last passed, and it still fails: ${earlier.join(", ")}. Read what each changed and concluded first (\`agents show <id>\`), so you do not push the same fix again.`;
 
 const runKey = (run: Pick<PipelineRun, "repo" | "runId">): string => `${run.repo}\n${run.runId}`;
 
@@ -95,10 +125,17 @@ export const branchFixer = (repair: Repair): BranchFixer => {
 
     // A failed run as its agent is handed it; undefined for one the runner failed, whose branch may have another failure
     // that is the code's.
-    const problem = async ({ project, run }: BranchFailure): Promise<Problem | undefined> => {
+    const problem = async ({ project, run, earlier }: BranchFailure): Promise<Problem | undefined> => {
         const evidence = await ciFailureEvidence(repair, project, run.runId);
         if (!evidence.infra) {
-            return ciProblem(repair, { project, runId: run.runId, run, evidence });
+            return ciProblem(repair, {
+                project,
+                runId: run.runId,
+                run,
+                evidence,
+                ...opt("preface", earlierWords(run.branch, earlier)),
+                ...opt("pushBranch", await branchPushOf(repair, project, run)),
+            });
         }
         notCode.add(runKey(run));
         logger.info({ repo: run.repo, branch: run.branch, runId: run.runId, reasons: evidence.infraReasons }, "ci branch fix: the runner failed the run, not the code, so no agent was started");

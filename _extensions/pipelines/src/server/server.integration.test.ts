@@ -457,6 +457,9 @@ test("a press on a failing main's run continues its agent as the Main CI repair 
             { job: FIX, caller: DEV },
         ]);
         expect(fake.attempts[0]?.problem.id).not.toBe(fake.attempts[1]?.problem.id);
+        // Each pushes its own fix where it failed, both settings on until the owner says otherwise.
+        expect(fake.attempts[0]?.problem.brief).toContain("YOU PUSH YOUR FIX TO main YOURSELF");
+        expect(fake.attempts[1]?.problem.brief).toContain("YOU PUSH YOUR FIX TO bump/kit YOURSELF");
     } finally {
         await fake.dispose();
     }

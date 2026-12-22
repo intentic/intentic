@@ -141,7 +141,8 @@
             "ready": "Review, then land",
             "waiting": "Allowance spent",
             "working": "Open to watch",
-            "landedRelease": "Release again to check it"
+            "landedRelease": "Release again to check it",
+            "pushed": "The run it starts checks it"
         },
         "attemptWord": "attempt {n}",
         "attemptSummary": "Attempt {n}",

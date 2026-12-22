@@ -1,6 +1,6 @@
 import type { RunSettled } from "@intentic/extension-api";
 import { isCiFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { CI_OWNER_STEP_MARK, CI_PUSHED_MARK, type CiOwnerStep } from "@intentic/sandbox-contract/schemas/ci";
+import { CI_OWNER_STEP_MARK, CI_PUSHED_MARK, type CiFixPush, type CiOwnerStep } from "@intentic/sandbox-contract/schemas/ci";
 import type { TranscriptRow } from "../daemon.js";
 import { orElse, type Repair } from "../repair.js";
 import type { OwnerStepKept } from "../repair-store.js";
@@ -109,10 +109,10 @@ export const ownerStepSettled = async (
 export const ownerSteps = async (repair: Pick<Repair, "store">): Promise<CiOwnerStep[]> =>
     Object.entries(await repair.store.ownerSteps()).map(([conversationId, { step, at }]) => ({ conversationId, step, at }));
 
-/* A FIX MAIN'S AGENT PUSHED ITSELF (2026-12-04, the `pushFixes` setting). Its branch then holds nothing to land, so its
-   card alone cannot tell a pushed fix from a turn that changed nothing; the fix prompt (ci-fix.ts) asks it to end its
-   turn on `Pushed: <sha>`, and the backend keeps that commit on main's failure for the board, which says the run that
-   commit sets off measures it. */
+/* A FIX ITS AGENT PUSHED ITSELF: main's (2026-12-04, the `pushFixes` setting), and any other branch's (2026-12-22, the
+   `pushBranchFixes` setting). Its branch then holds nothing to land, so its card alone cannot tell a pushed fix from a
+   turn that changed nothing; the fix prompt (ci-fix.ts) asks it to end its turn on `Pushed: <sha>`, and the backend keeps
+   that commit, on main's failure and per agent, for the board, which says the run that commit sets off measures it. */
 
 // A commit as git abbreviates or spells it whole, backticks allowed around it.
 const SHA = /^[`'"]*([0-9a-f]{7,40})\b/i;
@@ -134,3 +134,16 @@ export const pushedShaOf = (closing: string): string | undefined => {
     }
     return found;
 };
+
+/** A CI fix agent's turn ended: keep the commit it says it pushed, or let go of an earlier one when this turn names none. */
+export const pushSettled = async (repair: Pick<Repair, "store">, settled: Pick<RunSettled, "conversationId" | "closing" | "outcome">): Promise<void> => {
+    if (settled.outcome === "stopped" || !isCiFixConversationId(settled.conversationId)) {
+        return;
+    }
+    const sha = pushedShaOf(settled.closing);
+    await repair.store.push(settled.conversationId, sha === undefined ? undefined : { sha, at: Date.now() });
+};
+
+/** Every push kept, as the board's runs read serves it. */
+export const fixPushes = async (repair: Pick<Repair, "store">): Promise<CiFixPush[]> =>
+    Object.entries(await repair.store.pushes()).map(([conversationId, { sha, at }]) => ({ conversationId, sha, at }));

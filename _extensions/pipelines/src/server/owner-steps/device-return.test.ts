@@ -6,7 +6,7 @@ import { waitFor } from "@intentic/testing/bun";
 import type { AgentRun, Device, PipelinesDaemon, TranscriptRow } from "../daemon.js";
 import { deviceReturned, presenceWatch } from "./device-return.js";
 import { resetMainFixer } from "../main-fixer.js";
-import { ownerStepSettled, ownerSteps } from "./owner-steps.js";
+import { fixPushes, ownerStepSettled, ownerSteps, pushSettled } from "./owner-steps.js";
 import type { Repair } from "../repair.js";
 import { repairStore } from "../repair-store.js";
 
@@ -158,4 +158,18 @@ test("a flapping computer gives one turn: it must stay connected to count, and t
     await endTurn();
     presence.heard(["rog", "jurek"]);
     await waitFor(() => expect(said).toHaveLength(2));
+});
+
+// (2026-12-22) Kept beside the steps, for every fix agent: its branch is empty once it pushed.
+test("the commit a fix agent's turn says it pushed is kept until a later turn says otherwise; a stopped turn and anybody else's say nothing", async () => {
+    const { repair } = await harness();
+    const settle = (closing: string, over: Partial<Parameters<typeof pushSettled>[1]> = {}) =>
+        pushSettled(repair, { conversationId: "fix-web-50", closing, outcome: "done", ...over });
+    await settle("Pushed: 0123abcd", { conversationId: "chat-about-lunch" });
+    expect(await fixPushes(repair)).toEqual([]);
+    await settle("Bumped it.\n\nPushed: 0123abcd");
+    await settle("", { outcome: "stopped" });
+    expect(await fixPushes(repair)).toEqual([{ conversationId: "fix-web-50", sha: "0123abcd", at: expect.any(Number) }]);
+    await settle("Nothing here to push.");
+    expect(await fixPushes(repair)).toEqual([]);
 });

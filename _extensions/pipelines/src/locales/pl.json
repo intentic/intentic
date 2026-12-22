@@ -141,7 +141,8 @@
             "ready": "Przejrzyj i wdróż",
             "waiting": "Limit wyczerpany",
             "working": "Otwórz, by śledzić",
-            "landedRelease": "Wydaj nową wersję, by sprawdzić"
+            "landedRelease": "Wydaj nową wersję, by sprawdzić",
+            "pushed": "Sprawdzi ją przebieg, który uruchomi"
         },
         "attemptWord": "próba {n}",
         "attemptSummary": "Próba {n}",

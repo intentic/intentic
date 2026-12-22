@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { ciFixBase, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
-import type { CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiFixPush, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 
 // Joins a fix agent to its run by re-deriving the conversation id (conversation-ids.ts); nothing else records the
 // pairing. Keyed by the run object, like other cross-run readings (ciStreaks). Also derives a branch's ongoing fix, so
@@ -56,3 +56,8 @@ export const ownerStepOf = (agent: AgentSummary | undefined, steps: readonly CiO
     const kind = fixStance(agent).kind;
     return kind === `working` || kind === `waiting` ? undefined : steps?.find((step) => step.conversationId === agent.id)?.step;
 };
+
+// The commit a fix agent's latest turn pushed itself (the backend's owner-steps.ts), while that turn is its last word and
+// its branch holds nothing newer: its card then reads "Nothing changed" over a fix that is out.
+export const pushOf = (agent: AgentSummary | undefined, pushes: readonly CiFixPush[] | undefined): CiFixPush | undefined =>
+    agent === undefined || fixStance(agent).kind !== `ended` ? undefined : pushes?.find((push) => push.conversationId === agent.id);

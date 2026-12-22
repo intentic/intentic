@@ -141,7 +141,8 @@
             "ready": "Revisa y aplica",
             "waiting": "Cupo agotado",
             "working": "Ábrelo para verlo",
-            "landedRelease": "Publica otra versión para comprobarlo"
+            "landedRelease": "Publica otra versión para comprobarlo",
+            "pushed": "La ejecución que inicia lo comprueba"
         },
         "attemptWord": "intento {n}",
         "attemptSummary": "Intento {n}",

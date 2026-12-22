@@ -222,6 +222,7 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
         },
         repairOnLadder: async () => settings.repairOnLadder,
         pushFixes: async () => settings.pushFixes,
+        pushBranchFixes: async () => expect.unreachable("main's fix agent goes by main's own push setting"),
         knownRun: () => undefined,
         hold: (label): Disposable => {
             holds.push(label);

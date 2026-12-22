@@ -54,6 +54,12 @@ test("a press hands the sandbox the failure as it stands now, under the run's ow
     }
     expect(problem?.brief).toContain("failed on branch main (https://github.com/acme/web/actions/runs/7)");
     expect(problem?.nudge).toStartWith(`The CI failure on "web" on branch main (https://github.com/acme/web/actions/runs/7) is still open, and this conversation is the attempt at it.`);
+    // A branch's agent that pushes its own fix is told so in both, an attempt from before the setting included.
+    await startCiFix(repair, { ...request, pushBranch: { branch: "bump/kit", mainLines: true } });
+    for (const words of [asked[1]?.problem.brief, asked[1]?.problem.nudge]) {
+        expect(words).toContain("YOU PUSH YOUR FIX TO bump/kit YOURSELF");
+        expect(words).not.toContain("goes through review");
+    }
     await startCiFix(repair, { ...request, job: "pipeline-repair" });
-    expect(asked[1]).toMatchObject({ job: "pipeline-repair", press: undefined });
+    expect(asked[2]).toMatchObject({ job: "pipeline-repair", press: undefined });
 });

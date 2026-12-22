@@ -12,11 +12,12 @@ import {
 } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
 import { type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
+import { branchPushOf } from "./branch-fixer/branch-push.js";
 import { ciFailureEvidence, type FixJob, jointEvidence, PIPELINE_REPAIR, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
 import { fixPressed, forgetFailure, mainFailures, streakFixerFor, streakRunsBeside } from "./main-fixer.js";
 import { workflowOf } from "./main-streak.js";
 import { opt } from "./opt.js";
-import { ownerSteps } from "./owner-steps/owner-steps.js";
+import { fixPushes, ownerSteps } from "./owner-steps/owner-steps.js";
 import { projectOf, type Repair } from "./repair.js";
 import { resolveRun, type RunJob } from "./workflow-graph.js";
 
@@ -95,14 +96,16 @@ export const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCa
     }
     // A run of a failing main-line branch is its streak's: the press continues the one fix agent on it, which pushes its
     // fix to the branch itself while `pushFixes` is on. That agent's turns are the repair job's, a pressed one too; a
-    // press on any other run opens that run's own attempt, a fix.
+    // press on any other run opens that run's own attempt, a fix, which goes to the branch that failed while
+    // `pushBranchFixes` is on (branch-push.ts).
     const streak = run === undefined ? undefined : await streakFixerFor(repair, run);
     const pushTo = run !== undefined && streak !== undefined && (await repair.pushFixes()) ? run.branch : undefined;
+    const pushBranch = streak === undefined ? await branchPushOf(repair, project, run) : undefined;
     const job: FixJob | undefined = streak === undefined ? undefined : PIPELINE_REPAIR;
     const start = () =>
         startCiFix(
             repair,
-            { project, runId: input.runId, run, ...opt("base", streak), ...opt("pushTo", pushTo), ...opt("job", job), evidence },
+            { project, runId: input.runId, run, ...opt("base", streak), ...opt("pushTo", pushTo), ...opt("pushBranch", pushBranch), ...opt("job", job), evidence },
             // A model with no allowance left was chosen for later, booked as a composer's send is.
             { as: caller, mode: input.mode, pick: input.pick, sendAt: input.sendAt, sendAtReopen: input.sendAtReopen },
         );
@@ -137,8 +140,8 @@ export const boardRoute = async (repair: Repair, request: Request, caller: Exten
     const route = new URL(request.url).pathname.replace(/^\/+/u, "");
     try {
         if (request.method === "GET" && route === RUNS_ROUTE) {
-            const [runs, failures, steps] = await Promise.all([repair.daemon.runs(), mainFailures(repair), ownerSteps(repair)]);
-            return json(200, { ...runs, failures, ownerSteps: steps });
+            const [runs, failures, steps, pushes] = await Promise.all([repair.daemon.runs(), mainFailures(repair), ownerSteps(repair), fixPushes(repair)]);
+            return json(200, { ...runs, failures, ownerSteps: steps, pushes });
         }
         if (request.method !== "POST") {
             return undefined;

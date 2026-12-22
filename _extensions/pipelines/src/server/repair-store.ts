@@ -13,8 +13,10 @@ import { opt } from "./opt.js";
 
 // Fleet re-runs kept per repo; a run older than these is long past being heard of again.
 const FLEET_RERUNS_KEPT = 50;
-// Owner steps kept, newest by when they were said; a fix agent older than these has scrolled off the board.
+// Owner steps kept, newest by when they were said, and as many pushes; a fix agent older than these has scrolled off the
+// board.
 const OWNER_STEPS_KEPT = 50;
+const PUSHES_KEPT = 50;
 
 // A step as the board serves it (the contract's), and (2026-12-09) what only the backend reads of it: the computers it
 // waits on that were away when it was said, and whether one of them coming back has set the agent going on it since
@@ -34,6 +36,8 @@ const RepairSchema = z.object({
     fleetReruns: z.record(z.string(), z.array(z.number())).default({}),
     // Keyed by fix conversation id: the step outside the repository its latest turn ended on (owner-steps.ts).
     ownerSteps: z.record(z.string(), OwnerStepKeptSchema).default({}),
+    // (2026-12-22) Keyed by fix conversation id: the commit its latest turn said it pushed itself (owner-steps.ts).
+    pushes: z.record(z.string(), z.object({ sha: z.string(), at: z.number() })).default({}),
     // Whether what the daemon kept was taken over (repair.ts takeOver): asked once, whatever it answered.
     handedOver: z.boolean().default(false),
     // Keyed by workspace repo: the newest run id whose news was taken, from the feed or a catch-up.
@@ -58,6 +62,11 @@ export interface OwnerStepWoke {
     readonly at: number;
 }
 
+export interface PushKept {
+    readonly sha: string;
+    readonly at: number;
+}
+
 export interface RepairStore {
     // The main-line branches whose CI fails now, keyed "<repo>\n<branch>".
     readonly failures: () => Promise<Readonly<Record<string, CiFailure>>>;
@@ -79,6 +88,10 @@ export interface RepairStore {
     // (2026-12-09) Marks the agent's step, as said at `at`, woken by a computer coming back, or clears that with undefined;
     // answers whether it did. Marking a step already woken, or one a later turn replaced, does nothing.
     readonly ownerStepWoke: (conversationId: string, at: number, woke: OwnerStepWoke | undefined) => Promise<boolean>;
+    // (2026-12-22) The commit each CI fix agent's latest turn pushed itself, keyed by its conversation id, and keeping one
+    // agent's, or forgetting it with undefined.
+    readonly pushes: () => Promise<Readonly<Record<string, PushKept>>>;
+    readonly push: (conversationId: string, kept: PushKept | undefined) => Promise<void>;
     // The newest run whose news was taken for the repository, and recording a newer one.
     readonly caughtUp: (repo: string) => Promise<number | undefined>;
     readonly catchUp: (repo: string, runId: number) => Promise<void>;
@@ -91,6 +104,27 @@ export interface RepairStore {
 }
 
 const keyOf = (repo: string, branch: string): string => `${repo}\n${branch}`;
+
+// One conversation's record kept, or forgotten with undefined, and the newest `limit` of them all.
+const keepNewest = <T extends { readonly at: number }>(records: Readonly<Record<string, T>>, id: string, kept: T | undefined, limit: number): Record<string, T> => {
+    const { [id]: _previous, ...others } = records;
+    const next: Record<string, T> = kept === undefined ? others : { ...others, [id]: kept };
+    return Object.fromEntries(
+        Object.entries(next)
+            .toSorted(([, a], [, b]) => b.at - a.at)
+            .slice(0, limit),
+    );
+};
+
+// What the daemon kept, merged under what is here already, which is newer.
+const takenUnder = (state: RepairState, taken: CiRepairHandOver): RepairState => ({
+    ...state,
+    failures: { ...taken.failures, ...state.failures },
+    passes: { ...taken.passes, ...state.passes },
+    fleetReruns: { ...taken.fleetReruns, ...state.fleetReruns },
+    ownerSteps: { ...taken.ownerSteps, ...state.ownerSteps },
+    handedOver: true,
+});
 
 export const REPAIR_DOCUMENT = "repair.json";
 
@@ -135,18 +169,13 @@ export const repairStore = (api: Pick<ExtensionServerApi, "document">): RepairSt
         ownerStep: async (conversationId, kept) => {
             let changed = false;
             await file.update((state) => {
-                const { [conversationId]: previous, ...others } = state.ownerSteps;
-                if (kept === undefined && previous === undefined) {
+                if (kept === undefined && state.ownerSteps[conversationId] === undefined) {
                     return state;
                 }
                 changed = true;
                 // Afresh: a step a later turn said again has not been woken for yet.
                 const fresh = kept === undefined ? undefined : { step: kept.step, at: kept.at, ...opt("away", kept.away?.slice()) };
-                const steps = fresh === undefined ? others : { ...others, [conversationId]: fresh };
-                const newest = Object.entries(steps)
-                    .toSorted(([, a], [, b]) => b.at - a.at)
-                    .slice(0, OWNER_STEPS_KEPT);
-                return { ...state, ownerSteps: Object.fromEntries(newest) };
+                return { ...state, ownerSteps: keepNewest(state.ownerSteps, conversationId, fresh, OWNER_STEPS_KEPT) };
             });
             return changed;
         },
@@ -163,6 +192,14 @@ export const repairStore = (api: Pick<ExtensionServerApi, "document">): RepairSt
             });
             return marked;
         },
+        pushes: async () => (await file.read()).pushes,
+        push: async (conversationId, kept) => {
+            await file.update((state) =>
+                kept === undefined && state.pushes[conversationId] === undefined
+                    ? state
+                    : { ...state, pushes: keepNewest(state.pushes, conversationId, kept, PUSHES_KEPT) },
+            );
+        },
         caughtUp: async (repo) => (await file.read()).caughtUp[repo],
         catchUp: async (repo, runId) => {
             await file.update((state) => ((state.caughtUp[repo] ?? 0) >= runId ? state : { ...state, caughtUp: { ...state.caughtUp, [repo]: runId } }));
@@ -178,14 +215,7 @@ export const repairStore = (api: Pick<ExtensionServerApi, "document">): RepairSt
                     return state;
                 }
                 first = true;
-                return {
-                    ...state,
-                    failures: { ...taken.failures, ...state.failures },
-                    passes: { ...taken.passes, ...state.passes },
-                    fleetReruns: { ...taken.fleetReruns, ...state.fleetReruns },
-                    ownerSteps: { ...taken.ownerSteps, ...state.ownerSteps },
-                    handedOver: true,
-                };
+                return takenUnder(state, taken);
             });
             return first;
         },

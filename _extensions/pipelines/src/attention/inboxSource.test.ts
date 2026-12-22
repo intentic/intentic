@@ -48,6 +48,23 @@ describe(`CI's findings`, () => {
         expect(finding?.fix).toBeUndefined();
     });
 
+    // (2026-12-22) A branch's fix agent pushes its fix itself, which leaves its own branch, and so its card, with nothing.
+    it(`leaves a fix its agent pushed to the run that measures it, and hands it back once a day passed without one`, () => {
+        const failed = pipelineRun({ runId: 1, branch: `bump/kit` });
+        const agent = agentCard(ciFixConversationId(failed.repo, failed.runId), { status: `idle` });
+        const pushes = [{ conversationId: agent.id, sha: `0123abcd`, at: 1_000 }];
+        const HOUR = 60 * 60_000;
+        const at = (now: number, runs = [failed]) => ciAttention(runs, undefined, [agent], undefined, now, pushes).breakages.map(findingOf);
+        expect(at(2 * HOUR)).toMatchObject([{ move: `agent`, severity: `warning`, agent: { stance: `landed`, label: `Fix pushed` } }]);
+        expect(at(2 * HOUR)[0]?.fix).toBeUndefined();
+        expect(at(25 * HOUR)).toMatchObject([{ move: `you`, owes: `fix pushed, nothing is checking it` }]);
+        // The pushed commit failed too: a failure of its own, which nobody is on yet.
+        const again = pipelineRun({ runId: 2, branch: `bump/kit`, sha: `0123abcd` });
+        expect(at(2 * HOUR, [failed, again])).toMatchObject([{ move: `you`, owes: `failed, nobody is on it` }]);
+        // Without the push its empty branch is a turn that changed nothing.
+        expect(ciAttention([failed], undefined, [agent], undefined, 2 * HOUR).breakages.map(findingOf)).toMatchObject([{ move: `you`, agent: { label: `Nothing changed` } }]);
+    });
+
     it(`says a landed fix is the reader's push, and a release's names the release`, () => {
         const failed = pipelineRun({ runId: 1 });
         const [landed] = findings([failed], [agentCard(ciFixConversationId(failed.repo, failed.runId), { status: `landed` })]);

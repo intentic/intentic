@@ -63,8 +63,11 @@ flowchart LR
   the Pipeline fixes job is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), the sandbox
   starts the board's own Fix for a failed run on a branch that is no main line, as the extension, with no browser open.
   One agent a branch, on the newest failed run of its head commit, read by the rule the Inbox reads it by
-  (`openFailures`), and once: a branch any attempt was ever made at on that commit (live, ended or archived) is not
-  started again, so a fix that failed hands the branch to the reader instead of looping. Left alone too: a branch with a
+  (`openFailures`), and once a commit: a branch any attempt was ever made at on that commit (live, ended or archived) is
+  not started again. A fix the agent pushed is a new commit, so what ends a chain of fixes that do not work is the
+  branch's own count (2026-12-22): one that failed on three commits in a row with an agent put on each
+  (`TRIES_IN_A_ROW`) is the reader's until it passes, and each agent after the first is told which came before it. The
+  count is read off the runs the board keeps. Left alone too: a branch with a
   fix still going from an older run, one with a newer commit still running (its runs clear the failure or become it), a
   release tag, and a run of a fork's commit (`PipelineRun.fork`), whose code and logs are a stranger's, so only a
   person's press starts an agent there. A run the runner failed rather than the code starts nobody and keeps "Not the
@@ -72,12 +75,23 @@ flowchart LR
   three days, three agents at a time (main's fix agent and pressed ones count), twelve starts a day. The backend says what
   is owed may have moved at activation and after a gap in the event stream, as a run finishes on such a branch and when one
   of this extension's fix conversations settles; the sandbox asks a moment later, and again when an agent's turn ends while
-  something waited for room. A job put on a rung is noticed at the next of those. The agent's fix waits on its branch for
-  review like every pressed branch fix: nothing is pushed, re-run or written on a forge. With the job under "Not
+  something waited for room. A job put on a rung is noticed at the next of those. With the job under "Not
   assigned" a branch waits for a press again. Main's repair is the other job, and either may be on a rung without the
   other. Until then
   every branch's failure waited in the Inbox at "failed, nobody is on it": four failed `extension admission` runs on the
   registry's `bump/intentic.*` branches sat there for twelve hours.
+- **Push branch fixes** (`pushBranchFixes`, on by default, since 2026-12-22): that agent, and a pressed Fix on such a
+  branch, pushes its fix to the failing branch itself (`src/server/branch-fixer/branch-push.ts`). It moves its own
+  branch onto the failing one before it reads or changes anything, since its checkout is the workspace's main tree, pushes
+  without force, and moves back, so nothing waits to land. A cause in another repository of the workspace (a bump branch
+  whose check refuses the commit it pins) is fixed and pushed on that repository's main line, only while Push main's fixes
+  is on too, and the bump is dispatched so the branch takes it. A fork's run, a release tag, a main line and a ref nobody
+  pushes to (a merge request's, a merge queue's) go through review as before, as every branch does with the setting off,
+  and as a push the forge refuses for good does. The turn ends on `Pushed: <sha>`, kept per agent in `repair.json`
+  (`pushes`) and served with the runs, so the row and the Inbox say "Fix pushed" where the agent's empty branch would read
+  "Nothing changed", and the failure is nobody's move until a run answers it; after a day without one it is the reader's
+  ("fix pushed, nothing is checking it"). Until then each of these agents ended on a Land press, and the landed fix still
+  waited for a push.
 - **Push main's fixes** (`pushFixes`, on by default): main's fix agent commits and pushes its fix to the main line
   itself (`src/server/ci-fix.ts`, `pushNote`): its own commits alone, rebased onto the remote's branch from the commit
   its turn began on (the workspace's main tree, which may hold commits nobody pushed), never by force; then it empties

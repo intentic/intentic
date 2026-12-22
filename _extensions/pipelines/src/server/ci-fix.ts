@@ -2,6 +2,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { Problem, ProblemAttempt, ProblemPress } from "@intentic/extension-api";
 import { ciFixBase, ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { CI_OWNER_STEP_MARK, CI_PUSHED_MARK, type CiFailedStep, isCiInfraStep, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import { type BranchPush, branchPushNote } from "./branch-fixer/branch-push.js";
 import { digestOf, excerptOf } from "./failure-digest.js";
 import { jobVerdict } from "./fleet-verdict.js";
 import { jobLogPath, keepJobLog, keptJobLog } from "./job-logs.js";
@@ -145,8 +146,11 @@ export interface CiFixRequest {
     // Said first in the opening prompt, when whoever started it knows something the logs do not.
     readonly preface?: string;
     // The main-line branch the agent pushes its fix to itself (the `pushFixes` setting), instead of leaving it on its
-    // branch for the owner to land, commit and push. Absent: it goes through review.
+    // branch for the owner to land, commit and push. Absent: `pushBranch` says.
     readonly pushTo?: string | undefined;
+    // The failing branch the agent pushes its fix to itself (the `pushBranchFixes` setting, branch-push.ts). Absent, and
+    // with no `pushTo`: it goes through review.
+    readonly pushBranch?: BranchPush | undefined;
     // The job the turn runs as: main's fix agent's turns are the repair job's, whoever started them. Absent: a fix.
     readonly job?: FixJob | undefined;
 }
@@ -187,11 +191,15 @@ export const pushNote = (repo: string, branch: string): string =>
         `The run your push sets off measures it: do not wait on it or watch it, end your turn. Every later failure on ${branch} is sent to you, and its next pass ends the failure. A failing workflow that a push does not run (a nightly, a scheduled job): after pushing, dispatch it on ${branch} through the API (\`POST /repos/<owner>/<repo>/actions/workflows/<file>/dispatches\` with \`{"ref":"${branch}"}\`), so its run measures your fix now rather than tomorrow. Never run CI on your own branch.`,
     ].join("\n");
 
-// How the fix reaches the main line: pushed by the agent itself, or landed for the owner's review and push.
-const deliveryOf = (request: CiFixRequest): readonly string[] =>
-    request.pushTo === undefined
-        ? [BRANCH_RUNS]
-        : [pushNote(request.project.repo, request.pushTo)];
+// How the agent pushes its fix itself, and where to: a main line, or the branch that failed; undefined when it goes
+// through review.
+const ownPush = (request: CiFixRequest): { readonly to: string; readonly note: string } | undefined => {
+    const { project, pushTo, pushBranch } = request;
+    if (pushTo !== undefined) {
+        return { to: pushTo, note: pushNote(project.repo, pushTo) };
+    }
+    return pushBranch === undefined ? undefined : { to: pushBranch.branch, note: branchPushNote(project.repo, pushBranch) };
+};
 
 const promptOf = (request: CiFixRequest, where: string): string =>
     [
@@ -200,10 +208,10 @@ const promptOf = (request: CiFixRequest, where: string): string =>
         ...(request.evidence.failedJobs.length > 0 ? [`Failed jobs: ${request.evidence.failedJobs.join(", ")}.`] : []),
         `What failed is below, read out of the failed jobs' logs: how failed tasks ended (an exit code that is a signal's, a heap that ran out, a memory ceiling's kill, a timeout), every error once with every job that printed it (one cause often fails several jobs), then each failed step's last lines with the passing tests left out. Read it first; it is usually enough to name each cause. Fix every cause in it, not only the first. Each job's whole log is kept on this machine at the path its \`whole log:\` line names: search that file (\`rg -n 'heap|Killed|exit code|\\(fail\\)' <path>\`) before re-running anything to find out why a task failed.`,
         `REPRODUCE LOCALLY ONLY IF THIS SANDBOX CAN, AND ONLY WHAT FAILED. Re-run the failing job's own step for the package it names (that package's tests or typecheck, the failing test files alone), never the whole repository's suite: this sandbox is shared with other conversations, and a repository-wide run takes the memory they need. Jobs that need Docker, a fresh CI image, a desktop runner, a GPU, Windows or Xcode DO NOT: this sandbox has none of them, and an hour spent standing one up is an hour that ends in a guess anyway.`,
-        ...deliveryOf(request),
+        ownPush(request)?.note ?? BRANCH_RUNS,
         `NO \`gh\` OR \`glab\` IS INSTALLED IN THIS SANDBOX — the ${request.project.host} REST API is how you reach a run, and the \`${request.project.host}\` skill carries the connected token and the curl form for it. ${gatewayNote(request.project.host)}`,
         OUTSIDE_THE_REPO,
-        ...(request.pushTo === undefined ? [`You are in an isolated worktree: commit your fix and it goes through review.`] : []),
+        ...(ownPush(request) === undefined ? [`You are in an isolated worktree: commit your fix and it goes through review.`] : []),
         ...(request.evidence.logs !== "" ? [`--- what failed ---\n${request.evidence.logs}`] : []),
     ].join("\n\n");
 
@@ -244,13 +252,14 @@ export const ciProblem = async (repair: Repair, request: CiFixRequest): Promise<
     const { project, runId } = request;
     const run = request.run ?? (await runOf(repair, project, runId));
     const where = run !== undefined ? `on branch ${run.branch} (${run.url})` : `(run ${runId})`;
+    const push = ownPush(request);
     // A continued attempt also receives this press's evidence: newer failures may never have reached its earlier turn.
     const nudge = [
         `The CI failure on "${project.repo}" ${where} is still open, and this conversation is the attempt at it. Your earlier turn ended without landing a fix.`,
-        request.pushTo === undefined
+        push === undefined
             ? `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports. You are in an isolated worktree: commit your fix and it goes through review.`
-            : `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports, and push your fix to ${request.pushTo} as below.`,
-        ...(request.pushTo === undefined ? [] : [pushNote(project.repo, request.pushTo)]),
+            : `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports, and push your fix to ${push.to} as below.`,
+        ...(push === undefined ? [] : [push.note]),
         OUTSIDE_THE_REPO,
         ...(request.evidence.failedJobs.length > 0 ? [`Failed jobs: ${request.evidence.failedJobs.join(", ")}.`] : []),
         ...(request.evidence.logs !== "" ? [`--- what failed ---\n${request.evidence.logs}`] : []),

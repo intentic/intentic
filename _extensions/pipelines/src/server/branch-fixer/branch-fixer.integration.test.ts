@@ -29,6 +29,9 @@ const harness = () => {
         read: [] as number[],
         // How often the sandbox was told that what is owed may have moved.
         moved: 0,
+        // The owner's two push settings.
+        pushBranchFixes: true,
+        pushFixes: true,
     };
     // A run that failed minutes ago on a branch of its own.
     const fails = (runId: number): PipelineRun => {
@@ -55,6 +58,8 @@ const harness = () => {
             "pipeline-repair": { owedChanged: () => expect.unreachable("main's repair names nothing owed"), start: refuses },
         },
         logger: { info: () => undefined, warn: () => undefined },
+        pushBranchFixes: async () => state.pushBranchFixes,
+        pushFixes: async () => state.pushFixes,
         knownRun: () => undefined,
         logsRoot: mkdtempSync(join(tmpdir(), "ci-logs-")),
     });
@@ -71,10 +76,33 @@ test("a failed branch is owed the press's own turn, read off the forge only once
     const problem = await owed?.problem();
     expect(problem).toMatchObject({ id: ciFixConversationId("web", 7), title: "Fix CI: web" });
     expect(problem?.brief).toContain(`failed on branch ${run.branch} (${run.url})`);
-    // Its fix goes through review like every pressed branch fix: nothing tells it to push.
-    expect(problem?.brief).toContain("commit your fix and it goes through review");
-    expect(problem?.brief).not.toContain("YOU PUSH YOUR FIX");
+    // The first on the branch: nobody came before it.
+    expect(problem?.brief).toStartWith("The CI pipeline for the workspace repo");
     expect(state.read).toEqual([7]);
+});
+
+test("its fix goes to the branch that failed, or through review with the setting off", async () => {
+    const { state, fails, fixer } = harness();
+    const { branch } = fails(7);
+    const briefed = async () => (await (await fixer.owed())[0]?.problem())?.brief;
+    const pushing = await briefed();
+    expect(pushing).toContain(`YOU PUSH YOUR FIX TO ${branch} YOURSELF`);
+    expect(pushing).toContain(`git push origin HEAD:${branch}`);
+    expect(pushing).not.toContain("goes through review");
+    state.pushBranchFixes = false;
+    const reviewed = await briefed();
+    expect(reviewed).toContain("commit your fix and it goes through review");
+    expect(reviewed).not.toContain("YOU PUSH YOUR FIX");
+});
+
+test("an agent on a branch others already worked on is told who they were", async () => {
+    const { state, fails, fixer } = harness();
+    fails(6);
+    fails(7).branch = "bump/6";
+    state.agents.push(agentCard(ciFixConversationId("web", 6), { status: "idle" }));
+    const [owed] = await fixer.owed();
+    expect(owed?.id).toBe(ciFixConversationId("web", 7));
+    expect((await owed?.problem())?.brief).toStartWith(`Fix agents already worked on bump/6 since it last passed, and it still fails: ${ciFixConversationId("web", 6)}.`);
 });
 
 test("a run the runner failed needs no agent, is owed none again, and its branch is read afresh once it runs again", async () => {

@@ -141,7 +141,8 @@
             "ready": "Relire, puis intégrer",
             "waiting": "Quota épuisé",
             "working": "Ouvrir pour suivre",
-            "landedRelease": "Publiez une nouvelle version pour vérifier"
+            "landedRelease": "Publiez une nouvelle version pour vérifier",
+            "pushed": "L'exécution qu'il lance le vérifie"
         },
         "attemptWord": "tentative {n}",
         "attemptSummary": "Tentative {n}",

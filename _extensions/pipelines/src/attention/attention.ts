@@ -1,8 +1,8 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import type { CiMainFailure, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiFixPush, CiMainFailure, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { branchGoneQuiet, failureStreaks, openFailures, releaseFailures, supersededBy } from "../ciStreaks";
-import { branchFixes, branchKey, fixesByRun, ownerStepOf } from "../fixes/ciFixes";
+import { branchFixes, branchKey, fixesByRun, ownerStepOf, pushOf } from "../fixes/ciFixes";
 import { coveredRuns, failingSince, type MainFailureStory, mainFailuresOf, storyOf } from "../fixes/mainFailures";
 
 /* WHAT CI OWES THE READER, as the rail tile counts it. A failure is not by itself a reason to call somebody: one an agent
@@ -24,7 +24,7 @@ export type OwedKind =
     | `push`
     // The fix agent says no commit fixes it: a step outside the repository is the reader's (owner-steps.ts).
     | `outside`
-    // A failing main's fix is pushed and nothing on its way measures it.
+    // The fix is pushed and nothing on its way measures it.
     | `stalled`;
 
 export interface Owed {
@@ -48,6 +48,8 @@ export interface Breakage {
     readonly main: boolean;
     readonly step?: string | undefined;
     readonly agent?: AgentSummary | undefined;
+    // That agent pushed its fix itself, which its card alone reads as a turn that changed nothing.
+    readonly pushed?: boolean;
     // The newest failed run, while the board still lists it.
     readonly run?: PipelineRun | undefined;
     // When it started failing.
@@ -63,13 +65,30 @@ export interface CiAttention {
     readonly breakages: readonly Breakage[];
 }
 
+// How long a fix its agent pushed itself may go without a run answering for it. The push's own run starts within minutes,
+// and is another commit's, with a story of its own; what takes hours is a fix in another repository, which reaches the
+// branch when a scheduled bump next moves its pin. Past a day nothing is on its way.
+const PUSH_MEASURED_MS = 24 * 60 * 60_000;
+
+// What the fix agents said as they ended: their steps outside the repository, and the commits they pushed.
+interface Closings {
+    readonly steps: readonly CiOwnerStep[] | undefined;
+    readonly pushes: readonly CiFixPush[] | undefined;
+    // The clock; absent, a push never counts as unmeasured.
+    readonly now: number | undefined;
+}
+
 // A fix agent's next move, or `handled` when it has none for the reader.
-const agentOwes = (agent: AgentSummary | undefined, steps: readonly CiOwnerStep[] | undefined): OwedKind | `handled` => {
+const agentOwes = (agent: AgentSummary | undefined, { steps, pushes, now }: Closings): OwedKind | `handled` => {
     if (agent === undefined) {
         return `unowned`;
     }
     if (ownerStepOf(agent, steps) !== undefined) {
         return `outside`;
+    }
+    const push = pushOf(agent, pushes);
+    if (push !== undefined) {
+        return now !== undefined && now - push.at > PUSH_MEASURED_MS ? `stalled` : `handled`;
     }
     switch (fixStance(agent).kind) {
         case `working`:
@@ -128,9 +147,11 @@ export const ciAttention = (
     failures: readonly CiMainFailure[] | undefined,
     agents: readonly AgentSummary[],
     steps: readonly CiOwnerStep[] | undefined,
-    // The clock, for a branch gone quiet (ciStreaks.ts); absent, no branch ages out.
+    // The clock, for a branch gone quiet (ciStreaks.ts) and a push nothing measured; absent, neither ages.
     now?: number,
+    pushes?: readonly CiFixPush[],
 ): CiAttention => {
+    const closings: Closings = { steps, pushes, now };
     const owed: Owed[] = [];
     const breakages: Breakage[] = [];
     let handled = 0;
@@ -183,11 +204,12 @@ export const ciAttention = (
         tally({
             repo: streak.repo,
             branch: streak.branch,
-            kind: agentOwes(agent, steps),
+            kind: agentOwes(agent, closings),
             release: false,
             main: false,
             step: ownerStepOf(agent, steps),
             agent,
+            pushed: pushOf(agent, pushes) !== undefined,
             run: failed.toSorted((a, b) => b.createdAt - a.createdAt).at(0),
             since: streak.since,
         });
@@ -195,7 +217,7 @@ export const ciAttention = (
 
     for (const run of releaseFailures(runs)) {
         const agent = fixes.get(run);
-        tally({ repo: run.repo, branch: run.branch, kind: agentOwes(agent, steps), release: true, main: false, step: ownerStepOf(agent, steps), agent, run, since: run.createdAt });
+        tally({ repo: run.repo, branch: run.branch, kind: agentOwes(agent, closings), release: true, main: false, step: ownerStepOf(agent, steps), agent, pushed: pushOf(agent, pushes) !== undefined, run, since: run.createdAt });
     }
     return { owed, handled, breakages };
 };

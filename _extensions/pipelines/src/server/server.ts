@@ -12,7 +12,7 @@ import { ciLogsRoot } from "./job-logs.js";
 import { type Logger, loggerOf, type LogFields } from "./log.js";
 import { fixerSettled, heardCi, resetMainFixer, resumeMainFixer, taken } from "./main-fixer.js";
 import { mainKnown, mainText } from "./main-known.js";
-import { ownerStepSettled } from "./owner-steps/owner-steps.js";
+import { ownerStepSettled, pushSettled } from "./owner-steps/owner-steps.js";
 import type { Repair } from "./repair.js";
 import { repairStore } from "./repair-store.js";
 import { carryAutoRepair, mainLinesClaim, repairSwitch } from "./repair-switch/repair-switch.js";
@@ -42,6 +42,7 @@ import { carryAutoRepair, mainLinesClaim, repairSwitch } from "./repair-switch/r
 // Runs the feed told of, kept for what a job's own frame does not say of its run; the newest this many.
 const RUNS_KEPT = 500;
 const PUSH_FIXES = "pushFixes";
+const PUSH_BRANCH_FIXES = "pushBranchFixes";
 
 // The tool `agents ci` calls (bin/agents, through POST /tools/pipelines): what main's CI is known to fail on, its rows and
 // words, and what the sandbox's own test runs saw fail at main.
@@ -60,10 +61,10 @@ const inBackground = (logger: Logger, message: string, work: () => Promise<void>
     })();
 };
 
-// The owner's `pushFixes` setting, as the settings say it now; on until they say otherwise, as its default is.
-const pushFixesOn = (api: Pick<ExtensionServerApi, "settings">): Promise<boolean> =>
+// One of the owner's two push settings, as the settings say it now; on until they say otherwise, as its default is.
+const pushesOn = (api: Pick<ExtensionServerApi, "settings">, setting: typeof PUSH_FIXES | typeof PUSH_BRANCH_FIXES): Promise<boolean> =>
     api.settings.get().then(
-        (values) => values[PUSH_FIXES] !== false,
+        (values) => values[setting] !== false,
         () => true,
     );
 
@@ -160,6 +161,7 @@ const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<type
             claimKept();
             inBackground(logger, "ci repair: a settled turn could not be read", () => fixerSettled(repair, settled));
             inBackground(logger, "ci fix: a settled turn's owner step could not be kept", () => ownerStepSettled(repair, settled));
+            inBackground(logger, "ci fix: the commit a settled turn pushed could not be kept", () => pushSettled(repair, settled));
             branches.settled(settled.conversationId);
         }),
     ];
@@ -187,7 +189,8 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         activity: (row) => api.activity.append(row),
         repairOnLadder: repairSwitch({ daemon, logger, carried }),
         // Read at each start and each word to the agent, so a switch flipped mid-failure holds from its next turn.
-        pushFixes: () => pushFixesOn(api),
+        pushFixes: () => pushesOn(api, PUSH_FIXES),
+        pushBranchFixes: () => pushesOn(api, PUSH_BRANCH_FIXES),
         knownRun: memory.known,
         hold: (label) => api.work.hold(label),
         logsRoot: ciLogsRoot(),

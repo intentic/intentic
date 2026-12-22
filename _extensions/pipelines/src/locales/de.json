@@ -141,7 +141,8 @@
             "ready": "Prüfen, dann landen",
             "waiting": "Kontingent aufgebraucht",
             "working": "Öffnen zum Zusehen",
-            "landedRelease": "Neu releasen, um zu prüfen"
+            "landedRelease": "Neu releasen, um zu prüfen",
+            "pushed": "Der ausgelöste Lauf prüft es"
         },
         "attemptWord": "Versuch {n}",
         "attemptSummary": "Versuch {n}",

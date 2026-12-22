@@ -1,9 +1,9 @@
 import type { InboxFinding, InboxFixPress, InboxMove, InboxSeverity, InboxSource } from "@intentic/extension-api";
 import { ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import type { Breakage } from "./attention";
 import { ciBreakages, refreshCiAttention } from "./ciAttention";
 import { ciRunsQuery } from "../ciRunsQuery";
+import { stanceSaid } from "../fixes/fixChip";
 import { host } from "../host";
 import { t } from "../i18n.js";
 import { RUN_SIDE_VIEW, runInput } from "../runSide";
@@ -54,7 +54,7 @@ const owesOf = (breakage: Breakage): string | undefined => {
 };
 
 export const findingOf = (breakage: Breakage): InboxFinding => {
-    const stance = breakage.agent === undefined ? undefined : fixStance(breakage.agent);
+    const stance = breakage.agent === undefined ? undefined : stanceSaid(breakage.agent, breakage.pushed);
     const offered = (breakage.kind === `unowned` || breakage.kind === `handed-back`) && breakage.run !== undefined;
     return {
         id: breakageId(breakage),

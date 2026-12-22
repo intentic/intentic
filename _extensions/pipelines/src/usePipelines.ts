@@ -137,6 +137,8 @@ export function usePipelines() {
         failures: computed(() => query.data.value?.failures ?? []),
         // The steps outside the repository fix agents ended on (the daemon's owner-steps.ts); absent reads as none.
         ownerSteps: computed(() => query.data.value?.ownerSteps ?? []),
+        // The commits fix agents pushed themselves; absent reads as none.
+        pushes: computed(() => query.data.value?.pushes ?? []),
         // Waiting until the first response, including while the sandbox is not answering yet; never an empty board.
         loaded,
         rerun,

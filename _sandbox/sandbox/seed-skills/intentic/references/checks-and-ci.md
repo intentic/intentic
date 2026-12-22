@@ -15,9 +15,12 @@ You decide when the work is done: nothing sends you back, and no check holds a l
   and its CI row opens the run in Pipelines with that agent. A job the CI runners failed rather than the code (a runner
   that lost its connection, no runner taking the job, a full disk) starts no agent: its failed jobs are re-run once
   and the owner is told which runner did what. A job past its time limit with no step failing is re-run once too.
-- A failed run on any other branch gets one fix agent by itself, once, while the **Pipeline fixes** job is on a rung:
-  never a fork's pull request, and its fix waits on its branch for review. With the job under Not assigned, the failure
-  waits in the Inbox for a press.
+- A failed run on any other branch gets one fix agent by itself while the **Pipeline fixes** job is on a rung, never a
+  fork's pull request. With the extension's **Push branch fixes** on (the default) it pushes its fix to that branch
+  itself, and, with **Push main's fixes** on too, a fix whose cause is in another workspace repository to that
+  repository's main line. Off, the fix waits on the agent's branch for review. A branch that failed on three commits in
+  a row with an agent on each is left to the owner until it passes. With the job under Not assigned, the failure waits
+  in the Inbox for a press.
 
 So run the checks you judge worth running, scoped to what you changed: its test files and a typecheck of what you
 changed (`lsp diag --changed`), never the whole repository (`pnpm test`, `pnpm typecheck`, `pnpm verify`, an

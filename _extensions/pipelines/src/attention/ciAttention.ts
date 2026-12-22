@@ -78,7 +78,7 @@ export const attentionBadge = (
 ): ViewBadge | undefined => {
     const runs = feedNow.ci.runs.filter((run) => inProject(run.repo));
     const failures = feedNow.ci.failures?.filter((failure) => inProject(failure.repo));
-    const { owed, handled } = ciAttention(runs, failures, feedNow.agents, feedNow.ci.ownerSteps, now);
+    const { owed, handled } = ciAttention(runs, failures, feedNow.agents, feedNow.ci.ownerSteps, now, feedNow.ci.pushes);
     const moving = [inFlightNote(runs), handled === 0 ? undefined : t(`attention.beingFixed`, { count: handled })].filter((part) => part !== undefined);
     const running = moving.length === 0 ? undefined : moving.join(`, `);
     const [only] = owed;
@@ -102,5 +102,5 @@ export const ciBreakages = (): readonly Breakage[] => {
     const inProject = (repo: string): boolean => host().workspace.inProject(repo);
     const runs = feed.value.ci.runs.filter((run) => inProject(run.repo));
     const failures = feed.value.ci.failures?.filter((failure) => inProject(failure.repo));
-    return ciAttention(runs, failures, feed.value.agents, feed.value.ci.ownerSteps, Date.now()).breakages;
+    return ciAttention(runs, failures, feed.value.agents, feed.value.ci.ownerSteps, Date.now(), feed.value.ci.pushes).breakages;
 };
