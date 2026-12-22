@@ -22,6 +22,8 @@ Xvfb of its own):
   segment nothing has attached or whose creator is gone (what a killed Xvfb leaves behind), and trusted only once a
   strip of it matches what the server reports. Where the lock file is out of sight (an Xvfb in a container, as
   _hosts/os-image/view.sh runs), a strip of one colour proves nothing and the capture uses MIT-SHM GetImage instead.
+  Xvfb never removes that segment, not even on a clean end, so whoever starts one calls `capture::free_with_server` with
+  its pid once it answers: the kernel then frees it with the last process attached, and captures still attach it.
 - **MIT-SHM GetImage**: any local X server, a person's own Xorg `:0` among them; each damaged band is fetched into a
   segment castd shares with the server.
 - **Plain GetImage**: a server that cannot attach castd's segment (a display across the network), or `CASTD_NO_SHM`.

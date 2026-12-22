@@ -245,38 +245,17 @@ process.env["TMPDIR"] = join(base, "tmp");
 process.env["HOME"] = join(base, "home");
 // The machine's live dev previews too (processes/dev-previews.ts), whose idle stop keeps the reaper's clock running.
 process.env["INTENTIC_PREVIEWS_DIR"] = join(base, "previews");
+// And the host's drive under this container's engine, whose hint caps the free space read below.
+delete process.env["HOST_ENGINE"];
 jest.doMock("node:os", () => ({ ...realOs, homedir: () => process.env["HOME"] ?? realOs.homedir() }));
-
-// A container holding nothing but the daemon: no runner, job or orphan for a scan to find, whatever runs beside this
-// suite on the machine (a live sandbox's own agents among them).
-const processScan = await import("../system/resources/process-scan.js");
-jest.doMock("../system/resources/process-scan.js", () => ({
-    ...processScan,
-    listPids: async () => [process.pid],
-    scanProcesses: async () => [],
-    createProcessScanner: () => async () => [],
-}));
-
-// A container with no network share mounted, whatever the machine running the suite mounts: the thread pool's probe runs
-// on an idle daemon only while one is (netdisk/network-mounts.ts).
-const mountinfo = await import("../netdisk/mountinfo.js");
-jest.doMock("../netdisk/mountinfo.js", () => ({ ...mountinfo, readMountinfo: async () => [] }));
-
-// The container as built, born hours ago with nothing installed since: the drift probe would otherwise walk the host's
-// own install prefixes (a real walk of tens of thousands of files, still running when the hour it began in is over) and
-// read its birth as the clock less its uptime, a fake clock against a real /proc/uptime.
-const drift = await import("../environment/drift.js");
-const BORN_AT = Date.now() - 6 * HOUR_MS;
-jest.doMock("../environment/drift.js", () => ({
-    ...drift,
-    containerBornAtMs: async () => BORN_AT,
-    computeDrift: async () => ({ bornAt: BORN_AT, at: Date.now(), apt: [], paths: [] }),
-}));
 
 // Every process the daemon asks for is recorded. git over this suite's own roots runs, so the history, the repos and the
 // sweeps over them settle as they do in a sandbox; anything else answers at once as a command that succeeded and printed
 // nothing (a tmux with no session, a find that found nothing). Nothing else runs on the machine the suite runs on.
 // The real functions are taken before the mock, which bun applies to the loaded module in place.
+// It goes in before any of the daemon's modules loads, those the fakes below import among them: @intentic/base's runner
+// keeps the execFile it finds as it loads, so with drift.ts loaded first (it was, until 2026-12-22) every tmux command of
+// this daemon ran for real, on the container's own tmux server.
 const real = {
     spawn: realChildProcess.spawn,
     execFile: promisify(realChildProcess.execFile),
@@ -427,6 +406,32 @@ const fakeChildProcess = {
 };
 jest.doMock("node:child_process", () => ({ ...realChildProcess, ...fakeChildProcess }));
 
+// A container holding nothing but the daemon: no runner, job or orphan for a scan to find, whatever runs beside this
+// suite on the machine (a live sandbox's own agents among them).
+const processScan = await import("../system/resources/process-scan.js");
+jest.doMock("../system/resources/process-scan.js", () => ({
+    ...processScan,
+    listPids: async () => [process.pid],
+    scanProcesses: async () => [],
+    createProcessScanner: () => async () => [],
+}));
+
+// A container with no network share mounted, whatever the machine running the suite mounts: the thread pool's probe runs
+// on an idle daemon only while one is (netdisk/network-mounts.ts).
+const mountinfo = await import("../netdisk/mountinfo.js");
+jest.doMock("../netdisk/mountinfo.js", () => ({ ...mountinfo, readMountinfo: async () => [] }));
+
+// The container as built, born hours ago with nothing installed since: the drift probe would otherwise walk the host's
+// own install prefixes (a real walk of tens of thousands of files, still running when the hour it began in is over) and
+// read its birth as the clock less its uptime, a fake clock against a real /proc/uptime.
+const drift = await import("../environment/drift.js");
+const BORN_AT = Date.now() - 6 * HOUR_MS;
+jest.doMock("../environment/drift.js", () => ({
+    ...drift,
+    containerBornAtMs: async () => BORN_AT,
+    computeDrift: async () => ({ bornAt: BORN_AT, at: Date.now(), apt: [], paths: [] }),
+}));
+
 // Every read and write the daemon has in flight through node:fs/promises (its callback API serves only the thread pool's
 // probe): the settle below waits for them as it waits for timers and processes, so fake time never runs past a read the
 // machine is slow to answer. With few timers left to pace an idle hour, a jump to the next one used to land on an
@@ -446,6 +451,9 @@ const counted =
     };
 // The real functions, taken before the mock patches the loaded module in place.
 const fsPromises = { ...realFsPromises };
+// A terabyte, half of it free, whatever the machine's own disk holds: other work moving that one across a pressure level
+// (storage/disk-pressure.ts) in the idle hour is news the daemon rightly announces, and failed this suite (2026-12-22).
+const ROOMY_VOLUME = { type: 0xef53, bsize: 4096, blocks: 2 ** 28, bfree: 2 ** 27, bavail: 2 ** 27, files: 2 ** 26, ffree: 2 ** 25 };
 jest.doMock("node:fs/promises", () => ({
     ...fsPromises,
     access: counted(fsPromises.access),
@@ -462,7 +470,7 @@ jest.doMock("node:fs/promises", () => ({
     rename: counted(fsPromises.rename),
     rm: counted(fsPromises.rm),
     stat: counted(fsPromises.stat),
-    statfs: counted(fsPromises.statfs),
+    statfs: counted(async () => ROOMY_VOLUME),
     unlink: counted(fsPromises.unlink),
     writeFile: counted(fsPromises.writeFile),
 }));
@@ -755,6 +763,11 @@ const firedFrom = (which: Stretch, file: string): number => firesIn(which).filte
 
 test("the boot completes", () => {
     expect(bootState.failure).toBeUndefined();
+});
+
+test("the processes the daemon starts through base's runner reach the fake", () => {
+    // The boot points every new pane's log at this suite's history (logs/log-files.ts), which only the fake may hear.
+    expect(spawned.filter((entry) => entry.what.startsWith("tmux set-hook -g session-created") && entry.what.includes(historyRoot))).toHaveLength(1);
 });
 
 test("every kept timer is still kept, by its pragma, at its site", () => {

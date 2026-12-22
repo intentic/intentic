@@ -760,6 +760,10 @@ async fn a_virtual_desktop_outlives_its_viewers_and_follows_the_viewers_box() {
         .as_str()
         .expect("a running desktop")
         .to_owned();
+    let lock = format!("/tmp/.X{}-lock", display.trim_start_matches(':'));
+    let server = std::fs::read_to_string(&lock).expect("the server's lock file");
+    let server = server.trim();
+    assert_eq!(segments_of(server), 1, "the desktop's screen is in memory");
     viewer.close().await;
 
     // Long enough for the pipeline to stop and the thread that opened the desktop to be retired.
@@ -785,13 +789,23 @@ async fn a_virtual_desktop_outlives_its_viewers_and_follows_the_viewers_box() {
     assert_eq!(frames(&mut again, 1, PATIENCE).await.0, 1);
     again.close().await;
     remoted.end().await;
-    // remoted ending takes the desktop with it, its lock file too.
-    let lock = format!("/tmp/.X{}-lock", display.trim_start_matches(':'));
+    // remoted ending takes the desktop with it, its lock file and the memory its screen was in too.
     let deadline = Instant::now() + Duration::from_secs(5);
     while std::path::Path::new(&lock).exists() {
         assert!(Instant::now() < deadline, "{lock} outlived remoted");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    while segments_of(server) > 0 {
+        assert!(Instant::now() < deadline, "the screen outlived remoted");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// How many shared memory segments the process `pid` created are still there.
+fn segments_of(pid: &str) -> usize {
+    let table = std::fs::read_to_string("/proc/sysvipc/shm").unwrap();
+    let created = |line: &&str| line.split_whitespace().nth(4) == Some(pid);
+    table.lines().filter(created).count()
 }
 
 /// Where TEST-NET-3 says a fake NAT puts this computer: nothing answers there.

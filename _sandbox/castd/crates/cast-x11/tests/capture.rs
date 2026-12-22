@@ -8,7 +8,7 @@ use cast_core::capture::{Capture, ScreenSource};
 use cast_core::geometry::{Band, Rect};
 use cast_core::wake::wait_any;
 use cast_x11::X11Screen;
-use cast_x11::capture::Capturer;
+use cast_x11::capture::{Capturer, free_with_server};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -33,7 +33,7 @@ fn xvfb_binary() -> Option<PathBuf> {
 }
 
 /// An Xvfb on a free display of `range` (each test its own, as they run side by side), 320x240 at depth 24, its
-/// framebuffer in shared memory when `shmem`.
+/// framebuffer in shared memory when `shmem`, and gone with it.
 fn xvfb(bin: &Path, mut range: std::ops::Range<u32>, shmem: bool) -> Xvfb {
     let n = range
         .find(|n| {
@@ -65,7 +65,17 @@ fn xvfb(bin: &Path, mut range: std::ops::Range<u32>, shmem: bool) -> Xvfb {
         child.try_wait().unwrap().is_none(),
         "Xvfb {display} exited: the display was taken"
     );
+    if shmem {
+        assert_eq!(free_with_server(child.id()), 1, "Xvfb {display}'s segment");
+    }
     Xvfb(child, display)
+}
+
+/// How many shared memory segments the process `pid` created are still there.
+fn segments_of(pid: u32) -> usize {
+    let table = std::fs::read_to_string("/proc/sysvipc/shm").unwrap();
+    let created = |line: &&str| line.split_whitespace().nth(4) == Some(&pid.to_string());
+    table.lines().filter(created).count()
 }
 
 /// Fills `r` of the root window with `rgb`, as a client drawing on the screen would.
@@ -176,6 +186,24 @@ fn a_real_x_server_is_captured_in_place_with_mit_shm_and_with_plain_getimage() {
     let plain = Capturer::open(Some(&plain_server.1), None, false).unwrap();
     assert!(!plain.direct && !plain.shared, "plain GetImage expected");
     check(&plain_server.1, Box::new(plain), "plain GetImage");
+}
+
+#[test]
+fn a_framebuffer_marked_for_removal_ends_with_its_server_and_the_last_capture() {
+    let Some(bin) = xvfb_binary() else {
+        eprintln!("cast-x11 framebuffer test stands down: needs Xvfb (CASTD_TEST_XVFB)");
+        return;
+    };
+    let server = xvfb(&bin, 500..550, true);
+    let pid = server.0.id();
+    let capture = Capturer::open(Some(&server.1), None, true).unwrap();
+    assert!(capture.direct, "a marked framebuffer is still attached");
+    assert_eq!(segments_of(pid), 1);
+    // Killed outright (Xvfb's drop): nothing of the server's own runs to clean up.
+    drop(server);
+    assert_eq!(segments_of(pid), 1, "the capture still holds it");
+    drop(capture);
+    assert_eq!(segments_of(pid), 0, "the framebuffer outlived its server");
 }
 
 #[test]

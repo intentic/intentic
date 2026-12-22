@@ -287,7 +287,7 @@ async fn castd_streams_types_pastes_and_idles_on_a_real_chromium() {
     let n = free_display();
     let display = format!(":{n}");
     let (sw, sh) = (1600u32, 1000u32);
-    let _x = Proc(
+    let x = Proc(
         Command::new(&xvfb)
             .args([
                 &display,
@@ -340,6 +340,8 @@ async fn castd_streams_types_pastes_and_idles_on_a_real_chromium() {
         "Chromium showed no window on {display} (see {})",
         dir.join("chrome.log").display()
     );
+    // Chromium's window is up, so the server is: its framebuffer goes with it from here.
+    assert_eq!(cast_x11::capture::free_with_server(x.0.id()), 1);
     let key_file = dir.join("key");
     std::fs::write(&key_file, b"integration-test-key").unwrap();
     let socket = dir.join("castd.sock");

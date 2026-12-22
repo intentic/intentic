@@ -265,6 +265,11 @@ impl Desktop {
             end(&mut server);
             return Err(e);
         }
+        if matches!(plan.server, Server::Xvfb(_))
+            && cast_x11::capture::free_with_server(server.id()) == 0
+        {
+            log::warn!("virtual desktop {display}: its screen will stay in memory once it ends");
+        }
         cast_x11::connect::set_authority(Some(authority.clone()));
         let mut randr = match Screen::open(Some(&display), Some(MAX_SIZE)) {
             Ok(randr) => randr,

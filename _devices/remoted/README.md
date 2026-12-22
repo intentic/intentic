@@ -330,6 +330,9 @@ WASAPI), whose README holds its measurements; Linux's is below.
   sandbox's desktop. The desktop outlives its viewers (windows stay where they were) and ends with remoted, or when its
   session exits; a session that exits at once is an error with its last words. What is missing is named per
   distribution in `screen.missing` (`["xvfb", "xfce4"]` on Debian) and `screen.reason`; remoted installs nothing.
+  Xvfb never removes its framebuffer (33 MB at this size) from memory, so remoted marks it once the server is up
+  (`capture::free_with_server`) and the kernel frees it with the server, even one killed outright. Until 2026-12-22 each
+  desktop that ended left its own behind until the computer restarted.
 
 (2026-11-20) The X server and the session are started from a thread kept for the desktop's life: `PR_SET_PDEATHSIG`,
 which ties them to remoted, fires when the forking *thread* ends, and tokio retires an idle blocking thread after 10 s,

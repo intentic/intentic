@@ -490,6 +490,33 @@ fn xserver_pid(display: &str) -> Option<u32> {
         .ok()
 }
 
+/// Has the kernel free the framebuffer of `server`, an Xvfb started `-shmem` that answers connections by now, with the
+/// last process attached to it; says how many segments that was. Xvfb never removes its segment itself, not even on a
+/// clean end, so without this each one started stays in memory until the machine restarts. A capture opened later
+/// still finds and attaches it: Linux attaches a segment marked for removal for as long as anything holds it.
+pub fn free_with_server(server: u32) -> usize {
+    let table = std::fs::read_to_string("/proc/sysvipc/shm").unwrap_or_default();
+    segments_created_by(&table, server)
+        .into_iter()
+        .filter(|&shmid| unsafe { libc::shmctl(shmid, libc::IPC_RMID, std::ptr::null_mut()) == 0 })
+        .count()
+}
+
+/// The segments of `table` (/proc/sysvipc/shm) that `pid` created and something still holds. One nothing holds is
+/// not a running server's: its creator's pid may be another process's by now.
+fn segments_created_by(table: &str, pid: u32) -> Vec<i32> {
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            let created = f.get(4)?.parse::<u32>().ok()? == pid;
+            let held = f.get(6)?.parse::<u32>().ok()? > 0;
+            (created && held).then(|| f[1].parse().ok()).flatten()
+        })
+        .collect()
+}
+
 fn be32(b: &[u8], i: usize) -> u32 {
     u32::from_be_bytes([b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]])
 }
@@ -613,4 +640,23 @@ fn find_xvfb_framebuffer(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_servers_segments_are_the_held_ones_it_created() {
+        let table = "\
+       key      shmid perms                  size  cpid  lpid nattch   uid   gid  cuid  cgid      atime      dtime      ctime                   rss                  swap
+         0          5   777              33181696  4100  4177      1  1000  1000  1000  1000          0          0          0              33181696                     0
+         0          6  1600                409600  4177  4100      2  1000  1000  1000  1000          0          0          0                409600                     0
+         0          7   777              33181696  4100  4100      0  1000  1000  1000  1000          0          0          0              33181696                     0
+         0          8   777              33181696     0  4100      1  1000  1000  1000  1000          0          0          0              33181696                     0
+";
+        assert_eq!(segments_created_by(table, 4100), [5]);
+        assert_eq!(segments_created_by(table, 4242), [] as [i32; 0]);
+        assert_eq!(segments_created_by("", 4100), [] as [i32; 0]);
+    }
 }
