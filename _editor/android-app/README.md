@@ -33,7 +33,8 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
 - **Three ways in, as on the web.** Google's sheet through Credential Manager asks for an ID token minted for the web
   client id, which the build reads from `_tools/constants/src/index.ts`. Google answers only if `dev.intentic.app` is
   registered as an Android OAuth client in that client's Google Cloud project, once per signing certificate: the debug
-  key, the upload key, and Play's app-signing key. Until the owner registers them, the sheet fails. An emailed
+  key, the upload key, Play's app-signing key, and Intentic Device's release key for the `direct` flavor. In a build
+  signed with a certificate that is not registered, the sheet fails. An emailed
   six-digit code works without that. "Continue in your browser" is the desktop app's PKCE (proof key) handoff: the web's
   `/desktop-auth` signs in in a Custom Tab and comes back on `intentic://auth`. The verifier the app kept is what makes
   that link worth anything.
