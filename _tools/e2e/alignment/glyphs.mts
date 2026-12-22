@@ -305,15 +305,28 @@ interface Walk {
     readonly screens: string[];
 }
 
+/** Opens the board and waits until it has words on it; the shell before it has next to none. */
+const boot = async (page: Page, origin: string, mode: Walk[`mode`]): Promise<void> => {
+    const timeout = START_SECONDS * 1_000;
+    await page.goto(`${origin}${BASE}${demoPage(pages.agents())}?mode=${mode}`, { waitUntil: `load`, timeout });
+    await page.waitForFunction(() => document.body.innerText.length > 250, undefined, { timeout });
+};
+
+/* One window alone, before the walks: a demo that answers has compiled nothing yet, and every window opened on it cold
+   asks for the whole editor at once. On a busy runner six of them were still waiting after two minutes (2026-12-22). */
+const warmed = async (browser: Browser, origin: string): Promise<void> => {
+    const page = await browser.newPage({ viewport: VIEWPORT });
+    await boot(page, origin, `full`);
+    await page.close();
+};
+
 const walk = async (browser: Browser, origin: string, { size, mode, screens }: Walk, tally: Tally): Promise<void> => {
     const context = await browser.newContext({ viewport: VIEWPORT });
     // The demo's text size is a stored preference, read once as the page loads.
     await context.addInitScript((rung) => localStorage.setItem(`ui-text-size`, rung), size);
     const page = await context.newPage();
     const out = requestsOut(page);
-    await page.goto(`${origin}${BASE}${demoPage(pages.agents())}?mode=${mode}`, { waitUntil: `load` });
-    // Booted once the board has words on it; the shell before it has next to none.
-    await page.waitForFunction(() => document.body.innerText.length > 250, undefined, { timeout: 120_000 });
+    await boot(page, origin, mode);
     await page.evaluate(installProbe);
     for (let screen = screens.shift(); screen !== undefined; screen = screens.shift()) {
         const { measured, findings } = await measure(page, out, screen);
@@ -338,6 +351,7 @@ try {
         const landed: Walk[] = asked.includes(LANDED) ? [{ size, mode: `minimal`, screens: [LANDED] }] : [];
         return [...Array.from({ length: Math.min(WALKERS, screens.length) }, (): Walk => ({ size, mode: `full`, screens })), ...landed];
     });
+    await warmed(browser, demo.origin);
     await Promise.all(walks.map((each) => walk(browser, demo.origin, each, tally)));
 } finally {
     await browser.close();

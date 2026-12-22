@@ -108,6 +108,14 @@ export const CONNECTION_GROUPS: readonly SpecGroup[] = [
             "Each kind of machine has its own list, its own single-use pairing and its own way out. A pairing is minted for one id and redeemed by the machine itself, which then keeps a line open to this sandbox. Cutting a machine off drops its enrollment, and it has to be paired again to come back. A phone can also register for wake-ups, and a runner can be named and sent this sandbox's settings.",
     },
     {
+        name: "phoneRules",
+        shelf: "connections",
+        label: "Phone rules",
+        summary: "What a paired phone is held to, what it reported, and more time on it",
+        description:
+            "A paired Android phone can be held to rules: hours, daily limits, apps kept closed. The phone keeps them by itself, and reports when one is met. Whoever manages the phone and whoever carries it read the same rules and signals here; changing them is the manager's. Time asked for past what the manager allows waits for the manager's answer, and apps can be closed once for a while. The recovery code is for a phone that has to be freed with no connection.",
+    },
+    {
         name: "desktopSync",
         shelf: "connections",
         label: "Desktop sync",
