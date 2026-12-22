@@ -4,12 +4,10 @@ import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspac
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import BringProjectButton from "../explorer/BringProjectButton.vue";
 import { useLoaded } from "@intentic/extension-api";
-import { Await, ContextMenu, formatCount, SearchBar, SegmentedControl, useHoverIntent } from "@intentic/ui";
+import { Await, ContextMenu, formatCount, SearchBar, SegmentedControl, useHoverIntent, useRowWindow, variableRows } from "@intentic/ui";
 import { basename, parentDir } from "@intentic/ui/path";
 import { computed, inject, nextTick, ref, shallowRef, watch } from "vue";
 import { localFace } from "../../../app/environments/local";
-import { variableRows } from "../../../lib/windowing/rowWindow";
-import { useRowWindow } from "../../../lib/windowing/useRowWindow";
 import { useLayout } from "../../../workbench/window/useLayout";
 import { explorerShows, technicalHidden } from "../explorer/explorerFilter";
 import { consumeSuppressedClick, useEntryDrag } from "../explorer/transfer/useEntryDrag";

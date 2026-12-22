@@ -448,6 +448,9 @@ export { afterResize, beginResizeGesture, layoutResizing, noteResizeMove, RESIZE
 // Resets a page-scrolling surface's scroll position when the shown document changes; otherwise the old offset
 // points into the new content.
 export { useScrollReset } from "./composables/useScrollReset.js";
+// A list that can reach the thousands (a folder's entries): only the rows on screen are drawn. A shorter one is a <ListFill>.
+export { type RowWindow, type RowWindowOptions, type UniformRows, useRowWindow, useUniformRows } from "./windowing/useRowWindow.js";
+export { type RowMetrics, scrollToShow, uniformRows, variableRows, windowOf } from "./windowing/rowWindow.js";
 // What a second sticky element must clear below the first; measured, since a filter bar's height depends on its
 // width.
 export { type StickyTop, useStickyTop } from "./composables/useStickyTop.js";

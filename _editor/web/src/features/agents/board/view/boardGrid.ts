@@ -203,6 +203,16 @@ export const useBoardGrid = ({ board, view, move, content, saysEmpty, filtering,
         }
         return at === `paired` || at === `tucked` ? PLACE[at][lane] : ``;
     };
+    // The lanes standing over this one in its column, whose cards push it down as they are drawn (boardOpening.ts).
+    const above = (lane: FleetLane): readonly FleetLane[] => {
+        if (kind.value === `stacked`) {
+            return LANES.slice(0, LANES.indexOf(lane));
+        }
+        if (kind.value === `paired` && lane === `active`) {
+            return [`attention`];
+        }
+        return kind.value === `tucked` && lane === `finished` ? [`active`] : [];
+    };
     // The ledger's wide lane spans the board, so its cards take two columns of it rather than one line each.
     const spans = (lane: FleetLane): boolean => layout.value.kind === `ledger` && layout.value.wide === lane;
     // An empty lane in a layout that gave its column away says so on its header's line, not on a line of its own; while a
@@ -223,5 +233,5 @@ export const useBoardGrid = ({ board, view, move, content, saysEmpty, filtering,
             lane.scrollIntoView({ block: `start` });
         }
     };
-    return { narrow, fit, placed, laneGrid, placeOf, spans, sayInHeader, toggleFinished };
+    return { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished };
 };

@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { stubReducedMotion } from "@intentic/ui/testing";
-import { DISMISS_STEP_MS, dismissRows, REVEAL_ROWS, REVEAL_STEP_MS, revealRows, rowsUnder, settleDismissed } from "@intentic/ui/motion";
+import { DISMISS_STEP_MS, dismissRows, REVEAL_ROWS, REVEAL_STEP_MS, revealRows, rowsUnder, settleDismissed, useRowReveal } from "@intentic/ui/motion";
+import { createApp, defineComponent, h, nextTick, ref } from "vue";
 
 // The row reveal reads the page's own markup for what to play (`data-reveal`, `data-reveal-column`) and plays it as Web
 // Animations, which the test DOM does not run: each row's `animate` is recorded instead, which is all the reveal hands
@@ -95,6 +96,66 @@ describe(`revealRows`, () => {
         revealRows(rowsUnder(root));
 
         expect(played).toEqual([]);
+    });
+});
+
+describe(`useRowReveal`, () => {
+    it(`starts a row of the opening drawn late when it would have started, and settles once the last is drawn`, async () => {
+        const drawn = ref(1);
+        const more = ref(true);
+        const played: Played[] = [];
+        let now = 1000;
+        const clock = jest.spyOn(performance, `now`).mockImplementation(() => now);
+        // SAFETY: the reveal reads nothing back from the animation it starts.
+        const row = (id: number) =>
+            h(`div`, {
+                id: `r${id}`,
+                key: id,
+                "data-reveal": ``,
+                onVnodeBeforeMount: ({ el }) => {
+                    (el as HTMLElement).animate = (_frames, timing) => {
+                        played.push({ row: `r${id}`, delay: Number((timing as KeyframeAnimationOptions).delay ?? 0) });
+                        return {} as Animation;
+                    };
+                },
+            });
+        let settled!: ReturnType<typeof useRowReveal>["settled"];
+        const app = createApp(
+            defineComponent(() => {
+                const root = ref<HTMLElement>();
+                ({ settled } = useRowReveal(root, { key: () => `${drawn.value}`, more: () => more.value }));
+                return () =>
+                    h(
+                        `div`,
+                        { ref: root },
+                        Array.from({ length: drawn.value }, (_unused, id) => row(id)),
+                    );
+            }),
+        );
+        try {
+            const host = document.createElement(`div`);
+            document.body.append(host);
+            app.mount(host);
+            now += 40;
+            drawn.value = 3;
+            await nextTick();
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            expect(settled.value).toBe(false);
+            more.value = false;
+            drawn.value = 4;
+            await nextTick();
+            expect(played).toEqual([
+                { row: `r0`, delay: 0 },
+                { row: `r1`, delay: 0 },
+                { row: `r2`, delay: 2 * REVEAL_STEP_MS - 40 },
+                { row: `r3`, delay: 3 * REVEAL_STEP_MS - 40 },
+            ]);
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            expect(settled.value).toBe(true);
+        } finally {
+            clock.mockRestore();
+            app.unmount();
+        }
     });
 });
 

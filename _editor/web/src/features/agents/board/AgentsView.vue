@@ -71,8 +71,8 @@ import { useBoardScope } from "../../../models/fleet/board/boardScope";
 import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
 import { barPin, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
+import { useBoardCards } from "./view/boardOpening";
 import { useCornerFit } from "./view/cornerFit";
-import { useLaneFill } from "./view/laneFill";
 import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
 import { useCardFocus, useCardRing } from "./view/cardSelection";
@@ -151,9 +151,9 @@ const restoreFound = (agent: FleetAgent): void => {
 // transcript on screen, one of Active's groups folded. A render that moves any of it is one the lanes' motion measures across.
 const folds = (): string => `${highlightId.value}|${chatStrip.value.panes.join(`,`)}|${subagentShown.value?.id}|${lanes.activeFolded.value}`;
 const { setCardEl, isMovingLane, revealCard } = useLaneMotion({ lanes: scope.boardLanes, filtering, drag, folds });
-// Finished handed many cards at once (its fold, the archive, a query) draws those in sight first (laneFill.ts).
+// The lanes first, then their cards a few to a frame (boardOpening.ts), and of a long Finished those in sight first (laneFill.ts).
 const boardEl = ref<HTMLElement | undefined>(undefined);
-const fill = useLaneFill({ board: boardEl, lanes, view, reveal: revealCard });
+const { opening, fill } = useBoardCards({ groupsFor: lanes.groupsFor, waiting, board: boardEl, view, reveal: revealCard });
 const focus = useCardFocus({
     ring,
     lanes,
@@ -287,7 +287,7 @@ const launching = useBoardLaunches(computed(() => view.value.archive));
 // A phone draws only the lanes with something in them (phoneLanes.ts).
 const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, waiting });
 // The lanes' grid at the board's width and by which in-flight lanes are empty, and Finished's fold (boardGrid.ts).
-const { narrow, fit, placed, laneGrid, placeOf, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored: computed(() => withCorner) });
+const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored: computed(() => withCorner) });
 // Finished's routines are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
 const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // A slim board's header (boardGrid.ts `CardFit`): the owner filter a picker, the field a glyph that takes the row once open,
@@ -313,7 +313,7 @@ onMounted(() => markHinted(`board`, `visited`));
 // opening has played (`boardDrawn`); before then a card is part of the opening, not news.
 const boardRows = (): string =>
     [laneOrder(scope.boardLanes.value), LANES.value.map((lane) => runsFor(lane.key).map((run) => run.runId)), scopedHeld.value.map((entry) => entry.id)].join(`#`);
-const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
+const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows()}#${opening.key()}`, more: opening.opening });
 </script>
 <!-- `relative` positions what the board holds outside its scroller only (the scroller is its own containing block); the fixed drag ghost and the app's notification lane need no containing block here. -->
 <!-- `overflow-x-clip`: nothing the board holds outside its scroller (the header row, what is positioned against this box)
@@ -409,7 +409,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                     :data-reveal-column="narrow ? undefined : ``"
                     :data-drop="lane.key === 'finished' && view.archive ? undefined : lane.key"
                     class="flex min-w-0 flex-col rounded-xl transition-colors"
-                    :class="[!dragging && !narrow && !placed ? 'min-h-0' : '', placeOf(lane.key), laneDropClass(lane.key), cornered && lane.key === 'finished' ? 'sticky self-start' : '']"
+                    :class="[!dragging && !narrow && !placed ? 'min-h-0' : '', placeOf(lane.key), above(lane.key).every(opening.isWhole) ? '' : 'invisible', laneDropClass(lane.key), cornered && lane.key === 'finished' ? 'sticky self-start' : '']"
                     :style="lane.key === 'finished' ? cornerLane : undefined"
                 >
                     <!-- Finished's header doubles as the archive's window, swapping its label and growing a way back; pinned while scrolling, unless a wallpaper shows through. -->
@@ -441,7 +441,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                             <FinishedLaneActions
                                 :view="view"
                                 :filtering="filtering"
-                                :tailed="!waiting && tailed"
+                                :tailed="!waiting && opening.isWhole(`finished`) && tailed"
                                 :earlier="earlier"
                                 :archive-size="archiveSize"
                                 :pulsing="pulsing"
@@ -524,7 +524,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                         class="relative gap-4.5 pb-2.5"
                         :class="spans(lane.key) ? 'grid grid-cols-2 items-start' : 'flex flex-col'"
                     >
-                        <LaneGroupBlock v-for="(group, at) in lanes.groupsFor(lane.key)" :key="group.key" :group="group" :first="at === 0" :rows="rowFit" :spans="spans(lane.key)" :fill="lane.key === 'finished' ? fill : undefined">
+                        <LaneGroupBlock v-for="(group, at) in opening.groupsFor(lane.key)" :key="group.key" :group="group" :first="at === 0" :rows="rowFit" :spans="spans(lane.key)" :fill="lane.key === 'finished' ? fill : undefined">
                             <!-- Skips a card whose inputs haven't changed (the roster ticks about once a second per running turn); keyed by box and id, since across sandboxes an id is not a card (a person's home conversation is named alike in every one). -->
                             <Transition
                                 v-for="agent in lane.key === 'finished' && group.key === 'lane' ? fill.drawn(group.shown) : group.shown"

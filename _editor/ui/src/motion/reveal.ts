@@ -39,24 +39,27 @@ export const rowsUnder = (root: Element): Element[][] => {
     );
 };
 
+const playRow = (row: Element, delay: number): void => {
+    if (!canAnimate(row)) {
+        return;
+    }
+    row.animate(
+        [
+            { opacity: 0, translate: `0 ${REVEAL_RISE_PX}px` },
+            { opacity: 1, translate: `0 0` },
+        ],
+        { duration: REVEAL_MS, delay, easing: REVEAL_EASE, fill: `backwards`, id: REVEAL },
+    );
+};
+const delayOf = (place: number): number => Math.min(place, REVEAL_ROWS - 1) * REVEAL_STEP_MS;
+
 /** Plays rows into place: row `i` of every column starts `i` steps after the first (capped at REVEAL_ROWS). */
 export const revealRows = (columns: readonly (readonly Element[])[]): void => {
     if (lessMotion()) {
         return;
     }
     for (const column of columns) {
-        column.forEach((row, index) => {
-            if (!canAnimate(row)) {
-                return;
-            }
-            row.animate(
-                [
-                    { opacity: 0, translate: `0 ${REVEAL_RISE_PX}px` },
-                    { opacity: 1, translate: `0 0` },
-                ],
-                { duration: REVEAL_MS, delay: Math.min(index, REVEAL_ROWS - 1) * REVEAL_STEP_MS, easing: REVEAL_EASE, fill: `backwards`, id: REVEAL },
-            );
-        });
+        column.forEach((row, place) => playRow(row, delayOf(place)));
     }
 };
 
@@ -74,6 +77,11 @@ export interface RowRevealOptions {
      * caller's to animate (the board's lanes have an entrance of their own) or simply appear.
      */
     readonly arrivals?: boolean;
+    /**
+     * Whether rows of the opening are still to be drawn, for a list that draws itself over a few frames. A row that turns up
+     * while it holds starts when it would have, had every row been there from the first; `key` changes as they come.
+     */
+    readonly more?: () => boolean;
 }
 
 export interface RowReveal {
@@ -82,10 +90,12 @@ export interface RowReveal {
 }
 
 /** Plays the rows under `root` in as the list opens, and (with `arrivals`) each row that arrives later. */
-export const useRowReveal = (root: Readonly<Ref<Element | null | undefined>>, { key, wait = 1500, arrivals = false }: RowRevealOptions): RowReveal => {
+export const useRowReveal = (root: Readonly<Ref<Element | null | undefined>>, { key, wait = 1500, arrivals = false, more = () => false }: RowRevealOptions): RowReveal => {
     const seen = new WeakSet<Element>();
     const settled = ref(false);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // When the first rows of the opening started.
+    let began: number | undefined;
 
     // The rows of each column that have not been drawn before, keeping their order.
     const fresh = (): Element[][] => {
@@ -107,18 +117,34 @@ export const useRowReveal = (root: Readonly<Ref<Element | null | undefined>>, { 
         settled.value = true;
     };
 
+    // A row of the opening, at its place among all its column's rows and as long after the first of them as that place is.
+    const playOpening = (at: Element): void => {
+        const now = performance.now();
+        began ??= now;
+        const late = now - began;
+        for (const column of lessMotion() ? [] : rowsUnder(at)) {
+            column.forEach((row, place) => {
+                if (!seen.has(row)) {
+                    playRow(row, Math.max(0, delayOf(place) - late));
+                }
+            });
+        }
+    };
+
     const look = (): void => {
         const columns = fresh().filter((column) => column.length > 0);
         if (columns.length === 0) {
             return;
         }
-        if (settled.value && !arrivals) {
-            columns.flat().forEach((row) => seen.add(row));
-            return;
+        if (settled.value) {
+            if (arrivals) {
+                revealRows(columns);
+            }
+        } else if (root.value) {
+            playOpening(root.value);
         }
-        revealRows(columns);
         columns.flat().forEach((row) => seen.add(row));
-        if (!settled.value) {
+        if (!settled.value && !more()) {
             // The next frame, so a row the opening render is still drawing counts as part of it.
             requestAnimationFrame(settle);
         }

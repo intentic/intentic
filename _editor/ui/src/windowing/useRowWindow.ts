@@ -1,5 +1,5 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, type ComputedRef, type Ref } from "vue";
-import { type RowMetrics, scrollToShow, windowOf } from "./rowWindow";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type CSSProperties, type Ref } from "vue";
+import { type RowMetrics, scrollToShow, uniformRows, windowOf } from "./rowWindow.js";
 
 // A scroller and a row model, joined: which rows are worth having in the DOM right now. The list's full height goes on
 // a spacer so the scrollbar still measures the whole list, and only the crossing slice is rendered.
@@ -58,8 +58,8 @@ export function useRowWindow(scroller: Readonly<Ref<HTMLElement | undefined>>, m
     };
 
     let observer: ResizeObserver | undefined;
-    onMounted(() => {
-        const el = scroller.value;
+    const attach = (el: HTMLElement | undefined): void => {
+        observer?.disconnect();
         if (el === undefined) {
             return;
         }
@@ -71,7 +71,9 @@ export function useRowWindow(scroller: Readonly<Ref<HTMLElement | undefined>>, m
             viewport.value = scroller.value?.clientHeight ?? 0;
         });
         observer.observe(el);
-    });
+    };
+    // Followed, not read once: a list drawn only when its rows arrive has no scroller at mount.
+    onMounted(() => watch(scroller, attach, { immediate: true, flush: `post` }));
     onBeforeUnmount(() => observer?.disconnect());
 
     const show = async (index: number): Promise<void> => {
@@ -108,5 +110,85 @@ export function useRowWindow(scroller: Readonly<Ref<HTMLElement | undefined>>, m
         onScroll,
         show,
         toTop,
+    };
+}
+
+export interface UniformRows {
+    // The rendered slice, half-open: render `rows.slice(first, last)`, in flow, inside the element `holder` is bound to.
+    readonly first: ComputedRef<number>;
+    readonly last: ComputedRef<number>;
+    // Style for the element holding the rows: the whole list's height, with the slice pushed down to where it belongs.
+    readonly holder: ComputedRef<CSSProperties>;
+    readonly onScroll: () => void;
+    readonly show: (index: number) => Promise<void>;
+    readonly toTop: () => void;
+}
+
+/**
+ * A window over rows that are all one height, laid out by their own classes: a dense list of names and columns. The
+ * height is the first drawn row's, so the stylesheet stays the one place it is decided.
+ *
+ * @param scroller The scrolling element.
+ * @param rows The element holding the rows, inside the scroller; `holder` is its style.
+ * @param count How many rows the list has.
+ * @param guess A row's height in pixels until one has been drawn and measured.
+ */
+export function useUniformRows(
+    scroller: Readonly<Ref<HTMLElement | undefined>>,
+    rows: Readonly<Ref<HTMLElement | undefined>>,
+    count: () => number,
+    guess: number,
+): UniformRows {
+    const height = ref(guess);
+    // What sits above the first row, the scroller's own padding included.
+    const above = ref(0);
+    const rowWindow = useRowWindow(scroller, () => uniformRows(count(), height.value), { offsetTop: () => above.value });
+
+    // Read when the list appears or changes and when it is resized, never per scroll: asking for a box forces layout.
+    const measure = (): void => {
+        const holder = rows.value;
+        const row = holder?.firstElementChild;
+        if (holder === undefined || row === null || row === undefined) {
+            return;
+        }
+        // A list folded away has no boxes; what was measured last still stands.
+        const tall = row.getBoundingClientRect().height;
+        if (tall > 0) {
+            height.value = tall;
+        }
+        const el = scroller.value;
+        if (el !== undefined) {
+            above.value = holder.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientTop + el.scrollTop;
+        }
+    };
+    let observer: ResizeObserver | undefined;
+    onMounted(() =>
+        watch(
+            [rows, count],
+            ([holder], [before]) => {
+                measure();
+                if (holder !== before) {
+                    observer?.disconnect();
+                    observer = holder === undefined ? undefined : new ResizeObserver(measure);
+                    if (holder !== undefined) {
+                        observer?.observe(holder);
+                    }
+                }
+            },
+            { immediate: true, flush: `post` },
+        ),
+    );
+    onBeforeUnmount(() => observer?.disconnect());
+
+    return {
+        first: rowWindow.first,
+        last: rowWindow.last,
+        holder: computed(() => ({
+            height: `${rowWindow.total.value}px`,
+            paddingTop: `${rowWindow.rows.value.offsetOf(rowWindow.first.value)}px`,
+        })),
+        onScroll: rowWindow.onScroll,
+        show: rowWindow.show,
+        toTop: rowWindow.toTop,
     };
 }

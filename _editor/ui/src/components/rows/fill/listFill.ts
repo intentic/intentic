@@ -24,7 +24,7 @@ import { fillClock, nextStep } from "./fillClock.js";
 // It wraps the rows where they are written, `<ListFill><Row v-for /></ListFill>`, and finds the `v-for` in what its slot
 // drew. <RowGroup> wraps its own, so a list of rows needs nothing; a list drawn any other way is wrapped by hand. What is
 // not a `v-for` (a note, a heading, a "show more") always draws. Lists that reach the thousands are windowed instead
-// (the web app's useRowWindow), which also takes rows off the page again.
+// (useRowWindow), which also takes rows off the page again.
 
 // More rows than this arriving together are filled in; fewer simply mount.
 const BURST = 12;

@@ -1,4 +1,4 @@
-import { scrollToShow, uniformRows, variableRows, windowOf } from "./rowWindow";
+import { scrollToShow, uniformRows, variableRows, windowOf } from "@intentic/ui";
 
 describe(`uniformRows`, () => {
     const rows = uniformRows(1000, 22);

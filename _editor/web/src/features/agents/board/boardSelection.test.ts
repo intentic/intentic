@@ -2,6 +2,7 @@
 // to land. Driven through real surfaces (a tab click, a history row, a link) since they all land on the same write. The
 // board's other selection (multi-pane splits) is tested at the foot of the file.
 import "@intentic/testing/dom";
+import { waitFor } from "@intentic/testing/bun";
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { VueQueryPlugin } from "@tanstack/vue-query";
@@ -39,6 +40,9 @@ const mountBoard = async (): Promise<HTMLElement> => {
     app.use(router);
     app.use(VueQueryPlugin, { queryClient });
     app.mount(el);
+    await settle();
+    // Its cards are dealt over a few frames (boardOpening.ts), Finished among the first of them.
+    await waitFor(() => expect(finishedCards(el).length).toBeGreaterThan(0));
     await settle();
     return el;
 };

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, formatBytes, formatTimestamp, freshness, Icon, Notice, SectionHeader, ui } from "@intentic/ui";
+import { Button, formatBytes, formatTimestamp, freshness, Icon, Notice, SectionHeader, ui, useUniformRows } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref } from "vue";
 import { dragWindow } from "../dragWindow";
@@ -56,6 +56,7 @@ const loading = ref(false);
 const trouble = ref<string | undefined>(undefined);
 const typed = ref(``);
 const list = ref<HTMLElement | undefined>(undefined);
+const rows = ref<HTMLElement | undefined>(undefined);
 const pathField = ref<HTMLInputElement | undefined>(undefined);
 
 const entries = computed(() => listing.value?.entries ?? []);
@@ -65,9 +66,18 @@ const chooseLabel = computed(() => (want === `folder` ? t(`desktop.picker.choose
 const litPlace = computed(() => (listing.value === undefined ? undefined : placeOf(places.value, listing.value.path)));
 const rowId = (index: number): string => `picker-row-${index}`;
 
+// Only the rows in sight are drawn: a folder can hold thousands (picker.rs MOST_ENTRIES), and each arrow press redraws
+// the list. ROW_PX stands until the first row is measured.
+const ROW_PX = 22;
+const { first, last, holder, onScroll, show, toTop } = useUniformRows(list, rows, () => entries.value.length, ROW_PX);
+const drawn = computed(() => entries.value.slice(first.value, last.value).map((entry, index) => ({ entry, index: first.value + index })));
+
 const scrollToRow = async (): Promise<void> => {
     await nextTick();
-    document.getElementById(rowId(at.value))?.scrollIntoView({ block: `nearest` });
+    if (at.value >= 0) {
+        await show(at.value);
+        document.getElementById(rowId(at.value))?.scrollIntoView({ block: `nearest` });
+    }
 };
 
 const answer = async (path: string | null): Promise<void> => {
@@ -92,10 +102,14 @@ const go = async (path: string, select?: string): Promise<boolean> => {
     loading.value = false;
     if (listed.ok) {
         const next = listed.value;
+        const moved = next.path !== listing.value?.path;
         trouble.value = undefined;
         listing.value = next;
         typed.value = next.path;
         at.value = select === undefined ? -1 : next.entries.findIndex((entry) => entry.name === select && selectable(entry, want));
+        if (moved) {
+            toTop();
+        }
         void scrollToRow();
         return true;
     }
@@ -345,38 +359,43 @@ onMounted(async () => {
                     data-quiet-focus
                     :aria-label="listing?.path"
                     :aria-busy="loading"
-                    :aria-activedescendant="at >= 0 ? rowId(at) : undefined"
+                    :aria-activedescendant="at >= first && at < last ? rowId(at) : undefined"
                     data-test="picker-list"
+                    @scroll.passive="onScroll"
                 >
-                    <div
-                        v-for="(entry, index) in entries"
-                        :id="rowId(index)"
-                        :key="entry.name"
-                        role="option"
-                        :aria-selected="index === at"
-                        :aria-disabled="!selectable(entry, want)"
-                        class="flex items-center gap-2 rounded-md px-2 py-0.5 text-xs"
-                        :class="[
-                            index === at ? `ui-row-select-on text-link` : selectable(entry, want) ? `hover:bg-content/5` : ``,
-                            selectable(entry, want) ? `cursor-default` : `text-subtle opacity-60`,
-                        ]"
-                        :title="entry.broken ? t(`desktop.picker.brokenLink`) : undefined"
-                        @click="press(index)"
-                        @dblclick="open(index)"
-                    >
-                        <Icon
-                            :name="entryIcon(entry)"
-                            class="shrink-0 text-sm"
-                            :class="index === at ? `text-link` : entry.kind === `folder` ? `text-muted` : `text-subtle`"
-                        />
-                        <span class="min-w-0 flex-1 truncate" :class="{ 'text-subtle': entry.broken }">{{ entry.name }}</span>
-                        <Icon v-if="entry.link && !entry.broken" name="link" class="shrink-0 text-2xs text-subtle" />
-                        <span class="w-16 shrink-0 text-right text-2xs text-subtle tabular-nums">{{ sizeOf(entry) }}</span>
-                        <span
-                            class="w-20 shrink-0 text-right text-2xs text-subtle"
-                            :title="entry.modified === null ? undefined : formatTimestamp(entry.modified)"
-                            >{{ entry.modified === null ? `` : freshness(entry.modified) }}</span
+                    <div ref="rows" role="presentation" :style="holder">
+                        <div
+                            v-for="{ entry, index } in drawn"
+                            :id="rowId(index)"
+                            :key="entry.name"
+                            role="option"
+                            :aria-setsize="entries.length"
+                            :aria-posinset="index + 1"
+                            :aria-selected="index === at"
+                            :aria-disabled="!selectable(entry, want)"
+                            class="flex items-center gap-2 rounded-md px-2 py-0.5 text-xs"
+                            :class="[
+                                index === at ? `ui-row-select-on text-link` : selectable(entry, want) ? `hover:bg-content/5` : ``,
+                                selectable(entry, want) ? `cursor-default` : `text-subtle opacity-60`,
+                            ]"
+                            :title="entry.broken ? t(`desktop.picker.brokenLink`) : undefined"
+                            @click="press(index)"
+                            @dblclick="open(index)"
                         >
+                            <Icon
+                                :name="entryIcon(entry)"
+                                class="shrink-0 text-sm"
+                                :class="index === at ? `text-link` : entry.kind === `folder` ? `text-muted` : `text-subtle`"
+                            />
+                            <span class="min-w-0 flex-1 truncate" :class="{ 'text-subtle': entry.broken }">{{ entry.name }}</span>
+                            <Icon v-if="entry.link && !entry.broken" name="link" class="shrink-0 text-2xs text-subtle" />
+                            <span class="w-16 shrink-0 text-right text-2xs text-subtle tabular-nums">{{ sizeOf(entry) }}</span>
+                            <span
+                                class="w-20 shrink-0 text-right text-2xs text-subtle"
+                                :title="entry.modified === null ? undefined : formatTimestamp(entry.modified)"
+                                >{{ entry.modified === null ? `` : freshness(entry.modified) }}</span
+                            >
+                        </div>
                     </div>
                     <p v-if="listing !== undefined && entries.length === 0" class="px-2 py-6 text-center text-xs text-subtle">
                         {{ t(`desktop.picker.empty`) }}
