@@ -35,31 +35,56 @@ const writeCost = (ttlMs: number): number => (ttlMs >= HOUR_MS ? 2 : 1.25);
 /** Refreshes one hold may spend: half of what a cold resume rewrites, the other half left for each refresh's own tail. */
 export const claudeWarmBudget = (ttlMs: number): number => Math.floor((writeCost(ttlMs) - READ_COST) / READ_COST / 2);
 
-// The parts of the turn's words-and-place that shape the cached prefix, named one by one: a field added to TurnSpec
-// later reaches no refresh until it is listed here, so nothing the turn did (its notes, its conversation, its steering)
-// is sent again by default.
-type WarmSpec = Pick<
-    TurnSpec,
-    "cwd" | "ownCheckout" | "model" | "effort" | "thinking" | "fast" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "harnessProfile" | "reviewScope"
->;
-
-const warmSpec = (spec: TurnSpec): WarmSpec => ({
-    cwd: spec.cwd,
-    ...opt("ownCheckout", spec.ownCheckout),
-    ...opt("model", spec.model),
-    ...opt("effort", spec.effort),
-    ...opt("thinking", spec.thinking),
-    ...opt("fast", spec.fast),
-    ...opt("systemPromptMode", spec.systemPromptMode),
-    ...opt("systemPrompt", spec.systemPrompt),
-    ...opt("systemAppend", spec.systemAppend),
-    ...opt("contextTrim", spec.contextTrim),
-    // The profile decides which built-ins the CLI lists and how its skill listing is cut (run/decide/profile-loop.ts).
-    ...opt("harnessProfile", spec.harnessProfile),
+// Which of the turn's words-and-place a refresh sends again: what shapes the cached prefix, and what its cost is read
+// by. Every field is named, so one added to TurnSpec does not compile until it is decided here. It was a list of the
+// replayed ones alone until 2026-12-22, and `stablePrompt` was added past it: each such turn's refresh was built on
+// another system prompt than its turn and ended the hold it was sent for, with the cache read whole.
+const REPLAYED = {
+    cwd: true,
+    ownCheckout: true,
+    model: true,
+    effort: true,
+    thinking: true,
+    fast: true,
+    systemPromptMode: true,
+    systemPrompt: true,
+    systemAppend: true,
+    contextTrim: true,
+    // Both choose which guidance the system prompt carries (prompt/system-prompt.ts promptInputOf).
+    stablePrompt: true,
+    guidanceOnDemand: true,
+    // The profile decides which built-ins the CLI lists and how its skill listing is cut (run/decide/profile-loop.ts),
+    // scaled to the declared window; a local server's timeouts hold for a refresh as for a turn.
+    harnessProfile: true,
+    declaredWindow: true,
+    timeouts: true,
     // A fresh session's every turn keeps ReportFindings in its tool list (review-findings.ts reviewTurn), so its refresh
     // must too; a `/code-review` turn's refresh warms the plain list the next turn sends.
-    ...opt("reviewScope", spec.reviewScope),
-});
+    reviewScope: true,
+    // Where the session's spend so far is read (run/carried-cost.ts), which the refresh's own result counts again, and
+    // what mounts the context-prune tool (run/harness/prune/context-prune.ts), one of the prefix's.
+    sessionStore: true,
+    // What the turn did or was, none of it in the prefix: its words, its conversation, its steering, its own limits.
+    prompt: false,
+    notes: false,
+    command: false,
+    attachments: false,
+    conversationId: false,
+    spawnDepth: false,
+    resumeAt: false,
+    turnCapMs: false,
+    meterLine: false,
+    steering: false,
+    // Set by the refresh itself (refreshRequest): the session the turn left, and a namespace of its own.
+    sessionId: false,
+    isolation: false,
+} as const satisfies Record<keyof TurnSpec, boolean>;
+
+type WarmSpec = Pick<TurnSpec, { [Field in keyof typeof REPLAYED]: (typeof REPLAYED)[Field] extends true ? Field : never }[keyof typeof REPLAYED]>;
+
+const warmSpec = (spec: TurnSpec): WarmSpec =>
+    // SAFETY: the fields kept are the ones WarmSpec picks, by the same table, each with the value TurnSpec typed.
+    Object.fromEntries(Object.entries(spec).filter(([field, value]) => value !== undefined && REPLAYED[field as keyof TurnSpec])) as WarmSpec;
 
 // Everything one refresh is built from. The policy and tools travel whole since they are the prefix's tool list and the
 // system prompt's facts, and every tool call is refused; of the hooks only the card seam the permission gate needs.

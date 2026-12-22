@@ -126,6 +126,12 @@ const watchesOf = (conversationId: string): readonly WatcherRecord[] => runtime?
 // Idle-stop's probe: a machine mid-watch is not idle, stopping it is how a watch silently never fires.
 export const armedWatcherCount = (): number => runtime?.conversations.holdings(WATCHES).entries().length ?? 0;
 
+/** When the first of a conversation's watches will have woken it at the latest, in milliseconds; undefined with none armed. */
+export const watchEndOf = (actors: Pick<ConversationActors, "holdings">, conversationId: string): number | undefined => {
+    const ends = actors.holdings(WATCHES).of(conversationId).map((record) => record.deadlineAt);
+    return ends.length === 0 ? undefined : Math.min(...ends);
+};
+
 export const listWatchers = (conversationId: string): WatcherSummary[] =>
     watchesOf(conversationId).map((record) => ({
         id: record.id,

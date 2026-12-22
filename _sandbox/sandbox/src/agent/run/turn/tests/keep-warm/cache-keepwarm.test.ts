@@ -1,160 +1,19 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { KEEP_WARM_HOURS, type PromptFingerprint } from "@intentic/sandbox-contract/schemas/keep-warm";
-import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
-import { unstubbed } from "@intentic/testing";
-import type { Services } from "../../../../composition.js";
-import { services } from "../../../../harness/route-services.testing.js";
-import { beginTurn } from "../../../../conversations/actor/conversation-actors.testing.js";
-import { KEEP_WARM_PROMPT } from "../../../../runtimes/claude/claude-warm.js";
-import type { RoutedTurn } from "../../../../seams/turn-starter.js";
-import type { AgentRequest, TurnHooks } from "../../../providers/agent-request.js";
-import type { HarnessRequest } from "../../harness/claude-code-runner.js";
-import { assertAgentExecution, type AgentExecutionLease } from "../../../../workload/agent-execution.js";
-import { rootExecution } from "../../../../workload/agent-execution.testing.js";
-import { armKeepWarm, autoKeepWarm, dropKeepWarm, keepWarmDueOf, landedKeepWarm, stopKeepWarm, tendKeepWarm } from "../cache-keepwarm.js";
-import { keepableOf, heldRequestOf, noteKeepable, releaseColdRequest } from "../keepable-request.js";
-import { nextPromptDayAt } from "../../../../conversations/actor/conversation-state.js";
-import { claudeReading } from "../../../providers/claude/claude-usage.testing.js";
-import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
-import { ROSTER } from "../../../../conversations/actor/subagent-roster.js";
-import { openSpawnedChild, settleSpawnedChild } from "../../../subagents/subagents.js";
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { KEEP_WARM_PROMPT } from "../../../../../runtimes/claude/claude-warm.js";
+import { assertAgentExecution } from "../../../../../workload/agent-execution.js";
+import { nextPromptDayAt } from "../../../../../conversations/actor/conversation-state.js";
+import { claudeReading } from "../../../../providers/claude/claude-usage.testing.js";
+import { armKeepWarm, autoKeepWarm, dropKeepWarm, keepWarmDueOf, landedKeepWarm, stopKeepWarm, tendKeepWarm } from "../../cache-keepwarm.js";
+import { heldRequestOf, keepableOf, releaseColdRequest } from "../../keepable-request.js";
+import {
+    CARDS, type Harness, HOUR, harness, hold, ID, INPUT, keep, landedIn, lastRequest, MINUTE, PERSON, PRINT, refreshed, releaseRequests, ROOMY, settled, T0,
+} from "./keep-warm.testing.js";
 
-// Only the runtime is fake: the actor, registry, reducer and provider module a refresh reports into are the real ones.
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-// Ten in the morning where the CLI runs: far enough from midnight that only the midnight case meets it.
-const T0 = nextPromptDayAt(Date.UTC(2026, 8, 23, 12)) + 10 * 60 * 60_000;
-const ID = "c1";
-
-const PRINT: PromptFingerprint = { hash: "h1", parts: { version: "1.0.0", model: "claude-opus-5-5", system: "s1", day: "2026-09-24", tools: "t1" } };
-
-const INPUT: RoutedTurn = { prompt: "the last turn's words", conversationId: ID, agent: "claude", harness: "native" };
-
-const CARDS: TurnHooks["cards"] = unstubbed<TurnHooks["cards"]>("cards", {});
-
-// The request the last turn sent, with everything a refresh must not send again: its notes, attachments, conversation,
-// and a hook that rebases the tree.
-const requestLeases: AgentExecutionLease[] = [];
-afterEach(() => { for (const lease of requestLeases.splice(0)) { lease.release(); } });
-const requestExecution = () => {
-    const lease = rootExecution({ localCwd: WORKSPACE_ROOT });
-    requestLeases.push(lease);
-    return lease.context;
-};
-const lastRequest = (credential: AgentRequest["credential"] = { kind: "claude-oauth", token: "stale-token" }): AgentRequest => ({
-    execution: requestExecution(),
-    spec: {
-        prompt: "the last turn's words",
-        notes: [{ title: "Open in the editor", text: "a.ts" }],
-        attachments: [`${WORKSPACE_ROOT}/shot.png`],
-        cwd: WORKSPACE_ROOT,
-        conversationId: ID,
-        model: "claude-opus-5-5",
-        effort: "high",
-        systemAppend: "the delegation note",
-    },
-    policy: { permissionMode: "bypassPermissions" },
-    tools: { diagnostics: true },
-    hooks: { cards: CARDS, resync: async () => undefined },
-    credential,
-    signal: new AbortController().signal,
-});
-
-// Files what the last turn left to keep, as the settle does.
-const keep = (deps: Services, over: { readonly sessionId?: string; readonly request?: AgentRequest } = {}): void =>
-    noteKeepable(
-        deps,
-        ID,
-        keepableOf(deps, {
-            input: INPUT,
-            request: over.request ?? lastRequest(),
-            account: "acct",
-            sessionId: over.sessionId ?? "s-1",
-            fingerprint: PRINT,
-            spawned: false,
-        }),
-        T0,
-    );
-
-interface Harness {
-    readonly deps: Services;
-    readonly sent: HarnessRequest[];
-    readonly rows: Omit<UsageTurn, "at" | "day">[];
-}
-
-// The frames a refresh hears, stopping where its own signal says it was cut off.
-const harness = (
-    frames: readonly AgentEvent[],
-    opts: { usage?: AccountUsage; seatRefusal?: string } = {},
-): Harness => {
-    const sent: HarnessRequest[] = [];
-    const rows: Omit<UsageTurn, "at" | "day">[] = [];
-    const deps = services({
-        async *agent(request) {
-            assertAgentExecution(request.execution, request.spec);
-            sent.push(request);
-            for (const frame of frames) {
-                if (request.signal.aborted) {
-                    return;
-                }
-                yield frame;
-            }
-        },
-        claudeStore: {
-            read: async (id: string) => ({ id, label: id, connectedAt: 0, accessToken: `fresh-${id}` }),
-            list: async () => [{ id: "acct", label: "acct", connectedAt: 0 }],
-        },
-        claudeSeats: unstubbed<Services["claudeSeats"]>("claudeSeats", {
-            read: async () => (opts.seatRefusal === undefined ? {} : { acct: { at: 0, reason: opts.seatRefusal } }),
-        }),
-        providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}) }),
-        accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", {
-            read: async () => (opts.usage === undefined ? {} : { acct: opts.usage }),
-        }),
-        usage: {
-            record: async (row) => {
-                rows.push(row);
-            },
-        },
-    });
-    return { deps, sent, rows };
-};
-
-// An account with most of its allowance free: spare to spend on a hold nobody asked for (KEEP_WARM_AUTO_ROOM_PERCENT).
-const ROOMY: AccountUsage = {
-    measuredAt: T0,
-    groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]),
-};
-
-// Opens, binds and settles one turn whose last request touched the cache at `cachedAt`.
-const settled = async (deps: Services, cachedAt: number = T0): Promise<void> => {
-    await beginTurn(
-        deps.conversations,
-        { conversationId: ID, prompt: "go", isolated: false, profile: { agent: "claude", harness: "native", account: "acct" } },
-        cachedAt - MINUTE,
-    );
-    deps.conversations.send(ID, { kind: "frame", frame: { kind: "session", sessionId: "s-1", account: "acct" } }, cachedAt);
-    deps.conversations.send(
-        ID,
-        { kind: "frame", frame: { kind: "context_usage", tokens: 200_000, contextWindow: 1_000_000, cachedAt, cacheTtlMs: HOUR } },
-        cachedAt,
-    );
-    await deps.conversations.send(ID, { kind: "settle" }, cachedAt).settled;
-};
-
-const refreshed = (at: number, read = 198_000, written = 2_000): AgentEvent[] => [
-    { kind: "init", model: "claude-opus-5-5", prompt: PRINT },
-    { kind: "prompt_cache", readTokens: read, writtenTokens: written },
-    { kind: "usage", inputTokens: 5, outputTokens: 3, cacheReadTokens: read, cacheCreationTokens: written, costUsd: 0.05, numTurns: 1 },
-    { kind: "context_usage", tokens: read + written, contextWindow: 1_000_000, cachedAt: at },
-    { kind: "done" },
-];
-
-const hold = (deps: Services) => deps.conversations.state(ID)?.keepWarm;
+afterEach(releaseRequests);
 
 describe("arming", () => {
     test("is refused where no turn left a request to replay", async () => {
@@ -341,6 +200,37 @@ describe("tending a hold", () => {
         stopKeepWarm(deps);
     });
 
+    // Each field that shapes the system prompt or reads the session's spend, on a turn that carried it: one left out ends
+    // every hold at its first refresh (`stablePrompt`, to 2026-12-22) or bills the session again (`sessionStore`).
+    test("sends every field of the turn that shapes its prompt or its cost", async () => {
+        const { deps, sent } = harness(refreshed(T0 + 51 * MINUTE));
+        await settled(deps);
+        const last = lastRequest();
+        const shaping = { ownCheckout: true, stablePrompt: true, guidanceOnDemand: true, declaredWindow: 200_000, sessionStore: "/store" } as const;
+        keep(deps, { request: { ...last, spec: { ...last.spec, ...shaping } } });
+        armKeepWarm(deps, ID, T0 + 4 * HOUR, T0 + MINUTE);
+        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
+        expect(sent[0]?.spec).toMatchObject(shaping);
+        stopKeepWarm(deps);
+    });
+
+    test("goes on where a keyed part moved but the request read the cache all the same", async () => {
+        const moved: PromptFingerprint = { hash: "h2", parts: { ...PRINT.parts, system: "s2" } };
+        const { deps, rows } = await armed([{ kind: "init", model: "claude-opus-5-5", prompt: moved }, ...refreshed(T0 + 51 * MINUTE).slice(1)], { landsAnyway: true });
+        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
+        expect(hold(deps)).toMatchObject({ refreshes: 1, readTokens: 198_000 });
+        expect(hold(deps)?.ended).toBeUndefined();
+        expect(rows).toEqual([expect.objectContaining({ outcome: "ok" })]);
+        stopKeepWarm(deps);
+    });
+
+    test("ends as changed where a keyed part moved and the request wrote the context again", async () => {
+        const moved: PromptFingerprint = { hash: "h2", parts: { ...PRINT.parts, version: "1.1.0" } };
+        const { deps } = await armed([{ kind: "init", model: "claude-opus-5-5", prompt: moved }, ...refreshed(T0 + 51 * MINUTE, 0, 200_000).slice(1)], { landsAnyway: true });
+        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
+        expect(hold(deps)?.ended).toEqual({ at: T0 + 51 * MINUTE, reason: "changed", detail: "version" });
+    });
+
     test("stops before its request lands when a keyed part of the prompt moved", async () => {
         const moved: PromptFingerprint = { hash: "h2", parts: { ...PRINT.parts, version: "1.1.0" } };
         const { deps } = await armed([{ kind: "init", model: "claude-opus-5-5", prompt: moved }, ...refreshed(T0 + 51 * MINUTE).slice(1)]);
@@ -434,10 +324,6 @@ describe("tending a hold", () => {
     });
 });
 
-const PERSON = { kind: "person", email: "me@example.com" } as const;
-
-// The same services over a registry that reads this conversation's work as landed.
-const landedIn = (deps: Services): Services => ({ ...deps, agents: { ...deps.agents, standingOf: () => "landed" } });
 
 describe("after a turn a person asked for", () => {
     test("arms for the sandbox's hours, on a conversation large enough to be worth it and an account with allowance to spare", async () => {
@@ -507,126 +393,5 @@ describe("after a turn a person asked for", () => {
             await autoKeepWarm(deps, { conversationId: ID, speaker: { kind: "person", email: "me@example.com" }, failure: undefined }, T0 + MINUTE);
             expect(hold(deps)).toBeUndefined();
         }
-    });
-});
-
-describe("subagents at work", () => {
-    const KID = "kid-1";
-
-    // A subagent this conversation spawned, at work as its turn settles.
-    const spawnKid = (deps: Services, id = KID): void =>
-        openSpawnedChild({ conversationId: ID, conversations: deps.conversations, subagentsDir: undefined }, { id });
-    const kidEnded = (deps: Services, id = KID): void => settleSpawnedChild(deps.conversations, id, { status: "completed", report: "done" });
-
-    // A settled turn with a subagent still at work, and the after-turn arming, a sandbox wake by default.
-    const working = async (
-        frames: readonly AgentEvent[],
-        opts: Parameters<typeof harness>[1] & { readonly speaker?: TurnSpeaker } = {},
-    ): Promise<Harness> => {
-        const built = harness(frames, opts);
-        await settled(built.deps);
-        keep(built.deps);
-        spawnKid(built.deps);
-        await autoKeepWarm(built.deps, { conversationId: ID, speaker: opts.speaker, failure: undefined }, T0 + MINUTE);
-        return built;
-    };
-
-    test("arms after any turn, a sandbox wake included, and reaches as far as refreshing is worth", async () => {
-        const { deps } = await working([]);
-        // An hour's entry, nine refreshes fifty minutes apart: no end of its own, unlike a person's `hours`.
-        expect(hold(deps)).toEqual({ since: T0 + MINUTE, until: T0 + HOUR + 9 * 50 * MINUTE, refreshes: 0 });
-        expect(keepWarmDueOf(deps, ID)).toBe(T0 + 50 * MINUTE);
-        stopKeepWarm(deps);
-    });
-
-    test("leaves a subagent that is paused or waiting on a person, or one already done, to wake it whenever that is", async () => {
-        const { deps } = harness([]);
-        await settled(deps);
-        keep(deps);
-        spawnKid(deps, "paused");
-        spawnKid(deps, "blocked");
-        spawnKid(deps, "done");
-        deps.conversations.holdings(ROSTER).get("paused")!.status = "paused";
-        deps.conversations.holdings(ROSTER).get("blocked")!.status = "blocked";
-        kidEnded(deps, "done");
-        await autoKeepWarm(deps, { conversationId: ID, speaker: undefined, failure: undefined }, T0 + MINUTE);
-        expect(hold(deps)).toBeUndefined();
-    });
-
-    test("leaves a conversation smaller than the floor, or a failed turn, alone", async () => {
-        const small = harness([]);
-        await settled(small.deps);
-        keep(small.deps);
-        spawnKid(small.deps);
-        small.deps.conversations.send(ID, { kind: "frame", frame: { kind: "context_usage", tokens: 50_000, contextWindow: 1_000_000 } });
-        await autoKeepWarm(small.deps, { conversationId: ID, speaker: undefined, failure: undefined }, T0 + MINUTE);
-        expect(hold(small.deps)).toBeUndefined();
-        const failed = harness([]);
-        await settled(failed.deps);
-        keep(failed.deps);
-        spawnKid(failed.deps);
-        await autoKeepWarm(failed.deps, { conversationId: ID, speaker: undefined, failure: "boom" }, T0 + MINUTE);
-        expect(hold(failed.deps)).toBeUndefined();
-    });
-
-    test("refreshes while one is still at work", async () => {
-        const { deps, sent } = await working(refreshed(T0 + 51 * MINUTE));
-        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
-        expect(sent).toHaveLength(1);
-        expect(hold(deps)?.refreshes).toBe(1);
-        stopKeepWarm(deps);
-    });
-
-    test("costs nothing when they finish while the cache still has time left", async () => {
-        const { deps, sent } = await working(refreshed(T0 + 51 * MINUTE));
-        kidEnded(deps);
-        await tendKeepWarm(deps, ID, T0 + 30 * MINUTE);
-        expect(sent).toHaveLength(0);
-        expect(hold(deps)?.ended).toBeUndefined();
-        stopKeepWarm(deps);
-    });
-
-    test("ends instead of spending the refresh once none is at work", async () => {
-        const { deps, sent, rows } = await working(refreshed(T0 + 51 * MINUTE));
-        kidEnded(deps);
-        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
-        expect(sent).toHaveLength(0);
-        expect(rows).toHaveLength(0);
-        expect(hold(deps)?.ended).toEqual({ at: T0 + 51 * MINUTE, reason: "elapsed", detail: "its subagents are no longer working" });
-        expect(keepWarmDueOf(deps, ID)).toBeUndefined();
-    });
-
-    test("goes on as the person's own hold once they are done, when a person asked for the turn", async () => {
-        const { deps, sent } = await working(refreshed(T0 + 51 * MINUTE), { usage: ROOMY, speaker: PERSON });
-        expect(hold(deps)?.until).toBe(T0 + HOUR + 9 * 50 * MINUTE);
-        kidEnded(deps);
-        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
-        // Cut back to the sandbox's own hours, and looked at again before anything is spent.
-        expect(hold(deps)).toMatchObject({ until: T0 + MINUTE + 4 * HOUR, refreshes: 0 });
-        expect(sent).toHaveLength(0);
-        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
-        expect(sent).toHaveLength(1);
-        stopKeepWarm(deps);
-    });
-
-    test("ends with the subagents where the work landed meanwhile, with no hold of the person's behind it", async () => {
-        const { deps, sent } = await working(refreshed(T0 + 51 * MINUTE), { usage: ROOMY, speaker: PERSON });
-        landedKeepWarm(deps, ID, T0 + 10 * MINUTE);
-        // Still held: the subagent's report wakes it yet.
-        expect(hold(deps)?.ended).toBeUndefined();
-        kidEnded(deps);
-        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
-        expect(sent).toHaveLength(0);
-        expect(hold(deps)?.ended).toEqual({ at: T0 + 51 * MINUTE, reason: "elapsed", detail: "its subagents are no longer working" });
-    });
-
-    test("a hold a person moves by hand runs to their end, whatever the subagents do", async () => {
-        const { deps, sent } = await working(refreshed(T0 + 51 * MINUTE));
-        armKeepWarm(deps, ID, T0 + 2 * HOUR, T0 + 2 * MINUTE);
-        kidEnded(deps);
-        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
-        expect(sent).toHaveLength(1);
-        expect(hold(deps)).toMatchObject({ until: T0 + 2 * HOUR, refreshes: 1 });
-        stopKeepWarm(deps);
     });
 });
