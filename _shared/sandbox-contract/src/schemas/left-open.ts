@@ -4,15 +4,17 @@ import { z } from "zod";
 // conversations/left-open/), never asked of the agent: a closing's "Still open" or "Not done" part is the one account of
 // that work, and a reader skimming a long reply files the card as finished with it. Unlike UnfinishedWorkSchema, which
 // counts a checklist, these are the agent's own sentences, so each carries what kind of thing it is where a model on
-// the `left-open` job sorted it; a check it only did not run is dropped there and never listed. Re-exported by
-// agents.ts, whose summary carries it.
+// the `left-open` job sorted it; a check it only did not run, and work that is done and only has to land or ship, are
+// dropped there and never listed. Re-exported by agents.ts, whose summary carries it.
+// `rollout` is no longer written (2026-12-22): every piece of work here lands and deploys, so an item saying so told its
+// reader nothing. It stays in the enum for records and daemons that hold one, and leftOpenAsks takes it out.
 export const LeftOpenKindSchema = z.enum(["work", "owner", "rollout"]);
 export type LeftOpenKind = z.infer<typeof LeftOpenKindSchema>;
 export const LeftOpenItemSchema = z.object({
     id: z.string().describe("Names the item within its conversation, for setting it aside: stable for the same words."),
     text: z.string().describe("The item, one line, in the closing's own words or the sorting model's summary of them."),
     kind: LeftOpenKindSchema.optional().describe(
-        "work: something it did not do, or a bug it found and left; owner: a decision or action only a person can take; rollout: done, but in effect only after an update, release or rebuild. Absent where no model sorted it.",
+        "work: something it did not do, or a bug it found and left; owner: a decision or action only a person can take; rollout: finished work waiting on a deploy, no longer listed. Absent where no model sorted it.",
     ),
 });
 export type LeftOpenItem = z.infer<typeof LeftOpenItemSchema>;
@@ -31,5 +33,8 @@ export const AgentSetAsideLeftOpenSchema = z.object({
         .describe("The items to set aside, by id; every item when absent."),
 });
 export type AgentSetAsideLeftOpen = z.infer<typeof AgentSetAsideLeftOpenSchema>;
-// Whether what a turn left open owes a person a decision: anything but a rollout, which is news and happens by itself.
-export const leftOpenCalls = (leftOpen: LeftOpen | undefined): boolean => leftOpen?.items.some((item) => item.kind !== "rollout") === true;
+// What a turn left open that a person is shown: anything but a rollout, undefined once nothing else is on it.
+export const leftOpenAsks = (leftOpen: LeftOpen | undefined): LeftOpen | undefined => {
+    const [first, ...rest] = leftOpen?.items.filter((item) => item.kind !== "rollout") ?? [];
+    return leftOpen === undefined || first === undefined ? undefined : { ...leftOpen, items: [first, ...rest] };
+};

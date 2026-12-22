@@ -88,7 +88,7 @@ export const CORE_MODEL_ROLES = [
     },
     {
         // Reads a finished turn's closing words, only once they speak of something not done, and sorts that into work,
-        // a decision for a person and a rollout, dropping checks it merely did not run (conversations/left-open/).
+        // and a decision for a person, dropping checks it did not run and work that only has to ship (conversations/left-open/).
         id: "left-open",
         label: "Left-open work",
         blurb: "Reads what a finished reply says it left undone and keeps the work and decisions, not the checks it skipped.",

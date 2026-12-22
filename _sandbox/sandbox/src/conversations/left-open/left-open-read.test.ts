@@ -1,4 +1,4 @@
-import { leftOpenId, leftOpenLines, leftOpenPart } from "./left-open-read.js";
+import { leftOpenId, leftOpenLines, leftOpenPart, onlyShips } from "./left-open-read.js";
 
 // Closings as agents in this workspace wrote them (2026-12-17 audit, conversation plate-8zb4), trimmed.
 const SECTION = [
@@ -52,6 +52,7 @@ describe("leftOpenPart", () => {
         CLEAN,
         "## Still open\n\nNothing is left open: the review found no more.",
         "Remaining risk is low; the migration is reversible.",
+        "Fixed the picker.\n\n**Left for you:**\n- Commit and deploy the documentation changes.\n- Nothing is committed.",
         "",
     ])("finds nothing in a closing that leaves nothing: %s", (closing) => {
         expect(leftOpenPart(closing)).toBeUndefined();
@@ -66,7 +67,6 @@ describe("leftOpenLines", () => {
     test("makes each list item one line, without its markup", () => {
         expect(leftOpenLines(leftOpenPart(SECTION) ?? "")).toEqual([
             "Skills switches (Instructions → Skills) can still hold a refused click without saying why. They need a separate fix.",
-            "Nothing is committed.",
         ]);
     });
 
@@ -81,6 +81,35 @@ describe("leftOpenLines", () => {
         const lines = leftOpenLines(part);
         expect(lines).toHaveLength(8);
         expect(lines[0]?.length).toBeLessThanOrEqual(240);
+    });
+});
+
+// Items sorted from this workspace's closings of 2026-12-21 and 22.
+describe("onlyShips", () => {
+    test.each([
+        "Commit changes",
+        "Commit and deploy the documentation changes",
+        "landing, commit, rebuild, deploy",
+        "Land the build fixes so rog's copy picks them up",
+        "Land market-dqn5's editor build fix",
+        "Rebuild or restart the daemon for the fix to apply",
+        "Nothing is committed.",
+        "This still needs landing and has not been deployed",
+    ])("drops %s", (text) => {
+        expect(onlyShips(text)).toBe(true);
+    });
+
+    test.each([
+        "Commit box still shows the old subject",
+        "Push button does nothing on a detached checkout",
+        "Land strip hides its button on touch",
+        "Deploy the platform before the new sandbox image if HOSTED_CANARY_MINUTES is on",
+        "Mark the commit as breaking: old sandbox-to-sandbox routes are gone",
+        "Decide whether to publish native Android and iOS apps",
+        "Update the GitHub About box, organization description and social preview image",
+        "It drops the last line when nothing is committed yet",
+    ])("keeps %s", (text) => {
+        expect(onlyShips(text)).toBe(false);
     });
 });
 

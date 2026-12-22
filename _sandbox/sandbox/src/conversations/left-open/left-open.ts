@@ -1,9 +1,9 @@
-import type { LeftOpen, LeftOpenItem, LeftOpenKind } from "@intentic/sandbox-contract/schemas/agents";
+import { type LeftOpen, leftOpenAsks, type LeftOpenItem, type LeftOpenKind } from "@intentic/sandbox-contract/schemas/agents";
 import type { Logger } from "pino";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import type { RoleAnswer } from "../../engines/role-answer.js";
 import { type PersistedAgent, worktreeOf } from "../registry/agents-store.js";
-import { leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS } from "./left-open-read.js";
+import { leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, onlyShips } from "./left-open-read.js";
 
 /* WHAT A TURN SAID IT LEFT UNDONE STAYS ON ITS CARD UNTIL SOMEBODY DEALS WITH IT. Agents close a turn with a "Still open"
    or "Not done" part, and a person skimming a long reply files the card as finished with it: the 2026-12-17 audit
@@ -13,11 +13,18 @@ import { leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS } from "./left-open-
    right, and what was missing was anything keeping that account in front of a person.
 
    So nothing is asked of the agent. As each turn settles, its closing words are read (left-open-read.ts); when they
-   speak of something not done, or earlier items still stand, the `left-open` job sorts them: work, a decision only a
-   person can take, a rollout still to ship, or a check it merely did not run, which is dropped. What is left is written
+   speak of something not done, or earlier items still stand, the `left-open` job sorts them. Two kinds are kept: work,
+   and what only a person can decide or do. The rest have a kind so the model has somewhere to put them, and are dropped:
+   finished work that only has to land or deploy (`ship`), and a check not run or already failing (`check`). What is left is written
    on the record (`leftOpen`) and keeps the card out of Finished (agent-standing.ts `blocked`) until a later turn's
    closing shows it done, or a person sets it aside. With no model set for the job the closing's own lines stand
-   unsorted. */
+   unsorted.
+
+   Shipping was a kept kind (`rollout`) until 2026-12-22, when the owner asked for it gone: this workspace lands, commits
+   and deploys everything, so "needs a deploy" is a fact of every turn. An audit of that day's and the day before's 44
+   closings found it under the other kinds too ("owner: commit changes"), so the ask names each step of it and onlyShips
+   takes out what still slips through. A kind for asides was tried against the same closings and left out: both models
+   filed real bugs there ("Still open (not fixed)", four of them). */
 
 // The tail of a closing the job reads: the open part is near its end, and the rest is context.
 const CLOSING_CHARS = 6_000;
@@ -28,11 +35,16 @@ export interface SortAsk {
     readonly earlier: readonly LeftOpenItem[];
 }
 
-/** Each still-open item and what kind it is; `none` when the reply says nothing is. */
-export type Sorted = readonly { readonly kind: LeftOpenKind | "check"; readonly text: string }[] | "none";
+// What the job sorts into: `work` and `owner` are listed, the rest dropped (stillOpen).
+const KINDS = [`work`, `owner`, `ship`, `check`] as const;
+type SortedKind = (typeof KINDS)[number];
 
-const KINDS = [`work`, `owner`, `rollout`, `check`] as const;
-const SORTED_LINE = /^\s*(?:[-*•]|\d+[.)])?\s*\**(work|owner|rollout|check)\**\s*[:—–-]\s*(.+?)\s*$/iu;
+/** Each still-open item and what kind it is; `none` when the reply says nothing is. */
+export type Sorted = readonly { readonly kind: SortedKind; readonly text: string }[] | "none";
+
+const SORTED_LINE = /^\s*(?:[-*•]|\d+[.)])?\s*\**(work|owner|ship|check)\**\s*[:—–-]\s*(.+?)\s*$/iu;
+
+const EMPTY = /^\W*(?:none|nothing|n\/a)\W*$/iu;
 
 export const SORT_ANSWER = {
     what: `a list of what is still open`,
@@ -40,12 +52,15 @@ export const SORT_ANSWER = {
         if (/^\W*none\b/iu.test(reply.trim())) {
             return `none`;
         }
-        return reply.split(`\n`).flatMap((line) => {
+        const listed = reply.split(`\n`).flatMap((line) => {
             const match = SORTED_LINE.exec(line);
             const kind = KINDS.find((known) => known === match?.[1]?.toLowerCase());
             const text = match?.[2]?.replaceAll(/\*\*|`/gu, ``).trim();
             return kind === undefined || text === undefined || text === `` ? [] : [{ kind, text }];
         });
+        // Small models fill in every kind ("work: None"); a list of nothing else says nothing is open.
+        const named = listed.filter(({ text }) => !EMPTY.test(text));
+        return listed.length > 0 && named.length === 0 ? `none` : named;
     },
     unusable: (value: Sorted): string | undefined => (value !== `none` && value.length === 0 ? `listed nothing as "kind: item" or NONE` : undefined),
 } satisfies RoleAnswer<Sorted>;
@@ -55,12 +70,12 @@ const kindWords = (item: LeftOpenItem): string => `${item.kind ?? `unsorted`}: $
 export const sortPrompt = ({ closing, earlier }: SortAsk): string =>
     [
         `A coding agent finished a turn. Say what is STILL OPEN now, one item per line, each as one of:`,
-        `work: <item>      something it did not do, or a bug it found and left`,
-        `owner: <item>     a decision, approval or action only a person can take`,
-        `rollout: <item>   done, but in effect only after an update, release, rebuild or restart`,
-        `check: <item>     a check or test it did not run, a failure that was already there, an optional idea`,
+        `work: <item>      something it did not do, or a bug or wrong text it found and left as it is, whoever caused it`,
+        `owner: <item>     a question it asks, or a decision or action only a person can take, other than shipping its work`,
+        `ship: <item>      its finished work still to commit, land, merge, push, deploy, release, update, rebuild or restart, whoever does it`,
+        `check: <item>     a check, test or look it did not do, a check that was failing already, an optional extra`,
         `Each item at most 25 words, naming the file, feature or command it is about. Leave out what the reply shows done.`,
-        `If nothing is still open, reply NONE.`,
+        `Write no line for a kind with nothing in it. If nothing is still open, reply NONE.`,
         ...(earlier.length === 0
             ? []
             : [``, `OPEN BEFORE THIS TURN (still open unless the reply shows it done):`, ...earlier.map((item) => `- ${kindWords(item)}`)]),
@@ -97,7 +112,7 @@ const itemsOf = (listed: readonly { readonly kind?: LeftOpenKind | undefined; re
 };
 
 /**
- * What stays open after a turn: the sort's work, decisions and rollouts when it answered; with no answer, the closing's
+ * What stays open after a turn: the sort's work and decisions when it answered, less what only ships; with no answer, the closing's
  * own lines where it named any, else what was open before, which a closing silent on it leaves standing.
  */
 export const stillOpen = (part: string | undefined, earlier: readonly LeftOpenItem[], sorted: Sorted | undefined): LeftOpenItem[] => {
@@ -105,7 +120,7 @@ export const stillOpen = (part: string | undefined, earlier: readonly LeftOpenIt
         return [];
     }
     if (sorted !== undefined) {
-        return itemsOf(sorted.flatMap((item) => (item.kind === `check` ? [] : [{ kind: item.kind, text: item.text }])));
+        return itemsOf(sorted.flatMap(({ kind, text }) => ((kind === `work` || kind === `owner`) && !onlyShips(text) ? [{ kind, text }] : [])));
     }
     return part === undefined ? [...earlier] : itemsOf(leftOpenLines(part).map((text) => ({ text })));
 };
@@ -153,7 +168,7 @@ export const onRunSettled = async (deps: LeftOpenDeps, settled: DomainEventMap["
         return undefined;
     }
     const part = leftOpenPart(settled.closing);
-    const earlier = entry.leftOpen?.items ?? [];
+    const earlier = leftOpenAsks(entry.leftOpen)?.items ?? [];
     if (part === undefined && earlier.length === 0) {
         return undefined;
     }

@@ -45,10 +45,12 @@ const harness = (entry: PersistedAgent, sorted: Sorted | undefined) => {
 };
 
 describe("as a turn settles", () => {
-    test("what the closing left is sorted, and the check it skipped is dropped", async () => {
+    test("what the closing left is sorted; the check it skipped and the shipping still ahead are dropped", async () => {
         const { deps, asked, recorded } = harness(conversationEntry(), [
             { kind: "work", text: "Skills switches still hold a refused click silently" },
             { kind: "check", text: "Pages not looked at in a running app" },
+            { kind: "ship", text: "Daemon rebuild before the notice shows" },
+            { kind: "owner", text: "Commit and deploy the changes" },
         ]);
         await onRunSettled(deps, settledOf());
         expect(asked).toHaveLength(1);
@@ -68,6 +70,13 @@ describe("as a turn settles", () => {
         await onRunSettled(deps, settledOf("Wired the emitter into build.ts; its tests pass."));
         expect(asked[0]?.earlier).toEqual(before.items);
         expect(recorded).toEqual([undefined]);
+    });
+
+    test("a rollout an older record holds is not handed on", async () => {
+        const before = { at: 1, run: "run-1", items: [item("Wire the emitter", "work"), item("Next image", "rollout")] satisfies LeftOpenItem[] };
+        const { deps, asked } = harness(conversationEntry({ leftOpen: before }), "none");
+        await onRunSettled(deps, settledOf());
+        expect(asked[0]?.earlier).toEqual([item("Wire the emitter", "work")]);
     });
 
     test("with no model for the job, the closing's own lines stand, unsorted", async () => {
@@ -114,15 +123,15 @@ describe("stillOpen", () => {
 });
 
 describe("the sort's answer", () => {
-    test.each(["NONE", "None."])("%s says nothing is open", (reply) => {
+    test.each(["NONE", "None.", "work: None\nowner: none.\nship: N/A"])("%s says nothing is open", (reply) => {
         expect(SORT_ANSWER.read(reply)).toBe("none");
     });
 
     test("reads one kind and item per line, through the markup models add", () => {
-        expect(SORT_ANSWER.read("- work: wire the emitter\n2. **owner**: approve the release\nrollout — next image\nnoise")).toEqual([
+        expect(SORT_ANSWER.read("- work: wire the emitter\n2. **owner**: approve the release\nship — next image\ncheck: None\nnoise")).toEqual([
             { kind: "work", text: "wire the emitter" },
             { kind: "owner", text: "approve the release" },
-            { kind: "rollout", text: "next image" },
+            { kind: "ship", text: "next image" },
         ]);
     });
 

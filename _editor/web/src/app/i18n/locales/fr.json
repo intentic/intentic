@@ -4122,7 +4122,6 @@
             "carryOnWith": "Continue avec ce que tu as laissé en suspens :\n{items}",
             "forYou": "{count} pour toi",
             "toDo": "{count} à faire",
-            "toRollOut": "{count} à déployer",
             "show": "Tout voir",
             "hide": "Masquer"
         },

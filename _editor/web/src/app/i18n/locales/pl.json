@@ -4122,7 +4122,6 @@
             "carryOnWith": "Dokończ to, co zostało otwarte:\n{items}",
             "forYou": "{count} dla ciebie",
             "toDo": "{count} do zrobienia",
-            "toRollOut": "{count} do wdrożenia",
             "show": "Pokaż listę",
             "hide": "Ukryj listę"
         },

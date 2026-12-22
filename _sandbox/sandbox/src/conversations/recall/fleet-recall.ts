@@ -1,6 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
-import type { SessionOwner, TurnReach } from "@intentic/sandbox-contract/schemas/agents";
+import { leftOpenAsks, type SessionOwner, type TurnReach } from "@intentic/sandbox-contract/schemas/agents";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { readableProviderText } from "../../engines/provider-error-text.js";
 import type { Services } from "../../composition.js";
@@ -159,7 +159,7 @@ const rowOf = (deps: FleetRecallDeps, entry: PersistedAgent, snippet?: FoundLine
         snippet,
         drift: fleetDriftRow(entry),
         touching: touching === undefined ? undefined : { paths: touching.slice(0, TOUCHING_SHOWN), count: touching.length },
-        leftOpen: entry.leftOpen?.items.map((item) => (item.kind === undefined ? item.text : `${item.kind}: ${item.text}`)),
+        leftOpen: leftOpenAsks(entry.leftOpen)?.items.map((item) => (item.kind === undefined ? item.text : `${item.kind}: ${item.text}`)),
     }),
 });
 
@@ -193,7 +193,7 @@ const scopedEntries = (deps: FleetRecallDeps, options: RosterOptions): Persisted
                 (options.all === true || entry.archivedAt === undefined) &&
                 (options.repo === undefined || reposOf(entry).some((repo) => repo.repo === options.repo)) &&
                 (options.unlandedBefore === undefined || stoppedUnlanded(deps, entry, options.unlandedBefore)) &&
-                (options.leftOpen !== true || entry.leftOpen !== undefined) &&
+                (options.leftOpen !== true || leftOpenAsks(entry.leftOpen) !== undefined) &&
                 ownedBy(entry, options.owner),
         )
         .sort((left, right) => right.updatedAt - left.updatedAt);

@@ -4122,7 +4122,6 @@
             "carryOnWith": "Carry on with what you left open:\n{items}",
             "forYou": "{count} for you",
             "toDo": "{count} to do",
-            "toRollOut": "{count} to roll out",
             "show": "Show items",
             "hide": "Hide items"
         },

@@ -19,34 +19,31 @@ import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import ChatDockRow from "../dock/ChatDockRow.vue";
 import { carryInto } from "./carryOn";
 import { type LeftOpenGroup, leftOpenLine } from "./leftOpenLine";
-import { useRolloutsOnLanded } from "./rolloutHome";
 
 // A CLOSING'S "STILL OPEN" PART, KEPT WHERE THE NEXT MESSAGE IS WRITTEN. The sandbox reads it off the turn's own reply
 // and sorts it (the daemon's conversations/left-open/), so it stays here after the reply has scrolled away, and the
 // card stays out of Finished, until each item is carried on (into the composer, carryOn.ts) or set aside.
 //
 // ONE LINE, NOT A LIST. Drawn whole it stood 220px over the composer at five items and 330 at eight, right under the
-// reply that had just said the same things. So it folds to its count by kind ("3 for you · 2 to roll out") and opens on
-// a press; one item is the line itself. Rollouts are said by the Landed line while it is up (rolloutHome.ts).
+// reply that had just said the same things. So it folds to its count by kind ("3 for you · 2 to do") and opens on
+// a press; one item is the line itself.
 
 const t = useT();
 const { conversation, streaming } = usePaneView();
 const { agentById, setAsideLeftOpen } = useAgents();
 const { reachable } = useSandbox();
-const rolloutsOnLanded = useRolloutsOnLanded();
 
 const agent = computed(() => agentById(conversation.value.conversationId));
 const leftOpen = computed(() => (streaming.value ? undefined : agent.value?.leftOpen));
-const line = computed(() => leftOpenLine(leftOpen.value, rolloutsOnLanded.value));
+const line = computed(() => leftOpenLine(leftOpen.value));
 const only = computed(() => (line.value.items.length === 1 ? line.value.items[0] : undefined));
 
-const GLYPH = { work: `wrench`, owner: `approvals`, rollout: `upload` } as const satisfies Record<NonNullable<LeftOpenItem[`kind`]>, IconName>;
-const glyphOf = (item: LeftOpenItem): IconName => (item.kind === undefined ? `circle` : GLYPH[item.kind]);
+const GLYPH = { work: `wrench`, owner: `approvals` } as const satisfies Record<LeftOpenGroup, IconName>;
+const glyphOf = ({ kind }: LeftOpenItem): IconName => (kind === `work` || kind === `owner` ? GLYPH[kind] : `circle`);
 
 const COUNTED = {
     owner: (count: number) => t(`chat.chatLeftOpen.forYou`, { count }),
     work: (count: number) => t(`chat.chatLeftOpen.toDo`, { count }),
-    rollout: (count: number) => t(`chat.chatLeftOpen.toRollOut`, { count }),
 } as const satisfies Record<LeftOpenGroup, (count: number) => string>;
 const counted = computed(() => line.value.counts.map(({ group, count }) => COUNTED[group](count)).join(` · `));
 
@@ -63,7 +60,6 @@ const carryOn = (items: readonly LeftOpenItem[]): void => {
     focusComposer();
 };
 
-// Only what this line lists: rollouts the Landed line says stay until it lets them go.
 const setAside = (items: readonly LeftOpenItem[]): void => {
     const held = leftOpen.value;
     if (held !== undefined) {
@@ -81,7 +77,7 @@ const setAside = (items: readonly LeftOpenItem[]): void => {
     <ChatDockRow
         v-if="only !== undefined"
         :icon="glyphOf(only)"
-        :tone="line.calls ? `ask` : `quiet`"
+        tone="ask"
         :kind="t(`chat.chatLeftOpen.title`)"
         :title="only.text"
         prose
@@ -97,7 +93,7 @@ const setAside = (items: readonly LeftOpenItem[]): void => {
     <ChatDockRow
         v-else-if="line.items.length > 1"
         icon="list-check"
-        :tone="line.calls ? `ask` : `quiet`"
+        tone="ask"
         :title="t(`chat.chatLeftOpen.title`)"
         :opens="open ? undefined : t(`chat.chatLeftOpen.show`)"
         role="status"
