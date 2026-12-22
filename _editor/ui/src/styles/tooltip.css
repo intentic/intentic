@@ -6,12 +6,17 @@
         width: max-content;
         max-width: var(--ui-tooltip-max-width);
         pointer-events: none; /* never eats the hover that summoned it */
-        animation: ui-fade-in 0.12s ease-out both;
     }
 
+    /* GLASS, the same as Usage left's on the agents board (2026-12-22, the owner). No arrow: a border's triangle cannot
+       blur, so it would hang off the glass as a solid chip. The fade is the glass's own, never the box's around it: an
+       ancestor under full opacity is a backdrop root, and the blur would snap in on the fade's last frame. */
     .ui-tooltip-body {
+        animation: ui-fade-in 0.12s ease-out both;
         border-radius: var(--radius-sm);
-        background: var(--ui-tooltip-fill);
+        background: color-mix(in oklab, var(--ui-tooltip-fill) 70%, transparent);
+        -webkit-backdrop-filter: blur(24px) saturate(1.5);
+        backdrop-filter: blur(24px) saturate(1.5);
         color: var(--ui-tooltip-content);
         border: 1px solid var(--ui-tooltip-border);
         padding: calc(var(--spacing) * 1) calc(var(--spacing) * 2);
@@ -25,7 +30,7 @@
         overflow: hidden;
     }
 
-/* THE TIP CARD: a headline, its facts as label/figure rows, one closing line. The label's own fill, rim and arrow, so
+/* THE TIP CARD: a headline, its facts as label/figure rows, one closing line. The label's own glass and rim, so
    every hover box reads as one family; only the layout differs. Facts are figures, so they are tabular and flush right. */
     .ui-tooltip-card {
         --ui-tip-muted: color-mix(in oklab, var(--ui-tooltip-content) 64%, var(--ui-tooltip-fill));
@@ -127,82 +132,18 @@
     .ui-tip-rows dd[data-tone="success"] { color: var(--color-success); }
     .ui-tip-rows dd[data-tone="warning"] { color: var(--color-warning); }
     .ui-tip-rows dd[data-tone="danger"] { color: var(--color-danger); }
+}
 
-/* Two stacked triangles, rotated by which edge they hang off: the wider one behind is the body's 1px rim carried across the arrow. */
-    .ui-tooltip::after {
-        content: "";
-        position: absolute;
-        border: 4px solid transparent;
-    }
-
-    .ui-tooltip::before {
-        content: "";
-        position: absolute;
-        border: 5px solid transparent;
-    }
-
-    .ui-tooltip-top::after {
-        top: 100%;
-        left: var(--ui-tooltip-arrow);
-        margin-left: -4px;
-        border-top-color: var(--ui-tooltip-fill);
-    }
-
-    .ui-tooltip-top::before {
-        top: 100%;
-        left: var(--ui-tooltip-arrow);
-        margin-left: -5px;
-        margin-top: -1px;
-        border-top-color: var(--ui-tooltip-border);
-    }
-
-    .ui-tooltip-bottom::after {
-        bottom: 100%;
-        left: var(--ui-tooltip-arrow);
-        margin-left: -4px;
-        border-bottom-color: var(--ui-tooltip-fill);
-    }
-
-    .ui-tooltip-bottom::before {
-        bottom: 100%;
-        left: var(--ui-tooltip-arrow);
-        margin-left: -5px;
-        margin-bottom: -1px;
-        border-bottom-color: var(--ui-tooltip-border);
-    }
-
-    .ui-tooltip-left::after {
-        left: 100%;
-        top: var(--ui-tooltip-arrow);
-        margin-top: -4px;
-        border-left-color: var(--ui-tooltip-fill);
-    }
-
-    .ui-tooltip-left::before {
-        left: 100%;
-        top: var(--ui-tooltip-arrow);
-        margin-top: -5px;
-        margin-left: -1px;
-        border-left-color: var(--ui-tooltip-border);
-    }
-
-    .ui-tooltip-right::after {
-        right: 100%;
-        top: var(--ui-tooltip-arrow);
-        margin-top: -4px;
-        border-right-color: var(--ui-tooltip-fill);
-    }
-
-    .ui-tooltip-right::before {
-        right: 100%;
-        top: var(--ui-tooltip-arrow);
-        margin-top: -5px;
-        margin-right: -1px;
-        border-right-color: var(--ui-tooltip-border);
+/* A reader who asks for less transparency gets the fill whole. */
+@media (prefers-reduced-transparency: reduce) {
+    .ui-tooltip-body {
+        background: var(--ui-tooltip-fill);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
     }
 }
 
 /* Under the motion switch (motion.css) the label is simply there. */
-:root[data-motion="reduced"] .ui-tooltip {
+:root[data-motion="reduced"] .ui-tooltip-body {
     animation: none;
 }

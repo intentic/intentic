@@ -12,9 +12,8 @@ import type { Signal } from "./tone.js";
    card carries is somebody else's, quoted whole (`quote`): a provider's refusal is the fact itself, and paraphrasing
    it is how "your organization disabled access" became a bare "Error". */
 
-const GAP = 6; // px between the anchor and the box: leaves room for the arrow
+const GAP = 6; // px between the anchor and the box
 const EDGE = 8; // px of viewport kept clear on every side
-const ARROW = 4; // px: half the arrow's width, mirrored by the border-width in tooltip.css
 
 type Modifier = Side | "overflow" | "lines";
 
@@ -194,10 +193,8 @@ const isClipped = (el: HTMLElement): boolean =>
     Math.round(el.scrollWidth) > Math.round(el.clientWidth) || Math.round(el.scrollHeight) > Math.round(el.clientHeight);
 
 // Where the box goes, in the anchor's own window: centred across the anchor on the wanted side, flipped only
-// when that helps (placeAnchored's rule). The arrow tracks the anchor's centre rather than the box's, so a box
-// shoved off-centre to stay on screen still points at what it describes; it is kept a corner's width in from
-// either end so it stays on the box's straight edge.
-const place = (box: HTMLElement, anchor: DOMRect, wanted: Side, view: Window): Side => {
+// when that helps (placeAnchored's rule).
+const place = (box: HTMLElement, anchor: DOMRect, wanted: Side, view: Window): void => {
     const { width, height } = box.getBoundingClientRect();
     const placed = placeAnchored({
         anchor,
@@ -208,11 +205,8 @@ const place = (box: HTMLElement, anchor: DOMRect, wanted: Side, view: Window): S
         gap: GAP,
         edge: EDGE,
     });
-    const span = placed.side === `top` || placed.side === `bottom` ? width : height;
-    box.style.setProperty(`--ui-tooltip-arrow`, `${Math.round(Math.max(ARROW * 3, Math.min(placed.arrow, span - ARROW * 3)))}px`);
     box.style.left = `${Math.round(placed.left)}px`;
     box.style.top = `${Math.round(placed.top)}px`;
-    return placed.side;
 };
 
 const attach = (el: HTMLElement, binding: Binding): void => {
@@ -248,7 +242,7 @@ const attach = (el: HTMLElement, binding: Binding): void => {
             }
             box.appendChild(body);
             doc.body.appendChild(box);
-            box.classList.add(`ui-tooltip-${place(box, el.getBoundingClientRect(), state.side, view)}`);
+            place(box, el.getBoundingClientRect(), state.side, view);
             box.style.visibility = ``;
             state.box = box;
             shown.set(state, el);

@@ -148,8 +148,6 @@
     /* Focus brightens a rim; it does not draw a new one. The composer holds focus from the moment the chat opens, so
        anything stronger reads as a permanent bright frame. */
     --ui-field-focus-line: rgb(255 255 255 / 0.17);
-    --ui-tooltip-fill: oklch(34% 0.003 250);
-    --ui-tooltip-border: transparent;
 
     /* Softer corners than the plain look, as panes of glass are cut. */
     --radius-md: 0.375rem;

@@ -181,11 +181,6 @@
         color: var(--sanctum-stone-ink);
     }
 
-    [data-skin="sanctum"] .ui-tooltip {
-        --ui-tooltip-fill: var(--sanctum-overlay);
-        --ui-tooltip-border: rgb(255 240 210 / 0.08);
-    }
-
     /* Controls are soft wells cut into the stone, with a faint rim. */
     [data-skin="sanctum"] .ui-field-box,
     [data-skin="sanctum"] .p-inputtext {

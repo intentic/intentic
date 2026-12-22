@@ -236,11 +236,11 @@
     --ui-dialog-fill: var(--role-card);
     --ui-dialog-line: var(--role-line);
 
-/* A raised paper chip, not an inverted one: a dark slab on warm paper reads as a foreign object. */
-/* A shade warmer than a card, so a tooltip raised over one still separates from it. */
-    --ui-tooltip-fill: color-mix(in oklab, var(--role-card) 88%, var(--paper-tint));
+/* A raised paper chip, not an inverted one: a dark slab on warm paper reads as a foreign object. It is the card's own
+   fill and hairline in every look, thinned to glass where it is drawn (tooltip.css). */
+    --ui-tooltip-fill: var(--role-card);
     --ui-tooltip-content: var(--role-content);
-    --ui-tooltip-border: var(--role-line-strong);
+    --ui-tooltip-border: var(--role-line);
 
     /* Half the original 6% highlight; keep it translucent so the enclosing surface and its texture remain visible. */
     --ui-row-open-wash: color-mix(in oklab, var(--color-content) 3%, transparent);
@@ -347,9 +347,7 @@
     --ui-dialog-fill: color-mix(in oklab, var(--color-surface-900) 55%, var(--color-surface-800));
     --ui-dialog-line: color-mix(in oklab, var(--color-content) 11%, transparent);
 
-    --ui-tooltip-fill: var(--color-surface-700);
     --ui-tooltip-content: var(--color-surface-0);
-    --ui-tooltip-border: var(--color-surface-600);
 
 /* GUARANTEED-INVALID, ON PURPOSE — the four states the light scheme re-answers in hue are answered here in lightness, and were already. */
     --ui-hover-wash: initial;
