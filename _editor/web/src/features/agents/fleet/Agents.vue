@@ -68,12 +68,13 @@ useShellChatLink(() => {
             <template v-if="usageHere" #corner="{ crowded }">
                 <!-- A reveal column of its own, so the board's opening plays its rows from its top, as its own reveal does, rather than
                      as more of Finished's cards. -->
-                <!-- Frosted glass over the board's picture rather than a slab on it (2026-12-21, the owner). -->
+                <!-- Frosted glass over the board's picture rather than a slab on it (2026-12-21, the owner), with the pinned prompt's
+                     soft lift under it (chat.css), since cards dissolve above it as the answer does under that. -->
                 <ChatCapacityRail
                     :mine="mine"
                     :fold="crowded"
                     data-reveal-column
-                    class="rounded-2xl border border-line bg-card/70 backdrop-blur-xl backdrop-saturate-150"
+                    class="rounded-2xl border border-line bg-card/70 backdrop-blur-xl backdrop-saturate-150 shadow-[0_1px_2px_rgb(var(--ui-shadow-tint)/0.25),0_8px_24px_-10px_rgb(var(--ui-shadow-tint)/0.5)]"
                 />
             </template>
         </AgentsView>

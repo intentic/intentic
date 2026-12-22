@@ -38,19 +38,25 @@
     inset: 0 0 calc(-1 * var(--chat-pin-reach)) 0;
     z-index: -1;
     background-color: var(--color-card);
+    --fade-foot: var(--chat-pin-fade);
+    pointer-events: none;
+}
+/* The band above, and any scroller whose content runs on past its foot (the board's Finished lane over Usage left,
+   cornerFit.ts): both dissolve on this one curve, `--fade-foot` long. */
+.chat-prompt-pinned::before,
+.fade-foot[data-runs-on] {
     mask-image: linear-gradient(
         to bottom,
-        #000 calc(100% - var(--chat-pin-fade)),
-        rgb(0 0 0 / 0.962) calc(100% - var(--chat-pin-fade) * 0.875),
-        rgb(0 0 0 / 0.854) calc(100% - var(--chat-pin-fade) * 0.75),
-        rgb(0 0 0 / 0.691) calc(100% - var(--chat-pin-fade) * 0.625),
-        rgb(0 0 0 / 0.5) calc(100% - var(--chat-pin-fade) * 0.5),
-        rgb(0 0 0 / 0.309) calc(100% - var(--chat-pin-fade) * 0.375),
-        rgb(0 0 0 / 0.146) calc(100% - var(--chat-pin-fade) * 0.25),
-        rgb(0 0 0 / 0.038) calc(100% - var(--chat-pin-fade) * 0.125),
+        #000 calc(100% - var(--fade-foot)),
+        rgb(0 0 0 / 0.962) calc(100% - var(--fade-foot) * 0.875),
+        rgb(0 0 0 / 0.854) calc(100% - var(--fade-foot) * 0.75),
+        rgb(0 0 0 / 0.691) calc(100% - var(--fade-foot) * 0.625),
+        rgb(0 0 0 / 0.5) calc(100% - var(--fade-foot) * 0.5),
+        rgb(0 0 0 / 0.309) calc(100% - var(--fade-foot) * 0.375),
+        rgb(0 0 0 / 0.146) calc(100% - var(--fade-foot) * 0.25),
+        rgb(0 0 0 / 0.038) calc(100% - var(--fade-foot) * 0.125),
         transparent
     );
-    pointer-events: none;
 }
 /* The bubble, not the band, is what says the prompt is OVER the text rather than in it: it keeps its own edge and
    takes a soft lift under it, a contact shadow and a wide one pulled in so it pools under the bubble rather than
