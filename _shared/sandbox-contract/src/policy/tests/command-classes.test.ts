@@ -298,6 +298,60 @@ describe("system.destructive by locus", () => {
     });
 });
 
+// 2026-12-22: Comfort's one card in the sandbox kept going up for commands that wipe nothing, at night too. The class
+// still fires on them, for Secure's judge; the hard rule does not.
+describe("the sandbox's hard rule asks about the act, not the word", () => {
+    const held = (command: string): boolean | undefined =>
+        matchCommand(command, { locus: "sandbox" }).find((found) => found.commandClass === "system.destructive")?.live;
+
+    test.each([
+        "ls /usr/sbin/mk* /sbin/mk* 2>/dev/null; which mke2fs mkfs.xfs mkfs.btrfs busybox; ls /dev/loop* 2>/dev/null | head -3",
+        "truncate -s 16G disk.img && mkfs.ext4 -q -F disk.img && mount -o loop disk.img d1",
+        "mkfs.ext4 -q disk.img > /dev/null 2>&1",
+        "L=$(losetup -f --show disk.img); mkfs.ext4 $L",
+        "mkfs.xfs /dev/loop7",
+        "wipefs -a /dev/loop0p1",
+        "dd if=/dev/zero of=/dev/loop0 bs=1M",
+        "mkfs.ext4 /dev/ram0",
+        "docker run --rm img bash -c 'mkfs.xfs -q -f /tmp/t.img; mkfs.xfs -V'",
+        "sed -i 's|mkfs.erofs --quiet |mkfs.erofs --quiet --exclude-path=x |' seal.sh",
+        "ls /dev/sda; which wipefs",
+    ])("flagged, and not held: %s", (command) => {
+        expect(held(command)).toBe(false);
+    });
+
+    test.each([
+        "mkfs.ext4 /dev/sda1",
+        'mkfs -t xfs "/dev/nvme0n1"',
+        "sudo wipefs -a /dev/sdb",
+        "blkdiscard /dev/nvme0n1",
+        "sgdisk --zap-all /dev/sda",
+        "D=/dev/sdc; mkfs.ext4 -F $D",
+        "for d in /dev/sdb /dev/sdc; do wipefs -a $d; done",
+        "bash -c 'mkfs.ext4 /dev/sda1'",
+        "m\\kfs.ext4 /dev/sda1",
+        "dd if=/dev/zero of=/dev/sda bs=1M",
+        "shred -n 3 /dev/sdb",
+        "cat image.iso > /dev/sdb",
+        'execFileSync("mkfs.ext4", ["/dev/sda1"])',
+        "rm -rf /",
+        "rm -rf /history/worktrees",
+        "rm -rf /history/cache/../conversations",
+    ])("still held: %s", (command) => {
+        expect(held(command)).toBe(true);
+    });
+
+    test("the cache under /history is nobody's data", () => {
+        expect(held("rm -rf /history/cache/app-state-bench /tmp/x")).toBeUndefined();
+        expect(classify("rm -rf /history/cache/app-state-bench", { locus: "sandbox" })).toEqual(["files.destructive"]);
+        expect(held("rm -rf /history/cache/x /history/gits")).toBe(true);
+    });
+
+    test("a device is held as widely as before", () => {
+        expect(live("mkfs.ext4 disk.img", "system.destructive")).toBe(true);
+    });
+});
+
 // Docker state that is data rather than image: separate from system.destructive since a volume isn't a disk, but still
 // worth its own class.
 describe("container.state", () => {

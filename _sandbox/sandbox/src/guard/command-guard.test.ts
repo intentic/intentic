@@ -678,6 +678,15 @@ describe("command gate: the owner's switch", () => {
             }
         });
 
+        // 2026-12-22: each of these raised a card on a Comfort sandbox, and wipes nothing.
+        test("naming a formatter, or formatting a scratch image, asks nobody", async () => {
+            for (const command of ["which mke2fs mkfs.xfs busybox", "truncate -s 16G disk.img && mkfs.ext4 -q -F disk.img", "rm -rf /history/cache/app-state-bench"]) {
+                const gate = harness({ judging: "off", judge: always("allow") });
+                expect(await gate.run(command), command).toEqual({});
+                expect(gate.events, command).toEqual([]);
+            }
+        });
+
         // The floor under the switch: wiping a disk still asks even with judging off, and says the judge didn't
         // run rather than inventing a verdict.
         test("the hard rule still asks, and says the judge is off rather than inventing a reason", async () => {

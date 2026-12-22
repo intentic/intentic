@@ -3,6 +3,8 @@ import { type CommandClass, CommandClassSchema, type CommandLocus } from "../sch
 import { SECRET_REFERENCE } from "../schemas/needs.js";
 import { inertRegions, isLive } from "../text/shell-regions.js";
 import { readingsOf } from "./shell/command-normalise.js";
+import { diskWipes, realDiskWipes } from "./shell/disk-wipes.js";
+import { DYNAMIC, globally, segmentEnd, spansOf } from "./shell/spans.js";
 import { GIT_BRANCH_SWITCH } from "../text/git-branch-switch.js";
 
 // Classifies a shell command, shared by the sandbox gate and the machine agent's shell tool so they can't drift on what
@@ -20,7 +22,8 @@ export interface CommandSpan {
 export interface CommandMatch {
     readonly commandClass: CommandClass;
     readonly spans: readonly CommandSpan[];
-    // Whether a shell would run the fragment, vs text; only the hard rule ever reads this bit.
+    // Whether a shell would run the fragment, vs text, and in the sandbox, for system.destructive, whether it reaches a
+    // real disk or a root (hardEvidence); only the hard rule ever reads this bit.
     readonly live: boolean;
 }
 
@@ -36,15 +39,6 @@ export interface CommandContext {
     // hole. Read only by git.branch-switch, whose whole question is whose checkout would move.
     readonly ownCheckout?: boolean;
 }
-
-// The `g` twin of a table's patterns, built once: the tables stay flag-free since a surviving lastIndex is how a shared
-// regex starts skipping matches, and `test` (the verdict path) wants that. matchAll demands `g`.
-const globally = (patterns: readonly RegExp[]): readonly RegExp[] => patterns.map((pattern) => new RegExp(pattern.source, `${pattern.flags}g`));
-
-// Every occurrence of every pattern, as spans over `command`. The whole match, not a capture group: a pattern spans the
-// consequence (`git push … --force`), and a group would leave the verb it belongs to unmarked.
-const spansOf = (patterns: readonly RegExp[], command: string): CommandSpan[] =>
-    patterns.flatMap((pattern) => [...command.matchAll(pattern)].map((match) => ({ start: match.index, end: match.index + match[0].length })));
 
 // Sorted, with overlaps folded (not adjacency: touching spans from different fragments stay two marks). Exported since
 // a caller marking several classes at once must also fold overlap across classes, not just within one.
@@ -144,15 +138,6 @@ const INLINE_CODE_FLAG = /\s(?:-[ceEpr]|--eval|--print|eval)(?=[\s='"]|$)/;
 // whole program's intent, since the URL it opens is computed and cannot be audited from the text.
 const NETWORK_CODE =
     /\b(?:urllib\d?|http\.client|httplib|httpx|requests|aiohttp|socket|urlopen|websocket|Net::HTTP|open-uri|LWP|HTTP::Tiny|IO::Socket|fsockopen|file_get_contents|curl_exec|XMLHttpRequest|WebSocket)\b|\bfetch\s*\(|\b(?:require|import)\s*\(\s*['"](?:node:)?(?:https?|net|tls|dgram|http2)['"]|\bfrom\s+['"](?:node:)?(?:https?|net|tls|dgram|http2)['"]/;
-
-// A shell expansion: its value, and so the host it names, exists only when the command runs.
-const DYNAMIC = /[$`][^\s'"]*/;
-
-// One simple command: everything up to the first list or pipeline operator outside quotes. An unterminated quote runs
-// to the end, as a shell waiting for more input would read it. Each alternative opens on a different character, so
-// the walk is linear.
-const SEGMENT = /^(?:[^|;&\n'"`\\]|\\[\s\S]|'[^']*(?:'|$)|"(?:[^"\\]|\\[\s\S])*(?:"|$)|`[^`]*(?:`|$))*/;
-const segmentEnd = (command: string, from: number): number => from + (SEGMENT.exec(command.slice(from))?.[0].length ?? 0);
 
 const URL_LITERAL = /[a-zA-Z][\w+.-]*:\/\/[^\s'"\x60)]*/g;
 const WORD = /\S+/g;
@@ -282,7 +267,7 @@ const parseRm = (command: string): RmInvocation[] => {
 
 // A target that is a root vs inside one: a closed list per locus, since "root" differs per machine.
 
-// The root itself and /history, anything in which counts too (2026-12-02): no other conversation's data is recoverable here.
+// The root itself and /history, anything in which but its cache counts too (2026-12-02): no other conversation's data is recoverable here.
 const SANDBOX_ROOTS = new Set(["", HISTORY_ROOT]);
 
 // The full list: nothing on a real machine is rebuilt from an image, so every top-level OS directory counts.
@@ -315,6 +300,11 @@ const DEVICE_ROOTS = new Set([
 
 const rootsAt = (locus: CommandLocus): ReadonlySet<string> => (locus === "sandbox" ? SANDBOX_ROOTS : DEVICE_ROOTS);
 
+// What the daemon keeps under /history only to save time: deleting any of it costs a slower next run, nobody's data.
+const HISTORY_CACHE = `${HISTORY_ROOT}/cache/`;
+const holdsHistory = (target: string): boolean =>
+    target.startsWith(`${HISTORY_ROOT}/`) && (!target.startsWith(HISTORY_CACHE) || target.includes("/.."));
+
 const HOME_ALIAS = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%)$/;
 const WINDOWS_DRIVE = /^[A-Za-z]:$/;
 
@@ -329,7 +319,7 @@ const isRootTarget = (operand: string, locus: CommandLocus): boolean => {
         return locus === "device";
     }
     // Only an absolute path can be a root; a relative path is relative to a cwd this cannot know or guess.
-    return target === "" ? operand.startsWith("/") : rootsAt(locus).has(target) || (locus === "sandbox" && target.startsWith(`${HISTORY_ROOT}/`));
+    return target === "" ? operand.startsWith("/") : rootsAt(locus).has(target) || (locus === "sandbox" && holdsHistory(target));
 };
 
 // Node spellings of the same deletes; recursive alone is enough, since a script has no prompt to interrupt it.
@@ -349,19 +339,6 @@ const nodeDeleteTargets = (program: string): { readonly target: string; readonly
         target: match[2] as string,
         span: { start: match.index, end: match.index + match[0].length },
     }));
-
-// Membership: does anything here bring the state back? A worktree, checkpoint or image restore doesn't count. A block
-// device wiped or overwritten, independent of locus: dd writing one, not reading it; never /dev/shm/…, /dev/null & co.
-const NOT_A_DISK = String.raw`(?:shm|fd|pts|null|zero|full|random|urandom|stdin|stdout|stderr|tty)(?![\w.-])`;
-const BLOCK_DEVICE = [
-    /\bmkfs(?:\.\w+)?\b/,
-    /\bwipefs\b/,
-    /\bblkdiscard\b/,
-    /\bsgdisk\b[^|;&]*\s(?:--zap-all|-Z)\b/,
-    new RegExp(String.raw`\b(?:dd\b[^|;&]*\bof=|shred\b[^|;&]*\s)['"\x60]?\/dev\/(?!${NOT_A_DISK})`),
-    // A redirect straight onto a disk device: the same wipe without the ceremony.
-    />\s*\/dev\/(?:[shv]d[a-z]|nvme\d|disk\d|mmcblk\d)/,
-];
 
 // Container data, not image: ordinary here (the agent's own nested volumes); still hard-ruled on a real device.
 const CONTAINER_STATE = [
@@ -418,9 +395,6 @@ const WINDOWS_RECURSIVE_DELETES = [
 ];
 const windowsDeletes = (command: string): CommandSpan[] => spansOf(globally(WINDOWS_RECURSIVE_DELETES), command);
 
-// A disk wiped by Windows' own tools: a volume formatted, a disk cleared, from PowerShell or cmd.
-const WINDOWS_DISK_WIPES = [/(?<![\w-])(?:Format-Volume|Clear-Disk)\b/i, /(?<![\w-])format(?:\.com)?\s+[A-Za-z]:/i];
-
 // What cuts a checkout off from its repository's history: deleting its `.git` (for a worktree, a one-line pointer
 // whose loss strands every commit the checkout was reading), or `git init` over the folder it stands in, which makes
 // a standalone repository sharing nothing with the one it came from. A `git init <new-dir>` for a new project is not
@@ -472,7 +446,6 @@ const GIT_BRANCH_SWITCH_G = globally(GIT_BRANCH_SWITCH);
 const SECRET_REFERENCES_G = globally(SECRET_REFERENCES);
 const CREDENTIAL_PATHS_G = globally(CREDENTIAL_PATHS);
 const PACKAGE_PUBLISH_G = globally(PACKAGE_PUBLISH);
-const BLOCK_DEVICE_G = globally(BLOCK_DEVICE);
 const CONTAINER_STATE_G = globally(CONTAINER_STATE);
 
 // The word a matched fragment sits in, so the fact-check asks about the file the command would actually open, not the
@@ -524,8 +497,7 @@ const MATCHES: Readonly<Record<CommandClass, (command: string, context: CommandC
         ...windowsDeletes(command),
     ],
     "system.destructive": (command, context) => [
-        ...spansOf(BLOCK_DEVICE_G, command),
-        ...spansOf(globally(WINDOWS_DISK_WIPES), command),
+        ...diskWipes(command),
         ...rootDeletes(command, context.locus),
     ],
     "container.state": (command) => spansOf(CONTAINER_STATE_G, command),
@@ -534,6 +506,14 @@ const MATCHES: Readonly<Record<CommandClass, (command: string, context: CommandC
     "network.outbound": networkOutbound,
 };
 
+// What the hard rule acts on: the class's own spans, except in the sandbox, where system.destructive is held for a person
+// even under Comfort and so has to be the act itself rather than anything that looks like it. Windows' disk tools do not
+// exist there. The judge still sees the broad match.
+const hardEvidence = (commandClass: CommandClass, context: CommandContext): ((command: string) => CommandSpan[]) | undefined =>
+    commandClass === "system.destructive" && context.locus === "sandbox"
+        ? (command) => [...realDiskWipes(command), ...rootDeletes(command, context.locus)]
+        : undefined;
+
 // Every class the command falls in, with its fragments, in the catalog's own order, as written or unquoted. `context` is
 // now required: its locus decides what half the catalog means, and the inert scan runs once, shared by every class.
 export const matchCommand = (command: string, context: CommandContext): CommandMatch[] => {
@@ -541,7 +521,12 @@ export const matchCommand = (command: string, context: CommandContext): CommandM
     const read = readingsOf(command, context);
     return CommandClassSchema.options.flatMap((commandClass) => {
         const spans = mergeSpans(read(MATCHES[commandClass]));
-        return spans.length === 0 ? [] : [{ commandClass, spans, live: spans.some((span) => isLive(span, regions)) }];
+        if (spans.length === 0) {
+            return [];
+        }
+        const evidence = hardEvidence(commandClass, context);
+        const acts = evidence === undefined ? spans : read(evidence);
+        return [{ commandClass, spans, live: acts.some((span) => isLive(span, regions)) }];
     });
 };
 

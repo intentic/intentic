@@ -8,7 +8,8 @@ import { type CommandClass, CommandClassSchema, type CommandLocus, CommandLocusS
 
 // The one verdict the judge cannot reach; "nothing recovers this" isn't a property of a string, so it's argued per
 // locus:
-// - sandbox: one class (system.destructive); an image-rebuilt container only loses a wiped disk or /history
+// - sandbox: one class (system.destructive), and only where the command really reaches a disk or a root
+//   (command-classes.ts hardEvidence); an image-rebuilt container only loses a wiped disk or /history
 // - device: everything destructive, wider and cheap, since it's friction over a boundary the machine already enforces
 const SANDBOX_HARD_RULE: ReadonlySet<CommandClass> = new Set<CommandClass>(["system.destructive"]);
 const DEVICE_HARD_RULE: ReadonlySet<CommandClass> = new Set<CommandClass>(["system.destructive", "container.state", "files.destructive"]);
@@ -33,7 +34,7 @@ export interface CommandRule {
 }
 
 const ROOT_NOTES: Readonly<Record<CommandLocus, string>> = {
-    sandbox: `/, and /history or anything in it. Not /work, /usr or /etc: the worktree's changes are uncommitted work, and the container comes back from its image.`,
+    sandbox: `/, and /history or anything in it but its cache. Not /work, /usr or /etc: the worktree's changes are uncommitted work, and the container comes back from its image.`,
     device: `/, a home directory, a Windows drive, and the top-level directories an OS keeps.`,
 };
 
