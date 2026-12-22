@@ -2,7 +2,7 @@
 // Writes golden/crypto-suites.json: fixed inputs and the bytes hkem/1, hsig/1 and hsig-root/1 make from them, so the
 // Rust (`_shared/pq-suite`) and Kotlin ports can be held to the TypeScript suites byte for byte. Every input is derived
 // from a label, so a run writes the same file again; `src/protocol/crypto/golden.test.ts` checks the TypeScript side
-// still reproduces it. The SLH-DSA signature takes a few seconds.
+// still reproduces it. Each SLH-DSA signature takes a few seconds.
 //
 //   bun --conditions=@intentic/src _shared/sandbox-contract/scripts/write-crypto-golden.mjs
 import { writeFileSync } from "node:fs";
@@ -94,6 +94,14 @@ const sigVector = (suite, name, domain, messageText) => {
     };
 };
 
+// A release's signed sums as _devices/machine's release-verify.integration.test.ts makes them (its SUMS and version): that
+// suite also runs compiled ahead of time, where making this signature takes minutes on a busy machine.
+const releaseSums = [
+    ["intentic-machine-linux-amd64", "the agent's bytes"],
+    ["ic-linux-amd64", "ic's bytes"],
+    ["Intentic-1.340.0-x64-setup.exe", "installer"],
+].map(([file, bytes]) => `${hex(sha256(utf8ToBytes(bytes)))}  ./${file}\n`);
+
 const golden = {
     about:
         "Fixed inputs and outputs for the crypto suites (docs/architecture/cryptography.md). All bytes hex. Written by scripts/write-crypto-golden.mjs; do not edit by hand.",
@@ -102,7 +110,10 @@ const golden = {
         hkemVector("empty-context", "intentic-golden/v1 empty", "", "a password long enough to matter"),
     ],
     hsig: [sigVector("hsig/1", "token", "golden-token", "the bytes that matter")],
-    hsigRoot: [sigVector("hsig-root/1", "release", "golden-release", "SHA256SUMS of a release")],
+    hsigRoot: [
+        sigVector("hsig-root/1", "release", "golden-release", "SHA256SUMS of a release"),
+        sigVector("hsig-root/1", "release-sums", "intentic-release-sums", `1.400.0\n${releaseSums.join("")}`),
+    ],
 };
 
 writeFileSync(join(import.meta.dirname, "..", "golden", "crypto-suites.json"), `${JSON.stringify(golden, null, 2)}\n`);

@@ -10,8 +10,8 @@ import {
     releaseSumsMessage,
 } from "./release-pq-signature.js";
 
-// The formats of the release's post-quantum signatures (release-pq-signature.ts). Signing and verifying them is in
-// release-verify.integration.test.ts, which can afford SLH-DSA's seconds.
+// The formats of the release's post-quantum signatures (release-pq-signature.ts). Verifying one is in
+// release-verify.integration.test.ts, and signing in the contract's hsig.test.ts.
 
 // The bytes each signature covers, spelled out: the release script signs these, and the desktop app's src/update/pq.rs
 // rebuilds the second one in Rust and pins the same literal, so the two can only drift apart by failing a test.

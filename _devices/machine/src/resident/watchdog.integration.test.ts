@@ -6,6 +6,10 @@ import { join } from "node:path";
 /* The watchdog end to end, in a process of its own: a loop that hangs is killed from the Worker, after one line on
    stderr, and a loop that keeps answering is not. Run with this test runner's own binary, the one the agent compiles to. */
 
+// The child reads the workspace's packages from source, as this run does: their dist/ is built in some checkouts and
+// missing in others (ci.yml's agents-aot builds none).
+const evaluated = (source: string): string[] => ["--conditions=@intentic/src", "-e", source];
+
 const script = (block: boolean): string => `
 import { startWatchdog } from ${JSON.stringify(join(import.meta.dir, "watchdog.ts"))};
 startWatchdog({ pingMs: 50, limitMs: 500 });
@@ -16,7 +20,7 @@ setTimeout(() => {
 }, ${block ? 100 : 1_500});
 `;
 
-const run = (block: boolean) => spawnSync(process.execPath, ["-e", script(block)], { encoding: "utf8", timeout: 20_000 });
+const run = (block: boolean) => spawnSync(process.execPath, evaluated(script(block)), { encoding: "utf8", timeout: 20_000 });
 
 // The kill's line, a pause before it named or not: with limits this short, a busy machine holds the whole process up for
 // longer than a check is due, which the watchdog rightly calls a pause.
@@ -34,15 +38,12 @@ test("a loop killed for a stall leaves the reason in the exit record it was hand
     const path = join(mkdtempSync(join(tmpdir(), "watchdog-record-")), "last-exit.json");
     const result = spawnSync(
         process.execPath,
-        [
-            "-e",
-            `
+        evaluated(`
 import { startWatchdog } from ${JSON.stringify(join(import.meta.dir, "watchdog.ts"))};
 const dog = startWatchdog({ pingMs: 50, limitMs: 500 });
 dog.record({ path: ${JSON.stringify(path)}, base: { pid: process.pid, version: "1.2.3", startedAt: "2026-10-11T08:00:00.000Z" } });
 setTimeout(() => { const end = Date.now() + 10_000; while (Date.now() < end) {} }, 100);
-`,
-        ],
+`),
         { encoding: "utf8", timeout: 20_000 },
     );
     expect(result.signal).toBe("SIGKILL");
@@ -71,7 +72,7 @@ setTimeout(() => {
 `;
 
 const pausedFor = async (ms: number): Promise<{ readonly signal: string | null; readonly stdout: string; readonly stderr: string }> => {
-    const child = spawn(process.execPath, ["-e", pausable], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, evaluated(pausable), { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");

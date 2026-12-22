@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
-import { HSIG_ROOT_SUITE, hsigKeyPairFromSeed, hsigPublicToBytes, hsigSign, hsigSigToBytes } from "@intentic/sandbox-contract/crypto";
+import { HSIG_ROOT_SUITE } from "@intentic/sandbox-contract/crypto";
 import { PQ_SIGNED_SUMS_FROM, RELEASE_PQ_PUBLIC_KEY } from "./release-pq-key.js";
 import { PQ_SUMS_SIGNATURE, pqKeyId, RELEASE_SUMS_DOMAIN, releaseSumsMessage } from "./release-pq-signature.js";
 import {
@@ -179,27 +179,46 @@ test("the post-quantum release key and its cut-over are the desktop updater's", 
     expect(desktop).toEqual({ publicKey: RELEASE_PQ_PUBLIC_KEY, requiredFrom: PQ_SIGNED_SUMS_FROM });
 });
 
-/* THE POST-QUANTUM SIGNATURE OVER THE SUMS (release-pq-signature.ts), with a key of the test's own. */
+// A signature the contract's golden file records (its scripts/write-crypto-golden.mjs), all bytes hex.
+interface RecordedSignature {
+    readonly name: string;
+    readonly public: string;
+    readonly message: string;
+    readonly signature: string;
+}
+
+const recorded = (name: string): RecordedSignature => {
+    // SAFETY: the file is written only by write-crypto-golden.mjs, in this shape, which the contract's golden.test.ts holds.
+    const golden = JSON.parse(readFileSync(join(repoRoot(import.meta.url), "_shared/sandbox-contract/golden/crypto-suites.json"), "utf8")) as {
+        hsigRoot: readonly RecordedSignature[];
+    };
+    const found = golden.hsigRoot.find((vector) => vector.name === name);
+    if (found === undefined) {
+        throw new Error(`golden/crypto-suites.json has no hsigRoot vector "${name}"`);
+    }
+    return found;
+};
+
+/* THE POST-QUANTUM SIGNATURE OVER THE SUMS (release-pq-signature.ts), with a key of the tests' own. Recorded, not made here:
+   compiled ahead of time, SLH-DSA-SHA2-256s took 38 s to sign on an idle runner and 193 s on a busy one (2026-12-22). */
 describe("SHA256SUMS.slh.sig", () => {
     const version = "1.400.0";
-    // A fixed seed: the key is the test's, and SLH-DSA-SHA2-256s takes seconds to sign, so one signature serves every case.
-    const keys = hsigKeyPairFromSeed(HSIG_ROOT_SUITE, new Uint8Array(128).fill(7));
-    const publicBytes = hsigPublicToBytes(keys.public);
+    const signed = recorded("release-sums");
+    const publicBytes = new Uint8Array(Buffer.from(signed.public, "hex"));
     const pq: PqReleaseKey = { publicKey: Buffer.from(publicBytes).toString("base64url"), requiredFrom: version };
-    const pqSign = (sums: string, signedFor: string, written: string = signedFor): string =>
-        JSON.stringify({
-            suite: HSIG_ROOT_SUITE,
-            domain: RELEASE_SUMS_DOMAIN,
-            keyId: pqKeyId(publicBytes),
-            version: written,
-            sig: Buffer.from(hsigSigToBytes(hsigSign(RELEASE_SUMS_DOMAIN, releaseSumsMessage(signedFor, new Uint8Array(Buffer.from(sums))), keys))).toString("base64url"),
-        });
-    let pqSignature = "";
-    beforeAll(() => {
-        pqSignature = pqSign(SUMS, version);
+    const pqSignature = JSON.stringify({
+        suite: HSIG_ROOT_SUITE,
+        domain: RELEASE_SUMS_DOMAIN,
+        keyId: pqKeyId(publicBytes),
+        version,
+        sig: Buffer.from(signed.signature, "hex").toString("base64url"),
     });
     const release = (overrides: Release = {}): Release => ({ sums: SUMS, signature: signSums(Buffer.from(SUMS), version), pqSignature, ...overrides });
     const agentFile = () => [{ name: AGENT, path: download(agentBytes) }];
+
+    it("is recorded over this file's own sums", () => {
+        expect(Buffer.from(signed.message, "hex").toString()).toBe(Buffer.from(releaseSumsMessage(version, new Uint8Array(Buffer.from(SUMS)))).toString());
+    });
 
     it("is checked, and said, when the agent has a post-quantum key", async () => {
         const { fetchOne } = serving(version, release());
@@ -231,7 +250,7 @@ describe("SHA256SUMS.slh.sig", () => {
         );
         const older = serving("1.401.0", release({ signature: signSums(Buffer.from(SUMS), "1.401.0") }));
         await expect(verifyReleaseFiles("1.401.0", agentFile(), older.fetchOne, PUBLIC_KEY, pq)).rejects.toThrow(`it is for release ${version}, not 1.401.0`);
-        const otherKey = hsigPublicToBytes(hsigKeyPairFromSeed(HSIG_ROOT_SUITE, new Uint8Array(128).fill(8)).public);
+        const otherKey = new Uint8Array(Buffer.from(recorded("release").public, "hex"));
         const elsewhere = serving(version, release());
         await expect(
             verifyReleaseFiles(version, agentFile(), elsewhere.fetchOne, PUBLIC_KEY, { ...pq, publicKey: Buffer.from(otherKey).toString("base64url") }),
