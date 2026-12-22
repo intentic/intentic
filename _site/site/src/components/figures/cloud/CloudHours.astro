@@ -1,0 +1,378 @@
+---
+/* WHICH SIZE A MONTH NEEDS (/cloud/): the reader says how long the machine is awake on a working day, and a line falls
+   across every size at the month that makes. The shortest bar the line does not pass is the answer, lit and said in
+   words. A server of the reader's own is the last row and has no end, since that is the honest answer past our largest
+   size. The build writes the day above it (CloudDay) as the starting answer, so the figure is complete without the
+   script; the script only moves the line. The sizes' shapes and hours are @intentic/constants'; the arithmetic is
+   lib/cloud/awake-hours.ts, which both halves use. */
+import { HOSTED_TIERS } from "@intentic/constants";
+import { cloudContent, cloudDay } from "@intentic/site-content/machines/cloud";
+import { hosted, idleWeeks, rampSpan } from "@intentic/site-content/hosted";
+import { SERVER_PATH } from "@intentic/site-content/product";
+import { HOSTED_START_URL } from "@intentic/site-content/site";
+import { monthlyHours, sizeFor } from "../../../lib/cloud/awake-hours";
+import { awakeMinutes } from "../../../lib/cloud/cloud-day";
+
+const words = cloudContent.hours;
+const sizes = HOSTED_TIERS.map((tier) => tier.monthlyHours);
+/** The scale runs a little past the largest size, so its bar has an end to see. */
+const SCALE = (sizes.at(-1) as number) * 1.15;
+const LONGEST_DAY = 14;
+/** Where the button goes: our machine while a size of ours covers the month, the reader's own past that. */
+const doors = {
+    ours: { label: cloudContent.start, href: HOSTED_START_URL },
+    own: { label: words.own.start, href: SERVER_PATH },
+};
+
+const startHours = awakeMinutes(cloudDay.stretches) / 60;
+const needed = monthlyHours(startHours, false);
+const picked = sizeFor(needed, sizes);
+
+const rows = HOSTED_TIERS.map((tier, index) => ({
+    name: tier.name,
+    price: tier.priceUsd === 0 ? "$0" : `$${tier.priceUsd} a month`,
+    hours: `${tier.monthlyHours} hours`,
+    share: tier.monthlyHours / SCALE,
+    shape: `${tier.cpus} shared vCPUs, ${tier.memoryMb / 1024} GB memory, ${tier.volumeGb} GB disk`,
+    // The free size's own conditions stay in view beside its price (site/src/pages/pricing.astro keeps the same rule).
+    terms: tier.priceUsd === 0 ? `${hosted.newAccountHours} hours in ${rampSpan}; removed after ${idleWeeks} weeks unopened` : undefined,
+    answer: tier.priceUsd === 0 ? "The free size covers it" : `${tier.name}, $${tier.priceUsd} a month`,
+    index,
+}));
+---
+
+<div
+    class="need"
+    data-need
+    data-sizes={JSON.stringify(sizes)}
+    data-answers={JSON.stringify(rows.map((row) => row.answer))}
+    data-past={words.past}
+    data-doors={JSON.stringify(doors)}
+    data-scale={SCALE}
+    style={`--need: ${needed / SCALE}`}
+>
+    <div class="need-ask">
+        <div class="need-slide">
+            <label for="need-hours">{words.question}</label>
+            <output class="tabular-nums" for="need-hours" data-need-day>{startHours} hours</output>
+            <input id="need-hours" type="range" min="0.5" max={LONGEST_DAY} step="0.5" value={startHours} data-need-hours />
+        </div>
+        <fieldset class="need-days">
+            <legend class="sr-only">Which days</legend>
+            <label><input type="radio" name="need-days" value="weekdays" checked data-need-days />{words.weekdays}</label>
+            <label><input type="radio" name="need-days" value="every" data-need-days />{words.everyDay}</label>
+        </fieldset>
+    </div>
+
+    <div class="need-verdict">
+        <p class="need-answer" aria-live="polite">
+            <strong class="tabular-nums" data-need-month>{needed} hours a month</strong>
+            <span data-need-size>{picked === undefined ? words.past : rows[picked]?.answer}</span>
+        </p>
+        <a class="btn btn-primary" href={doors.ours.href} data-need-go>{doors.ours.label}</a>
+    </div>
+
+    <ul class="need-rows">
+        {
+            rows.map((row) => (
+                <li class="need-row" data-need-row data-on={row.index === picked ? "" : undefined}>
+                    <span class="need-name">
+                        <strong>{row.name}</strong>
+                        <span>{row.price}</span>
+                    </span>
+                    <span class="need-track">
+                        <span class="need-bar" style={`--share: ${row.share}`} />
+                        <span class="need-hours tabular-nums" style={`--share: ${row.share}`}>{row.hours}</span>
+                    </span>
+                    <span class="need-shape">
+                        {row.shape}
+                        {row.terms && <span class="need-terms">{row.terms}</span>}
+                    </span>
+                </li>
+            ))
+        }
+        <li class="need-row" data-need-row data-open data-on={picked === undefined ? "" : undefined}>
+            <span class="need-name">
+                <strong>
+                    <a href={SERVER_PATH}>{words.own.name}</a>
+                </strong>
+                <span>{words.own.price}</span>
+            </span>
+            <span class="need-track">
+                <span class="need-bar" style="--share: 1" />
+                <span class="need-hours">{words.own.hours}</span>
+            </span>
+            <span class="need-shape">{words.own.shape}</span>
+        </li>
+    </ul>
+</div>
+
+<script>
+    import { monthlyHours, sizeFor } from "../../../lib/cloud/awake-hours";
+
+    const root = document.querySelector<HTMLElement>("[data-need]");
+    const slider = root?.querySelector<HTMLInputElement>("[data-need-hours]");
+    if (root && slider) {
+        const sizes: number[] = JSON.parse(root.dataset["sizes"] ?? "[]");
+        const answers: string[] = JSON.parse(root.dataset["answers"] ?? "[]");
+        const scale = Number(root.dataset["scale"]);
+        const doors: Record<"ours" | "own", { label: string; href: string }> = JSON.parse(root.dataset["doors"] ?? "{}");
+        const go = root.querySelector<HTMLAnchorElement>("[data-need-go]");
+        const rows = [...root.querySelectorAll<HTMLElement>("[data-need-row]")];
+        const say = (selector: string, text: string): void => {
+            const node = root.querySelector(selector);
+            if (node !== null && node.textContent !== text) {
+                node.textContent = text;
+            }
+        };
+        const draw = (): void => {
+            const day = Number(slider.value);
+            const everyDay = root.querySelector<HTMLInputElement>('[data-need-days][value="every"]')?.checked === true;
+            const needed = monthlyHours(day, everyDay);
+            const picked = sizeFor(needed, sizes);
+            root.style.setProperty("--need", String(Math.min(1, needed / scale)));
+            slider.style.setProperty("--filled", String((day - Number(slider.min)) / (Number(slider.max) - Number(slider.min))));
+            slider.setAttribute("aria-valuetext", `${day} hours a day`);
+            say("[data-need-day]", `${day} ${day === 1 ? "hour" : "hours"}`);
+            say("[data-need-month]", `${needed} hours a month`);
+            say("[data-need-size]", picked === undefined ? (root.dataset["past"] ?? "") : (answers[picked] ?? ""));
+            const door = picked === undefined ? doors.own : doors.ours;
+            say("[data-need-go]", door.label);
+            go?.setAttribute("href", door.href);
+            // The row past the sizes is the reader's own machine: the answer when no size of ours covers the month.
+            rows.forEach((row, index) => row.toggleAttribute("data-on", index === (picked ?? sizes.length)));
+        };
+        root.addEventListener("input", draw);
+        draw();
+    }
+</script>
+
+<style define:vars={{ start: (startHours - 0.5) / (LONGEST_DAY - 0.5) }}>
+    .need {
+        --name-column: 11rem;
+        --shape-column: 19rem;
+        --column-gap: 1.75rem;
+    }
+    .need-ask {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: end;
+        gap: 1.25rem 2.5rem;
+    }
+    .need-slide {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: baseline;
+        gap: 0.6rem 1rem;
+        width: min(100%, 30rem);
+        font-size: var(--text-title);
+        color: var(--color-content);
+    }
+    .need-slide output {
+        font-weight: var(--font-weight-semibold);
+        color: var(--role-node-active-ink);
+    }
+
+    /* THE SLIDER: a track filled up to the thumb in the accent's ink, the thumb the app's plate. */
+    .need-slide input {
+        --thumb: 1.5rem;
+        grid-column: 1 / -1;
+        width: 100%;
+        height: 1.75rem;
+        margin: 0;
+        appearance: none;
+        cursor: pointer;
+        background: linear-gradient(var(--role-edge-lit), var(--role-edge-lit)) left center / calc(var(--filled, var(--start)) * (100% - var(--thumb)) + var(--thumb) / 2) 0.25rem no-repeat,
+            linear-gradient(var(--color-line-strong), var(--color-line-strong)) center / 100% 0.25rem no-repeat;
+        border-radius: var(--radius-sm);
+    }
+    .need-slide input::-webkit-slider-thumb {
+        appearance: none;
+        width: var(--thumb);
+        height: var(--thumb);
+        border: 2px solid var(--role-node-rim-lit);
+        border-radius: 999px;
+        background: var(--color-card);
+        box-shadow: var(--ui-drop-sm);
+    }
+    .need-slide input::-moz-range-thumb {
+        box-sizing: border-box;
+        width: var(--thumb);
+        height: var(--thumb);
+        border: 2px solid var(--role-node-rim-lit);
+        border-radius: 999px;
+        background: var(--color-card);
+        box-shadow: var(--ui-drop-sm);
+    }
+    .need-slide input:focus-visible {
+        outline: 2px solid var(--color-focus, var(--role-node-rim-lit));
+        outline-offset: 4px;
+    }
+
+    .need-days {
+        display: flex;
+        gap: 0.25rem;
+        margin: 0;
+        padding: 0.25rem;
+        border: 0;
+        border-radius: var(--radius-lg);
+        background: var(--role-group-zone);
+    }
+    .need-days label {
+        position: relative;
+        padding: 0.4rem 0.9rem;
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+        cursor: pointer;
+        border-radius: var(--radius-md);
+        transition: color var(--motion-quick) var(--ease-smooth);
+    }
+    .need-days label:hover {
+        color: var(--color-content);
+    }
+    .need-days label:has(input:checked) {
+        color: var(--color-content);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
+    }
+    .need-days label:has(input:focus-visible) {
+        outline: 2px solid var(--color-focus, var(--role-node-rim-lit));
+        outline-offset: 2px;
+    }
+    .need-days input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+    }
+
+    .need-verdict {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem 2rem;
+        margin-block: 2rem 1.5rem;
+    }
+    .need-answer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.25rem 0.9rem;
+        font-size: var(--text-display-3);
+        line-height: var(--text-display-3--line-height);
+        color: var(--color-muted);
+    }
+    .need-answer strong {
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+
+    .need-rows {
+        position: relative;
+        border-top: 1px solid var(--color-line);
+    }
+    .need-row {
+        position: relative;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
+        padding: 1.1rem 0;
+        border-bottom: 1px solid var(--color-line);
+        color: var(--color-muted);
+    }
+    .need-name {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0 0.6rem;
+        font-size: var(--text-title);
+    }
+    .need-name strong {
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .need-name a {
+        color: var(--color-link);
+        text-decoration: none;
+    }
+    .need-name a:hover {
+        text-decoration: underline;
+    }
+    .need-track {
+        position: relative;
+        display: block;
+        height: 2.75rem;
+    }
+    .need-bar {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: calc(100% * var(--share));
+        height: 1.25rem;
+        border-radius: var(--radius-sm);
+        background: var(--role-track);
+        box-shadow: inset 0 0 0 1px var(--color-line);
+        transition: background-color var(--motion-base) var(--ease-smooth);
+    }
+    /* No end to it: the reader's own machine is not metered, so its bar runs out past the scale. */
+    .need-row[data-open] .need-bar {
+        border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+        mask-image: linear-gradient(90deg, currentColor 55%, transparent);
+    }
+    .need-row[data-on] .need-bar {
+        background: var(--series-2);
+        box-shadow: none;
+    }
+    .need-hours {
+        position: absolute;
+        top: 1.4rem;
+        left: 0;
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+    }
+    .need-row[data-on] .need-hours,
+    .need-row[data-on] .need-name strong,
+    .need-row[data-on] .need-name a {
+        color: var(--role-node-active-ink);
+    }
+    /* THE MONTH'S LINE, one piece per row, so it crosses every size and stops at none. A phone shows the pieces apart. */
+    .need-track::after {
+        content: "";
+        position: absolute;
+        top: -0.5rem;
+        bottom: 0.9rem;
+        left: calc(100% * var(--need));
+        width: 0;
+        border-left: 2px solid var(--color-content);
+        transition: left var(--motion-quick) var(--ease-smooth);
+    }
+    .need-shape {
+        font-size: var(--text-sm);
+        line-height: 1.5;
+    }
+    .need-terms {
+        display: block;
+        color: var(--color-content);
+    }
+
+    @media (min-width: 64rem) {
+        .need-row {
+            grid-template-columns: var(--name-column) minmax(0, 1fr) var(--shape-column);
+            align-items: start;
+            column-gap: var(--column-gap);
+        }
+        .need-name {
+            flex-direction: column;
+        }
+        /* As tall as its row, so the row's piece of the line meets the next row's. */
+        .need-track {
+            align-self: stretch;
+            height: auto;
+            min-height: 2.75rem;
+        }
+        .need-track::after {
+            top: -1.1rem;
+            bottom: calc(-1.1rem - 1px);
+        }
+    }
+</style>

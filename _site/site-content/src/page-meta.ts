@@ -82,6 +82,18 @@ export const pageMeta: Record<string, PageMeta> = {
             "Run your AI agents in our cloud, on your own computer, on a server you own or on a spare PC with Intentic OS. What each costs and asks of you.",
         datePublished: "2026-08-29",
     },
+    // The machine a reader has none of: what it does with the laptop shut, and what it costs, since both are searched for.
+    "/cloud/": {
+        title: "Cloud sandbox for coding agents · intentic",
+        description: "A cloud machine for Claude Code, Codex and other agents. It keeps working with your laptop shut. Free every month, no card.",
+        datePublished: "2026-12-22",
+    },
+    // For the reader about to pipe a script into a server: the command, and that everything it leaves is listed.
+    "/server/": {
+        title: "Run coding agents on your own server",
+        description: "One command on a VPS, home server or old workstation. No open ports, free with no hour limit, and one command removes it.",
+        datePublished: "2026-12-22",
+    },
     // The dedicated OS page. Claims match _hosts/README.md and os-image/README.md: what holds by default, not at best.
     "/os/": {
         title: "Intentic OS · A spare PC as a machine for your AI agents",

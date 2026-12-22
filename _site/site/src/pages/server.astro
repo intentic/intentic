@@ -1,0 +1,234 @@
+---
+import { installScriptUrl } from "@intentic/constants";
+import { MINE_SETUP_URL, type ProductShot, SERVER_PATH, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
+import { routes, serverContent, systems, upkeep } from "@intentic/site-content/machines/server";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Footer from "../components/Footer.astro";
+import Nav from "../components/Nav.astro";
+import FaqList from "../components/content/FaqList.astro";
+import HeroStart from "../components/content/HeroStart.astro";
+import OtherMachines from "../components/content/OtherMachines.astro";
+import PageHero from "../components/content/PageHero.astro";
+import { BRAND, mark } from "../components/download/glyphs";
+import ProductShotFigure from "../components/figures/ProductShotFigure.astro";
+import ServerXray from "../components/figures/server/ServerXray.astro";
+import SetupTerminal from "../components/figures/server/SetupTerminal.astro";
+import Band from "../components/kit/Band.astro";
+import SectionHead from "../components/kit/SectionHead.astro";
+import { held } from "../lib/design/copy-budgets";
+import { desktopPlatforms } from "../lib/desktop-downloads";
+import { glyphSvg } from "../lib/diagram-glyphs";
+import { HALF_COLUMN_SIZES } from "../lib/shots";
+
+/* YOUR SERVER: for a reader with a machine that stays on, about to paste a script into it. The page is the inventory a
+   careful admin asks for, in the order they ask: what it prints, what it leaves behind, what looking after it is, and
+   whether this server will do. Copy and its sources are @intentic/site-content/machines/server; every name and mount in full is
+   on /docs/docker/. */
+
+const words = serverContent;
+const faq = words.faq.map((item) => ({ question: item.question, answer: item.answer.join(" ") }));
+
+const machine: ProductShot = {
+    name: "server-machine",
+    alt: "An Ubuntu server in the Devices page: six sandboxes with the memory each uses, 35 of 128 GiB of memory and 614 GiB of 2 TiB of disk in use.",
+    frame: "bare",
+};
+
+const systemMark = (id: (typeof systems)[number]["id"]): string =>
+    mark(id === "macos" ? BRAND.apple : desktopPlatforms[id].icon, "h-6 w-6");
+
+for (const item of upkeep) {
+    held("title", item.title, "/server/ upkeep");
+    held("line", item.line, "/server/ upkeep");
+}
+---
+
+<BaseLayout
+    breadcrumbs={[
+        { name: "Where it runs", path: WHERE_IT_RUNS_PATH },
+        { name: words.eyebrow, path: SERVER_PATH },
+    ]}
+    faq={faq}
+>
+    <Nav />
+    <main class="flex-1">
+        <PageHero eyebrow={words.eyebrow} heading={words.heading} sub={words.sub} split="even">
+            <HeroStart
+                primary={{ label: words.start, href: MINE_SETUP_URL }}
+                secondary={{ label: words.script, href: installScriptUrl("sh"), external: true }}
+                facts={words.facts}
+            />
+            <SetupTerminal slot="aside" />
+        </PageHero>
+
+        <Band ground="plain" labelledby="left-heading">
+            <SectionHead
+                slot="head"
+                id="left-heading"
+                heading={words.left.heading}
+                lede={words.left.lede}
+                action={{ label: "Everything, by name", href: "/docs/docker/#created" }}
+            />
+            <ServerXray />
+        </Band>
+
+        <Band ground="lamp" labelledby="upkeep-heading">
+            <SectionHead slot="head" id="upkeep-heading" heading={words.upkeep.heading} lede={words.upkeep.lede} />
+            <div class="upkeep">
+                <ProductShotFigure shot={machine} sizes={HALF_COLUMN_SIZES} class="rounded-lg" />
+                <dl class="upkeep-points">
+                    {
+                        upkeep.map((item) => (
+                            <div>
+                                <dt class="flex gap-3 text-title font-semibold text-content">
+                                    <span class="mark text-gold" set:html={glyphSvg(item.glyph, "h-[1.1rem] w-[1.1rem]")} />
+                                    {item.title}
+                                </dt>
+                                <dd class="mt-1 pl-[1.85rem] text-base text-muted">{item.line}</dd>
+                            </div>
+                        ))
+                    }
+                </dl>
+            </div>
+        </Band>
+
+        <Band ground="plain" labelledby="fits-heading">
+            <SectionHead slot="head" id="fits-heading" heading={words.fits.heading} lede={words.fits.lede} />
+            <div class="fits">
+                <ul class="fits-systems">
+                    {
+                        systems.map((system) => (
+                            <li>
+                                <span class="fits-logo" set:html={systemMark(system.id)} />
+                                <span class="fits-name">{system.name}</span>
+                                <span class="fits-needs">{system.needs}</span>
+                                <span class="fits-engine">{system.engine}</span>
+                            </li>
+                        ))
+                    }
+                </ul>
+                <nav class="fits-routes" aria-labelledby="routes-heading">
+                    <h3 id="routes-heading">{words.fits.routes}</h3>
+                    {
+                        routes.map((route) => (
+                            <a href={route.href}>
+                                <span>
+                                    <strong>{route.name}</strong>
+                                    <span>{route.you}</span>
+                                </span>
+                                <span class="fits-arrow" set:html={glyphSvg("arrow", "h-4 w-4")} />
+                            </a>
+                        ))
+                    }
+                </nav>
+            </div>
+        </Band>
+
+        <Band ground="plain" labelledby="faq-heading">
+            <SectionHead slot="head" id="faq-heading" heading="Before you paste it" />
+            <FaqList items={words.faq} groupId="server-faq" />
+            <a href={MINE_SETUP_URL} class="btn btn-primary mt-10">{words.start}</a>
+        </Band>
+
+        <OtherMachines current="server" heading="No server to spare?" />
+    </main>
+    <Footer />
+</BaseLayout>
+
+<style>
+    .upkeep {
+        display: grid;
+        gap: 2.5rem;
+    }
+    .upkeep-points {
+        display: grid;
+        gap: 1.75rem 2.5rem;
+    }
+    @media (min-width: 40rem) and (max-width: 63.999rem) {
+        .upkeep-points {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+    @media (min-width: 64rem) {
+        .upkeep {
+            grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+            align-items: center;
+            gap: 4rem;
+        }
+    }
+
+    /* WILL IT DO: the three systems as a ledger, the other two ways in beside it. */
+    .fits {
+        display: grid;
+        gap: 3rem;
+    }
+    .fits-systems {
+        border-top: 1px solid var(--color-line-strong);
+    }
+    .fits-systems > li {
+        display: grid;
+        grid-template-columns: 2rem minmax(0, 1fr);
+        align-items: center;
+        gap: 0.15rem 1rem;
+        padding-block: 1.1rem;
+        border-bottom: 1px solid var(--color-line);
+    }
+    .fits-logo {
+        grid-row: span 3;
+        color: var(--color-content);
+    }
+    .fits-logo :global(svg) {
+        display: block;
+    }
+    .fits-name {
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .fits-needs,
+    .fits-engine {
+        color: var(--color-muted);
+    }
+    .fits-routes > h3 {
+        padding-bottom: 0.75rem;
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .fits-routes > a {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-block: 0.85rem;
+        color: var(--color-muted);
+        text-decoration: none;
+        border-top: 1px solid var(--color-line);
+    }
+    .fits-routes strong {
+        display: block;
+        font-weight: var(--font-weight-medium);
+        color: var(--color-link);
+    }
+    .fits-routes > a:hover strong {
+        text-decoration: underline;
+    }
+    .fits-arrow {
+        flex: none;
+        color: var(--color-subtle);
+    }
+    @media (min-width: 40rem) {
+        .fits-systems > li {
+            grid-template-columns: 2rem 6rem minmax(0, 1.4fr) minmax(0, 1fr);
+        }
+        .fits-logo {
+            grid-row: auto;
+        }
+    }
+    @media (min-width: 64rem) {
+        .fits {
+            grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+            gap: 5rem;
+        }
+    }
+</style>

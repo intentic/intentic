@@ -2,7 +2,7 @@
 // at each other (a Tip's trigger and its card, a glyph's gilt and its strokes).
 
 import { held } from "../../lib/design/copy-budgets";
-import type { GlyphName } from "../../lib/navIcons";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
 
 /** A Tip's words (DESIGN.md, "Detail on demand"): a title, a body, optional label/value rows and at most one link. */
 export interface TipContent {
@@ -18,7 +18,7 @@ export interface TipContent {
 
 /** One node of a Flow: a small niche glyph, a title, an optional mono label and an optional Tip. */
 export interface FlowNode {
-    glyph: GlyphName;
+    glyph: DiagramGlyphName;
     title: string;
     /** A mono sub-label: a command, a route, a source. */
     label?: string;

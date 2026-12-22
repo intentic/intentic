@@ -1,0 +1,60 @@
+---
+/* THE WAYS ON FROM A PAGE, as a row of cards that are links: a glyph, where it goes, one line on why. For a reader the
+   page turned out not to be for: /download/ for someone not installing here, /cloud/ and /server/ for someone whose
+   machine is one of the others. */
+import { held } from "../../lib/design/copy-budgets";
+import { type DiagramGlyphName, glyphSvg } from "../../lib/diagram-glyphs";
+
+interface Props {
+    exits: readonly { glyph: DiagramGlyphName; title: string; body: string; href: string }[];
+}
+
+const { exits } = Astro.props;
+for (const exit of exits) {
+    held("line", exit.body, `ExitCards "${exit.title}"`);
+}
+---
+
+<div class="grid gap-(--tile-gap) md:grid-cols-2 xl:grid-cols-4">
+    {
+        exits.map((exit) => (
+            <a href={exit.href} class="exit card group flex items-center gap-4 p-5 no-underline">
+                <span class="exit-niche" set:html={glyphSvg(exit.glyph, "h-5 w-5")} />
+                <span class="min-w-0 flex-1">
+                    <span class="block font-sans text-base text-content">{exit.title}</span>
+                    <span class="block text-sm text-muted">{exit.body}</span>
+                </span>
+                <span class="exit-arrow" set:html={glyphSvg("arrow", "h-4 w-4")} />
+            </a>
+        ))
+    }
+</div>
+
+<style>
+    .exit-niche {
+        display: grid;
+        place-items: center;
+        width: 2.75rem;
+        height: 2.75rem;
+        flex: none;
+        color: var(--color-gold);
+        border-radius: var(--radius-md);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
+    }
+    .exit-niche :global(svg) {
+        display: block;
+    }
+    .exit-arrow {
+        flex: none;
+        color: var(--color-subtle);
+        transition:
+            color var(--motion-base) var(--ease-smooth),
+            transform var(--motion-base) var(--ease-smooth);
+    }
+    .exit:hover .exit-arrow,
+    .exit:focus-visible .exit-arrow {
+        color: var(--color-link);
+        transform: translateX(3px);
+    }
+</style>

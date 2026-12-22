@@ -2,7 +2,7 @@ import { BENCHMARKS_PATH } from "./benchmarks";
 import { comparePages, compareHref } from "./compare";
 import { docsHref } from "./docs";
 import { guidePages, guidesHref } from "./guides";
-import { addOns, runOptions, WHERE_IT_RUNS_PATH } from "./product";
+import { addOns, CLOUD_PATH, runOptions, SERVER_PATH, WHERE_IT_RUNS_PATH } from "./product";
 import { DEMO_PATH } from "./site";
 
 // Site navigation as data: one source for the bar, phone overlay and footer menus. The bar holds Product, Resources,
@@ -28,6 +28,8 @@ export interface MenuItem {
 export interface MenuSection {
     /** Absent for a single-shelf menu, where the rows are the grouping and a header would just repeat the trigger. */
     label?: string;
+    /** The page that sets this section's rows side by side, linked from beside its label. */
+    compare?: { label: string; href: string };
     items: MenuItem[];
 }
 
@@ -57,10 +59,12 @@ export const navEntries: NavEntry[] = [
         // ways. The demo is the workspace itself, so it is the panel's one action.
         type: "menu",
         label: "Product",
-        prefixes: [WHERE_IT_RUNS_PATH, "/download", "/os", "/phone", "/watch", "/extensions"],
+        prefixes: [WHERE_IT_RUNS_PATH, CLOUD_PATH, SERVER_PATH, "/download", "/os", "/phone", "/watch", "/extensions"],
         sections: [
             {
                 label: "Run it on",
+                // Each row has a page of its own, so the table of all four needs a way in for a reader still choosing.
+                compare: { label: "Compare all four", href: WHERE_IT_RUNS_PATH },
                 items: runOptions.map((option) => ({ label: option.label, href: option.href, description: option.blurb, icon: option.icon })),
             },
             {

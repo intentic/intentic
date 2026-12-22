@@ -6,9 +6,9 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 
-// Pages with marks (homepage, pricing, the download page's platform tiles, the Where it runs table, and Architecture &
+// Pages with marks (homepage, pricing, the cloud and server pages' figures, the download page's platform tiles, the Where it runs table, and Architecture &
 // security with the docs' two maps); a route with none at any width fails outright.
-const ROUTES = ["/", "/pricing/", "/download/", "/where-it-runs/", "/docs/architecture/"];
+const ROUTES = ["/", "/pricing/", "/cloud/", "/download/", "/server/", "/where-it-runs/", "/docs/architecture/"];
 // Wide (two-column layouts) and phone; the bar redraws its wordmark at a second size below 30rem.
 const VIEWPORTS = [
     { label: "wide", width: 1280, height: 900 },

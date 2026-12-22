@@ -9,6 +9,8 @@ export const hosted = {
     newAccountDays: 7,
     // Minutes of inactivity before a hosted machine sleeps (HOSTED_IDLE_STOP_MINUTES).
     idleStopMinutes: 20,
+    // The same quiet, after a wake nobody was there for: a schedule or a message (idle-stop.ts ALARM_GRACE_MS).
+    wakeGraceMinutes: 5,
     // Days unopened before removal, and the warning day (HOSTED_IDLE_DAYS, HOSTED_IDLE_WARN_DAYS); free plan only.
     idleDays: 21,
     idleWarnDays: 14,

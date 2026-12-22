@@ -1,0 +1,373 @@
+---
+/* WHAT THE SETUP LEAVES ON A SERVER (/server/): the reader's machine, seen through, beside the five things to know about
+   it. Picking a line lights its parts; the last one takes them off again, and what is left standing is the reader's own.
+   The drawing answers at rest with everything in place and the container lit. It is radios and `:has()`, so it works
+   with no script, from a keyboard, and one line is always the picked one.
+   Names are the run contract's (@intentic/sandbox-run `sandboxNames`), as /docs/docker/ draws them in full. */
+import { consequences, type ServerPart, serverContent } from "@intentic/site-content/machines/server";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
+import { held } from "../../../lib/design/copy-budgets";
+
+const START = "sandbox";
+
+for (const row of consequences) {
+    held("title", row.title, `ServerXray "${row.id}"`);
+    held("line", row.line, `ServerXray "${row.id}"`);
+}
+
+const volumes: { glyph: DiagramGlyphName; mount: string; holds: string }[] = [
+    { glyph: "folder", mount: "/work", holds: "Your files" },
+    { glyph: "clock", mount: "/history", holds: "Git history, chats" },
+    { glyph: "disk", mount: "/var/lib/docker", holds: "A cache" },
+];
+/** The attributes that tie a part of the drawing to the lines that light it. */
+const part = (name: ServerPart) => ({ "data-part": name });
+---
+
+<div class="xray">
+    <fieldset class="xray-lines">
+        <legend class="sr-only">{serverContent.left.lede}</legend>
+        {
+            consequences.map((row) => (
+                <label class="xray-line">
+                    <input type="radio" name="xray" value={row.id} checked={row.id === START} />
+                    <span class="xray-title">{row.title}</span>
+                    <span class="xray-said">{row.line}</span>
+                </label>
+            ))
+        }
+    </fieldset>
+
+    <figure class="xray-figure" aria-label="Your server, with what the setup leaves on it">
+        <div class="xray-server">
+            <p class="xray-name">
+                <span class="mark"><DiagramGlyph name="server" /></span>
+                <span>Your server</span>
+            </p>
+            <div class="xray-body">
+                <div class="xray-docker" {...part("docker")}>
+                    <p class="xray-name">
+                        <span class="mark"><DiagramGlyph name="cog" /></span>
+                        <span>Docker</span>
+                    </p>
+                    <div class="xray-sandbox" {...part("sandbox")}>
+                        <p class="xray-name">
+                            <span class="mark"><DiagramGlyph name="sandbox" /></span>
+                            <span>Your sandbox</span>
+                            <code>intentic-sandbox</code>
+                        </p>
+                        <ul class="xray-volumes">
+                            {
+                                volumes.map((volume) => (
+                                    <li>
+                                        <span class="mark"><DiagramGlyph name={volume.glyph} /></span>
+                                        <span>
+                                            <span class="xray-holds">{volume.holds}</span>
+                                            <code>{volume.mount}</code>
+                                        </span>
+                                    </li>
+                                ))
+                            }
+                        </ul>
+                    </div>
+                    <p class="xray-own">Your own containers</p>
+                </div>
+                <div class="xray-side">
+                    <p class="xray-tool" {...part("tools")}>
+                        <span class="mark"><DiagramGlyph name="command" /></span>
+                        <span>ic <span class="xray-does">updates, moves, removes</span></span>
+                    </p>
+                    <p class="xray-tool" {...part("tools")}>
+                        <span class="mark"><DiagramGlyph name="link" /></span>
+                        <span>Machine agent <span class="xray-does">answers your browser</span></span>
+                    </p>
+                    <p class="xray-own xray-rest">Everything else you run</p>
+                </div>
+            </div>
+        </div>
+
+        {/* The one thing that crosses the server's edge, and it starts on the inside. */}
+        <div class="xray-out" {...part("link")}>
+            <span class="xray-wire" aria-hidden="true"></span>
+            <span class="xray-words">dials out, nothing listens</span>
+        </div>
+        <p class="xray-browser" {...part("link")}>
+            <span class="mark"><DiagramGlyph name="browsers" /></span>
+            <span>Your browser <span class="xray-does">through our relay, from anywhere</span></span>
+        </p>
+    </figure>
+</div>
+
+<style>
+    .xray {
+        display: grid;
+        gap: 1.25rem;
+    }
+    /* Stacked, the drawing leads and each line is its title alone until it is picked, so a press and what it lights are
+       on one phone screen. */
+    @media (max-width: 63.999rem) {
+        .xray-figure {
+            order: -1;
+        }
+        .xray .xray-line {
+            padding-block: 0.6rem;
+        }
+        .xray-line:not(:has(input:checked)) .xray-said {
+            display: none;
+        }
+    }
+    @media (max-width: 39.999rem) {
+        .xray-rest {
+            display: none;
+        }
+    }
+    @media (min-width: 64rem) {
+        .xray {
+            grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+            align-items: start;
+            gap: 3.5rem;
+        }
+    }
+
+    /* THE LINES: a list to pick from, each a title over its sentence, the picked one on the app's picked fill. */
+    .xray-lines {
+        display: grid;
+        gap: 0.25rem;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+    .xray-line {
+        position: relative;
+        display: grid;
+        padding: 0.85rem 1.1rem;
+        cursor: pointer;
+        border-radius: var(--ui-radius);
+        transition: background-color var(--motion-quick) var(--ease-smooth);
+    }
+    .xray-line:hover {
+        background: var(--ui-hover-wash);
+    }
+    .xray-line input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+    }
+    .xray-title {
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .xray-said {
+        font-size: var(--text-sm);
+        line-height: 1.5;
+        color: var(--color-muted);
+    }
+    .xray-line:has(input:checked) {
+        background: var(--role-picked-fill);
+        box-shadow: 0 0 0 1px var(--role-picked-ring);
+    }
+    .xray-line:has(input:checked) .xray-title {
+        color: var(--role-node-active-ink);
+    }
+    .xray-line:has(input:focus-visible) {
+        outline: 2px solid var(--role-node-rim-lit);
+        outline-offset: 2px;
+    }
+
+    /* THE SERVER. Parts sit inside each other as they do on the machine. */
+    .xray-figure {
+        min-width: 0;
+        margin: 0;
+        font-size: var(--text-sm);
+        line-height: 1.45;
+        color: var(--color-content);
+    }
+    .xray-figure code {
+        font-family: var(--font-mono);
+        font-size: var(--text-xs);
+        color: var(--color-subtle);
+        overflow-wrap: anywhere;
+    }
+    .xray-figure .mark {
+        --node-glyph-size: 1rem;
+        color: var(--color-muted);
+    }
+    .xray-name,
+    .xray-tool,
+    .xray-browser,
+    .xray-volumes > li {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.55rem;
+        min-width: 0;
+    }
+    .xray-name {
+        flex-wrap: wrap;
+        font-weight: var(--font-weight-medium);
+    }
+    .xray-name > :not(.mark) {
+        align-self: baseline;
+    }
+    .xray-name code {
+        margin-left: auto;
+        font-weight: var(--font-weight-normal);
+    }
+    .xray-server {
+        display: grid;
+        gap: 0.9rem;
+        padding: 1.1rem;
+        border-radius: calc(var(--role-group-radius) + 0.35rem);
+        background: var(--role-group-zone);
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+    }
+    .xray-body {
+        display: grid;
+        gap: 0.75rem;
+    }
+    @media (min-width: 40rem) {
+        .xray-body {
+            grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+        }
+    }
+    .xray-docker,
+    .xray-sandbox,
+    .xray-tool,
+    .xray-browser {
+        border: 1px solid var(--role-node-line);
+        background: var(--role-node-fill);
+        transition:
+            border-color var(--motion-base) var(--ease-smooth),
+            background-color var(--motion-base) var(--ease-smooth),
+            opacity var(--motion-base) var(--ease-smooth);
+    }
+    .xray-docker {
+        display: grid;
+        gap: 0.75rem;
+        padding: 0.9rem;
+        border-radius: var(--role-group-radius);
+        background: var(--role-group-lane-fill);
+    }
+    .xray-sandbox {
+        display: grid;
+        gap: 0.75rem;
+        padding: 0.9rem;
+        border-radius: var(--role-node-radius);
+    }
+    .xray-volumes {
+        display: grid;
+        gap: 0.6rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--color-line);
+    }
+    .xray-volumes > li > span:last-child {
+        display: flex;
+        flex: 1;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0 0.75rem;
+    }
+    /* Two across until the server is wide enough to stand them beside Docker. */
+    .xray-side {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
+    /* What else the server runs takes the room that is left, as it does on the machine. */
+    @media (min-width: 40rem) {
+        .xray-side {
+            grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+        }
+    }
+    .xray-tool,
+    .xray-browser {
+        padding: 0.7rem 0.85rem;
+        border-radius: var(--role-node-radius);
+    }
+    .xray-does {
+        display: block;
+        color: var(--color-muted);
+    }
+    /* The reader's own things: there before and after, so they are drawn plainly and never lit. */
+    .xray-own {
+        padding: 0.6rem 0.85rem;
+        color: var(--color-muted);
+        border: 1px dashed var(--color-line-strong);
+        border-radius: var(--role-node-radius);
+    }
+
+    /* THE LINE OUT, from the server's edge down to the browser. */
+    .xray-out {
+        display: flex;
+        align-items: center;
+        gap: 0.9rem;
+        padding-left: 2rem;
+        transition: opacity var(--motion-base) var(--ease-smooth);
+    }
+    .xray-wire {
+        position: relative;
+        width: 0.75rem;
+        height: 3rem;
+        flex: none;
+    }
+    .xray-wire::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 1px 50%;
+        border-left: var(--role-edge-weight-lit) solid var(--wire-ink, var(--role-edge));
+        transform: translateX(-50%);
+        transition: border-color var(--motion-base) var(--ease-smooth);
+    }
+    .xray-wire::after {
+        content: "";
+        position: absolute;
+        bottom: 2px;
+        left: 50%;
+        width: 7px;
+        height: 7px;
+        border-right: var(--role-edge-weight-lit) solid var(--wire-ink, var(--role-edge));
+        border-bottom: var(--role-edge-weight-lit) solid var(--wire-ink, var(--role-edge));
+        transform: translateX(-50%) rotate(45deg);
+    }
+    .xray-words {
+        color: var(--color-muted);
+    }
+
+    /* PICKED: a line lights its parts, and nothing else on the drawing moves. */
+    .xray:has([value="docker"]:checked) .xray-docker,
+    .xray:has([value="sandbox"]:checked) .xray-sandbox,
+    .xray:has([value="tools"]:checked) .xray-tool,
+    .xray:has([value="link"]:checked) .xray-browser {
+        border-color: var(--role-node-rim-lit);
+        background: var(--role-node-active-fill);
+    }
+    .xray:has([value="docker"]:checked) .xray-docker > .xray-name .mark,
+    .xray:has([value="sandbox"]:checked) .xray-sandbox .mark,
+    .xray:has([value="tools"]:checked) .xray-tool .mark,
+    .xray:has([value="link"]:checked) .xray-browser .mark {
+        color: var(--role-node-active-ink);
+    }
+    .xray:has([value="link"]:checked) .xray-out {
+        --wire-ink: var(--role-edge-lit);
+    }
+    .xray:has([value="link"]:checked) .xray-words {
+        color: var(--role-node-active-ink);
+    }
+    /* Removed: ours goes to an outline of where it stood, theirs stays exactly as it was. */
+    .xray:has([value="remove"]:checked) :is(.xray-sandbox, .xray-tool, .xray-browser) {
+        border-style: dashed;
+        background: transparent;
+    }
+    .xray:has([value="remove"]:checked) :is(.xray-sandbox, .xray-tool, .xray-browser, .xray-out) {
+        opacity: 0.32;
+    }
+    .xray:has([value="remove"]:checked) .xray-own {
+        color: var(--color-content);
+        border-style: solid;
+        background: var(--role-node-fill);
+    }
+</style>

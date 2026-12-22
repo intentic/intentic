@@ -1,0 +1,161 @@
+---
+/* WHO DOES WHAT TO A CLOUD SANDBOX (/cloud/): the machine is ours to run and what is in it is the reader's, drawn as two
+   sides reaching the same machine for different things. The reader's line goes into the sandbox; ours stops at the
+   machine around it. The limit is said in words under our side, and the privacy policy it links to says how we could
+   break it, which is where that belongs. Words from the policy's "What we host" (site-content/legal.ts). */
+import { cloudContent } from "@intentic/site-content/machines/cloud";
+import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import FigureGroup from "../FigureGroup.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+
+const { machine, inside, you, yours, us, ours, limit } = cloudContent.holds;
+const glyphs: DiagramGlyphName[] = ["folder", "message", "key", "capabilities"];
+---
+
+<figure class="holds" aria-label="Who reaches a cloud sandbox, and for what">
+    <div class="holds-flow">
+        <FigureNode glyph="user" title={you.title} tone="lit" class="holds-side">
+            <span class="holds-note">{you.line}</span>
+        </FigureNode>
+
+        <div class="holds-way holds-in">
+            <FigureWire tone="lit" />
+            <span>{yours}</span>
+        </div>
+
+        <FigureGroup ground="zone" glyph="cloud" title={machine.title} class="holds-machine">
+            <FigureGroup ground="wall" glyph="sandbox" title="Your sandbox" lit>
+                <ul class="holds-inside">
+                    {
+                        inside.map((item, index) => (
+                            <li>
+                                <span class="mark">
+                                    <DiagramGlyph name={glyphs[index] ?? "file"} />
+                                </span>
+                                <span>{item}</span>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </FigureGroup>
+            <p class="holds-note">{machine.detail}</p>
+        </FigureGroup>
+
+        <div class="holds-way holds-back">
+            <FigureWire class="holds-flip" />
+            <span>{ours}</span>
+        </div>
+
+        <div class="holds-side">
+            <FigureNode glyph="platform" title={us.title}>
+                <span class="holds-note">{us.line}</span>
+            </FigureNode>
+            <p class="holds-limit">{limit}</p>
+        </div>
+    </div>
+</figure>
+
+<style>
+    .holds {
+        margin: 0;
+        container: figure-flow / inline-size;
+    }
+    .holds-flow {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(8rem, 0.6fr) minmax(0, 1.7fr) minmax(8rem, 0.6fr) minmax(0, 1fr);
+        align-items: center;
+        gap: 0.9rem;
+    }
+    .holds-note {
+        font-size: var(--text-sm);
+        line-height: 1.5;
+        color: var(--color-muted);
+    }
+    .holds-inside {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem 1.25rem;
+        padding-block: 0.35rem;
+        font-size: var(--text-sm);
+        line-height: 1.5;
+    }
+    .holds-inside > li {
+        display: flex;
+        gap: 0.6rem;
+    }
+    .holds-inside .mark {
+        --node-glyph-size: 1rem;
+        color: var(--role-node-active-ink);
+    }
+    .holds-flow :global(.holds-machine) {
+        --group-pad: 1rem;
+    }
+    .holds-way {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        font-size: var(--text-sm);
+        text-align: center;
+        color: var(--color-muted);
+    }
+    .holds-way :global(.figure-wire) {
+        flex: none;
+        inline-size: 100%;
+    }
+    .holds-way :global(.holds-flip) {
+        transform: scaleX(-1);
+    }
+    /* Under our own node, where a reader who wonders what we see looks for it; out of the grid's centring. */
+    .holds-side {
+        position: relative;
+    }
+    .holds-limit {
+        margin-top: 0.6rem;
+        font-size: var(--text-sm);
+        line-height: 1.5;
+        color: var(--color-content);
+    }
+    @container figure-flow (max-width: 64rem) {
+        .holds-flow {
+            grid-template-columns: minmax(0, 1fr);
+            max-width: 32rem;
+        }
+        .holds-way {
+            flex-direction: row;
+            align-items: center;
+            padding-left: 1.5rem;
+        }
+        .holds-way :global(.figure-wire) {
+            --wire-length: 2rem;
+            align-self: center;
+            inline-size: 0.75rem;
+            block-size: 2rem;
+        }
+        .holds-way :global(.figure-wire)::before {
+            top: 0;
+            right: auto;
+            bottom: 0;
+            left: 50%;
+            border-top: 0;
+            border-left: var(--wire-weight) var(--wire-style) var(--wire-ink);
+            transform: translateX(-50%);
+        }
+        .holds-way :global(.figure-wire[data-head])::after {
+            top: auto;
+            right: auto;
+            bottom: 1px;
+            left: 50%;
+            transform: translateX(-50%) rotate(45deg);
+        }
+        .holds-way :global(.holds-flip) {
+            transform: scaleY(-1);
+        }
+    }
+    @container figure-flow (max-width: 20rem) {
+        .holds-inside {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+</style>

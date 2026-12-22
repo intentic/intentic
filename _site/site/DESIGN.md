@@ -212,6 +212,7 @@ On phones, stack the head, exhibit and action in reading order. Tiles drop to tw
 | `SectionHead` | Eyebrow (a back link with `eyebrowHref`, or an `eyebrow` slot), heading, lede, the (i) Tip, one action. | Band intros, the tour's stage heads. |
 | `PageHero` (`content/`) | An inner page's head: `SectionHead` at level 1 in the band shell, then jump links and the default slot (actions, a short answer). An `aside` slot stands a picture beside it, or with `split="even"` an exhibit as wide as the head. | Hand-built `page-hero` sections. |
 | `PageNext` (`content/`) | The foot of a page in a set: the next feature, comparison or guide, the loud conversion and the boring alternative. | Three hand-built "Next" sections. |
+| `ExitCards` (`content/`) | The ways on from a page as cards that are links: a glyph, where it goes, one line. `OtherMachines` fills it with the machines a page is not about. | /download/'s hand-built row. |
 | `FaqList` (`content/`) | The Ledger's rows: questions as native disclosures, one open at a time, anchors kept. | `ComparisonFaq`, pricing's open grid of answers. |
 | `Glyph` | A line icon, or the glyph on the app's tile plate. | `NavNiche` outside the nav, inline SVG icons. |
 | `Tip` | The hover card. | Paragraphs under cards, small-print notes. |

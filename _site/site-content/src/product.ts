@@ -19,9 +19,12 @@ export interface ProductShot extends ShotImage {
 // THE FOUR MACHINES a workspace can run on, as data: one source for the Product menu's strip, the footer and the
 // /where-it-runs/ hub, so a name or a price cannot say one thing in the bar and another on the page. Each option
 // answers the same questions, which is what lets the hub set them as one table: the questions once, as its column
-// heads, and a short value in each cell (five words or so; the detail is on the option's own page).
+// heads, and a short value in each cell (five words or so). The detail is on the option's own page, and each has one
+// (2026-12-22): until then the cloud and the server linked to their rows of the table, which answered nothing more.
 
 export const WHERE_IT_RUNS_PATH = "/where-it-runs/";
+export const CLOUD_PATH = "/cloud/";
+export const SERVER_PATH = "/server/";
 
 /** The setup screen opened on "a machine of mine": it hands out the one-line command with a setup code in it. */
 export const MINE_SETUP_URL = `${APP_URL}/setup?machine=mine`;
@@ -55,7 +58,7 @@ export const runOptions: readonly RunOption[] = [
         label: "Cloud sandbox",
         blurb: "No install",
         icon: "cloud",
-        href: `${WHERE_IT_RUNS_PATH}#cloud`,
+        href: CLOUD_PATH,
         whose: "Ours",
         price: `Free, or from $${PAID_TIERS[0]?.priceUsd}`,
         hours: `${FREE_TIER.monthlyHours} a month free`,
@@ -81,7 +84,7 @@ export const runOptions: readonly RunOption[] = [
         label: "Your server",
         blurb: "One command",
         icon: "server",
-        href: `${WHERE_IT_RUNS_PATH}#server`,
+        href: SERVER_PATH,
         whose: "A server you own or rent",
         price: "Free",
         hours: "None",

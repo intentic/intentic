@@ -33,7 +33,7 @@ const menuLinks = (label: string, section?: string): FooterLink[] => {
         return [];
     }
     const sections = section === undefined ? entry.sections : entry.sections.filter((candidate) => candidate.label === section);
-    return asLinks(sections.flatMap((candidate) => candidate.items));
+    return sections.flatMap((candidate) => [...asLinks(candidate.items), ...(candidate.compare === undefined ? [] : [candidate.compare])]);
 };
 const menuAction = (label: string): FooterLink[] => {
     const action = menu(label)?.action;

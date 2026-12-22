@@ -1,0 +1,339 @@
+---
+/* ONE DAY OF A CLOUD SANDBOX (/cloud/): what an awake hour is, drawn as the day it is spent in. Every bar is ten minutes
+   of the machine, its height and ink saying what it was doing: the reader is there, agents work alone, it waits out its
+   quiet minutes, or it sleeps. The moments that change it stand at their time, above and below the strip in turns, and
+   the totals under it are the same stretches summed (lib/cloud/cloud-day.ts), so the picture, the times and the figures
+   cannot disagree. On load the bars rise from midnight to midnight; everything a reader has to read is still.
+   Narrow: the strip keeps its place at the top and the moments are the list under it. */
+import { FREE_TIER } from "@intentic/constants";
+import { cloudContent, cloudDay } from "@intentic/site-content/machines/cloud";
+import { awakeMinutes, clock, DAY_MINUTES, dayTicks, duration, momentAt, TICK_MINUTES } from "../../../lib/cloud/cloud-day";
+import { held } from "../../../lib/design/copy-budgets";
+
+const { stretches } = cloudDay;
+const { title, caption, phases } = cloudContent.day;
+held("caption", caption, "CloudDay");
+
+const ticks = dayTicks(stretches);
+const awake = awakeMinutes(stretches);
+const asleep = DAY_MINUTES - awake;
+const daysFree = Math.floor((FREE_TIER.monthlyHours * 60) / awake);
+
+const moments = cloudDay.moments.map((moment, index) => {
+    held("title", moment.title, `CloudDay "${moment.id}"`);
+    held("line", moment.line, `CloudDay "${moment.id}"`);
+    const minute = momentAt(stretches, moment);
+    // The bar it stands at, so its line comes down to that bar's top.
+    const phase = ticks[Math.floor(minute / TICK_MINUTES)];
+    return { ...moment, minute, phase, side: index % 2 === 0 ? "over" : "under" };
+});
+
+const totals = [
+    { value: duration(awake), label: "awake", tone: "lit" },
+    { value: duration(asleep), label: "asleep", tone: "rest" },
+    { value: `${daysFree} days`, label: `like this in ${FREE_TIER.monthlyHours} free hours`, tone: "rest" },
+];
+const hours = [0, 6, 12, 18, 24];
+---
+
+<figure class="day frame" aria-labelledby="day-title">
+    <div class="day-head">
+        <p id="day-title" class="day-title">{title}</p>
+        <ul class="day-legend">
+            {
+                Object.entries(phases).map(([phase, label]) => (
+                    <li class="day-key">
+                        <span class="day-swatch" data-phase={phase} aria-hidden="true" />
+                        {label}
+                    </li>
+                ))
+            }
+        </ul>
+    </div>
+
+    <div class="day-stage">
+        <div class="day-strip" aria-hidden="true">
+            {ticks.map((phase, index) => <span class="day-tick" data-phase={phase} style={`--i: ${index}`} />)}
+        </div>
+        <div class="day-axis" aria-hidden="true">
+            {hours.map((hour) => <span style={`--at: ${hour / 24}`}>{clock((hour % 24) * 60)}</span>)}
+        </div>
+        <ol class="day-moments">
+            {
+                moments.map((moment) => (
+                    <li class="day-moment" data-side={moment.side} data-phase={moment.phase} style={`--at: ${moment.minute / DAY_MINUTES}`}>
+                        <time class="day-time" datetime={clock(moment.minute)}>
+                            {clock(moment.minute)}
+                        </time>
+                        <span class="day-what">{moment.title}</span>
+                        <span class="day-line">{moment.line}</span>
+                    </li>
+                ))
+            }
+        </ol>
+    </div>
+
+    <dl class="day-totals">
+        {
+            totals.map((total) => (
+                <div data-tone={total.tone}>
+                    <dt>{total.label}</dt>
+                    <dd class="tabular-nums">{total.value}</dd>
+                </div>
+            ))
+        }
+    </dl>
+    <figcaption class="day-caption">{caption}</figcaption>
+</figure>
+
+<style>
+    .day {
+        --strip-height: 7.5rem;
+        display: flex;
+        flex-direction: column;
+        margin: 0;
+        padding: 1.25rem;
+    }
+    @media (min-width: 40rem) {
+        .day {
+            padding: 1.75rem 2rem;
+        }
+    }
+
+    .day-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.75rem 2rem;
+    }
+    .day-title {
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .day-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem 1.25rem;
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+    }
+    /* On the baseline, where a bar stands on its axis. */
+    .day-key {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5rem;
+    }
+    .day-swatch {
+        width: 0.375rem;
+        height: calc(1rem * var(--phase-height));
+        min-height: 0.2rem;
+        border-radius: 1px;
+        background: var(--phase-ink);
+    }
+
+    /* THE FOUR STATES, each an ink and a height, so the strip reads without its colours. */
+    [data-phase="person"] {
+        --phase-ink: var(--series-1);
+        --phase-height: 1;
+    }
+    [data-phase="agents"] {
+        --phase-ink: var(--series-2);
+        --phase-height: 0.68;
+    }
+    [data-phase="idle"] {
+        --phase-ink: var(--series-5);
+        --phase-height: 0.36;
+    }
+    [data-phase="asleep"] {
+        --phase-ink: var(--color-line-strong);
+        --phase-height: 0.07;
+    }
+
+    .day-stage {
+        position: relative;
+        margin-top: 1.5rem;
+    }
+    .day-strip {
+        display: flex;
+        align-items: flex-end;
+        height: var(--strip-height);
+    }
+    /* The gaps that tell ten minutes from the next need bars wider than they are. */
+    @media (min-width: 48rem) {
+        .day-strip {
+            gap: 1px;
+        }
+    }
+    .day-tick {
+        flex: 1;
+        min-width: 0;
+        height: calc(100% * var(--phase-height));
+        border-radius: 1px 1px 0 0;
+        background: var(--phase-ink);
+        transform-origin: bottom;
+        transition: transform var(--motion-reveal) var(--ease-smooth) calc(var(--motion-draw) * var(--i) / 144);
+    }
+    @starting-style {
+        .day-tick {
+            transform: scaleY(0);
+        }
+    }
+    .day-axis {
+        position: relative;
+        height: 1.25rem;
+        margin-top: 0.5rem;
+        font-size: var(--text-xs);
+        color: var(--color-subtle);
+    }
+    .day-axis > span {
+        position: absolute;
+        left: calc(100% * var(--at));
+        transform: translateX(-50%);
+        font-variant-numeric: tabular-nums;
+    }
+    .day-axis > span:first-child {
+        transform: none;
+    }
+    .day-axis > span:last-child {
+        transform: translateX(-100%);
+    }
+
+    /* The smallest phones have room for midnight, noon and midnight. */
+    @media (max-width: 23.999rem) {
+        .day-axis > span:nth-child(even) {
+            display: none;
+        }
+    }
+
+    /* Narrow: a list, one moment a row, its time in a column of its own. */
+    .day-moments {
+        display: grid;
+        gap: 0.9rem;
+        margin-top: 1.25rem;
+    }
+    .day-moment {
+        display: grid;
+        grid-template-columns: 3.25rem minmax(0, 1fr);
+        align-items: baseline;
+        column-gap: 0.75rem;
+    }
+    .day-time {
+        font-size: var(--text-sm);
+        font-variant-numeric: tabular-nums;
+        color: var(--role-node-active-ink);
+    }
+    .day-what {
+        font-size: var(--text-title);
+        font-weight: var(--font-weight-medium);
+        color: var(--color-content);
+    }
+    .day-line {
+        grid-column: 2;
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+    }
+
+    /* Between: the same list in two columns, each read downwards. */
+    @media (min-width: 40rem) and (max-width: 71.999rem) {
+        .day-moments {
+            grid-template: repeat(4, auto) / repeat(2, minmax(0, 1fr));
+            grid-auto-flow: column;
+            column-gap: 2rem;
+        }
+    }
+
+    /* Wide: each moment hangs at its minute, over the strip and under it in turns, on a line down to its bar. */
+    @media (min-width: 72rem) {
+        .day-stage {
+            --label-height: 5.25rem;
+            padding-block: calc(var(--label-height) + 1rem) calc(var(--label-height) + 2rem);
+        }
+        .day-axis {
+            position: absolute;
+            inset-inline: 0;
+            top: calc(var(--label-height) + 1rem + var(--strip-height));
+        }
+        .day-moments {
+            display: block;
+            margin: 0;
+        }
+        .day-moment {
+            position: absolute;
+            left: calc(100% * var(--at));
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            width: 12rem;
+            height: var(--label-height);
+            padding-left: 0.7rem;
+        }
+        .day-moment::before {
+            content: "";
+            position: absolute;
+            left: 0;
+            width: 0;
+            border-left: var(--role-edge-weight) solid var(--role-edge);
+        }
+        .day-moment[data-side="over"] {
+            top: 0;
+        }
+        .day-moment[data-side="over"]::before {
+            top: 0.25rem;
+            height: calc(var(--label-height) + 0.75rem + var(--strip-height) * (1 - var(--phase-height)));
+        }
+        .day-moment[data-side="under"] {
+            bottom: 0;
+        }
+        .day-moment[data-side="under"]::before {
+            bottom: 0.5rem;
+            height: calc(var(--label-height) + 1.35rem);
+        }
+        .day-line {
+            max-width: 10rem;
+            line-height: 1.4;
+            text-wrap: balance;
+        }
+    }
+
+    .day-totals {
+        display: grid;
+        gap: 1rem 2rem;
+        margin-top: 1.5rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--color-line);
+    }
+    @media (min-width: 40rem) {
+        .day-totals {
+            grid-template-columns: repeat(3, auto);
+            justify-content: space-between;
+        }
+    }
+    .day-totals > div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.25rem 0.6rem;
+    }
+    .day-totals dt {
+        order: 2;
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+    }
+    .day-totals dd {
+        margin: 0;
+        font-size: var(--text-display-3);
+        line-height: var(--text-display-3--line-height);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .day-totals [data-tone="lit"] dd {
+        color: var(--role-node-active-ink);
+    }
+    .day-caption {
+        margin-top: 0.9rem;
+        font-size: var(--text-sm);
+        color: var(--color-muted);
+    }
+</style>

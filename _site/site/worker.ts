@@ -27,7 +27,7 @@ const countryOf = (request: Request): string | undefined => {
 const SCRIPTS: Record<string, string> = Object.fromEntries(Object.values(INSTALL_SCRIPTS).map((script) => [script.path, script.file]));
 
 // /product/<verb> became /features/<verb>, and the feature pages then became the docs pages below; kept since URLs,
-// unlike labels, get bookmarked elsewhere. "delegate" was the self-hosting page, which became the /where-it-runs/ hub.
+// unlike labels, get bookmarked elsewhere. "delegate" was the self-hosting page, which is /server/ now.
 const MOVED_VERBS: Record<string, string> = {
     orchestrate: "run",
     empower: "connect",
@@ -42,14 +42,14 @@ const MOVED_PAGES: Record<string, string> = {
     "/desk": "/",
     // The feature pages retired on 2026-12-21: Product became the things a reader gets (the machines, the devices, the
     // extensions), and each feature's address goes to the docs page that explains it. The index goes home, whose tour
-    // is the same four subjects. Self-hosting was a feature page before that; it is one of the hub's four machines.
+    // is the same four subjects. Self-hosting was a feature page before that; a reader's own server has a page again.
     "/features": "/",
     "/features/run": "/docs/parallel-agents/",
     "/features/connect": "/docs/capabilities/",
     "/features/automate": "/docs/automations/",
     "/features/review": "/docs/review/",
-    "/features/host": "/where-it-runs/",
-    "/product/delegate": "/where-it-runs/",
+    "/features/host": "/server/",
+    "/product/delegate": "/server/",
     // The /developers book became the docs' Build shelf (2026-12-21); its overview is the shelf's first page.
     "/developers": "/docs/build/",
     "/developers/build": "/docs/build/extension/",

@@ -12,7 +12,7 @@ import { chromium } from "playwright";
 
 const MARKETING = [
     "/", "/pricing/",
-    "/download/", "/where-it-runs/", "/os/", "/phone/", "/watch/", "/extensions/", "/about/", "/benchmarks/", "/compare/",
+    "/cloud/", "/download/", "/server/", "/where-it-runs/", "/os/", "/phone/", "/watch/", "/extensions/", "/about/", "/benchmarks/", "/compare/",
     "/compare/cursor/", "/guides/", "/guides/run-multiple-coding-agents-in-parallel/", "/facts/", "/blog/",
 ];
 

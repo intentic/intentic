@@ -1,6 +1,4 @@
 ---
-import { installScriptUrl } from "@intentic/constants";
-import { DEMO_PATH } from "@intentic/site-content/site";
 import { type ProductShot, runOptions, type RunOptionId, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Footer from "../components/Footer.astro";
@@ -15,9 +13,9 @@ import type { GlyphName } from "../lib/navIcons";
 import { COLUMN_SIZES } from "../lib/shots";
 
 /* THE HUB FOR ONE DECISION: which machine a workspace runs on, made before the sign-in. Four machines in one table,
-   the questions once as its column heads and a short answer in each cell, then what holds on all of them. It took in
-   the old self-hosting feature page (/features/host/ redirects here): a server of yours is one of the four, not a
-   feature. What our platform holds is drawn once, on /docs/architecture/, and linked from here. */
+   the questions once as its column heads and a short answer in each cell, then what holds on all of them. It compares
+   and nothing else: each machine's name opens its own page (/cloud/, /download/, /server/, /os/), which teaches it and
+   says what it leaves on a computer. What our platform holds is drawn once, on /docs/architecture/, linked from here. */
 
 const glyphOf = { cloud: "cloud", desktop: "desktop", server: "server", os: "os" } as const satisfies Record<RunOptionId, GlyphName>;
 
@@ -51,14 +49,6 @@ const everywhere: { glyph: DiagramGlyphName; title: string; line: string; href?:
     { glyph: "server", title: "Moves between machines", line: "It keeps its address, name and history.", href: "/docs/move-sandbox/" },
     { glyph: "lock", title: "No open ports", line: "Outbound only, over a private tunnel." },
 ];
-
-/* WHAT THE INSTALL DOES on a machine of yours, as consequences rather than components: the whole inventory. */
-const consequences = [
-    { title: "Installs Docker if missing", body: "It asks first: the only step needing admin rights." },
-    { title: "One container, three volumes", body: "Your files, your history and its storage; nothing else." },
-    { title: "One outbound connection", body: "No port opened, no firewall rule added." },
-    { title: "One command removes it", body: "The container, the volumes and the connection." },
-];
 ---
 
 <BaseLayout breadcrumbs={[{ name: "Where it runs", path: WHERE_IT_RUNS_PATH }]}>
@@ -90,7 +80,7 @@ const consequences = [
                                 <th scope="row">
                                     <span class="flex items-center gap-3">
                                         <Glyph name={glyphOf[option.id]} size="sm" />
-                                        {option.label}
+                                        <a href={option.href} class="hover:text-link hover:underline">{option.label}</a>
                                     </span>
                                 </th>
                                 {columns.map((column) => (
@@ -166,32 +156,6 @@ const consequences = [
                     ))
                 }
             </dl>
-        </Band>
-
-        <Band ground="plain" labelledby="install-heading">
-            <SectionHead
-                slot="head"
-                id="install-heading"
-                heading="What the install does on a machine of yours"
-                lede="The desktop app and the pasted command run the same script."
-            />
-            {/* The whole inventory in one row, each a rule and its words: a different shape from the grid above. */}
-            <ol class="grid max-w-6xl gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
-                {
-                    consequences.map((item) => (
-                        <li class="border-t border-line-strong pt-4">
-                            <h3 class="text-base font-semibold text-content">{item.title}</h3>
-                            <p class="mt-1 text-sm text-muted">{item.body}</p>
-                        </li>
-                    ))
-                }
-            </ol>
-            <p class="mt-10 flex max-w-6xl flex-wrap gap-x-6 gap-y-2 text-sm">
-                <a href={installScriptUrl("sh")} class="text-link hover:underline">Read the install script</a>
-                <a href={installScriptUrl("cleanup")} class="text-link hover:underline">Read the removal script</a>
-                <a href="/docs/docker/" class="text-link hover:underline">Everything it creates, named</a>
-                <a href={DEMO_PATH} class="text-link hover:underline">Or look around a sample workspace first</a>
-            </p>
         </Band>
     </main>
     <Footer />

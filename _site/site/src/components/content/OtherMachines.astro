@@ -1,0 +1,30 @@
+---
+/* THE OTHER THREE MACHINES, at the foot of a machine's own page: a reader who finds this one is not theirs goes across to
+   the one that is, or to the table that sets all four side by side. From `runOptions`, so a card cannot name a machine or
+   its terms differently from the menu and the table. */
+import { runOptions, type RunOptionId, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
+import Band from "../kit/Band.astro";
+import SectionHead from "../kit/SectionHead.astro";
+import ExitCards from "./ExitCards.astro";
+
+interface Props {
+    /** The machine this page is about. */
+    current: RunOptionId;
+    heading: string;
+}
+
+const { current, heading } = Astro.props;
+const glyphs = { cloud: "cloud", desktop: "desktop", server: "server", os: "os" } as const satisfies Record<RunOptionId, DiagramGlyphName>;
+const exits = [
+    ...runOptions
+        .filter((option) => option.id !== current)
+        .map((option) => ({ glyph: glyphs[option.id], title: option.label, body: option.asks, href: option.href })),
+    { glyph: "compare" as const, title: "Compare all four", body: "Price, hours and what each asks", href: WHERE_IT_RUNS_PATH },
+];
+---
+
+<Band ground="plain" labelledby="machines-heading">
+    <SectionHead slot="head" id="machines-heading" heading={heading} />
+    <ExitCards exits={exits} />
+</Band>

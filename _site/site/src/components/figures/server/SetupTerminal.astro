@@ -1,0 +1,105 @@
+---
+/* THE SETUP, AS THE TERMINAL PRINTS IT (/server/): the command, then every line a reader will see before their sandbox
+   answers, in `ic`'s own words and grid (docs/ops/cli-output-protocol.md; `server-setup.test.ts` holds the words to
+   the source). It stands beside the button, so somebody deciding whether to paste a script knows what it does first.
+   It is text, not a picture: it can be selected, and the Markdown mirror keeps it. */
+import { SETUP_COMMAND, setupRun } from "@intentic/site-content/machines/server";
+import Window from "../../Window.astro";
+import { glyphSvg } from "../../../lib/diagram-glyphs";
+
+const tick = glyphSvg("check", "term-tick");
+---
+
+<figure class="term-figure">
+    <Window>
+        <div class="term">
+            <p class="term-command"><span class="term-prompt" aria-hidden="true">$</span><span>{SETUP_COMMAND}</span></p>
+            <ul class="term-steps" aria-label="Before it starts">
+                {
+                    setupRun.before.map((step) => (
+                        <li>
+                            <span class="mark" set:html={tick} />
+                            {step}
+                        </li>
+                    ))
+                }
+            </ul>
+            <p class="term-header">{setupRun.header}</p>
+            <p class="term-dim">{setupRun.promise}</p>
+            <ol class="term-steps" aria-label="What the setup does">
+                {
+                    setupRun.steps.map((step, index) => (
+                        <li>
+                            <span class="mark" set:html={tick} />
+                            <span class="term-number">{index + 1}</span>
+                            {step}
+                        </li>
+                    ))
+                }
+            </ol>
+            <p class="term-ending">
+                <span class="mark" set:html={tick} />
+                <strong>{setupRun.ending}</strong>
+            </p>
+            <p class="term-address">{setupRun.address}</p>
+            <p class="term-dim term-next">{setupRun.next}</p>
+        </div>
+    </Window>
+</figure>
+
+<style>
+    .term-figure {
+        min-width: 0;
+        margin: 0;
+    }
+    .term {
+        padding: 1.25rem 1.25rem 1.5rem;
+        font-family: var(--font-mono);
+        font-size: 0.8125rem;
+        line-height: 1.75;
+        color: var(--color-content);
+        background: var(--role-code-fill);
+    }
+    .term-command {
+        display: flex;
+        gap: 0.75ch;
+        overflow-wrap: anywhere;
+    }
+    .term-prompt {
+        color: var(--role-node-active-ink);
+    }
+    .term-steps {
+        margin-top: 0.6rem;
+    }
+    .term-steps > li,
+    .term-ending {
+        display: flex;
+        gap: 1.25ch;
+    }
+    .term :global(.term-tick) {
+        display: block;
+        width: 0.8rem;
+        height: 0.8rem;
+        color: var(--color-success);
+    }
+    .term-number,
+    .term-dim {
+        color: var(--color-subtle);
+    }
+    .term-header {
+        margin-top: 0.9rem;
+        font-weight: var(--font-weight-semibold);
+    }
+    .term-ending {
+        margin-top: 0.9rem;
+    }
+    /* The three lines under the verdict hang under its first word, as ic sets them. */
+    .term-address,
+    .term-next {
+        padding-left: calc(0.8rem + 1.25ch);
+    }
+    .term-address {
+        color: var(--role-node-active-ink);
+        overflow-wrap: anywhere;
+    }
+</style>

@@ -269,6 +269,16 @@ const SHOTS: Shot[] = [
         settleMs: 1400,
         storage: CHAT_TUCKED,
     },
+    // One of those machines on its own page: the build server with every sandbox on it, its memory and its disk. The
+    // Your server page's picture of what a reader gets in place of a terminal. The card and the switches on its side.
+    {
+        name: "server-machine",
+        path: `${inDemo(pages.devices())}?device=build-box`,
+        waitFor: "text=614 GiB of",
+        settleMs: 1400,
+        storage: CHAT_TUCKED,
+        region: ['div:has(> .ui-card:has-text("614 GiB of"))'],
+    },
 
     // THE FEATURE PAGES' BLOCKS: drawn whole in the page's column, so their shapes are their content's.
     // The board on a phone: the same app, its own shell.

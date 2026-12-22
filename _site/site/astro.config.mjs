@@ -6,7 +6,7 @@ import { compareHref, comparePages } from "@intentic/site-content/compare";
 import { docsBook, docsHref } from "@intentic/site-content/docs";
 import { guidePages, guidesHref } from "@intentic/site-content/guides";
 import { landingContent } from "@intentic/site-content/landing";
-import { addOns, runOptions } from "@intentic/site-content/product";
+import { addOns, runOptions, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
 import { referenceBook, referenceHref, referencePages } from "@intentic/site-content/reference";
 import { ORG_NAME, SITE_URL } from "@intentic/site-content/site";
 import { PAID_TIERS } from "@intentic/constants";
@@ -155,6 +155,8 @@ export default defineConfig({
                     p === "/blog/" ||
                     p.startsWith("/blog/") ||
                     p === "/where-it-runs/" ||
+                    p === "/cloud/" ||
+                    p === "/server/" ||
                     p === "/download/" ||
                     p === "/os/"
                 ) {
@@ -188,7 +190,7 @@ export default defineConfig({
                 sections: [
                     { label: "Overview", paths: ["/", "/facts/", "/benchmarks/", "/about/", "/pricing/"] },
                     { label: "Guides", paths: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))] },
-                    { label: "Start and compare", paths: ["/download/", compareHref("")] },
+                    { label: "Start and compare", paths: [...runOptions.map((option) => option.href), WHERE_IT_RUNS_PATH, compareHref("")] },
                     // Every docs page, shelf by shelf, then the API reference beside the Build shelf.
                     ...docsMap,
                     { label: "Sandbox HTTP API", paths: ["/api/"] },
@@ -197,8 +199,8 @@ export default defineConfig({
             sections: [
                 // /about/ sits under Overview, not Optional: it answers "who's behind this" for a young domain.
                 { label: "Overview", paths: ["/", "/facts/", "/benchmarks/", "/about/"] },
-                // What a reader can get: the four machines (their pages, once each) and what can be added to a running sandbox.
-                { label: "Product", paths: [...new Set([...runOptions, ...addOns].map((item) => item.href.replace(/#.*$/u, "")))] },
+                // What a reader can get: the four machines, the table that compares them, and what can be added to a running sandbox.
+                { label: "Product", paths: [...runOptions.map((option) => option.href), WHERE_IT_RUNS_PATH, ...addOns.map((addOn) => addOn.href)] },
                 // Guides sit above Compare: they answer what a reader asks before knowing this product exists.
                 { label: "Guides", paths: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))] },
                 { label: "Compare", paths: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug))] },

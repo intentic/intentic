@@ -5,6 +5,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import Footer from "../components/Footer.astro";
 import Nav from "../components/Nav.astro";
 import ExternalIcon from "../components/ExternalIcon.astro";
+import ExitCards from "../components/content/ExitCards.astro";
 import PageHero from "../components/content/PageHero.astro";
 import Band from "../components/kit/Band.astro";
 import SectionHead from "../components/kit/SectionHead.astro";
@@ -165,20 +166,7 @@ const exits: { glyph: DiagramGlyphName; title: string; body: string; href: strin
 
         <Band ground="plain" labelledby="elsewhere-heading">
             <SectionHead slot="head" id="elsewhere-heading" heading="Not installing on this computer?" />
-            <div class="grid gap-(--tile-gap) md:grid-cols-2 xl:grid-cols-4">
-                    {
-                        exits.map((exit) => (
-                            <a href={exit.href} class="exit card group flex items-center gap-4 p-5 no-underline">
-                                <span class="niche niche-sm" set:html={glyphSvg(exit.glyph, "h-5 w-5")} />
-                                <span class="min-w-0 flex-1">
-                                    <span class="block font-sans text-base text-content">{exit.title}</span>
-                                    <span class="block text-sm text-muted">{exit.body}</span>
-                                </span>
-                                <span class="exit-arrow" set:html={glyphSvg("arrow", "h-4 w-4")} />
-                            </a>
-                        ))
-                    }
-            </div>
+            <ExitCards exits={exits} />
         </Band>
     </main>
     <Footer />
@@ -244,23 +232,5 @@ const exits: { glyph: DiagramGlyphName; title: string; body: string; href: strin
     }
     .strip > li {
         background-color: var(--color-card);
-    }
-
-    .exit-arrow {
-        flex: none;
-        color: var(--color-subtle);
-        transition:
-            color 0.2s ease,
-            transform 0.2s ease;
-    }
-    .exit:hover .exit-arrow,
-    .exit:focus-visible .exit-arrow {
-        color: var(--color-link);
-        transform: translateX(3px);
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .exit-arrow {
-            transition: none;
-        }
     }
 </style>

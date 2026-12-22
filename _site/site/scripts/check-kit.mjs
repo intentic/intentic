@@ -82,7 +82,9 @@ try {
     }
     // The page families on the kit's parts (DESIGN.md, "Actions" and "Materials and depth"): every head a PageHero, no
     // corners on a repeated tile, the download button still narrowed by the page's script, every set ending on PageNext.
-    const [pricing, download, compareIndex, guidesIndex] = await Promise.all(["/pricing/", "/download/", "/compare/", "/guides/"].map(render));
+    const [pricing, download, cloud, ownServer, compareIndex, guidesIndex] = await Promise.all(
+        ["/pricing/", "/download/", "/cloud/", "/server/", "/compare/", "/guides/"].map(render),
+    );
     const firstOf = (page, prefix) => new RegExp(`href="(${prefix}[a-z0-9-]+/)"`).exec(page)?.[1];
     const [comparison, guide] = await Promise.all(
         [firstOf(compareIndex, "/compare/"), firstOf(guidesIndex, "/guides/")].map((path) => {
@@ -93,6 +95,8 @@ try {
     for (const [name, page] of [
         ["/pricing/", pricing],
         ["/download/", download],
+        ["/cloud/", cloud],
+        ["/server/", ownServer],
         ["a comparison", comparison],
         ["a guide", guide],
     ]) {
@@ -121,6 +125,8 @@ try {
         ["/pricing/", pricing],
         ["/download/", download],
         ["/benchmarks/", benchmarks],
+        ["/cloud/", cloud],
+        ["/server/", ownServer],
         ["/where-it-runs/", hub],
     ]) {
         const bandTags = [...main(page).matchAll(/<section\b[^>]*>/g)].map((tag) => tag[0]);

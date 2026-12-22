@@ -64,7 +64,20 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
                                         <div class="menu-rows" style={`--menu-cols:${entry.sections.length}`}>
                                             {entry.sections.map((section) => (
                                                 <div class="menu-section">
-                                                    {section.label && <div class="eyebrow eyebrow-bare menu-section-label">{section.label}</div>}
+                                                    {section.label && (
+                                                        <div class="menu-section-head">
+                                                            <div class="eyebrow eyebrow-bare menu-section-label">{section.label}</div>
+                                                            {section.compare && (
+                                                                <a
+                                                                    href={section.compare.href}
+                                                                    class="menu-section-compare"
+                                                                    aria-current={section.compare.href === currentPath ? "page" : undefined}
+                                                                >
+                                                                    {section.compare.label}
+                                                                </a>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                     <ul>
                                                         {section.items.map((item) => (
                                                             <li>
@@ -762,8 +775,22 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
         grid-template-columns: repeat(var(--menu-cols, 1), minmax(17rem, 1fr));
         gap: 1.5rem;
     }
-    .menu-section-label {
-        margin: 0.4rem 0 0.4rem 0.6rem;
+    .menu-section-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 1rem;
+        margin: 0.4rem 1.1rem 0.4rem 0.6rem;
+    }
+    .menu-section-compare {
+        font-size: var(--text-sm);
+        color: var(--color-link);
+        text-decoration: none;
+    }
+    .menu-section-compare:hover,
+    .menu-section-compare[aria-current="page"] {
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
     }
     .menu-section ul {
         display: grid;

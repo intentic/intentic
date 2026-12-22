@@ -1,0 +1,33 @@
+---
+/* THE START, under a machine page's heading: the one thing to press, a way to look first, and the three facts that
+   settle whether to press it. The facts are short enough to stand in a row and wrap as whole pieces. */
+import { held } from "../../lib/design/copy-budgets";
+import ExternalIcon from "../ExternalIcon.astro";
+import Point from "../Point.astro";
+
+interface Props {
+    primary: { label: string; href: string };
+    secondary: { label: string; href: string; external?: boolean };
+    facts: readonly string[];
+}
+
+const { primary, secondary, facts } = Astro.props;
+held("action", primary.label, "HeroStart");
+held("action", secondary.label, "HeroStart");
+---
+
+<div class="mt-8 flex flex-wrap items-center gap-4">
+    <a href={primary.href} class="btn btn-primary">{primary.label}</a>
+    <a
+        href={secondary.href}
+        class="btn btn-secondary"
+        target={secondary.external ? "_blank" : undefined}
+        rel={secondary.external ? "noopener" : undefined}
+    >
+        {secondary.label}
+        {secondary.external && <ExternalIcon />}
+    </a>
+</div>
+<ul class="mt-6 flex flex-wrap gap-x-7 gap-y-2">
+    {facts.map((fact) => <Point class="text-base text-muted">{fact}</Point>)}
+</ul>

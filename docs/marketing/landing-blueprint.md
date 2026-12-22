@@ -363,14 +363,17 @@ agent starts in plan mode). Over 90 days they drew 15 to 75 views each and opene
   Intentic OS: `runOptions` in `site-content/src/product.ts`) and **Add to it** (the Android and Wear OS
   apps, the Extensions gallery: `addOns`). The panel's one action is the live demo, which is the workspace
   itself.
+- **Each machine has a page of its own** (2026-12-22): `/cloud/`, `/download/`, `/server/` and `/os/`. Until then
+  the cloud and the server opened their rows of the `/where-it-runs/` table, which named a price and a button and
+  answered nothing else. `/where-it-runs/` compares the four and is reached by "Compare all four" in the menu.
 - **What the workspace does** is the home page's `#verbs` tour, one line and one screen per subject, each
   linking the docs page that explains it (Parallel agents, Connections, Automations, Review & land) and
   named as that page is.
 - **The screens and figures** the feature pages held moved into those docs pages (`DocsShot.astro` frames
   a capture at the prose column's width). The platform-boundary figure was dropped, not moved: "every
   credential stays in your sandbox" is not true as drawn (docs/capabilities, "Where the credentials live").
-- **Old addresses** `/features/<verb>/` and `/product/<verb>/` redirect to those docs pages, and
-  `/features/` to the home page (`_site/site/worker.ts`).
+- **Old addresses** `/features/<verb>/` and `/product/<verb>/` redirect to those docs pages,
+  `/features/host/` to `/server/`, and `/features/` to the home page (`_site/site/worker.ts`).
 
 Rules that still hold for the tour and the docs' screens:
 

@@ -1,0 +1,73 @@
+---
+import { cloudContent, cloudStart } from "@intentic/site-content/machines/cloud";
+import { CLOUD_PATH, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
+import { DEMO_PATH, HOSTED_START_URL } from "@intentic/site-content/site";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Footer from "../components/Footer.astro";
+import Nav from "../components/Nav.astro";
+import FaqList from "../components/content/FaqList.astro";
+import HeroStart from "../components/content/HeroStart.astro";
+import OtherMachines from "../components/content/OtherMachines.astro";
+import PageHero from "../components/content/PageHero.astro";
+import CloudDay from "../components/figures/cloud/CloudDay.astro";
+import CloudHolds from "../components/figures/cloud/CloudHolds.astro";
+import CloudHours from "../components/figures/cloud/CloudHours.astro";
+import Band from "../components/kit/Band.astro";
+import Flow from "../components/kit/Flow.astro";
+import SectionHead from "../components/kit/SectionHead.astro";
+
+/* THE CLOUD SANDBOX: the machine for a reader who has none, or none that stays on. One idea carries the page, the awake
+   hour: the day under the hero shows when a machine is awake and what wakes it, and the hours further down turn days
+   like it into a size. Copy and its sources are @intentic/site-content/machines/cloud; the plans' conditions stay on /pricing/. */
+
+const words = cloudContent;
+const faq = words.faq.map((item) => ({ question: item.question, answer: item.answer.join(" ") }));
+---
+
+<BaseLayout
+    breadcrumbs={[
+        { name: "Where it runs", path: WHERE_IT_RUNS_PATH },
+        { name: words.eyebrow, path: CLOUD_PATH },
+    ]}
+    faq={faq}
+>
+    <Nav />
+    <main class="flex-1">
+        <PageHero eyebrow={words.eyebrow} heading={words.heading} sub={words.sub}>
+            <HeroStart
+                primary={{ label: words.start, href: HOSTED_START_URL }}
+                secondary={{ label: "Try the demo", href: DEMO_PATH }}
+                facts={words.facts}
+            />
+        </PageHero>
+
+        {/* The hero's claim, shown: no heading of its own, since the page's is what it proves. */}
+        <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-(--band-pad)" aria-labelledby="day-title">
+            <CloudDay />
+        </section>
+
+        <Band ground="plain" labelledby="first-heading">
+            <SectionHead slot="head" id="first-heading" heading={words.first.heading} />
+            <Flow nodes={cloudStart} caption={words.first.caption} />
+        </Band>
+
+        <Band ground="wall" labelledby="hours-heading">
+            <SectionHead slot="head" id="hours-heading" heading={words.hours.heading} lede={words.hours.lede} action={words.hours.terms} />
+            <CloudHours />
+        </Band>
+
+        <Band ground="plain" labelledby="holds-heading">
+            <SectionHead slot="head" id="holds-heading" heading={words.holds.heading} lede={words.holds.lede} action={words.holds.more} />
+            <CloudHolds />
+        </Band>
+
+        <Band ground="plain" labelledby="faq-heading">
+            <SectionHead slot="head" id="faq-heading" heading="Before you start one" />
+            <FaqList items={words.faq} groupId="cloud-faq" />
+            <a href={HOSTED_START_URL} class="btn btn-primary mt-10">{words.start}</a>
+        </Band>
+
+        <OtherMachines current="cloud" heading="Rather use a machine of yours?" />
+    </main>
+    <Footer />
+</BaseLayout>
