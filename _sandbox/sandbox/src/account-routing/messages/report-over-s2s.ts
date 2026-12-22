@@ -8,7 +8,8 @@ import { type S2sContactBootstrapAnswer, S2sContactBootstrapAnswerSchema, S2sGra
 import type { Logger } from "pino";
 import { z } from "zod";
 import { opt } from "../../opt.js";
-import type { ContactRow } from "../../s2s/contacts/contacts-store.js";
+import { follow, hold } from "../../s2s/contacts/contact-whereabouts.js";
+import { contactOf, type ContactRow } from "../../s2s/contacts/contacts-store.js";
 import { firstSettle, watchSettles } from "../../s2s/messages/first-settle.js";
 import type { S2sFetch } from "../../s2s/messages/outbox.js";
 import type { S2s } from "../../s2s/s2s-service.js";
@@ -78,13 +79,15 @@ const askIntroduction = async (deps: ReportOverS2sDeps, target: RouteTarget, doc
     }
 };
 
-// The contact the introduction's answer makes, or extends with what it said it grants; undefined for a contact here in any
-// other state than accepted, which is left as it is.
+// The contact the introduction's answer makes, or extends with what it said it grants, followed to where it is now;
+// undefined for a contact here in any other state than accepted, which is left as it is.
 const fileIntroduced = async (deps: ReportOverS2sDeps, resolved: Extract<ResolvedAddress, { ok: true }>, answer: S2sContactBootstrapAnswer): Promise<ContactRow | undefined> => {
     const { core } = deps.s2s;
-    const held = (await core.deps.store.list()).find(
-        (row) => row.scope.kind === "sandbox" && (row.address === resolved.address || row.document.fingerprint === resolved.document.fingerprint),
-    );
+    const known = contactOf(await core.deps.store.list(), resolved.document, { kind: "sandbox" });
+    const held =
+        known === undefined
+            ? await core.deps.store.find(resolved.address, { kind: "sandbox" })
+            : await follow(core.deps, known, resolved.document, { address: resolved.address, named: true });
     // The platform named the target and where it is, and the document served there names it (introduce, below).
     const vouchedSandbox = resolved.document.sandbox;
     if (held === undefined) {
@@ -102,8 +105,12 @@ const fileIntroduced = async (deps: ReportOverS2sDeps, resolved: Extract<Resolve
             }),
         );
     }
-    const vouched = held.document.fingerprint === resolved.document.fingerprint ? vouchedSandbox : held.vouchedSandbox;
-    return held.state === "accepted" ? core.deps.store.change(held.id, (row) => core.touch(row, { theirGrants: answer.grants, ...opt("vouchedSandbox", vouched) })) : undefined;
+    if (known === undefined) {
+        // Another key where a contact was: whether it is the same sandbox is a person's to say.
+        await hold(core.deps, held, resolved.document);
+        return undefined;
+    }
+    return held.state === "accepted" ? core.deps.store.change(held.id, (row) => core.touch(row, { theirGrants: answer.grants, vouchedSandbox })) : undefined;
 };
 
 // The first report to a target with no contact for it: confirmed at its own address, introduced, and filed; or why not yet.

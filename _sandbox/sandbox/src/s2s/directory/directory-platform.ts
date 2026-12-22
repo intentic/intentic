@@ -59,6 +59,15 @@ export const ingressDirectory = (config: Config): DirectoryPlatform | undefined 
     };
 };
 
+/** Where the directory holds a card for a key: each card's address, to be confirmed at that address before it is believed. */
+export const listedAtOf =
+    (platform: Pick<DirectoryPlatform, "search"> | undefined) =>
+    async (fingerprint: string): Promise<readonly string[]> => {
+        const answer = await platform?.search({ fingerprint, limit: 1 });
+        // A platform from before this filter answers whoever it likes: only this key's own card counts.
+        return answer?.kind === "ok" ? answer.data.entries.filter((entry) => entry.card.fingerprint === fingerprint).map((entry) => entry.card.address) : [];
+    };
+
 // The directory of a platform this sandbox is listed on besides its home (api-contract ingress `listedAnnounce`,
 // `listedWithdraw`): no connect token, the card with its identity document, or a signed withdraw, being the whole proof.
 // A 404 from either means that platform holds no row pinned to this identity.

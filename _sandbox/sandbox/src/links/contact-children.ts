@@ -4,7 +4,7 @@ import type { Logger } from "pino";
 import type { ChildActionResult, ChildSpawnResult } from "../agent/subagents/children.js";
 import { opt } from "../opt.js";
 import { contactServerName } from "../s2s/contacts/contact-mounts.js";
-import type { ContactRow } from "../s2s/contacts/contacts-store.js";
+import { type ContactRow, namesOf } from "../s2s/contacts/contacts-store.js";
 import { askedOf, type AskedChild, type Live, RETURNED_KEPT, type StoredChild } from "./linked-children-store.js";
 import type { Destination } from "./linked-destinations.js";
 
@@ -49,7 +49,8 @@ const givingTasks = async (sends: ContactSends, conversationId: string): Promise
 type Refused = Extract<Destination, { readonly refused: string }>;
 
 /**
- * The contact `to` names among those a conversation may use. Exactly: its id, or its address. By a bare name (its name,
+ * The contact `to` names among those a conversation may use. Exactly: its id, its key, or its address, one it had before it
+ * moved included. By a bare name (its name,
  * or its server's name) only while the name is no one else's: when it also names a contact of another sandbox (another
  * key), the hand-over is refused as ambiguous, so no contact can name itself into another's place. Among one sandbox's
  * contacts, a hand-over as the person takes their own before the sandbox's. Undefined for none, which falls back to the
@@ -64,7 +65,7 @@ const contactNamed = async (
     const wanted = to.trim().toLowerCase();
     const preferred = (rows: readonly ContactRow[]): ContactRow | undefined => rows.find((row) => row.scope.kind === prefer) ?? rows[0];
     const giving = await givingTasks(sends, conversationId);
-    const exact = giving.filter((row) => row.id === to.trim() || row.address === wanted);
+    const exact = giving.filter((row) => row.id === to.trim() || row.address === wanted || namesOf(row, giving).includes(wanted));
     if (exact.length > 0) {
         return preferred(exact);
     }

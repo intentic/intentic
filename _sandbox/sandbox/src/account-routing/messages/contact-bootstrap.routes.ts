@@ -6,11 +6,11 @@ import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { readBoundedJson } from "../../http/bounded-body.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
-import { opt } from "../../opt.js";
 import { confirmAtAddress, postedDocumentProblem } from "../../s2s/contacts/contact-confirm.js";
 import { grantsFor } from "../../s2s/contacts/contact-view.js";
 import type { ContactsCore } from "../../s2s/contacts/contacts.js";
-import type { ContactRow } from "../../s2s/contacts/contacts-store.js";
+import { follow, hold } from "../../s2s/contacts/contact-whereabouts.js";
+import { contactOf, type ContactRow } from "../../s2s/contacts/contacts-store.js";
 import { type AdmitRoute, routeAdmissionOf } from "../admit-route.js";
 
 // THE INTRODUCTION: reports between one owner's sandboxes never needed a
@@ -38,10 +38,12 @@ const documentProblem = (document: SandboxIdentity, ours: SandboxIdentity, pass:
     postedDocumentProblem(document, ours) ??
     (document.sandbox === pass.from ? undefined : refusal(403, "unconfirmed", `that identity is ${document.sandbox}, not ${pass.from}, the sandbox the pass names`));
 
-// The contact the introduction files or extends; a blocked one is answered as if it were taken, and keeps nothing. The
-// pass names the sandbox, so the contact records it as vouched (contacts-store.ts vouchedSandboxOf) where it holds that key.
+// The contact the introduction files or extends: the one pinned to that key, followed to where it is now; a blocked one is
+// answered as if it were taken, and keeps nothing. The pass names the sandbox, so the contact records it as vouched
+// (contacts-store.ts vouchedSandboxOf). Another key at a contact's address is held for a person, as it is everywhere.
 const filed = async (core: ContactsCore, address: string, document: SandboxIdentity): Promise<ContactRow | BootstrapRefusal> => {
-    const held = (await core.deps.store.list()).find((row) => row.scope.kind === "sandbox" && (row.address === address || row.document.fingerprint === document.fingerprint));
+    const known = contactOf(await core.deps.store.list(), document, { kind: "sandbox" });
+    const held = known === undefined ? await core.deps.store.find(address, { kind: "sandbox" }) : await follow(core.deps, known, document, { address, named: true });
     if (held === undefined) {
         return core.deps.store.put(
             core.newRow({
@@ -58,15 +60,18 @@ const filed = async (core: ContactsCore, address: string, document: SandboxIdent
     if (held.state === "blocked") {
         return { ...held, grants: { ...held.grants, report: true } };
     }
+    if (known === undefined) {
+        await hold(core.deps, held, document);
+        return refusal(409, "key_changed", `${address} is where a contact here with another key was: a person here must trust ${document.fingerprint} first`);
+    }
     if (held.state !== "accepted") {
         return refusal(409, "not_contact", `${address} is a contact here waiting on a person (${held.state}): reports go once that is settled`);
     }
-    const vouched = held.document.fingerprint === document.fingerprint ? document.sandbox : held.vouchedSandbox;
     return (
         (await core.deps.store.change(held.id, (row) =>
-            row.grants.report && row.vouchedSandbox === vouched
+            row.grants.report && row.vouchedSandbox === document.sandbox
                 ? row
-                : core.touch(row, { grants: grantsFor({ ...row.grants, report: true }, row.scope), ...opt("vouchedSandbox", vouched) }),
+                : core.touch(row, { grants: grantsFor({ ...row.grants, report: true }, row.scope), vouchedSandbox: document.sandbox }),
         )) ?? held
     );
 };

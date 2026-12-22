@@ -5,6 +5,7 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { defineSlice } from "../seams/slice.js";
 import { nodeTxtResolver } from "./identity/identity-domains.js";
 import { h2Pool } from "./h2-pool.js";
+import { ingressDirectory, listedAtOf } from "./directory/directory-platform.js";
 import { createS2s, type S2s } from "./s2s-service.js";
 import { messageWakeOf } from "./messages/message-wake.js";
 import { fileMirrorStore } from "./files/mirror-store.js";
@@ -78,6 +79,7 @@ export const s2sSlice = defineSlice<S2sSlice>({
                 warm: kept.warm,
                 wake: messageWakeOf(whole),
                 mirrorOf: contactMirrors.status,
+                listedAt: listedAtOf(ingressDirectory(config)),
             }),
         };
     },
@@ -85,8 +87,8 @@ export const s2sSlice = defineSlice<S2sSlice>({
 
 /**
  * Tries the outbox's entries as each falls due, replaces the wake secret a person off the roster since held (at boot here;
- * after that on each `access.revoked`, auth/members/revoke-held.ts), and tells every contact of a key change;
- * answers the stop. Unref'd: it never holds the daemon up.
+ * after that on each `access.revoked`, auth/members/revoke-held.ts), and tells every contact of a key change, and at boot
+ * of a host other than the one it was last told (the host is this process's configuration); answers the stop. Unref'd: it never holds the daemon up.
  */
 export const startS2s = (services: Pick<Services, "s2s" | "s2sIdentity" | "events" | "logger">): (() => void) => {
     const stopOutbox = services.s2s.outbox.start();
@@ -94,6 +96,7 @@ export const startS2s = (services: Pick<Services, "s2s" | "s2sIdentity" | "event
         void services.s2s.sweepLeavers().catch((error: Error) => services.logger.warn({ err: error }, "s2s: replacing a departed person's wake secret failed"));
     };
     sweepLeavers();
+    void services.s2s.announceMove().catch((error: Error) => services.logger.warn({ err: error }, "s2s: telling the contacts where this sandbox is now failed"));
     const unsubscribes = [
         services.events.subscribe("access.revoked", sweepLeavers),
         services.s2sIdentity.onRotated(() => {

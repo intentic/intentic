@@ -7,7 +7,7 @@ import { provesOwner } from "../seams/workload-stamp.js";
 import { opt } from "../opt.js";
 import { askerOf, mayUse, type S2sAsker, turnAskerOf } from "../s2s/askers.js";
 import { contactServerName } from "../s2s/contacts/contact-mounts.js";
-import type { ContactRow } from "../s2s/contacts/contacts-store.js";
+import { type ContactRow, namesOf } from "../s2s/contacts/contacts-store.js";
 import { askerDepsOf } from "../s2s/s2s-wiring.js";
 import { z } from "zod";
 import { reachAs } from "../account-routing/person-contact.js";
@@ -53,12 +53,13 @@ const askerFor = async (deps: LinkReachDeps, c: Context<AppEnv>): Promise<S2sAsk
     return owner !== undefined && liveTurnConversations(deps.conversations).length === 0 ? { kind: "person", email: owner.toLowerCase(), maintainer: true } : { kind: "nobody" };
 };
 
-// The contacts `name` names: exactly by id or address; by a bare name (its name, its server's) only while one sandbox (one
+// The contacts `name` names: exactly by id, key or address, one it had before it moved included; by a bare name (its name, its server's) only while one sandbox (one
 // key) answers to it, so a contact never names itself into another contact's place (2026-11-28): such a name reads nothing.
 const contactsNamed = async (deps: LinkReachDeps, name: string): Promise<readonly ContactRow[]> => {
     const wanted = name.trim().toLowerCase();
-    const accepted = (await deps.s2s.contacts.list()).filter((row) => row.state === "accepted");
-    const exact = accepted.filter((row) => row.id === name.trim() || row.address === wanted);
+    const rows = await deps.s2s.contacts.list();
+    const accepted = rows.filter((row) => row.state === "accepted");
+    const exact = accepted.filter((row) => row.id === name.trim() || row.address === wanted || namesOf(row, rows).includes(wanted));
     if (exact.length > 0) {
         return exact;
     }

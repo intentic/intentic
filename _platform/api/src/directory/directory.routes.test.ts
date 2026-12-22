@@ -424,6 +424,15 @@ describe(`directory search`, () => {
         expect(await dir.search(byId(`s5`), { lang: `en`, query: `invoices`, offer: `message` })).toEqual([`invoices`, `ops`]);
     });
 
+    it(`finds the card of one key by its fingerprint, its owner's included, and nothing for a key no card is under`, async () => {
+        const dir = await listed();
+        await dir.announce(byId(`f1`), cardOf(byId(`f1`)));
+        expect(await dir.search(byId(`s5`), { fingerprint: keysOf(`s2`).fingerprint })).toEqual([`invoices`]);
+        expect(await dir.search(byId(`f2`), { fingerprint: keysOf(`f1`).fingerprint, limit: 1 })).toEqual([`fleet one`]);
+        expect(await dir.search(byId(`s5`), { fingerprint: keysOf(`f3`).fingerprint })).toEqual([]);
+        expect((await dir.call(`search`, byId(`s5`).token, { fingerprint: `not a key` })).status).toBe(400);
+    });
+
     it(`leaves out lapsed and hidden cards, and a row that no longer reads as a card`, async () => {
         const dir = await listed();
         await setDirectoryHidden(dir.prisma, `s2`, { reason: `impersonation` });

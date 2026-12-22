@@ -207,7 +207,7 @@ const titleOf = (message: ListenerMessage): string => {
 // sent it. An absent filter admits.
 const triggerAdmits = (trigger: Extract<Trigger, { kind: "listener" }>, message: ListenerMessage): boolean =>
     trigger.provider === message.provider &&
-    (trigger.channelId === undefined || trigger.channelId === message.channelId) &&
+    (trigger.channelId === undefined || trigger.channelId === message.channelId || message.channelAliases?.includes(trigger.channelId) === true) &&
     (trigger.eventType === undefined || trigger.eventType === message.type) &&
     (trigger.mentioned !== true || message.mentioned === true) &&
     (trigger.branch === undefined || trigger.branch === message.branch);
@@ -334,7 +334,8 @@ export const dispatchListenerMessage = async (
     // The sender's own say over which automations may hear it, asked after the trigger's filters admit the message.
     hears: (trigger: Extract<Trigger, { kind: "listener" }>) => boolean = () => true,
 ): Promise<string[]> => {
-    const line = JSON.stringify(message);
+    // The aliases are for the filters below alone: the woken agent reads the one name each goes by now.
+    const line = JSON.stringify({ ...message, channelAliases: undefined, author: { ...message.author, aliases: undefined } });
     const matched: string[] = [];
     // Whether the message reached any automation's filters, admitted or not: the roster records who tried, once.
     let reached = false;

@@ -379,7 +379,7 @@ const startAcrossSandboxes = (services: BootPhase["services"], shutdown: BootPha
     shutdown.push(registerReportKind(services.s2s, { intake: reportIntakeOf(services), logger: services.logger }));
     shutdown.push(
         services.s2s.onHeard(async (heard) => {
-            await dispatchListenerMessage(services, listenerMessageOf(heard));
+            await dispatchListenerMessage(services, listenerMessageOf(heard, await services.s2s.contacts.list()));
         }),
     );
 };

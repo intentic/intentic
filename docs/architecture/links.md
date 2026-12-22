@@ -60,6 +60,49 @@ message and says it nowhere.
 the editor now say one noun. The older names stay as quiet aliases that run `contacts`; everything
 about another sandbox left the Devices page and Access ▸ Programs for Messages.
 
+## A contact is its key, wherever it is
+
+A sandbox keeps its key set when its public URL, its zone or its own domain changes, and when its volumes are started on
+another computer. So a contact is identified by the key pinned for it, and nothing else about it needs to stay the same
+(2026-12-22). Its address says where to look for that key and is replaced when the key turns up somewhere else.
+
+```dag
+{ "title": "How a contact is followed", "direction": "LR",
+  "nodes": [{ "id": "says", "label": "It says so", "note": "identity.rotated, or any message", "accent": "1" },
+            { "id": "looked", "label": "It is looked for", "note": "own domains, then the directory", "accent": "neutral" },
+            { "id": "doc", "label": "Its document", "note": "fetched from the new host", "accent": "2" },
+            { "id": "row", "label": "Its key: followed", "note": "same thread, grants and tasks", "accent": "1" },
+            { "id": "person", "label": "Another key: held", "note": "until a person trusts it", "accent": "neutral" }],
+  "edges": [{ "from": "says", "to": "doc" }, { "from": "looked", "to": "doc" },
+            { "from": "doc", "to": "row" },
+            { "from": "doc", "to": "person", "dashed": true }] }
+```
+
+- **It announces a move itself.** At boot, a sandbox whose host is not the one a contact last took word of sends that
+  contact its document (`identity.rotated`,
+  [`contact-announcements.ts`](../../_sandbox/sandbox/src/s2s/contacts/contact-announcements.ts)).
+- **Every message says where it came from.** An envelope is matched to a contact by the key that signed it. When it comes
+  from a new address, that address is asked for its document and the contact follows. An envelope signed by a newer key
+  names the key that one follows (`follows`), so a contact whose key and address changed at once is still found.
+- **One that stops answering is looked for.** A send or a call that finds nobody, or somebody else, asks the contact's
+  own domains and then the platform's directory where that key is now, at most once an hour per contact
+  ([`contact-whereabouts.ts`](../../_sandbox/sandbox/src/s2s/contacts/contact-whereabouts.ts)). What was waiting is then
+  sent there.
+
+Two rules keep a move from handing a contact to somebody else:
+
+- **An address never vouches for a key.** A new key is taken only when the pinned key, or its recovery key, signed for
+  it. Any other key answering in the contact's place holds the contact until a person trusts it, or until the pinned key
+  is heard from again.
+- **A key's word is not enough for a new host.** The new host must itself serve that key, so nobody can point a contact's
+  messages at a sandbox that is not it. A document found by looking that is older than the pinned one is ignored, since
+  whoever takes over an old address could serve a copy.
+
+A contact is still added, named in `contacts` and shown by an address, and an address it had before still names it until
+another contact has that address. What a contact cannot be followed through is two key changes in a row that it missed: a
+document carries one vouch, so a person trusts the new key. A sandbox that moved, lists nothing in the directory, has no
+own domain and cannot reach its contact either is found when it is next heard from.
+
 ## Shared files
 
 A contact's `files` grant (2026-12-14) shares named folders of one sandbox with another: the source of truth stays where
@@ -166,6 +209,13 @@ A task opens a conversation, and its first turn carries the taking sandbox's who
 
 ## Decisions
 
+- **The key is the contact, not its domain** (2026-12-22). Contacts were filed and matched by address: the pinned key
+  proved who signed a message, but the address chose which contact it was checked against. A sandbox that moved was
+  refused as `not_contact` though its key was the pinned one, and its message was lost. The reverse was worse: a new key
+  named by the domain's TXT record replaced the pinned one with a warning only, so whoever bought a lapsed domain took
+  over its contacts with every grant, `operate` included. Now the key decides both. Rejected: keeping the domain as a
+  second proof for a sandbox that lost its keys, since the recovery key is that proof and a person's Trust is the
+  fallback.
 - **Accounts links withdrawn** (2026-11-11). From 2026-10-29 a link could also carry model accounts: static keys were copied across it, and a Claude sign-in was lent turn by turn, with the lending sandbox keeping the refresh token. It put a lender branch in the Claude token path and made one sandbox's turns depend on another sandbox answering, while connector cards could not travel at all. Static credentials now go through the connections hub on the owner's computer ([capabilities.md](capabilities.md#connections-hub)); a sign-in whose refresh token rotates is signed in on each sandbox.
 - **The editor pairs, the platform never does** (2026-10-13). The platform never holds a credential that drives a daemon ([topology.md](topology.md#trust-model)). The owner's editor is the one party already signed in to both sandboxes, so one press there makes the contact on both sides, under the owner's own session on each, with the grants they chose ([`contactPairing.ts`](../../_editor/web/src/components/contactPairing.ts)). It offers only the sandboxes the reader owns or maintains, each with the machine it runs on and whether it answers ([`ownSandboxes.ts`](../../_editor/web/src/components/ownSandboxes.ts)). An agent's `contacts add <own sandbox>` raises the same pairing inside its card in the chat, with the named sandbox chosen (2026-12-22; from 2026-10-15 a link's card did).
 - **A waiting task points at its Allow** (2026-10-15). A task that waits for the taking sandbox's owner has no conversation to read yet, so its row on the asking side opens that sandbox's Messages page ([`linkedSubagent.ts`](../../_editor/web/src/models/fleet/linkedSubagent.ts)), switched to it, rather than an empty transcript: the contact's conversation holds its Allow.
@@ -203,13 +253,13 @@ A task opens a conversation, and its first turn carries the taking sandbox's who
 
 ## Between owners
 
-A contact is not tied to one owner: any sandbox reached by its address (a platform host or an own domain) can be one,
-found through the directory or named by hand. What the old "links between owners" design waited for is now held by
-contacts:
+A contact is not tied to one owner: any sandbox can be one, found through the directory or named by hand at its address
+(a platform host or an own domain). What the old "links between owners" design waited for is now held by contacts:
 
 1. **An identity for the asking sandbox.** Every message is signed by the sender's key set, and the receiving side pins
-   that key at the handshake, so its records and approvals name "sandbox X at address Y" whatever the platform says. A
-   key changed without proof from the pinned one holds the contact both ways until a person trusts the new key.
+   that key at the handshake, so its records and approvals name "sandbox X at address Y" whatever the platform says. The
+   key is what the contact is; the address is where it was last found ([A contact is its
+   key](#a-contact-is-its-key-wherever-it-is)).
 2. **Terms the receiving owner sets.** Grants are decided only on the receiving side, and a contact request is accepted
    by a person's press there. Reports, records and files each need their own grant, and every read of records and
    change to shared files is logged there.

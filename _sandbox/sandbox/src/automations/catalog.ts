@@ -71,13 +71,14 @@ const S2S_SOURCE: TriggerSource = {
         { value: "contact.request", label: "Contact request" },
         { value: "task.request", label: "Task request" },
     ],
-    channel: { label: "Contact (optional)", placeholder: "every contact", hint: "The contact's address, as its row on the Messages tab shows it." },
+    channel: { label: "Contact (optional)", placeholder: "every contact", hint: "The contact's address, as its row on the Messages tab shows it. It still matches after the contact moves." },
     branchField: {
         label: "Scope (optional)",
         placeholder: "every scope",
         hint: "`sandbox` for the sandbox speaking as itself, or a person's email for their own route",
     },
-    // The daemon verifies each sender's signature against the key it pinned, so the address is one it vouches for.
+    // The daemon verifies each sender's signature against the key it pinned, and that key is which contact it is: a rule
+    // naming its address, its id or its key finds it by any of them, wherever it moved since (heard.ts).
     sender: { label: "Contact address", placeholder: "ops.acme.example" },
     starterPrompt:
         "Messages from other sandboxes just arrived, each line of the event payload is one JSON event: `type` is `message`, `report` " +

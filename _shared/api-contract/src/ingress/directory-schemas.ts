@@ -4,7 +4,7 @@ import {
     S2sCardLanguageSchema,
     S2sDirectoryCardSchema,
 } from "@intentic/sandbox-contract/schemas/s2s-directory";
-import { SandboxIdentityV2Schema } from "@intentic/sandbox-contract/schemas/s2s-identity";
+import { S2sFingerprintV2Schema, SandboxIdentityV2Schema } from "@intentic/sandbox-contract/schemas/s2s-identity";
 import { S2sListingStatementSchema } from "@intentic/sandbox-contract/schemas/s2s-listing";
 import { z } from "zod";
 
@@ -47,12 +47,14 @@ export const ListedWithdrawBodySchema = z.object({
 export type ListedWithdrawBody = z.infer<typeof ListedWithdrawBodySchema>;
 
 // POST /directory/search: what the asking sandbox looks for. Every filter narrows. With no words it answers who there is
-// (2026-12-22): sandboxes of other owners, one per owner before anyone's second, people's own and the rest in turn.
+// (2026-12-22): sandboxes of other owners, one per owner before anyone's second, people's own and the rest in turn. A
+// fingerprint finds the one sandbox under that key, whoever's it is: how a sandbox looks up where a contact moved to.
 export const DirectorySearchBodySchema = z.object({
     query: z.string().trim().max(200).optional(),
     keyword: S2sCardKeywordSchema.optional(),
     lang: S2sCardLanguageSchema.optional(),
     offer: z.enum(S2S_CARD_OFFERS).optional(),
+    fingerprint: S2sFingerprintV2Schema.optional(),
     limit: z.number().int().min(1).max(DIRECTORY_SEARCH_LIMIT_MAX).default(20),
 });
 export type DirectorySearchBody = z.input<typeof DirectorySearchBodySchema>;

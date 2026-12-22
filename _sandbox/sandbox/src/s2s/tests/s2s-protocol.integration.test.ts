@@ -69,7 +69,7 @@ test("an s2s/1 envelope is refused at the door, in words naming the update its s
             error: "this sandbox speaks s2s/2 and no longer takes s2s/1 envelopes: the sending sandbox needs an update, after which it delivers this by itself",
         },
     });
-    expect(retryable(answer.status)).toBe(true);
+    expect(retryable(answer)).toBe(true);
 });
 
 test("a contact pinned under the s2s/1 key a sandbox moved away from is followed onto its s2s/2 key, and the message goes", async () => {

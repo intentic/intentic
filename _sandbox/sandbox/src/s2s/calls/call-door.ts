@@ -25,8 +25,8 @@ import { type CallSessions, callSessions, type HeldSession } from "./call-sessio
 
 /* THE CALLS DOOR, the callee's half: records, operating, files and who is writing between contacts, as
  * request and response under a session key, nothing stored or retried.
- * - A SESSION (`open`): the request's addressee is this sandbox; its contact is found, its signature checked against the
- *   pinned key, a changed key put through the rotation table, as an envelope's are (the one admission's parts,
+ * - A SESSION (`open`): the request is sealed to a key of this sandbox's; its contact is found by its key, its signature
+ *   checked, and a contact whose key or address changed followed, as an envelope's is (the one admission's parts,
  *   admission.ts); its time within the skew and its nonce never seen. The answer is the session's id and `confirm`, the
  *   proof this side derived the same key. Sessions are held in memory (call-sessions.ts).
  * - A CALL (`call`): its session, still the contact's under the key it opened with; its body opened under the session key
@@ -53,7 +53,7 @@ export type CallHandlers = { readonly [M in S2sCallMethod]?: CallHandler<M> };
 export type CallDoorAnswer<T> = { readonly status: 200; readonly body: T } | { readonly status: (typeof S2S_REFUSAL_STATUS)[S2sRefusalCode]; readonly body: S2sRefusal };
 
 export interface CallDoorDeps {
-    readonly identity: () => Pick<S2sIdentity, "addresses" | "openWith">;
+    readonly identity: () => Pick<S2sIdentity, "openWith">;
     readonly admission: Pick<S2sAdmission, "contactFor" | "signerOf" | "grantRefusal" | "floorRefusal">;
     readonly contacts: Pick<ContactsStore, "get">;
     readonly roster: () => Promise<{ readonly callerOf: (email: string) => Caller | undefined }>;
@@ -186,38 +186,45 @@ const dispatched = async <M extends S2sCallMethod>(
 const sessionOpener =
     (deps: CallDoorDeps, sessions: CallSessions, random: RandomBytes) =>
     async (request: S2sSessionOpen): Promise<CallDoorAnswer<S2sSessionAnswer>> => {
-        const identity = deps.identity();
-        const [addresses, keys] = await Promise.all([identity.addresses(), identity.openWith()]);
-        if (!addresses.includes(request.to)) {
-            return refusal("recipient", `this sandbox is not ${request.to}: fetch its identity again`);
+        const keys = await deps.identity().openWith();
+        // The key it is sealed to says whom it is for, checked before anything is looked up or fetched for it.
+        if (!keys.some((key) => key.fingerprint === request.toFp)) {
+            return refusal("recipient", `this sandbox does not hold the key ${request.toFp}: fetch the identity of ${request.to} again`);
         }
-        const lookup = await deps.admission.contactFor(request.from, request.as, request.fromFp, "session");
+        const lookup = await deps.admission.contactFor(request, "session");
         if (lookup.kind === "refused") {
             return fromAdmission(lookup);
         }
         // A blocked sender is told no more than a stranger: a call is answered or it is not, so nothing can be pretended.
-        const row = lookup.kind === "contact" ? lookup.row : undefined;
-        const standing = row === undefined ? refusal("not_contact", "your sandbox is not a contact of this one: ask to be one first (a contact request)") : standingRefusal(row);
-        if (standing !== undefined || row === undefined) {
-            return standing ?? refusal("not_contact", "your sandbox is not a contact of this one");
+        if (lookup.kind !== "contact") {
+            return refusal("not_contact", "your sandbox is not a contact of this one: ask to be one first (a contact request)");
         }
         // The signature is the one admission's to check (the rotation table for a changed key); what accepting the request
         // found past its signature is kept for below.
         let accepted: SessionAccepted | undefined;
-        const signer = await deps.admission.signerOf(row, request.fromFp, (callerKeys) => {
+        const signer = await deps.admission.signerOf(lookup.row, request, (callerKeys) => {
             accepted = acceptSession(request, { caller: callerKeys, keys, now: deps.now() });
-            return accepted.ok || accepted.reason !== "signature";
+            return accepted.ok;
         });
+        // One it could not take for another reason (stale, sealed wrong) is refused for that, having moved nothing.
+        if (accepted !== undefined && !accepted.ok && accepted.reason !== "signature") {
+            return acceptedRefusal(accepted);
+        }
         if (signer.kind === "refused") {
             return fromAdmission(signer);
         }
         if (accepted === undefined || !accepted.ok) {
             return acceptedRefusal(accepted ?? { ok: false, reason: "signature" });
         }
+        const row = signer.value;
+        const standing = standingRefusal(row);
+        if (standing !== undefined) {
+            return standing;
+        }
         if (sessions.requestSeen(request.nonce, request.at)) {
             return refusal("replay", "this session request was seen before: make a new one");
         }
-        const held = sessions.add({ key: accepted.key, contact: row.id, callerFp: signer.value.fingerprint }, random);
+        const held = sessions.add({ key: accepted.key, contact: row.id, callerFp: row.document.fingerprint }, random);
         deps.logger.info({ contact: row.id, name: nameOf(row), address: row.address, ...opt("person", request.as), session: held.id }, "contact: call session opened");
         return { status: 200, body: { session: held.id, expiresAt: held.expiresAt, confirm: sessionConfirm(accepted.key, held.id) } };
     };

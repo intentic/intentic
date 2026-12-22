@@ -10,8 +10,9 @@ import type {
 import { opt } from "../../opt.js";
 import type { S2sAsker } from "../askers.js";
 import { grantsFor } from "./contact-view.js";
-import { cleared, type ContactRefusal, type ContactsCore } from "./contacts.js";
-import type { ContactRow } from "./contacts-store.js";
+import { repinned } from "./contact-whereabouts.js";
+import type { ContactRefusal, ContactsCore } from "./contacts.js";
+import { cleared, contactOf, type ContactRow } from "./contacts-store.js";
 
 // PAIRING: one person signed in to both sandboxes. The editor reads this sandbox's document (GET /s2s/me) and posts it
 // to the other one under the person's session there (POST /s2s/pairings, pairIn below), which files an accepted contact
@@ -55,23 +56,25 @@ interface Pairing {
     readonly wake?: string | undefined;
 }
 
-// Files (or files again) the accepted contact a pairing makes, keeping the wake secret it handed over. Both documents were
+// Files (or files again) the accepted contact a pairing makes, keeping the wake secret it handed over: the one pinned to
+// that key, wherever it was, else the one last found at its host, whose new key the person signed in to both speaks for. Both documents were
 // read over the person's own sessions, so the sandbox id it names is vouched for (contacts-store.ts vouchedSandboxOf).
 const filePaired = async (core: ContactsCore, pairing: Pairing): Promise<ContactRow | ContactRefusal> => {
     const address = normalizeAddress(pairing.document.host) ?? pairing.document.host;
-    const held = await core.deps.store.find(address, pairing.scope);
+    const held = contactOf(await core.deps.store.list(), pairing.document, pairing.scope) ?? (await core.deps.store.find(address, pairing.scope));
     if (held?.state === "blocked") {
         return { refused: `${address} is blocked here: remove the block first`, status: 409 };
     }
     const fields = {
-        document: pairing.document,
         state: "accepted" as const,
         grants: grantsFor(pairing.grants, pairing.scope),
         ...opt("theirGrants", pairing.theirGrants),
         vouchedSandbox: pairing.document.sandbox,
     };
     const row = await core.deps.store.put(
-        held === undefined ? core.newRow({ address, scope: pairing.scope, origin: "paired", ...fields }) : core.touch(cleared(held, ["note", "pending"]), fields),
+        held === undefined
+            ? core.newRow({ address, document: pairing.document, scope: pairing.scope, origin: "paired", ...fields })
+            : core.touch(cleared(repinned(held, pairing.document), ["note", "pending", "heldFrom"]), fields),
     );
     await core.deps.secrets.setTheirs(row.id, pairing.wake);
     await core.deps.outbox.kickContact(row.id);

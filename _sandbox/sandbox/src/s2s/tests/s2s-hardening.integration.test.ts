@@ -3,6 +3,7 @@ import { sealEnvelope, signIdentity } from "@intentic/sandbox-contract/s2s";
 import {
     type S2sContact,
     S2sContactSchema,
+    S2sContactsListSchema,
     S2sGrantsSchema,
     S2sMessageSendOutcomeSchema,
     S2sPairingAnswerSchema,
@@ -14,7 +15,7 @@ import { opt } from "../../opt.js";
 import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 
 // WHAT A CONTACT MAY NOT DO TO THIS SANDBOX, two and three daemons over HTTP: rewrite the document pinned for it with one
-// that names another address, another sandbox or another recovery key; keep this sandbox's wake secret after it leaves,
+// that names an address its key does not answer at, or another recovery key; keep this sandbox's wake secret after it leaves,
 // whatever state it was in; write over a message this sandbox sent it by reusing that message's id; and a stranger's two
 // requests racing make one contact. A key trusted after it changed gives back the state the contact had.
 
@@ -73,38 +74,44 @@ const resigned = async (from: S2sDaemon, change: Partial<Pick<SandboxIdentity, "
 const RECOVERY_A = `isr1:${"a".repeat(52)}`;
 const RECOVERY_B = `isr1:${"b".repeat(52)}`;
 
-test("a document a contact sends about itself is pinned only while it names the same sandbox, its address and its pinned recovery key", async () => {
+test("a document a contact sends about itself is pinned only where its key answers, and never changes its pinned recovery key", async () => {
     const a = await daemon("a", rosterOf(OWNER_A));
     const b = await daemon("b", rosterOf(OWNER_B));
+    const c = await daemon("c", rosterOf("owner@c.test"));
     const { bToA } = await handshake(a, b);
     const pinned = async () => (await b.s2s.contacts.get(bToA))?.document;
     const rotatedWith = async (document: SandboxIdentity) => b.http(undefined, "POST", "/s2s/inbox", await envelopeOf(a, b, { kind: "identity.rotated", document }));
 
-    // Another host, another sandbox id: taken as envelopes (the key is a's), never pinned.
-    for (const change of [{ host: "evil.example" }, { sandbox: "someone-else" }]) {
-        expect((await rotatedWith(await resigned(a, change))).status).toBe(202);
-        expect(await pinned()).toMatchObject({ host: a.host, sandbox: "a-sandbox" });
-    }
+    // A host another sandbox answers at: taken as an envelope (the key is a's), never pinned. One where nobody answers may
+    // still come up, so a is asked to say it again.
+    expect((await rotatedWith(await resigned(a, { host: c.host }))).status).toBe(202);
+    expect(await rotatedWith(await resigned(a, { host: "127.0.0.1:9" }))).toMatchObject({ status: 503, body: { code: "unready" } });
+    expect(await b.s2s.contacts.get(bToA)).toMatchObject({ address: a.host, document: { host: a.host }, notices: [] });
+    // Which sandbox it says it is, is its own word: its key is what makes it this contact.
+    expect((await rotatedWith(await resigned(a, { sandbox: "a-again" }))).status).toBe(202);
+    expect(await pinned()).toMatchObject({ host: a.host, sandbox: "a-again" });
     // A recovery key where none was pinned is taken; changing it after is not, nor dropping it.
+    const recovery = async () => contactOf((await b.http(OWNER_B, "GET", "/s2s/contacts").then((answer) => S2sContactsListSchema.parse(answer.body).contacts.find((row) => row.id === bToA)))).recovery;
     expect((await rotatedWith(await resigned(a, { recovery: RECOVERY_A }))).status).toBe(202);
-    expect((await pinned())?.recovery).toBe(RECOVERY_A);
+    expect(await recovery()).toBe(RECOVERY_A);
     expect((await rotatedWith(await resigned(a, { recovery: RECOVERY_B }))).status).toBe(202);
-    expect((await pinned())?.recovery).toBe(RECOVERY_A);
+    expect(await recovery()).toBe(RECOVERY_A);
     expect((await rotatedWith(await resigned(a, { recovery: undefined }))).status).toBe(202);
-    expect((await pinned())?.recovery).toBe(RECOVERY_A);
+    expect(await recovery()).toBe(RECOVERY_A);
     // A document that does not verify (its signature over other facts) is never pinned either.
     const forged = { ...(await resigned(a, { recovery: RECOVERY_A })), name: "renamed after signing" };
     expect((await rotatedWith(forged)).status).toBe(202);
     expect((await pinned())?.name).toBe("a");
 });
 
-test("an accept's document is pinned only when it verifies and still names the address the contact was added by", async () => {
+test("an accept's document is pinned only where its key answers", async () => {
     const a = await daemon("a", rosterOf(OWNER_A));
     const b = await daemon("b", rosterOf(OWNER_B));
+    const c = await daemon("c", rosterOf("owner@c.test"));
     const aToB = contactOf((await a.http(OWNER_A, "POST", "/s2s/contacts", { address: b.host })).body).id;
     await until("b files a's request", async () => (await b.s2s.contacts.list()).length === 1);
-    // b answers by hand, its accept carrying a document of its own key that names another host.
-    const accept: S2sPayload = { kind: "contact.accept", document: await resigned(b, { host: "elsewhere.example" }), grants: S2sGrantsSchema.parse({}) };
+    // b answers by hand, its accept carrying a document of its own key that names another sandbox's host.
+    const accept: S2sPayload = { kind: "contact.accept", document: await resigned(b, { host: c.host }), grants: S2sGrantsSchema.parse({}) };
     expect((await a.http(undefined, "POST", "/s2s/inbox", await envelopeOf(b, a, accept))).status).toBe(202);
     expect(await a.s2s.contacts.get(aToB)).toMatchObject({ state: "accepted", document: { host: b.host } });
 });

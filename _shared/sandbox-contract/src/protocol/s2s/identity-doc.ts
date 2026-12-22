@@ -3,7 +3,6 @@ import {
     S2S_PROTOCOL_V1,
     type S2sAttestation,
     type S2sIdentityPrevV2,
-    type S2sTxtRecord,
     type SandboxIdentity,
     type SandboxIdentityV1,
     type SandboxIdentityV2,
@@ -148,6 +147,9 @@ export const verifyIdentity = (doc: SandboxIdentity): IdentityCheck => {
     return problem === undefined ? { ok: true } : { ok: false, reason: problem };
 };
 
+/** Whether a kept vouch still verifies for this sandbox and key: it names both, so one made under another sandbox id does not. */
+export const vouchStands = (sandbox: string, successor: string, prev: S2sIdentityPrevV2): boolean => vouchVerifies(vouchBody(sandbox, successor, prev), prev);
+
 // The key set fingerprints a document stands for: its own, and the one its `prev` names when the previous key vouched.
 export const keysOfDocument = (doc: Pick<SandboxIdentity, "fingerprint" | "prev">): readonly string[] =>
     doc.prev?.by === "key" ? [doc.fingerprint, doc.prev.fingerprint] : [doc.fingerprint];
@@ -168,36 +170,19 @@ export const protocolProblem = (doc: Pick<SandboxIdentity, "v" | "protocols" | "
         : `${doc.host} does not speak ${S2S_PROTOCOL}`;
 };
 
-// What a contact pinned: where it reached the sandbox, its key, and its recovery key's fingerprint when it had one.
+// What a contact is pinned to: a key, and the recovery key that may vouch for the next one when it had one. Nothing of
+// where the sandbox was reached: an address says where to look for a key, never whose it is (2026-12-22).
 export interface PinnedIdentity {
-    readonly address: string;
     readonly fingerprint: string;
     readonly recovery?: string | undefined;
 }
 
-// What the document now served means for the contact. `unchanged`: the pinned key. `rotated`, `recovered`,
-// `rekeyed-by-domain`: a new key, accepted with that notice (the last a warning). `key-changed`: a new key with no proof,
-// held both ways until a person trusts it. `moved`: a new address, proven by the pinned key (`same-key`), or by a `prev`
-// the pinned key or recovery key signed. `unrelated`: a new address with no such proof, so a new contact, not this one.
-// `invalid`: the document does not verify at all.
-export type IdentityChange =
-    | { readonly kind: "unchanged" | "rotated" | "recovered" | "rekeyed-by-domain" | "key-changed" | "unrelated" }
-    | { readonly kind: "moved"; readonly via: "same-key" | "rotated" | "recovered" }
-    | { readonly kind: "invalid"; readonly reason: string };
+// How a verified document follows from a pinned key: it carries that key, or one whose `prev` that key (`rotated`) or the
+// pinned recovery key (`recovered`) signed.
+export type IdentityContinuity = "same-key" | "rotated" | "recovered";
 
-export interface IdentityChangeInput {
-    readonly pinned: PinnedIdentity;
-    // The document as fetched now.
-    readonly next: SandboxIdentity;
-    // The address it was resolved from.
-    readonly address: string;
-    // The address's TXT record, when it has one (address.ts resolveAddress).
-    readonly txt?: S2sTxtRecord | undefined;
-}
-
-type Continuity = "same-key" | "rotated" | "recovered" | undefined;
-
-const continuityOf = (pinned: PinnedIdentity, next: SandboxIdentity): Continuity => {
+/** How a document that verifies follows from a pinned key, or undefined when nothing in it ties the two together. */
+export const identityContinuity = (pinned: PinnedIdentity, next: Pick<SandboxIdentity, "fingerprint" | "prev">): IdentityContinuity | undefined => {
     if (next.fingerprint === pinned.fingerprint) {
         return "same-key";
     }
@@ -210,23 +195,21 @@ const continuityOf = (pinned: PinnedIdentity, next: SandboxIdentity): Continuity
     return undefined;
 };
 
-// The rotation table: what a contact concludes from a changed document. Pure: the caller fetched the document
-// and the record, and only a document that verifies is weighed.
-export const classifyIdentityChange = ({ pinned, next, address, txt }: IdentityChangeInput): IdentityChange => {
+// What a document now served means for a contact, wherever it was served. `unchanged`: the pinned key. `rotated`,
+// `recovered`: a new key, proven, followed with that notice. `unproven`: another key and no proof, which only a person can
+// take for the same sandbox. `invalid`: the document does not verify at all.
+export type IdentityChange =
+    | { readonly kind: "unchanged" | "rotated" | "recovered" | "unproven" }
+    | { readonly kind: "invalid"; readonly reason: string };
+
+// The rotation table: what a contact concludes from a document. Pure, and by keys alone. Until 2026-12-22 the address had
+// a say: a document at another address than the contact's was a contact of its own, and a domain's TXT record vouched for a
+// key with no other proof, so whoever held a contact's lapsed domain next held its grants too.
+export const classifyIdentityChange = (pinned: PinnedIdentity, next: SandboxIdentity): IdentityChange => {
     const check = verifyIdentity(next);
     if (!check.ok) {
         return { kind: "invalid", reason: check.reason };
     }
-    const continuity = continuityOf(pinned, next);
-    if (address !== pinned.address) {
-        return continuity === undefined ? { kind: "unrelated" } : { kind: "moved", via: continuity };
-    }
-    if (continuity === "same-key") {
-        return { kind: "unchanged" };
-    }
-    if (continuity !== undefined) {
-        return { kind: continuity };
-    }
-    const isDomain = address !== next.host && next.domains.includes(address);
-    return isDomain && txt?.fingerprint === next.fingerprint && txt.host === next.host ? { kind: "rekeyed-by-domain" } : { kind: "key-changed" };
+    const continuity = identityContinuity(pinned, next);
+    return { kind: continuity === "same-key" ? "unchanged" : (continuity ?? "unproven") };
 };

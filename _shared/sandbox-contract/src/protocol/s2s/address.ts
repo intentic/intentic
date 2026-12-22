@@ -10,10 +10,11 @@ import {
 } from "../../schemas/s2s-identity.js";
 import { keysOfDocument, protocolProblem, verifyIdentity } from "./identity-doc.js";
 
-// ADDRESSES: a contact is addressed by its sandbox host or by an own domain whose TXT record, `_intentic.<domain>` =
-// `v=isk2 fp=<fingerprint> host=<host>`, says which key speaks for it and where. Resolving one takes its I/O as
-// arguments (a DNS lookup, an HTTPS fetch), so every path is testable. Domain plus key, no authority: DNS and the
-// pinned key were chosen over a platform-signed statement (the `sp1.` pass), so two owners need nothing from intentic
+// ADDRESSES: where a sandbox is looked for, never who it is: that is its key (identity-doc.ts), and a contact keeps it
+// through any change of address (2026-12-22). An address is the sandbox's host, or an own domain whose TXT record,
+// `_intentic.<domain>` = `v=isk2 fp=<fingerprint> host=<host>`, says where it is and which key to expect there. Resolving
+// one takes its I/O as arguments (a DNS lookup, an HTTPS fetch), so every path is testable. No authority is asked: DNS and
+// the pinned key were chosen over a platform-signed statement (the `sp1.` pass), so two owners need nothing from intentic
 // to trust each other; a platform-signed verification badge was rejected too.
 
 // The TXT record's version word: its fingerprint's own prefix, `isk2` for an s2s/2 key, `isk1` for a record published for

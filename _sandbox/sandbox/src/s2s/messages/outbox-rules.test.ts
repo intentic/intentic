@@ -1,4 +1,4 @@
-import { backoffMs, expired, retryable, retryAfterMs, verdictOf } from "./outbox-rules.js";
+import { backoffMs, expired, lostBy, retryable, retryAfterMs, verdictOf } from "./outbox-rules.js";
 
 // The outbox's retry rules: what one attempt's answer comes to, the backoff between attempts, the far side's Retry-After,
 // and the week after which a send is let go.
@@ -21,8 +21,21 @@ test("Retry-After is read as seconds or as an HTTP date, never negative, at most
 });
 
 test("no answer, 401, 404, 429 and 5xx are tried again; a refusal in words is not", () => {
-    expect([0, 401, 404, 429, 500, 503].map(retryable)).toEqual([true, true, true, true, true, true]);
-    expect([400, 403, 409, 413, 422].map(retryable)).toEqual([false, false, false, false, false]);
+    expect([0, 401, 404, 429, 500, 503].map((status) => retryable({ status }))).toEqual([true, true, true, true, true, true]);
+    expect([400, 403, 409, 413, 422].map((status) => retryable({ status }))).toEqual([false, false, false, false, false]);
+});
+
+test("another sandbox answering in the contact's place is no refusal: the entry waits while the contact is looked for", () => {
+    const refused = { status: 409, error: "this sandbox does not hold the key", code: "recipient" };
+    expect(verdictOf(refused, 1, NOW, NOW)).toEqual({ kind: "retry", at: NOW + 30_000, reason: "another sandbox answers at its address: looking for where it is now" });
+    expect(lostBy(refused, 1)).toBe("not-it");
+});
+
+test("a contact is looked for once nothing of this protocol answered twice, never for one that answered in words", () => {
+    expect([0, 404, 502].map((status) => lostBy({ status }, 1))).toEqual([undefined, undefined, undefined]);
+    expect([0, 404, 502].map((status) => lostBy({ status }, 2))).toEqual(["silent", "silent", "silent"]);
+    expect(lostBy({ status: 503, code: "unready" }, 5)).toBeUndefined();
+    expect(lostBy({ status: 403, code: "not_contact" }, 5)).toBeUndefined();
 });
 
 test("200 and 202 deliver; a worded refusal ends it at once with its words and code", () => {

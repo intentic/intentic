@@ -31,7 +31,7 @@ test(`s2s offers its four events by the wire's own names, narrowed by contact an
         channel: {
             label: `Contact (optional)`,
             placeholder: `every contact`,
-            hint: `The contact's address, as its row on the Messages tab shows it.`,
+            hint: `The contact's address, as its row on the Messages tab shows it. It still matches after the contact moves.`,
         },
         branchField: {
             label: `Scope (optional)`,

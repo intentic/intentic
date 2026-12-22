@@ -12,6 +12,7 @@ import {
     type TxtAnswer,
     txtRecordName,
     vouchFor,
+    vouchStands,
 } from "@intentic/sandbox-contract/s2s";
 import type { S2sAttestations, S2sClaims, S2sMe, S2sRecoveryMinted, S2sSandboxVouchV2, S2sSigV2, SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { JsonFile } from "../../store/json-file.js";
@@ -70,8 +71,6 @@ export interface S2sIdentity {
     // An s2s/2 signature under the current key set over the bytes, for what they are (protocol/s2s sign.ts SignDomain), or
     // (2026-11-28) for an extension's record (extension-sign.ts, the `/extension/identity/sign` door).
     readonly sign: (domain: SignDomain | ExtensionSignDomain, bytes: Uint8Array) => Promise<S2sSigV2>;
-    // The addresses this sandbox answers to: its host, then the own domains its document lists.
-    readonly addresses: () => Promise<readonly string[]>;
     // The Identity section's view.
     readonly me: () => Promise<S2sMe>;
     readonly claimDomain: (raw: string) => Promise<S2sMe | IdentityRefusal>;
@@ -212,12 +211,25 @@ const namedSelf = async (deps: Pick<IdentityDeps, "self" | "name" | "warn">): Pr
     return name === undefined || name === "" ? self : { ...self, name };
 };
 
+// The vouch for the current key, as this sandbox is named now. A vouch signs the sandbox's id, and a document carrying one
+// that does not stand verifies for nobody, so a sandbox given another id (linked to an account again) has the key before
+// this one, which it keeps, vouch again. A recovery key's vouch cannot be made again here and is left out.
+const standingVouch = (stored: IdentityKeys & { readonly current: StoredKeySet }, sandbox: string): StoredKeySet["prev"] => {
+    const { prev, fingerprint } = stored.current;
+    if (prev === undefined || vouchStands(sandbox, fingerprint, prev)) {
+        return prev;
+    }
+    const before = prev.by === "key" ? stored.previous.find((held) => held.fingerprint === prev.fingerprint) : undefined;
+    return before === undefined ? undefined : vouchFor(sandbox, currentKeySetOf(stored.current), { by: "key", keySet: keySetOf(before) }, prev.at);
+};
+
 const createCore = (deps: IdentityDeps): IdentityCore => {
     const keysFile = openIdentityKeys(deps.keysPath);
     const domainsFile = openIdentityDomains(deps.domainsPath);
     const attestationsFile = openIdentityAttestations(deps.attestationsPath);
     const { tell, onRotated } = rotationListeners(deps);
     let signed: { readonly key: string; readonly document: SandboxIdentityV2 } | undefined;
+    let vouched: { readonly key: string; readonly prev: StoredKeySet["prev"] } | undefined;
 
     // The keys with a current s2s/2 set, made (or moved onto s2s/2) under the file's own lock so two first needs make one.
     // The contacts hear of a move as of any rotation, once the new document is signed.
@@ -243,20 +255,25 @@ const createCore = (deps: IdentityDeps): IdentityCore => {
         const stored = await keys();
         const current = currentKeySetOf(stored.current);
         const self = await namedSelf(deps);
+        const standing = `${self.sandbox}\u0000${current.fingerprint}`;
+        if (vouched?.key !== standing) {
+            vouched = { key: standing, prev: standingVouch(stored, self.sandbox) };
+        }
+        const { prev } = vouched;
         const expected = domainExpected(stored.current, self.host);
         const domains = (await domainsFile.read()).domains.filter((row) => verifiedFor(row, expected)).map((row) => row.domain);
         // Those that hold as of now: one that lapsed since the last signing changes the key, so the document is signed again.
-        const attestations = publishable((await attestationsFile.read()).attestations, { sandbox: self.sandbox, fingerprint: current.fingerprint, prev: stored.current.prev }, deps.now());
+        const attestations = publishable((await attestationsFile.read()).attestations, { sandbox: self.sandbox, fingerprint: current.fingerprint, prev }, deps.now());
         const facts = { ...self, domains, recovery: stored.recovery?.fingerprint, attestations };
         const key = canonicalJson({
             ...facts,
             recovery: facts.recovery ?? null,
             attestations: idsOf(attestations),
             fingerprint: current.fingerprint,
-            prev: stored.current.prev?.sig ?? null,
+            prev: prev?.sig ?? null,
         });
         if (signed?.key !== key) {
-            signed = { key, document: signIdentity({ ...facts, issuedAt: deps.now() }, current, stored.current.prev) };
+            signed = { key, document: signIdentity({ ...facts, issuedAt: deps.now() }, current, prev) };
         }
         return signed.document;
     };
@@ -313,10 +330,6 @@ export const createS2sIdentity = (deps: IdentityDeps): S2sIdentity => {
             return [keySetOf(stored.current), ...stored.previous.map(keySetOf)];
         },
         sign: async (domain, bytes) => s2sSign(domain, bytes, await current()),
-        addresses: async () => {
-            const doc = await core.document();
-            return [doc.host, ...doc.domains];
-        },
         me: core.me,
         ...toldDomainChanges(domainChanges(core)),
         ...keyChanges(core),

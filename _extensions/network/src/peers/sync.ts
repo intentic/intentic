@@ -53,13 +53,9 @@ const identityFor = async (deps: SyncDeps, source: Source): Promise<{ readonly p
     } else if (pinned.state !== `ok`) {
         return undefined;
     } else {
-        const change = classifyIdentityChange({
-            pinned: { address: pinned.address, fingerprint: pinned.document.fingerprint, recovery: pinned.document.recovery },
-            next: resolved.document,
-            address: resolved.address,
-            txt: resolved.txt,
-        });
-        if (change.kind === `key-changed` || change.kind === `unrelated` || change.kind === `invalid`) {
+        const { fingerprint, recovery } = pinned.document;
+        const change = classifyIdentityChange({ fingerprint, recovery }, resolved.document);
+        if (change.kind === `unproven` || change.kind === `invalid`) {
             deps.peers.hold(source.id, `held`, `its key changed with no proof the old key vouched for (${change.kind}); check with its owner before trusting it again`);
             return undefined;
         }

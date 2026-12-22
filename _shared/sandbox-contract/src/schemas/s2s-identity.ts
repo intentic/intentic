@@ -150,7 +150,7 @@ export const S2sAddressSchema = z
     .string()
     .max(259)
     .regex(new RegExp(`^(?:${HOSTNAME}|localhost)(?::[0-9]{1,5})?$`, "u"))
-    .describe("Where a sandbox is reached: its host (`<id>.<zone>`) or an own domain, lowercase.");
+    .describe("Where a sandbox is reached: its host (`<id>.<zone>`) or an own domain, lowercase. Never who it is: that is its key.");
 export type S2sAddress = z.infer<typeof S2sAddressSchema>;
 
 // What an identity document's `prev` proves: that the key set before this one, or the recovery key, vouched for this
@@ -430,7 +430,8 @@ export const S2sGrantsUpdateSchema = z.object({
 });
 export type S2sGrantsUpdate = z.infer<typeof S2sGrantsUpdateSchema>;
 
-/* CONTACTS: another sandbox this one knows, pinned to the key it showed. */
+/* CONTACTS: another sandbox this one knows. The pinned key is who it is; its address is only where it was last found, and
+   follows it (2026-12-22). */
 
 export const S2sPersonSchema = z.string().min(3).max(254).describe("A person, by the email this sandbox knows them by.");
 
@@ -447,14 +448,14 @@ export type S2sContactScope = z.infer<typeof S2sContactScopeSchema>;
 export const S2sContactStateSchema = z
     .enum(["pending-out", "pending-in", "accepted", "key-changed", "blocked"])
     .describe(
-        "pending-out: asked, waiting for their accept. pending-in: they asked, waiting for a person here. accepted: traffic flows. key-changed: their key changed with no proof; held both ways until a person presses Trust new key. blocked: refused, and nothing they send is kept.",
+        "pending-out: asked, waiting for their accept. pending-in: they asked, waiting for a person here. accepted: traffic flows. key-changed: another key, with no proof, answers where they were last found; that key is held, and nothing goes to them, until a person presses Trust new key or their own pinned key is heard from again. blocked: refused, and nothing they send is kept.",
     );
 export type S2sContactState = z.infer<typeof S2sContactStateSchema>;
 
 export const S2sContactNoticeKindSchema = z
     .enum(["rotated", "recovered", "rekeyed-by-domain", "moved", "removed"])
     .describe(
-        "rotated: a new key signed by the pinned one. recovered: a new key signed by the pinned recovery key. rekeyed-by-domain: a new key with no proof but its domain's TXT record (a warning). moved: a new address proven by the pinned key. removed: they removed this sandbox as a contact.",
+        "rotated: a new key signed by the pinned one. recovered: a new key signed by the pinned recovery key. rekeyed-by-domain: a new key with no proof but its domain's TXT record (a warning; none since 2026-12-22, when a domain stopped vouching for a key). moved: a new address, proven by the pinned key. removed: they removed this sandbox as a contact.",
     );
 export type S2sContactNoticeKind = z.infer<typeof S2sContactNoticeKindSchema>;
 

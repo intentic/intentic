@@ -310,7 +310,8 @@ together.
 - **Pinning.** Its address is resolved as the s2s layer does (`_intentic.<domain>` TXT, then `/s2s/identity`, verified),
   and the identity is pinned on first contact. A later key change goes through the contract's rotation table
   (`classifyIdentityChange`): a rotation or recovery its old key vouched for continues; anything else holds the source
-  until a person presses Trust again.
+  until a person presses Trust again. That includes a new key at an own domain whose TXT record names it, which was
+  followed until 2026-12-22: a domain says where a sandbox is, never which key is its.
 - **Sync** (`src/peers/sync.ts`). Checkpoint, verified against the pinned keys; then only the entries past what was
   verified before, each verified; then the root rebuilt over the whole history kept here (every leaf is stored). A log
   that shrank, signed another root at the same size, or whose entries do not hash to the root it signed over the history

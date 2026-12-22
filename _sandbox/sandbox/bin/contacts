@@ -189,13 +189,15 @@ const filesOf = (paths) => {
 
 const choiceOf = (contact) => `  ${contact.id}  ${oneLine(contact.name)}  ${contact.address}  ${scopeOf(contact.scope)}  ${contact.state}`;
 
-// By its id, else by an address it is reached at, else by its name, each without regard to case but the id. Undefined
-// when none answers to it, so the send goes as the person instead; a name several answer to is refused with each.
+// By its id or its key, else by an address it is reached at, else by one it had before it moved, else by its name, each
+// without regard to case but the id. Undefined when none answers to it, so the send goes as the person instead; a name
+// several answer to is refused with each.
 const contactNamed = (contacts, target) => {
     const wanted = target.trim().toLowerCase();
     const found = [
-        contacts.filter((contact) => contact.id === target),
+        contacts.filter((contact) => contact.id === target || contact.fingerprint === wanted),
         contacts.filter((contact) => [contact.address, contact.host, ...contact.domains].some((address) => address.toLowerCase() === wanted)),
+        contacts.filter((contact) => contact.notices?.some((notice) => notice.kind === "moved" && notice.from === wanted)),
         contacts.filter((contact) => contact.name.trim().toLowerCase() === wanted),
     ].find((matches) => matches.length > 0);
     if (found === undefined || found.length === 1) {

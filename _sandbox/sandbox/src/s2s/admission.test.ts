@@ -3,10 +3,10 @@ import { type ResolvedAddress, sealEnvelope, signIdentity, vouchFor } from "@int
 import { S2sGrantsSchema, type S2sEnvelopeV2, type S2sPayload, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Caller } from "../auth/auth.js";
 import { type AdmissionDeps, createAdmission, IDENTITY_FETCHES_PER_MINUTE, windowLimiter } from "./admission.js";
-import { type ContactRow, sameScope } from "./contacts/contacts-store.js";
+import type { ContactRow } from "./contacts/contacts-store.js";
 
 // The one admission's order, each check before the next: the recipient, a seen id, a block, a stranger, a key held as
-// changed, the signature (and the rotation table where the key changed), the grant, the person's floor, hops, the minute,
+// changed, the signature (followed where the key or the address changed), the grant, the person's floor, hops, the minute,
 // and a handler for the kind; then the body opened.
 
 const A = "a.example";
@@ -49,11 +49,12 @@ interface HarnessOptions {
 const harness = (options: HarnessOptions = {}) => {
     const rows = [...(options.rows ?? [])];
     const resolves: string[] = [];
-    const adopted: string[] = [];
+    const followed: string[] = [];
     const held: string[] = [];
+    const released: string[] = [];
     const deps: AdmissionDeps = {
-        identity: () => ({ addresses: async () => [B], openWith: async () => [bKeys] }),
-        contacts: { list: async () => rows, find: async (address, scope) => rows.find((row) => row.address === address && sameScope(row.scope, scope)) },
+        identity: () => ({ openWith: async () => [bKeys] }),
+        contacts: { list: async () => rows },
         seen: { has: async (id) => options.seen?.includes(id) ?? false },
         resolve: async (address) => {
             resolves.push(address);
@@ -61,43 +62,61 @@ const harness = (options: HarnessOptions = {}) => {
         },
         roster: async () => ({ callerOf: (email) => ROSTER.find((caller) => caller.email === email) }),
         kinds: { handlerOf: (kind) => ((options.kinds ?? ["message", "contact.request"]).includes(kind) ? async () => ({ stored: true }) : undefined) },
-        keys: {
-            adopt: async (row, document, notice) => {
-                adopted.push(`${notice}:${document.fingerprint}`);
-                return { ...row, document };
+        changes: {
+            follow: async (row, document, served) => {
+                followed.push(`${served.address}:${document.fingerprint}`);
+                return { ...row, document, address: served.address };
             },
             hold: async (_row, document) => {
                 held.push(document.fingerprint);
+            },
+            release: async (row) => {
+                released.push(row.id);
+                return { ...row, state: row.heldFrom ?? "accepted" };
             },
         },
         now: () => options.now ?? 1_000,
         hostProblem: options.hostProblem ?? (() => undefined),
     };
-    return { admission: createAdmission(deps), rows, resolves, adopted, held };
+    return { admission: createAdmission(deps), rows, resolves, followed, held, released };
 };
 
 const message: S2sPayload = { kind: "message", text: "hello", attachments: [] };
 
 const seal = (
-    over: { kind?: S2sPayload["kind"]; payload?: S2sPayload; to?: string; hops?: number; as?: string; sender?: typeof aKeys; from?: string; sentAt?: number } = {},
+    over: {
+        kind?: S2sPayload["kind"];
+        payload?: S2sPayload;
+        to?: string;
+        recipient?: typeof bKeys;
+        hops?: number;
+        as?: string;
+        sender?: typeof aKeys;
+        follows?: string;
+        from?: string;
+        sentAt?: number;
+    } = {},
 ): S2sEnvelopeV2 =>
     sealEnvelope({
-        addressing: { from: over.from ?? A, to: over.to ?? B, kind: over.kind ?? "message", hops: over.hops ?? 0, sentAt: over.sentAt ?? 1, as: over.as },
+        addressing: { from: over.from ?? A, to: over.to ?? B, kind: over.kind ?? "message", hops: over.hops ?? 0, sentAt: over.sentAt ?? 1, as: over.as, follows: over.follows },
         payload: over.payload ?? message,
         sender: over.sender ?? aKeys,
-        recipient: bKeys.public,
+        recipient: (over.recipient ?? bKeys).public,
     });
 
 // The same envelope with another envelope's signature: what a forger or a corrupted body looks like.
 const forged = (envelope: S2sEnvelopeV2): S2sEnvelopeV2 => ({ ...envelope, sig: seal({ payload: { kind: "message", text: "other", attachments: [] } }).sig });
 
-test("the recipient is checked before anything else: another address or key is refused even for an id already seen", async () => {
-    const envelope = seal({ to: "c.example" });
+test("the recipient is the key it is sealed to, checked before anything else: whatever address it was sent to, another key is refused", async () => {
+    const other = keySetFor("c");
+    const envelope = seal({ recipient: other });
     expect(await harness({ seen: [envelope.id], rows: [contact()] }).admission.admit(envelope)).toEqual({
         kind: "refused",
         code: "recipient",
-        error: `this sandbox is not c.example under key ${bKeys.fingerprint}: fetch its identity again`,
+        error: `this sandbox does not hold the key ${other.fingerprint}: fetch the identity of ${B} again`,
     });
+    // Sent to where this sandbox used to be: its key is still the one here.
+    expect(await harness({ rows: [contact()] }).admission.admit(seal({ to: "b-before.example" }))).toMatchObject({ kind: "admitted" });
     expect(await harness().admission.admit({ ...seal(), kind: "task.later" })).toMatchObject({ kind: "refused", code: "unknown_kind" });
 });
 
@@ -111,9 +130,17 @@ test("an id already taken answers as a duplicate before any contact is looked up
 test("a blocked address or key is swallowed before its signature is even read", async () => {
     const envelope = forged(seal());
     expect(await harness({ rows: [contact({ state: "blocked" })] }).admission.admit(envelope)).toEqual({ kind: "swallowed", id: envelope.id });
-    // Blocked by its key, from another address.
+    // Blocked by its key, from another address, and by the key its new one follows.
     const elsewhere = forged(seal({ from: "a2.example" }));
     expect(await harness({ rows: [contact({ state: "blocked" })] }).admission.admit(elsewhere)).toEqual({ kind: "swallowed", id: elsewhere.id });
+    const since = seal({ from: "a2.example", sender: keySetFor("a-next"), follows: aKeys.fingerprint });
+    expect(await harness({ rows: [contact({ state: "blocked" })] }).admission.admit(since)).toEqual({ kind: "swallowed", id: since.id });
+    // Another contact now at the address a blocked one had is heard: the block was on that one.
+    const moved = contact({ id: "c-x", document: docOf("x", A) });
+    expect(await harness({ rows: [contact({ state: "blocked" }), moved] }).admission.admit(seal({ sender: keySetFor("x") }))).toMatchObject({
+        kind: "admitted",
+        received: { contact: { id: "c-x" } },
+    });
 });
 
 test("a stranger may send only a contact request, refused before any fetch", async () => {
@@ -202,7 +229,7 @@ test("an envelope naming a key the contact's address does not serve changes noth
     const stranger = keySetFor("mallory");
     const next = keySetFor("a-next");
     // The address now serves an unvouched new key: what a forger hopes to push the contact into `key-changed` with.
-    const { admission, resolves, held, adopted } = harness({ rows: [contact()], resolved: { ok: true, address: A, host: A, document: docOf("a", A, next) } });
+    const { admission, resolves, held, followed } = harness({ rows: [contact()], resolved: { ok: true, address: A, host: A, document: docOf("a", A, next) } });
     for (let tried = 0; tried < IDENTITY_FETCHES_PER_MINUTE; tried += 1) {
         expect(await admission.admit(seal({ sender: stranger }))).toEqual({ kind: "refused", code: "signature", error: "the envelope is signed by a key your address does not serve" });
     }
@@ -213,18 +240,19 @@ test("an envelope naming a key the contact's address does not serve changes noth
     });
     expect(resolves).toEqual([A, A]);
     expect(held).toEqual([]);
-    expect(adopted).toEqual([]);
+    expect(followed).toEqual([]);
 });
 
-test("a contact filed under its own domain is found from the host its pinned document names, only under its own key", async () => {
+test("a contact is found by the key that signed, whether it is filed under its host or its own domain", async () => {
     const H = "h.a.test";
     const onDomain = contact({ document: docOf("a", H, aKeys) });
     expect(await harness({ rows: [onDomain] }).admission.admit(seal({ from: H }))).toMatchObject({ kind: "admitted", received: { contact: { id: "c-a" } } });
-    // Another row filed under that host keeps it: a claim in a document never takes an address another contact is filed under.
+    // Another contact filed under that very host changes nothing for either: each is found by the key that signed.
     const atHost = contact({ id: "c-h", address: H, document: docOf("h", H, keySetFor("h")) });
-    const hostServesItsOwn = harness({ rows: [onDomain, atHost], resolved: { ok: true, address: H, host: H, document: atHost.document } });
-    expect(await hostServesItsOwn.admission.admit(seal({ from: H }))).toEqual({ kind: "refused", code: "signature", error: "the envelope is signed by a key your address does not serve" });
-    expect(hostServesItsOwn.held).toEqual([]);
+    const both = harness({ rows: [onDomain, atHost] });
+    expect(await both.admission.admit(seal({ from: H }))).toMatchObject({ kind: "admitted", received: { contact: { id: "c-a" } } });
+    expect(await both.admission.admit(seal({ from: H, sender: keySetFor("h") }))).toMatchObject({ kind: "admitted", received: { contact: { id: "c-h" } } });
+    expect(both.resolves).toEqual([]);
     // A request from that host under another key is a stranger's, never the domain contact's.
     const request: S2sPayload = { kind: "contact.request", document: docOf("x", H, keySetFor("x")), grants: MESSAGES_ONLY, scope: { kind: "sandbox" } };
     const asked = seal({ kind: "contact.request", payload: request, from: H, sender: keySetFor("x") });
@@ -253,7 +281,10 @@ test("a limiter remembers at most its cap of keys, the idle and the oldest going
 });
 
 test("a key held as changed is refused before its signature is checked; a request not yet accepted sends only the handshake", async () => {
-    expect(await harness({ rows: [contact({ state: "key-changed" })] }).admission.admit(forged(seal()))).toMatchObject({ kind: "refused", code: "key_changed" });
+    const answering = forged(seal({ sender: keySetFor("a-next") }));
+    const waiting = harness({ rows: [contact({ state: "key-changed" })] });
+    expect(await waiting.admission.admit(answering)).toMatchObject({ kind: "refused", code: "key_changed" });
+    expect(waiting.resolves).toEqual([]);
     expect(await harness({ rows: [contact({ state: "pending-in" })] }).admission.admit(seal())).toMatchObject({ kind: "refused", code: "not_contact" });
     expect(await harness({ rows: [contact()] }).admission.admit(forged(seal()))).toMatchObject({ kind: "refused", code: "signature" });
 });
@@ -263,13 +294,53 @@ test("a new key vouched by the pinned one is pinned with its notice; one with no
     const vouched = docOf("a", A, next, vouchFor("a", next, { by: "key", keySet: aKeys }, 2));
     const rotated = harness({ rows: [contact()], resolved: { ok: true, address: A, host: A, document: vouched } });
     expect(await rotated.admission.admit(seal({ sender: next }))).toMatchObject({ kind: "admitted", received: { sender: { fingerprint: next.fingerprint } } });
-    expect(rotated.adopted).toEqual([`rotated:${next.fingerprint}`]);
+    expect(rotated.followed).toEqual([`${A}:${next.fingerprint}`]);
 
     const unvouched = docOf("a", A, next);
     const changed = harness({ rows: [contact()], resolved: { ok: true, address: A, host: A, document: unvouched } });
     expect(await changed.admission.admit(seal({ sender: next }))).toMatchObject({ kind: "refused", code: "key_changed" });
     expect(changed.held).toEqual([next.fingerprint]);
-    expect(changed.adopted).toEqual([]);
+    expect(changed.followed).toEqual([]);
+});
+
+const A2 = "a2.example";
+
+test("the pinned key speaking from an address it was not known at is heard, and followed there once that address serves it", async () => {
+    const there = docOf("a", A2, aKeys);
+    const moved = harness({ rows: [contact()], resolved: { ok: true, address: A2, host: A2, document: there } });
+    expect(await moved.admission.admit(seal({ from: A2 }))).toMatchObject({ kind: "admitted", received: { contact: { id: "c-a", address: A2 }, sender: { host: A2 } } });
+    expect(moved.resolves).toEqual([A2]);
+    expect(moved.followed).toEqual([`${A2}:${aKeys.fingerprint}`]);
+    // The message is its own whether or not the address answers now; only where answers go waits on that.
+    const dark = harness({ rows: [contact()], resolved: { ok: false, code: "unreachable", message: `${A2} did not answer: timeout` } });
+    expect(await dark.admission.admit(seal({ from: A2 }))).toMatchObject({ kind: "admitted", received: { contact: { address: A } } });
+    expect(dark.followed).toEqual([]);
+    // A forged one asks nobody anything.
+    const lied = harness({ rows: [contact()] });
+    expect(await lied.admission.admit(forged(seal({ from: A2 })))).toMatchObject({ kind: "refused", code: "signature" });
+    expect(lied.resolves).toEqual([]);
+});
+
+test("a new key from a new address is followed by the key it says it follows, only when that key vouched for it", async () => {
+    const next = keySetFor("a-next");
+    const envelope = seal({ sender: next, from: A2, follows: aKeys.fingerprint });
+    const vouched = docOf("a", A2, next, vouchFor("a", next, { by: "key", keySet: aKeys }, 2));
+    const proven = harness({ rows: [contact()], resolved: { ok: true, address: A2, host: A2, document: vouched } });
+    expect(await proven.admission.admit(envelope)).toMatchObject({ kind: "admitted", received: { contact: { id: "c-a" }, sender: { fingerprint: next.fingerprint } } });
+    expect(proven.followed).toEqual([`${A2}:${next.fingerprint}`]);
+    // Naming a contact's key is not being it: refused, and the contact is not held for it either.
+    const lied = harness({ rows: [contact()], resolved: { ok: true, address: A2, host: A2, document: docOf("a", A2, next) } });
+    expect(await lied.admission.admit(envelope)).toEqual({ kind: "refused", code: "signature", error: "the envelope is signed by a key that the one pinned for this contact did not vouch for" });
+    expect([lied.followed, lied.held]).toEqual([[], []]);
+});
+
+test("the pinned key speaking lifts the hold another key at its address put on the contact", async () => {
+    const held = harness({ rows: [contact({ state: "key-changed", pending: docOf("a", A, keySetFor("a-next")) })] });
+    expect(await held.admission.admit(seal())).toMatchObject({ kind: "admitted", received: { contact: { state: "accepted" } } });
+    expect(held.released).toEqual(["c-a"]);
+    // One held while it still waited on a person here waits on.
+    const asked = harness({ rows: [contact({ state: "key-changed", heldFrom: "pending-in" })] });
+    expect(await asked.admission.admit(seal())).toMatchObject({ kind: "refused", code: "not_contact" });
 });
 
 test("the grant, then the person's floor, then hops, then the minute, then a handler for the kind", async () => {

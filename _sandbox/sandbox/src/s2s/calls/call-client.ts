@@ -15,6 +15,7 @@ import {
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import type { SealableContact } from "../contacts/contact-protocol.js";
+import type { Lost } from "../contacts/contact-whereabouts.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { S2sFetch } from "../messages/outbox.js";
@@ -22,8 +23,10 @@ import type { S2sFetch } from "../messages/outbox.js";
 /* THE CALLS CLIENT, the caller's half: one session per contact, opened on first
  * need with one hybrid signature and kept until a minute before it expires, so every call after costs a symmetric seal.
  * A session is opened again when the contact's pinned key or this sandbox's own changed (`rotated`), and once, then the
- * call asked again, when the callee says it holds no such session (it restarted, or its key changed). Nothing is
- * stored or retried past that: a call is answered now or said as not answered. */
+ * call asked again, when the callee says it holds no such session (it restarted, or its key changed). A contact that no
+ * session opens to where it was is looked for, and called where it is found (contacts/contact-whereabouts.ts); a call that
+ * already went out is never sent again, since it may have run. Nothing is stored or retried past that: a call is answered
+ * now or said as not answered. */
 
 // What a call came to: the method's output, or why not. `status` 0 is no answer at all; `body` is the far side's own
 // refusal as it sent it (a fleet read's candidates, say), when it sent one.
@@ -52,6 +55,8 @@ export interface CallClientDeps {
     // A contact whose pinned document is still s2s/1, moved onto the s2s/2 one it serves now, or why not
     // (contacts/contact-protocol.ts); absent, a call to one fails in words.
     readonly sealable?: (row: ContactRow) => Promise<SealableContact>;
+    // Looks for a contact that did not answer where it was (contacts/contact-whereabouts.ts); absent, it is called only there.
+    readonly locate?: (row: ContactRow, lost: Lost) => Promise<ContactRow | undefined>;
 }
 
 // How long before its end a session is let go rather than used, and how long one call may take beyond what it holds.
@@ -84,6 +89,16 @@ const failureOf = async (response: Response): Promise<Failure> => {
         return { ok: false, status: response.status, message: "it runs a build from before calls between contacts: updating that sandbox brings them" };
     }
     return { ok: false, status: response.status, message: response.status === 404 && text.includes("no-tunnel") ? "it is not online" : `it answered ${response.status}` };
+};
+
+const UNPROVEN = "it did not prove it holds the key this sandbox pinned for it: no call goes over that session";
+
+// Whether no session opening says the contact may be elsewhere now, and how: something else answered, or nothing did.
+const lostBy = (failure: Failure): Lost | undefined => {
+    if (failure.code === "recipient" || failure.message === UNPROVEN) {
+        return "not-it";
+    }
+    return failure.code === undefined && (failure.status === 0 || failure.status === 404 || failure.status >= 500) && failure.status !== 501 ? "silent" : undefined;
 };
 
 const unreached = (error: Error | undefined): Failure => {
@@ -152,6 +167,7 @@ const openSessionTo = async (deps: CallClientDeps, pinned: ContactRow, counted: 
         from: document.host,
         to: row.address,
         as: row.scope.kind === "person" ? row.scope.person : undefined,
+        follows: document.prev?.fingerprint,
         caller,
         callee: row.document.keys,
         now: deps.now(),
@@ -167,7 +183,7 @@ const openSessionTo = async (deps: CallClientDeps, pinned: ContactRow, counted: 
     }
     const answer = S2sSessionAnswerSchema.safeParse(parseJsonOr(await response.text(), undefined));
     if (!answer.success || !confirmsSession(key, answer.data.session, answer.data.confirm)) {
-        return { ok: false, status: 502, message: "it did not prove it holds the key this sandbox pinned for it: no call goes over that session" };
+        return { ok: false, status: 502, message: UNPROVEN };
     }
     return { id: answer.data.session, key, expiresAt: answer.data.expiresAt, theirFp: row.document.fingerprint, replay: createReplayWindow() };
 };
@@ -224,17 +240,38 @@ export const createCallClient = (deps: CallClientDeps): CallClient => {
         return value.success ? { ok: true, value: value.data as S2sCallOutput<M> } : { ok: false, status: 502, message: `its answer does not read as ${method}'s` };
     };
 
-    const call: CallContact = async (row, method, input, signal) => {
+    const sessionAt = async (row: ContactRow): Promise<OpenSession | Failure> => {
         const unreachable = deps.hostProblem(row.document.host);
-        if (unreachable !== undefined) {
-            return { ok: false, status: 403, message: `${row.document.host} is no address this sandbox calls: ${unreachable}` };
+        return unreachable === undefined ? sessionFor(row, false) : { ok: false, status: 403, message: `${row.document.host} is no address this sandbox calls: ${unreachable}` };
+    };
+
+    // The contact and a session with it: where it was, else where it is found now.
+    const reached = async (known: ContactRow): Promise<{ readonly row: ContactRow; readonly session: OpenSession } | Failure> => {
+        const session = await sessionAt(known);
+        if (!("ok" in session)) {
+            return { row: known, session };
         }
-        const session = await sessionFor(row, false);
-        if ("ok" in session) {
+        const lost = lostBy(session);
+        const row = lost === undefined ? undefined : await deps.locate?.(known, lost);
+        if (row === undefined) {
             return session;
         }
+        const moved = await sessionAt(row);
+        return "ok" in moved ? moved : { row, session: moved };
+    };
+
+    const call: CallContact = async (known, method, input, signal) => {
+        const at = await reached(known);
+        if ("ok" in at) {
+            return at;
+        }
+        const { row, session } = at;
         const first = await callOnce(row, session, method, input, signal);
         if (first.ok || first.code !== "session") {
+            if (!first.ok && first.status === 0 && signal?.aborted !== true) {
+                // For the next call: this one may have run over there.
+                void deps.locate?.(row, "silent");
+            }
             return first;
         }
         // It holds no such session any more (it restarted, or a key changed): one more, on a new one.

@@ -57,7 +57,7 @@ const vouchAbout = (doc: Pick<SandboxIdentity, "sandbox" | "fingerprint">, issue
         keySetFor(issuer),
     );
 
-const setup = (root = mkdtempSync(join(tmpdir(), `s2s-identity-`)), name?: () => Promise<string | undefined>) => {
+const setup = (root = mkdtempSync(join(tmpdir(), `s2s-identity-`)), name?: () => Promise<string | undefined>, sandbox = `0123456789ab`) => {
     const txt = new Map<string, TxtAnswer>();
     const clock = { now: START };
     const rotations: S2sRotation[] = [];
@@ -66,7 +66,7 @@ const setup = (root = mkdtempSync(join(tmpdir(), `s2s-identity-`)), name?: () =>
         keysPath,
         domainsPath: join(root, `history`, `s2s`, `identity-domains.json`),
         attestationsPath: join(root, `history`, `s2s`, `identity-attestations.json`),
-        self: () => ({ sandbox: `0123456789ab`, name: `ops`, host: HOST }),
+        self: () => ({ sandbox, name: `ops`, host: HOST }),
         ...(name === undefined ? {} : { name }),
         resolveTxt: async (record) => txt.get(record) ?? { kind: `missing` },
         now: () => clock.now,
@@ -149,7 +149,6 @@ test(`lists a claimed domain with the record to publish, and in the document onl
     expect(listed.domains).toEqual([DOMAIN]);
     expect(listed.issuedAt).toBe(START + 2_000);
     expect(verifyIdentity(listed)).toEqual({ ok: true });
-    expect(await identity.addresses()).toEqual([HOST, DOMAIN]);
 
     // The record taken down: the daily pass drops the domain again.
     txt.set(`_intentic.${DOMAIN}`, { kind: `records`, records: [[`v=isk2 fp=isk2:${`a`.repeat(52)} host=${HOST}`]] });
@@ -190,7 +189,7 @@ test(`rotates to a key whose prev the old key signed, keeps the old one to open 
     expect(after.fingerprint).not.toBe(before.fingerprint);
     expect(after.prev).toMatchObject({ by: `key`, fingerprint: before.fingerprint, keys: before.keys, at: START + 5_000 });
     expect(verifyIdentity(after)).toEqual({ ok: true });
-    expect(classifyIdentityChange({ pinned: { address: HOST, fingerprint: before.fingerprint }, next: after, address: HOST })).toEqual({ kind: `rotated` });
+    expect(classifyIdentityChange({ fingerprint: before.fingerprint }, after)).toEqual({ kind: `rotated` });
     expect(rotated.previousKeys).toBe(1);
     expect(rotations).toEqual([{ previous: before.fingerprint, document: after, by: `key` }]);
 
@@ -203,6 +202,28 @@ test(`rotates to a key whose prev the old key signed, keeps the old one to open 
     }
     expect((await me()).previousKeys).toBe(3);
     expect((await identity.openWith()).map((set) => set.fingerprint)).not.toContain(before.fingerprint);
+});
+
+test(`keeps its key when it is given another sandbox id, the key before it vouching again, so its document still verifies`, async () => {
+    const before = setup();
+    const pinned = await before.served();
+    await before.call(`POST`, `/s2s/me/rotate`);
+    const rotated = await before.served();
+
+    const after = await setup(before.root, undefined, `ba9876543210`).served();
+    expect(after).toMatchObject({ sandbox: `ba9876543210`, fingerprint: rotated.fingerprint, prev: { by: `key`, fingerprint: pinned.fingerprint } });
+    expect(verifyIdentity(after)).toEqual({ ok: true });
+    // A contact still on the key before the rotation follows it, whatever id the sandbox has now.
+    expect(classifyIdentityChange({ fingerprint: pinned.fingerprint }, after)).toEqual({ kind: `rotated` });
+
+    // A recovery key's vouch cannot be made again without its secret: left out, and the document verifies without it.
+    const lost = setup();
+    const { secret } = S2sRecoveryMintedSchema.parse((await setup().call(`POST`, `/s2s/me/recovery`)).body);
+    expect((await lost.call(`POST`, `/s2s/me/recover`, { secret })).status).toBe(200);
+    const renamed = await setup(lost.root, undefined, `ba9876543210`).served();
+    expect(renamed.fingerprint).toBe((await lost.served()).fingerprint);
+    expect(renamed.prev).toBeUndefined();
+    expect(verifyIdentity(renamed)).toEqual({ ok: true });
 });
 
 test(`shows a recovery key once, keeps only its public half, and brings the identity back on a sandbox that lost its volume`, async () => {
@@ -229,9 +250,7 @@ test(`shows a recovery key once, keeps only its public half, and brings the iden
     expect(after.prev).toMatchObject({ by: `recovery`, fingerprint, at: START + 86_400_000 });
     expect(after.recovery).toBe(fingerprint);
     expect(verifyIdentity(after)).toEqual({ ok: true });
-    expect(classifyIdentityChange({ pinned: { address: HOST, fingerprint: before.fingerprint, recovery: fingerprint }, next: after, address: HOST })).toEqual({
-        kind: `recovered`,
-    });
+    expect(classifyIdentityChange({ fingerprint: before.fingerprint, recovery: fingerprint }, after)).toEqual({ kind: `recovered` });
     expect(fresh.rotations.map((rotation) => rotation.by)).toEqual([`recovery`]);
 });
 
@@ -269,7 +288,7 @@ test(`moves a sandbox holding an s2s/1 key onto s2s/2 on first need, the old key
     expect(moved.prev).toMatchObject({ by: `key`, fingerprint: old.fingerprint, keys: old.public, at: START });
     expect(verifyIdentity(SandboxIdentitySchema.parse(JSON.parse(JSON.stringify(moved))))).toEqual({ ok: true });
     // A contact that pinned the s2s/1 key follows it as a rotation.
-    expect(classifyIdentityChange({ pinned: { address: HOST, fingerprint: old.fingerprint, recovery: oldRecovery.fingerprint }, next: moved, address: HOST })).toEqual({ kind: `rotated` });
+    expect(classifyIdentityChange({ fingerprint: old.fingerprint, recovery: oldRecovery.fingerprint }, moved)).toEqual({ kind: `rotated` });
     expect(rotations).toEqual([{ previous: old.fingerprint, document: moved, by: `key` }]);
     // The old seeds stay to open what was sealed to them; nothing moves twice.
     expect((await identity.openWith()).map((set) => [set.v, set.fingerprint])).toEqual([
@@ -297,9 +316,7 @@ test(`recovers with a recovery key kept from s2s/1 (isrs1.) onto a fresh s2s/2 k
     expect(after).toMatchObject({ v: 2, recovery: oldRecovery.fingerprint });
     expect(after.prev).toMatchObject({ by: `recovery`, fingerprint: oldRecovery.fingerprint, keys: oldRecovery.public, at: START + DAY });
     expect(verifyIdentity(after)).toEqual({ ok: true });
-    expect(
-        classifyIdentityChange({ pinned: { address: HOST, fingerprint: pinnedBefore.fingerprint, recovery: oldRecovery.fingerprint }, next: after, address: HOST }),
-    ).toEqual({ kind: `recovered` });
+    expect(classifyIdentityChange({ fingerprint: pinnedBefore.fingerprint, recovery: oldRecovery.fingerprint }, after)).toEqual({ kind: `recovered` });
 });
 
 test(`carries a vouch a person added while it holds, signs again without it once it lapses, and lists why`, async () => {

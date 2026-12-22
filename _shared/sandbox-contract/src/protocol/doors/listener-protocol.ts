@@ -43,14 +43,18 @@ export const ListenerMessageSchema = z.object({
     // The room the message was posted in, as an automation's channel filter names it: for a message inside a thread,
     // the channel the thread hangs off.
     channelId: z.string(),
+    // (2026-12-22) What else a saved channel filter may name that same room by, on a source whose rooms can be found under
+    // another name later: a contact's id, its key, and the addresses it had before it moved. Matched, never shown to a model.
+    channelAliases: z.array(z.string()).optional(),
     // The thread inside that channel the message belongs to, by the provider's own id: a Discord thread's channel id (a
     // thread started from a message carries that message's id, so a mention names the thread its answer will open), a
     // Slack thread's root ts. One conversation per thread, and where the reply goes. Absent, the channel is the
     // conversation.
     thread: z.string().min(1).optional(),
     // `id` is what the service vouches for and what sender rules match; `name` is display only. `groups` are the
-    // service's own group ids on this sender (Discord role ids), absent on a source without them.
-    author: z.object({ id: z.string(), name: z.string(), groups: z.array(z.string()).optional() }),
+    // service's own group ids on this sender (Discord role ids), absent on a source without them. `aliases` are other ids
+    // the source vouches are this very sender, which a sender rule may name as well, as `channelAliases` are for the room.
+    author: z.object({ id: z.string(), name: z.string(), groups: z.array(z.string()).optional(), aliases: z.array(z.string()).optional() }),
     content: z.string(),
     // The message is addressed to us, by each provider's own rule: an @mention of or reply to one of our bots, a direct
     // message, a Slack thread we already answered in, or mail whose To line holds the connected address. Voice events

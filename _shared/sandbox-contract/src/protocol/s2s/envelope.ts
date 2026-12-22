@@ -53,6 +53,8 @@ export interface EnvelopeAddressing {
     readonly thread?: string | undefined;
     readonly replyTo?: string | undefined;
     readonly as?: string | undefined;
+    // The key the sender's follows (its document's `prev`), by which a contact pinned to that one still finds it.
+    readonly follows?: string | undefined;
     readonly hops: number;
     readonly sentAt: number;
 }
@@ -97,6 +99,9 @@ const headerFor = (addressing: EnvelopeAddressing, sender: S2sKeySetV2, recipien
     }
     if (addressing.as !== undefined) {
         header.as = addressing.as;
+    }
+    if (addressing.follows !== undefined) {
+        header.follows = addressing.follows;
     }
     return header;
 };

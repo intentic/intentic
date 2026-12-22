@@ -1,7 +1,7 @@
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { S2sContactScope } from "@intentic/sandbox-contract/schemas/s2s";
 import { opt } from "../opt.js";
-import type { ContactRow } from "./contacts/contacts-store.js";
+import { type ContactRow, namesOf } from "./contacts/contacts-store.js";
 
 // WHAT AUTOMATIONS HEAR: a message, a report, a contact request or a task request, once stored, is handed on as an
 // event of the core listener source `s2s` and nothing else; it starts no agent by itself. The composition root
@@ -95,14 +95,19 @@ const extraOf = (heard: S2sHeard): HeardExtra => {
     return heard.event === "report" ? { ...base, project: heard.project } : base;
 };
 
-/** One heard event as the listener door takes it: the contact its channel and sender, its thread, its scope the branch. */
-export const listenerMessageOf = (heard: S2sHeard): ListenerMessage => ({
+/**
+ * One heard event as the listener door takes it: the contact its channel and sender, its thread, its scope the branch. The
+ * contact goes by the address it is at now, and by every other name it has gone by here (of `contacts`, everyone's) for a
+ * filter or a sender rule saved under one of them.
+ */
+export const listenerMessageOf = (heard: S2sHeard, contacts: readonly ContactRow[]): ListenerMessage => ({
     provider: S2S_LISTENER_PROVIDER,
     type: heard.event,
     id: heard.envelope,
     channelId: heard.contact.address,
+    channelAliases: namesOf(heard.contact, contacts),
     ...opt("thread", heard.event === "message" ? heard.thread : undefined),
-    author: { id: heard.contact.address, name: heard.contact.name ?? heard.contact.document.name },
+    author: { id: heard.contact.address, name: heard.contact.name ?? heard.contact.document.name, aliases: namesOf(heard.contact, contacts) },
     content: contentOf(heard),
     branch: scopeWord(heard.contact.scope),
     timestamp: new Date(heard.at).toISOString(),

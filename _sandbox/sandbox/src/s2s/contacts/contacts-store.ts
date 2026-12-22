@@ -7,27 +7,36 @@ import {
     type S2sContactScope,
     S2sContactStateSchema,
     S2sGrantsSchema,
+    S2sRecoveryFingerprintSchema,
     S2sRefSchema,
+    type SandboxIdentity,
     SandboxIdentitySchema,
 } from "@intentic/sandbox-contract/schemas/s2s";
+import { type IdentityContinuity, identityContinuity, normalizeAddress, type PinnedIdentity } from "@intentic/sandbox-contract/s2s";
 import { sandboxHostname } from "@intentic/sandbox-contract/ids/hostnames";
 import { z } from "zod";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 
 // THE CONTACTS: every other sandbox this one knows, each pinned to the key
-// its last verified document showed. A row keeps that whole document (the pinned key, its recovery fingerprint, its host
+// its last verified document showed. That key is which sandbox a contact is (2026-12-22): its address is only where it was
+// last found, and follows it to another host or domain (contact-whereabouts.ts). A row keeps that whole document (the pinned key, its recovery fingerprint, its host
 // and domains), the scope, the state, what this sandbox grants it and what it said it grants back, notices, and how it
 // was made. Wake secrets are not here: they live in the auth root (s2s-secrets.ts). On the history volume, out of every
 // turn's reach: an agent that could edit a row could pin a key of its choosing.
 
 const ContactRowSchema = z.object({
     id: S2sRefSchema,
-    address: S2sAddressSchema.describe("What it is addressed by: its host or an own domain, normalized."),
+    address: S2sAddressSchema.describe("Where its key was last confirmed: its host or an own domain, normalized. Never which contact it is."),
     // A name of this sandbox's own for it, a person's; absent, its document's.
     name: z.string().max(120).optional(),
     // The last document that verified and was trusted: its fingerprint is the pinned key.
     document: SandboxIdentitySchema,
+    // The recovery key pinned for it, where its document names another now under the same key: only a new key the pinned
+    // ones vouched for changes the recovery key that may vouch for the one after.
+    recovery: S2sRecoveryFingerprintSchema.optional(),
+    // The host of this sandbox's own that this contact was last told of: another one since is announced to it.
+    toldHost: S2sAddressSchema.optional(),
     scope: S2sContactScopeSchema,
     state: S2sContactStateSchema,
     grants: S2sGrantsSchema,
@@ -69,10 +78,64 @@ export const sameScope = (left: S2sContactScope, right: S2sContactScope): boolea
 // The scope an envelope's `as` names: a person's route, or the sandbox itself.
 export const scopeOfAs = (as: string | undefined): S2sContactScope => (as === undefined ? { kind: "sandbox" } : { kind: "person", person: as.toLowerCase() });
 
+/** The row without the fields named: a request's note once answered, a key no longer waiting. */
+export const cleared = (row: ContactRow, keys: readonly ("note" | "pending" | "heldFrom")[]): ContactRow => {
+    const copy = { ...row };
+    for (const key of keys) {
+        delete copy[key];
+    }
+    return copy;
+};
+
+/** What a contact is pinned to: its key, and the recovery key that may vouch for its next one. */
+export const pinnedOf = (row: Pick<ContactRow, "document" | "recovery">): PinnedIdentity => ({
+    fingerprint: row.document.fingerprint,
+    recovery: row.recovery ?? row.document.recovery,
+});
+
+/** How a document follows from the key a contact is pinned to, or undefined when it is, as far as anything proves, another sandbox's. */
+export const continuityOf = (row: Pick<ContactRow, "document" | "recovery">, document: Pick<SandboxIdentity, "fingerprint" | "prev">): IdentityContinuity | undefined =>
+    identityContinuity(pinnedOf(row), document);
+
+/** Whether a contact was last found at an address: the one it is filed with, or its pinned document's host or a domain of it. */
+export const foundAt = (row: Pick<ContactRow, "address" | "document">, address: string): boolean =>
+    row.address === address || normalizeAddress(row.document.host) === address || row.document.domains.includes(address);
+
+// What a notice says a contact was before: an address it moved from, or a key it had.
+const WAS: ReadonlySet<string> = new Set(["moved", "rotated", "recovered"]);
+
+/**
+ * Every name a contact may have been written down by here besides the address it is at: its id, its key and the ones before
+ * it, its host, and the addresses it moved from, but for one where another contact (of `rows`, everyone's) is found now.
+ * Only what was confirmed for it: a domain its document merely lists is its own word, and could be another's name.
+ */
+export const namesOf = (row: ContactRow, rows: readonly ContactRow[]): string[] => {
+    const others = rows.filter((other) => other.document.fingerprint !== row.document.fingerprint);
+    const before = row.notices.flatMap((notice) => (WAS.has(notice.kind) && notice.from !== undefined ? [notice.from] : []));
+    const names = new Set([row.id, row.document.fingerprint, row.document.host, ...before]);
+    names.delete(row.address);
+    return [...names].filter((name) => !others.some((other) => other.address === name || other.document.host === name));
+};
+
+const STANDING = { accepted: 0, "key-changed": 1, "pending-in": 2, "pending-out": 3, blocked: 4 } as const satisfies Record<ContactRow["state"], number>;
+
+/**
+ * The one of several rows for the same key that speaks for it, where a sandbox was once filed twice, under its host and
+ * under a domain: the one furthest along, then the one at the address it speaks from, then the oldest.
+ */
+export const foremost = (rows: readonly ContactRow[], address?: string): ContactRow | undefined =>
+    [...rows].sort(
+        (left, right) => STANDING[left.state] - STANDING[right.state] || Number(right.address === address) - Number(left.address === address) || left.createdAt - right.createdAt,
+    )[0];
+
+/** The contact a document belongs to in a scope: the one pinned to its key, or to a key that vouched for it, wherever either was found. */
+export const contactOf = (rows: readonly ContactRow[], document: Pick<SandboxIdentity, "fingerprint" | "prev">, scope: S2sContactScope): ContactRow | undefined =>
+    foremost(rows.filter((row) => sameScope(row.scope, scope) && continuityOf(row, document) !== undefined));
+
 export interface ContactsStore {
     readonly list: () => Promise<readonly ContactRow[]>;
     readonly get: (id: string) => Promise<ContactRow | undefined>;
-    // The contact an address speaks to this sandbox through, in a scope.
+    // The contact last found at an address, in a scope: for an address a person typed, never for who sent something.
     readonly find: (address: string, scope: S2sContactScope) => Promise<ContactRow | undefined>;
     // Writes the row whole, adding it when its id is new.
     readonly put: (row: ContactRow) => Promise<ContactRow>;
@@ -118,7 +181,8 @@ export const fileContactsStore = (path: string): ContactsStore => {
  * platform's pass (a first report's introduction), the person's own editor pairing (both documents read over their own
  * sessions), or, until 2026-12-22, a link or route pairing from before contacts turned into one; or read off the platform's
  * zone, when the address the contact's key was confirmed at is `sandbox-<id>.<zone>` and its document names that
- * very id, since only the platform answers there.
+ * very id, since only the platform answers there. A contact whose document names another sandbox id than it did loses the
+ * recorded one with the document that named it (contact-whereabouts.ts).
  */
 export const vouchedSandboxOf = (row: Pick<ContactRow, "vouchedSandbox" | "address" | "document">, zone: string | undefined): string | undefined => {
     if (row.vouchedSandbox !== undefined) {

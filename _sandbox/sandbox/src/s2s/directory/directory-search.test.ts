@@ -175,7 +175,7 @@ test("says an own domain is one when its TXT record named the key, and not for a
     expect(outcome.kind === "ok" && outcome.results.hits[0]).toMatchObject({ confirmed: true, ownDomain: true });
 });
 
-test("names the caller's existing contact at the address, and only one the caller may use", async () => {
+test("names the caller's existing contact by its key, wherever it was last found, and only one the caller may use", async () => {
     const hal = farSandbox("hal", { domain: "hal.example.org" });
     const rows = [
         rowFor(hal, "c-person", { kind: "person", person: "pat@example.com" }),
@@ -186,9 +186,14 @@ test("names the caller's existing contact at the address, and only one the calle
     expect(maintainer.kind === "ok" && maintainer.results.hits[0]?.contact).toEqual({ id: "c-sandbox", state: "pending-out" });
     const nobody = await search.search(QUERY, () => false);
     expect(nobody.kind === "ok" && nobody.results.hits[0]?.contact).toBeUndefined();
-    // Filed under its host, found by its domain through the document; an accepted one before the rest.
-    expect(contactAt(rows, ["hal.example.org"], () => true)).toEqual({ id: "c-person", state: "accepted" });
-    expect(contactAt(rows, ["other.example"], () => true)).toBeUndefined();
+    // An accepted one before the rest, at whatever address its key is found now.
+    const key = { fingerprint: hal.doc.fingerprint };
+    expect(contactAt(rows, { address: "hal-moved.example", key, served: true }, () => true)).toEqual({ id: "c-person", state: "accepted" });
+    // Another key at its address is another sandbox once it answered there; a card alone, nothing having answered, may be either.
+    const other = { fingerprint: farSandbox("other").doc.fingerprint };
+    expect(contactAt(rows, { address: hal.doc.host, key: other, served: true }, () => true)).toBeUndefined();
+    expect(contactAt(rows, { address: hal.doc.host, key: other, served: false }, () => true)).toEqual({ id: "c-person", state: "accepted" });
+    expect(contactAt(rows, { address: "other.example", key: other, served: false }, () => true)).toBeUndefined();
 });
 
 test("reuses an address's resolution for five minutes, and checks at most four cards at once", async () => {

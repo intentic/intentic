@@ -1,11 +1,11 @@
 import { keyedLock } from "@intentic/base/async";
-import { classifyIdentityChange } from "@intentic/sandbox-contract/s2s";
 import { type S2sContactNotice, S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { opt } from "../../opt.js";
 import type { S2sHearing } from "../heard.js";
 import type { S2sKindOutcome, S2sKinds, S2sReceived } from "../messages/kinds.js";
-import { cleared, type ContactsCore, keyChangesOf, rotatedDocumentProblem, sameKeyDocumentProblem, sendAccept } from "./contacts.js";
-import type { ContactRow } from "./contacts-store.js";
+import { learn } from "./contact-whereabouts.js";
+import { type ContactsCore, sendAccept } from "./contacts.js";
+import { cleared, contactOf, type ContactRow } from "./contacts-store.js";
 
 // THE HANDSHAKE'S KINDS, received:
 // - contact.request from a stranger files it `pending-in` for a person (admission already confirmed its document against
@@ -15,11 +15,12 @@ import type { ContactRow } from "./contacts-store.js";
 // - contact.accept makes an asked contact accepted and lets what waited for it go;
 // - contact.update carries changed grants and the contact's wake secret, or its withdrawal;
 // - contact.remove marks that the far side let this sandbox go;
-// - identity.rotated: admission already pinned the vouched key the envelope was signed with; a document newer still is
-//   weighed by the rotation table here.
-// A document a contact sends about itself replaces the pinned one only when it verifies, names the same sandbox and still
-// the address the contact is filed under, and keeps its pinned recovery key (contacts.ts sameKeyDocumentProblem); else the
-// pinned one stays. A stranger's requests are taken one at a time per address, so two racing make one contact.
+// - identity.rotated: a contact's key or its place changed. Admission already followed the key the envelope was signed with
+//   and the address it came from; a document newer still, or one naming another host, is taken in here, and one whose new
+//   host does not answer yet is asked for again (503) rather than lost.
+// A document a contact sends about itself is taken in by contact-whereabouts.ts `learn`: the pinned key must be its own or
+// have vouched for it, and a host other than the one known must serve it. Strangers' requests are filed one at a time, so
+// two racing make one contact.
 
 const STORED = { stored: true } as const;
 
@@ -54,30 +55,22 @@ const knownRequest = async (core: ContactsCore, row: ContactRow, received: S2sRe
     await core.deps.secrets.setTheirs(row.id, payload.wake);
     const forgotten = row.state === "accepted" && !row.notices.some((notice) => notice.kind === "removed");
     if (row.state === "pending-out" || forgotten) {
-        const accepted = await core.deps.store.put(core.touch(cleared(row, ["note"]), { state: "accepted", theirGrants: payload.grants, document: received.sender }));
+        const accepted = (await core.deps.store.change(row.id, (held) => core.touch(cleared(held, ["note"]), { state: "accepted", theirGrants: payload.grants }))) ?? row;
         await sendAccept(core, accepted);
         await core.deps.outbox.kickContact(row.id);
         return STORED;
     }
-    const waiting = await core.deps.store.put(
-        core.touch(row, { state: "pending-in", theirGrants: payload.grants, document: received.sender, notices: row.notices.filter((notice) => notice.kind !== "removed"), ...opt("note", payload.note) }),
-    );
+    const waiting =
+        (await core.deps.store.change(row.id, (held) =>
+            core.touch(held, { state: "pending-in", theirGrants: payload.grants, notices: held.notices.filter((notice) => notice.kind !== "removed"), ...opt("note", payload.note) }),
+        )) ?? row;
     return { stored: true, after: async () => heard({ event: "contact.request", contact: waiting, envelope: received.header.id, note: payload.note, at: received.receivedAt }) };
-};
-
-// The document a contact sent about itself, where it may replace the one admission verified the envelope under.
-const ownWord = (core: ContactsCore, row: ContactRow, pinned: ContactRow["document"], sent: ContactRow["document"]): ContactRow["document"] => {
-    const problem = sameKeyDocumentProblem({ address: row.address, document: pinned }, sent);
-    if (problem !== undefined && sent !== pinned) {
-        core.deps.logger.warn({ contact: row.id, problem }, "s2s contacts: a document a contact sent was not pinned");
-    }
-    return problem === undefined ? sent : pinned;
 };
 
 const accept = async (core: ContactsCore, row: ContactRow, received: S2sReceived<"contact.accept">): Promise<S2sKindOutcome> => {
     const { payload } = received;
-    const document = ownWord(core, row, received.sender, payload.document);
-    await core.deps.store.put(core.touch(cleared(row, ["note"]), { state: "accepted", theirGrants: payload.grants, document }));
+    await core.deps.store.change(row.id, (held) => core.touch(cleared(held, ["note"]), { state: "accepted", theirGrants: payload.grants }));
+    await learn(core.deps, row, payload.document);
     await core.deps.secrets.setTheirs(row.id, payload.wake);
     return { stored: true, after: async () => core.deps.outbox.kickContact(row.id) };
 };
@@ -102,22 +95,9 @@ const remove = async (core: ContactsCore, row: ContactRow): Promise<S2sKindOutco
     return STORED;
 };
 
-// A rotation notice whose document is newer than the key the envelope was signed with: weighed by the rotation table.
 const rotated = async (core: ContactsCore, row: ContactRow, received: S2sReceived<"identity.rotated">): Promise<S2sKindOutcome> => {
-    const { document } = received.payload;
-    const pinned = received.sender;
-    if (document.fingerprint === pinned.fingerprint) {
-        const kept = ownWord(core, row, pinned, document);
-        if (kept === document) {
-            await core.deps.store.change(row.id, (held) => core.touch(held, { document }));
-        }
-        return STORED;
-    }
-    const change = classifyIdentityChange({ pinned: { address: row.address, fingerprint: pinned.fingerprint, recovery: pinned.recovery }, next: document, address: row.address });
-    if ((change.kind === "rotated" || change.kind === "recovered") && rotatedDocumentProblem({ address: row.address, document: pinned }, document) === undefined) {
-        await keyChangesOf(core).adopt({ ...row, document: pinned }, document, change.kind);
-    }
-    return STORED;
+    const { problem } = await learn(core.deps, row, received.payload.document);
+    return problem?.later === true ? { refused: "unready", error: `your new address could not be confirmed yet: ${problem.why}` } : STORED;
 };
 
 // Each kind handled only for a contact; a stranger reaches only contact.request (admission says so).
@@ -128,16 +108,16 @@ const forContact =
 
 /** Registers the handshake's kinds and the rotation notice with the inbox. */
 export const registerContactKinds = (core: ContactsCore, kinds: Pick<S2sKinds, "register">, heard: S2sHearing): void => {
-    const strangers = keyedLock<string>();
-    // A stranger's request, filed once per address: one racing it in found no row, so it looks again under the lock.
+    const strangers = keyedLock<"strangers">();
+    // A stranger's request, filed once per key: one racing it in found no row, so it looks again under the lock.
     const fromStranger = async (received: S2sReceived<"contact.request">): Promise<S2sKindOutcome> =>
-        strangers(received.header.from, async () => {
-            const filed = await core.deps.store.find(received.header.from, { kind: "sandbox" });
-            if (filed === undefined) {
-                return fileRequest(core, received, heard);
+        strangers("strangers", async () => {
+            const known = contactOf(await core.deps.store.list(), received.sender, { kind: "sandbox" });
+            if (known !== undefined) {
+                return knownRequest(core, known, received, heard);
             }
-            return filed.document.fingerprint === received.sender.fingerprint
-                ? knownRequest(core, filed, received, heard)
+            return (await core.deps.store.find(received.header.from, { kind: "sandbox" })) === undefined
+                ? fileRequest(core, received, heard)
                 : { refused: "unready", error: "another request from this address is being filed under another key: ask again shortly" };
         });
     kinds.register("contact.request", async (received) => (received.contact === undefined ? fromStranger(received) : knownRequest(core, received.contact, received, heard)));

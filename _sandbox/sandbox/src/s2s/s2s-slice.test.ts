@@ -10,16 +10,19 @@ test("sweeps leavers at boot and on each access revocation, starts the outbox, a
     jest.useFakeTimers();
     try {
         const sweepLeavers = jest.fn(async () => undefined);
+        const announceMove = jest.fn(async () => undefined);
         const stopOutbox = jest.fn();
         const events = createDomainEvents(() => undefined);
         const services = {
-            s2s: unstubbed<Services["s2s"]>("s2s", { sweepLeavers, outbox: unstubbed<Services["s2s"]["outbox"]>("s2s.outbox", { start: () => stopOutbox }) }),
+            s2s: unstubbed<Services["s2s"]>("s2s", { sweepLeavers, announceMove, outbox: unstubbed<Services["s2s"]["outbox"]>("s2s.outbox", { start: () => stopOutbox }) }),
             s2sIdentity: unstubbed<Services["s2sIdentity"]>("s2sIdentity", { onRotated: () => () => undefined }),
             events,
             logger: unstubbed<Services["logger"]>("logger", {}),
         };
         const stop = startS2s(services);
         expect(sweepLeavers).toHaveBeenCalledTimes(1);
+        // Where this sandbox is now is told once, at boot: its host is this process's configuration.
+        expect(announceMove).toHaveBeenCalledTimes(1);
         expect(jest.getTimerCount()).toBe(0);
 
         events.publish("access.revoked", { email: "leaver@example.com" });
@@ -29,6 +32,7 @@ test("sweeps leavers at boot and on each access revocation, starts the outbox, a
         expect(stopOutbox).toHaveBeenCalledTimes(1);
         events.publish("access.revoked", { email: "another@example.com" });
         expect(sweepLeavers).toHaveBeenCalledTimes(2);
+        expect(announceMove).toHaveBeenCalledTimes(1);
     } finally {
         jest.useRealTimers();
     }

@@ -39,6 +39,13 @@ test("a rule matches by group as well as by id, never by display name", () => {
     expect(senderLane(guest, { id: "u-impostor", name: "Bob" })).toBeUndefined();
 });
 
+test("a rule naming an id its source vouches the sender has gone by still matches: a contact whose sandbox moved", () => {
+    const guest = automation({ senders: { rules: [{ ids: ["ops-old.example"], actsAs: "staff" }], others: "ignore" } });
+    const moved = { id: "ops-new.example", name: "ops" };
+    expect(senderLane(guest, { ...moved, aliases: ["c-ops", "ops-old.example"] })).toEqual({ actsAs: "staff", requireApproval: false });
+    expect(senderLane(guest, { ...moved, aliases: ["c-ops"] })).toBeUndefined();
+});
+
 test("everyone else gets what `others` says", () => {
     const rules = [{ ids: [mark.id] }];
     expect(senderLane(automation({ actsAs: "guest", senders: { rules, others: "ignore" } }), bob)).toBeUndefined();

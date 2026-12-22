@@ -39,6 +39,8 @@ export interface SessionOpenInput {
     readonly from: string;
     readonly to: string;
     readonly as?: string | undefined;
+    // The key the caller's follows (its document's `prev`), by which a contact pinned to that one still finds it.
+    readonly follows?: string | undefined;
     readonly caller: S2sKeySetV2;
     readonly callee: S2sPublicKeysV2;
     readonly now: number;
@@ -52,7 +54,7 @@ export interface SessionOpening {
 }
 
 // The caller's half: a fresh agreement to the callee's key set, signed.
-export const openSession = ({ from, to, as, caller, callee, now, random = randomBytes }: SessionOpenInput): SessionOpening => {
+export const openSession = ({ from, to, as, follows, caller, callee, now, random = randomBytes }: SessionOpenInput): SessionOpening => {
     const calleeKey = hkemPublicFromBytes(fromBase64Url(callee.hkem) ?? new Uint8Array());
     if (calleeKey === undefined) {
         throw new Error("s2s session: the callee's hkem/1 key is not 1600 bytes of base64url");
@@ -68,6 +70,9 @@ export const openSession = ({ from, to, as, caller, callee, now, random = random
     };
     if (as !== undefined) {
         bound.as = as;
+    }
+    if (follows !== undefined) {
+        bound.follows = follows;
     }
     const agreement = hkemEncapsulate(calleeKey, contextOf(bound), SESSION_INFO_V2, random);
     const unsigned: Omit<S2sSessionOpenV2, "sig"> = { ...bound, enc: { hkem: toBase64Url(hkemEncToBytes(agreement.enc)) } };

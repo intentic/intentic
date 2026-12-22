@@ -8,6 +8,7 @@ import {
     signIdentity,
     speaksS2s,
     verifyIdentity,
+    vouchStands,
     vouchFor,
 } from "./identity-doc.js";
 import { keySetFor, keySetV1For, recoveryKeyFor, recoveryKeyV1For, signIdentityV1 } from "./s2s.testing.js";
@@ -30,7 +31,7 @@ const rotated = signIdentity({ ...facts, issuedAt: NOW + 1 }, second, byFirst);
 const recovered = signIdentity({ ...facts, issuedAt: NOW + 2 }, second, byRecovery);
 const rekeyed = signIdentity({ ...facts, issuedAt: NOW + 3 }, second);
 
-const pinned: PinnedIdentity = { address: HOST, fingerprint: first.fingerprint, recovery: recovery.fingerprint };
+const pinned: PinnedIdentity = { fingerprint: first.fingerprint, recovery: recovery.fingerprint };
 
 // One variant of a vouch, narrowed so a test can change one of its fields and keep the rest of its shape.
 const keyPrevV2Of = (prev: S2sIdentityPrevV2) => {
@@ -180,60 +181,37 @@ describe("a document's prev", () => {
 });
 
 describe("the rotation table", () => {
-    it("is unchanged for the pinned key at the pinned address", () => {
-        expect(classifyIdentityChange({ pinned, next: original, address: HOST })).toEqual({ kind: `unchanged` });
+    it("is unchanged for the pinned key, whatever address the document names", () => {
+        expect(classifyIdentityChange(pinned, original)).toEqual({ kind: `unchanged` });
+        expect(classifyIdentityChange(pinned, signIdentity({ ...facts, host: `fedcba987654.sandbox.example`, domains: [] }, first))).toEqual({ kind: `unchanged` });
+        expect(classifyIdentityChange(pinned, signIdentity({ ...facts, sandbox: `another-id` }, first))).toEqual({ kind: `unchanged` });
     });
 
-    it("is rotated for a new key whose prev the pinned key signed", () => {
-        expect(classifyIdentityChange({ pinned, next: rotated, address: HOST })).toEqual({ kind: `rotated` });
+    it("is rotated for a new key whose prev the pinned key signed, at its old address or a new one", () => {
+        expect(classifyIdentityChange(pinned, rotated)).toEqual({ kind: `rotated` });
+        expect(classifyIdentityChange(pinned, signIdentity({ ...facts, host: `fedcba987654.sandbox.example` }, second, byFirst))).toEqual({ kind: `rotated` });
     });
 
-    it("is recovered for a new key whose prev the pinned recovery key signed, and key-changed when none was pinned", () => {
-        expect(classifyIdentityChange({ pinned, next: recovered, address: HOST })).toEqual({ kind: `recovered` });
-        expect(classifyIdentityChange({ pinned: { address: HOST, fingerprint: first.fingerprint }, next: recovered, address: HOST })).toEqual({ kind: `key-changed` });
+    it("is recovered for a new key whose prev the pinned recovery key signed, and unproven when none was pinned", () => {
+        expect(classifyIdentityChange(pinned, recovered)).toEqual({ kind: `recovered` });
+        expect(classifyIdentityChange({ fingerprint: first.fingerprint }, recovered)).toEqual({ kind: `unproven` });
     });
 
-    it("is rekeyed-by-domain for a domain contact whose TXT record names the new key and host", () => {
-        const byDomain: PinnedIdentity = { ...pinned, address: DOMAIN };
-        expect(classifyIdentityChange({ pinned: byDomain, next: rekeyed, address: DOMAIN, txt: { fingerprint: second.fingerprint, host: HOST } })).toEqual({
-            kind: `rekeyed-by-domain`,
-        });
-    });
-
-    it("is key-changed when the record names the old key or another host, when there is none, or when the contact is a host", () => {
-        const byDomain: PinnedIdentity = { ...pinned, address: DOMAIN };
-        expect(classifyIdentityChange({ pinned: byDomain, next: rekeyed, address: DOMAIN, txt: { fingerprint: first.fingerprint, host: HOST } })).toEqual({ kind: `key-changed` });
-        expect(classifyIdentityChange({ pinned: byDomain, next: rekeyed, address: DOMAIN, txt: { fingerprint: second.fingerprint, host: `other.example` } })).toEqual({
-            kind: `key-changed`,
-        });
-        expect(classifyIdentityChange({ pinned: byDomain, next: rekeyed, address: DOMAIN })).toEqual({ kind: `key-changed` });
-        expect(classifyIdentityChange({ pinned, next: rekeyed, address: HOST, txt: { fingerprint: second.fingerprint, host: HOST } })).toEqual({ kind: `key-changed` });
-    });
-
-    it("is key-changed for a new key whose prev a key nobody pinned signed", () => {
+    it("is unproven for a new key nothing pinned vouched for, though it is served at the pinned host and lists the pinned domain", () => {
+        expect(rekeyed).toMatchObject({ host: original.host, domains: original.domains });
+        expect(classifyIdentityChange(pinned, rekeyed)).toEqual({ kind: `unproven` });
         const elsewhere = signIdentity({ ...facts, issuedAt: NOW + 4 }, second, vouchFor(facts.sandbox, second, { by: `key`, keySet: stranger }, NOW + 4));
-        expect(classifyIdentityChange({ pinned, next: elsewhere, address: HOST })).toEqual({ kind: `key-changed` });
-    });
-
-    it("is moved for a new address the pinned key, or a prev it or the recovery key signed, proves", () => {
-        const at = `fedcba987654.sandbox.example`;
-        expect(classifyIdentityChange({ pinned, next: signIdentity({ ...facts, host: at }, first), address: at })).toEqual({ kind: `moved`, via: `same-key` });
-        expect(classifyIdentityChange({ pinned, next: signIdentity({ ...facts, host: at }, second, byFirst), address: at })).toEqual({
-            kind: `moved`,
-            via: `rotated`,
-        });
-        expect(classifyIdentityChange({ pinned, next: signIdentity({ ...facts, host: at }, second, byRecovery), address: at })).toEqual({
-            kind: `moved`,
-            via: `recovered`,
-        });
-    });
-
-    it("is unrelated for a new address with no proof: a new contact, not this one", () => {
-        expect(classifyIdentityChange({ pinned, next: signIdentity({ ...facts, host: `x.example` }, stranger), address: `x.example` })).toEqual({ kind: `unrelated` });
+        expect(classifyIdentityChange(pinned, elsewhere)).toEqual({ kind: `unproven` });
     });
 
     it("is invalid for a document that does not verify, whatever else it claims", () => {
-        expect(classifyIdentityChange({ pinned, next: { ...rotated, name: `changed` }, address: HOST })).toEqual({ kind: `invalid`, reason: `its signature does not verify` });
+        expect(classifyIdentityChange(pinned, { ...rotated, name: `changed` })).toEqual({ kind: `invalid`, reason: `its signature does not verify` });
+    });
+
+    it("tells a kept vouch that no longer stands: it names the sandbox and the key it was made for", () => {
+        expect(vouchStands(facts.sandbox, second.fingerprint, byFirst)).toBe(true);
+        expect(vouchStands(`another-id`, second.fingerprint, byFirst)).toBe(false);
+        expect(vouchStands(facts.sandbox, stranger.fingerprint, byFirst)).toBe(false);
     });
 });
 
@@ -269,9 +247,9 @@ describe("an s2s/1 document, still read", () => {
         expect(upgraded.v).toBe(2);
         expect(verifyIdentity(SandboxIdentitySchema.parse(JSON.parse(JSON.stringify(upgraded))))).toEqual({ ok: true });
         // A contact that pinned the s2s/1 key follows it, its recovery key pinned too.
-        const pinnedOld: PinnedIdentity = { address: HOST, fingerprint: oldFirst.fingerprint, recovery: oldRecovery.fingerprint };
-        expect(classifyIdentityChange({ pinned: pinnedOld, next: upgraded, address: HOST })).toEqual({ kind: `rotated` });
-        expect(classifyIdentityChange({ pinned: { ...pinnedOld, fingerprint: oldSecond.fingerprint }, next: upgraded, address: HOST })).toEqual({ kind: `key-changed` });
+        const pinnedOld: PinnedIdentity = { fingerprint: oldFirst.fingerprint, recovery: oldRecovery.fingerprint };
+        expect(classifyIdentityChange(pinnedOld, upgraded)).toEqual({ kind: `rotated` });
+        expect(classifyIdentityChange({ ...pinnedOld, fingerprint: oldSecond.fingerprint }, upgraded)).toEqual({ kind: `unproven` });
     });
 
     it("refuses an upgrade vouch for another successor, changed, or claiming another s2s/1 key", () => {
@@ -290,9 +268,9 @@ describe("an s2s/1 document, still read", () => {
         const back = signIdentity({ ...oldFacts, issuedAt: NOW + 7 }, second, vouch);
         expect(verifyIdentity(SandboxIdentitySchema.parse(JSON.parse(JSON.stringify(back))))).toEqual({ ok: true });
         expect(back.recovery?.startsWith(`isr1:`)).toBe(true);
-        const pinnedOld: PinnedIdentity = { address: HOST, fingerprint: oldFirst.fingerprint, recovery: oldRecovery.fingerprint };
-        expect(classifyIdentityChange({ pinned: pinnedOld, next: back, address: HOST })).toEqual({ kind: `recovered` });
-        expect(classifyIdentityChange({ pinned: { ...pinnedOld, recovery: recovery.fingerprint }, next: back, address: HOST })).toEqual({ kind: `key-changed` });
+        const pinnedOld: PinnedIdentity = { fingerprint: oldFirst.fingerprint, recovery: oldRecovery.fingerprint };
+        expect(classifyIdentityChange(pinnedOld, back)).toEqual({ kind: `recovered` });
+        expect(classifyIdentityChange({ ...pinnedOld, recovery: recovery.fingerprint }, back)).toEqual({ kind: `unproven` });
     });
 });
 

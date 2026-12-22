@@ -39,7 +39,8 @@ import { hostUrl, identityFetcher } from "./s2s-wiring.js";
 // serves itself) and its attestations, served on 127.0.0.1 under the very route tables the daemon serves. A request names its person with `x-test-as` (the bearer middleware's place); the roster is
 // the suite's. Every outgoing request goes through `intercept` first, so a suite can stand in for the edge (a 503 while
 // a sandbox wakes) or watch the `?wake=` an attempt carried. The identity can be swapped for a fresh one (`loseKeys`), as
-// a sandbox whose volume was lost. Integration suites only: it opens a port and temp directories.
+// a sandbox whose volume was lost, or the whole of it moved to another address (`move`), as one started on another host
+// from the same volumes. Integration suites only: it opens a port and temp directories.
 
 // A pinned document's s2s/2 keys, which a suite seals or opens a session to by hand; an s2s/1 one has none to give.
 export const keysV2Of = (document: SandboxIdentity): S2sPublicKeysV2 => {
@@ -56,6 +57,7 @@ const quietLogger = { info: () => undefined, warn: () => undefined };
 
 export interface S2sDaemon {
     readonly name: string;
+    // Where it answers now.
     readonly host: string;
     readonly s2s: S2s;
     readonly identity: () => S2sIdentity;
@@ -76,6 +78,9 @@ export interface S2sDaemon {
     readonly owner: string;
     // A brand-new identity in place of the old, with no vouch: what losing the volume with the keys looks like.
     readonly loseKeys: () => void;
+    // The same volumes answering at another address, under another sandbox id when one is given, and nothing at the old one
+    // any more. Nobody is told: the daemon's boot does that (s2s.announceMove).
+    readonly move: (sandbox?: string) => Promise<void>;
     readonly close: () => Promise<void>;
 }
 
@@ -96,10 +101,23 @@ export interface S2sDaemonOptions {
     // The DNS this daemon's TXT lookups see, both its own domain checks and the addresses it resolves (one fake shared by
     // the suite's daemons, as one internet is); absent, no name has a record.
     readonly txt?: (name: string) => Promise<TxtAnswer>;
+    // The addresses the platform's directory holds for a key; absent, it holds none.
+    readonly listedAt?: (fingerprint: string) => Promise<readonly string[]>;
+    // The port to answer on, for one that takes over another's old address; absent, any free one.
+    readonly port?: number;
 }
 
-const listening = async (app: Hono<AppEnv>): Promise<{ server: ServerType; port: number }> => {
-    const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
+const closed = async (server: ServerType): Promise<void> =>
+    new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        // A kept-alive connection would hold the close open until it idles out.
+        if ("closeAllConnections" in server) {
+            server.closeAllConnections();
+        }
+    });
+
+const listening = async (app: Hono<AppEnv>, at = 0): Promise<{ server: ServerType; port: number }> => {
+    const server = serve({ fetch: app.fetch, port: at, hostname: "127.0.0.1" });
     await new Promise((resolve) => server.once("listening", resolve));
     // SAFETY: a server listening on a TCP host and port answers its address as AddressInfo, never as a pipe's name.
     return { server, port: (server.address() as AddressInfo).port };
@@ -120,6 +138,7 @@ interface Hooks {
     rules: Record<string, AdmissionRule>;
     readonly sent: string[];
     changes: number;
+    host: string;
 }
 
 const request =
@@ -154,15 +173,16 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
     const root = mkdtempSync(join(tmpdir(), `s2s-${name}-`));
     mkdirSync(join(root, "workspace"), { recursive: true });
     const app = new Hono<AppEnv>();
-    const { server, port } = await listening(app);
-    const host = `127.0.0.1:${port}`;
+    let { server, port } = await listening(app, options.port);
+    let sandbox = options.sandbox ?? `${name}-sandbox`;
+    const hooks: Hooks = { intercept: undefined, rules: {}, sent: [], changes: 0, host: `127.0.0.1:${port}` };
     let keysAt = 0;
     const identityFor = (): S2sIdentity =>
         createS2sIdentity({
             keysPath: join(root, "auth", `sandbox-identity-${keysAt}.json`),
             domainsPath: join(root, "history", "s2s", "identity-domains.json"),
             attestationsPath: join(root, "history", "s2s", "identity-attestations.json"),
-            self: () => ({ sandbox: options.sandbox ?? `${name}-sandbox`, name, host }),
+            self: () => ({ sandbox, name, host: hooks.host }),
             resolveTxt: options.txt ?? (async () => ({ kind: "missing" })),
             now: Date.now,
         });
@@ -173,7 +193,6 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
             void s2s.announceRotation();
         });
     };
-    const hooks: Hooks = { intercept: undefined, rules: {}, sent: [], changes: 0 };
     const outgoing: S2sFetch = async (url, init) => {
         hooks.sent.push(url);
         return hooks.intercept?.(url) ?? fetch(url, init);
@@ -194,6 +213,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
             hooks.changes += 1;
         },
         wake: options.wake,
+        listedAt: options.listedAt,
     });
     announced();
     const heard: S2sHeard[] = [];
@@ -243,25 +263,24 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
     return Object.assign(hooks, {
         name,
         owner: Object.values(options.roster).find((caller) => caller.tier === "owner")?.email ?? "",
-        host,
         root,
         s2s,
         identity: () => identity,
         heard,
-        http: request(host),
+        http: async (as: string | undefined, method: string, path: string, body?: RequestBody, headers?: Record<string, string>) => request(hooks.host)(as, method, path, body, headers),
         loseKeys: () => {
             keysAt += 1;
             identity = identityFor();
             announced();
         },
-        close: async () =>
-            new Promise<void>((resolve) => {
-                server.close(() => resolve());
-                // A kept-alive connection would hold the close open until it idles out.
-                if ("closeAllConnections" in server) {
-                    server.closeAllConnections();
-                }
-            }),
+        move: async (as?: string) => {
+            const before = server;
+            ({ server, port } = await listening(app));
+            hooks.host = `127.0.0.1:${port}`;
+            sandbox = as ?? sandbox;
+            await closed(before);
+        },
+        close: async () => closed(server),
     });
 };
 

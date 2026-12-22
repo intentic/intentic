@@ -1,11 +1,11 @@
 import { mapPool } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { normalizeAddress, type ResolvedAddress, verifyAttestations, verifyDirectoryCard } from "@intentic/sandbox-contract/s2s";
-import type { S2sDirectoryCard, S2sDirectoryHit, S2sDirectoryQuery, S2sDirectoryResults } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sDirectoryCard, S2sDirectoryHit, S2sDirectoryQuery, S2sDirectoryResults, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { DIRECTORY_SEARCH_LIMIT_MAX } from "@intentic/api-contract/ingress";
 import { opt } from "../../opt.js";
 import { windowLimiter } from "../admission.js";
-import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
+import { type ContactRow, type ContactsStore, continuityOf, foremost, foundAt } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { DirectoryPlatform, PlatformOutcome } from "./directory-platform.js";
 
@@ -57,21 +57,17 @@ interface Cached {
 // Why a resolution leaves the card shown but unconfirmed (the address did not answer), rather than contradicted.
 const TRANSIENT: ReadonlySet<string> = new Set(["unreachable", "dns"]);
 
-// This sandbox's contact at any of the addresses the hit stands for, among those the caller may use: an accepted one first.
+// This sandbox's contact a hit is, among those the caller may use, an accepted one first: the one pinned to its key (the
+// document's, where its address served one, else the card's), or, only while nothing served says another key is there now,
+// the one last found at its address.
 export const contactAt = (
     rows: readonly ContactRow[],
-    addresses: readonly string[],
+    hit: { readonly address: string; readonly key: Pick<SandboxIdentity, "fingerprint" | "prev">; readonly served: boolean },
     usable: (row: ContactRow) => boolean,
 ): S2sDirectoryHit["contact"] => {
-    const wanted = new Set(addresses.map((address) => normalizeAddress(address) ?? address.toLowerCase()));
-    const matching = rows.filter(
-        (row) =>
-            usable(row) &&
-            [row.address, row.document.host, ...row.document.domains].some((address) =>
-                wanted.has(normalizeAddress(address) ?? address.toLowerCase()),
-            ),
-    );
-    const row = matching.find((candidate) => candidate.state === "accepted") ?? matching[0];
+    const mine = rows.filter(usable);
+    const byKey = mine.filter((row) => continuityOf(row, hit.key) !== undefined);
+    const row = foremost(byKey.length > 0 || hit.served ? byKey : mine.filter((candidate) => foundAt(candidate, hit.address)));
     return row === undefined ? undefined : { id: row.id, state: row.state };
 };
 
@@ -144,11 +140,11 @@ export const createDirectorySearch = (deps: SearchDeps): DirectorySearch => {
         if (answer === undefined) {
             return withContact(
                 unconfirmed(card, "not checked: this sandbox looked up many addresses this minute; search again shortly"),
-                contactAt(rows, [address], usable),
+                contactAt(rows, { address, key: { fingerprint: card.fingerprint }, served: false }, usable),
             );
         }
         if (!answer.ok) {
-            return TRANSIENT.has(answer.code) ? withContact(unconfirmed(card, answer.message), contactAt(rows, [address], usable)) : "dropped";
+            return TRANSIENT.has(answer.code) ? withContact(unconfirmed(card, answer.message), contactAt(rows, { address, key: { fingerprint: card.fingerprint }, served: false }, usable)) : "dropped";
         }
         const now = deps.now();
         if (!verifyDirectoryCard(card, answer.document, { now }).ok) {
@@ -163,7 +159,7 @@ export const createDirectorySearch = (deps: SearchDeps): DirectorySearch => {
             vouches: vouches.length,
             trustedVouches: vouches.filter((checked) => checked.check.ok && checked.check.trusted).length,
         };
-        return withContact(hit, contactAt(rows, [address, answer.host, ...answer.document.domains], usable));
+        return withContact(hit, contactAt(rows, { address, key: answer.document, served: true }, usable));
     };
 
     return {

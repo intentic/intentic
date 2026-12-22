@@ -1,7 +1,7 @@
 import type { S2sContact, S2sContactScope, S2sGrants, S2sGrantsUpdate, S2sMirrorStatus } from "@intentic/sandbox-contract/schemas/s2s";
 import { canonicalJson } from "@intentic/sandbox-contract/s2s";
 import { opt } from "../../opt.js";
-import type { ContactRow } from "./contacts-store.js";
+import { type ContactRow, pinnedOf } from "./contacts-store.js";
 
 // A contact row as the Messages tab and the `messages` command read it (S2sContactSchema), and the grants rules every
 // way of making or changing one shares.
@@ -17,7 +17,7 @@ export const contactView = (row: ContactRow, holdsWake: boolean, mirror?: S2sMir
     host: row.document.host,
     domains: row.document.domains,
     fingerprint: row.document.fingerprint,
-    ...opt("recovery", row.document.recovery),
+    ...opt("recovery", pinnedOf(row).recovery),
     scope: row.scope,
     state: row.state,
     grants: row.grants,

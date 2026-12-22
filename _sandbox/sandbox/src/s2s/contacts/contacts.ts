@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { normalizeAddress, type ResolvedAddress, type ResolveRefusal, verifyIdentity } from "@intentic/sandbox-contract/s2s";
+import type { ResolvedAddress, ResolveRefusal } from "@intentic/sandbox-contract/s2s";
 import {
     S2sGrantsSchema,
     type S2sContactAdd,
     type S2sContactChange,
-    type S2sContactNoticeKind,
     type S2sContactScope,
     type S2sGrants,
     type S2sPayload,
@@ -12,16 +11,16 @@ import {
 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
-import type { KeyChanges } from "../admission.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { S2sOutbox } from "../messages/outbox.js";
 import { grantsAfter, grantsFor, sameGrants } from "./contact-view.js";
-import type { ContactRow, ContactsStore } from "./contacts-store.js";
+import { follow, hold, repinned } from "./contact-whereabouts.js";
+import { cleared, contactOf, type ContactRow, type ContactsStore } from "./contacts-store.js";
 import type { WakeSecrets } from "./s2s-secrets.js";
 
 // WHAT A PERSON DOES TO A CONTACT: the handshake's first half (add), accepting
-// a request, blocking, removing, changing grants or a name, and trusting a key that changed with no proof; and what
-// admission does when a key changes (KeyChanges). Every change the far side should know of goes through the one outbox
+// a request, blocking, removing, changing grants or a name, and trusting a key that changed with no proof. What happens to
+// one by itself, when its sandbox moves or its key does, is contact-whereabouts.ts. Every change the far side should know of goes through the one outbox
 // as a `contact.*` message. One wake secret serves every contact granted `wake`, so a contact that was ever handed it
 // (`wakeHeld`, in any state) and leaves (removed, blocked, its grant withdrawn, its person off the roster) replaces the
 // secret, and the new one goes to the rest.
@@ -62,15 +61,6 @@ const resolveStatus = (code: ResolveRefusal): ContactRefusal["status"] => {
         default:
             return 502;
     }
-};
-
-/** The row without the fields named: a request's note once answered, a key no longer waiting. */
-export const cleared = (row: ContactRow, keys: readonly ("note" | "pending" | "heldFrom")[]): ContactRow => {
-    const copy = { ...row };
-    for (const key of keys) {
-        delete copy[key];
-    }
-    return copy;
 };
 
 // Whether a payload hands the contact this sandbox's wake secret: a request or an accept to a contact granted `wake` (the
@@ -154,6 +144,21 @@ const ourDocument = async (core: ContactsCore): Promise<SandboxIdentity> => core
 export const sendAccept = async (core: ContactsCore, row: ContactRow): Promise<void> =>
     core.send(row, { kind: "contact.accept", document: await ourDocument(core), grants: row.grants });
 
+// The contact last found at an address another key answers at now, one nothing it was pinned to vouched for. One this
+// sandbox only asked so far is asked again under the new key, and a blocked one stays blocked; for any other, whether this
+// is still the same sandbox is a person's to say, so it is held and said.
+const atItsAddress = async (core: ContactsCore, resolved: Extract<ResolvedAddress, { ok: true }>, scope: S2sContactScope): Promise<ContactRow | ContactRefusal | undefined> => {
+    const row = await core.deps.store.find(resolved.address, scope);
+    if (row === undefined || row.state === "pending-out" || row.state === "blocked") {
+        return row;
+    }
+    await hold(core.deps, row, resolved.document);
+    return {
+        refused: `${resolved.address} is where the contact ${row.name ?? row.document.name} was, and another key answers there now: ${resolved.document.fingerprint}. If it is the same sandbox, trust its new key on the contact; if it is another one, remove that contact first`,
+        status: 409,
+    };
+};
+
 // The handshake's first half (POST /s2s/contacts): resolve the address, pin its key provisionally, and ask.
 export const addContact = async (core: ContactsCore, input: S2sContactAdd): Promise<ContactRow | ContactRefusal> => {
     const resolved = await core.deps.resolve(input.address);
@@ -165,7 +170,13 @@ export const addContact = async (core: ContactsCore, input: S2sContactAdd): Prom
         return { refused: `${resolved.address} is this sandbox`, status: 400 };
     }
     const scope: S2sContactScope = { kind: "sandbox" };
-    const held = await core.deps.store.find(resolved.address, scope);
+    const known = contactOf(await core.deps.store.list(), resolved.document, scope);
+    // A contact typed in at an address it was not known at has moved there: its key says so.
+    const held =
+        known === undefined ? await atItsAddress(core, resolved, scope) : await follow(core.deps, known, resolved.document, { address: resolved.address, named: true });
+    if (held !== undefined && "refused" in held) {
+        return held;
+    }
     if (held?.state === "accepted" || held?.state === "blocked" || held?.state === "key-changed") {
         return { refused: `${resolved.address} is already a contact here (${held.state})`, status: 409 };
     }
@@ -176,7 +187,7 @@ export const addContact = async (core: ContactsCore, input: S2sContactAdd): Prom
     const row = await core.deps.store.put(
         held === undefined
             ? core.newRow({ address: resolved.address, document: resolved.document, scope, state: "pending-out", grants: input.grants, origin: "request", ...opt("note", input.note) })
-            : core.touch(held, { document: resolved.document, grants: grantsFor(input.grants, scope), ...opt("note", input.note) }),
+            : core.touch(repinned(held, resolved.document, resolved.address), { grants: grantsFor(input.grants, scope), ...opt("note", input.note) }),
     );
     await core.send(row, { kind: "contact.request", document: ours, grants: row.grants, scope, ...opt("note", input.note) });
     return row;
@@ -246,7 +257,7 @@ export const changeContact = async (core: ContactsCore, id: string, input: S2sCo
 export const trustKey = async (core: ContactsCore, id: string, fingerprint: string): Promise<ContactRow | ContactRefusal> => {
     const row = await core.deps.store.change(id, (held) =>
         held.state === "key-changed" && held.pending?.fingerprint === fingerprint
-            ? core.touch(cleared(held, ["pending", "heldFrom"]), { state: held.heldFrom ?? "accepted", document: held.pending })
+            ? core.touch(cleared(repinned(held, held.pending), ["pending", "heldFrom"]), { state: held.heldFrom ?? "accepted" })
             : undefined,
     );
     if (row === undefined) {
@@ -257,50 +268,4 @@ export const trustKey = async (core: ContactsCore, id: string, fingerprint: stri
     }
     await core.deps.outbox.kickContact(row.id);
     return row;
-};
-
-/** What admission does when a contact's key changed: pin a vouched document with its notice, or hold the contact. */
-export const keyChangesOf = (core: ContactsCore): KeyChanges => ({
-    adopt: async (row, document, notice: S2sContactNoticeKind) =>
-        (await core.deps.store.change(row.id, (held) =>
-            core.touch(cleared(held, ["pending"]), {
-                document,
-                notices: [...held.notices, { kind: notice, at: core.deps.now(), from: held.document.fingerprint, to: document.fingerprint, seen: false }],
-            }),
-        )) ?? row,
-    hold: async (row, document) => {
-        await core.deps.store.change(row.id, (held) =>
-            core.touch(held, {
-                state: "key-changed",
-                pending: document,
-                ...opt("heldFrom", held.state === "key-changed" || held.state === "blocked" ? held.heldFrom : held.state),
-            }),
-        );
-        core.deps.logger.warn({ contact: row.id, address: row.address, from: row.document.fingerprint, to: document.fingerprint }, "s2s contacts: a key changed with no proof");
-    },
-});
-
-/**
- * Why a document a contact sent about itself under its pinned key may not replace the one pinned, or undefined when it may:
- * it must verify, carry the pinned key, name the same sandbox, still name the address the contact is filed under (its
- * host or one of its domains), and keep the recovery key pinned: a contact adds a recovery key where none was pinned, and
- * changes one only by a rotation the rules accept (keyChangesOf, the rotation table).
- */
-export const sameKeyDocumentProblem = (row: Pick<ContactRow, "address" | "document">, next: SandboxIdentity): string | undefined => {
-    const check = verifyIdentity(next);
-    if (!check.ok) {
-        return `it does not verify: ${check.reason}`;
-    }
-    if (next.fingerprint !== row.document.fingerprint) {
-        return "it carries another key than the one pinned";
-    }
-    return rotatedDocumentProblem(row, next) ?? (row.document.recovery !== undefined && next.recovery !== row.document.recovery ? "it changes the recovery key pinned for it" : undefined);
-};
-
-/** Why a new key's document, one the rotation table accepts, still may not be pinned: another sandbox, or another address. */
-export const rotatedDocumentProblem = (row: Pick<ContactRow, "address" | "document">, next: SandboxIdentity): string | undefined => {
-    if (next.sandbox !== row.document.sandbox) {
-        return `it names another sandbox (${next.sandbox.slice(0, 100)})`;
-    }
-    return normalizeAddress(next.host) === row.address || next.domains.includes(row.address) ? undefined : `it no longer names ${row.address}, the address it is filed under`;
 };

@@ -1,7 +1,8 @@
 import { classifyIdentityChange } from "@intentic/sandbox-contract/s2s";
 import type { SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
-import { type ContactsCore, keyChangesOf, rotatedDocumentProblem } from "./contacts.js";
-import type { ContactRow } from "./contacts-store.js";
+import { follow, hold } from "./contact-whereabouts.js";
+import type { ContactsCore } from "./contacts.js";
+import { type ContactRow, pinnedOf } from "./contacts-store.js";
 
 // A CONTACT PINNED UNDER S2S/1 (2026-12-01): this sandbox seals and signs only
 // under s2s/2, so before anything goes to a contact whose pinned document is still an s2s/1 one, the document its address
@@ -32,19 +33,14 @@ export const sealableContactOf =
                 reason: resolved.code === "too_old" ? resolved.message : `${row.address} was pinned under s2s/1, and its identity could not be fetched again to see whether it moved on: ${resolved.message}`,
             };
         }
-        const change = classifyIdentityChange({
-            pinned: { address: row.address, fingerprint: row.document.fingerprint, recovery: row.document.recovery },
-            next: resolved.document,
-            address: row.address,
-            txt: resolved.txt,
-        });
-        if (change.kind === "key-changed") {
-            await keyChangesOf(core).hold(row, resolved.document);
+        const change = classifyIdentityChange(pinnedOf(row), resolved.document);
+        if (change.kind === "unproven") {
+            await hold(core.deps, row, resolved.document);
             return { ok: false, reason: "its key changed with no proof: trust the new one on the Messages tab first" };
         }
-        const followed = change.kind === "rotated" || change.kind === "recovered" || change.kind === "rekeyed-by-domain";
-        if (!followed || rotatedDocumentProblem(row, resolved.document) !== undefined) {
-            return { ok: false, reason: `${row.address} now serves an identity this sandbox cannot follow from the s2s/1 key it pinned (${change.kind})` };
+        if (change.kind === "invalid") {
+            return { ok: false, reason: `${row.address} now serves an identity this sandbox cannot follow from the s2s/1 key it pinned (${change.reason})` };
         }
-        return sealable(await keyChangesOf(core).adopt(row, resolved.document, change.kind)) ?? { ok: false, reason: `${row.address} still serves an s2s/1 identity` };
+        const now = await follow(core.deps, row, resolved.document, { address: resolved.address, named: false });
+        return sealable(now) ?? { ok: false, reason: `${row.address} still serves an s2s/1 identity` };
     };

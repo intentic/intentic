@@ -31,11 +31,11 @@ const contactId = S2sRefSchema.describe("The contact's id here.");
 
 export const S2sContactSchema = z.object({
     id: contactId,
-    address: S2sAddressSchema.describe("What it is addressed by: its host or an own domain."),
+    address: S2sAddressSchema.describe("Where it was last found, its host or an own domain. It follows the sandbox when it moves; `fingerprint` is who it is."),
     name: z.string().max(120).describe("Its display name, from its document unless a person renamed it here."),
     host: S2sAddressSchema.describe("Its current host, from the last verified document."),
     domains: z.array(S2sDomainSchema).describe("The own domains its last verified document lists."),
-    fingerprint: S2sFingerprintSchema.describe("The key pinned for it."),
+    fingerprint: S2sFingerprintSchema.describe("The key pinned for it: what makes it this contact, wherever it is."),
     recovery: S2sRecoveryFingerprintSchema.optional().describe("Its recovery key's fingerprint, pinned with it."),
     scope: S2sContactScopeSchema,
     state: S2sContactStateSchema,

@@ -15,9 +15,10 @@ export interface SenderLane {
     readonly requireApproval: boolean;
 }
 
-// Whether a rule names this sender: by id, or by any group the service reported on them. Never by name.
+// Whether a rule names this sender: by id, or another id the source vouches is theirs, or by any group the service
+// reported on them. Never by name.
 const named = (rule: NonNullable<Automation["senders"]>["rules"][number], author: ListenerMessage["author"]): boolean =>
-    (rule.ids?.includes(author.id) ?? false) || (rule.groups?.some((group) => author.groups?.includes(group)) ?? false);
+    (rule.ids?.some((id) => id === author.id || author.aliases?.includes(id) === true) ?? false) || (rule.groups?.some((group) => author.groups?.includes(group)) ?? false);
 
 // The lane for this sender, or undefined when they are not admitted at all. No `senders` means everyone the trigger's
 // filters admit, wearing the automation's own role, which is what a listener did before rules existed.

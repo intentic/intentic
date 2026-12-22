@@ -23,11 +23,13 @@ import {
     S2sBase64UrlSchema,
     S2sClaimsSchema,
     S2sContactScopeSchema,
+    S2sFingerprintSchema,
     S2sFingerprintV1Schema,
     S2sFingerprintV2Schema,
     S2sGrantsSchema,
     S2S_NOTE_MAX,
     S2sPersonSchema,
+    S2sRecoveryFingerprintSchema,
     S2sRefSchema,
     S2sSigV2Schema,
     SandboxIdentitySchema,
@@ -115,9 +117,9 @@ export const isS2sPayloadKind = (kind: string): kind is S2sPayloadKind => S2S_PA
 const headerFields = {
     v: z.literal(1),
     id: S2sEnvelopeIdSchema,
-    from: S2sAddressSchema.describe("The sender's address, as the receiver knows it."),
+    from: S2sAddressSchema.describe("Where the sender is now: its host. Who it is, is `fromFp`."),
     fromFp: S2sFingerprintV1Schema.describe("The key set the sender signed with."),
-    to: S2sAddressSchema.describe("The receiver's address."),
+    to: S2sAddressSchema.describe("Where the sender knows the receiver to be. Whom it is for, is `toFp`."),
     toFp: S2sFingerprintV1Schema.describe("The receiver's key set the body is sealed to: its current one or a kept previous one."),
     kind: z.string().min(1).max(64).describe("The payload's kind (S2S_PAYLOAD_KINDS)."),
     thread: S2sRefSchema.optional().describe("The thread it belongs to, as the sender names it."),
@@ -126,12 +128,20 @@ const headerFields = {
     hops: z.number().int().min(0).max(10).describe("How many sandboxes the work it carries already crossed (LINK_MAX_HOPS)."),
     sentAt: z.number().int().nonnegative().describe("When it was sealed, in epoch milliseconds."),
 };
-// s2s/2's (2026-12-01) names s2s/2 key sets on both sides; nothing else in the header changed.
+// (2026-12-22) The key a sender's current one follows, so a receiver still pinned to that one finds its contact by key, from
+// whatever address the envelope came. A hint and no proof: the vouch itself is in the sender's document, which the receiver
+// fetches before it believes it. A build from before ignores it.
+const follows = z
+    .union([S2sFingerprintSchema, S2sRecoveryFingerprintSchema])
+    .optional()
+    .describe("The key that vouched for the sender's current one: its previous key set's fingerprint, or its recovery key's. Absent for a first key.");
+// s2s/2's (2026-12-01) names s2s/2 key sets on both sides, and the key the sender's follows.
 const headerV2Fields = {
     ...headerFields,
     v: z.literal(2),
     fromFp: S2sFingerprintV2Schema.describe("The key set the sender signed with."),
     toFp: S2sFingerprintV2Schema.describe("The receiver's key set the body is sealed to: its current one or a kept previous one."),
+    follows,
 };
 export const S2sEnvelopeHeaderV1Schema = z.looseObject(headerFields);
 export type S2sEnvelopeHeaderV1 = z.infer<z.ZodObject<typeof headerFields>>;
@@ -212,7 +222,9 @@ export const S2sContactRemoveSchema = z.object({
 });
 export const S2sIdentityRotatedSchema = z.object({
     kind: z.literal("identity.rotated"),
-    document: SandboxIdentitySchema.describe("The new document; its `prev` is signed by the key the contact pinned, or by the recovery key."),
+    document: SandboxIdentitySchema.describe(
+        "The sandbox's document as it is now: a new key, its `prev` signed by the key the contact pinned or by the recovery key, or (2026-12-22) the same key at a new address.",
+    ),
 });
 export const S2sMessagePayloadSchema = z.object({
     kind: z.literal("message"),
@@ -361,7 +373,7 @@ export const S2S_REFUSAL_CODES = [
 export const S2sRefusalCodeSchema = z
     .enum(S2S_REFUSAL_CODES)
     .describe(
-        "malformed: not an envelope, or a session request of s2s/1, which a sandbox on s2s/2 no longer opens (its caller needs an update). signature: it does not verify against the pinned key. not_contact: a stranger may only ask to be one. grant: the contact lacks the grant for this kind. floor: a person-scoped contact's person is not on the roster above the kind's floor. key_changed: held until a person trusts the new key. unconfirmed: a request's document is not what its address serves. recipient: not this sandbox's address or key. hops: crossed too many sandboxes. too_large: past the size cap. unknown_kind: a kind this build does not know. rate: past the per-contact minute limit (retried). unready: nothing here takes this kind yet (retried). version: an envelope of s2s/1, which a sandbox on s2s/2 no longer takes: its sender needs an update, and keeps the envelope until then (retried, so it goes once the sender seals it under s2s/2). task: the task cannot be taken or acted on as asked (no such task, one not allowed yet or declined, the task grant's hourly turns spent), in words, never retried. session: a call names no session this sandbox holds (it expired, this sandbox restarted, or a key changed since it opened): open a new one. replay: a call or session request outside the clock window, or one seen before; an envelope sealed more than a day before it arrived or more than five minutes ahead of the receiver's clock.",
+        "malformed: not an envelope, or a session request of s2s/1, which a sandbox on s2s/2 no longer opens (its caller needs an update). signature: it does not verify against the pinned key. not_contact: a stranger may only ask to be one. grant: the contact lacks the grant for this kind. floor: a person-scoped contact's person is not on the roster above the kind's floor. key_changed: held until a person trusts the new key. unconfirmed: a request's document is not what its address serves. recipient: sealed to no key this sandbox holds (the sender looks for where its contact went, and keeps the envelope). hops: crossed too many sandboxes. too_large: past the size cap. unknown_kind: a kind this build does not know. rate: past the per-contact minute limit (retried). unready: nothing here takes this kind yet (retried). version: an envelope of s2s/1, which a sandbox on s2s/2 no longer takes: its sender needs an update, and keeps the envelope until then (retried, so it goes once the sender seals it under s2s/2). task: the task cannot be taken or acted on as asked (no such task, one not allowed yet or declined, the task grant's hourly turns spent), in words, never retried. session: a call names no session this sandbox holds (it expired, this sandbox restarted, or a key changed since it opened): open a new one. replay: a call or session request outside the clock window, or one seen before; an envelope sealed more than a day before it arrived or more than five minutes ahead of the receiver's clock.",
     );
 export type S2sRefusalCode = z.infer<typeof S2sRefusalCodeSchema>;
 // 403, 409 and 422 end a send at once; 429 and 503 are tried again. Never 401, which a sender reads as a daemon too old
@@ -412,6 +424,7 @@ const sessionOpenV2Fields = {
     v: z.literal(2),
     fromFp: S2sFingerprintV2Schema,
     toFp: S2sFingerprintV2Schema,
+    follows,
     enc: S2sEncV2Schema.omit({ nonce: true }),
     sig: S2sSigV2Schema.describe("The caller's hsig/1 signature over the canonical request without `sig`."),
 };

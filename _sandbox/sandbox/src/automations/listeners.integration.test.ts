@@ -172,6 +172,17 @@ test("an over-cap batch keeps the newest whole lines within the payload cap", as
     expect((fired[0] as string).length).toBeLessThanOrEqual(PAYLOAD_MAX);
 });
 
+test("a room is matched by any name its source vouches it has gone by, and the woken agent reads only the one it has now", async () => {
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-")));
+    await services.automations.upsert(listenerAutomation("before-the-move", { trigger: { kind: "listener", provider: "discord", channelId: "c-before" } }));
+    await services.automations.upsert(listenerAutomation("elsewhere", { trigger: { kind: "listener", provider: "discord", channelId: "c-other" } }));
+    const prompts: string[] = [];
+    const moved = message({ channelAliases: ["c-before"], author: { id: "u1", name: "alice", aliases: ["u-before"] } });
+    expect(await dispatchListenerMessage(drivenBy(services, fakeWake(prompts)), moved, 5)).toEqual(["before-the-move"]);
+    await eventually(() => expect(prompts).toHaveLength(1));
+    expect(prompts[0]).toContain(JSON.stringify(message()));
+});
+
 test("dispatch routes by provider and channelId and wakes with the JSON line as the event payload", async () => {
     const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-")));
     await services.automations.upsert(listenerAutomation("all-channels"));

@@ -7,6 +7,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import type { SealableContact } from "../contacts/contact-protocol.js";
+import type { Lost } from "../contacts/contact-whereabouts.js";
 import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { WakeSecrets } from "../contacts/s2s-secrets.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
@@ -14,7 +15,7 @@ import type { S2sDb } from "../store/s2s-db.js";
 import type { OutboxEntry, OutboxRecipient } from "./outbox-entry.js";
 import { announcedOutboxRows } from "../announced.js";
 import { type OutboxRows, sqliteOutboxRows } from "./outbox-rows.js";
-import { type Attempted, expired, verdictOf } from "./outbox-rules.js";
+import { type Attempted, expired, lostBy, verdictOf } from "./outbox-rules.js";
 
 export type { OutboxEntry } from "./outbox-entry.js";
 
@@ -22,7 +23,9 @@ export type { OutboxEntry } from "./outbox-entry.js";
 // notice, waits here, one row per entry in s2s.db with what it carries sealed (outbox-rows.ts), a message's files
 // sealed beside it, until the far side takes it. Sealed afresh at every attempt with this sandbox's current key and the
 // recipient's currently pinned one, so a rotation on either side between attempts still delivers; the envelope id stays
-// the entry's, so a retry of one already taken is answered as a duplicate. Retried as outbox-rules.ts says, with
+// the entry's, so a retry of one already taken is answered as a duplicate. It goes to wherever the contact is now: one that
+// stopped answering where it was is looked for beside the retries (contacts/contact-whereabouts.ts), and what waits goes at
+// once when it is found. Retried as outbox-rules.ts says, with
 // `?wake=` when the contact gave this sandbox its wake secret; held while the contact's key changed with no proof, or
 // while it has not accepted; let go after a week, or at once on a refusal in words, as undelivered, which its thread
 // then shows.
@@ -72,6 +75,9 @@ export interface OutboxDeps {
     // A contact whose pinned document is still s2s/1, moved onto the s2s/2 one it serves now, or why not
     // (contacts/contact-protocol.ts); absent, such a contact's entries wait.
     readonly sealable?: (row: ContactRow) => Promise<SealableContact>;
+    // Looks for a contact that did not answer where it was (contacts/contact-whereabouts.ts), kicking what waits for it when
+    // it is found; absent, an entry is only retried where it was.
+    readonly locate?: (row: ContactRow, lost: Lost) => Promise<ContactRow | undefined>;
     // Told after every write to an entry (filed, tried, delivered, let go), for the Messages page's push (announced.ts).
     readonly changed?: () => void;
 }
@@ -221,6 +227,11 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
         return endEntry(core, { ...entry, attempts }, verdict.reason);
     }
     await writeEntry(core, { ...entry, attempts, nextAt: verdict.at, lastError: verdict.reason.slice(0, 500) });
+    const lost = lostBy(answer, attempts);
+    if (lost !== undefined && row !== undefined) {
+        // Never waited for: finding it kicks this very entry, whose lock is held until this attempt is over.
+        void deps.locate?.(row, lost).catch((error: Error) => deps.logger.warn({ err: error, contact: row.id }, "s2s outbox: looking for a contact failed"));
+    }
     await tell(core, entry, { state: "queued", attempts, reason: verdict.reason });
 };
 
@@ -422,6 +433,7 @@ const sealerFor =
                 thread: entry.thread,
                 replyTo: entry.replyTo,
                 as: recipient.as,
+                follows: document.prev?.fingerprint,
                 hops: entry.hops,
                 sentAt: deps.now(),
             },

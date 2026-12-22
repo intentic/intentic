@@ -58,6 +58,10 @@ flowchart LR
   envelopes stored under a previous key and vouches in a `prev` chain, and a peer speaking only `s2s/1` is refused with
   words saying it needs an update. A clean step rather than a hybrid of
   versions, since the protocol was days old and every daemon updates itself.
+- **Only a key vouches for a key** (2026-12-22). A contact's new key is followed when the pinned key or its recovery key
+  signed for it, never because a domain's TXT record names it: DNS is no part of this chain of trust, and a domain can
+  change hands. A sandbox's address is unauthenticated too, so a contact is followed to a new host only once that host
+  serves the pinned key's document ([links.md](links.md#a-contact-is-its-key-wherever-it-is)).
 - **Releases are signed twice, minisign and the release key on `hsig-root/1`** (2026-12-01). The minisign key (Ed25519,
   id F384CE6F888FF96A) still signs every installer and `SHA256SUMS`, since every installed updater and agent knows only
   it. Beside it the release's post-quantum key signs the same sums as `SHA256SUMS.slh.sig` (domain

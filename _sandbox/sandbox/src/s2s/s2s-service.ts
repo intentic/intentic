@@ -5,15 +5,17 @@ import type { S2sContact, S2sEnvelope, S2sInboxAccepted, S2sMirrorStatus, S2sRef
 import type { Logger } from "pino";
 import type { Caller } from "../auth/auth.js";
 import { opt } from "../opt.js";
-import { createAdmission, refusalStatus, type S2sAdmission } from "./admission.js";
+import { type ContactChanges, createAdmission, refusalStatus, type S2sAdmission } from "./admission.js";
 import { announcedContacts, announcedThreads } from "./announced.js";
 import { registerAttestationKinds } from "./attestations/attestation-kinds.js";
 import { type CallClient, createCallClient } from "./calls/call-client.js";
 import { type CallDoor, createCallDoor } from "./calls/call-door.js";
+import { createAnnouncements } from "./contacts/contact-announcements.js";
 import { registerContactKinds } from "./contacts/contact-kinds.js";
 import { type SealableContact, sealableContactOf } from "./contacts/contact-protocol.js";
 import { contactView } from "./contacts/contact-view.js";
-import { type ContactsCore, createContactsCore, keyChangesOf } from "./contacts/contacts.js";
+import { createWhereabouts, follow, hold, release, type Whereabouts } from "./contacts/contact-whereabouts.js";
+import { type ContactsCore, createContactsCore } from "./contacts/contacts.js";
 import { type ContactRow, type ContactsStore, fileContactsStore, s2sContactsDocument } from "./contacts/contacts-store.js";
 import { fileWakeSecrets, s2sSecretsDocument, type WakeSecrets } from "./contacts/s2s-secrets.js";
 import type { S2sHeard, S2sHearing } from "./heard.js";
@@ -62,6 +64,9 @@ export interface S2sDeps {
     // Opens the connection to a host's URL ahead of a request (h2-pool.ts), so the first message a person writes after
     // opening a conversation pays no handshake either.
     readonly warm?: (url: string) => void;
+    // The addresses the platform's directory holds for a key (directory/directory-platform.ts), where a contact that moved
+    // unheard is looked for.
+    readonly listedAt?: ((fingerprint: string) => Promise<readonly string[]>) | undefined;
     // Says a message into the running conversation of its person's it names (messages/message-wake.ts).
     readonly wake?: MessageWake | undefined;
     // The mirror of the files a contact shares with this sandbox, as it stands (files/mirrors.ts), for its view.
@@ -100,6 +105,8 @@ export interface S2s {
     readonly hear: S2sHearing;
     // Tells every contact this sandbox's key changed (`identity.rotated`), and ends every call session either way.
     readonly announceRotation: () => Promise<void>;
+    // Tells every contact not yet told of the host this sandbox is at now (`identity.rotated`, its document as it stands).
+    readonly announceMove: () => Promise<void>;
     // The inbound wake secret, while a contact holds it: what the edge's wake door for /s2s/inbox is registered with.
     readonly wakeSecret: () => Promise<string | undefined>;
     // Replaces the wake secret when a person-scoped contact handed it has left the roster since (run with the outbox's drain).
@@ -130,9 +137,10 @@ const hearingFor = (logger: S2sDeps["logger"]) => {
     return { heard, onHeard };
 };
 
-// The contacts core's seam the outbox reaches before the core is made: filled in once it is.
-interface SealableSeam {
-    of?: (row: ContactRow) => Promise<SealableContact>;
+// What the outbox reaches of the contacts before their core is made over it: filled in once it is.
+interface ContactsSeam {
+    sealable?: (row: ContactRow) => Promise<SealableContact>;
+    whereabouts?: Whereabouts;
 }
 
 export const createS2s = (deps: S2sDeps): S2s => {
@@ -142,10 +150,12 @@ export const createS2s = (deps: S2sDeps): S2s => {
     const store = openS2sDb(deps.historyRoot);
     const threads = announcedThreads(sqliteThreadsStore(store), changed);
     const seen = sqliteSeenIds(store, deps.now);
-    // The outbox moves a contact pinned under s2s/1 onto the document it serves now through the contacts core, made below.
-    const seam: SealableSeam = {};
-    const sealable = async (row: ContactRow): Promise<SealableContact> => seam.of?.(row) ?? { ok: false, reason: `${row.address} was pinned under s2s/1` };
-    const outbox = createS2sOutbox({ ...deps, store, contacts, secrets, sealable });
+    // The outbox moves a contact pinned under s2s/1 onto the document it serves now, and looks for one that stopped answering,
+    // through the contacts core, made below.
+    const seam: ContactsSeam = {};
+    const sealable = async (row: ContactRow): Promise<SealableContact> => seam.sealable?.(row) ?? { ok: false, reason: `${row.address} was pinned under s2s/1` };
+    const locate: Whereabouts["locate"] = async (row, lost) => seam.whereabouts?.locate(row, lost);
+    const outbox = createS2sOutbox({ ...deps, store, contacts, secrets, sealable, locate });
     const resolve = (address: string) => resolveAddress(address, deps.addressIo);
     const core = createContactsCore({
         store: contacts,
@@ -158,13 +168,19 @@ export const createS2s = (deps: S2sDeps): S2s => {
         zone: deps.zone,
         roster: deps.roster,
     });
-    seam.of = sealableContactOf(core);
+    seam.sealable = sealableContactOf(core);
+    seam.whereabouts = createWhereabouts({ ...core.deps, listedAt: deps.listedAt });
     const kinds = createS2sKinds();
-    const admission = createAdmission({ identity: deps.identity, contacts, seen, resolve, roster: deps.roster, kinds, keys: keyChangesOf(core), now: deps.now, hostProblem: deps.hostProblem });
+    const changes: ContactChanges = {
+        follow: async (row, document, served) => follow(core.deps, row, document, served),
+        hold: async (row, document) => hold(core.deps, row, document),
+        release: async (row) => release(core.deps, row),
+    };
+    const admission = createAdmission({ identity: deps.identity, contacts, seen, resolve, roster: deps.roster, kinds, changes, now: deps.now, hostProblem: deps.hostProblem });
     const { heard, onHeard } = hearingFor(deps.logger);
     const calls: S2sCalls = {
         door: createCallDoor({ identity: deps.identity, admission, contacts, roster: deps.roster, now: deps.now, logger: deps.logger, ...opt("random", deps.random) }),
-        client: createCallClient({ identity: deps.identity, urlOf: deps.urlOf, fetch: deps.fetch, hostProblem: deps.hostProblem, now: deps.now, sealable, ...opt("random", deps.random) }),
+        client: createCallClient({ identity: deps.identity, urlOf: deps.urlOf, fetch: deps.fetch, hostProblem: deps.hostProblem, now: deps.now, sealable, locate, ...opt("random", deps.random) }),
     };
     const typing = createTyping({ call: calls.client.call, now: deps.now, changed: deps.typingChanged ?? (() => undefined) });
     calls.door.serve({
@@ -184,6 +200,8 @@ export const createS2s = (deps: S2sDeps): S2s => {
         }
     });
     outbox.onSettled(async (entry, settled) => changeSettled(threads, entry, settled));
+    const announcements = createAnnouncements({ contacts, outbox, identity: deps.identity, hostProblem: deps.hostProblem, now: deps.now });
+    outbox.onSettled(announcements.settled);
     return {
         store,
         contacts,
@@ -212,13 +230,9 @@ export const createS2s = (deps: S2sDeps): S2s => {
             // A session opened under the old key ends with it, on both sides: the far side opens a new one.
             calls.door.forget();
             calls.client.rotated();
-            const document = await deps.identity().document();
-            for (const row of await contacts.list()) {
-                if (row.state !== "blocked") {
-                    await outbox.enqueue({ contact: row, payload: { kind: "identity.rotated", document } });
-                }
-            }
+            await announcements.rotation();
         },
+        announceMove: announcements.move,
         wakeSecret: async () => ((await contacts.list()).some((row) => row.state === "accepted" && row.grants.wake) ? secrets.inbound() : undefined),
         sweepLeavers: core.sweepLeavers,
         warm: (row) => {

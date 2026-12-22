@@ -10,7 +10,10 @@ import { type S2sDirectoryCard, S2sDirectoryCardSchema } from "@intentic/sandbox
  * WITH NO WORDS it answers who there is to meet, not what is newest (2026-12-22). A card is announced again every day, so
  * "newest" was whoever announced last, and one owner's dozen sandboxes, the asker's own included, could be all of it. So:
  * no sandbox of the asker's owner, which pairs with theirs at once and is offered as such; one card per owner before
- * anyone's second; and people's own sandboxes in turn with the rest, so neither kind crowds the other out. */
+ * anyone's second; and people's own sandboxes in turn with the rest, so neither kind crowds the other out.
+ *
+ * WITH A KEY'S FINGERPRINT it answers that key's card, the asker's owner's included (2026-12-22): a contact is its key, and
+ * a sandbox whose contact stopped answering at its address asks here where that key is now. */
 
 // The most words of a query that narrow a search; the rest are ignored.
 const QUERY_WORDS_MAX = 8;
@@ -22,6 +25,7 @@ export interface DirectorySearchFilter {
     readonly keyword?: string | undefined;
     readonly lang?: string | undefined;
     readonly offer?: string | undefined;
+    readonly fingerprint?: string | undefined;
     readonly limit: number;
 }
 
@@ -82,7 +86,7 @@ const browse = async (prisma: PrismaClient, base: readonly Prisma.DirectoryListi
     return chosen.flatMap((id) => byId.get(id) ?? []);
 };
 
-/** Who is asking: its own card is never found, nor its owner's others by a search with no words. */
+/** Who is asking: its own card is never found, nor its owner's others by a search with no words and no key. */
 export interface DirectoryCaller {
     readonly id: string;
     readonly ownerId: string;
@@ -102,6 +106,7 @@ export const searchDirectory = async (
         ...(filter.keyword === undefined ? [] : [{ keywords: { has: filter.keyword.toLowerCase() } }]),
         ...(filter.lang === undefined ? [] : [{ languages: { has: filter.lang.toLowerCase() } }]),
         ...(filter.offer === undefined ? [] : [{ offers: { has: filter.offer } }]),
+        ...(filter.fingerprint === undefined ? [] : [{ fingerprint: filter.fingerprint }]),
         ...words.map((word) => ({ OR: [{ name: insensitive(word) }, { description: insensitive(word) }, { keywords: { has: word } }] })),
     ];
     const read = (where: Prisma.DirectoryListingWhereInput[], take: number) =>
@@ -114,7 +119,9 @@ export const searchDirectory = async (
                   select: { card: true, listedAt: true },
               });
     let rows: Awaited<ReturnType<typeof read>>;
-    if (words.length === 0) {
+    if (words.length === 0 && filter.fingerprint !== undefined) {
+        rows = await read(base, filter.limit);
+    } else if (words.length === 0) {
         rows = await browse(prisma, base, caller, filter.limit);
     } else {
         const inName: Prisma.DirectoryListingWhereInput = { AND: words.map((word) => ({ name: insensitive(word) })) };

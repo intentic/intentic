@@ -1,6 +1,6 @@
 import { scopeRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import type { PassScope } from "@intentic/sandbox-contract/protocol/doors/pass-scopes";
-import { classifyIdentityChange, type IdentityChange, normalizeAddress, type OpenRefusal, openEnvelope, openSelfSigned, type ResolvedAddress, verifyEnvelope, verifyIdentity } from "@intentic/sandbox-contract/s2s";
+import { type OpenRefusal, openEnvelope, openSelfSigned, type ResolvedAddress, verifyEnvelope, verifyIdentity } from "@intentic/sandbox-contract/s2s";
 import {
     isS2sPayloadKind,
     S2S_CALLS,
@@ -12,7 +12,6 @@ import {
     S2S_STRANGER_REQUESTS_PER_ADDRESS_HOUR,
     S2S_STRANGER_REQUESTS_PER_HOUR,
     type S2sCallMethod,
-    type S2sContactNoticeKind,
     type S2sEnvelope,
     type S2sGrants,
     type S2sPayloadKind,
@@ -21,22 +20,25 @@ import {
     type SandboxIdentity,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Caller } from "../auth/auth.js";
-import { type ContactRow, type ContactsStore, sameScope, scopeOfAs } from "./contacts/contacts-store.js";
+import { type Served, transient } from "./contacts/contact-whereabouts.js";
+import { type ContactRow, type ContactsStore, continuityOf, foremost, foundAt, pinnedOf, sameScope, scopeOfAs } from "./contacts/contacts-store.js";
 import type { S2sIdentity } from "./identity/s2s-identity.js";
 import type { S2sKinds, S2sReceived } from "./messages/kinds.js";
 import type { SeenIds } from "./seen-ids.js";
 
 // THE ONE ADMISSION: every envelope at POST /s2s/inbox passes these checks
 // in this order, cheapest first, so a refusal costs as little as the earliest check that can say no:
-// 1. parse, recipient (one of this sandbox's addresses, sealed to its current or a kept previous key), a known kind, and
-//    `sentAt` within a day behind and five minutes ahead of this clock (else `replay`, never retried);
+// 1. parse, recipient (sealed to this sandbox's current or a kept previous key, whatever address it was sent to), a known
+//    kind, and `sentAt` within a day behind and five minutes ahead of this clock (else `replay`, never retried);
 // 2. an id already taken answers as a duplicate and changes nothing;
-// 3. the contact for `from` and `as` (filed under that address, or naming it as its own host or domain: contactFor): a
-//    blocked address or key is swallowed (answered as if taken, nothing kept); a key held as changed is refused; a contact
-//    not accepted yet sends only the handshake's kinds; no contact admits only a stranger's `contact.request` (below);
-// 4. the signature against the pinned key; a different key fetches the sender's document (at most twice a minute per
-//    address) and, only when the envelope verifies under it, applies the rotation table (classifyIdentityChange), pinning
-//    a vouched one with its notice and holding an unvouched one as `key-changed`;
+// 3. the contact its key names (contactFor): pinned to the key that signed, or to the one the sender says that key follows,
+//    wherever it came from (2026-12-22). A blocked one is swallowed (answered as if taken, nothing kept); one not accepted
+//    yet sends only the handshake's kinds; no contact admits only a stranger's `contact.request` (below). The address is
+//    asked only when no key says: who was last found there may have a new key, which step 4 weighs;
+// 4. the signature against the pinned key, which lifts a hold on it and is followed to the address it came from when that
+//    is a new one; a different key fetches the document its address serves (at most twice a minute) and, only when the
+//    envelope verifies under it, follows one the pinned key vouched for, and holds the contact as `key-changed` for one
+//    that answers in its place with no proof (contacts/contact-whereabouts.ts);
 // 5. the kind's grant, and for a person-scoped contact that person on the roster above the kind's floor;
 // 6. hops; 7. the contact's minute for the kind;
 // 8. a handler for the kind (else 503, retried), then the body opened.
@@ -61,21 +63,32 @@ const ok = <T>(value: T): Step<T> => ({ kind: "ok", value });
 /** The HTTP status a refusal answers with (S2S_REFUSAL_STATUS). */
 export const refusalStatus = (code: S2sRefusalCode): (typeof S2S_REFUSAL_STATUS)[S2sRefusalCode] => S2S_REFUSAL_STATUS[code];
 
-// What admission does to a contact whose key changed: pin a vouched document with its notice, or hold the contact.
-export interface KeyChanges {
-    readonly adopt: (row: ContactRow, document: SandboxIdentity, notice: S2sContactNoticeKind) => Promise<ContactRow>;
+// What admission does to a contact whose key or place changed (contacts/contact-whereabouts.ts): follows a document its
+// pinned key stands behind, holds it where another key answers, or lifts that hold once the pinned key speaks.
+export interface ContactChanges {
+    readonly follow: (row: ContactRow, document: SandboxIdentity, served: Served) => Promise<ContactRow>;
     readonly hold: (row: ContactRow, document: SandboxIdentity) => Promise<void>;
+    readonly release: (row: ContactRow) => Promise<ContactRow>;
+}
+
+// Who an envelope or a session request says it is from: where it is now, the person it speaks for, the key it is signed
+// with, and the key it says that one follows.
+export interface Claim {
+    readonly from: string;
+    readonly as?: string | undefined;
+    readonly fromFp: string;
+    readonly follows?: string | undefined;
 }
 
 export interface AdmissionDeps {
-    readonly identity: () => Pick<S2sIdentity, "addresses" | "openWith">;
-    readonly contacts: Pick<ContactsStore, "list" | "find">;
+    readonly identity: () => Pick<S2sIdentity, "openWith">;
+    readonly contacts: Pick<ContactsStore, "list">;
     readonly seen: Pick<SeenIds, "has">;
     // resolveAddress, with the daemon's DNS and fetch.
     readonly resolve: (address: string) => Promise<ResolvedAddress>;
     readonly roster: () => Promise<{ readonly callerOf: (email: string) => Caller | undefined }>;
     readonly kinds: Pick<S2sKinds, "handlerOf">;
-    readonly keys: KeyChanges;
+    readonly changes: ContactChanges;
     readonly now: () => number;
     // Why a host is no address this sandbox fetches from (s2s-wiring.ts hostProblem: a loopback, private or link-local one),
     // or undefined; absent, every host is.
@@ -166,51 +179,36 @@ export const windowLimiter = (now: () => number, windowMs: number, maxKeys = LIM
     return Object.assign(limited, { size: (): number => stamps.size });
 };
 
-// Step 3's answer: who sent it as far as the address and `as` say, before any signature is checked.
+// Step 3's answer: who sent it as far as its keys and `as` say, before any signature is checked.
 export type ContactLookup =
     | { readonly kind: "contact"; readonly row: ContactRow }
     | { readonly kind: "stranger" }
     | { readonly kind: "blocked" }
     | AdmitRefusal;
 
-// What the rotation table's verdict does: the notice a vouched key is pinned with, or how a change is refused.
-const noticeOf = (change: IdentityChange): S2sContactNoticeKind | "held" | undefined => {
-    switch (change.kind) {
-        case "rotated":
-        case "recovered":
-        case "rekeyed-by-domain":
-            return change.kind;
-        case "key-changed":
-            return "held";
-        default:
-            return undefined;
-    }
+// Whether a claim's keys are a contact's: signed by the key pinned for it, or by one said to follow that key or its
+// recovery key, which step 4 has the sender's own document prove.
+const claimedBy = (row: ContactRow, claim: Claim): boolean => {
+    const { fingerprint, recovery } = pinnedOf(row);
+    return claim.fromFp === fingerprint || (claim.follows !== undefined && (claim.follows === fingerprint || claim.follows === recovery));
 };
 
-// Whether a pinned document names an address as its own: its host or one of its domains.
-const namesAddress = (row: ContactRow, address: string): boolean => normalizeAddress(row.document.host) === address || row.document.domains.includes(address);
-
 /**
- * The row an envelope from `from` in a scope comes over: the one filed under that address; else the one whose pinned
- * document names that address as its host or a domain and whose pinned key signed it (a contact added by its own domain
- * sends from its host); else, for anything but a request, the one row that names the address at all while no row is filed
- * under it (that contact's key just changed: the rotation table weighs it against the address the row is filed under).
- * One contact's claim never takes an address another row is filed under, nor an envelope another key signed.
+ * The contact a claim comes over, in its scope: by its keys, wherever it came from; else, no key being known, the one last
+ * found at that address, whose key may have changed: the one filed under it, or, for anything but a request, the only one
+ * whose pinned document names it.
  */
-const rowFor = (rows: readonly ContactRow[], from: string, as: string | undefined, fromFp: string, kind: string): ContactRow | undefined => {
-    const scope = scopeOfAs(as);
+const rowFor = (rows: readonly ContactRow[], claim: Claim, kind: string): ContactRow | undefined => {
+    const scope = scopeOfAs(claim.as);
     const inScope = rows.filter((row) => row.state !== "blocked" && sameScope(row.scope, scope));
-    const exact = inScope.find((row) => row.address === from);
-    if (exact !== undefined) {
-        return exact;
+    const signed = inScope.filter((row) => row.document.fingerprint === claim.fromFp);
+    const byKey = foremost(signed.length > 0 ? signed : inScope.filter((row) => claimedBy(row, claim)), claim.from);
+    if (byKey !== undefined) {
+        return byKey;
     }
-    const naming = inScope.filter((row) => namesAddress(row, from));
-    const signed = naming.filter((row) => row.document.fingerprint === fromFp);
-    if (signed.length === 1) {
-        return signed[0];
-    }
-    const [only] = naming;
-    return kind === "contact.request" || naming.length !== 1 || rows.some((row) => row.address === from) ? undefined : only;
+    const naming = inScope.filter((row) => foundAt(row, claim.from));
+    const filed = naming.find((row) => row.address === claim.from);
+    return filed ?? (kind === "contact.request" || naming.length !== 1 ? undefined : naming[0]);
 };
 
 // What an envelope of s2s/1, which no sandbox on s2s/2 opens afresh, is refused as: in words its sender's person acts on,
@@ -234,14 +232,87 @@ const strangerOpenRefusal = (reason: OpenRefusal): AdmitRefusal => {
     }
 };
 
+/** Step 3 over the contacts as they stand: the one a claim comes over, a stranger, or blocked. */
+const lookupOf = (rows: readonly ContactRow[], claim: Claim, kind: string): ContactLookup => {
+    const blocked = rows.filter((row) => row.state === "blocked");
+    const row = rowFor(rows, claim, kind);
+    const known = row !== undefined && claimedBy(row, claim);
+    // A block is on a key first; on an address only while no contact's key says otherwise, since a sandbox that lost
+    // its key is still the one that was blocked there.
+    if (blocked.some((held) => claimedBy(held, claim) || (!known && held.address === claim.from))) {
+        return { kind: "blocked" };
+    }
+    if (row === undefined) {
+        return kind === "contact.request" ? { kind: "stranger" } : refusal("not_contact", "your sandbox is not a contact of this one: ask to be one first (a contact request)");
+    }
+    // Only the key that answers in its place is held: the pinned one, or one it vouched for, speaking lifts the hold.
+    if (row.state === "key-changed" && !known) {
+        return refusal("key_changed", `${row.address}'s key changed with no proof: this sandbox holds its messages until a person here trusts the new key`);
+    }
+    const state = row.state === "key-changed" ? (row.heldFrom ?? "accepted") : row.state;
+    if ((state === "pending-out" || state === "pending-in") && !BEFORE_ACCEPT[state].has(kind)) {
+        return refusal("not_contact", "this sandbox has not accepted yours as a contact yet: only the handshake goes until it does");
+    }
+    return { kind: "contact", row };
+};
+
+/** Step 4 for a contact: the contact as it stands once its signature verified, followed where its key or its place changed. */
+const contactSignerOf = (deps: Pick<AdmissionDeps, "resolve" | "changes">, fetches: (key: string, max: number) => boolean) => {
+    // The pinned key spoke: a hold on it is lifted, and one speaking from an address it was not known at is followed there
+    // when that address serves it. The envelope stands either way: where it came from changes only where answers go.
+    const heardFrom = async (row: ContactRow, from: string): Promise<ContactRow> => {
+        const free = row.state === "key-changed" ? await deps.changes.release(row) : row;
+        if (foundAt(free, from) || fetches(`moved:${free.id}`, IDENTITY_FETCHES_PER_MINUTE)) {
+            return free;
+        }
+        const resolved = await deps.resolve(from);
+        return resolved.ok ? deps.changes.follow(free, resolved.document, { address: resolved.address, named: true }) : free;
+    };
+
+    // The document the sender's address serves, once the envelope verified under its key: followed when the pinned key stands
+    // behind it. One with no proof may, in the contact's own place, be the same sandbox, which a person says; from anywhere
+    // else it is only a stranger naming a contact.
+    const weighed = async (row: ContactRow, document: SandboxIdentity, served: Served, inPlace: boolean): Promise<Step<ContactRow>> => {
+        if (continuityOf(row, document) !== undefined) {
+            const now = await deps.changes.follow(row, document, served);
+            return now.document.fingerprint === document.fingerprint ? ok(now) : refusal("signature", "the envelope is signed by a key this sandbox did not take for yours");
+        }
+        if (!inPlace) {
+            return refusal("signature", "the envelope is signed by a key that the one pinned for this contact did not vouch for");
+        }
+        await deps.changes.hold(row, document);
+        return refusal("key_changed", `your key changed with no proof this sandbox can check: a person here must trust ${document.fingerprint} first`);
+    };
+
+    return async (row: ContactRow, { from, fromFp }: Claim, verify: (keys: S2sAnySigningKeys) => boolean): Promise<Step<ContactRow>> => {
+        if (fromFp === row.document.fingerprint) {
+            return verify(row.document.keys) ? ok(await heardFrom(row, from)) : refusal("signature", "the signature does not verify against the key this sandbox pinned for you");
+        }
+        // Counted apart where the contact was found before, so nobody can spend its budget from an address of their own.
+        const inPlace = foundAt(row, from);
+        if (fetches(`${inPlace ? "identity" : "elsewhere"}:${row.id}`, IDENTITY_FETCHES_PER_MINUTE)) {
+            return refusal("rate", `${from}'s document was already fetched ${IDENTITY_FETCHES_PER_MINUTE} times this minute to check a key it was not pinned to: try again in a minute`);
+        }
+        const resolved = await deps.resolve(from);
+        if (!resolved.ok) {
+            return refusal("unready", `your key changed and ${from} did not serve its document to check it against: ${resolved.message}`);
+        }
+        // Only a document the envelope verifies under is weighed at all: a forged envelope naming a key its sender does not
+        // hold changes nothing here, neither pinning a key nor holding the contact.
+        const { document, address } = resolved;
+        return document.fingerprint === fromFp && verify(document.keys)
+            ? weighed(row, document, { address, named: true }, inPlace)
+            : refusal("signature", "the envelope is signed by a key your address does not serve");
+    };
+};
+
 /** Step 4 for a stranger: the document its address serves, which must hold the key it signed with. */
 const strangerSignerOf =
     (deps: Pick<AdmissionDeps, "resolve">) =>
     async (from: string, fromFp: string, verify: (keys: S2sAnySigningKeys) => boolean): Promise<Step<SandboxIdentity>> => {
         const resolved = await deps.resolve(from);
         if (!resolved.ok) {
-            const transient = resolved.code === "unreachable" || resolved.code === "dns";
-            return refusal(transient ? "unready" : "unconfirmed", `${from} could not be confirmed: ${resolved.message}`);
+            return refusal(transient(resolved.code) ? "unready" : "unconfirmed", `${from} could not be confirmed: ${resolved.message}`);
         }
         if (resolved.document.fingerprint !== fromFp) {
             return refusal("unconfirmed", `${from} serves key ${resolved.document.fingerprint}, not the ${fromFp} this request was signed with`);
@@ -254,24 +325,8 @@ export const createAdmission = (deps: AdmissionDeps) => {
     const perMinute = windowLimiter(deps.now, 60 * 1000);
     const fetches = windowLimiter(deps.now, 60 * 1000);
 
-    /** Step 3: the contact an envelope from `from` (as `as`, signed by `fromFp`) comes over, a stranger, or blocked. */
-    const contactFor = async (from: string, as: string | undefined, fromFp: string, kind: string): Promise<ContactLookup> => {
-        const rows = await deps.contacts.list();
-        if (rows.some((row) => row.state === "blocked" && (row.address === from || row.document.fingerprint === fromFp))) {
-            return { kind: "blocked" };
-        }
-        const row = rowFor(rows, from, as, fromFp, kind);
-        if (row === undefined) {
-            return kind === "contact.request" ? { kind: "stranger" } : refusal("not_contact", "your sandbox is not a contact of this one: ask to be one first (a contact request)");
-        }
-        if (row.state === "key-changed") {
-            return refusal("key_changed", `${row.address}'s key changed with no proof: this sandbox holds its messages until a person here trusts the new key`);
-        }
-        if ((row.state === "pending-out" || row.state === "pending-in") && !BEFORE_ACCEPT[row.state].has(kind)) {
-            return refusal("not_contact", "this sandbox has not accepted yours as a contact yet: only the handshake goes until it does");
-        }
-        return { kind: "contact", row };
-    };
+    /** Step 3: the contact a claim comes over, a stranger, or blocked. */
+    const contactFor = async (claim: Claim, kind: string): Promise<ContactLookup> => lookupOf(await deps.contacts.list(), claim, kind);
 
     /** A stranger's request, past its own signature: its address a public host, then the hour's budgets. */
     const strangerBudget = (from: string): AdmitRefusal | undefined => {
@@ -285,40 +340,7 @@ export const createAdmission = (deps: AdmissionDeps) => {
         return perHour("strangers", S2S_STRANGER_REQUESTS_PER_HOUR) ? refusal("rate", "this sandbox takes no more contact requests this hour") : undefined;
     };
 
-    /** Step 4 for a contact: the document whose keys signed, after the rotation table where the key changed. */
-    const signerOf = async (row: ContactRow, fromFp: string, verify: (keys: S2sAnySigningKeys) => boolean): Promise<Step<SandboxIdentity>> => {
-        if (fromFp === row.document.fingerprint) {
-            return verify(row.document.keys) ? ok(row.document) : refusal("signature", "the signature does not verify against the key this sandbox pinned for you");
-        }
-        if (fetches(`identity:${row.address}`, IDENTITY_FETCHES_PER_MINUTE)) {
-            return refusal("rate", `${row.address}'s document was already fetched ${IDENTITY_FETCHES_PER_MINUTE} times this minute to check a key it was not pinned to: try again in a minute`);
-        }
-        const resolved = await deps.resolve(row.address);
-        if (!resolved.ok) {
-            return refusal("unready", `your key changed and ${row.address} did not serve its document to check it against: ${resolved.message}`);
-        }
-        // Only a document the envelope verifies under is weighed at all: a forged envelope naming a key its sender does not
-        // hold changes nothing here, neither pinning a key nor holding the contact.
-        if (resolved.document.fingerprint !== fromFp || !verify(resolved.document.keys)) {
-            return refusal("signature", "the envelope is signed by a key your address does not serve");
-        }
-        const change = classifyIdentityChange({
-            pinned: { address: row.address, fingerprint: row.document.fingerprint, recovery: row.document.recovery },
-            next: resolved.document,
-            address: row.address,
-            txt: resolved.txt,
-        });
-        const notice = noticeOf(change);
-        if (notice === "held") {
-            await deps.keys.hold(row, resolved.document);
-            return refusal("key_changed", `your key changed with no proof this sandbox can check: a person here must trust ${resolved.document.fingerprint} first`);
-        }
-        if (notice === undefined) {
-            return refusal("signature", "the envelope is signed by a key your address does not vouch for");
-        }
-        return ok((await deps.keys.adopt(row, resolved.document, notice)).document);
-    };
-
+    const signerOf = contactSignerOf(deps, fetches);
     const strangerSigner = strangerSignerOf(deps);
 
     /** Step 5: the grant a kind needs, or the call method's grant (S2S_CALLS). */
@@ -347,8 +369,8 @@ export const createAdmission = (deps: AdmissionDeps) => {
 export type S2sAdmission = ReturnType<typeof createAdmission>;
 
 interface Steps {
-    readonly contactFor: (from: string, as: string | undefined, fromFp: string, kind: string) => Promise<ContactLookup>;
-    readonly signerOf: (row: ContactRow, fromFp: string, verify: (keys: S2sAnySigningKeys) => boolean) => Promise<Step<SandboxIdentity>>;
+    readonly contactFor: (claim: Claim, kind: string) => Promise<ContactLookup>;
+    readonly signerOf: (row: ContactRow, claim: Claim, verify: (keys: S2sAnySigningKeys) => boolean) => Promise<Step<ContactRow>>;
     readonly strangerSigner: (from: string, fromFp: string, verify: (keys: S2sAnySigningKeys) => boolean) => Promise<Step<SandboxIdentity>>;
     readonly strangerBudget: (from: string) => AdmitRefusal | undefined;
     readonly grantRefusal: (row: ContactRow, kind: S2sPayloadKind | S2sCallMethod) => AdmitRefusal | undefined;
@@ -362,10 +384,9 @@ const addressed = async (deps: AdmissionDeps, envelope: S2sEnvelope): Promise<St
     if (envelope.v !== 2) {
         return versionRefusal();
     }
-    const identity = deps.identity();
-    const [addresses, keys] = await Promise.all([identity.addresses(), identity.openWith()]);
-    if (!addresses.includes(envelope.to) || !keys.some((key) => key.fingerprint === envelope.toFp)) {
-        return refusal("recipient", `this sandbox is not ${envelope.to} under key ${envelope.toFp}: fetch its identity again`);
+    // The key it is sealed to says whom it is for; `to` is where the sender thought that was, which may have moved since.
+    if (!(await deps.identity().openWith()).some((key) => key.fingerprint === envelope.toFp)) {
+        return refusal("recipient", `this sandbox does not hold the key ${envelope.toFp}: fetch the identity of ${envelope.to} again`);
     }
     if (!isS2sPayloadKind(envelope.kind)) {
         return refusal("unknown_kind", `this sandbox does not know the kind ${envelope.kind}`);
@@ -395,7 +416,8 @@ const contactChecks = async (steps: Steps, row: ContactRow, envelope: S2sEnvelop
 };
 
 // Step 8 for a contact: opened with this sandbox's keys.
-const opened = async (deps: AdmissionDeps, envelope: S2sEnvelope, sender: SandboxIdentity, row: ContactRow): Promise<Admission> => {
+const opened = async (deps: AdmissionDeps, envelope: S2sEnvelope, row: ContactRow): Promise<Admission> => {
+    const sender = row.document;
     const open = openEnvelope(envelope, { sender: sender.keys, keys: await deps.identity().openWith() });
     if (!open.ok) {
         if (open.reason === "version") {
@@ -443,7 +465,7 @@ const admitWith =
             return { kind: "duplicate", id: envelope.id };
         }
         const kind = known.value;
-        const lookup = await steps.contactFor(envelope.from, envelope.as, envelope.fromFp, kind);
+        const lookup = await steps.contactFor(envelope, kind);
         if (lookup.kind === "blocked") {
             return { kind: "swallowed", id: envelope.id };
         }
@@ -453,11 +475,11 @@ const admitWith =
         if (lookup.kind === "stranger") {
             return strangerAdmitted(deps, steps, envelope, kind);
         }
-        const { row } = lookup;
-        const sender = await steps.signerOf(row, envelope.fromFp, (keys) => verifyEnvelope(envelope, keys));
-        if (sender.kind === "refused") {
-            return sender;
+        const signer = await steps.signerOf(lookup.row, envelope, (keys) => verifyEnvelope(envelope, keys));
+        if (signer.kind === "refused") {
+            return signer;
         }
+        const row = signer.value;
         const refused = await contactChecks(steps, row, envelope, kind);
         if (refused !== undefined) {
             return refused;
@@ -465,5 +487,5 @@ const admitWith =
         if (deps.kinds.handlerOf(kind) === undefined) {
             return refusal("unready", `this sandbox takes no ${kind} yet: try again later`);
         }
-        return opened(deps, envelope, sender.value, row);
+        return opened(deps, envelope, row);
     };
