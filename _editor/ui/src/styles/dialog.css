@@ -104,7 +104,8 @@
     }
 
     /* A description in more than one paragraph (a confirm naming each of its effects) keeps them apart. */
-    .ui-dialog-description > :is(p, div) + :is(p, div) {
+    /* `:not(:first-child)`, never `div + div`: that asks every insertion in the app whether it is one (chat.css, `.chat-arrival-part`). */
+    .ui-dialog-description > :is(p, div):not(:first-child) {
         margin-block-start: calc(var(--spacing) * 1.5);
     }
 

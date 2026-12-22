@@ -1,4 +1,6 @@
+import { t } from "@intentic/ui/i18n";
 import { computed, type Ref, watch } from "vue";
+import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import type { ViewEvent } from "./boardView";
 
@@ -59,5 +61,9 @@ export const useFoundCard = (host: FoundHost) => {
         host.open(found.value);
         return true;
     };
-    return { found, openFound };
+    // What the halo says to a reader who cannot see it.
+    const announcement = computed(() =>
+        found.value === undefined ? `` : t(`agents.agentsView.foundById`, { title: agentDisplayTitle(found.value) }),
+    );
+    return { found, openFound, announcement };
 };

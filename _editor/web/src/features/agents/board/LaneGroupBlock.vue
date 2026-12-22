@@ -4,6 +4,7 @@
      left stands in the corner under it (Agents.vue). -->
 <script setup lang="ts">
 import ActiveGroupHead from "./ActiveGroupHead.vue";
+import type { useLaneFill } from "./view/laneFill";
 import type { LaneGroup } from "./view/laneGroups";
 
 defineProps<{
@@ -14,6 +15,8 @@ defineProps<{
     rows: boolean;
     // The lane spans the board in two columns of cards (boardGrid's ledger), and the plate's rows with it.
     spans: boolean;
+    // Finished's alone: how much of its own order is drawn yet (laneFill.ts). Read here, so a step redraws this block, not the board.
+    fill?: Pick<ReturnType<typeof useLaneFill>, `rest` | `attachSpacer`>;
 }>();
 
 const PLATE = `ground-rows gap-px rounded-2xl border border-line bg-card/70 p-1 backdrop-blur-xl backdrop-saturate-150`;
@@ -31,5 +34,14 @@ const PLATE = `ground-rows gap-px rounded-2xl border border-line bg-card/70 p-1 
     <template v-else>
         <ActiveGroupHead v-if="group.headed" :group="group" :first="first" class="col-span-full" />
         <slot />
+        <!-- Where the cards not drawn yet will stand. -->
+        <div
+            v-if="fill !== undefined && fill.rest(group.shown) > 0"
+            :ref="fill.attachSpacer"
+            data-lane-rest
+            class="col-span-full -mt-4.5 shrink-0"
+            :style="{ height: `${fill.rest(group.shown)}px` }"
+            aria-hidden="true"
+        />
     </template>
 </template>

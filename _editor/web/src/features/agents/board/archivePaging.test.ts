@@ -4,6 +4,7 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { type App, createApp, h, nextTick } from "vue";
 import { queryClient } from "../../../lib/queryPersistence";
@@ -92,9 +93,15 @@ const archiveCards = (el: HTMLElement): string[] =>
     );
 // The lane's tail: a direct child of its card box (cornerFit.ts), unlike the header's own buttons. Absent once the whole pile is drawn.
 const tailRow = (el: HTMLElement): HTMLElement | null => el.querySelectorAll(`section`)[2]!.querySelector(`:scope > div > button`);
+// A page is drawn from what is in sight down (laneFill.ts): wait until none of it is left to draw.
+const filled = async (el: HTMLElement): Promise<void> => {
+    await settle();
+    await waitFor(() => expect(el.querySelector(`[data-lane-rest]`)).toBeNull(), SETTLES);
+    await settle();
+};
 const openArchive = async (el: HTMLElement): Promise<void> => {
     el.querySelector<HTMLElement>(`[aria-label^="Open the archive"]`)!.click();
-    await settle();
+    await filled(el);
 };
 
 // Rendering 70 real cards in jsdom can exceed the default hang bound on a busy CI runner.
@@ -108,12 +115,12 @@ it(`adds a page at a time, and stops offering when there is nothing left behind 
     expect([archiveCards(board).length, tailRow(board)?.textContent?.trim()]).toEqual([30, `40 more`]);
 
     tailRow(board)!.click();
-    await settle();
+    await filled(board);
     expect(archiveCards(board)).toHaveLength(60);
     expect(tailRow(board)?.textContent?.trim()).toBe(`10 more`);
 
     tailRow(board)!.click();
-    await settle();
+    await filled(board);
     expect(archiveCards(board)).toHaveLength(70);
     expect(tailRow(board)).toBeNull();
     // 70 real cards rendered in jsdom can pass the default bound on a busy CI runner.

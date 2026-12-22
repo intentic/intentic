@@ -65,6 +65,7 @@ describe(`the card a query names by its id`, () => {
         expect([board.found.found.value?.id, board.found.openFound()]).toEqual([undefined, false]);
         await board.type(`crisp-basin-z86j`);
         expect(board.found.found.value?.id).toBe(`crisp-basin-z86j`);
+        expect(board.found.announcement.value).toContain(`agent crisp-basin-z86j`);
         expect(board.found.openFound()).toBe(true);
         expect([board.revealed, board.opened]).toEqual([[`crisp-basin-z86j`], [`crisp-basin-z86j`]]);
     });

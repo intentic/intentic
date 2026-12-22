@@ -27,7 +27,6 @@ import { useSandboxSharedAccess } from "../../../models/sandbox/useSandboxShared
 import { useAgents } from "../../../models/fleet/useAgents";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
-import { agentDisplayTitle } from "../../../models/agent-status/agentStatus-meta";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { listedViewMissing, WORKFLOWS } from "../../../workbench/views/listedViews";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
@@ -73,6 +72,7 @@ import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
 import { barPin, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
 import { useCornerFit } from "./view/cornerFit";
+import { useLaneFill } from "./view/laneFill";
 import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
 import { useCardFocus, useCardRing } from "./view/cardSelection";
@@ -151,6 +151,9 @@ const restoreFound = (agent: FleetAgent): void => {
 // transcript on screen, one of Active's groups folded. A render that moves any of it is one the lanes' motion measures across.
 const folds = (): string => `${highlightId.value}|${chatStrip.value.panes.join(`,`)}|${subagentShown.value?.id}|${lanes.activeFolded.value}`;
 const { setCardEl, isMovingLane, revealCard } = useLaneMotion({ lanes: scope.boardLanes, filtering, drag, folds });
+// Finished handed many cards at once (its fold, the archive, a query) draws those in sight first (laneFill.ts).
+const boardEl = ref<HTMLElement | undefined>(undefined);
+const fill = useLaneFill({ board: boardEl, lanes, view, reveal: revealCard });
 const focus = useCardFocus({
     ring,
     lanes,
@@ -158,7 +161,7 @@ const focus = useCardFocus({
     agents,
     drag,
     move,
-    reveal: revealCard,
+    reveal: fill.reveal,
     router,
     route: useRoute(),
     mobile,
@@ -168,7 +171,7 @@ const focus = useCardFocus({
 const { focusAgent, focusSubagent, drillIn, reviewAgent, enterAgent, closeAgent, openSession } = focus;
 // The card the filter names by its id: the lanes lead with it, it is scrolled to, and Enter in the field opens it as a
 // click would; with nothing named, Enter does what it always did, which is nothing.
-const { found, openFound } = useFoundCard({ filter, lanes, move, reveal: revealCard, open: (agent) => focusAgent(agent) });
+const { openFound, announcement: foundAnnouncement } = useFoundCard({ filter, lanes, move, reveal: fill.reveal, open: (agent) => focusAgent(agent) });
 const onFieldEnter = (event: KeyboardEvent): void => {
     // Enter that confirms an IME composition is the composition's, not a request to open anything.
     if (composingKey(event)) {
@@ -178,10 +181,6 @@ const onFieldEnter = (event: KeyboardEvent): void => {
         event.preventDefault();
     }
 };
-// What the halo says to a reader who cannot see it.
-const foundAnnouncement = computed(() =>
-    found.value === undefined ? `` : t(`agents.agentsView.foundById`, { title: agentDisplayTitle(found.value) }),
-);
 // A card's archive and restore take the children riding under it (boardTrays.familyOf), from the card and its menu alike;
 // an archive that takes any asks first, with the count (familyArchive.ts).
 const withFamilies = (ids: readonly string[]): string[] => lanes.withFamilies(ids, agents.agentById);
@@ -264,7 +263,6 @@ const grabCard = (event: PointerEvent, agent: FleetAgent, card: HTMLElement): vo
     }
     drag.begin(event, agent, card);
 };
-const boardEl = ref<HTMLElement | undefined>(undefined);
 const LANES = computed(laneHeads);
 // A wallpaper shows through the lanes (wallpapers.css), so their headers drop the band of the board's ground they pin on
 // (the chat's own surface without one, Agents.vue); a pinned header with nothing behind it would slide over the cards
@@ -526,10 +524,10 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                         class="relative gap-4.5 pb-2.5"
                         :class="spans(lane.key) ? 'grid grid-cols-2 items-start' : 'flex flex-col'"
                     >
-                        <LaneGroupBlock v-for="(group, at) in lanes.groupsFor(lane.key)" :key="group.key" :group="group" :first="at === 0" :rows="rowFit" :spans="spans(lane.key)">
+                        <LaneGroupBlock v-for="(group, at) in lanes.groupsFor(lane.key)" :key="group.key" :group="group" :first="at === 0" :rows="rowFit" :spans="spans(lane.key)" :fill="lane.key === 'finished' ? fill : undefined">
                             <!-- Skips a card whose inputs haven't changed (the roster ticks about once a second per running turn); keyed by box and id, since across sandboxes an id is not a card (a person's home conversation is named alike in every one). -->
                             <Transition
-                                v-for="agent in group.shown"
+                                v-for="agent in lane.key === 'finished' && group.key === 'lane' ? fill.drawn(group.shown) : group.shown"
                                 :key="cardKey(agent)"
                                 v-memo="[
                                     agent,
@@ -550,7 +548,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                                 ]"
                                 :name="isMovingLane(agent.id) ? undefined : 'lane'"
                                 :css="!isMovingLane(agent.id)"
-                                :appear="boardDrawn"
+                                :appear="boardDrawn && !fill.filling.value"
                             >
                                 <!-- A card and the children riding under it (ChildRows), one unit to the lane: they arrive, leave, space and slide as one (laneMotion). -->
                                 <div class="flex flex-col" data-fold-unit data-reveal>

@@ -193,12 +193,12 @@ const opens = computed(() => bodyOf(head.value) !== undefined || head.value.watc
                         <Markdown v-if="bodyOf(row)?.said" :source="bodyOf(row)!.said" class="chat-markdown chat-markdown-compact" />
                         <p v-else class="text-2xs text-subtle">{{ t(`chat.noticeArrival.noReport`) }}</p>
                         <div v-if="verificationOf(row) || partsOf(row).context || senderOf(row)" class="chat-arrival-meta flex flex-wrap items-center text-2xs">
-                            <span v-if="verificationOf(row)" v-tooltip.top="verificationOf(row)!.tip" :class="verificationOf(row)!.ink">{{ verificationOf(row)!.label }}</span>
-                            <span v-if="partsOf(row).context" class="text-subtle">{{ partsOf(row).context }}</span>
+                            <span v-if="verificationOf(row)" v-tooltip.top="verificationOf(row)!.tip" class="chat-arrival-part" :class="verificationOf(row)!.ink">{{ verificationOf(row)!.label }}</span>
+                            <span v-if="partsOf(row).context" class="chat-arrival-part text-subtle">{{ partsOf(row).context }}</span>
                             <button
                                 v-if="senderOf(row)"
                                 type="button"
-                                class="chat-arrival-link inline-flex items-center gap-1"
+                                class="chat-arrival-part chat-arrival-link inline-flex items-center gap-1"
                                 data-notice-open-chat
                                 @click="openSender(row)"
                             >
@@ -266,9 +266,9 @@ const opens = computed(() => bodyOf(head.value) !== undefined || head.value.watc
                     >{{ head.watchWake.sent }}</pre
                 >
                 <div v-if="verificationOf(head) || (head.agentWords && partsOf(head).context) || senderOf(head)" class="chat-arrival-meta flex flex-wrap items-center text-2xs" data-notice-arrival-foot>
-                    <span v-if="verificationOf(head)" v-tooltip.top="verificationOf(head)!.tip" :class="verificationOf(head)!.ink">{{ verificationOf(head)!.label }}</span>
-                    <span v-if="head.agentWords && partsOf(head).context" class="text-subtle">{{ partsOf(head).context }}</span>
-                    <button v-if="senderOf(head)" type="button" class="chat-arrival-link inline-flex items-center gap-1" data-notice-open-chat @click="openSender(head)">
+                    <span v-if="verificationOf(head)" v-tooltip.top="verificationOf(head)!.tip" class="chat-arrival-part" :class="verificationOf(head)!.ink">{{ verificationOf(head)!.label }}</span>
+                    <span v-if="head.agentWords && partsOf(head).context" class="chat-arrival-part text-subtle">{{ partsOf(head).context }}</span>
+                    <button v-if="senderOf(head)" type="button" class="chat-arrival-part chat-arrival-link inline-flex items-center gap-1" data-notice-open-chat @click="openSender(head)">
                         {{ t(`chat.noticeCard.openChat`) }}<Icon name="arrow-up-right" class="text-3xs" aria-hidden="true" />
                     </button>
                 </div>

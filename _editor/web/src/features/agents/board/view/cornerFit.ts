@@ -39,7 +39,10 @@ export interface CornerFitHost {
 // A card's hover bar and drop shadow reach past its edge; the scrolling box gives them this much room inside its clip,
 // and at its foot room for the last card's drop (a wallpaper's reaches ~2.25rem down, skins/wallpapers.css). The room
 // above is 16px because the hover bar floats 14px over the card's top (CardHoverBar's `-top-3.5`): 12px cut its edge off.
-const BLEED = `-mx-2 -mt-4 px-2 pt-4 pb-6`;
+// On the right the box reaches into the board's own padding by its scrollbar's width too (`barRoom`), so the bar stands
+// beside the cards: taken out of their column, it narrowed every card on the frame the lane opened, and rewrapped them.
+const BLEED = `-ml-2 -mt-4 -mr-(--lane-reach) pl-2 pt-4 pb-6 pr-(--lane-pad)`;
+const BLEED_PX = 8;
 // That room above reaches 16px up over the lane's header, which paints no ground under a wallpaper: scrolled, a card
 // sliding through it drew over the header's name and chips. Once the box is scrolled at all, that band is clipped away,
 // so the cards end at the header's foot; at the top it stays open, for the first card's hover bar. A clip, not a mask: a
@@ -48,21 +51,31 @@ const BLEED = `-mx-2 -mt-4 px-2 pt-4 pb-6`;
 // The clip cuts a hover bar as it cuts a card, so the bars are pinned to it: a bar may float its 14px over the first card
 // while the band is open (as far as the header leaves it: boardGrid.ts `barPin`), and stops at the header's foot
 // once it is shut (CardHoverBar's `--card-bar-pin`, measured from inside the box's top padding).
-const OPEN_BAND = `[--card-bar-pin:var(--card-bar-band)]`;
-const SCROLLED_CLIP = `[clip-path:inset(1rem_0_0_0)] [--card-bar-pin:0px]`;
+// Only the first card is ever near enough the top for the open band to matter, so it alone is handed the band: the pin is
+// inherited, and switching it on the box restyled every card in the lane on the frame a scroll began.
+const BAR_PIN = `[--card-bar-pin:0px]`;
+const OPEN_BAND = `[&_:is([data-fold-unit],[data-fit-unit]):first-child]:[--card-bar-pin:var(--card-bar-band)]`;
+const SCROLLED_CLIP = `[clip-path:inset(1rem_0_0_0)]`;
 // WHAT RUNS ON BELOW DISSOLVES ABOVE THE CORNER rather than being sliced at the box's foot, on the curve the chat's pinned
 // prompt lets the answer go by (`.fade-foot`, chat.css). A mask and not a band of the ground's colour, since the ground
 // may be a picture. Its length is what is left to scroll, up to FADE, so the last card stands clear once it is reached. A
 // masked box is a stacking context (see above), so at the top its open band is shut until a card in it is pointed at or
 // focused, the only time a hover bar needs it, and the header's presses stay the header's.
 const FADE = `4rem`;
+// Longer than FADE at any type size.
+const FADE_PX = 160;
 const RUNS_ON = `data-runs-on`;
 const FOOT_FADE = `fade-foot`;
 const BAND_ON_DEMAND = `data-runs-on:not-[:has(>*:hover,:focus-visible)]:[clip-path:inset(1rem_0_0_0)]`;
 const fadeFoot = (box: HTMLElement, scrolls: boolean): void => {
     const over = scrolls ? box.scrollHeight - box.clientHeight : 0;
     box.toggleAttribute(RUNS_ON, over > 1);
-    box.style.setProperty(`--fade-foot`, `min(${Math.max(0, over - box.scrollTop)}px, ${FADE})`);
+    // Written only as it changes: past FADE_PX of cards below, scrolling leaves it alone.
+    const left = Math.max(0, over - box.scrollTop);
+    const fade = left > FADE_PX ? FADE : `min(${left}px, ${FADE})`;
+    if (box.style.getPropertyValue(`--fade-foot`) !== fade) {
+        box.style.setProperty(`--fade-foot`, fade);
+    }
 };
 
 // How far the cut box lets its cards paint past its edge. A wallpaper's card drop reaches 2rem and more below the card
@@ -111,7 +124,7 @@ const floorOf = (box: HTMLElement, units: readonly HTMLElement[], folded: boolea
 };
 
 // A card given back after it was taken out fades in where it stands, rather than appearing in one frame.
-const fadeIn = (units: readonly HTMLElement[]): void => {
+export const fadeIn = (units: readonly HTMLElement[]): void => {
     if (units.length === 0 || lessMotion()) {
         return;
     }
@@ -130,7 +143,12 @@ const cutCards = (box: HTMLElement, cutting: boolean, folded: boolean, tailRow: 
     for (const unit of wereOut) {
         unit.style.display = ``;
     }
-    const floor = cutting ? floorOf(box, units, folded, tailRow) : Number.POSITIVE_INFINITY;
+    // Scrolling, nothing is cut: a lane of eighty is not measured card by card to learn it.
+    if (!cutting) {
+        fadeIn(wereOut);
+        return 0;
+    }
+    const floor = floorOf(box, units, folded, tailRow);
     const from = units.findIndex((unit) => unit.getBoundingClientRect().bottom > floor);
     const cut = from === -1 ? [] : units.slice(from);
     for (const unit of cut) {
@@ -160,12 +178,22 @@ interface LaneRoom {
     readonly top: number;
     readonly height: number;
     readonly foot: number;
+    // How far right a scrolling card box may reach past its lane, and how much of that its scrollbar leaves the cards'
+    // shadows. The bar's width is read off the board's scroller, whose gutter always holds one.
+    readonly reach: number;
+    readonly pad: number;
 }
+const NO_ROOM: LaneRoom = { top: 0, height: 0, foot: 0, reach: 0, pad: 0 };
+export const barRoom = (bar: number, side: number): Pick<LaneRoom, `reach` | `pad`> => {
+    const reach = Math.min(BLEED_PX + bar, Math.max(side, bar));
+    return { reach, pad: reach - bar };
+};
 const roomIn = (port: HTMLElement, lanes: HTMLElement): LaneRoom => {
     const style = getComputedStyle(lanes);
     const top = Number.parseFloat(style.paddingTop) || 0;
     const foot = Number.parseFloat(style.paddingBottom) || 0;
-    return { top, height: Math.max(0, port.clientHeight - top - foot), foot };
+    const side = Number.parseFloat(style.paddingRight) || 0;
+    return { top, height: Math.max(0, port.clientHeight - top - foot), foot, ...barRoom(port.offsetWidth - port.clientWidth, side) };
 };
 
 // Reads the box once a frame at most, after any resize handle rests or is released; mid-drag, keeps up once a frame.
@@ -269,7 +297,7 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     const active = computed(() => drawn() && !narrow.value);
     // The full lane, the archive, filter matches and expanded trays all need to stay reachable.
     const scrolls = computed(() => active.value && (view.value.all || view.value.archive || filtering.value || expandedTray.value));
-    const room = ref<LaneRoom>({ top: 0, height: 0, foot: 0 });
+    const room = ref<LaneRoom>(NO_ROOM);
     // How many of the drawn cards are hidden for want of room.
     const cut = ref(0);
     // Whether the card box is scrolled off its top (it scrolls only while `scrolls`).
@@ -293,7 +321,8 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     const read = (): void => {
         if (scroller.value !== undefined && grid.value !== undefined) {
             const measured = roomIn(scroller.value, grid.value);
-            if (measured.top !== room.value.top || measured.height !== room.value.height || measured.foot !== room.value.foot) {
+            const was = room.value;
+            if ((Object.keys(measured) as (keyof LaneRoom)[]).some((side) => measured[side] !== was[side])) {
                 room.value = measured;
                 // The lane is pinned anew from that room: cut once it has been drawn there (still before this frame
                 // paints), not against where it stood. The board's fold changing its padding on the frame the corner
@@ -324,7 +353,14 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     // The lane itself: pinned at the grid's top padding, exactly the height left under it; not before that height is read,
     // or its first frame is a lane of no height whose corner then drops into place.
     const lane = computed((): CSSProperties | undefined =>
-        active.value && room.value.height > 0 ? { top: `${room.value.top}px`, height: `${room.value.height}px` } : undefined,
+        active.value && room.value.height > 0
+            ? {
+                  top: `${room.value.top}px`,
+                  height: `${room.value.height}px`,
+                  "--lane-reach": `${room.value.reach}px`,
+                  "--lane-pad": `${room.value.pad}px`,
+              }
+            : undefined,
     );
     // What stands in the corner, off the cards by as much as it stands off the board's foot.
     const gap = computed((): CSSProperties | undefined => (active.value && room.value.height > 0 ? { paddingTop: `${room.value.foot}px` } : undefined));
@@ -333,7 +369,7 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
         if (!active.value) {
             return `contents`;
         }
-        return scrolls.value ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${BLEED} ${FOOT_FADE} ${scrolled.value ? SCROLLED_CLIP : `${OPEN_BAND} ${BAND_ON_DEMAND}`}` : `flex min-h-0 flex-1 flex-col overflow-clip ${CLIP_MARGIN}`;
+        return scrolls.value ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${BLEED} ${FOOT_FADE} ${BAR_PIN} ${scrolled.value ? SCROLLED_CLIP : `${OPEN_BAND} ${BAND_ON_DEMAND}`}` : `flex min-h-0 flex-1 flex-col overflow-clip ${CLIP_MARGIN}`;
     });
     // Finished's fold counts the cards its window leaves out and the ones the corner left no room for; expanded, it
     // always offers the fold back, since the corner's cut is not counted while the lane scrolls.
