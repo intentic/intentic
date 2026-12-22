@@ -19,7 +19,7 @@ const runsSecrets = ref(true);
 const guards = ref<SecretProgramGuard[]>([]);
 
 jest.doMock(`../../../../models/capabilities/useSecrets`, () => ({
-    useCredentialGates: () => ({ runsSecrets }),
+    useRunsSecrets: () => runsSecrets,
     useSecretPrograms: () => ({
         programsFor: (subject: string) => guards.value.find((guard) => guard.subject === subject),
         setPrograms,

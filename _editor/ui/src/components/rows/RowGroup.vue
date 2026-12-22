@@ -3,6 +3,7 @@
 import { computed } from "vue";
 import type { SectionLabelVariants } from "../../lib/ui.js";
 import { SurfaceGround, useSurfaceGround } from "../overlays/surfaceGround.js";
+import { ListFill } from "./fill/listFill.js";
 import { provideRowDensity, provideRowFlushInline, provideRowLines, ROW_TIERS, type RowDensity } from "./row.js";
 import SectionHeader from "./SectionHeader.vue";
 
@@ -56,7 +57,9 @@ provideRowFlushInline(onGround);
             <slot name="lead" />
         </div>
         <div :class="[undivided === true ? `` : `divide-y divide-line-subtle`, onGround ? `` : `overflow-hidden rounded-xl bg-card`]">
-            <SurfaceGround><slot /></SurfaceGround>
+            <SurfaceGround
+                ><ListFill><slot /></ListFill
+            ></SurfaceGround>
         </div>
     </section>
 </template>

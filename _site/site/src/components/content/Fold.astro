@@ -78,7 +78,7 @@ const tail = lead.slice(lastSpace + 1);
     .fold-body {
         margin-top: 0.6rem;
     }
-    .fold-body :global(p + p) {
+    .fold-body :global(p:not(:first-child)) {
         margin-top: 0.7rem;
     }
 </style>

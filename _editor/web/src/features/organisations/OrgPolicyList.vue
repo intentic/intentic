@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Row, ui } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Row, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 const model = defineModel<string[]>();
 defineProps<{ label: string; readonly?: boolean; note?: string; required?: boolean }>();

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { Measure, PresetItem } from "@intentic/sandbox-contract/schemas/compliance";
-import { Button, ConfirmDialog, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
+import { Button, Checkbox, ConfirmDialog, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
 import { computed, ref } from "vue";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import HintedTitle from "./HintedTitle.vue";

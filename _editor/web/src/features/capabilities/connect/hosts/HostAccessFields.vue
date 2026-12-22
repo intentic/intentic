@@ -8,9 +8,8 @@
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { CapabilityField } from "@intentic/extension-manifest";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Section, ui } from "@intentic/ui";
+import { Section, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, useId } from "vue";
 import { inlineField } from "../../../../models/capabilities/form";
 import { deviceSwitchGlyph } from "../../../../models/sandbox/devices/deviceSwitches";

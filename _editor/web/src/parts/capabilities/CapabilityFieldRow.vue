@@ -2,8 +2,7 @@
      label: the form shows only what to answer. -->
 <script setup lang="ts">
 import type { CapabilityField } from "@intentic/extension-manifest";
-import { SegmentedControl, StatusBadge, ui } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { SegmentedControl, StatusBadge, ToggleSwitch, ui } from "@intentic/ui";
 import type { ConfSummary } from "../../models/capabilities/normalize";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";

@@ -7,7 +7,7 @@
 import type { ShareTurnList } from "@intentic/sandbox-contract/schemas/share";
 import { formatClock, formatDayMonthTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
+import { Checkbox } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";

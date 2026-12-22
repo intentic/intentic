@@ -8,10 +8,9 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { Camera } from "@intentic/sandbox-contract/schemas/camera";
 import type { DeviceCameraControl } from "@intentic/sandbox-contract/schemas/device-camera";
-import { Button, Icon, Notice, Picker, ui } from "@intentic/ui";
+import { Button, Icon, Notice, Picker, ToggleSwitch, ui } from "@intentic/ui";
 import { noticeOf } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, shallowRef, useId, watch } from "vue";
 import { cameraApi } from "../../../../models/sandbox/camera/cameraApi";
 import { useCameraControls } from "../../../../models/sandbox/camera/cameraList";

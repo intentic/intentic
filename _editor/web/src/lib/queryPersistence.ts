@@ -87,6 +87,13 @@ export const queryClient = new QueryClient({
     defaultOptions: {
         queries: {
             staleTime: NAVIGATION_STALE_MS,
+            // AN ANSWER IS HANDED OUT AS IT CAME. By default vue-query wraps each one in two deep proxies, reactive and
+            // readonly, so every field a view reads of every row goes through both and is tracked: joining 150 members
+            // to 150 profiles took 180ms of the press that opened the tab, and 4ms over the plain objects (2026-12-22).
+            // Nothing is lost with them, since a query's answer is only ever replaced, never written into: a new one is
+            // a new object wherever it differs (structural sharing), and `data` itself stays reactive. `useQueries` does
+            // not read this default, so each one asks for it by itself.
+            shallow: true,
             retry: (failures, error) => refusalKindOf(error) === undefined && failures < READ_RETRIES,
         },
     },

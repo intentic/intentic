@@ -98,6 +98,10 @@ const percentFormats = new Map<number, Intl.NumberFormat>();
 // Every other number shape, keyed by what it is for: counts, compact counts, money, the units of a span of time.
 const shapedFormats = new Map<string, Intl.NumberFormat>();
 let durationFormat: Intl.DurationFormat | undefined;
+// Spans of time as already said, by their amounts: a duration format takes 15µs where the others take a third of one, and
+// every running card and row says its span again each second and at each redraw. Emptied once it holds SPANS_KEPT.
+const spans = new Map<string, string>();
+const SPANS_KEPT = 2_000;
 const listFormats = new Map<Intl.ListFormatType, Intl.ListFormat>();
 
 // Half of Europe writes "1,4 MB". A decimal point is a language's answer, not a constant, so every number this
@@ -182,6 +186,7 @@ export const setFormatLocale = (tag: string): void => {
     shapedFormats.clear();
     listFormats.clear();
     durationFormat = undefined;
+    spans.clear();
     formatLocale.value = tag;
 };
 
@@ -458,8 +463,18 @@ type SpanUnit = (typeof SPAN_UNITS)[number][0];
 const formatSpan = (parts: Partial<Record<SpanUnit, number>>): string => {
     const locale = formatLocale.value;
     if (typeof Intl.DurationFormat === `function`) {
+        const key = Object.entries(parts).join(`,`);
+        const had = spans.get(key);
+        if (had !== undefined) {
+            return had;
+        }
         durationFormat ??= new Intl.DurationFormat(locale, { style: `narrow` });
-        return durationFormat.format(parts);
+        const said = durationFormat.format(parts);
+        if (spans.size >= SPANS_KEPT) {
+            spans.clear();
+        }
+        spans.set(key, said);
+        return said;
     }
     return Object.entries(parts)
         .map(([unit, value]) =>

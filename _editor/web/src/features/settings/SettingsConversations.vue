@@ -2,10 +2,9 @@
      (schemas/seal.ts `chooses`). The reader's own answer, saved as it is pressed; each new conversation's composer still
      offers the other way before its first message. Not drawn where the house rule decides for everyone. -->
 <script setup lang="ts">
-import { Row, RowGroup, RowNote } from "@intentic/ui";
+import { Row, RowGroup, RowNote, ToggleSwitch } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useSealHouse } from "../../models/conversations/seal/useSealHouse";

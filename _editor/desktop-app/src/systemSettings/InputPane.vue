@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { IntenticOsPointerDevice } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
-import { Picker, Row, RowGroup, ui } from "@intentic/ui";
+import { Picker, Row, RowGroup, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, onMounted } from "vue";
 import { layoutOf, layoutOptionsOf, STANDARD, variantOptionsOf } from "../device/intenticOs/keyboardCard";
 import { pointer, pointerError, setNaturalScroll, setPointerSpeed, setTapToClick } from "../device/intenticOs/pointer";

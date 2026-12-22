@@ -19,6 +19,7 @@ export function useFailureHistory(runs: Ref<readonly PipelineRun[]>) {
     // A list of reads whose length follows the runs on screen: `api.sandbox.query` is one read per call, so this one keeps the
     // gate on the sandbox answering by hand.
     const queries = useQueries({
+        shallow: true,
         queries: computed(() =>
             failedRuns.value.map((run) => ({
                 queryKey: api.sandbox.readKey(`ci.jobs`, { repo: run.repo, runId: run.runId }),

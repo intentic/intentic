@@ -11,6 +11,7 @@ import {
     type ButtonLook,
     Card,
     ChangeStatusMark,
+    Checkbox,
     ChoiceRows,
     CoachMark,
     Code,
@@ -67,7 +68,6 @@ import {
     useTheme,
     Verdict,
 } from "@intentic/ui";
-import Checkbox from "primevue/checkbox";
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { ARROW, BOX_FADED, BOX_GOOD } from "../../components/explainerAtoms";

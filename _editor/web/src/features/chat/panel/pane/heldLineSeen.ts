@@ -8,6 +8,9 @@ import { nextTick, onScopeDispose, ref, type Ref, watch } from "vue";
 /** Marks the held line's press row, so the bar can find it in its own pane. */
 export const HELD_PRESS_ATTR = `data-held-press`;
 
+// How much of the line counts as all of it: its box lands on fractions of a pixel.
+const WHOLE = 0.98;
+
 /**
  * Seen or not, kept current while `key` names a hold (re-read whenever it changes, the line mounting on the next tick).
  * A pane where the line cannot be found, or a window with no layout to measure, counts it unseen: the bar then says it,
@@ -30,32 +33,34 @@ export const useHeldLineSeen = (
             return;
         }
         const footer = scroller.querySelector<HTMLElement>(`.chat-footer`);
-        let frame = 0;
-        const measure = (): void => {
-            frame = 0;
-            const view = scroller.getBoundingClientRect();
-            const row = line.getBoundingClientRect();
-            // An unlaid line (display none, a test window) measures zero high: not seen.
-            const floor = Math.min(view.bottom, footer?.getBoundingClientRect().top ?? view.bottom);
-            seen.value = row.height > 0 && row.top >= view.top && row.bottom <= floor;
+        // The browser answers this from the layout it has already done. Asking the boxes themselves on every scroll made
+        // it lay the transcript out a second time in each frame that pinned a prompt (2026-12-22).
+        let sight: IntersectionObserver | undefined;
+        const look = (): void => {
+            sight?.disconnect();
+            sight = new IntersectionObserver(
+                (entries) => {
+                    // An unlaid line (display none, a test window) meets the view at zero height: not seen.
+                    const entry = entries.at(-1);
+                    seen.value = entry !== undefined && entry.boundingClientRect.height > 0 && entry.intersectionRatio >= WHOLE;
+                },
+                // The composer covers the view's foot for as tall as it stands.
+                { root: scroller, rootMargin: `0px 0px -${footer?.offsetHeight ?? 0}px 0px`, threshold: [0, WHOLE, 1] },
+            );
+            sight.observe(line);
         };
-        const soon = (): void => {
-            frame ||= requestAnimationFrame(measure);
-        };
-        measure();
-        scroller.addEventListener(`scroll`, soon, { passive: true });
-        // The composer growing or the pane resizing moves the line without a scroll.
-        const sizes = typeof ResizeObserver === `undefined` ? undefined : new ResizeObserver(soon);
-        sizes?.observe(scroller);
+        if (typeof IntersectionObserver === `undefined`) {
+            return;
+        }
+        look();
+        // The composer growing covers more of the view without a scroll.
+        const sizes = footer === null || typeof ResizeObserver === `undefined` ? undefined : new ResizeObserver(look);
         if (footer !== null) {
             sizes?.observe(footer);
         }
         release = () => {
-            scroller.removeEventListener(`scroll`, soon);
+            sight?.disconnect();
             sizes?.disconnect();
-            if (frame !== 0) {
-                cancelAnimationFrame(frame);
-            }
         };
     };
 

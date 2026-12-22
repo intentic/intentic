@@ -11,9 +11,8 @@
      says what is true now. -->
 <script setup lang="ts">
 import type { ShareLink, ShareLinkExpiry } from "@intentic/sandbox-contract/schemas/share-link";
-import { ChoiceRows, type ChoiceRow, formatDayMonth, Icon, SegmentedControl, ui } from "@intentic/ui";
+import { ChoiceRows, type ChoiceRow, formatDayMonth, Icon, SegmentedControl, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, useId } from "vue";
 import type { ShareDetail } from "@intentic/sandbox-contract/schemas/share";
 import { ACCESS_GLYPH } from "../../models/share-links/shareLinkWords";

@@ -2,6 +2,7 @@
 <script setup lang="ts" generic="T">
 import type { NavGroup } from "./navRail.js";
 import SearchBar from "../forms/SearchBar.vue";
+import { ListFill } from "../rows/fill/listFill.js";
 import { ROW_TIERS } from "../rows/row.js";
 import SectionHeader from "../rows/SectionHeader.vue";
 import { seriesColor } from "../charts/seriesAccent.js";
@@ -62,7 +63,7 @@ const query = defineModel<string>({ default: `` });
                 </SectionHeader>
                 <!-- A HAIRLINE BETWEEN ROWS, because these rows are ROUNDED AND TINTED. -->
                 <div class="flex flex-col gap-0.5">
-                    <slot v-for="(item, index) in group.items" name="row" :item="item" :index="index" :group="group" />
+                    <ListFill><slot v-for="(item, index) in group.items" name="row" :item="item" :index="index" :group="group" /></ListFill>
                 </div>
             </section>
 

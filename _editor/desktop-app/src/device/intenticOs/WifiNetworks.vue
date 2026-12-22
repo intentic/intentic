@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { IntenticOsWifiNetwork } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { Button, Notice, ui } from "@intentic/ui";
+import { Button, Notice, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, onMounted, ref, type Directive } from "vue";
 import { asksPassword, networksDrawn, STRENGTH_WORDS, strengthOf, type Strength } from "./networkCard";
 import {

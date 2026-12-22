@@ -77,6 +77,10 @@ export { default as BrandMark } from "./components/brand/BrandMark.vue";
 // PrimeVue's Button wrapped so a press whose handler returns a promise locks the button and shows a working state
 // once the wait outlasts a beat. `v-action` gives hand-styled elements the same behaviour.
 export { default as Button } from "./components/primitives/Button.vue";
+// The switch and the tick box, drawn in PrimeVue's classes by the kit's own components: use these, never
+// `primevue/toggleswitch` or `primevue/checkbox`, which cost ten times as much on every row that holds one.
+export { default as Checkbox } from "./components/forms/Checkbox.vue";
+export { default as ToggleSwitch } from "./components/forms/ToggleSwitch.vue";
 export { type ButtonLook, type ButtonTier, type ButtonTone, primeLook } from "./components/primitives/button.js";
 export { vAction } from "./lib/pressAction.js";
 export { default as Card } from "./components/layout/Card.vue";
@@ -323,6 +327,9 @@ export { default as SectionHeader } from "./components/rows/SectionHeader.vue";
 export { SurfaceGround } from "./components/overlays/surfaceGround.js";
 // Non-record lines on a group's surface (empty state, explanatory sentence, add-one prompt), drawn at the
 // group's own tier.
+// A long list drawn a screenful first; <RowGroup> does it by itself, any other list wraps its `v-for` in it.
+export { ListFill } from "./components/rows/fill/listFill.js";
+export { type FillClock, fillClock, nextStep } from "./components/rows/fill/fillClock.js";
 export { default as RowNote } from "./components/rows/RowNote.vue";
 // A row a thumb swipes aside to take its one action (archive, take back); the action keeps a press of its own elsewhere.
 export { type SwipeAction, default as SwipeRow } from "./components/rows/SwipeRow.vue";

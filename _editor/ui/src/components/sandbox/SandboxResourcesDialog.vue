@@ -3,7 +3,7 @@
      switch by restarting it onto the shape); Save (where the caller can carry it) has ic keep it for the sandbox's next
      restart through ic. -->
 <script setup lang="ts">
-import ToggleSwitch from "primevue/toggleswitch";
+import ToggleSwitch from "../forms/ToggleSwitch.vue";
 import { computed, ref, useId, watch } from "vue";
 import Button from "../primitives/Button.vue";
 import { useT } from "../../i18n/index.js";

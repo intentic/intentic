@@ -7,9 +7,8 @@ import {
     type PrivacyRule,
     type PrivacyRuleMatch,
 } from "@intentic/sandbox-contract/schemas/privacy";
-import { Button, Picker, SegmentedControl, ui } from "@intentic/ui";
+import { Button, Checkbox, Picker, SegmentedControl, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import { type RuleProblem, ruleProblem, TERM_LIMITS } from "./privacyOwn";
 import PrivacyValueList from "./PrivacyValueList.vue";

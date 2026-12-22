@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, FilterBar, Row, RowGroup, RowNote, type Tip, toneRim, ui } from "@intentic/ui";
+import { Button, FilterBar, Row, RowGroup, RowNote, type Tip, ToggleSwitch, toneRim, ui } from "@intentic/ui";
 import { computed, onUnmounted, ref } from "vue";
 import { keymapCommands } from "../../workbench/commands/builtinCommands";
 import { commandLabel } from "../../workbench/commands/useCommands";
@@ -13,7 +13,6 @@ import { installApp, installOffered } from "../../workbench/commands/appInstall"
 import { chordKeeper } from "../../workbench/commands/reservedChords";
 import { inAppWindow } from "../../workbench/commands/windowKind";
 import { optionIsMeta } from "../terminal/terminalEditKeys";
-import ToggleSwitch from "primevue/toggleswitch";
 
 // Lists every command a person can bind (keymapCommands: every declared built-in, whichever window this is and whatever
 // it has mounted, and every live registration, extensions' included) with its effective chord; lets the user record,

@@ -7,10 +7,9 @@ import {
     type PrivacyOwnNameList,
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
-import { Button, DisclosureRow, FilterBar, Icon, Notice, ui } from "@intentic/ui";
+import { Button, DisclosureRow, FilterBar, Icon, Notice, ToggleSwitch, ui } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { dictionaryOf, inflects, mintId, newOwnList, withListOn, withOwnList, withOwnListBack, withoutOwnList } from "./privacyOwn";
 import { type NameTrait, nameVerdict, shownWord, sourceHost, traitsOf } from "./privacyShield";

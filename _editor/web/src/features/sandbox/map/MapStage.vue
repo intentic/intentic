@@ -101,13 +101,17 @@ const principalFocus = (principal: Principal): Focus => ({ kind: `principal`, id
 
 // The lit line wears the focus's stroke, the resting one the theme's rule; both are mixed in SandboxMap.
 const stroke = (state: `rest` | `on` | `off`): string => (state === `on` ? `var(--map-stroke)` : `var(--map-line)`);
+
+// Past this many lines a focus relights them at once instead of easing each: a line's ink is drawn on the main thread every
+// frame it eases, and a sandbox with a hundred ways in eased 159 of them together (2026-12-22).
+const EASED_LINES = 60;
 </script>
 
 <template>
     <div
         ref="stage"
         class="relative transition-opacity"
-        :class="ready ? `opacity-100` : `invisible opacity-0`"
+        :class="[ready ? `opacity-100` : `invisible opacity-0`, lines.length > EASED_LINES && `map-crowded`]"
         @click.self="emit(`clear`)"
     >
         <!-- Under the cards: a line runs behind every card it passes, never over a name. -->
@@ -216,6 +220,9 @@ const stroke = (state: `rest` | `on` | `off`): string => (state === `on` ? `var(
 </template>
 
 <style scoped>
+.map-crowded :deep(*) {
+    transition: none;
+}
 /* A thread is drawn the moment its focus lands, and fades in rather than popping. */
 @keyframes map-thread {
     from {

@@ -11,7 +11,7 @@ import type { RolesView, Settings } from "./wire";
 
 const { roles, settings, canWrite, saving, syncing } = defineProps<{ roles: RolesView; settings: Settings; canWrite: boolean; saving: boolean; syncing: boolean }>();
 const emit = defineEmits<{ save: [values: Partial<Settings>]; sync: [] }>();
-const now = useNow();
+const now = useNow(true, 60_000);
 
 // The role settings as the form edits them, saved together.
 const FIELDS = [`roleShelter`, `shelterAuthors`, `roleRegistry`, `registryAuthors`, `registryTypes`, `registryLanguages`, `roleGuide`, `guideSeeds`, `guides`, `refused`] as const;

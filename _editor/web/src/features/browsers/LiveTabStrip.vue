@@ -540,7 +540,11 @@ const carrying = (id: string): boolean => carry.value?.ids !== undefined && carr
     opacity: 0;
 }
 
-:root[data-motion="reduced"] :is(.tab-lift-glide, .tab-enter-active, .tab-leave-active, .tab-stepping) {
+/* Each by its own name, or Vue marks `:root` as this component's and none of them matches. */
+:root[data-motion="reduced"] .tab-lift-glide,
+:root[data-motion="reduced"] .tab-enter-active,
+:root[data-motion="reduced"] .tab-leave-active,
+:root[data-motion="reduced"] .tab-stepping {
     transition: none;
 }
 </style>

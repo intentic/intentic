@@ -3,10 +3,9 @@
      sees only the owner's tabs on those sites and the blank tabs it opens, and each page it holds wears a marker. One
      switch pauses all of it and keeps the list. The owner's alone, so drawn for the owner only (AccessAllowed.vue). -->
 <script setup lang="ts">
-import { Button, Notice, Row, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Button, Notice, Row, RowGroup, RowNote, ToggleSwitch, ui } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import ScreenBrowserExplainer from "./ScreenBrowserExplainer.vue";
 import { type SiteProblem, siteToAdd, useScreenBrowserAccess } from "./useScreenBrowserAccess";

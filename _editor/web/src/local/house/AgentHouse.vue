@@ -314,7 +314,17 @@ const LOTUS_CENTRE = `M16 3.4c2.8 4 4.2 7.5 4.2 10.6 0 2.9-1.4 5.4-4.2 7.3-2.8-1
     animation: house-spark 3.3s ease-in-out infinite;
 }
 
-.agent-house[data-paused="true"] :is(.house-flag, .house-blueprint, .house-window, .house-halo, .house-paper-x, .house-paper-y, .house-smoke, .house-eyes, .house-spark) {
+/* Each part by its own name: a scoped block ending in `:is(…)` has Vue mark the part before it, which under `:root` matched
+   nothing, so the rules for less motion below did nothing until 2026-12-22. */
+.agent-house[data-paused="true"] .house-flag,
+.agent-house[data-paused="true"] .house-blueprint,
+.agent-house[data-paused="true"] .house-window,
+.agent-house[data-paused="true"] .house-halo,
+.agent-house[data-paused="true"] .house-paper-x,
+.agent-house[data-paused="true"] .house-paper-y,
+.agent-house[data-paused="true"] .house-smoke,
+.agent-house[data-paused="true"] .house-eyes,
+.agent-house[data-paused="true"] .house-spark {
     animation-play-state: paused;
 }
 
@@ -322,10 +332,16 @@ const LOTUS_CENTRE = `M16 3.4c2.8 4 4.2 7.5 4.2 10.6 0 2.9-1.4 5.4-4.2 7.3-2.8-1
 :root[data-motion="reduced"] .house-blueprint {
     animation-duration: 8s;
 }
-:root[data-motion="reduced"] :is(.house-paper-x, .house-paper-y) {
+:root[data-motion="reduced"] .house-paper-x,
+:root[data-motion="reduced"] .house-paper-y {
     animation-duration: 5.6s;
 }
-:root[data-motion="reduced"] :is(.house-flag, .house-window, .house-halo, .house-smoke, .house-eyes, .house-spark) {
+:root[data-motion="reduced"] .house-flag,
+:root[data-motion="reduced"] .house-window,
+:root[data-motion="reduced"] .house-halo,
+:root[data-motion="reduced"] .house-smoke,
+:root[data-motion="reduced"] .house-eyes,
+:root[data-motion="reduced"] .house-spark {
     animation: none;
 }
 

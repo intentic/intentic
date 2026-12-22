@@ -18,7 +18,8 @@
    and the `.ui-softscroll` whisper — sit in later layers (utilities.css), so they win over this without `!important`. */
     * {
         scrollbar-width: thin;
-        scrollbar-color: var(--color-line-strong) transparent;
+        /* A skin inks every bar by this one name on the root, never with a rule of its own for every element. */
+        scrollbar-color: var(--ui-scrollbar-ink, var(--color-line-strong)) transparent;
     }
 
 /* Chromium drops `scrollbar-color` for any scroller a `::-webkit-scrollbar` rule matches, so the two must draw the same bar. */

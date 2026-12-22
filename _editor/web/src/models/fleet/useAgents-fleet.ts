@@ -503,7 +503,18 @@ export const laneGroups = (agents: readonly FleetAgent[]): Record<FleetLane, Fle
 
 export const lanes = computed<Record<FleetLane, FleetAgent[]>>(() => laneGroups(fleet.value));
 
-// Resolves an id across both the live roster and the archive, since a detail page addressed by id must still find
-// an archived agent. Archive half only populates once loadArchived has run.
-export const agentById = (id: string): FleetAgent | undefined =>
-    fleet.value.find((agent) => agent.id === id) ?? archived.value.find((agent) => agent.id === id);
+// By id, made once per change of the fleet: a page of rows asks for one agent each, and searching the fleet for every
+// one of them grew with the square of it. Live first, since a detail page addressed by id must still find an archived
+// agent; the archive half only populates once loadArchived has run.
+const agentsById = computed(() => {
+    const known = new Map<string, FleetAgent>();
+    for (const agent of [...fleet.value, ...archived.value]) {
+        if (!known.has(agent.id)) {
+            known.set(agent.id, agent);
+        }
+    }
+    return known;
+});
+
+/** An agent by its id, on the live roster or in the archive. */
+export const agentById = (id: string): FleetAgent | undefined => agentsById.value.get(id);

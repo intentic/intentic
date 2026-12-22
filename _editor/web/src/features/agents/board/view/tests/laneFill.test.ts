@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { SETTLES, stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
-import { nextStep, useLaneFill } from "../laneFill";
+import { useLaneFill } from "../laneFill";
 
 // Pins how Finished draws many cards arriving at once: what is in sight on the press's own frame, the rest behind it with
 // their height held, all of them in the end; a few cards simply mount, and a card about to be scrolled to is never missing.
@@ -132,8 +132,4 @@ it(`shuts mid-fill back to the few it is handed`, async () => {
     await nextTick();
     await nextTick();
     expect([lane.drawn(), lane.rest(), lane.fill.filling.value]).toEqual([7, 0, false]);
-});
-
-it(`halves a step that overran its budget and grows one that did not`, () => {
-    expect([nextStep(8, 20), nextStep(1, 20), nextStep(2, 1), nextStep(8, 1)]).toEqual([4, 1, 3, 8]);
 });

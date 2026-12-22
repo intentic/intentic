@@ -5,9 +5,8 @@
      Overview's facts beside the sleep switch, since both are about the machine it stands on. Drawn only where the Docker
      capability asks for the GPU, or something about the GPU is already set; changing it is a settings write, and one that sends `gpu` without the pause resumes. -->
 <script setup lang="ts">
-import { Notice } from "@intentic/ui";
+import { Notice, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, useId } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";

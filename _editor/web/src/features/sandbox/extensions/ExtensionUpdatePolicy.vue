@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary, ExtensionUpdatePolicy } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { Button, Row, RowGroup, RowNote, SegmentedControl, timeAgo, ui } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Button, Row, RowGroup, RowNote, SegmentedControl, timeAgo, ToggleSwitch, ui } from "@intentic/ui";
 import { computed } from "vue";
 import { useOperations } from "../../../workbench/operations/operations";
 import { drawerScope, extensionBusy, latestFailure } from "./extensionWork";

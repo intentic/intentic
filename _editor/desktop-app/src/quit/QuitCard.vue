@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { toneWash, ui, vAction } from "@intentic/ui";
+import { Checkbox, toneWash, ui, vAction } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { dragWindow } from "../dragWindow";
 import { useFitToContent } from "../fitWindow";

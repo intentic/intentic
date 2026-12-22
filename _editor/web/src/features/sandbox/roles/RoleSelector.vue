@@ -2,7 +2,7 @@
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { BuiltInRoleView } from "../../../models/sandbox/roles/builtInRoles";
 import { roleBoundsWords, profilesHolding } from "../../../models/sandbox/roles/roleBounds";
-import { useAccessProfiles } from "../../../models/sandbox/access/useAccessProfiles";
+import { useProfileList } from "../../../models/sandbox/access/useAccessProfiles";
 import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useId } from "vue";
@@ -25,7 +25,7 @@ const nameId = useId();
 const descriptionId = useId();
 const label = computed(() => role.label ?? role.id);
 // What the card may reach is the access profiles listing it.
-const { profiles } = useAccessProfiles();
+const profiles = useProfileList();
 const held = computed(() => profilesHolding(profiles.value, role.id));
 const offline = computed(() => role.capabilities.length > 0 && !signedIn);
 const description = computed(() =>

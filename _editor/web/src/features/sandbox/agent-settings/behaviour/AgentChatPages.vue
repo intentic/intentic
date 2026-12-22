@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Row, RowGroup } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Row, RowGroup, ToggleSwitch } from "@intentic/ui";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { useT } from "@intentic/ui/i18n";
 

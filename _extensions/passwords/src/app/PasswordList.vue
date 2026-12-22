@@ -78,6 +78,7 @@ const recentNames = (): string =>
             class="ui-softscroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pr-1"
             @keydown="onKey"
         >
+            <!-- A row out of sight is not styled or laid out until it is scrolled to: an imported list is hundreds of them. -->
             <button
                 v-for="item in items"
                 :key="item.name"
@@ -86,6 +87,7 @@ const recentNames = (): string =>
                 :data-name="item.name"
                 :aria-selected="item.name === selected"
                 :tabindex="item.name === selected || (selected === undefined && item === items[0]) ? 0 : -1"
+                style="contain-intrinsic-size: auto 3.25rem; content-visibility: auto"
                 class="group flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-fill"
                 :class="item.name === selected ? `bg-primary-tint` : `hover:bg-overlay`"
                 @click="emit(`select`, item.name)"

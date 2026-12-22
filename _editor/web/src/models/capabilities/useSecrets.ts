@@ -7,7 +7,7 @@ import type {
     SecretPrograms,
 } from "@intentic/sandbox-contract/schemas/secrets";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, type ComputedRef } from "vue";
 import { devFillSet } from "../../app/devFill";
 import { rpcQuery } from "../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
@@ -60,6 +60,15 @@ export const approverChoicesOf = (roster: MembersRoster | undefined, reader: str
     });
 };
 
+/**
+ * Whether the reader runs this sandbox's secrets, which is what a row asks before it draws an editor. Its own question:
+ * asked through useCredentialGates, every row of the page read the gates and the roster and held two writes for it.
+ */
+export function useRunsSecrets(): ComputedRef<boolean> {
+    const { holds } = useAccess();
+    return computed(() => holds(`secrets`));
+}
+
 // Who may release what, and who could be named: the approval editor needs both, so one hook covers policy
 // (`/secrets/gates`) and roster (`/members`). Whoever runs secrets writes them (the owner, Full access, or someone given
 // Secrets; the daemon enforces it); `runsSecrets` just renders the editors read-only for anyone else, instead of offering
@@ -96,7 +105,7 @@ export function useCredentialGates() {
         ),
         // Whether the choices hold everybody who could be named, or only the reader and the names already on a gate.
         namesEveryone,
-        runsSecrets: computed<boolean>(() => holds(`secrets`)),
+        runsSecrets: useRunsSecrets(),
         setGate,
         removeGate,
     };

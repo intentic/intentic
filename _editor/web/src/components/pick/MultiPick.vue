@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Button, ResponsiveOverlay, SearchBar, SectionHeader, ui, useDevice, useListNavigation } from "@intentic/ui";
-import Checkbox from "primevue/checkbox";
+import { Button, Checkbox, ResponsiveOverlay, SearchBar, SectionHeader, ui, useDevice, useListNavigation } from "@intentic/ui";
 import { computed, nextTick, ref, useId, type VNode } from "vue";
 import {
     allOptions,

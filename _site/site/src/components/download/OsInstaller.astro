@@ -124,7 +124,7 @@ const steps: { title: string; body: string }[] = [
         background-color: var(--color-card);
         box-shadow: var(--ui-card-shadow);
     }
-    .os-steps > li + li {
+    .os-steps > li:not(:first-child) {
         border-top: 1px solid var(--color-line);
     }
     .os-step-number {

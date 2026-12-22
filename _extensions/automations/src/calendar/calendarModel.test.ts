@@ -1,5 +1,6 @@
 import type { AutomationRun, AutomationSummary, Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import { localZone, ZoneSchema } from "@intentic/sandbox-contract/time";
+import { Cron } from "croner";
 import { addDays, calendarWeek, instantAt, layoutDay, minuteOfDay, weekStartOf } from "./calendarModel";
 
 // Every instant here is built on the reader's own clock, and the sandbox zone is the reader's too, so a cron's "03:00"
@@ -50,6 +51,19 @@ describe(`calendarWeek`, () => {
         ]);
         // The past slot carries the run it stands for, so the popover can open its transcript.
         expect(entries[1]?.run?.outcome).toBe(`error`);
+    });
+
+    // The week is read again each minute and at each run, and finding a rule's fires is what it costs.
+    it(`reads a rule's week once, however often the week is asked for`, () => {
+        const asked = jest.spyOn(Cron.prototype, `nextRun`);
+        const rules = [automation(`a`, { kind: `schedule`, cron: `7 4 * * *` }), automation(`b`, { kind: `schedule`, cron: `7 4 * * *` })];
+        const first = calendarWeek(rules, week, now, zone);
+        const once = asked.mock.calls.length;
+        expect(once).toBeGreaterThan(0);
+        const later = calendarWeek(rules, week, now + 60_000, zone);
+        expect(asked.mock.calls.length).toBe(once);
+        expect(later.entries).toEqual(first.entries);
+        asked.mockRestore();
     });
 
     it(`draws a switched-off schedule as paused rather than leaving it out`, () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Loaded } from "@intentic/extension-api";
-import { Await, FilterBar, Icon, Notice, type NoticeModel, PageAction, PageHeader, SegmentedControl, ui } from "@intentic/ui";
+import { Await, FilterBar, Icon, ListFill, Notice, type NoticeModel, PageAction, PageHeader, SegmentedControl, ui } from "@intentic/ui";
 import { computed, ref } from "vue";
 import DeviceBoardCard from "./DeviceBoardCard.vue";
 import PhoneRows from "../phones/PhoneRows.vue";
@@ -138,14 +138,16 @@ const inDesktopApp = desktopApp() !== undefined;
                      a row end on one line. -->
                 <div v-else class="@container">
                     <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
-                        <DeviceBoardCard
-                            v-for="row in shown"
-                            :key="row.key"
-                            :machine="row"
-                            :needle="needle"
-                            :own-slug="ownSlug"
-                            :read-at="readAt"
-                        />
+                        <ListFill :pitch="60">
+                            <DeviceBoardCard
+                                v-for="row in shown"
+                                :key="row.key"
+                                :machine="row"
+                                :needle="needle"
+                                :own-slug="ownSlug"
+                                :read-at="readAt"
+                            />
+                        </ListFill>
                     </div>
 
                     <!-- A filter that matched nothing says so, rather than leaving a board that looks empty by accident. -->

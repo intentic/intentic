@@ -1,4 +1,4 @@
-import { computed, type ComputedRef, toRaw, watch, type App } from "vue";
+import { computed, type ComputedRef, shallowRef, toRaw, watch, type App } from "vue";
 import { createI18n } from "vue-i18n";
 import { definePreference } from "../composables/preference.js";
 import { setFormatLocale } from "../lib/format.js";
@@ -62,6 +62,19 @@ const i18n = createI18n({
     fallbackWarn: false,
     pluralRules,
 });
+
+// WORDS ALREADY SAID, kept by key for the language on screen (2026-12-22). vue-i18n finds a message anew on every call: it
+// walks the tree through a deep reactive proxy, noting each step for the render that asked, then builds the message's
+// context and runs its compiled form. That is a few microseconds, and going back to the board asked 5,900 times, most of
+// them for a table of labels one of which was wanted. A message asked for with no values reads the same every time, so it
+// is found once, and the render that asks notes this one ref.
+//
+// Only a message the language itself has is kept: one that fell back to English, or that no catalog has yet, may read
+// otherwise once its catalog arrives, and vue-i18n's own reading is what wakes the render then.
+const said = shallowRef<ReadonlyMap<string, string>>(new Map());
+const forget = (): void => {
+    said.value = new Map();
+};
 
 const catalogs = new Set<Catalog>();
 
@@ -206,6 +219,7 @@ const activate = async (locale: Locale): Promise<void> => {
     // THE ONLY PLACE THE VISIBLE LANGUAGE CHANGES, and it runs in one tick after every message is in hand. Swapping
     // the locale before the fetch is what makes an app flash keys, or English, on its way to the right words.
     i18n.global.locale.value = locale;
+    forget();
     setFormatLocale(locale);
     globalThis.document?.documentElement.setAttribute(`lang`, locale);
 };
@@ -222,6 +236,10 @@ watch(preference, (locale) => void activate(locale).catch(() => undefined));
 export const registerCatalog = (catalog: Catalog): Promise<void> => {
     catalogs.add(catalog);
     merge(BASE_LOCALE, catalog, catalog.base);
+    // The same slice again (an extension updated in place, a hot reload) may word a key that was already said otherwise.
+    if (merged.has(slotOf(BASE_LOCALE, catalog))) {
+        forget();
+    }
     merged.set(slotOf(BASE_LOCALE, catalog), Promise.resolve());
     // Keyed on the CHOICE, not on what is painted: registration happens while modules import, before the boot below
     // has swapped anything, and starting the fetch here means it is already in flight when the boot awaits it.
@@ -259,6 +277,25 @@ export type TypedT = typeof i18n.global.t;
  */
 export type LooseT = (key: string, values?: Record<string, unknown>, plural?: number) => string;
 
+// Every argument is handed on only when it was given: vue-i18n reads a present-but-undefined one as an empty set of values.
+const speak = ((key: string, ...values: readonly unknown[]): string => {
+    if (values.length > 0) {
+        // Its overloads take no list of arguments, and which of them was meant is the caller's to have said.
+        return Reflect.apply(i18n.global.t, i18n.global, [key, ...values]) as string;
+    }
+    const kept = said.value;
+    const known = kept.get(key);
+    if (known !== undefined) {
+        return known;
+    }
+    const found = i18n.global.t(key);
+    if (i18n.global.te(key, i18n.global.locale.value)) {
+        // SAFETY: the map this module made; readers get it read-only, and filling it changes no answer already given.
+        (kept as Map<string, string>).set(key, found);
+    }
+    return found;
+}) as TypedT;
+
 /**
  * The translator. With no argument it is the app's own, typed against `en`; with a namespace it is bound to someone
  * else's slice, so an extension writes `t("title")` for what lands at `ext.projects.title`.
@@ -270,11 +307,11 @@ export function useT(): TypedT;
 export function useT(namespace: string): LooseT;
 export function useT(namespace?: string): TypedT | LooseT {
     if (namespace === undefined) {
-        return i18n.global.t;
+        return speak;
     }
     // The one cast in this module, and it buys the line above: `t` is typed to the app's own key union, and an
     // extension's keys are by definition outside it.
-    const translate = i18n.global.t as unknown as LooseT;
+    const translate = speak as unknown as LooseT;
     // Each argument is passed only when there is one: vue-i18n reads a present-but-undefined second argument as an
     // empty interpolation set, not as an absent one, and a third as plural form zero.
     return (key: string, values?: Record<string, unknown>, plural?: number): string => {
@@ -287,6 +324,6 @@ export function useT(namespace?: string): TypedT | LooseT {
 }
 
 /** Translate outside a component — a router guard, a notice, a plain module. Reads the language live at call time. */
-export const t: TypedT = i18n.global.t;
+export const t: TypedT = speak;
 
 export { BASE_LOCALE, isLocale, type Locale, LOCALE_CODES, LOCALE_KEY, LOCALES, negotiate } from "./locales.js";

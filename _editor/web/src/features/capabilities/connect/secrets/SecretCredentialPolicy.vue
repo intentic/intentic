@@ -7,7 +7,7 @@ import { useT } from "@intentic/ui/i18n";
 import type { BrokerRule } from "@intentic/extension-manifest";
 import { computed, ref } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
-import { useCredentialGates, useCredentialPolicy } from "../../../../models/capabilities/useSecrets";
+import { useCredentialPolicy, useRunsSecrets } from "../../../../models/capabilities/useSecrets";
 import SecretChoice from "./SecretChoice.vue";
 import SecretFact from "./SecretFact.vue";
 import SecretPopover from "./SecretPopover.vue";
@@ -22,7 +22,7 @@ const t = useT();
 
 const { row } = defineProps<{ row: SecretRow }>();
 
-const { runsSecrets } = useCredentialGates();
+const runsSecrets = useRunsSecrets();
 const { setPolicy } = useCredentialPolicy();
 
 const policy = computed(() => row.entry.credential);

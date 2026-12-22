@@ -6,7 +6,7 @@ import { useT } from "@intentic/ui/i18n";
 import { normalizeHostPattern, SECRET_HOSTS_MAX } from "@intentic/sandbox-contract/policy/secret-hosts";
 import { computed, ref } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
-import { useCredentialGates, useSecretHosts } from "../../../../models/capabilities/useSecrets";
+import { useRunsSecrets, useSecretHosts } from "../../../../models/capabilities/useSecrets";
 import SecretChoice from "./SecretChoice.vue";
 import SecretFact from "./SecretFact.vue";
 import SecretPopover from "./SecretPopover.vue";
@@ -23,7 +23,7 @@ const t = useT();
 const { row } = defineProps<{ row: SecretRow }>();
 
 // Whoever runs secrets turns a guard off or adds a host (the daemon's rule); everybody else reads it.
-const { runsSecrets } = useCredentialGates();
+const runsSecrets = useRunsSecrets();
 const { setHosts } = useSecretHosts();
 
 const stored = computed(() => row.entry.hosts);

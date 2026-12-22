@@ -46,16 +46,26 @@ const existing = ref(false);
 const readonly = ref(false);
 const notice = ref<ReturnType<typeof noticeFrom>>();
 const busy = computed(() => save.isPending.value || remove.isPending.value);
-const holders = (id: string): string =>
-    [
-        ...members.value.filter((person) => person.profile === id).map((person) => person.email),
-        ...services.value
-            .filter((service) => service.profile === id)
-            .map((service) => t(`sandbox.accessProfiles.heldBot`, { name: service.label ?? service.id })),
-        ...roles.value
-            .filter((role) => profiles.value.find((profile) => profile.id === id)?.roles?.includes(role.id) === true)
-            .map((role) => t(`sandbox.accessProfiles.heldRole`, { name: role.label ?? role.id })),
-    ].join(`, `) || t(`sandbox.accessProfiles.noHolders`);
+// Who holds each profile, worked out once for them all: people, then bots, then the roles the profile itself lists.
+const holding = computed((): ReadonlyMap<string, string> => {
+    const held = new Map<string, string[]>(profiles.value.map((profile) => [profile.id, []]));
+    for (const person of members.value) {
+        held.get(person.profile ?? ``)?.push(person.email);
+    }
+    for (const service of services.value) {
+        held.get(service.profile ?? ``)?.push(t(`sandbox.accessProfiles.heldBot`, { name: service.label ?? service.id }));
+    }
+    for (const profile of profiles.value) {
+        const listed = new Set(profile.roles);
+        for (const role of listed.size === 0 ? [] : roles.value) {
+            if (listed.has(role.id)) {
+                held.get(profile.id)?.push(t(`sandbox.accessProfiles.heldRole`, { name: role.label ?? role.id }));
+            }
+        }
+    }
+    return new Map([...held].map(([id, names]) => [id, names.join(`, `)]));
+});
+const holders = (id: string): string => holding.value.get(id) || t(`sandbox.accessProfiles.noHolders`);
 const start = (profile?: AccessProfileEntry): void => {
     notice.value = undefined;
     existing.value = profile !== undefined;

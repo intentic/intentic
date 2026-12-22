@@ -4,7 +4,7 @@ import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { copyCodeFromEvent } from "@intentic/ui/markdown";
 import { basename } from "@intentic/ui/path";
 import { REQUEST_FIELDS } from "@intentic/sandbox-contract/events/transcript";
-import { computed, defineAsyncComponent, nextTick, ref, useTemplateRef, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, reactive, ref, useTemplateRef, watch } from "vue";
 import { loadChunk } from "@intentic/ui/chunk";
 import { attachmentPreview } from "../drafts/attachmentPreviews";
 import { errandLine, errandOf } from "../../../models/conversations/run/errands";
@@ -185,7 +185,12 @@ const editable = computed(
 
 // Clamp overflow (.chat-prompt-text) depends on wrap width, so it's measured via ResizeObserver, not guessed from text.
 const bubble = useTemplateRef<HTMLElement>(`bubble`);
-const overflowing = ref(false);
+// Kept for each shape the prompt is drawn in, six wrapped lines or one while stuck, so scrolling it to the top and back
+// draws at once what it measured last time. One answer for both took the chevron off and put it back a second render
+// and layout later, on every pass (2026-12-22).
+const cut = reactive<{ wrapped: boolean | undefined; stuck: boolean | undefined }>({ wrapped: undefined, stuck: undefined });
+const pinned = ref(false);
+const overflowing = computed(() => (pinned.value ? (cut.stuck ?? cut.wrapped) : cut.wrapped) ?? false);
 const expanded = ref(false);
 // Measured with every other prompt's in one pass (clampWatch.ts), skipped while expanded: the box always fits then, and
 // remeasuring would clear the collapse flag.
@@ -193,10 +198,13 @@ watch(
     bubble,
     (element, _previous, onCleanup) => {
         if (element === null) {
-            overflowing.value = false;
+            cut.wrapped = undefined;
+            cut.stuck = undefined;
             return;
         }
-        onCleanup(watchClamp(element, { skip: () => expanded.value, answer: (value) => (overflowing.value = value) }));
+        // Filed under the shape on screen, which `pinned` leads by a render.
+        const answer = (value: boolean): void => void (cut[element.closest(`.chat-prompt-pinned`) === null ? `wrapped` : `stuck`] = value);
+        onCleanup(watchClamp(element, { skip: () => expanded.value, answer }));
     },
     { immediate: true, flush: `post` },
 );
@@ -243,7 +251,6 @@ const trailer = computed(() => {
 // Pinned state (.chat-prompt-pinned): whether the prompt is actually stuck, which CSS can't ask. Measured by the
 // scroller's one watcher over all its prompts (promptPins.ts), not by one per prompt.
 const row = useTemplateRef<HTMLElement>(`row`);
-const pinned = ref(false);
 
 watch(
     row,

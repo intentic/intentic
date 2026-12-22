@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, ref } from "vue";
 import { useListNavigation } from "../../composables/useListNavigation.js";
 import { FACE_SIZES } from "../brand/roleFace.js";
 import RoleFace from "../brand/RoleFace.vue";
+import { ListFill } from "../rows/fill/listFill.js";
 import SectionHeader from "../rows/SectionHeader.vue";
 import SearchBar from "./SearchBar.vue";
 import { nextPickerId, normalizePickerGroups, type PickerOption, type PickerOptions } from "./picker.js";
@@ -67,6 +68,8 @@ const hinted = computed(() => flat.value.some((option) => option.hint !== undefi
 const faced = computed(() => flat.value.some((option) => option.face !== undefined));
 
 const { activeIndex, activeRow, move, setRowEl } = useListNavigation(flat, (option) => option.value);
+// A long list (every time zone) is drawn a screenful first, and always as far down as the highlight, which it scrolls to.
+const leastOf = (rows: readonly { index: number }[]): number => activeIndex.value - (rows[0]?.index ?? 0) + 1;
 
 const searchInput = ref<{ focus: () => void } | null>(null);
 const listEl = ref<HTMLElement | null>(null);
@@ -141,52 +144,59 @@ onMounted(() => {
         >
             <template v-for="group in shown" :key="group.key">
                 <SectionHeader v-if="group.label !== undefined" :label="group.label" density="dense" class="px-3 pb-1 pt-2" role="presentation" />
-                <button
-                    v-for="row in group.rows"
-                    :id="`${panelId}-opt-${row.index}`"
-                    :key="row.option.value"
-                    :ref="(el) => setRowEl(row.option.value, el)"
-                    type="button"
-                    role="option"
-                    :aria-selected="row.option.value === selectedValue"
-                    class="ui-row-select ui-off flex w-full gap-2 px-3 text-left max-md:min-h-11"
-                    :class="[
-                        { 'ui-row-cursor': row.index === activeIndex, 'ui-row-select-on': row.option.value === selectedValue },
-                        hinted ? `items-start` : `items-center`,
-                        faced ? `min-h-10 py-0.5` : hinted ? `py-2` : `py-1.5`,
-                    ]"
-                    :disabled="row.option.disabled === true"
-                    @click="pick(row.option)"
-                    @mouseenter="activeIndex = row.index"
-                >
-                    <slot name="icon" :option="row.option">
-                        <!-- A row naming a person wears their face, bigger than the trigger's: a form field must not grow, a panel row can. -->
-                        <RoleFace v-if="row.option.face !== undefined" :role="row.option.face" :size="FACE_SIZES.row" />
+                <ListFill :pitch="28" :least="leastOf(group.rows)">
+                    <button
+                        v-for="row in group.rows"
+                        :id="`${panelId}-opt-${row.index}`"
+                        :key="row.option.value"
+                        :ref="(el) => setRowEl(row.option.value, el)"
+                        type="button"
+                        role="option"
+                        :aria-selected="row.option.value === selectedValue"
+                        class="ui-row-select ui-off flex w-full gap-2 px-3 text-left max-md:min-h-11"
+                        :class="[
+                            { 'ui-row-cursor': row.index === activeIndex, 'ui-row-select-on': row.option.value === selectedValue },
+                            hinted ? `items-start` : `items-center`,
+                            faced ? `min-h-10 py-0.5` : hinted ? `py-2` : `py-1.5`,
+                        ]"
+                        :disabled="row.option.disabled === true"
+                        @click="pick(row.option)"
+                        @mouseenter="activeIndex = row.index"
+                    >
+                        <slot name="icon" :option="row.option">
+                            <!-- A row naming a person wears their face, bigger than the trigger's: a form field must not grow, a panel row can. -->
+                            <RoleFace v-if="row.option.face !== undefined" :role="row.option.face" :size="FACE_SIZES.row" />
+                            <Icon
+                                v-else-if="row.option.icon !== undefined"
+                                :name="row.option.icon"
+                                class="shrink-0 text-xs"
+                                :class="row.option.value === selectedValue ? `` : `text-muted`"
+                                data-select-glyph
+                                aria-hidden="true"
+                            />
+                        </slot>
+                        <!-- Label and hint share one column, under the words they explain, not the icon; a check must clear both lines. -->
+                        <span class="flex min-w-0 shrink flex-col gap-0.5">
+                            <span
+                                class="truncate text-sm text-content md:text-xs"
+                                :class="[row.option.mono === true ? `font-mono` : ``, labelClass]"
+                                data-select-title
+                                >{{ row.option.label }}</span
+                            >
+                            <!-- Wraps on purpose: a sentence cut off mid-clause teaches nothing, and height is the only room left to spend. -->
+                            <span v-if="row.option.hint !== undefined" class="text-2xs leading-snug text-subtle">{{ row.option.hint }}</span>
+                        </span>
+                        <span v-if="row.option.description !== undefined" class="min-w-0 flex-1 truncate text-right text-2xs text-subtle">{{
+                            row.option.description
+                        }}</span>
                         <Icon
-                            v-else-if="row.option.icon !== undefined"
-                            :name="row.option.icon"
-                            class="shrink-0 text-xs"
-                            :class="row.option.value === selectedValue ? `` : `text-muted`"
-                            data-select-glyph
+                            v-if="row.option.value === selectedValue"
+                            name="check"
+                            class="ml-auto shrink-0 text-2xs text-accent"
                             aria-hidden="true"
                         />
-                    </slot>
-                    <!-- Label and hint share one column, under the words they explain, not the icon; a check must clear both lines. -->
-                    <span class="flex min-w-0 shrink flex-col gap-0.5">
-                        <span
-                            class="truncate text-sm text-content md:text-xs"
-                            :class="[row.option.mono === true ? `font-mono` : ``, labelClass]"
-                            data-select-title
-                            >{{ row.option.label }}</span
-                        >
-                        <!-- Wraps on purpose: a sentence cut off mid-clause teaches nothing, and height is the only room left to spend. -->
-                        <span v-if="row.option.hint !== undefined" class="text-2xs leading-snug text-subtle">{{ row.option.hint }}</span>
-                    </span>
-                    <span v-if="row.option.description !== undefined" class="min-w-0 flex-1 truncate text-right text-2xs text-subtle">{{
-                        row.option.description
-                    }}</span>
-                    <Icon v-if="row.option.value === selectedValue" name="check" class="ml-auto shrink-0 text-2xs text-accent" aria-hidden="true" />
-                </button>
+                    </button>
+                </ListFill>
             </template>
             <p v-if="flat.length === 0" class="px-3 py-3 text-center text-2xs text-subtle">{{ t(`ui.pickerPanel.noMatches`) }}</p>
         </div>

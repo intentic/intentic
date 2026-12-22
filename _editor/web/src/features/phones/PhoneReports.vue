@@ -1,9 +1,8 @@
 <!-- What the phone says about itself beyond its rules being met: the day's use, apps coming and going, notifications with certain words. -->
 <script setup lang="ts">
 import type { PhoneReport } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { DisclosureRow, Row, RowGroup } from "@intentic/ui";
+import { DisclosureRow, Row, RowGroup, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { appNames, type PhoneApp } from "../../models/phone-rules/phoneApps";
 import { noticesWords } from "../../models/phone-rules/phoneRuleWords";

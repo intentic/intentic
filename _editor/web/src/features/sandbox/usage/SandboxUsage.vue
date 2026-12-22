@@ -16,8 +16,8 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
-import { providerAccounts, translatorAccounts } from "../../../models/providers/providerAccounts";
-import { planLimitRows, planLimitSummary } from "../../../models/providers/usage/usageStatus";
+import { planRows } from "../../../models/providers/usage/planRows";
+import { planLimitSummary } from "../../../models/providers/usage/usageStatus";
 
 // The Usage tab answers two questions that share no filter, so they are two parts of the page rather than one column:
 //   - SPEND (UsageSpend.vue): what this sandbox's agents have used, at API rates, scoped by the one filter row above it.
@@ -41,7 +41,7 @@ const view = computed<UsageView>({
     },
 });
 // A plan that needs a person shows on the part's name, so the reader on Spend knows to look.
-const needsAction = computed(() => planLimitSummary(planLimitRows(providerAccounts.value, translatorAccounts.value)).attention.length > 0);
+const needsAction = computed(() => planLimitSummary(planRows.value).attention.length > 0);
 const views = computed(() => {
     const spend = { label: t(`sandbox.sandboxUsage.spendView`), value: `spend` as const };
     const limits = { label: t(`shared.planLimits`), value: `limits` as const };

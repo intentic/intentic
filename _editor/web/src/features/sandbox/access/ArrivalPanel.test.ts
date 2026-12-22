@@ -101,7 +101,7 @@ it(`keeps reading a bundle across the panel closing, then shows its checklist wh
 
     await mount();
     // Still reading: the button that would start a second upload is drawn waiting, and a second pick sends nothing.
-    expect(buttonStarting(`Choose a file`)?.getAttribute(`data-p-disabled`)).toBe(`true`);
+    expect(buttonStarting(`Choose a file`)?.getAttribute(`aria-busy`)).toBe(`true`);
     await pickFile();
     expect(uploads).toBe(1);
 

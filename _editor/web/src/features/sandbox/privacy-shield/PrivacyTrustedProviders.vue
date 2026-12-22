@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { PrivacyProvider, PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
-import { Button, type IconName, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, type StatusVariant } from "@intentic/ui";
+import { Button, type IconName, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, type StatusVariant, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { type ProviderReceives, providerReceives, providerTrusted, withTrusted } from "./privacyShield";
 import PrivacyProviderMark from "./PrivacyProviderMark.vue";

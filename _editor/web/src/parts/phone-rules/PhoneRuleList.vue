@@ -1,9 +1,8 @@
 <!-- Phone rules as a list of plain sentences, each opened where it stands to be changed; the same for one phone's own, an organisation's, and either only read. -->
 <script setup lang="ts">
 import { PHONE_RULES_MAX, type PhoneRule } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Button, DisclosureRow, Icon, type IconName, Row, ROW_BLOCK_PAD, RowGroup, RowNote, useRowDensity } from "@intentic/ui";
+import { Button, DisclosureRow, Icon, type IconName, Row, ROW_BLOCK_PAD, RowGroup, RowNote, ToggleSwitch, useRowDensity } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { appNames, type PhoneApp } from "../../models/phone-rules/phoneApps";
 import { draftOf, newDraft, type RuleDraft } from "../../models/phone-rules/ruleDraft";

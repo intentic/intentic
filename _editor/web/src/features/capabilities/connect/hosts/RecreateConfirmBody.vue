@@ -1,9 +1,8 @@
 <!-- What saying yes to an update, a rebuild or a rollback does, drawn rather than told: the steps in the order they land
      with how long each takes, the agents the restart cuts, and that the files stay. -->
 <script setup lang="ts">
-import { type IconName, toneWash, ui } from "@intentic/ui";
+import { Checkbox, type IconName, toneWash, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
 import { computed, ref } from "vue";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";

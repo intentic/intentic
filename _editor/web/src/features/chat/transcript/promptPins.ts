@@ -16,7 +16,9 @@ interface Row extends PinnedPrompt {
     visible: boolean;
     // The row's height while it wraps, remembered because a collapsed row cannot be asked what it would grow back to.
     loose: number;
-    // What was last written as `--chat-pin`, so an unchanged height writes nothing.
+    // What was last written as `--chat-pin`, so an unchanged height writes nothing. Written while the prompt is stuck in
+    // view and left standing after: nothing in its turn reads it until then, and every write restyles the whole turn. Told
+    // to every turn above the view as well, it restyled a long chat whole, twice, as it opened (2026-12-22).
     published: string | undefined;
 }
 
@@ -29,6 +31,9 @@ interface Group {
     // Rows to measure on the next pass whether or not they are on screen: just registered, just crossed the edge of the
     // view, or just resized.
     readonly dirty: Set<Row>;
+    // How tall a stuck prompt drew last. They are one line each, so it is what the next one will cover before it has drawn
+    // that, and its turn is told once rather than at both heights.
+    title: number | undefined;
     queued: boolean;
     // Whether the scroller's `overflow-anchor` is held off, for a collapse drawn near the top (`lifts`, below).
     anchorOff: boolean;
@@ -100,16 +105,27 @@ const measure = (group: Group): void => {
         if (!collapsed) {
             row.loose = box.height;
         }
+        if (collapsed && !row.element.classList.contains(`chat-prompt-open`)) {
+            group.title = box.height;
+        }
         const hold = collapsed && !top ? Math.max(0, row.loose - box.height) + PIN_SLACK : 0;
         const stuck = box.top < edge - 0.5 + hold;
-        return { row, height: box.height, stuck, lifts: stuck && !collapsed && scrolled < row.loose };
+        // A prompt its turn carried off the top is stuck too, with nothing of that turn left on screen to tell.
+        const shown = stuck && box.top + box.height > edge;
+        return {
+            row,
+            height: collapsed ? box.height : Math.min(box.height, group.title ?? box.height),
+            stuck,
+            shown,
+            lifts: stuck && !collapsed && scrolled < row.loose,
+        };
     });
     const lifting = readings.some(({ lifts }) => lifts);
     holdAnchor(group, lifting);
-    for (const { row, height, stuck } of readings) {
+    for (const { row, height, stuck, shown } of readings) {
         // What this row covers while pinned: the row's last pixel sits 1px above the scroller's edge (`top: -1px`).
         const cover = `${height - 1}px`;
-        if (cover !== row.published) {
+        if (shown && cover !== row.published) {
             row.published = cover;
             row.host?.style.setProperty(`--chat-pin`, cover);
         }
@@ -141,6 +157,7 @@ const groupOf = (scroller: HTMLElement): Group => {
         scroller,
         rows,
         dirty,
+        title: undefined,
         queued: false,
         anchorOff: false,
         intersection: new IntersectionObserver(

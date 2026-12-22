@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { StorageCategoryId, StorageScan } from "@intentic/sandbox-contract/schemas/metrics";
-import { Button, Icon, ResponsiveOverlay, Row } from "@intentic/ui";
+import { Button, Checkbox, Icon, ResponsiveOverlay, Row } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
 import { computed, ref } from "vue";
 import { choiceBytes, cleanChoices } from "./diskMap";
 import { storageCategoryLabel, storageCategoryText } from "./storageCategories";

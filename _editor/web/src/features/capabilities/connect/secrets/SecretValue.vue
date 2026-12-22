@@ -6,7 +6,7 @@ import { computed, ref } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
 import { reveal } from "../../../../models/capabilities/useSecrets";
 import { keyringSourceNote } from "./keyringWords";
-import { useKeyrings } from "./useKeyrings";
+import { useKeyringList } from "./useKeyrings";
 import SecretField from "../../../../parts/capabilities/SecretField.vue";
 import SecretFact from "./SecretFact.vue";
 import SecretPopover from "./SecretPopover.vue";
@@ -43,7 +43,7 @@ const machine = computed(() => row.entry.device?.machine);
 const multiline = ref(false);
 
 // Which computers answer now, for the Type into… press to say whether it can type anywhere.
-const { online } = useKeyrings();
+const { online } = useKeyringList();
 
 // A value nobody has asked to see: a fixed row of dots, so its length says nothing about the secret's.
 const MASKED = `••••••••`;

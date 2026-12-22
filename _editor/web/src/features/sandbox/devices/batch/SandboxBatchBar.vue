@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, type IconName, type Tip, VERB_LABEL } from "@intentic/ui";
-import Checkbox from "primevue/checkbox";
+import { Button, Checkbox, Icon, type IconName, type Tip, VERB_LABEL } from "@intentic/ui";
 import { computed } from "vue";
 import type { BatchAction, BatchVerb } from "../../../../models/sandbox/devices/deviceRows";
 import type { DeviceOps } from "../runners/deviceOps";

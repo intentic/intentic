@@ -174,11 +174,13 @@ export const sectionReachable = (to: string): boolean => {
     return !isGuest.value || guestFenceOf(homeOnly.value).allowed(to);
 };
 
-// The table for whoever is looking; reactive when read inside a computed, like everything below that reads it.
-const activeGroups = (): readonly RailGroup[] => {
+// The table for whoever is looking; reactive when read inside a computed, like everything below that reads it. Laid out once
+// for each of them and for the language its labels are in, not at each of the asks a tile makes.
+const table = computed((): readonly RailGroup[] => {
     const { isGuest, homeOnly } = useTier();
     return isGuest.value ? guestRailGroups(homeOnly.value) : railGroups();
-};
+});
+const activeGroups = (): readonly RailGroup[] => table.value;
 
 // An unlisted id is `signal`, matching railRank's default: it appends and earns its place by badging.
 export const railPolicy = (id: string): RailPolicy =>
@@ -213,20 +215,23 @@ export const railRank = (id: string): number => {
 };
 
 // An unlisted id lands in the last group, matching railRank, so it can't sort under the wrong divider.
-const railGroupOf = (id: string): RailGroup => {
+const railGroupOf = (id: string): RailGroup | undefined => {
     const groups = activeGroups();
-    return groups.find((group) => group.items.some((item) => item.id === id)) ?? groups.at(-1)!;
+    return groups.find((group) => group.items.some((item) => item.id === id)) ?? groups.at(-1);
 };
 
 // Cuts a rail-ordered run into its bands, dropping empty ones so nothing draws a separator over an
 // unactivated band. Shared by the desktop rail and mobile menu so they can't disagree.
-// Matched on the band's id, never on object identity: `activeGroups()` builds the table each time it is asked, since
-// the labels in it are words that follow the reader's language, so two calls hand back equal groups that are not the
-// same objects. An `===` here is how the rail silently emptied itself.
-export const railBands = <T>(items: readonly T[], idOf: (item: T) => string): { readonly group: RailGroup; readonly items: readonly T[] }[] =>
-    activeGroups()
-        .map((group) => ({ group, items: items.filter((item) => railGroupOf(idOf(item)).id === group.id) }))
-        .filter((band) => band.items.length > 0);
+// Matched on the band's id, never on object identity: the table is laid out anew when the reader's language or tier
+// changes, so a group kept from before is equal to its successor and not the same object. An `===` here is how the rail
+// silently emptied itself.
+export const railBands = <T>(items: readonly T[], idOf: (item: T) => string): { readonly group: RailGroup; readonly items: readonly T[] }[] => {
+    const banded = Map.groupBy(items, (item) => railGroupOf(idOf(item))?.id);
+    return activeGroups().flatMap((group) => {
+        const held = banded.get(group.id);
+        return held === undefined ? [] : [{ group, items: held }];
+    });
+};
 
 // detect() failures are contained: one broken extension contributes nothing this round, not a blanked sidebar.
 const safeDetect = (entry: RegisteredView, repos: readonly RepoFacts[], capabilities: readonly CapabilityFacts[]): Activation[] => {

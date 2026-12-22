@@ -1,13 +1,12 @@
 <!-- Which windows and phone apps a secret may be typed into before anybody is asked: read as its answer, changed in a panel hanging off it. -->
 <script setup lang="ts">
-import { Button, type NoticeModel, ui, useOsPreference } from "@intentic/ui";
+import { Button, type NoticeModel, ToggleSwitch, ui, useOsPreference } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { KEYRING_PACKAGE_RE, KEYRING_PROGRAMS_MAX, KeyringProgramSchema } from "@intentic/sandbox-contract/schemas/keyring";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
-import { useCredentialGates, useSecretPrograms } from "../../../../models/capabilities/useSecrets";
+import { useRunsSecrets, useSecretPrograms } from "../../../../models/capabilities/useSecrets";
 import SecretFact from "./SecretFact.vue";
 import SecretPopover from "./SecretPopover.vue";
 import { EDITABLE_VALUE, FIXED_VALUE, VALUE_NOTE, VALUE_TEXT } from "./secretLook";
@@ -22,7 +21,7 @@ const t = useT();
 const { row } = defineProps<{ row: SecretRow }>();
 
 // Whoever runs secrets widens a list (the daemon's rule); everybody else reads it.
-const { runsSecrets } = useCredentialGates();
+const runsSecrets = useRunsSecrets();
 const { programsFor, setPrograms } = useSecretPrograms();
 
 // A program named as the reader's own system names one, the system their command examples are in: the list is for every

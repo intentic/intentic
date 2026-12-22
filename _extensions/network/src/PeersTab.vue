@@ -19,7 +19,7 @@ const { peers, canWrite, busy, hits, searching } = defineProps<{
 // followed as `intentic2` or `intentic3`: the backend moves those sources to v4 by itself when their locator proves one.
 type FollowKind = `intentic4` | `intentic`;
 const emit = defineEmits<{ follow: [address: string, kind: FollowKind]; release: [sourceId: string]; search: [type: string, keyword: string] }>();
-const now = useNow();
+const now = useNow(true, 60_000);
 
 const address = ref(``);
 const keyword = ref(``);

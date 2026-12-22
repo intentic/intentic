@@ -111,8 +111,8 @@
    a view transition; what both pages share, the rail, does not appear to move at all. Under the switch the token reads
    0ms, and the transition is a cut: still between two finished pages, since it holds the old one until the new one is
    drawn. */
-::view-transition-old(root),
-::view-transition-new(root) {
+:root::view-transition-old(root),
+:root::view-transition-new(root) {
     animation-duration: var(--motion-base);
     animation-timing-function: var(--ease-smooth);
 }

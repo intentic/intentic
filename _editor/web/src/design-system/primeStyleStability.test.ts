@@ -1,5 +1,7 @@
 import "@intentic/testing/dom";
 import { Button, installUi } from "@intentic/ui";
+import PrimeDialog from "primevue/dialog";
+import PrimeButton from "../../../ui/src/components/primitives/PrimeButton.vue";
 import { type App, createApp, h, nextTick, ref } from "vue";
 
 let app: App | undefined;
@@ -10,12 +12,12 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-/* PrimeVue's ripple directive reloads its core styles whenever a Button updates. */
+/* PrimeVue's ripple directive reloads its core styles whenever a button of its own updates. */
 it(`does not rewrite an unchanged PrimeVue stylesheet when a button updates`, async () => {
     const label = ref(`Before request`);
     const root = document.createElement(`div`);
     document.body.append(root);
-    app = createApp({ render: () => h(Button, { label: label.value }) });
+    app = createApp({ render: () => h(PrimeButton, { label: label.value }) });
     installUi(app);
     app.mount(root);
     await nextTick();
@@ -50,4 +52,30 @@ it(`loads every lazily reached PrimeVue component stylesheet during app install`
         expect(loaded).toContain(`${component}-variables`);
         expect(loaded).toContain(`${component}-style`);
     }
+});
+
+// A sheet that arrives after the page is drawn has the browser restyle all of it, in the task of whatever mounted it.
+it(`adds no stylesheet when the first button and the first dialog are drawn`, async () => {
+    const drawn = ref(false);
+    const root = document.createElement(`div`);
+    document.body.append(root);
+    app = createApp({
+        render: () =>
+            drawn.value
+                ? [h(Button, { label: `Unbind` }), h(PrimeButton, { label: `Mail` }), h(PrimeDialog, { visible: true, header: `Sure?` })]
+                : h(`div`),
+    });
+    installUi(app);
+    app.mount(root);
+    await nextTick();
+    const sheets = (): (string | undefined)[] =>
+        [...document.head.querySelectorAll<HTMLStyleElement>(`style`)].map((style) => style.dataset[`primevueStyleId`]);
+    const before = sheets();
+
+    drawn.value = true;
+    await nextTick();
+
+    expect(root.querySelectorAll(`button.p-button`)).toHaveLength(2);
+    expect(document.querySelector(`.p-dialog`)).not.toBeNull();
+    expect(sheets()).toEqual(before);
 });

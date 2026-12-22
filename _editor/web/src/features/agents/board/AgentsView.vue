@@ -296,7 +296,7 @@ const slim = computed(() => fit.value !== `full` && !mobile.value);
 const sliver = computed(() => fit.value === `mini` || fit.value === `tile`);
 const searchOpen = ref(false);
 const searchRow = computed(() => slim.value && (searchOpen.value || query.value !== ``));
-const { scroller: scrollerEl, grid: gridEl, active: cornered, attach: attachCorner, lane: cornerLane, gap: cornerGap, cards: cornerCards, earlier, tailed, crowded: cornerCrowded } = useCornerFit({ drawn: () => withCorner, narrow, view, filtering, hiddenFinished, tailRow: () => fit.value === `tile` });
+const { scroller: scrollerEl, grid: gridEl, active: cornered, attach: attachCorner, lane: cornerLane, gap: cornerGap, cards: cornerCards, bleed: cornerBleed, earlier, tailed, crowded: cornerCrowded } = useCornerFit({ drawn: () => withCorner, narrow, view, filtering, hiddenFinished, tailRow: () => fit.value === `tile` });
 useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${withCorner}/${cornered.value}`, lanes: scope.boardLanes.value, ring: highlightId.value, trays: lanes.trayFor }));
 
 // Being here is what the getting-started board moment asks for: once the reader has seen the board, it stops pointing.
@@ -456,7 +456,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                             />
                         </template>
                     </LaneHeader>
-                    <div :ref="lane.key === 'finished' ? attachCorner : undefined" :class="lane.key === 'finished' ? cornerCards : 'contents'">
+                    <div :ref="lane.key === 'finished' ? attachCorner : undefined" :class="lane.key === 'finished' ? cornerCards : 'contents'" :style="lane.key === 'finished' ? cornerBleed : undefined">
                     <AttentionElsewhere v-if="lane.key === 'attention' && !view.archive && attentionElsewhere > 0" />
                     <!-- Held wakes lead the lane, since a hold is wholly waiting on the user, more than anything running below it; Attention lane only. -->
                     <div v-if="lane.key === 'attention' && !view.archive && scopedHeld.length > 0" class="flex flex-col gap-3.5 pb-2.5">

@@ -17,7 +17,7 @@ const setHosts = {
 const runsSecrets = ref(true);
 
 jest.doMock(`../../../../models/capabilities/useSecrets`, () => ({
-    useCredentialGates: () => ({ runsSecrets }),
+    useRunsSecrets: () => runsSecrets,
     useSecretHosts: () => ({ setHosts }),
 }));
 jest.doMock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));

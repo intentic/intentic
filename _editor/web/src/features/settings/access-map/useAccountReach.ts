@@ -61,6 +61,7 @@ export function useAccountReach() {
 
     const reads = useQueries(
         {
+            shallow: true,
             queries: computed(() =>
                 sandboxes.value.map((sandbox) => ({
                     ...reachQuery(sandbox.id, true),

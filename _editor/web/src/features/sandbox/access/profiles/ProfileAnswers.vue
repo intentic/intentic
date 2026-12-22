@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { AgentAccess } from "@intentic/sandbox-contract/schemas/members";
-import { RoleFace, Section, SegmentedControl } from "@intentic/ui";
+import { RoleFace, Section, SegmentedControl, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import ToggleSwitch from "primevue/toggleswitch";
 import EditPicker from "../EditPicker.vue";
 import ReachPicker from "../ReachPicker.vue";
 import AiAccountsPicker from "../ai-accounts/AiAccountsPicker.vue";

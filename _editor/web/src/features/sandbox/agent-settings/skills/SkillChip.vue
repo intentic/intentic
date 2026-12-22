@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
-import { BrandMark, Icon, ui } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { BrandMark, Icon, ToggleSwitch, ui } from "@intentic/ui";
 import { computed } from "vue";
 import { isWorkspaceSkill, triggerDoubt } from "./skillList";
 import type { SkillSources } from "./skillVisual";

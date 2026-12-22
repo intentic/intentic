@@ -199,10 +199,16 @@ export const draftProblem = (draft: ListingDraft): string | undefined => {
     }
 };
 
+// One per language the app is read in: the directory names the languages of every card it lists.
+const languageNames = new Map<string, Intl.DisplayNames>();
+
 /** A language tag as the reader's own word for it ("pl" as "Polish", "polski"); a tag Intl cannot name is left as it is. */
 export const languageName = (tag: string): string => {
+    const locale = activeLocale.value;
     try {
-        return new Intl.DisplayNames([activeLocale.value], { type: `language` }).of(tag) ?? tag;
+        const names = languageNames.get(locale) ?? new Intl.DisplayNames([locale], { type: `language` });
+        languageNames.set(locale, names);
+        return names.of(tag) ?? tag;
     } catch {
         return tag;
     }

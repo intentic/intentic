@@ -9,7 +9,7 @@ import { faceOfHash, identityHash } from "@intentic/sandbox-contract/ids/key-fac
 import RichText from "./RichText.vue";
 
 const { shared } = defineProps<{ shared: NonNullable<NetworkRecord[`sharedContent`]> }>();
-const now = useNow();
+const now = useNow(true, 60_000);
 
 const href = computed(() => {
     const url = shared.url;

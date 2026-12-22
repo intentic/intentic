@@ -4,8 +4,8 @@ import { useTranscriptWarmup } from "../../transcript/useTranscriptWarmup";
 import { TRANSCRIPT_PARKED } from "./paneWindow";
 
 // Where the pane's scroller stands: at the newest message whenever another transcript comes on screen or a strip that
-// withheld its turns shows them, then following new rows unless the reader scrolled up; and the one idle-time pass
-// after a transcript lands whole, so the scrollbar's height is honest.
+// withheld its turns shows them, then following new rows unless the reader scrolled up; and the idle-time
+// passes after a transcript lands whole, so the scrollbar's height is honest.
 
 export interface PaneScrollHost {
     readonly scroller: Ref<HTMLElement | null>;
@@ -28,11 +28,12 @@ export const usePaneScroll = (pane: PaneScrollHost) => {
         provide(TRANSCRIPT_PARKED, parked);
         provide(TRANSCRIPT_HOLD, hold);
     }
-    const { realizing } = useTranscriptWarmup({
+    useTranscriptWarmup({
+        scroller: pane.scroller,
+        content: pane.content,
         conversationId: computed(pane.conversationId),
         messageCount: computed(pane.messageCount),
         streaming: pane.streaming,
-        drawn: () => pane.scroller.value?.getElementsByClassName(`chat-message`).length ?? 0,
     });
     // Post-flush, both: the transcript now on screen has to be in the DOM to be scrolled to.
     watch(
@@ -56,5 +57,5 @@ export const usePaneScroll = (pane: PaneScrollHost) => {
     // On length and streaming rather than on resize observations, which the browser can coalesce past the layout that
     // produced them.
     watch([pane.messageCount, pane.streaming], follow, { flush: `post` });
-    return { pin, realizing };
+    return { pin };
 };

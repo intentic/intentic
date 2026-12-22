@@ -5,9 +5,8 @@ import {
     type AuditSettings,
     RETENTION_DAYS_MAX,
 } from "@intentic/sandbox-contract/schemas/data-protection";
-import { Notice, Picker, Row, RowGroup, RowNote, toneInk } from "@intentic/ui";
+import { Notice, Picker, Row, RowGroup, RowNote, ToggleSwitch, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { useSecretInventory } from "../../../models/capabilities/useSecrets";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";

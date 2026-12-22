@@ -94,49 +94,74 @@ const dayIndex = (days: readonly number[], end: number, at: number): number => {
 
 // A callback-less Cron is only a queryable pattern. Read in the automation's own zone, else the sandbox's: the zone
 // the daemon fires it in, never the reader's. An unparseable cron (only a hand-edited manifest has one) has no fires.
-const cronOf = (automation: AutomationSummary, sandbox: Zone): Cron | undefined => {
-    const trigger = automation.trigger;
-    if (trigger.kind !== `schedule`) {
-        return undefined;
-    }
+const cronOf = (rule: string, zone: Zone): Cron | undefined => {
     try {
-        return new Cron(trigger.cron, cronOptions(asZone(trigger.tz) ?? sandbox));
+        return new Cron(rule, cronOptions(zone));
     } catch {
         // allow(silent-catch): no fires is what an invalid cron has.
         return undefined;
     }
 };
 
-// Fires in [from, to), at most `limit` of them; `nextRun` is strictly after its argument, hence the millisecond back.
-const firesBetween = (cron: Cron, from: number, to: number, limit: number): number[] => {
-    const fires: number[] = [];
-    let next = cron.nextRun(new Date(from - 1));
-    while (next !== null && next.getTime() < to && fires.length < limit) {
-        fires.push(next.getTime());
+// Whether it fires in [from, to); `nextRun` is strictly after its argument, hence the millisecond back.
+const firesIn = (cron: Cron, from: number, to: number): boolean => {
+    const next = cron.nextRun(new Date(from - 1));
+    return next !== null && next.getTime() < to;
+};
+
+/** What a rule does with one week: the moments it fires, or, where that is a cadence, which of the seven days it runs on. */
+type RuleWeek = { readonly moments: readonly number[] } | { readonly runsOn: readonly boolean[] };
+
+// Whether a rule is a cadence is judged over the WHOLE week, past days included, so one automation doesn't change shape
+// at midnight; the busiest day decides, and the reading stops at the fire that makes a day busy.
+const readRule = (cron: Cron, days: readonly number[], end: number): RuleWeek => {
+    const moments: number[] = [];
+    let day = -1;
+    let onDay = 0;
+    let next = cron.nextRun(new Date((days[0] ?? 0) - 1));
+    while (next !== null && next.getTime() < end) {
+        const on = dayIndex(days, end, next.getTime());
+        onDay = on === day ? onDay + 1 : 1;
+        day = on;
+        if (onDay > MAX_PER_DAY) {
+            return { runsOn: days.map((start, index) => firesIn(cron, start, days[index + 1] ?? end)) };
+        }
+        moments.push(next.getTime());
         next = cron.nextRun(next);
     }
-    return fires;
+    return { moments };
 };
 
-// Whether a rule is a cadence this week. Judged over the WHOLE week, past days included, so one automation doesn't
-// change shape at midnight; the busiest day decides.
-const isFrequent = (cron: Cron, days: readonly number[], end: number): boolean => {
-    const limit = days.length * MAX_PER_DAY + 1;
-    const perDay = new Map<number, number>();
-    for (const at of firesBetween(cron, days[0] ?? 0, end, limit)) {
-        const day = dayIndex(days, end, at);
-        perDay.set(day, (perDay.get(day) ?? 0) + 1);
+// Kept by rule, zone and week, since none of them moves with the clock: croner builds a zone formatter for every fire it
+// finds (~0.14ms), and the week is read again each minute and at each run, which with 150 automations was a 590ms task
+// every time (measured 2026-12-22).
+const ruleWeeks = new Map<string, RuleWeek>();
+const RULE_WEEKS_KEPT = 1_000;
+const NEVER: RuleWeek = { moments: [] };
+const ruleWeekOf = (trigger: AutomationSummary[`trigger`], sandbox: Zone, days: readonly number[], end: number): RuleWeek => {
+    if (trigger.kind !== `schedule`) {
+        return NEVER;
     }
-    return [...perDay.values()].some((count) => count > MAX_PER_DAY);
+    const key = `${trigger.cron}\n${trigger.tz ?? ``}\n${sandbox}\n${days[0]} ${end}`;
+    const known = ruleWeeks.get(key);
+    if (known !== undefined) {
+        return known;
+    }
+    if (ruleWeeks.size >= RULE_WEEKS_KEPT) {
+        ruleWeeks.clear();
+    }
+    const cron = cronOf(trigger.cron, asZone(trigger.tz) ?? sandbox);
+    const read = cron === undefined ? NEVER : readRule(cron, days, end);
+    ruleWeeks.set(key, read);
+    return read;
 };
 
-// Unbroken stretches of the days a frequent rule fires on, from `firstDay` on: Mon-Fri business hours is one bar, a
-// rule skipping Wednesday is two.
-const stretches = (cron: Cron, days: readonly number[], end: number, firstDay: number): [number, number][] => {
+// Unbroken stretches of the days a cadence runs on, from `firstDay` on: Mon-Fri business hours is one bar, a rule
+// skipping Wednesday is two.
+const stretches = (runsOn: readonly boolean[], firstDay: number): [number, number][] => {
     const runs: [number, number][] = [];
-    for (let day = firstDay; day < days.length; day++) {
-        const dayEnd = days[day + 1] ?? end;
-        if (firesBetween(cron, days[day] ?? 0, dayEnd, 1).length === 0) {
+    for (let day = firstDay; day < runsOn.length; day++) {
+        if (runsOn[day] !== true) {
             continue;
         }
         const last = runs.at(-1);
@@ -179,16 +204,16 @@ export const calendarWeek = (automations: readonly AutomationSummary[], weekStar
                 entry(automation, trigger.at, automation.enabled ? `upcoming` : `paused`);
             }
         }
-        const cron = cronOf(automation, sandbox);
-        if (cron !== undefined && isFrequent(cron, days, end)) {
+        const rule = ruleWeekOf(trigger, sandbox, days, end);
+        if (`runsOn` in rule) {
             const today = now >= end ? days.length : Math.max(0, dayIndex(days, end, now));
-            for (const [from, to] of stretches(cron, days, end, today)) {
+            for (const [from, to] of stretches(rule.runsOn, today)) {
                 lane.push({ key: `${automation.id}:${from}`, automation, from, to, paused: !automation.enabled });
             }
             continue;
         }
-        if (cron !== undefined) {
-            for (const at of firesBetween(cron, Math.max(weekStart, now), end, days.length * MAX_PER_DAY)) {
+        for (const at of rule.moments) {
+            if (at >= now) {
                 entry(automation, at, automation.enabled ? `upcoming` : `paused`);
             }
         }

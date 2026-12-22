@@ -4,13 +4,13 @@ import {
     Row,
     RowGroup,
     SegmentedControl,
+    ToggleSwitch,
     useDevice,
     useTextSize,
     useTheme,
     type IconName,
 } from "@intentic/ui";
 import { activeLocale, type Locale, LOCALE_CODES, LOCALES, setLocale, useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { useToolCalls } from "../../models/conversations/tools/useToolCalls";
 import { showLiveMetrics } from "../../models/sandbox/liveMetrics";

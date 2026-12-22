@@ -2,9 +2,8 @@
      registry update by themselves (every one without an answer of its own follows it), how many updates still wait for
      a person, and when the registry was last read. Only a maintainer can flip it; everyone else reads it as words. -->
 <script setup lang="ts">
-import { Notice, timeAgo, ui, vAction, vTooltip } from "@intentic/ui";
+import { Notice, timeAgo, ToggleSwitch, ui, vAction, vTooltip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, useId } from "vue";
 import { useExtensions } from "../../../models/extensions/useExtensions";
 import { useOperation } from "../../../workbench/operations/operations";

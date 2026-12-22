@@ -276,7 +276,7 @@ export type {
 // Raw PrimeVue primitives kept deliberately few: prefer `Picker`/`ui.input()`/`Modal` over
 // `Select`/`InputText`/`Dialog`.
 // `Popover` stays only where `AnchoredOverlay`/`ResponsiveOverlay` don't yet cover a menu shape.
-export { default as Checkbox } from "primevue/checkbox";
 export type { MenuItem } from "primevue/menuitem";
 export { default as Popover } from "primevue/popover";
-export { default as ToggleSwitch } from "primevue/toggleswitch";
+// PrimeVue's names and look, the kit's own components: a list draws one a row.
+export { Checkbox, ToggleSwitch } from "@intentic/ui";

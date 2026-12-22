@@ -21,7 +21,7 @@ const emit = defineEmits<{
     // This author's shelters, first preferred: its profile filed with them, for a yes.
     shelters: [urls: readonly string[]];
 }>();
-const now = useNow();
+const now = useNow(true, 60_000);
 
 const type = ref<Kind>(`SocialMediaPosting`);
 const types = computed(() => [

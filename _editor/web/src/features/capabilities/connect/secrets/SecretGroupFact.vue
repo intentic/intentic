@@ -6,7 +6,7 @@ import { useT } from "@intentic/ui/i18n";
 import { SECRET_GROUP_MAX, type SecretGroup } from "@intentic/sandbox-contract/schemas/secrets";
 import { computed, ref } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
-import { useCredentialGates, useSecretGroup } from "../../../../models/capabilities/useSecrets";
+import { useRunsSecrets, useSecretGroup } from "../../../../models/capabilities/useSecrets";
 import SecretChoice from "./SecretChoice.vue";
 import SecretFact from "./SecretFact.vue";
 import SecretPopover from "./SecretPopover.vue";
@@ -28,7 +28,7 @@ const { row, group, label, options } = defineProps<{
     options: readonly { readonly label: string; readonly name: string }[];
 }>();
 
-const { runsSecrets } = useCredentialGates();
+const runsSecrets = useRunsSecrets();
 const { setGroup } = useSecretGroup();
 
 const picked = computed(() => group.by === `owner` || group.by === `agent`);

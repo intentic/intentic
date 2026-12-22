@@ -125,10 +125,20 @@ export function installMotionRest(): () => void {
         wake();
         look ??= setTimeout(lookAgain, patience());
     };
+    // Once a frame for all that started in it: a list of 150 pulsing dots is 150 events, and looking through every
+    // animation on the page at each of them made the browser work the page's styles out 150 times (over half a second on
+    // an account page opened in an unwatched window, 2026-12-22).
+    let looking = 0;
     const startedWhileResting = (): void => {
-        if (resting) {
-            holdLoops(held);
+        if (!resting || looking !== 0) {
+            return;
         }
+        looking = requestAnimationFrame(() => {
+            looking = 0;
+            if (resting) {
+                holdLoops(held);
+            }
+        });
     };
     const shown = (): void => (document.visibilityState === `hidden` ? lookAgain() : touched());
 
@@ -145,6 +155,7 @@ export function installMotionRest(): () => void {
     return () => {
         wake();
         clearTimeout(look);
+        cancelAnimationFrame(looking);
         for (const event of INPUT) {
             globalThis.removeEventListener(event, touched, { capture: true });
         }

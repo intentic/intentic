@@ -179,8 +179,6 @@ const reveal = (): void => {
         strip.scrollLeft += tab.right - edge.right + PEEK;
     }
 };
-onMounted(reveal);
-watch(tabStop, reveal, { flush: `post` });
 
 // THE GLIDING RULE: one bar under the strip that slides from the tab being left to the one chosen, rather than one
 // rule going out as another comes in, so the eye is carried to where the selection went. The bar takes the tab's
@@ -205,32 +203,52 @@ const place = (): void => {
         requestAnimationFrame(() => requestAnimationFrame(() => (gliding.value = true)));
     }
 };
-// A tab changes size under a count that ticks, a label a language swaps, a font arriving: every tab is watched, so
+// MEASURED BY THE FRAME, NEVER IN THE PRESS. Where the open tab stands was read in the press's own flush, right after
+// everything the tab opens had mounted, so the browser laid the whole new page out there and then, only to do it again
+// once that page's own reads had answered (45-150ms a press on the settings tabs, 2026-12-22). An observer's word on an
+// element comes after the frame's own layout and before its paint, so the open tab is observed anew instead: the rule and
+// the scroll land in the same frame, and nothing is laid out for them.
+// It also changes size under a count that ticks, a label a language swaps, a font arriving: every tab is watched, so
 // the rule follows the one it sits under, and the ones before it that push it along.
 let sizes: ResizeObserver | undefined;
+let toReveal = true;
+const measured = (): void => {
+    place();
+    if (toReveal) {
+        toReveal = false;
+        reveal();
+    }
+};
 const observe = (): void => {
     sizes?.disconnect();
-    if (variant !== `underline` || track.value === undefined || !(`ResizeObserver` in globalThis)) {
+    if (variant !== `underline` || track.value === undefined) {
         return;
     }
-    sizes = new ResizeObserver(place);
+    if (!(`ResizeObserver` in globalThis)) {
+        measured();
+        return;
+    }
+    sizes = new ResizeObserver(measured);
     sizes.observe(track.value);
     track.value.querySelectorAll(`[role="tab"]`).forEach((tab) => sizes?.observe(tab));
 };
-onMounted(() => {
-    place();
-    observe();
-});
+onMounted(observe);
 onBeforeUnmount(() => sizes?.disconnect());
-watch(tabStop, place, { flush: `post` });
 watch(
-    () => options.map((option) => option.value).join(`\u0000`),
+    tabStop,
     () => {
-        place();
-        observe();
+        toReveal = true;
+        const open = track.value?.querySelectorAll<HTMLElement>(`[role="tab"]`)[tabStop.value];
+        if (sizes === undefined || open === undefined) {
+            observe();
+            return;
+        }
+        sizes.unobserve(open);
+        sizes.observe(open);
     },
     { flush: `post` },
 );
+watch(() => options.map((option) => option.value).join(`\u0000`), observe, { flush: `post` });
 const ruleStyle = computed(() =>
     rule.value === undefined ? undefined : { translate: `${rule.value.x}px 0`, width: `${rule.value.width}px` },
 );

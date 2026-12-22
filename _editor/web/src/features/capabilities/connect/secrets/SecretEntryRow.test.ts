@@ -40,12 +40,13 @@ jest.doMock(`../../../../models/capabilities/useSecrets`, () => ({
         setGate,
         removeGate,
     }),
+    useRunsSecrets: () => runsSecrets,
 }));
 
 // The keyrings this sandbox reaches: none unless a case gives it some, which is a sandbox with no Type into… at all.
 const keyrings = ref<SandboxKeyring[]>([]);
 jest.doMock(`./useKeyrings`, () => ({
-    useKeyrings: () => ({ keyrings, online: computed(() => keyrings.value.filter((keyring) => keyring.online)) }),
+    useKeyringList: () => ({ keyrings, online: computed(() => keyrings.value.filter((keyring) => keyring.online)) }),
     useTypeInto: () => ({ typeInto: { mutateAsync: jest.fn() } }),
 }));
 

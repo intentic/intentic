@@ -13,7 +13,7 @@ import InboxRow from "./InboxRow.vue";
 import { INBOX_FIXES, inboxRowsOf, inboxSources } from "./inboxSources";
 
 const t = useT();
-const now = useNow();
+const now = useNow(true, 60_000);
 
 const rows = computed(() => inboxRowsOf(inboxSources()));
 

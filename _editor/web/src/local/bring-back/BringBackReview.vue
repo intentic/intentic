@@ -1,8 +1,7 @@
 <!-- The review before a bring-back: every change the sandbox holds, chosen until the reader unticks it (a change made on both sides starts unticked), and one press that copies exactly the chosen ones into the folder. -->
 <script setup lang="ts">
-import { Button, ChangeStatusMark, formatCount, Modal } from "@intentic/ui";
+import { Button, ChangeStatusMark, Checkbox, formatCount, Modal } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
 import { computed, ref, watch } from "vue";
 import { BRING_BACK_CAP, firstChosen, type SandboxChange } from "./bringBack";
 

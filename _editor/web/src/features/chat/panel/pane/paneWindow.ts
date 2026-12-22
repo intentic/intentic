@@ -17,9 +17,13 @@ export interface RowSizes {
     readonly most: number;
 }
 
-// A phone's frame budget is a quarter of a laptop's, and so is its window.
+// A phone's frame budget is a quarter of a laptop's, and so is its window. A desk opens on what a tall pane shows twice
+// over: 160 rows at once, and 80 more per step, were tasks of 60 to 100ms each between the press and a chat that answers
+// it (2026-12-22).
 export const PHONE_ROWS: RowSizes = { first: 24, slice: 16, most: 96 };
-export const DESK_ROWS: RowSizes = { first: 160, slice: 80, most: 320 };
+export const DESK_ROWS: RowSizes = { first: 48, slice: 48, most: 320 };
+// How many panes of rows an opening chat stands on before its first frame, however little each row shows.
+const PANES_FIRST = 2;
 
 // Whether the reader is at the transcript's newest row (useStickToBottom), provided by the pane that owns the scroller
 // (paneScroll.ts). Only then may rows above the window be taken down.
@@ -60,6 +64,39 @@ export const nextBudget = (
 // there by the time they arrive.
 const CLIMB_WAIT_MS = 150;
 
+const scrollerOf = (edge: HTMLElement | null | undefined): HTMLElement | null => edge?.closest<HTMLElement>(`.chat-scroller`) ?? null;
+
+// The reader stays on the rows they were reading, the same distance from the bottom. Scroll anchoring holds that by
+// itself, except where it does not run: at the very top (where Chromium leaves a scroller showing what was put above it,
+// which then puts the mark in view again, and again, until every row is drawn) and in a browser without it. So it is
+// checked after the rows land, and put back only where it moved.
+const keepPlace = (scroller: HTMLElement | null): void => {
+    if (scroller === null) {
+        return;
+    }
+    const fromBottom = scroller.scrollHeight - scroller.scrollTop;
+    void nextTick(() => {
+        if (Math.abs(scroller.scrollHeight - scroller.scrollTop - fromBottom) > 1) {
+            scroller.scrollTop = scroller.scrollHeight - fromBottom;
+        }
+    });
+};
+
+// Hears the mark above the oldest drawn row come within a screen of the visible top, and leave it: rows are drawn before
+// the reader reaches them. Watches until what it returns is called.
+const watchTop = (edge: HTMLElement | null | undefined, near: (now: boolean) => void): (() => void) | undefined => {
+    const scroller = scrollerOf(edge);
+    if (edge === null || edge === undefined || scroller === null || typeof IntersectionObserver === `undefined`) {
+        return undefined;
+    }
+    const observer = new IntersectionObserver((entries) => near(entries.at(-1)?.isIntersecting === true), {
+        root: scroller,
+        rootMargin: `100% 0px 0px 0px`,
+    });
+    observer.observe(edge);
+    return () => observer.disconnect();
+};
+
 export const useRowBudget = (host: RowBudgetHost): Readonly<Ref<number>> => {
     const { mobile, coarse } = useDevice();
     const sizes = (): RowSizes => (mobile.value || coarse.value ? PHONE_ROWS : DESK_ROWS);
@@ -78,21 +115,23 @@ export const useRowBudget = (host: RowBudgetHost): Readonly<Ref<number>> => {
             return;
         }
         if (nearTop && budget.value < total) {
-            // The reader stays on the rows they were reading, the same distance from the bottom. Scroll anchoring holds
-            // that by itself, except where it does not run: at the very top (where Chromium leaves a scroller showing
-            // what was put above it, which then puts the mark in view again, and again, until every row is drawn) and
-            // in a browser without it. So it is checked after the rows land, and put back only where it moved.
-            const scroller = host.edge.value?.closest<HTMLElement>(`.chat-scroller`) ?? null;
-            const fromBottom = scroller === null ? undefined : scroller.scrollHeight - scroller.scrollTop;
+            keepPlace(scrollerOf(host.edge.value));
             budget.value = Math.min(total, budget.value + slice);
-            if (scroller !== null && fromBottom !== undefined) {
-                void nextTick(() => {
-                    if (Math.abs(scroller.scrollHeight - scroller.scrollTop - fromBottom) > 1) {
-                        scroller.scrollTop = scroller.scrollHeight - fromBottom;
-                    }
-                });
-            }
         }
+    };
+    // Rows that fold to a line each can leave the first few short of the pane, and the rest would then be seen arriving. So
+    // the window is widened within the same task, before anything is painted, until it stands taller than the view.
+    const cover = (): void => {
+        void nextTick(() => {
+            const scroller = scrollerOf(host.edge.value);
+            const { slice, most } = sizes();
+            const ceiling = Math.min(host.messages.value.length, most);
+            if (disposed || scroller === null || budget.value >= ceiling || scroller.scrollHeight >= scroller.clientHeight * PANES_FIRST) {
+                return;
+            }
+            budget.value = Math.min(ceiling, budget.value + slice);
+            cover();
+        });
     };
     const owed = (): boolean => {
         const total = host.messages.value.length;
@@ -135,7 +174,11 @@ export const useRowBudget = (host: RowBudgetHost): Readonly<Ref<number>> => {
     watch(
         [host.conversationId, host.messages],
         ([id, next], [previousId, previous]) => {
-            budget.value = id === previousId ? nextBudget(budget.value, previous ?? [], next, sizes(), host.parked.value) : sizes().first;
+            const before = id === previousId ? (previous ?? []) : [];
+            budget.value = nextBudget(budget.value, before, next, sizes(), host.parked.value);
+            if (before.length === 0) {
+                cover();
+            }
             grow();
             trim();
         },
@@ -147,21 +190,12 @@ export const useRowBudget = (host: RowBudgetHost): Readonly<Ref<number>> => {
         host.edge,
         (edge, _previous, onCleanup) => {
             nearTop = false;
-            const scroller = edge?.closest<HTMLElement>(`.chat-scroller`) ?? null;
-            if (edge === null || edge === undefined || scroller === null || typeof IntersectionObserver === `undefined`) {
-                return;
-            }
-            const observer = new IntersectionObserver(
-                (entries) => {
-                    nearTop = entries.at(-1)?.isIntersecting ?? nearTop;
-                    grow();
-                },
-                // A screen above the visible top: rows are drawn before the reader reaches them.
-                { root: scroller, rootMargin: `100% 0px 0px 0px` },
-            );
-            observer.observe(edge);
+            const stop = watchTop(edge, (near) => {
+                nearTop = near;
+                grow();
+            });
             onCleanup(() => {
-                observer.disconnect();
+                stop?.();
                 nearTop = false;
             });
         },

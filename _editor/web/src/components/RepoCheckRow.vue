@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { RepoCheckMoment, RepoChecksSummary } from "@intentic/sandbox-contract/schemas/settings";
-import { Row, type Tip, timeAgo } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Row, type Tip, timeAgo, ToggleSwitch } from "@intentic/ui";
 import { computed } from "vue";
 import RuleCommand from "./RuleCommand.vue";
 import { useT } from "@intentic/ui/i18n";

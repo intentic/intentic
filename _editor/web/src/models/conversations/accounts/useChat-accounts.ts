@@ -6,7 +6,7 @@ import { NATIVE_PROVIDERS, type NativeProvider, providerSpec } from "@intentic/s
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { PlanLimitsHeld } from "@intentic/sandbox-contract/contracts/usage.contract";
 import type { UsageAccount } from "@intentic/sandbox-contract/schemas/providers/usage";
-import { sandboxRef, sandboxScopeGuard, sandboxValue } from "@intentic/extension-api";
+import { sandboxRef, sandboxShallowRef, sandboxScopeGuard, sandboxValue } from "@intentic/extension-api";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
@@ -56,7 +56,7 @@ export const managedProvider = sandboxRef<AgentProvider>(
 );
 
 // Per-account token/cost totals, keyed by account id; loaded when the manage card opens.
-export const accountUsage = sandboxRef<Record<string, UsageAccount>>(() => ({}));
+export const accountUsage = sandboxShallowRef<Record<string, UsageAccount>>(() => ({}));
 // Whether the usage read has landed, separately from connections; surfaces hold a placeholder until
 // it flips.
 export const usageLoaded = sandboxRef(() => false);

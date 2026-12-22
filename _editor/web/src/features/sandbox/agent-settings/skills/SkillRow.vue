@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { SkillDraft, SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
-import { BrandMark, CopyButton, DisclosureRow, Icon, MarkdownDocument, ui } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { BrandMark, CopyButton, DisclosureRow, Icon, MarkdownDocument, ToggleSwitch, ui } from "@intentic/ui";
 import { computed, nextTick, ref, watch } from "vue";
 import SkillDelete from "./SkillDelete.vue";
 import SkillEditor from "./SkillEditor.vue";

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { SettingValue } from "@intentic/extension-api";
 import type { SettingContribution } from "@intentic/extension-manifest";
-import { ui, Picker } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { ToggleSwitch, ui, Picker } from "@intentic/ui";
 import { onMounted } from "vue";
 import { extensionSettingsStore } from "../../extensions/useExtensionSettings";
 import { useT } from "@intentic/ui/i18n";

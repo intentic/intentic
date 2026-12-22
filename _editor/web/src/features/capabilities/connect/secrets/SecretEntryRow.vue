@@ -4,7 +4,7 @@ import { noticeFrom } from "@intentic/ui/async";
 import { computed, ref, watch } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
 import type { SecretGroup } from "@intentic/sandbox-contract/schemas/secrets";
-import { reveal, useCredentialGates, useSecrets } from "../../../../models/capabilities/useSecrets";
+import { reveal, useRunsSecrets, useSecrets } from "../../../../models/capabilities/useSecrets";
 import SecretApproval from "./SecretApproval.vue";
 import SecretCredentialPolicy from "./SecretCredentialPolicy.vue";
 import SecretDevicePanel from "./SecretDevicePanel.vue";
@@ -18,7 +18,7 @@ import SecretTooShort from "./SecretTooShort.vue";
 import SecretValue from "./SecretValue.vue";
 import { lastUseWords, storedWords } from "./secretFacts";
 import { FIXED_VALUE, VALUE_NOTE, VALUE_TEXT } from "./secretLook";
-import { useKeyrings } from "./useKeyrings";
+import { useKeyringList } from "./useKeyrings";
 import { useT } from "@intentic/ui/i18n";
 import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 
@@ -45,7 +45,7 @@ const emit = defineEmits<{ "update:expanded": [expanded: boolean] }>();
 const { remove } = useSecrets();
 // Editing a rule, and reading a value, is for whoever runs secrets (the daemon's routes enforce it); everybody else reads
 // the same answers.
-const { runsSecrets } = useCredentialGates();
+const runsSecrets = useRunsSecrets();
 
 // Held here rather than in the value's own fact, so the header's buttons on a closed row open it onto the same place.
 const revealedValue = ref<string | undefined>(undefined);
@@ -60,7 +60,7 @@ const entry = computed(() => row.entry);
 // sets it, and its rules are changed on that computer.
 const onComputer = computed(() => row.group === `device`);
 // Type into… needs a computer with a keyring; a sandbox with none never sees the button.
-const { keyrings, online } = useKeyrings();
+const { keyrings, online } = useKeyringList();
 const canType = computed(() => row.typeable && keyrings.value.length > 0);
 // A value exists and this viewer is allowed to read it: gates both Reveal and Copy. The daemon reveals one to whoever runs
 // secrets, and a gated one only to its approvers, which the inventory already says as `revealable` (secrets.routes.ts

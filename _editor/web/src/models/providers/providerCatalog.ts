@@ -1,4 +1,4 @@
-import { sandboxRef, sandboxValue } from "@intentic/extension-api";
+import { sandboxRef, sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
 import type { AgentCommand } from "@intentic/sandbox-contract/events/requests";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -44,7 +44,8 @@ export const perProvider = <T>(seed: (provider: NativeProvider) => T): Record<Ag
     Object.fromEntries(NATIVE_PROVIDERS.map((provider) => [provider, seed(provider)] as const));
 
 // Daemon-owned model catalog per provider; empty only until the first load.
-export const providerModels = sandboxRef<Record<AgentProvider, ModelOption[]>>(() => perProvider<ModelOption[]>(() => []));
+// Shallow, as every list the daemon answers with is: replaced whole on each read, and read a row at a time by the picker.
+export const providerModels = sandboxShallowRef<Record<AgentProvider, ModelOption[]>>(() => perProvider<ModelOption[]>(() => []));
 // Each provider's daemon-resolved default model id; empty only until the first load.
 export const providerDefaultModel = sandboxRef<Record<AgentProvider, string>>(() => perProvider(() => ``));
 // Per-provider fetch state, so the picker can show a spinner/retry instead of a silently-empty list.
@@ -155,7 +156,7 @@ export const modelOptionsFor = (provider: AgentProvider): ModelOption[] => {
 };
 
 // Slash commands last published per provider, seeding the composer's `/` popover.
-export const providerCommands = sandboxRef<Record<AgentProvider, readonly AgentCommand[]>>(() => perProvider<readonly AgentCommand[]>(() => []));
+export const providerCommands = sandboxShallowRef<Record<AgentProvider, readonly AgentCommand[]>>(() => perProvider<readonly AgentCommand[]>(() => []));
 
 // Installed ACP agent providers (id + label), loaded alongside accounts/models; empty until the first load.
 export const acpProviders = sandboxRef<readonly { id: string; label: string }[]>(() => []);

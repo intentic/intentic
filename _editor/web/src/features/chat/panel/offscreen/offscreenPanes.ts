@@ -83,7 +83,7 @@ const watchWhereColumnsStand = (host: OffscreenHost, withheld: Readonly<Ref<Read
 };
 
 // What working in a column is. A sideways wheel over the row scrolls the row, not the column under the pointer.
-const watchWork = (host: OffscreenHost, keep: (id: string | undefined) => void): void => {
+const watchWork = (host: OffscreenHost, kept: (id: string | undefined) => boolean, keep: (id: string | undefined) => void): void => {
     watch(
         host.row,
         (row, _previous, onCleanup) => {
@@ -102,6 +102,10 @@ const watchWork = (host: OffscreenHost, keep: (id: string | undefined) => void):
                 `scroll`,
                 (event) => {
                     const scroller = event.target;
+                    // Asked first: past the first scroll the answer never changes, and measuring styles the page mid-frame.
+                    if (kept(columnOf(scroller, row))) {
+                        return;
+                    }
                     if (scroller instanceof HTMLElement && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > AWAY_FROM_NEWEST_PX) {
                         worked(event);
                     }
@@ -135,8 +139,9 @@ export const useOffscreenPanes = (host: OffscreenHost): ComputedRef<ReadonlySet<
         },
     );
     watchWhereColumnsStand(host, withheld, away);
-    watchWork(host, (id) => {
-        if (id !== undefined && !kept.value.has(id)) {
+    const isKept = (id: string | undefined): boolean => id === undefined || kept.value.has(id);
+    watchWork(host, isKept, (id) => {
+        if (id !== undefined && !isKept(id)) {
             kept.value = new Set([...kept.value, id]);
         }
     });

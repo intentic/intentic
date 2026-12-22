@@ -106,6 +106,7 @@ const saveProfile = jest.fn<(profile: AccessProfile) => Promise<unknown>>().mock
 });
 jest.doMock(`../../../models/sandbox/access/useAccessProfiles`, () => ({
     useAccessProfiles: () => ({ available: computed(() => true), profiles, save: { mutateAsync: saveProfile, isPending: ref(false) } }),
+    useProfileList: () => profiles,
 }));
 const peopleRight = ref(true);
 jest.doMock(`../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: () => peopleRight.value, tier: computed(() => `owner`) }) }));
@@ -759,7 +760,7 @@ it(`keeps repository switches full-size beside long names without changing which
     expect(switches).toHaveLength(2);
     expect(switches.map((input) => input.checked)).toEqual([false, false]);
     for (const input of switches) {
-        expect(input.closest(`[data-pc-name="toggleswitch"]`)!.classList.contains(`shrink-0`)).toBe(true);
+        expect(input.closest(`.p-toggleswitch`)!.classList.contains(`shrink-0`)).toBe(true);
     }
     expect(text(el)).toContain(repo);
     expect(save).not.toHaveBeenCalled();

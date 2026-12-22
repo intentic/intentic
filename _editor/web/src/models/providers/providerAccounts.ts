@@ -13,8 +13,10 @@ import type { SwitchOffs } from "@intentic/sandbox-contract/models/plan-pools";
 // here.
 // In-memory only (account ids are sandbox-scoped); lives outside useChat so any reader can import it
 // without a cycle.
+// Every store here is replaced whole, never edited in place, so none is deep: a verdict reads every window of every
+// account, and through proxies that reading cost more than the rule it was read for (2026-12-22).
 
-export const providerAccounts = sandboxRef<Record<AgentProvider, readonly OauthAccount[]>>(() => perProvider<readonly OauthAccount[]>(() => []));
+export const providerAccounts = sandboxShallowRef<Record<AgentProvider, readonly OauthAccount[]>>(() => perProvider<readonly OauthAccount[]>(() => []));
 
 // One empty slot per routed provider, built from the contract's own list; a missing slot would throw
 // when a reader checks its length. The translator's subscriptions are the other half of "can this
@@ -26,15 +28,15 @@ export const noTranslatorAccounts = (): TranslatorAccounts => {
     }
     return seeded as TranslatorAccounts;
 };
-export const translatorAccounts = sandboxRef<TranslatorAccounts>(() => noTranslatorAccounts());
+export const translatorAccounts = sandboxShallowRef<TranslatorAccounts>(() => noTranslatorAccounts());
 
 // Every refusal the daemon holds on file, per provider, as it holds them: the observed half of "can I run", which every
 // verdict here judges by beside the polled rings (usageStatus.ts accountState), exactly as the daemon's own does.
-export const providerRefusals = sandboxRef<Record<string, readonly ProviderRefusal[]>>(() => ({}));
+export const providerRefusals = sandboxShallowRef<Record<string, readonly ProviderRefusal[]>>(() => ({}));
 
 // Each provider's accounts' switch-offs this week, as the daemon publishes them beside the refusals: the facts a pick
 // ranks a flapping account by (plan-pools.ts flappingAccounts), read here so a window places a turn as the daemon does.
-export const providerSwitchOffs = sandboxRef<Readonly<Record<string, SwitchOffs>>>(() => ({}));
+export const providerSwitchOffs = sandboxShallowRef<Readonly<Record<string, SwitchOffs>>>(() => ({}));
 
 // One provider's refusals as they now stand, and its switch-offs with them.
 export const setProviderRefusals = (provider: string, refusals: readonly ProviderRefusal[], switchOffs: SwitchOffs = {}): void => {
@@ -107,7 +109,7 @@ export const capacityReconnected = (judged: boolean): void => {
 
 // Every account's headroom, keyed `${provider}:${account}`; three writers, newest `measuredAt`
 // always wins.
-export const usageByAccount = sandboxRef<Record<string, AccountUsage>>(() => ({}));
+export const usageByAccount = sandboxShallowRef<Record<string, AccountUsage>>(() => ({}));
 
 // Writes or clears (`undefined`) a reading, keeping whichever is newest so a late frame can't
 // overwrite a fresher one.

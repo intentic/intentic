@@ -527,9 +527,8 @@
     }
 
     /* EDGES OF THE WINDOW. The scrollbar is a soft, round runner in the stone's own ink rather than brass. */
-    [data-skin="sanctum"],
-    [data-skin="sanctum"] * {
-        scrollbar-color: rgb(239 227 205 / 0.16) transparent;
+    [data-skin="sanctum"] {
+        --ui-scrollbar-ink: rgb(239 227 205 / 0.16);
     }
     [data-skin="sanctum"]::-webkit-scrollbar-thumb,
     [data-skin="sanctum"] ::-webkit-scrollbar-thumb {
@@ -553,9 +552,16 @@
         background: rgb(239 227 205 / 0.16);
     }
 
-    [data-skin="sanctum"] ::selection {
+    /* On the root, which hands it down, wherever the browser does that (styles.css, `::highlight`). */
+    [data-skin="sanctum"]::selection {
         background: color-mix(in oklab, var(--color-primary-500) 30%, transparent);
         color: oklch(97% 0.01 80);
+    }
+    @supports not (scroll-marker-group: after) {
+        [data-skin="sanctum"] ::selection {
+            background: color-mix(in oklab, var(--color-primary-500) 30%, transparent);
+            color: oklch(97% 0.01 80);
+        }
     }
 
     :root[data-skin="sanctum"][data-mode="dark"] {
@@ -652,6 +658,7 @@
    gold. Only its stone is Sanctum's: a touch redder than the card role, so the lit parts read as lamplight on umber
    rather than as grey haze (2026-12-04, the owner picked this over a fixed-height rim and a flat warm stone). Unlayered,
    because the group's `bg-card` utility outranks the kit's layered plate. */
-[data-skin="sanctum"] :is(.ui-card:not(.ui-card-dashed), section > .bg-card.divide-y) {
+html[data-skin="sanctum"] .ui-card:not(.ui-card-dashed),
+[data-skin="sanctum"] section > .bg-card.divide-y {
     background-color: oklch(22.5% 0.007 58);
 }

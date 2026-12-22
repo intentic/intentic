@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { PRIVACY_RULES_MAX, type PersonalDataClass, type PrivacyRule, type PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
-import { Button, Icon, Row, ui } from "@intentic/ui";
+import { Button, Icon, Row, ToggleSwitch, ui } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { mintId, newRule, rulesOf, withoutRule, withRule, withRuleBack } from "./privacyOwn";
 import PrivacyRuleEditor from "./PrivacyRuleEditor.vue";

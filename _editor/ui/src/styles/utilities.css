@@ -132,8 +132,8 @@
      moved from the row's baseline by the same rule. Its margins move with it, so the row is as tall as what is painted.
      Put the glyph itself in the row: a box around it has the glyph's bottom edge for a baseline.
    - Leading an `items-start` line it centres on that line's first row (below).
-   The words' cap height is read on the element that holds the glyph (`--ui-cap`, registered so it is computed in that
-   element's own type), so a glyph sized up or down still centres on the words beside it.
+   The words' cap height is that of the element that holds the glyph (`--ui-cap`, registered so it is computed in that
+   element's own type and handed down as a length), so a glyph sized up or down still centres on the words beside it.
 
    THE GLYPH'S OWN HEIGHT is its 1em plus whatever makes the space above it in its line a whole number of device pixels
    (under a pixel a side, taken back by the margins, so nothing moves). Text and svg boxes are each snapped to the pixel
@@ -144,11 +144,16 @@
         --ui-device-px: 1px;
     }
 
-    :where(:has(> .ui-icon)) {
+    /* Every element states its own, and a glyph takes that of the one it stands in. It used to be stated only where a glyph
+       stands, `:has(> .ui-icon)` with nothing before the colon, which made every element in the app one whose style may
+       hang on its children: each insertion anywhere had the browser work the page's styles out again, 100ms of a page's
+       opening and a third of what a press spent on styles (2026-12-22, siblingRules.test.ts refuses the next one). */
+    :where(*) {
         --ui-cap: 1cap;
     }
 
     .ui-icon {
+        --ui-cap: inherit;
         --ui-glyph: calc(1lh - 2 * round(down, (1lh - 1em) / 2, var(--ui-device-px)));
         display: inline-block;
         height: var(--ui-glyph);

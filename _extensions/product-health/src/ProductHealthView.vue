@@ -32,7 +32,7 @@ import type { ConnectionState, Finding } from "./wire";
 
 const { snapshot, error, isPending, refresh, fix, resolve, dismiss, snooze, wire } = useHealth();
 const api = host();
-const now = useNow();
+const now = useNow(true, 60_000);
 const { notice: pressNotice, run } = useAsyncAction();
 
 // Changing what PostHog holds is the maintainer floor, as the backend holds it; below it the page reads and fixes.

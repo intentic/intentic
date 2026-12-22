@@ -1,7 +1,7 @@
 import { type Backoff, createBackoff } from "@intentic/base/async";
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
-import { sandboxRef, sandboxValue } from "@intentic/extension-api";
+import { sandboxRef, sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { useDevice } from "@intentic/ui";
@@ -29,7 +29,7 @@ export interface ChatSession {
 const { reachable } = useSandbox();
 
 // Past conversations from the sandbox's session store, loaded on demand for the history menu.
-export const sessions = sandboxRef<ChatSession[]>(() => []);
+export const sessions = sandboxShallowRef<ChatSession[]>(() => []);
 // Why the last history read failed; the menu says it instead of "no previous chats" over a list it never got.
 export const sessionsFailure = sandboxRef<string | undefined>(() => undefined);
 

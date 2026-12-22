@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { formatBytes, formatElapsed } from "@intentic/ui";
-import Checkbox from "primevue/checkbox";
+import { Checkbox, formatBytes, formatElapsed } from "@intentic/ui";
 import { computed } from "vue";
 import { useUploadQueue } from "./useUploadQueue";
 import { useT } from "@intentic/ui/i18n";

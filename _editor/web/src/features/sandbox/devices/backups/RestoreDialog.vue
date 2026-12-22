@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import type { DriveBackupFound, RecoveryKitOpened } from "@intentic/sandbox-contract/schemas/device-backups";
-import { Button, Icon, Modal, Notice, type NoticeModel, Row, RowGroup, RowNote, toneInk, ui } from "@intentic/ui";
+import { Button, Checkbox, Icon, Modal, Notice, type NoticeModel, Row, RowGroup, RowNote, toneInk, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { formatBinaryBytes, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
 import { computed, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { type BackupDoor, folderExample, PASSPHRASE_MIN } from "../../../../models/sandbox/devices/backups/deviceBackups";
 import type { RunEntry } from "./useDeviceBackups";

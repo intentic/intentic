@@ -38,6 +38,7 @@ jest.doMock(`../../../models/capabilities/useSecrets`, () => ({
         setGate: { mutateAsync: jest.fn() },
         removeGate: { mutateAsync: jest.fn() },
     }),
+    useRunsSecrets: () => ref(false),
     reveal: jest.fn(),
 }));
 
@@ -55,6 +56,7 @@ jest.doMock(`../../capabilities/connect/secrets/useKeyrings`, () => ({
         online: computed(() => keyrings.value.filter((keyring) => keyring.online)),
         pair: { mutateAsync: jest.fn() },
     }),
+    useKeyringList: () => ({ keyrings, online: computed(() => keyrings.value.filter((keyring) => keyring.online)) }),
     useTypeInto: () => ({ typeInto: { mutateAsync: jest.fn() } }),
 }));
 

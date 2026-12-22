@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { S2S_CLAIM_VALUE_MAX } from "@intentic/sandbox-contract/schemas/s2s";
-import { Picker, type PickerOption, ui } from "@intentic/ui";
+import { Picker, type PickerOption, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import type { ClaimField } from "../../models/messages/attestations";
 import { claimChoices, claimLabel } from "../../models/messages/claimWords";
 

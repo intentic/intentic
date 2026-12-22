@@ -294,7 +294,7 @@ it(`holds the hosted restart across the card closing and opening again`, async (
     el = mount();
     await nextTick();
     const button = [...el.querySelectorAll(`button`)].find((node) => node.textContent?.trim() === `Restart and update`);
-    expect(button?.getAttribute(`data-p-disabled`)).toBe(`true`);
+    expect(button?.getAttribute(`aria-busy`)).toBe(`true`);
     button?.click();
     expect(hostedRestarts).toEqual([`sb1`]);
     finish();

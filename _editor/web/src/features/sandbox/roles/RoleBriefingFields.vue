@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { type TurnBriefingNoteId, TURN_BRIEFING_FIXTURES, TURN_BRIEFING_NOTES } from "@intentic/sandbox-contract/schemas/roles";
-import { Icon, SectionHeader, ui } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Icon, SectionHeader, ToggleSwitch, ui } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { useT } from "@intentic/ui/i18n";
 

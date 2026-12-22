@@ -268,7 +268,11 @@ export const newestRefusal = (refusals: RefusalsOnFile): ProviderRefusal | undef
  * the newest standing refusal where it refused the account itself, then a translator bench, then the plan limits on the
  * reading the refusals leave (judgedReading), on the account's reading as it stands at `now` (factsAt).
  */
-export const serviceState = (facts: ServiceFacts, standing: RefusalsOnFile, model: ModelRef | undefined, now: number): AccountState => {
+export const serviceState = (facts: ServiceFacts, standing: RefusalsOnFile, model: ModelRef | undefined, now: number): AccountState =>
+    stateOf(factsAt(facts, now), standing, model, now);
+
+// serviceState on facts already read at `now`.
+const stateOf = (facts: ServiceFacts, standing: RefusalsOnFile, model: ModelRef | undefined, now: number): AccountState => {
     if (facts.needsReauth === true) {
         return { kind: "blocked", fix: "reconnect", reason: facts.detail ?? "sign-in expired" };
     }
@@ -284,7 +288,7 @@ export const serviceState = (facts: ServiceFacts, standing: RefusalsOnFile, mode
     if (newest?.kind === "entitlement") {
         return { kind: "blocked", fix: "admin", reason: newest.message };
     }
-    const plan = readingHeadroom(judgedReading(factsAt(facts, now).usage, standing, model), model);
+    const plan = readingHeadroom(judgedReading(facts.usage, standing, model), model);
     return facts.cooling === undefined ? plan : benched(facts.cooling, plan, now);
 };
 
@@ -342,18 +346,41 @@ export const serviceStates = (
     refusals: RefusalsOnFile | undefined,
     model: ModelRef | undefined,
     now: number,
-): ReadonlyMap<string, AccountState> => {
+): ReadonlyMap<string, AccountState> => serviceJudge(accounts, refusals, now).statesFor(model);
+
+/** One provider's accounts read once at an instant, to be judged for as many models as are asked (serviceStates). */
+export interface ServiceJudge {
+    readonly statesFor: (model: ModelRef | undefined) => ReadonlyMap<string, AccountState>;
+    /** The refusals standing over an account (standingOver). */
+    readonly standing: (account: string) => RefusalsOnFile;
+}
+
+/**
+ * serviceStates with everything that does not depend on the model read once: each account's reading at `now` and the
+ * refusals standing over it. A picker asks about every model a provider lists, and reading both again for each made
+ * opening it a freeze of a quarter of a second (2026-12-22).
+ */
+export const serviceJudge = (accounts: readonly ServiceFacts[], refusals: RefusalsOnFile | undefined, now: number): ServiceJudge => {
     const current = accounts.map((facts) => factsAt(facts, now));
-    const standing = standingOver(current, refusals ?? [], now);
-    const excluded = offPlan(current, model);
-    return new Map(
-        current.map((facts) => [
-            facts.account,
-            model !== undefined && (excluded(facts) || gatesModel(facts.usage?.unavailableModels ?? "none", model))
-                ? offPlanState(model)
-                : serviceState(facts, standing(facts.account), model, now),
-        ]),
-    );
+    const over = standingOver(current, refusals ?? [], now);
+    const stood = new Map<string, RefusalsOnFile>();
+    const standing = (account: string): RefusalsOnFile => {
+        const known = stood.get(account) ?? over(account);
+        stood.set(account, known);
+        return known;
+    };
+    const statesFor = (model: ModelRef | undefined): ReadonlyMap<string, AccountState> => {
+        const excluded = offPlan(current, model);
+        return new Map(
+            current.map((facts) => [
+                facts.account,
+                model !== undefined && (excluded(facts) || gatesModel(facts.usage?.unavailableModels ?? "none", model))
+                    ? offPlanState(model)
+                    : stateOf(facts, standing(facts.account), model, now),
+            ]),
+        );
+    };
+    return { statesFor, standing };
 };
 
 /** When an account that cannot serve says it can again, in epoch seconds; undefined where its verdict names no instant. */

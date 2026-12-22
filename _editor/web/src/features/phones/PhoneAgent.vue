@@ -1,9 +1,8 @@
 <!-- How far an agent may go on the phone by itself: minutes it may give in a day, and whether it may tighten the rules. -->
 <script setup lang="ts">
 import type { PhoneAgentBounds } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Picker, Row, RowGroup } from "@intentic/ui";
+import { Picker, Row, RowGroup, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { minuteChoices } from "../../models/phone-rules/minuteChoices";
 import { minutesWords } from "../../models/phone-rules/phoneRuleWords";

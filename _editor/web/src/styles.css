@@ -258,8 +258,10 @@ html[data-os-bar] .window-controls {
     }
 /* Reduced motion: no blade; the wash and the edge still say which card is open. Nor while nobody watches the window
    (@intentic/ui motion.css): the sweep repaints the card on every frame it travels. */
-    :root[data-motion="reduced"] :is(.session-card.session-card-on, .chip-blade)::before,
-    :root[data-motion-rest] :is(.session-card.session-card-on, .chip-blade)::before {
+    :root[data-motion="reduced"] .session-card.session-card-on::before,
+    :root[data-motion="reduced"] .chip-blade::before,
+    :root[data-motion-rest] .session-card.session-card-on::before,
+    :root[data-motion-rest] .chip-blade::before {
         content: none;
     }
 /* NO RULE HERE REPAINTS A CHIP ON A SELECTED CARD, and that absence is the fix rather than the gap in it. */
@@ -410,11 +412,25 @@ html[data-os-bar] .window-controls {
 
 /* WORDS FOUND IN A CONVERSATION (useConversationFind.ts): painted by the browser over the text where it stands, so no
    element is wrapped. Yellow is the terminal's own find; the match the reader is on saturates. A highlight takes colours
-   only, and reaches no Tailwind utility. */
-::highlight(message-find) {
+   only, and reaches no Tailwind utility.
+   ON THE ROOT, WHERE THE BROWSER HANDS THEM DOWN (2026-12-22). `::highlight(x)`, like `::selection`, is a rule for any
+   element, and each such name made Chromium work out every element's style once more: with these two and the skins'
+   selection colours the whole page was styled four times over, and one restyle of the board took 46ms where it takes 21.
+   A browser that hands a highlight down (Chromium, since 131) needs it named on the root alone. WebKit and Firefox do not
+   yet, so they keep the rule for any element; `scroll-marker-group` (Chromium 135) is how the two are told apart. */
+:root::highlight(message-find) {
     background-color: color-mix(in srgb, #facc15 32%, transparent);
 }
-::highlight(message-find-current) {
+:root::highlight(message-find-current) {
     background-color: #facc15;
     color: #1c1917;
+}
+@supports not (scroll-marker-group: after) {
+    ::highlight(message-find) {
+        background-color: color-mix(in srgb, #facc15 32%, transparent);
+    }
+    ::highlight(message-find-current) {
+        background-color: #facc15;
+        color: #1c1917;
+    }
 }

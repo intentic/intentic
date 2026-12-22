@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { OrgDetail, OrgRole } from "@intentic/api-contract";
 import type { OrgSectionMode } from "@intentic/sandbox-contract/schemas/organisation";
-import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl, ui } from "@intentic/ui";
+import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl, ToggleSwitch, ui } from "@intentic/ui";
 import { formatDateTime } from "@intentic/ui/format";
-import ToggleSwitch from "primevue/toggleswitch";
 import { useT } from "@intentic/ui/i18n";
 import { isSendKey } from "@intentic/ui/keys";
 import { computed, nextTick, ref } from "vue";

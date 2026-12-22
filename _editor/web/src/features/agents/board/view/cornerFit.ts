@@ -41,7 +41,7 @@ export interface CornerFitHost {
 // above is 16px because the hover bar floats 14px over the card's top (CardHoverBar's `-top-3.5`): 12px cut its edge off.
 // On the right the box reaches into the board's own padding by its scrollbar's width too (`barRoom`), so the bar stands
 // beside the cards: taken out of their column, it narrowed every card on the frame the lane opened, and rewrapped them.
-const BLEED = `-ml-2 -mt-4 -mr-(--lane-reach) pl-2 pt-4 pb-6 pr-(--lane-pad)`;
+const BLEED = `-ml-2 -mt-4 pl-2 pt-4 pb-6`;
 const BLEED_PX = 8;
 // That room above reaches 16px up over the lane's header, which paints no ground under a wallpaper: scrolled, a card
 // sliding through it drew over the header's name and chips. Once the box is scrolled at all, that band is clipped away,
@@ -311,7 +311,9 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     watch(box, (el, was) => {
         was?.removeEventListener(`scroll`, onScroll);
         el?.addEventListener(`scroll`, onScroll, { passive: true });
-        onScroll();
+        // A box just drawn is at its top, and is read with everything else on the next frame (`read`). Asked here, it had
+        // the whole new board laid out once more than the frame needs.
+        scrolled.value = false;
     });
     onBeforeUnmount(() => box.value?.removeEventListener(`scroll`, onScroll));
     const cutNow = (): void => {
@@ -357,10 +359,13 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
             ? {
                   top: `${room.value.top}px`,
                   height: `${room.value.height}px`,
-                  "--lane-reach": `${room.value.reach}px`,
-                  "--lane-pad": `${room.value.pad}px`,
               }
             : undefined,
+    );
+    // The scrolling box's reach to the right (BLEED). Plain lengths on the box and not variables on the lane: a variable is
+    // handed down, so writing one styled every card of the lane again.
+    const bleed = computed((): CSSProperties | undefined =>
+        scrolls.value ? { marginRight: `${-room.value.reach}px`, paddingRight: `${room.value.pad}px` } : undefined,
     );
     // What stands in the corner, off the cards by as much as it stands off the board's foot.
     const gap = computed((): CSSProperties | undefined => (active.value && room.value.height > 0 ? { paddingTop: `${room.value.foot}px` } : undefined));
@@ -376,5 +381,5 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     const earlier = computed(() => hiddenFinished.value + cut.value);
     const tailed = computed(() => (view.value.all ? hiddenFinished.value > 0 || active.value : earlier.value > 0));
     // The corner gives the scrolling cards more room (Agents.vue folds Usage left to one row).
-    return { scroller, grid, active, attach, lane, gap, cards, earlier, tailed, crowded: scrolls };
+    return { scroller, grid, active, attach, lane, gap, cards, bleed, earlier, tailed, crowded: scrolls };
 };

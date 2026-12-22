@@ -23,7 +23,7 @@ export interface TierAffordances {
     readonly isOwner: ComputedRef<boolean>;
 }
 
-export function useTier(): TierAffordances {
+const build = (): TierAffordances => {
     // The tier the daemon reports, else the platform's record of it (access/useAccess.ts). Still read as the owner until
     // either has loaded, as before: the surfaces that branch on these booleans redirect on them, and an owner's deep link
     // must not be sent away during the moment nothing is known. What may be SENT is decided by the access check itself.
@@ -46,4 +46,11 @@ export function useTier(): TierAffordances {
         canShip,
         isOwner: computed(() => tier.value === `owner`),
     };
-}
+};
+
+// One set of answers for everyone who asks: what they are read from is held once for the app already (useAccess.ts,
+// useMembers.ts), while the asking is done per card, per row and several times per tile of the rail, and each asking made
+// eleven computeds of its own (2026-12-22).
+// allow(module-state): the answers follow the active sandbox by themselves, as the two reads under them do
+let answers: TierAffordances | undefined;
+export const useTier = (): TierAffordances => (answers ??= build());

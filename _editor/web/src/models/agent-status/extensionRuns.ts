@@ -6,6 +6,7 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { IconName } from "@intentic/ui";
 import { isIconName } from "@intentic/ui/icons";
 import { computed, type ComputedRef } from "vue";
+import { sharedRead } from "../../lib/queries/sharedRead";
 import { useExtensions } from "../extensions/useExtensions";
 import { roleLabel } from "../jobs/jobWords";
 import { useModelRoles } from "../jobs/useModelRoles";
@@ -75,9 +76,9 @@ const extensionLooks = (manifests: readonly ExtensionManifest[]): ReadonlyMap<st
         ]),
     );
 
-/** The look of the extension whose run a card is, read from the extensions installed now. */
-export const useExtensionLook = (): ComputedRef<(id: string) => ExtensionLook> => {
+/** The look of the extension whose run a card is, read from the extensions installed now, once between every card. */
+export const useExtensionLook = sharedRead((): ComputedRef<(id: string) => ExtensionLook> => {
     const { extensions } = useExtensions();
     const looks = computed(() => extensionLooks(extensions.value.map((extension) => extension.manifest)));
     return computed(() => (id: string) => looks.value.get(id) ?? PLAIN);
-};
+});

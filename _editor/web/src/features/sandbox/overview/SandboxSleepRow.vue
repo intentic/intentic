@@ -3,9 +3,8 @@
      machine, since both are about the machine it stands on. Drawn only for a sandbox on somebody's own machine, as a
      hosted one's idle stop is its plan's, and only once the settings have answered. Changing it is a settings write, maintainer and up at the daemon, so a member below reads it. -->
 <script setup lang="ts">
-import { Notice } from "@intentic/ui";
+import { Notice, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, useId } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";

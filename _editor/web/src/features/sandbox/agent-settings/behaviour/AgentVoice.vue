@@ -7,9 +7,8 @@ import {
     voiceEngineOf,
 } from "@intentic/sandbox-contract/schemas/voice";
 import { WAKE_WORD_DEFAULT, WakeWordSchema } from "@intentic/sandbox-contract/schemas/speech";
-import { Icon, Notice, type NoticeModel, Row, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Icon, Notice, type NoticeModel, Row, RowGroup, RowNote, ToggleSwitch, ui } from "@intentic/ui";
 import { activeLocale, useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, useId } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";

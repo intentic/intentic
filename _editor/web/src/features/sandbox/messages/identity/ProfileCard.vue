@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { S2S_CARD_DESCRIPTION_MAX, S2S_CARD_KEYWORDS_MAX, S2S_CARD_OFFERS, type S2sCardOffer, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Button, CopyButton, Notice, Row, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Avatar, Button, Checkbox, CopyButton, Notice, Row, RowGroup, RowNote, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { sandboxFace } from "../../../../models/messages/sandboxFace";

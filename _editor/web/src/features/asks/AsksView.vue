@@ -8,6 +8,7 @@ import { type AskFacet, flattenQuery } from "@intentic/extension-api";
 import {
     EmptyState,
     type IconName,
+    ListFill,
     type NavGroup,
     NavRail,
     PageAction,
@@ -40,7 +41,7 @@ import { useAsks } from "./useAsks";
 const t = useT();
 const route = useRoute();
 const router = useRouter();
-const now = useNow();
+const now = useNow(true, 60_000);
 const { mobile } = useDevice();
 const { canReview, canShip } = useTier();
 
@@ -68,6 +69,8 @@ const openKey = computed(() => {
     return named === `` ? undefined : named;
 });
 const setOpen = (key: string | undefined): void => void router.replace({ query: { ...route.query, ask: key } });
+// The open ask is drawn from the first frame, however far down: the page opens scrolled to it.
+const leastOf = (listed: readonly AskItem[]): number => listed.findIndex((item) => item.key === openKey.value) + 1;
 const toggle = (key: string): void => setOpen(openKey.value === key ? undefined : key);
 watch(inView, (after, before) => {
     const gone = openKey.value;
@@ -203,32 +206,40 @@ const allInk = computed(() => ink({ blocking: tallies.value.some((tally) => tall
         <template #detail>
             <EmptyState v-if="inView.length === 0" icon="check-circle" :title="t(`asks.empty`)" :line="t(`asks.emptyLine`)" />
             <!-- The dock's own measures (chat.css `.chat-dock`), so a line here is the line its conversation's dock draws. -->
-            <div v-else class="chat-dock @container flex max-w-read flex-col gap-5">
+            <div v-else class="chat-dock chat-dock-listed @container flex max-w-read flex-col gap-5">
                 <Section
                     v-for="section in groups"
                     :key="section.group"
                     :label="t(`asks.group.${section.group}`)"
                     :tone="section.group === `blocking` ? `warning` : `neutral`"
                 >
-                    <template v-for="item in section.items" :key="item.key">
-                        <AskNeedLine v-if="item.source === `need`" :item="item" :open="openKey === item.key" :now="now" @toggle="toggle(item.key)" />
-                        <ChatAskChild
-                            v-else-if="item.source === `chat`"
-                            :agent-id="item.agentId"
-                            :kind="item.waits"
-                            :can-drive="answers"
-                            :ask-key="item.key"
-                        />
-                        <AskExtensionLine
-                            v-else-if="item.source === `extension`"
-                            :item="item"
-                            :open="openKey === item.key"
-                            :now="now"
-                            :label="boardLabel(item)"
-                            @toggle="toggle(item.key)"
-                        />
-                        <AskOwnLine v-else :item="item" :now="now" />
-                    </template>
+                    <ListFill :least="leastOf(section.items)">
+                        <template v-for="item in section.items" :key="item.key">
+                            <AskNeedLine
+                                v-if="item.source === `need`"
+                                :item="item"
+                                :open="openKey === item.key"
+                                :now="now"
+                                @toggle="toggle(item.key)"
+                            />
+                            <ChatAskChild
+                                v-else-if="item.source === `chat`"
+                                :agent-id="item.agentId"
+                                :kind="item.waits"
+                                :can-drive="answers"
+                                :ask-key="item.key"
+                            />
+                            <AskExtensionLine
+                                v-else-if="item.source === `extension`"
+                                :item="item"
+                                :open="openKey === item.key"
+                                :now="now"
+                                :label="boardLabel(item)"
+                                @toggle="toggle(item.key)"
+                            />
+                            <AskOwnLine v-else :item="item" :now="now" />
+                        </template>
+                    </ListFill>
                 </Section>
             </div>
         </template>

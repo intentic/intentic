@@ -8,10 +8,9 @@ import {
     nightLength,
 } from "@intentic/sandbox-contract/schemas/night-hours";
 import { asZone, localZone, UTC, zoneLabel } from "@intentic/sandbox-contract/time";
-import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl } from "@intentic/ui";
+import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl, ToggleSwitch } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatClock } from "@intentic/ui/format";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";

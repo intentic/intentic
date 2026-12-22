@@ -12,6 +12,7 @@ import { defaultClientConditions, type Plugin, type ResolvedConfig, searchForWor
 // Vite loads this config before applying source aliases, so bring in the helper directly from source.
 import { errnoCode } from "../../_tools/base/src/errors.ts";
 import { shikiLangDeps } from "../../_tools/code-read/src/langs.ts";
+import { fileSelectors } from "./vite.selectors.ts";
 
 // Config shared between the app's own build (vite.config.ts) and the interactive demo's (@intentic/demo, via its
 // ./vite-shared export); only entry, base, outDir and dev server differ. Its own module, not an export off
@@ -427,7 +428,7 @@ export const sharedCacheConfig = (name: string, inputs: CacheInputs, appRoot: st
 };
 
 export const shared = {
-    plugins: [vue(), tailwindcss(), stableDevStyles(), devSource(), compactDevJson()],
+    plugins: [vue(), tailwindcss(), fileSelectors(), stableDevStyles(), devSource(), compactDevJson()],
     // Every JSON import as one `JSON.parse` of a string, not an object literal with a named export per top-level key.
     // The app's English catalog is 0.75 MB: as 26 named exports it was a 3.25 MB module in dev (the literal plus an
     // inline sourcemap of it) on every reload, and an object literal is slower to parse than JSON in production too.

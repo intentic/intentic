@@ -9,6 +9,7 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { apiClient } from "../../../lib/useApi";
+import { sharedRead } from "../../../lib/queries/sharedRead";
 import { rpcKey, SANDBOX_MEMBERS } from "../../../lib/queryKeys";
 
 // The access profiles, read and written: shared by Access ▸ Profiles, a role's Access tab, the map and the pickers that
@@ -67,3 +68,6 @@ export function useAccessProfiles() {
     });
     return { available, loaded, query, profiles: computed(() => query.data.value?.profiles ?? []), save, remove };
 }
+
+/** The profiles alone, read once between every row that says who holds what. */
+export const useProfileList = sharedRead(() => useAccessProfiles().profiles);

@@ -1,4 +1,5 @@
 import "@intentic/testing/dom";
+import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { IconStub } from "@intentic/ui/testing";
 import { computed, createApp, h, nextTick } from "vue";
@@ -96,8 +97,18 @@ describe(`a message held for low memory`, () => {
             revision: 1,
             paused: `refused`,
         };
-        const box = (top: number, bottom: number) => () =>
-            ({ top, bottom, height: bottom - top, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+        // The browser says how much of the line shows; the observer is told, as it would be.
+        let tell: (ratio: number) => void = () => {};
+        stubGlobal(
+            `IntersectionObserver`,
+            class {
+                constructor(callback: (entries: { boundingClientRect: { height: number }; intersectionRatio: number }[]) => void) {
+                    tell = (intersectionRatio) => callback([{ boundingClientRect: { height: 20 }, intersectionRatio }]);
+                }
+                observe(): void {}
+                disconnect(): void {}
+            },
+        );
         const scroller = document.createElement(`div`);
         scroller.className = `chat-scroller`;
         const line = document.createElement(`div`);
@@ -106,21 +117,20 @@ describe(`a message held for low memory`, () => {
         footer.className = `chat-footer`;
         scroller.append(line, footer);
         document.body.append(scroller);
-        scroller.getBoundingClientRect = box(0, 800);
-        footer.getBoundingClientRect = box(600, 800);
-        line.getBoundingClientRect = box(560, 580);
         try {
             const bar = mountBar(chat, sending, footer);
+            // The line is looked for on the tick after the bar mounts.
             await nextTick();
+            await nextTick();
+            tell(1);
             await nextTick();
             expect(bar.rows()).toEqual([]);
 
-            line.getBoundingClientRect = box(900, 920);
-            scroller.dispatchEvent(new Event(`scroll`));
-            await new Promise((done) => requestAnimationFrame(() => done(undefined)));
+            tell(0);
             await nextTick();
             expect(bar.rows()).toEqual([[`Held: sandbox memory is low (4.9/8.0 GiB) · sends once memory frees up`, `Wait`, `Send anyway`]]);
         } finally {
+            unstubAllGlobals();
             scroller.remove();
         }
     });

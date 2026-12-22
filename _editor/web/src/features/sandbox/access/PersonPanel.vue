@@ -3,8 +3,7 @@ import { profileAccess } from "@intentic/sandbox-contract/schemas/access-profile
 import ProfileAnswers from "./profiles/ProfileAnswers.vue";
 import { useAccessProfiles } from "../../../models/sandbox/access/useAccessProfiles";
 import { type AgentAccess, assistantRoleOf } from "@intentic/sandbox-contract/schemas/members";
-import { Button, Notice, type NoticeModel, Picker, Section, SegmentedControl } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Button, Notice, type NoticeModel, Picker, Section, SegmentedControl, ToggleSwitch } from "@intentic/ui";
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { type AccessDraft, draftGrant, draftProblem, drivesAgents, rightsFor } from "./accessGrant";
 import { OPEN_BOUNDS, type PanelBounds } from "./person/accessBounds";

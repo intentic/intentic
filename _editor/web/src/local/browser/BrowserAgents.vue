@@ -3,9 +3,8 @@
      yes given on a card in a chat, for good, is kept here too, and this is where it is taken back. -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
-import { AnchoredOverlay, Icon, SegmentedControl, ui } from "@intentic/ui";
+import { AnchoredOverlay, Icon, SegmentedControl, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from "vue";
 import type { LocalBrowserAgents, LocalBrowserHost } from "../../app/environments/localHost";
 import { agentSites, type AgentMode, shownSite, siteOf } from "./agentSites";

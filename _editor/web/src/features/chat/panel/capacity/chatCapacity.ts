@@ -7,6 +7,7 @@ import { t } from "@intentic/ui/i18n";
 import { providerAccounts, translatorAccounts } from "../../../../models/providers/providerAccounts";
 import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { verdictNow } from "../../../../models/providers/capacity/verdictClock";
+import { planRows } from "../../../../models/providers/usage/planRows";
 import {
     accountFixLabel,
     attentionGroups,
@@ -469,8 +470,10 @@ const reopensAt = (group: PlanLimitGroup, now: number, published?: CapacityProvi
 // Roomiest offer ranks the provider; an unmeasured provider sorts last, never as a zero.
 const roomOf = (entry: CapacityProvider): number => entry.rows[0]?.percent ?? Number.POSITIVE_INFINITY;
 
-export const chatCapacity = (held: readonly PlanLimitsHeld[] = [], now: number = verdictNow(), mine?: CapacityMine): ChatCapacity => {
-    const rows = planLimitRows(providerAccounts.value, translatorAccounts.value, now);
+// Asked at no instant in particular, it reads the rows every plan surface shares (planRows.ts).
+export const chatCapacity = (held: readonly PlanLimitsHeld[] = [], at?: number, mine?: CapacityMine): ChatCapacity => {
+    const now = at ?? verdictNow();
+    const rows = at === undefined ? planRows.value : planLimitRows(providerAccounts.value, translatorAccounts.value, at);
     const groups = planLimitGroups(rows, refusalsAmong(rows), now);
     const judged = groups.map((group) => ({ group, ready: group.rows.filter(canServe).toSorted(byRoom) }));
     const projected = judged.map((entry) => {

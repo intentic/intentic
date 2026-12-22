@@ -215,7 +215,10 @@
     /* NO DRAWN EDGES ON THE FRAME. The rail, the file tree and the side panel are set apart by their tone against the
        room; a rule along each one was a second, brighter edge saying the same thing. The page's edge on the rail is the
        one exception, as in every look: a hairline of light over the shade it casts (shell/rail/iconRail.css). */
-    [data-skin="silver"] :is(.icon-rail, .os-bar, .side-panel, aside.bg-card) {
+    html[data-skin="silver"] .icon-rail,
+    html[data-skin="silver"] .os-bar,
+    html[data-skin="silver"] .side-panel,
+    [data-skin="silver"] aside.bg-card {
         border-color: transparent;
     }
 
@@ -428,9 +431,8 @@
     }
 
     /* THE EDGES OF THE WINDOW: a scrollbar of mist, the selection in the metal. */
-    [data-skin="silver"],
-    [data-skin="silver"] * {
-        scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+    [data-skin="silver"] {
+        --ui-scrollbar-ink: rgb(255 255 255 / 0.14);
     }
     [data-skin="silver"]::-webkit-scrollbar-thumb,
     [data-skin="silver"] ::-webkit-scrollbar-thumb {
@@ -446,9 +448,16 @@
     [data-skin="silver"] .ui-softscroll:hover {
         scrollbar-color: rgb(255 255 255 / 0.14) transparent;
     }
-    [data-skin="silver"] ::selection {
+    /* On the root, which hands it down, wherever the browser does that (styles.css, `::highlight`). */
+    [data-skin="silver"]::selection {
         background: rgb(255 255 255 / 0.22);
         color: white;
+    }
+    @supports not (scroll-marker-group: after) {
+        [data-skin="silver"] ::selection {
+            background: rgb(255 255 255 / 0.22);
+            color: white;
+        }
     }
 
     /* OVER THE VALLEY. The board's picture shows more of itself under Silver than under the other looks, and its cards

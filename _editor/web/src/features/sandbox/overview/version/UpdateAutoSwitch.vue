@@ -2,9 +2,8 @@
      when there is no offer. On by default at the daemon; only a maintainer can flip it, everyone else reads it, as words
      with no switch beside them. -->
 <script setup lang="ts">
-import { Notice, Row } from "@intentic/ui";
+import { Notice, Row, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, useId } from "vue";
 import { accessWords } from "../../../../client/sandbox/access/accessWords";
 import { useAutoUpdate } from "./useAutoUpdate";

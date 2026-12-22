@@ -2,10 +2,9 @@
 <script setup lang="ts">
 import { agentsRunCommands } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { PhoneRulesConfig, PhoneRulesFacts } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Button, ConfirmDialog, CopyButton, Notice, type NoticeModel, Picker, Row, RowGroup, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, CopyButton, Notice, type NoticeModel, Picker, Row, RowGroup, ToggleSwitch, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { useMembers } from "../../client/sandbox/useMembers";
 import { useAccessProfiles } from "../../models/sandbox/access/useAccessProfiles";

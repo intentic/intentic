@@ -158,7 +158,10 @@ const hasDescription = computed(() => description !== undefined && description !
                     </div>
                 </div>
             </div>
-            <div class="flex min-w-0 flex-1 flex-col" :class="[scroll === `panes` ? `min-h-0` : ``, bleeds ? `` : `p-(--ui-page-padding)`]">
+            <!-- A block when the page scrolls, never a flex column: Chromium cannot reuse a layout it did through columns nested
+                 like that, so one row changing laid the whole page out again (150 automations: 3.6ms each time, 0.1 as a
+                 block; 2026-12-22). -->
+            <div class="min-w-0 flex-1" :class="[scroll === `panes` ? `flex min-h-0 flex-col` : ``, bleeds ? `` : `p-(--ui-page-padding)`]">
                 <!-- 60rem, the body's width when it sat beside the rail in the 80rem page, so no screen's rows reflow; centred in
                      what the index leaves, so a wide pane keeps the body in its middle rather than against the index. -->
                 <div

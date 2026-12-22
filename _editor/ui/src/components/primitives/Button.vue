@@ -1,10 +1,17 @@
-<!-- The app's action button: PrimeVue's, drawn in one of four tiers (button.ts), plus automatic press-locking when the `@click` handler returns a promise that outlives a beat. -->
+<!-- The app's action button, drawn in one of four tiers (button.ts), plus automatic press-locking when the `@click` handler returns a promise that outlives a beat. -->
 <script setup lang="ts">
-import PrimeButton from "primevue/button";
-import { computed, useAttrs, useSlots } from "vue";
+import { type Component, computed, useAttrs, useSlots } from "vue";
 import Icon from "./Icon.vue";
+import PrimeButton from "./PrimeButton.vue";
 import { type ButtonTier, type ButtonTone, primeLook } from "./button.js";
+import { isOn, ownClasses, ownLook, readProps, sideOf, wordOf } from "./ownProps.js";
+import { RIPPLE_STYLE, ripple } from "./ripple.js";
 import { usePress } from "../../lib/pressLock.js";
+
+// IT DRAWS ITS OWN ELEMENT, in PrimeVue's classes (`.p-button`, whose sheet plugin.ts loads and primeng.css dresses), and
+// not PrimeVue's component. That one cost ~250µs of script to mount and ~40 to take away, six times the whole <Row> it
+// sits in, on every row of every list: 150 rows with a button each spent more on the buttons than on all the rest
+// (production build, 2026-12-22). Drawn here it is a tenth of that.
 
 defineOptions({ inheritAttrs: false });
 
@@ -30,55 +37,77 @@ const slots = useSlots();
 const { locked, working, press } = usePress();
 
 // No look named at all is an installed extension's button, built before tiers existed and still passing `severity`/`text`:
-// PrimeVue's own props pass through untouched, exactly as they did. A tier or a tone named here owns them instead.
-const named = computed(() => tier !== undefined || tone !== undefined || gilded || thumb);
-const look = computed(() => primeLook({ tier, tone, gilded, thumb }));
-
-// `onClick` is handled here and must not be forwarded, or PrimeVue would bind it twice and double every press.
-const passthrough = computed(() => {
-    const { onClick: _click, disabled: _disabled, loading: _loading, ...rest } = attrs;
-    if (!named.value) {
-        return rest;
+// those are its look, exactly as PrimeVue read them. A tier or a tone named here owns them instead.
+const lookOf = (own: Readonly<Record<string, unknown>>): ReturnType<typeof ownLook> =>
+    tier !== undefined || tone !== undefined || gilded || thumb ? primeLook({ tier, tone, gilded, thumb }) : ownLook(own);
+const drawn = computed(() => {
+    const { class: given, style, onMousedown, onClick, disabled, ...passed } = attrs;
+    const read = readProps(passed);
+    if (read === undefined) {
+        return undefined;
     }
-    const { severity: _severity, text: _text, class: own, ...kept } = rest;
-    return { ...kept, severity: look.value.severity, text: look.value.text, class: [look.value.class, own] };
+    const { own, rest } = read;
+    const look = lookOf(own);
+    const label = wordOf(own[`label`]);
+    const icon = wordOf(own[`icon`]);
+    const loading = isOn(own[`loading`]) || working.value;
+    const held = isOn(disabled) || locked.value;
+    const as = (own[`as`] ?? `button`) as string | Component;
+    const native = as === `button` || as === `BUTTON`;
+    const glyph = icon !== undefined || slots[`icon`] !== undefined;
+    return {
+        as: native ? `button` : as,
+        label,
+        icon,
+        // The name the slot's own glyph is dressed by: which side of the words it stands.
+        iconClass: [`p-button-icon`, label !== undefined && `p-button-icon-${sideOf(own)}`],
+        iconOwnClass: own[`iconClass`],
+        loading,
+        bound: {
+            "aria-label": label,
+            ...(native ? { type: `button` } : {}),
+            ...rest,
+            // A link has no `disabled`; it carries the word only while it is held, for the styles that read it.
+            disabled: native ? held : held || undefined,
+            "aria-busy": loading || undefined,
+            class: [
+                `p-button p-component`,
+                look.severity && `p-button-${look.severity}`,
+                look.text && `p-button-text`,
+                ...ownClasses(own, { label, glyph, loading }),
+                slots[`default`] !== undefined && `relative`,
+                look.class,
+                given,
+            ],
+            style: style === undefined ? RIPPLE_STYLE : [style, RIPPLE_STYLE],
+            onMousedown: onMousedown === undefined ? ripple : [ripple, onMousedown].flat(),
+            onClick: (event: Event) => press(onClick, event),
+        } as Record<string, unknown>,
+    };
 });
-const listener = computed(() => attrs[`onClick`]);
-
-// `disabled` carries the instant lock (and PrimeVue's own dimming); `loading` carries the drawn wait.
-const held = computed(() => attrs[`disabled`] === true || attrs[`disabled`] === `` || locked.value);
-const shown = computed(() => attrs[`loading`] === true || working.value);
-
-// Slots pass through except `default` (wrapped for the spinner) and `loadingicon` (defaults to our own glyph). Read while
-// rendering, never cached: slots are not reactive, so a computed would keep the first render's set and drop a slot a
-// caller adds later (an `#icon` that appears once a change needs a passkey).
-const OWN = new Set([`default`, `loadingicon`]);
-const wrapped = (): boolean => slots[`default`] !== undefined;
-const forwarded = (): string[] => Object.keys(slots).filter((name) => !OWN.has(name));
-const ownSpinner = (): boolean => slots[`loadingicon`] === undefined;
 </script>
 
 <template>
-    <PrimeButton
-        v-bind="passthrough"
-        :disabled="held"
-        :loading="shown"
-        :aria-busy="shown || undefined"
-        :class="wrapped() ? `relative` : ``"
-        @click="press(listener, $event)"
-    >
-        <template v-for="name in forwarded()" #[name]="slotProps" :key="name"><slot :name="name" v-bind="slotProps ?? {}" /></template>
-        <template v-if="ownSpinner()" #loadingicon><Icon name="spinner" spin /></template>
-        <template v-else #loadingicon="slotProps"><slot name="loadingicon" v-bind="slotProps ?? {}" /></template>
-        <template v-if="wrapped()" #default>
+    <PrimeButton v-if="drawn === undefined" :tier="tier" :tone="tone" :gilded="gilded" :thumb="thumb" v-bind="$attrs">
+        <template v-for="(_slot, name) in $slots" #[name]="slotProps" :key="name"><slot :name="name" v-bind="slotProps ?? {}" /></template>
+    </PrimeButton>
+    <component :is="drawn.as" v-else v-bind="drawn.bound">
+        <template v-if="$slots[`default`]">
             <!-- While the spinner shows: `visibility` hides the content so the button doesn't resize, and `display: contents` keeps
                  the children direct flex items. Only for that wait, so a button at rest holds its content and nothing else. -->
-            <template v-if="shown">
+            <template v-if="drawn.loading">
                 <span class="contents invisible"><slot /></span>
                 <!-- Absolutely centred over the button (its 1em box, `m-auto` between `inset-0`) so the hidden content keeps its width; `ui-press-spinner` is now only the press-lock tests' hook, not a style. -->
                 <Icon name="spinner" spin class="ui-press-spinner absolute inset-0 m-auto" />
             </template>
             <slot v-else />
         </template>
-    </PrimeButton>
+        <template v-else>
+            <slot v-if="drawn.loading" name="loadingicon"><Icon name="spinner" spin /></slot>
+            <slot v-else name="icon" :class="drawn.iconClass"
+                ><span v-if="drawn.icon" :class="[drawn.iconClass, drawn.icon, drawn.iconOwnClass]"></span
+            ></slot>
+            <span v-if="drawn.label" class="p-button-label">{{ drawn.label }}</span>
+        </template>
+    </component>
 </template>

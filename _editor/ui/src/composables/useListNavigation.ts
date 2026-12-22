@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from "vue";
+import { computed, nextTick, ref, watch, type Ref } from "vue";
 
 // Keyboard navigation for a searchbox-driven listbox: a highlight index over a flat row list, wrap-around
 // arrow movement that keeps it scrolled into view. Rows register their elements by key (`:ref`) so v-for
@@ -32,8 +32,16 @@ export function useListNavigation<T>(rows: Ref<readonly T[]>, keyOf: (row: T) =>
         }
         activeIndex.value = (activeIndex.value + delta + count) % count;
         const row = rows.value[activeIndex.value];
-        if (row !== undefined) {
-            rowEls.get(keyOf(row))?.scrollIntoView({ block: `nearest` });
+        if (row === undefined) {
+            return;
+        }
+        const reveal = (el: HTMLElement | undefined): void => el?.scrollIntoView({ block: `nearest` });
+        const el = rowEls.get(keyOf(row));
+        // A row of a long list may not be drawn yet (<ListFill>); the highlight reaching it is what draws it.
+        if (el === undefined) {
+            void nextTick(() => reveal(rowEls.get(keyOf(row))));
+        } else {
+            reveal(el);
         }
     };
 

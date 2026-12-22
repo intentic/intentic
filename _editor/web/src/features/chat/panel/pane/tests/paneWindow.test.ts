@@ -79,15 +79,15 @@ describe(`useRowBudget`, () => {
         const budget = scope.run(() => useRowBudget({ messages, conversationId, parked: ref(true), edge: ref() }))!;
 
         // A desktop pointer here (the setup's matchMedia answers no): its first paint and slice, then the window.
-        expect(budget.value).toBe(160);
+        expect(budget.value).toBe(48);
         idle.shift()?.();
-        expect(budget.value).toBe(240);
+        expect(budget.value).toBe(96);
         drain();
         expect(budget.value).toBe(320);
 
         conversationId.value = `b`;
         await nextTick();
-        expect(budget.value).toBe(160);
+        expect(budget.value).toBe(48);
         scope.stop();
     });
 
@@ -97,7 +97,27 @@ describe(`useRowBudget`, () => {
         const budget = scope.run(() => useRowBudget({ messages, conversationId: ref(`a`), parked: ref(true), edge: ref() }))!;
         messages.value = many(4000);
         await nextTick();
-        expect(budget.value).toBe(160);
+        expect(budget.value).toBe(48);
+        scope.stop();
+    });
+
+    // A chat of calls folded to a line each: the first rows fill a corner of the pane, and the rest used to be seen landing.
+    it(`widens before the first frame while the rows it opened on stand short of the pane`, async () => {
+        const scroller = document.createElement(`div`);
+        scroller.className = `chat-scroller`;
+        const edge = document.createElement(`div`);
+        scroller.append(edge);
+        const messages = ref<readonly ChatMessage[]>(many(400));
+        const scope = effectScope();
+        const budget = scope.run(() => useRowBudget({ messages, conversationId: ref(`a`), parked: ref(true), edge: ref(edge) }))!;
+        Object.defineProperties(scroller, { clientHeight: { value: 600 }, scrollHeight: { get: () => budget.value * 10 } });
+        await nextTick();
+        await nextTick();
+        await nextTick();
+        await nextTick();
+        expect(budget.value).toBe(144);
+        // Nothing waited for an idle moment to get there.
+        expect(idle).toHaveLength(1);
         scope.stop();
     });
 
@@ -129,13 +149,13 @@ describe(`useRowBudget`, () => {
         await nextTick();
         reports.at(-1)?.([{ isIntersecting: true }]);
         idle.shift()?.();
-        expect(budget.value).toBe(400);
+        expect(budget.value).toBe(368);
         idle.shift()?.();
-        expect(budget.value).toBe(480);
+        expect(budget.value).toBe(416);
         // Far enough from the top again: the climb stops where it is.
         reports.at(-1)?.([{ isIntersecting: false }]);
         drain();
-        expect(budget.value).toBe(480);
+        expect(budget.value).toBe(416);
 
         parked.value = true;
         await nextTick();

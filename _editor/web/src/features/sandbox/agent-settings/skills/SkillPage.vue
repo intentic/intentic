@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { SkillDraft, SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
 import { allLoaded, type Loaded } from "@intentic/extension-api";
-import { Await, BrandMark, CopyButton, formatCompact, MarkdownDocument, Notice, timeAgo, ui } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Await, BrandMark, CopyButton, formatCompact, MarkdownDocument, Notice, timeAgo, ToggleSwitch, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";

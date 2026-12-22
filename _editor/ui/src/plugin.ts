@@ -1,4 +1,5 @@
 import PrimeVue from "primevue/config";
+import PrimeButton from "primevue/button";
 import ButtonStyle from "primevue/button/style";
 import CheckboxStyle from "primevue/checkbox/style";
 import ContextMenuStyle from "primevue/contextmenu/style";
@@ -6,7 +7,7 @@ import DialogStyle from "primevue/dialog/style";
 import DrawerStyle from "primevue/drawer/style";
 import PopoverStyle from "primevue/popover/style";
 import ToggleSwitchStyle from "primevue/toggleswitch/style";
-import { type App, markRaw } from "vue";
+import { type App, createVNode, markRaw, render } from "vue";
 import Icon from "./components/primitives/Icon.vue";
 import { installI18n } from "./i18n/index.js";
 import { Theme } from "./styles/theme.js";
@@ -41,6 +42,19 @@ const preloadPrimeComponentStyles = (): void => {
     }
 };
 
+// THE SHEETS PRIMEVUE WRITES WITH ITS FIRST COMPONENT, WRITTEN NOW. Its base sheet, its layer order and the ripple's come
+// with whichever component is made first, and a page draws none until a dialog opens (<Button> is the kit's own). These
+// carry `@layer`, and one arriving has the browser work out every element's style again: the first press that drew a
+// button used to restyle the whole page, 84-100ms for 13,000 elements (2026-12-22). So one is made here, off the page.
+const writeSharedPrimeStyles = (app: App): void => {
+    const off = document.createElement(`div`);
+    const first = createVNode(PrimeButton);
+    // oxlint-disable-next-line no-underscore-dangle -- the app's context, which Vue gives a vnode rendered by hand no other way to.
+    first.appContext = app._context;
+    render(first, off);
+    render(null, off);
+};
+
 // Design system's single entry point: wires the PrimeVue preset, dark-mode selector, and `cssLayer` order
 // (`utilities` last, so Tailwind always beats PrimeVue). Call once from the app's main.ts.
 export function installUi(app: App): void {
@@ -71,6 +85,7 @@ export function installUi(app: App): void {
     // the first write.
     stabilizeStyleWrites(`style[data-primevue-style-id]`);
     preloadPrimeComponentStyles();
+    writeSharedPrimeStyles(app);
     // Registers `v-tooltip` globally so it works in any component; this is the app's own directive, not PrimeVue's.
     app.directive(`tooltip`, vTooltip);
     // Touch counterpart of the context menu: `v-longpress` opens bottom sheets on coarse-pointer devices.

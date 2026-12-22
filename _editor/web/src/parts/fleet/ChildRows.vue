@@ -15,6 +15,7 @@ import {
     type TrayGroup,
     trayOf,
 } from "../../models/fleet/board/childFold";
+import { ListFill } from "@intentic/ui";
 import { trayFold } from "@intentic/ui/motion";
 import ChildGroupRow from "./ChildGroupRow.vue";
 import ChildRow from "./ChildRow.vue";
@@ -100,6 +101,10 @@ const open = (child: TrayChild, event: MouseEvent): void => {
     board?.open(child, event);
 };
 const selected = (child: TrayChild): boolean => board?.selected(child.id) === true;
+// An orchestrator's tray holds every agent it ever started, and stands open whenever its card is the one being read: its
+// rows draw a screenful first (ListFill), down to the one on screen, which the board scrolls to.
+const ROW_PX = 31;
+const leastOf = (rows: readonly TrayChild[]): number => rows.findLastIndex(selected) + 1;
 const setRow = (child: TrayChild, el: Element | ComponentPublicInstance | null): void => {
     if (!inProcess(child)) {
         board?.setRowEl(child.id, el);
@@ -160,38 +165,70 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
         <Transition :css="false" @enter="trayFold.enter" @leave="trayFold.leave">
             <div v-if="shown">
                 <div class="flex flex-col" :class="tray.asks.length === 0 && runs.length === 0 ? `pt-1` : ``">
-                    <template v-for="child in tray.lead" :key="child.id">
-                        <!-- A spawned child whose first turn has not begun: a stand-in where its row will arrive, whose press
-                             shows what it was asked and why it waits in this card's chat, as an in-process one's does. -->
-                        <ChildStartingRow
-                            v-if="startingChild(child)"
-                            :child="child"
-                            :selected="selected(child)"
-                            :provider="agent.provider"
-                            :needle="board.needle.value"
-                            :match-case="board.matchCase.value"
-                            @open="board.openSubagent(agent, child)"
-                        />
-                        <ChildRow
-                            v-else
-                            :ref="(el) => setRow(child, el)"
-                            :child="child"
-                            :selected="selected(child)"
-                            :provider="agent.provider"
-                            :needle="board.needle.value"
-                            :match-case="board.matchCase.value"
-                            :menus="board.menu !== undefined"
-                            v-bind="lineOf(child)"
-                            @open="(event) => open(child, event)"
-                            @review="review(child)"
-                            @menu="(event) => menu(child, event)"
-                        />
-                    </template>
+                    <ListFill :pitch="ROW_PX" :least="leastOf(tray.lead)">
+                        <template v-for="child in tray.lead" :key="child.id">
+                            <!-- A spawned child whose first turn has not begun: a stand-in where its row will arrive, whose press
+                                 shows what it was asked and why it waits in this card's chat, as an in-process one's does. -->
+                            <ChildStartingRow
+                                v-if="startingChild(child)"
+                                :child="child"
+                                :selected="selected(child)"
+                                :provider="agent.provider"
+                                :needle="board.needle.value"
+                                :match-case="board.matchCase.value"
+                                @open="board.openSubagent(agent, child)"
+                            />
+                            <ChildRow
+                                v-else
+                                :ref="(el) => setRow(child, el)"
+                                :child="child"
+                                :selected="selected(child)"
+                                :provider="agent.provider"
+                                :needle="board.needle.value"
+                                :match-case="board.matchCase.value"
+                                :menus="board.menu !== undefined"
+                                v-bind="lineOf(child)"
+                                @open="(event) => open(child, event)"
+                                @review="review(child)"
+                                @menu="(event) => menu(child, event)"
+                            />
+                        </template>
+                    </ListFill>
                     <template v-for="group in tray.groups" :key="group.key">
                         <!-- One child alone is its own row: a fold of one would be a press to read a single line. -->
                         <ChildGroupRow v-if="group.members.length > 1" :group="group" :parents="startersOf(group)" @toggle="board?.toggle(agent, group.key)" />
+                        <ListFill :pitch="ROW_PX" :least="leastOf(group.shown)">
+                            <ChildRow
+                                v-for="child in group.shown"
+                                :key="child.id"
+                                :ref="(el) => setRow(child, el)"
+                                :child="child"
+                                :selected="selected(child)"
+                                :provider="agent.provider"
+                                :needle="board.needle.value"
+                                :match-case="board.matchCase.value"
+                                :menus="board.menu !== undefined"
+                                v-bind="lineOf(child)"
+                                @open="(event) => open(child, event)"
+                                @review="review(child)"
+                                @menu="(event) => menu(child, event)"
+                            />
+                        </ListFill>
+                    </template>
+                    <!-- The fold, in the rows' own glyph column: a chevron where a row has its standing, so the count reads as one more row. -->
+                    <button
+                        v-if="tray.folded > 0"
+                        type="button"
+                        class="ui-row-select flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-2xs text-subtle max-md:min-h-10"
+                        :aria-expanded="tray.open"
+                        @click="board.toggle(agent, FINISHED_FOLD)"
+                    >
+                        <Icon :name="tray.open ? `chevron-down` : `chevron-right`" class="shrink-0 text-xs" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`agents.childRows.finished`, { count: tray.folded }, tray.folded) }}</span>
+                    </button>
+                    <ListFill :pitch="ROW_PX" :least="leastOf(tray.tail)">
                         <ChildRow
-                            v-for="child in group.shown"
+                            v-for="child in tray.tail"
                             :key="child.id"
                             :ref="(el) => setRow(child, el)"
                             :child="child"
@@ -205,33 +242,7 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
                             @review="review(child)"
                             @menu="(event) => menu(child, event)"
                         />
-                    </template>
-                    <!-- The fold, in the rows' own glyph column: a chevron where a row has its standing, so the count reads as one more row. -->
-                    <button
-                        v-if="tray.folded > 0"
-                        type="button"
-                        class="ui-row-select flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-2xs text-subtle max-md:min-h-10"
-                        :aria-expanded="tray.open"
-                        @click="board.toggle(agent, FINISHED_FOLD)"
-                    >
-                        <Icon :name="tray.open ? `chevron-down` : `chevron-right`" class="shrink-0 text-xs" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`agents.childRows.finished`, { count: tray.folded }, tray.folded) }}</span>
-                    </button>
-                    <ChildRow
-                        v-for="child in tray.tail"
-                        :key="child.id"
-                        :ref="(el) => setRow(child, el)"
-                        :child="child"
-                        :selected="selected(child)"
-                        :provider="agent.provider"
-                        :needle="board.needle.value"
-                        :match-case="board.matchCase.value"
-                        :menus="board.menu !== undefined"
-                        v-bind="lineOf(child)"
-                        @open="(event) => open(child, event)"
-                        @review="review(child)"
-                        @menu="(event) => menu(child, event)"
-                    />
+                    </ListFill>
                 </div>
             </div>
         </Transition>

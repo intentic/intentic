@@ -2,6 +2,7 @@ import type { ExtensionManifest } from "@intentic/extension-manifest";
 import type { IconName } from "@intentic/ui";
 import { isIconName } from "@intentic/ui/icons";
 import { computed, type ComputedRef } from "vue";
+import { sharedRead } from "../../lib/queries/sharedRead";
 import { useExtensions } from "../extensions/useExtensions";
 
 // WHERE A CONVERSATION CAME IN FROM, for a source an extension's listener supplies (2026-11-26): named as the listener's
@@ -31,8 +32,8 @@ export const listenerOrigins = (manifests: readonly ExtensionManifest[]): Readon
         }),
     );
 
-/** The listener sources of the extensions switched on now. */
-export const useOriginSources = (): ComputedRef<ReadonlyMap<string, OriginSource>> => {
+/** The listener sources of the extensions switched on now: read once between every card that draws one. */
+export const useOriginSources = sharedRead((): ComputedRef<ReadonlyMap<string, OriginSource>> => {
     const { enabled } = useExtensions();
     return computed(() => listenerOrigins(enabled.value.map((extension) => extension.manifest)));
-};
+});

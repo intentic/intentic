@@ -2,9 +2,8 @@
      while sandboxes are being picked, the bar that acts on all of them over a short list of the picked, each with the
      box that drops it from the batch. The list's own answer (a batch's) is said here once, not under any one row. -->
 <script setup lang="ts">
-import { cardStatus, type DeviceSandboxGroup, Icon, isUntitled, SandboxLogo } from "@intentic/ui";
+import { cardStatus, Checkbox, type DeviceSandboxGroup, Icon, isUntitled, SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
 import type { MachineRow, DeviceRow } from "../../../../models/sandbox/devices/deviceRows";
 import type { useMoveTo } from "../../placement/useMoveTo";
 import SandboxBatchBar from "../batch/SandboxBatchBar.vue";

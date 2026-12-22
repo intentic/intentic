@@ -38,7 +38,7 @@ import type { Item, ItemAction, RepoState } from "./wire";
 
 const { snapshot, error, isPending, refresh, fix, settle } = useInbox();
 const api = host();
-const now = useNow();
+const now = useNow(true, 60_000);
 // An agent press's refusal; a write's is its run's (presses.ts).
 const pressNotice = ref<NoticeModel | undefined>(undefined);
 

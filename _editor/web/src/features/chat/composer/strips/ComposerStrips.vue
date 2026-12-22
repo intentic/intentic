@@ -27,15 +27,27 @@ const measure = (): void => {
         present.value = now;
     }
 };
+// Once a frame, in the frame that draws them: a computed style read as each strip changes made the browser work the whole
+// page's styles out again in the middle of whatever else was being drawn (up to 24ms a time as a page opened, 2026-12-22).
+let reading = 0;
+const read = (): void => {
+    reading ||= requestAnimationFrame(() => {
+        reading = 0;
+        measure();
+    });
+};
 let watcher: MutationObserver | undefined;
 onMounted(() => {
-    measure();
-    watcher = new MutationObserver(measure);
+    read();
+    watcher = new MutationObserver(read);
     if (root.value !== undefined) {
         watcher.observe(root.value, { childList: true, subtree: true, attributes: true, attributeFilter: [`class`, `style`, `hidden`] });
     }
 });
-onBeforeUnmount(() => watcher?.disconnect());
+onBeforeUnmount(() => {
+    watcher?.disconnect();
+    cancelAnimationFrame(reading);
+});
 
 const shown = computed(() => stripsDrawn(present.value, open.value));
 // Opened, the rest stay open until there is one strip or none left to fold again.

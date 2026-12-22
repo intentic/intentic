@@ -39,7 +39,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ pick: [later: SendLater]; clear: [] }>();
 
-const now = useNow(() => true);
+const now = useNow(true, 60_000);
 const hours = computed(() => hourChoices(now.value));
 // Where the hours cross midnight, so the grid can say "Tomorrow" once, above the first of them.
 const firstNextDay = computed(() => hours.value.findIndex((hour) => hour.nextDay));

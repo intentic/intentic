@@ -9,10 +9,9 @@ import {
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
 import { PRIVACY_LEAK_SOURCE_PREFIX } from "@intentic/sandbox-contract/schemas/privacy-leaks";
-import { Await, Button, formatDate, formatDateTime, Notice, Row, RowGroup, RowNote, SegmentedControl, SkeletonRows } from "@intentic/ui";
+import { Await, Button, Checkbox, formatDate, formatDateTime, Notice, Row, RowGroup, RowNote, SegmentedControl, SkeletonRows } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import Checkbox from "primevue/checkbox";
 import { computed, ref } from "vue";
 import { ledgerTime, withClass } from "./privacyShield";
 import PrivacyLeaks from "./PrivacyLeaks.vue";

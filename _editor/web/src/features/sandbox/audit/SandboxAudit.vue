@@ -9,6 +9,7 @@ import {
     Icon,
     type IconName,
     InfoHint,
+    ListFill,
     Notice,
     type NoticeModel,
     SectionHeader,
@@ -302,68 +303,70 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
                         <SectionHeader :label="day.label" :heading="3" density="dense" />
                     </div>
                     <div class="flex flex-col divide-y divide-line-subtle/50">
-                        <DisclosureRow
-                            v-for="entry in day.entries"
-                            :key="entry.key"
-                            density="compact"
-                            body="rail"
-                            :icon="actionIcon(entry.action)"
-                            :tone="rowTone(entry)"
-                            :open="opened === entry.key"
-                            @update:open="(open: boolean) => (opened = open ? entry.key : undefined)"
-                        >
-                            <template #title>
-                                <!-- The target claims no width of its own (`w-0 grow`): it fills what the action and the facts leave and is cut
-                                     first, so a long id never pushes who and when onto a second line. -->
-                                <span class="flex min-w-0 items-baseline gap-1.5 text-xs">
-                                    <span class="shrink-0 font-medium text-content">{{ actionTitle(entry.action) }}</span>
-                                    <span v-if="entry.target !== undefined" class="w-0 min-w-0 grow truncate font-normal text-muted" v-tooltip.top.overflow="entry.target">
-                                        {{ entry.target }}
+                        <ListFill :pitch="36">
+                            <DisclosureRow
+                                v-for="entry in day.entries"
+                                :key="entry.key"
+                                density="compact"
+                                body="rail"
+                                :icon="actionIcon(entry.action)"
+                                :tone="rowTone(entry)"
+                                :open="opened === entry.key"
+                                @update:open="(open: boolean) => (opened = open ? entry.key : undefined)"
+                            >
+                                <template #title>
+                                    <!-- The target claims no width of its own (`w-0 grow`): it fills what the action and the facts leave and is cut
+                                         first, so a long id never pushes who and when onto a second line. -->
+                                    <span class="flex min-w-0 items-baseline gap-1.5 text-xs">
+                                        <span class="shrink-0 font-medium text-content">{{ actionTitle(entry.action) }}</span>
+                                        <span v-if="entry.target !== undefined" class="w-0 min-w-0 grow truncate font-normal text-muted" v-tooltip.top.overflow="entry.target">
+                                            {{ entry.target }}
+                                        </span>
                                     </span>
-                                </span>
-                            </template>
-                            <template #meta>
-                                <StatusBadge v-if="outcomeBadge(entry) !== undefined" :variant="outcomeBadge(entry)!.variant" :label="outcomeBadge(entry)!.label" size="xs" />
-                                <span v-if="entry.records.length > 1" class="text-2xs tabular-nums text-subtle" v-tooltip.top="burstTip(entry)">
-                                    ×{{ entry.records.length }}
-                                </span>
-                                <span class="max-w-48 truncate text-2xs text-muted" v-tooltip.top.overflow="actorShort(entryActor(entry).actor)">
-                                    {{ actorShort(entryActor(entry).actor) }}<span v-if="entryActor(entry).others > 0" class="text-subtle"> +{{ entryActor(entry).others }}</span>
-                                </span>
-                                <span class="w-9 shrink-0 text-right text-2xs tabular-nums text-subtle" v-tooltip.top="formatTimestamp(entry.at)">
-                                    {{ formatClock(entry.at) }}
-                                </span>
-                            </template>
-                            <!-- What the record says, then each record the row stands for: when, who, and its seal. -->
-                            <template #below>
-                                <div class="flex flex-col gap-2 pb-1 text-2xs">
-                                    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-                                        <dt class="text-subtle">{{ t(`sandbox.sandboxAudit.action`) }}</dt>
-                                        <dd class="font-mono text-content">{{ entry.action }}</dd>
-                                        <template v-if="entry.target !== undefined">
-                                            <dt class="text-subtle">{{ t(`sandbox.sandboxAudit.target`) }}</dt>
-                                            <dd class="text-content [overflow-wrap:anywhere]">{{ entry.target }}</dd>
-                                        </template>
-                                        <template v-if="detailLines(entry).length > 0">
-                                            <dt class="text-subtle">{{ t(`sandbox.sandboxAudit.details`) }}</dt>
-                                            <dd class="font-mono text-content [overflow-wrap:anywhere]">
-                                                <div v-for="line in detailLines(entry)" :key="line">{{ line }}</div>
-                                            </dd>
-                                        </template>
-                                    </dl>
-                                    <ul class="flex flex-col gap-0.5 border-t border-line-subtle pt-2">
-                                        <li v-for="record in entry.records" :key="record.id" class="flex min-w-0 items-center gap-3">
-                                            <span class="shrink-0 tabular-nums text-subtle">{{ formatTimestamp(record.at) }}</span>
-                                            <span class="min-w-0 flex-1 truncate text-content" v-tooltip.top.overflow="actorLine(record.actor)">{{ actorLine(record.actor) }}</span>
-                                            <span class="flex shrink-0 items-center gap-1 font-mono text-subtle">
-                                                {{ t(`sandbox.sandboxAudit.hash`) }} {{ record.hash.slice(0, 8) }}…
-                                                <CopyButton :text="record.hash" />
-                                            </span>
-                                        </li>
-                                    </ul>
-                                </div>
-                            </template>
-                        </DisclosureRow>
+                                </template>
+                                <template #meta>
+                                    <StatusBadge v-if="outcomeBadge(entry) !== undefined" :variant="outcomeBadge(entry)!.variant" :label="outcomeBadge(entry)!.label" size="xs" />
+                                    <span v-if="entry.records.length > 1" class="text-2xs tabular-nums text-subtle" v-tooltip.top="burstTip(entry)">
+                                        ×{{ entry.records.length }}
+                                    </span>
+                                    <span class="max-w-48 truncate text-2xs text-muted" v-tooltip.top.overflow="actorShort(entryActor(entry).actor)">
+                                        {{ actorShort(entryActor(entry).actor) }}<span v-if="entryActor(entry).others > 0" class="text-subtle"> +{{ entryActor(entry).others }}</span>
+                                    </span>
+                                    <span class="w-9 shrink-0 text-right text-2xs tabular-nums text-subtle" v-tooltip.top="formatTimestamp(entry.at)">
+                                        {{ formatClock(entry.at) }}
+                                    </span>
+                                </template>
+                                <!-- What the record says, then each record the row stands for: when, who, and its seal. -->
+                                <template #below>
+                                    <div class="flex flex-col gap-2 pb-1 text-2xs">
+                                        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                                            <dt class="text-subtle">{{ t(`sandbox.sandboxAudit.action`) }}</dt>
+                                            <dd class="font-mono text-content">{{ entry.action }}</dd>
+                                            <template v-if="entry.target !== undefined">
+                                                <dt class="text-subtle">{{ t(`sandbox.sandboxAudit.target`) }}</dt>
+                                                <dd class="text-content [overflow-wrap:anywhere]">{{ entry.target }}</dd>
+                                            </template>
+                                            <template v-if="detailLines(entry).length > 0">
+                                                <dt class="text-subtle">{{ t(`sandbox.sandboxAudit.details`) }}</dt>
+                                                <dd class="font-mono text-content [overflow-wrap:anywhere]">
+                                                    <div v-for="line in detailLines(entry)" :key="line">{{ line }}</div>
+                                                </dd>
+                                            </template>
+                                        </dl>
+                                        <ul class="flex flex-col gap-0.5 border-t border-line-subtle pt-2">
+                                            <li v-for="record in entry.records" :key="record.id" class="flex min-w-0 items-center gap-3">
+                                                <span class="shrink-0 tabular-nums text-subtle">{{ formatTimestamp(record.at) }}</span>
+                                                <span class="min-w-0 flex-1 truncate text-content" v-tooltip.top.overflow="actorLine(record.actor)">{{ actorLine(record.actor) }}</span>
+                                                <span class="flex shrink-0 items-center gap-1 font-mono text-subtle">
+                                                    {{ t(`sandbox.sandboxAudit.hash`) }} {{ record.hash.slice(0, 8) }}…
+                                                    <CopyButton :text="record.hash" />
+                                                </span>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </template>
+                            </DisclosureRow>
+                        </ListFill>
                     </div>
                 </div>
                 <div v-if="hasOlder" class="flex justify-center border-t border-line-subtle px-4 py-2">

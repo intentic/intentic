@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import type { ArrivalHost, ArrivalPlan, ArrivalReport, AssistantSource } from "@intentic/sandbox-contract/state/arrival";
-import { Button, Code, NoticeStack, Row, RowNote, StatusBadge, ui, vAction } from "@intentic/ui";
+import { Button, Checkbox, Code, NoticeStack, Row, RowNote, StatusBadge, ToggleSwitch, ui, vAction } from "@intentic/ui";
 import type { NoticeModel } from "@intentic/ui/async";
-import Checkbox from "primevue/checkbox";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, onMounted, ref, watch } from "vue";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { sandboxRawUploadAnswer } from "../../../client/sandbox/sandboxRawUpload";

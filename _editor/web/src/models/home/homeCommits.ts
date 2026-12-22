@@ -101,6 +101,7 @@ export const useRevertedInHistory = (
     const { reachable } = useSandbox();
     const reads = useQueries(
         {
+            shallow: true,
             queries: computed(() =>
                 (commit()?.commits ?? []).map(({ repo }) => ({
                     ...historyRead(repo, at()),

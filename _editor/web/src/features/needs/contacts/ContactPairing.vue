@@ -2,12 +2,11 @@
      The press says what to pair and the card carries it out (NeedContactPairBody.vue), so it outlives this form. The slot is
      the card's other answer, beside the press. -->
 <script setup lang="ts">
-import { Notice, type NoticeModel, Picker, type PickerOption, ui } from "@intentic/ui";
+import { Notice, type NoticeModel, Picker, type PickerOption, ToggleSwitch, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { LINK_TURNS_PER_HOUR_DEFAULT, LINK_TURNS_PER_HOUR_MAX } from "@intentic/sandbox-contract/schemas/links";
 import type { S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";

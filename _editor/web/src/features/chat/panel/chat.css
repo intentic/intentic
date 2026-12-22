@@ -5,8 +5,8 @@
 /* Nothing pasted into or printed by a turn may set the width of the panel. */
     overflow-wrap: anywhere;
 }
-/* The warm-up pass (ChatPanel.warmTranscript): while the scroller holds this class nothing may be skipped. */
-.chat-realize .chat-message {
+/* The warm-up pass (useTranscriptWarmup.ts): a row wearing this is laid out for real, once, to learn its size. */
+.chat-message[data-realize] {
     content-visibility: visible;
 }
 /* A ROW THAT HOSTS A CONTROL IN THE GUTTER CANNOT BE PAINT-CONTAINED, and this is the rule that says so once instead of each control discovering it. */
@@ -1112,6 +1112,11 @@ button.chat-arrival-line:focus-visible {
         opacity: 0;
         translate: 0 var(--motion-rise);
     }
+}
+/* On a page that lists them (AsksView) they were there all along: a hundred rising together are a hundred layers and a
+   restyle of each on every frame of it. One opened there still rises, as it does over the composer. */
+.chat-dock-listed .chat-dock-row:not([data-ask-body]) {
+    transition: none;
 }
 .chat-dock-row[data-dock-tone="ask"] {
     --chat-dock-fill: color-mix(in oklab, var(--color-primary-500) 8%, var(--color-card));

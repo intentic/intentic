@@ -221,11 +221,26 @@ const changedSince = (origin: Pick<FleetAgent, "proof">, at: number): boolean =>
 const tallied = (tally: NonNullable<FleetAgent[`review`]>): Pick<CheckMarker, `state` | `findings` | `open`> =>
     tally.findings === 0 ? { state: `clean` } : { state: `findings`, findings: tally.findings, open: tally.open };
 
+// A fleet's fresh sessions by whose work they are on, sorted out once per fleet: every card drawn asks for its own, and
+// looking through the whole fleet for each was cards times conversations at every word the daemon sends (2026-12-22).
+const byOrigin = new WeakMap<readonly FleetAgent[], ReadonlyMap<string, readonly FleetAgent[]>>();
+const freshOn = (origin: FleetAgent, fleet: readonly FleetAgent[]): readonly FleetAgent[] => {
+    let sorted = byOrigin.get(fleet);
+    if (sorted === undefined) {
+        sorted = Map.groupBy(
+            fleet.filter((agent) => agent.fresh !== undefined),
+            (agent) => agent.fresh!.of,
+        );
+        byOrigin.set(fleet, sorted);
+    }
+    return sorted.get(origin.id) ?? [];
+};
+
 // The latest fresh session of this kind on the origin's work that has run at all (a first message still held says
 // nothing yet), as a marker.
 const freshCheck = (origin: FleetAgent, fleet: readonly FleetAgent[], kind: CheckKind): CheckMarker | undefined => {
-    const latest = fleet
-        .filter((agent) => agent.fresh?.of === origin.id && agent.fresh.kind === kind && agent.archivedAt === undefined)
+    const latest = freshOn(origin, fleet)
+        .filter((agent) => agent.fresh?.kind === kind && agent.archivedAt === undefined)
         .filter((agent) => turnWorking(agent) || (agent.turns ?? 0) > 0)
         .toSorted((a, b) => (b.fresh?.at ?? 0) - (a.fresh?.at ?? 0))[0];
     if (latest?.fresh === undefined) {

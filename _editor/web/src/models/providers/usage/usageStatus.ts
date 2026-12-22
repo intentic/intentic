@@ -17,9 +17,7 @@ import {
     refusalsForModel,
     refusalVerdict,
     type ServiceFacts,
-    serviceStates,
     SPENT_UTILIZATION,
-    standingOver,
     usageAt,
 } from "@intentic/sandbox-contract/models/plan-pools";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
@@ -27,8 +25,8 @@ import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catal
 import { formatWhen, timeAgo } from "@intentic/ui/format";
 import { sandboxNow } from "../../agent-status/sandboxClock";
 import { t } from "@intentic/ui/i18n";
-import { type AccountFacts, accountFacts, factsOf, freshest, providerFacts, refusalsOf, routedAccountFacts, withRow } from "../capacity/doorFacts";
-import { heldAlike, type ProviderJudgement, judgementsAt } from "../capacity/providerJudgement";
+import { type AccountFacts, accountFacts, factsOf, freshest, providerFacts, refusalsOf, routedAccountFacts } from "../capacity/doorFacts";
+import { heldAlike, judgementOf, type ProviderJudgement, judgementsAt, standingOn, stateHolding } from "../capacity/providerJudgement";
 import { verdictNow } from "../capacity/verdictClock";
 import { bindingPool, type PlanLimitPool, usagePools } from "./usagePools";
 
@@ -78,10 +76,8 @@ const TIGHT_PERCENT = 75;
 // picks which pool a refusal naming none pins. The reading is taken as it stands now (usageAt), as the rule takes it: a
 // window past its reset draws lapsed, never at the figure it was last read at.
 export const liveUsage = (provider: AgentProvider, account: string, attached?: AccountUsage, model?: ModelRef, now: number = verdictNow()): AccountUsage | undefined => {
-    const at = sandboxNow(now);
-    const usage = usageAt(freshest(provider, account, attached), at);
-    const standing = standingOver(withRow(providerFacts(provider), account, { usage }), refusalsOf(provider), at);
-    return judgedReading(usage, standing(account), model);
+    const held = freshest(provider, account, attached);
+    return judgedReading(usageAt(held, sandboxNow(now)), standingOn(provider, account, held, now), model);
 };
 
 // Same as liveUsage, for a caller holding only an account id (composer chip, picker rows, a refused-turn
@@ -266,10 +262,8 @@ export interface PlanLimitRow {
  * a computed asking here is asked again when the clock alone would move the answer; the rule is asked at the sandbox's
  * reading of it (sandboxNow), since every instant it weighs (a reset, a refusal, a bench) is the sandbox's.
  */
-export const accountState = (provider: AgentProvider, facts: AccountFacts, model?: ModelRef, now: number = verdictNow()): AccountState => {
-    const judged = withRow(providerFacts(provider), facts.account, factsOf(provider, facts));
-    return serviceStates(judged, refusalsOf(provider), model, sandboxNow(now)).get(facts.account) ?? { kind: `unknown` };
-};
+export const accountState = (provider: AgentProvider, facts: AccountFacts, model?: ModelRef, now: number = verdictNow()): AccountState =>
+    stateHolding(provider, factsOf(provider, facts), model, now);
 
 /**
  * What a provider's accounts can serve of one model together (fleetCapacity), or of anything with no model named, the
@@ -279,7 +273,7 @@ export const accountState = (provider: AgentProvider, facts: AccountFacts, model
 // `usable` narrows the accounts asked to the ones a turn may run on (aiReach.ts), as the daemon narrows a person's turn,
 // after judging them all: which plans include the model is read across the whole provider (plan-pools.ts serviceStates).
 export const modelCapacity = (provider: AgentProvider, model: ModelRef | undefined, now = verdictNow(), usable = (_account: string) => true): FleetCapacity =>
-    fleetOf(providerFacts(provider).filter((facts) => usable(facts.account)), serviceStates(providerFacts(provider), refusalsOf(provider), model, sandboxNow(now)));
+    fleetOf(judgementOf(provider, now).facts.filter((facts) => usable(facts.account)), judgementOf(provider, now).statesFor(model));
 
 // Common shape a row is built from: the daemon's facts, its label/identity. Named fields, not positionals — label and
 // identity are both strings and easy to swap by accident.
@@ -318,7 +312,7 @@ const planLimitRow = (provider: AgentProvider, source: PlanLimitSource, now: num
         stale: usage !== undefined && isStale(usage),
         readable: reportsPlanLimits(provider),
         routed: source.routed,
-        state: shared ? (judgement.states.get(account) ?? { kind: `unknown` }) : accountState(provider, source.facts, undefined, now),
+        state: shared ? (judgement.statesFor().get(account) ?? { kind: `unknown` }) : accountState(provider, source.facts, undefined, now),
         facts,
     };
 };
@@ -331,7 +325,7 @@ export const planLimitRows = (
     now: number = verdictNow(),
 ): PlanLimitRow[] => {
     // Native and routed accounts of one provider are one list to the rule, so they share its one judgement.
-    const judgementOf = judgementsAt(now);
+    const judged = judgementsAt(now);
     return [
         ...Object.entries(native).flatMap(([provider, accounts]) =>
             accounts.map((account) =>
@@ -345,7 +339,7 @@ export const planLimitRows = (
                         routed: false,
                     },
                     now,
-                    judgementOf(provider),
+                    judged(provider),
                 ),
             ),
         ),
@@ -356,7 +350,7 @@ export const planLimitRows = (
                     provider,
                     { facts: routedAccountFacts(account), label: account.label, identity: undefined, routed: true },
                     now,
-                    judgementOf(provider),
+                    judged(provider),
                 ),
             ),
         ),

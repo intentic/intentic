@@ -285,9 +285,11 @@ export const cooldownRefusals = (facts: ServiceFacts, now: number): ProviderRefu
  */
 export const standingOver = (accounts: readonly ServiceFacts[], refusals: RefusalsOnFile, now: number): ((account: string) => RefusalsOnFile) => {
     const current = accounts.map((facts) => factsAt(facts, now));
-    const live = refusals.filter((refusal) => refusalVerdict(refusal, current, now) !== "gone");
+    const byAccount = new Map(current.map((facts) => [facts.account, facts] as const));
+    // One naming an account the provider no longer lists is `gone` (refusalVerdict), whatever its reading said.
+    const live = refusals.filter((refusal) => refusal.account === undefined || current.length === 0 || byAccount.has(refusal.account));
     return (account) => {
-        const facts = current.find((entry) => entry.account === account) ?? { account };
+        const facts = byAccount.get(account) ?? { account };
         const filed = live
             .filter((refusal) => (refusal.account ?? account) === account && verdictOn(refusal, facts, current.length, now) === "standing")
             .map((refusal) => unstampedPast(refusal, now));

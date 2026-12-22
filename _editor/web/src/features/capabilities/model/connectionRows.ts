@@ -89,8 +89,8 @@ export const deviceConnectionRow = (tile: CatalogTile, device: DeviceConnection)
 });
 
 // Numbered names in the order a person counts them: `x-brand2` before `x-brand10`.
-const byName = (left: { readonly id: string }, right: { readonly id: string }): number =>
-    left.id.localeCompare(right.id, undefined, { numeric: true });
+const counted = new Intl.Collator(undefined, { numeric: true });
+const byName = (left: { readonly id: string }, right: { readonly id: string }): number => counted.compare(left.id, right.id);
 
 // In the catalog's own order, tile by tile, so one service's accounts stand together and a connection keeps its place
 // whatever its state. A synced machine sits with the tile that would connect it; one whose tile this sandbox lacks is

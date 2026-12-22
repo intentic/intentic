@@ -41,7 +41,7 @@ export interface CapabilityConnectionGroup {
 </script>
 
 <script setup lang="ts">
-import { Section, StatusBadge, toneDot } from "@intentic/ui";
+import { ListFill, Section, StatusBadge, toneDot } from "@intentic/ui";
 import CatalogTile from "../../../../components/catalog/CatalogTile.vue";
 import { capitalized } from "../secrets/secretFacts";
 
@@ -82,35 +82,37 @@ const lineOf = (row: CapabilityConnection): string =>
             <!-- Under the catalog's own headings, in its order. -->
             <Section v-for="group in groups" :key="group.label" :label="group.label" class="min-w-0" :class="spanOf(group).section">
                 <div class="grid grid-cols-1 gap-2" :class="spanOf(group).grid">
-                    <CatalogTile
-                        v-for="row in group.rows"
-                        :key="`${row.entryId}:${row.id}`"
-                        :name="row.title"
-                        :logo="row.logo"
-                        :favicon="icons.get(row.id)"
-                        :icon="row.icon"
-                        :idle="resting(row)"
-                        @click="emit(`open`, row.entryId, row.id)"
-                    >
-                        <!-- A dot for the state, as the connection's own row on its tile wears it; its word shows only where it is not fine. -->
-                        <template v-if="!group.attention" #marks>
-                            <span
-                                :class="toneDot(row.tone, `h-1.5 w-1.5 shrink-0 rounded-full`)"
-                                role="img"
-                                :aria-label="row.state"
-                                v-tooltip.top="capitalized(row.state)"
-                            />
-                        </template>
-                        <template #description>
-                            <!-- One line, so a tile that waits is as tall as one that works: the daemon's sentence is on hover. -->
-                            <span v-if="group.attention" v-tooltip.bottom="row.note && capitalized(row.note)" class="block truncate">
-                                <StatusBadge :variant="row.tone" size="xs" :label="row.state" /><template v-if="row.code">
-                                    · <span class="font-mono font-semibold tracking-widest text-content">{{ row.code }}</span></template
-                                ><template v-else-if="row.tell"> · {{ bare(row.tell) }}</template>
-                            </span>
-                            <span v-else v-tooltip.overflow="lineOf(row)" class="block truncate">{{ lineOf(row) }}</span>
-                        </template>
-                    </CatalogTile>
+                    <ListFill :pitch="52">
+                        <CatalogTile
+                            v-for="row in group.rows"
+                            :key="`${row.entryId}:${row.id}`"
+                            :name="row.title"
+                            :logo="row.logo"
+                            :favicon="icons.get(row.id)"
+                            :icon="row.icon"
+                            :idle="resting(row)"
+                            @click="emit(`open`, row.entryId, row.id)"
+                        >
+                            <!-- A dot for the state, as the connection's own row on its tile wears it; its word shows only where it is not fine. -->
+                            <template v-if="!group.attention" #marks>
+                                <span
+                                    :class="toneDot(row.tone, `h-1.5 w-1.5 shrink-0 rounded-full`)"
+                                    role="img"
+                                    :aria-label="row.state"
+                                    v-tooltip.top="capitalized(row.state)"
+                                />
+                            </template>
+                            <template #description>
+                                <!-- One line, so a tile that waits is as tall as one that works: the daemon's sentence is on hover. -->
+                                <span v-if="group.attention" v-tooltip.bottom="row.note && capitalized(row.note)" class="block truncate">
+                                    <StatusBadge :variant="row.tone" size="xs" :label="row.state" /><template v-if="row.code">
+                                        · <span class="font-mono font-semibold tracking-widest text-content">{{ row.code }}</span></template
+                                    ><template v-else-if="row.tell"> · {{ bare(row.tell) }}</template>
+                                </span>
+                                <span v-else v-tooltip.overflow="lineOf(row)" class="block truncate">{{ lineOf(row) }}</span>
+                            </template>
+                        </CatalogTile>
+                    </ListFill>
                 </div>
             </Section>
         </div>

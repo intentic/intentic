@@ -177,7 +177,7 @@ const { sessions: subagents } = useSubagentRoster();
 provide(CHAT_SURFACE, paneSurface(() => props.conversation, useRouter(), () => subagents.value));
 
 const { composerCap, grow } = useComposerSize({ scroller, footer, input });
-const { pin, realizing } = usePaneScroll({
+const { pin } = usePaneScroll({
     scroller,
     content,
     conversationId: () => props.conversation.conversationId,
@@ -538,13 +538,13 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <!-- One scroller for the transcript and the composer under it, so the composer's height is reserved by layout, not measured back into it. -->
         <!-- The gap below the composer is the footer's own padding, inside the scroller: a margin outside it cut the composer's shadow off flat at the card's
              edge. On a desktop it runs 8px on under the status bar (ChatPaneStatus's `-mt-2`), since the shadow reaches ~22px down. -->
-        <!-- `.chat-scroller` is the IntersectionObserver root each prompt uses to tell if it's pinned. -->
+        <!-- `.chat-scroller` is the IntersectionObserver root each prompt uses to tell if it's pinned. Never a flex column growing inside another, whose layout Chromium cannot reuse: one key typed laid out all 214 rows of a long chat again (2026-12-22). -->
         <div
             ref="scroller"
-            class="chat-scroller flex flex-1 flex-col"
-            :class="[strip ? 'overflow-visible' : 'overflow-x-hidden overflow-y-auto', { 'chat-realize': realizing }]"
+            class="chat-scroller flex-1"
+            :class="strip ? 'overflow-visible' : 'overflow-x-hidden overflow-y-auto'"
         >
-            <div ref="content" class="flex min-w-0 flex-1 flex-col">
+            <div ref="content" class="flex min-h-full min-w-0 flex-col">
                 <!-- The scratch pad withholds the turns, so no message component mounts and the scroller shrinks to the composer. -->
                 <ChatPaneTurns v-if="!strip">
                     <template #empty>

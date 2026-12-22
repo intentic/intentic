@@ -31,6 +31,17 @@ const whenIdle = (fallbackMs: number): Promise<void> =>
         }
     });
 
+// THE CODE FACE COMES BEFORE THE FIRST PRESS THAT NEEDS IT. A face is fetched when something first asks for it, and the
+// moment it lands every line on the page is laid out again: opening the first view that draws a path or a command cost
+// 60-90ms of layout on top of the view, and its words changed shape under the reader (2026-12-22). Asked for while the
+// page is idle, it is there already. The prose face needs none of this: the page asks for it as it opens (index.html).
+const CODE_FACE = `1em "JetBrains Mono"`;
+const warmCodeFace = async (): Promise<void> => {
+    if (`fonts` in document) {
+        await document.fonts.load(CODE_FACE);
+    }
+};
+
 // ONE VIEW PER IDLE MOMENT, not the whole table in one go. Each view's chunk is evaluated when it lands, and right after
 // a reload the walk used to take the first idle moment and keep it: a dev server answered ~1,000 module requests for it
 // in the seconds the reader was starting to work, and production evaluated chunk after chunk on the same thread their
@@ -60,5 +71,10 @@ export const prefetchViewsAtIdle = (extra: readonly ViewLoader[] = []): void => 
         return;
     }
     started = true;
+    void whenIdle(FIRST_FALLBACK_MS)
+        .then(warmCodeFace)
+        .catch(() => {
+            // allow(silent-catch): not to be had now: whatever draws in it asks again, and the system's own stands in until then.
+        });
     void walk(extra);
 };

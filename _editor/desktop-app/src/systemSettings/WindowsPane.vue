@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { Button, DisclosureRow, RowGroup, RowNote } from "@intentic/ui";
+import { Button, DisclosureRow, RowGroup, RowNote, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, watch } from "vue";
 import {
     allowWindows,

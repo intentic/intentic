@@ -24,13 +24,23 @@ const offsetOf = (zone: string): string =>
         .find((part) => part.type === `timeZoneName`)?.value ?? ``;
 const named = (zone: string): string => zone.replace(/_/g, ` `);
 
+// Read off a zone only where its row is drawn or searched: a formatter for every one of the 418 was 45ms of every form
+// that shows this picker closed.
+const EVERY_ZONE = ZONES.map((zone) => ({
+    value: zone,
+    label: named(zone),
+    get description(): string {
+        return offsetOf(zone);
+    },
+}));
+
 const options = computed<readonly PickerGroup[]>(() => {
     const reader = localZone();
     // The reader's own clock, offered by name only where it is not the sandbox's: two rows meaning one clock are noise.
     const yours = sameClock(reader, props.sandboxZone) ? [] : [{ value: reader, label: t(`zonePicker.yours`), description: named(reader) }];
     return [
         { options: [{ value: ``, label: t(`zonePicker.sandbox`), description: named(props.sandboxZone) }, ...yours] },
-        { label: t(`zonePicker.every`), options: ZONES.map((zone) => ({ value: zone, label: named(zone), description: offsetOf(zone) })) },
+        { label: t(`zonePicker.every`), options: EVERY_ZONE },
     ];
 });
 </script>

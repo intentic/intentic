@@ -230,3 +230,30 @@ it(`remeasures when the content grows, and lets go of everything with its last p
     scroller.dispatchEvent(new Event(`scroll`));
     expect(prompt.said).toHaveLength(before);
 });
+
+// A turn is restyled by every write of `--chat-pin`, and only what sticks under a stuck prompt reads it.
+it(`tells a turn what its prompt covers once it sticks, at one line, and not again as it lets go`, async () => {
+    const scroller = scrollerAt(100);
+    const first = promptAt(scroller, { top: 90, height: 80 });
+    const second = promptAt(scroller, { top: 400, height: 80 });
+    pinPrompt(scroller, first);
+    pinPrompt(scroller, second);
+    await settle();
+    expect(second.host.style.getPropertyValue(`--chat-pin`)).toBe(``);
+
+    first.element.classList.add(`chat-prompt-pinned`);
+    first.box.height = 30;
+    resizes[0]!.callback([{ target: first.element }]);
+    expect(first.host.style.getPropertyValue(`--chat-pin`)).toBe(`29px`);
+
+    // The next to stick has not drawn its one line yet, and is told it all the same.
+    second.box.top = 90;
+    scroller.dispatchEvent(new Event(`scroll`));
+    expect(second.host.style.getPropertyValue(`--chat-pin`)).toBe(`29px`);
+
+    first.element.classList.remove(`chat-prompt-pinned`);
+    first.box.height = 80;
+    first.box.top = 300;
+    resizes[0]!.callback([{ target: first.element }]);
+    expect(first.host.style.getPropertyValue(`--chat-pin`)).toBe(`29px`);
+});

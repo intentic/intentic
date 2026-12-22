@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Button, Row, RowGroup } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Button, Row, RowGroup, ToggleSwitch } from "@intentic/ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { usePushNotifications } from "../../workbench/push/usePushNotifications";
 import { type Chime, playChime } from "../../workbench/browser-tab/chimes";

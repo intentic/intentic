@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Button, Modal, Row, RowGroup } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Button, Modal, Row, RowGroup, ToggleSwitch } from "@intentic/ui";
 import { ref, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
 

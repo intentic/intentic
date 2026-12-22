@@ -3,6 +3,7 @@ import { type BuiltInRoleId, isBuiltInRole, type Role, RoleConflictSchema, type 
 import {
     Await,
     Button,
+    ToggleSwitch,
     ui,
     ConfirmDialog,
     InlineRename,
@@ -15,7 +16,6 @@ import {
     Section,
 } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import RoleSelector from "./RoleSelector.vue";

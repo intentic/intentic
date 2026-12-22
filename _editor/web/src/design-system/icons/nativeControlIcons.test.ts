@@ -1,9 +1,9 @@
 import "@intentic/testing/dom";
 import { type App, type Component, createApp, h, nextTick } from "vue";
-import Checkbox from "primevue/checkbox";
 import Dialog from "primevue/dialog";
 import Drawer from "primevue/drawer";
 import Button from "primevue/button";
+import Checkbox from "../../../../ui/src/components/forms/Checkbox.vue";
 import { installUi } from "../../../../ui/src/plugin.js";
 import { ICONS, type IconName } from "../../../../ui/src/icons/iconSets.js";
 

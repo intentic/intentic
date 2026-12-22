@@ -1,4 +1,5 @@
-import { type ComponentPublicInstance, nextTick, onBeforeUnmount, type Ref, ref, watch } from "vue";
+import { fillClock, nextStep } from "@intentic/ui";
+import { nextTick, type Ref, ref, watch } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
 import { fadeIn } from "./cornerFit";
 import type { LaneGroup } from "./laneGroups";
@@ -14,25 +15,14 @@ import type { LaneGroup } from "./laneGroups";
 
 // More cards than this arriving together are filled in; fewer simply mount.
 const BURST = 12;
-// How many cards a step first tries, and how many of those drawn are measured for the height of one.
-const FIRST_STEP = 2;
+// How many of the cards drawn are measured for the height of one.
 const SAMPLE = 8;
-// What one step may cost the main thread (ms), and how many cards it may grow to where they are cheap.
-const STEP_BUDGET_MS = 6;
+// How many cards a step may grow to where they are cheap.
 const STEP_MOST = 8;
-// The least a step draws while the spacer is in sight (the reader threw the scrollbar to the end): blank lane costs more
-// than a long frame.
-const SIGHT_STEP = 4;
-// How long the rest waits for the lane's own motion (Usage left folding, the cards given back fading in: 220-240ms).
-const SETTLE_MS = 260;
-// The longest a busy page may hold a step back.
-const IDLE_WAIT_MS = 100;
+// How many a step first tries.
+const FIRST_STEP = 2;
 // A card and its gap (px), until one is drawn to measure.
 const PITCH_PX = 104;
-
-/** The next step's size, off what the last one cost: half when it overran, one more when it did not. */
-export const nextStep = (size: number, tookMs: number): number =>
-    tookMs > STEP_BUDGET_MS ? Math.max(1, Math.floor(size / 2)) : Math.min(STEP_MOST, size + 1);
 
 export interface LaneFillHost {
     readonly board: Readonly<Ref<HTMLElement | undefined>>;
@@ -63,81 +53,6 @@ const roomFor = (lane: HTMLElement | null | undefined): { readonly pitch: number
     return countTo(first[1].top, (Math.max(...boxes.map(([, box]) => box.bottom)) - first[1].top + gap) / boxes.length);
 };
 
-// When the next step runs: once the lane's motion is done and the page is idle, or on the next frame wherever the spacer
-// is in sight. The spacer is handed over by a function ref, as it is drawn in a loop over the lanes.
-const stepClock = (step: () => void) => {
-    let spacer: HTMLElement | undefined;
-    let sight: IntersectionObserver | undefined;
-    let settled = 0;
-    let pending: (() => void) | undefined;
-
-    const cancel = (): void => {
-        pending?.();
-        pending = undefined;
-    };
-    const run = (): void => {
-        pending = undefined;
-        step();
-    };
-    const inSight = (): boolean => spacer !== undefined && spacer.getBoundingClientRect().top < globalThis.innerHeight;
-    const onIdle = (): void => {
-        // Safari has none; a short timeout still lets a frame through between two steps.
-        if (`requestIdleCallback` in globalThis) {
-            const id = requestIdleCallback(run, { timeout: IDLE_WAIT_MS });
-            pending = () => cancelIdleCallback(id);
-        } else {
-            const id = setTimeout(run, 16);
-            pending = () => clearTimeout(id);
-        }
-    };
-    const next = (): void => {
-        cancel();
-        const wait = settled - performance.now();
-        if (inSight()) {
-            const id = requestAnimationFrame(run);
-            pending = () => cancelAnimationFrame(id);
-        } else if (wait > 0) {
-            const id = setTimeout(onIdle, wait);
-            pending = () => clearTimeout(id);
-        } else {
-            onIdle();
-        }
-    };
-    // Called on every render of the lane, with the same element while there is one.
-    const attach = (el: Element | ComponentPublicInstance | null): void => {
-        const now = el instanceof HTMLElement ? el : undefined;
-        if (now === spacer) {
-            return;
-        }
-        spacer = now;
-        sight?.disconnect();
-        if (now === undefined || typeof IntersectionObserver === `undefined`) {
-            return;
-        }
-        // The reader scrolled into the part not drawn yet: the step waiting its turn runs on the next frame instead.
-        sight ??= new IntersectionObserver((entries) => {
-            if (pending !== undefined && entries.at(-1)?.isIntersecting === true) {
-                next();
-            }
-        });
-        sight.observe(now);
-    };
-    onBeforeUnmount(() => {
-        cancel();
-        sight?.disconnect();
-    });
-    return {
-        attach,
-        inSight,
-        next,
-        cancel,
-        /** The lane starts moving now, and what is out of sight waits until it is done. */
-        moving: (): void => {
-            settled = performance.now() + SETTLE_MS;
-        },
-    };
-};
-
 export const useLaneFill = ({ board, lanes, view, reveal }: LaneFillHost) => {
     const lane = (): HTMLElement | null | undefined => board.value?.querySelector<HTMLElement>(`[data-lane="finished"]`);
     // How many of the lane's cards are drawn; unbounded at rest.
@@ -153,17 +68,17 @@ export const useLaneFill = ({ board, lanes, view, reveal }: LaneFillHost) => {
         const added = unitsOf(lane()).slice(from, limit.value);
         fadeIn(added.filter((unit) => unit.style.display !== `none` && unit.getBoundingClientRect().top < globalThis.innerHeight));
     };
-    const clock = stepClock(() => {
+    const clock = fillClock(() => {
         const from = limit.value;
         const started = performance.now();
-        const to = from + (clock.inSight() ? Math.max(size, SIGHT_STEP) : size);
+        const to = from + clock.stepOf(size);
         if (to >= held()) {
             finish();
         } else {
             limit.value = to;
         }
         void nextTick(() => {
-            size = nextStep(to - from, performance.now() - started);
+            size = nextStep(to - from, performance.now() - started, STEP_MOST);
             showNew(from);
             if (limit.value !== Number.POSITIVE_INFINITY) {
                 clock.next();

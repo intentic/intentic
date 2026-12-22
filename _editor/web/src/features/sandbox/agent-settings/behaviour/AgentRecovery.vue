@@ -3,8 +3,7 @@ import { HANDOFF_MODES, type LimitHandoff } from "@intentic/sandbox-contract/sch
 import { turnBreaksOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { MemoryKillPolicy, ModeBreak, TurnBreak, TurnBreakOverrides, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
-import { Notice, Row, RowGroup, RowNote, SegmentedControl } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Notice, Row, RowGroup, RowNote, SegmentedControl, ToggleSwitch } from "@intentic/ui";
 import { computed } from "vue";
 import { breakAnswers, breakLabel } from "../../../../models/conversations/endings/turnBreak";
 import { handoffLabel } from "../../../../models/conversations/endings/handoffChoice";

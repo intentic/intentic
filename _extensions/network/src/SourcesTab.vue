@@ -24,7 +24,7 @@ const emit = defineEmits<{
     starter: [];
     save: [values: Partial<Settings>];
 }>();
-const now = useNow();
+const now = useNow(true, 60_000);
 
 const kind = ref<Source[`kind`]>(`rss`);
 const address = ref(``);

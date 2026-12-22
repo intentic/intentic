@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { AI_LITERACY_TEXT, AiLiteracyLocaleSchema } from "@intentic/sandbox-contract/schemas/ai-literacy";
-import { Button, Notice, Row, RowNote, ui } from "@intentic/ui";
+import { Button, Notice, Row, RowNote, ToggleSwitch, ui } from "@intentic/ui";
 import { formatDateTime } from "@intentic/ui/format";
 import { activeLocale, useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, watch } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { Button, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Button, Row, RowGroup, RowNote, ToggleSwitch } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { useTier } from "../../client/sandbox/useTier";
 import { useWakeListener } from "../../models/voice/useWakeListener";

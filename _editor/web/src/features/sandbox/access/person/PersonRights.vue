@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { AgentAccess, ManageRight } from "@intentic/sandbox-contract/schemas/members";
-import { Section } from "@intentic/ui";
+import { Section, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, useId } from "vue";
 import { rightsFor, rightsOffered } from "../accessGrant";
 

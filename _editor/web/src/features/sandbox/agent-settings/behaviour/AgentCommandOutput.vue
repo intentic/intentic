@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { formatTokens, Notice, Row, RowGroup, RowNote, timeAgo, Verdict } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { formatTokens, Notice, Row, RowGroup, RowNote, timeAgo, ToggleSwitch, Verdict } from "@intentic/ui";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { useSavings } from "../../usage/useSavings";

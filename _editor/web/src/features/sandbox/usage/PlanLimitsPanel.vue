@@ -6,7 +6,7 @@ import { Await, Card, SearchBar, Section, type Tip, ui } from "@intentic/ui";
 import { computed, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
-import { accountsLoaded, providerAccounts, translatorAccounts } from "../../../models/providers/providerAccounts";
+import { accountsLoaded } from "../../../models/providers/providerAccounts";
 import { refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
 import {
     accountFixLabel,
@@ -26,12 +26,12 @@ import {
     planLimitBandTone,
     planLimitGroups,
     type PlanLimitRow,
-    planLimitRows,
     planLimitSummary,
     poolGroups,
     remainingFigure,
     usageTone,
 } from "../../../models/providers/usage/usageStatus";
+import { planRows } from "../../../models/providers/usage/planRows";
 import { poolResetNote } from "../../../models/providers/usage/usageNotes";
 import { poolPace } from "../../../models/providers/capacity/usagePace";
 import PaceMark from "../../../parts/providers/PaceMark.vue";
@@ -59,17 +59,16 @@ const t = useT();
 
 onMounted(() => void refreshConnections());
 
-const rows = computed(() => planLimitRows(providerAccounts.value, translatorAccounts.value));
 // A module-level flag, not a query, read as one: the lists are waited for until a real read has landed.
 const accounts = useLoaded(() => ({
-    data: accountsLoaded.value ? rows.value : undefined,
+    data: accountsLoaded.value ? planRows.value : undefined,
     error: undefined,
     fetching: false,
     wanted: true,
     retry: () => void refreshConnections(),
 }));
-const groups = computed(() => planLimitGroups(rows.value));
-const summary = computed(() => planLimitSummary(rows.value));
+const groups = computed(() => planLimitGroups(planRows.value));
+const summary = computed(() => planLimitSummary(planRows.value));
 
 // capacity
 
@@ -215,7 +214,7 @@ const openRoster = (provider: string): void => {
 const roster = computed(() => {
     const query = rosterQuery.value.trim().toLowerCase();
     return (
-        rows.value
+        planRows.value
             .filter(
                 (row) =>
                     (rosterProvider.value === undefined || row.provider === rosterProvider.value) &&
@@ -236,7 +235,7 @@ const roster = computed(() => {
 
         <!-- `@container` over the section: the columns follow the panel's width, not the window's. -->
         <!-- Unlabelled: the part of the Usage tab it fills is named for it. -->
-        <Section v-if="rows.length > 0" id="accounts" class="@container">
+        <Section v-if="planRows.length > 0" id="accounts" class="@container">
 
             <div class="flex flex-col gap-3">
                 <!-- Summary first in the document, so it is read first and stacks on top when narrow; wide, it takes the

@@ -36,7 +36,7 @@ const { item, source, position, size } = defineProps<{
     size: number;
 }>();
 const emit = defineEmits<{ envelope: []; topic: [label: string] }>();
-const now = useNow();
+const now = useNow(true, 60_000);
 
 const shown = computed(() => present(item, source));
 const body = computed(() => variantOf(shown.value));

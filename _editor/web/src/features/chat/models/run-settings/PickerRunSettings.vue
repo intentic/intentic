@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { SectionHeader } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { SectionHeader, ToggleSwitch } from "@intentic/ui";
 import { computed, toRef } from "vue";
 import { type RunSettingsPatch, usePickerRunSettings } from "../../../../models/providers/pickerRunSettings";
 import EffortMeter from "../../composer/EffortMeter.vue";

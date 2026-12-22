@@ -118,7 +118,7 @@ watch(
 
 const scroller = ref<HTMLElement | null>(null);
 const content = ref<HTMLElement | null>(null);
-const { pin, realizing } = usePaneScroll({
+const { pin } = usePaneScroll({
     scroller,
     content,
     conversationId: () => record.conversationId,
@@ -203,8 +203,9 @@ const takeFocus = (): void => {
         >
             <Icon name="times" class="text-2xs" />
         </button>
-        <div ref="scroller" class="chat-scroller flex flex-1 flex-col overflow-x-hidden overflow-y-auto" :class="{ 'chat-realize': realizing }">
-            <div ref="content" class="flex min-w-0 flex-1 flex-col">
+        <!-- A block around a column as tall as it at least, for the reason ChatPane's scroller is one. -->
+        <div ref="scroller" class="chat-scroller flex-1 overflow-x-hidden overflow-y-auto">
+            <div ref="content" class="flex min-h-full min-w-0 flex-col">
                 <ChatPaneTurns subagent>
                     <template #empty>
                         <p

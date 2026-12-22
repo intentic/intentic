@@ -43,7 +43,13 @@ const days = computed(() => byDay(episodes, Date.now()));
                         <!-- The kit's header, pinned over the card it lies on; no count beside it, since the rows under it are the tally. -->
                         <SectionHeader :label="day.label" density="dense" class="sticky top-0 z-1 bg-card px-4 py-2" />
                         <div class="flex flex-col divide-y divide-line-subtle/50">
-                            <EpisodeRow v-for="episode in day.episodes" :key="episode.key" :episode="episode" />
+                            <!-- A row out of sight is not styled or laid out until it is scrolled to: a month is hundreds of them. -->
+                            <EpisodeRow
+                                v-for="episode in day.episodes"
+                                :key="episode.key"
+                                :episode="episode"
+                                style="contain-intrinsic-size: auto 2.5rem; content-visibility: auto"
+                            />
                         </div>
                     </div>
                 </template>

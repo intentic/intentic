@@ -5,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { ProcedureOutput } from "../../../../client/sandbox/sandboxRpc";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
-import { useKeyrings, useTypeInto } from "./useKeyrings";
+import { useKeyringList, useTypeInto } from "./useKeyrings";
 
 // The owner's Type into…: this one secret typed into whatever has focus on one of their computers, through its keyring,
 // after a countdown that leaves time to put the cursor there. The countdown runs on that computer (the route waits it
@@ -19,7 +19,7 @@ const t = useT();
 
 const { row } = defineProps<{ row: SecretRow }>();
 
-const { online } = useKeyrings();
+const { online } = useKeyringList();
 const { typeInto } = useTypeInto();
 
 // Three seconds by default: enough to click into a window, short enough that focus has not wandered off again.

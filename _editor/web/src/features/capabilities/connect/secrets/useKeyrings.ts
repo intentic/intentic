@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
+import { sharedRead } from "../../../../lib/queries/sharedRead";
 import { rpcKey } from "../../../../lib/queryKeys";
 
 // The keyrings on the owner's computers this sandbox can reach: where a secret can be kept instead of here, and where
@@ -30,6 +31,12 @@ export function useKeyrings() {
         pair,
     };
 }
+
+/** Those computers and which of them answer now, read once between every row that offers one. */
+export const useKeyringList = sharedRead(() => {
+    const { keyrings, online } = useKeyrings();
+    return { keyrings, online };
+});
 
 // The owner's Type into…: one secret typed into whatever has focus on one of their computers. Its last use moves, so the
 // inventory is read again however it ended.

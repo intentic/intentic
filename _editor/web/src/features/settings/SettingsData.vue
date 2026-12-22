@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Button, Notice, Row, RowGroup } from "@intentic/ui";
-import ToggleSwitch from "primevue/toggleswitch";
+import { Button, Notice, Row, RowGroup, ToggleSwitch } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { analyticsAvailable, analyticsChoice, chooseAnalytics } from "../../app/analyticsConsent";
 import { leaveAfterSignOut } from "../../app/environments/afterSignOut";

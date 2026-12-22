@@ -33,7 +33,6 @@
         "@intentic/ui": "workspace:*",
         "@tauri-apps/api": "catalog:",
         "@tauri-apps/plugin-dialog": "catalog:",
-        "primevue": "catalog:",
         "vue": "catalog:",
         "vue-router": "catalog:",
         "zod": "catalog:"

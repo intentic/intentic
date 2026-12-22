@@ -31,6 +31,7 @@ class Loop {
     }
 }
 
+const FRAME_MS = 20;
 const animations: Loop[] = [];
 
 const loop = ({ css, iterations = Infinity, timeline = clock }: { css: boolean; iterations?: number; timeline?: object }): Loop => {
@@ -157,7 +158,21 @@ describe(`installMotionRest`, () => {
         const late = loop({ css: true });
 
         document.dispatchEvent(new Event(`animationstart`));
+        wait(FRAME_MS);
 
         expect(late.element.hasAttribute(LOOP_ATTRIBUTE)).toBe(true);
+    });
+
+    it(`looks once for everything that starts in one frame`, () => {
+        undo = installMotionRest();
+        wait(UNWATCHED_MS);
+        const late = Array.from({ length: 150 }, () => loop({ css: true }));
+        const looks = jest.spyOn(document, `getAnimations`);
+
+        late.forEach(() => document.dispatchEvent(new Event(`animationstart`)));
+        wait(FRAME_MS);
+
+        expect(looks).toHaveBeenCalledTimes(1);
+        expect(late.every((one) => one.element.hasAttribute(LOOP_ATTRIBUTE))).toBe(true);
     });
 });

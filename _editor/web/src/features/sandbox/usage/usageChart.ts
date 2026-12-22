@@ -4,6 +4,7 @@ import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/provider
 import { utcDayOf } from "@intentic/sandbox-contract/time";
 import { activeLocale, t } from "@intentic/ui/i18n";
 import { formatCompact, formatMoney, formatPercent } from "@intentic/ui/format";
+import { computed } from "vue";
 
 // Every number and mark on the Usage tab, as pure functions over the daemon's rollup rows; the screen only binds.
 // Same split as toolPresentation.ts, so a money readout's arithmetic is testable without mounting a component.
@@ -199,10 +200,15 @@ export interface SpendBucket {
 
 // Month names in the reader's language ("Mar 2024", "mar 2024"), read as a UTC calendar day so no timezone shifts it.
 const utcDay = (day: string): number => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) || 1);
+// Kept by their options and dropped with activeLocale, so a language change still reaches them. A year's chart asks for
+// hundreds of labels at once, and building the format costs a hundred times what writing one does.
+const utcFormats = computed(() => ({ locale: activeLocale.value, built: new Map<string, Intl.DateTimeFormat>() }));
 const utcDate = (day: string, options: Intl.DateTimeFormatOptions): string => {
-    // allow(format-tiers): the kit's dates are in the viewer's zone, which would move a UTC rollup day; this one is built
-    // per call from activeLocale, so a language change still reaches it.
-    const format = new Intl.DateTimeFormat(activeLocale.value, { ...options, timeZone: `UTC` });
+    const { locale, built } = utcFormats.value;
+    const key = JSON.stringify(options);
+    // allow(format-tiers): the kit's dates are in the viewer's zone, which would move a UTC rollup day.
+    const format = built.get(key) ?? new Intl.DateTimeFormat(locale, { ...options, timeZone: `UTC` });
+    built.set(key, format);
     return format.format(utcDay(day));
 };
 const monthLabel = (day: string): string => utcDate(day, { month: `short`, year: `numeric` });
@@ -211,7 +217,8 @@ const dayLabel = (day: string): string => utcDate(day, { month: `short`, day: `n
 export const weekdayDayLabel = (day: string): string => utcDate(day, { weekday: `short`, month: `short`, day: `numeric` });
 export const monthShortLabel = (day: string): string => utcDate(day, { month: `short` });
 // The weekday's own name, Monday-first index (0 = Monday), from a known Monday so no zone can move it.
-export const weekdayName = (index: number, width: "long" | "short" | "narrow" = `long`): string => utcDate(shiftDay(`2024-01-01`, index), { weekday: width });
+export const weekdayName = (index: number, width: "long" | "short" | "narrow" = `long`): string =>
+    utcDate(shiftDay(`2024-01-01`, index), { weekday: width });
 
 // Days anchor to themselves; weeks grid back from the window's last day; months to the 1st.
 const bucketStart = (day: string, bucket: Bucket, window: { from: string; to: string }): string => {
@@ -261,10 +268,7 @@ export const usageSeries = (
             totals: totalsOf(bucketRows),
             segments: providers.map((key) => ({
                 key,
-                value: measureOf(
-                    totalsOf(bucketRows.filter((row) => groupOf(row.provider) === key)),
-                    measure,
-                ),
+                value: measureOf(totalsOf(bucketRows.filter((row) => groupOf(row.provider) === key)), measure),
             })),
         }));
 };

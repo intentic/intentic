@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { Notice, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
+import { Notice, Row, RowGroup, RowNote, StatusBadge, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { listingStateShown, listingStateWords } from "../../../../models/messages/directory";
 import { listedOnServed } from "../../../../models/messages/listedOn";

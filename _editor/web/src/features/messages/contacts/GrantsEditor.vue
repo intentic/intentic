@@ -2,9 +2,8 @@
 import { isSandboxPath } from "@intentic/sandbox-contract/policy/fence-paths";
 import { LINK_TURNS_PER_HOUR_DEFAULT } from "@intentic/sandbox-contract/schemas/links";
 import { S2S_GRANT_KINDS, type S2sGrantKind, type S2sGrants, type S2sGrantsUpdate, type S2sTaskGrant } from "@intentic/sandbox-contract/schemas/s2s";
-import { Picker, type PickerOption, ui } from "@intentic/ui";
+import { Picker, type PickerOption, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, watch } from "vue";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
 import { grantLabel } from "../../../models/messages/grantWords";

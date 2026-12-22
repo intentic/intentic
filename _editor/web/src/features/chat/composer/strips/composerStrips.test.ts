@@ -44,7 +44,8 @@ describe(`the strips as drawn`, () => {
         app.mount(host);
         const settle = async (): Promise<void> => {
             await nextTick();
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            // The strips are read once a frame, in the frame that draws them.
+            await new Promise((resolve) => requestAnimationFrame(resolve));
             await nextTick();
         };
         await settle();

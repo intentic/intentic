@@ -71,7 +71,7 @@ export function useHomeAttention({ everyMs = 15_000, skip = () => undefined, sho
     const looked = shown ?? source.onScreen;
     followAttention({ ids: () => (looked.value ? ids.value : []), everyMs, live: source.reachable, query });
     const reads = useQueries(
-        { queries: computed(() => ids.value.map((id) => ({ ...query(id, false), enabled: false }))) },
+        { shallow: true, queries: computed(() => ids.value.map((id) => ({ ...query(id, false), enabled: false }))) },
         queryClient,
     );
     const readings = computed(() => {

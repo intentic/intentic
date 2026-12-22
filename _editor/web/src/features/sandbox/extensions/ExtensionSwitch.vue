@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
-import ToggleSwitch from "primevue/toggleswitch";
+import { ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
 // An extension's on/off switch, the same on its Installed tile and at the head of its page. An essential extension's

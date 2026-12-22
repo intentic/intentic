@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { Button, ConfirmDialog, Icon, Row, RowGroup, RowNote, SandboxLogo, toneInk } from "@intentic/ui";
+import { Button, ConfirmDialog, Icon, Row, RowGroup, RowNote, SandboxLogo, ToggleSwitch, toneInk } from "@intentic/ui";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, nextTick, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute } from "vue-router";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";

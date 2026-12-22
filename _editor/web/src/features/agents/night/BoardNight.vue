@@ -10,11 +10,10 @@
      begun here, switch the nightly hours on or off and move their times. -->
 <script setup lang="ts">
 import type { NightHours } from "@intentic/sandbox-contract/schemas/night-hours";
-import { Button, Notice, ResponsiveOverlay, type Tip } from "@intentic/ui";
+import { Button, Notice, ResponsiveOverlay, type Tip, ToggleSwitch } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatClock, formatElapsed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { useAccess } from "../../../client/sandbox/access/useAccess";

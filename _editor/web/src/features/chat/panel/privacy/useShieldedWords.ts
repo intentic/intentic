@@ -7,14 +7,14 @@ import type { RenderedMarkdown } from "../../../../lib/markdown/renderMarkdown";
 import { markShielded, SHIELDED_ATTRIBUTE } from "./shieldedWords";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
-import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import { sharedRead } from "../../../../lib/queries/sharedRead";
+import { type ConversationView, usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { usePrivacyShield } from "../../../../models/sandbox/usePrivacyShield";
 
 // The values in this pane's replies its model never read (shieldedWords.ts), read once per conversation and again each
-// time a turn ends, since only a finished reply can hold a new one. Every message of the pane shares the one read. Asked
+// time a turn ends, since only a finished reply can hold a new one. Every message of the pane shares the one read, and the one subscription to it. Asked
 // only while the shield runs at all; memory only, since the answer is personal data.
-const useShieldedWords = (): ComputedRef<readonly PrivacyShieldedValue[]> => {
-    const { conversation } = usePaneView();
+const readShieldedWords = ({ conversation }: ConversationView): ComputedRef<readonly PrivacyShieldedValue[]> => {
     const { status } = usePrivacyShield();
     const conversationId = computed(() => conversation.value.conversationId);
     // The transcript's length once no turn runs: part of the key, so a finished turn reads again, and the same for every
@@ -29,6 +29,15 @@ const useShieldedWords = (): ComputedRef<readonly PrivacyShieldedValue[]> => {
         retry: false,
     });
     return computed(() => query.data.value ?? []);
+};
+
+// Each pane's one read, by the view its messages are handed.
+const byPane = new WeakMap<ConversationView, () => ComputedRef<readonly PrivacyShieldedValue[]>>();
+const useShieldedWords = (): ComputedRef<readonly PrivacyShieldedValue[]> => {
+    const pane = usePaneView();
+    const read = byPane.get(pane) ?? sharedRead(() => readShieldedWords(pane));
+    byPane.set(pane, read);
+    return read();
 };
 
 // One reply's prose with those values marked, and the hover that says of each what its model read: bound to the reply's

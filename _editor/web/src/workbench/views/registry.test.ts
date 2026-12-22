@@ -1,13 +1,13 @@
 import type { CapabilityFacts, Disposable, IntenticApi, ViewBadge, ViewRegistration } from "@intentic/extension-api";
 import * as preview from "@intentic/ext-preview";
 import type { PanelSummary } from "@intentic/sandbox-contract/schemas/panels";
-import { ref } from "vue";
+import { reactive, toRef } from "vue";
 import { setProjectScope } from "../../app/projectScope";
 import { adoptSandboxMode } from "../../app/useAudience";
 
 // The reader's tier, switched by the guest tests below; everyone else is read as the owner the app defaults to.
-const guestReader = { isGuest: false, homeOnly: false };
-jest.doMock(`../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGuest: ref(guestReader.isGuest), homeOnly: ref(guestReader.homeOnly) }) }));
+const guestReader = reactive({ isGuest: false, homeOnly: false });
+jest.doMock(`../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGuest: toRef(guestReader, `isGuest`), homeOnly: toRef(guestReader, `homeOnly`) }) }));
 import {
     activationBadge,
     sectionReachable,
