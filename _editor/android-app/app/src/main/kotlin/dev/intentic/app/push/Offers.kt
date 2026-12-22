@@ -17,7 +17,8 @@ import java.net.URLDecoder
 /**
  * A notification as the relay's message and the daemon's words make it (redesign area 7): `tag` is the daemon's
  * (`awaiting-<request>`, `need-<id>`, `turn-<conversation>`, `mention-<conversation>`, ...), `agent` the conversation
- * its in-app path names, and `waiting` that the agent is parked on the person.
+ * its in-app path names, and `waiting` that the agent is parked on the person. `assistant` is the person's own
+ * assistant speaking (`turn-home-…`): its title and body are the whole message, not news of a turn that ended.
  */
 data class Notice(
     val tag: String,
@@ -39,9 +40,24 @@ data class Notice(
      */
     val withdrawn: Boolean get() = !waiting && (tag.startsWith(AWAITING) || tag.startsWith(NEED))
 
+    val assistant: Boolean get() = tag.startsWith(TURN + HOME)
+
+    /**
+     * What Android tells this notification from the others by. The daemon's tag, but for the assistant's: a person's
+     * conversation with it has one id in every sandbox they have, so the sandbox is part of the name there.
+     */
+    val key: String get() = if (assistant) "$tag@$sandbox" else tag
+
     companion object {
         const val AWAITING = "awaiting-"
         const val NEED = "need-"
+        const val TURN = "turn-"
+
+        /** What the id of a person's conversation with their assistant starts with (`conversation-ids.ts` `HOME_PREFIX`). */
+        const val HOME = "home-"
+
+        /** The [key] of what the assistant said in [agent]. */
+        fun assistantKey(agent: String, sandbox: String): String = "$TURN$agent@$sandbox"
 
         /** `conversation` from an in-app path (`/?conversation=<id>`, `/s/<sandbox>?conversation=<id>&need=<id>`). */
         fun conversationOf(url: String?): String? {
@@ -99,7 +115,8 @@ data class Offer(val acts: List<Act>, val settled: Boolean = false, val ready: B
  * - a question that fits: up to two of its choices, then Reply, whose words answer as its Other;
  * - a plan: Approve, Read plan; a permission: Allow once, Deny, Open;
  * - work ready to land: Land now, Review;
- * - news about an agent: Open, Reply, whose words go to the agent as a message; anything else: Open.
+ * - news about an agent, and what the assistant says: Open, Reply, whose words go to it as a message; anything else:
+ *   Open.
  * Android shows three buttons at most, which is why a question of three choices opens instead.
  */
 object Offers {
@@ -125,7 +142,7 @@ object Offers {
             return Offer(forAsk(ask))
         }
         if (notice.tag.startsWith(Notice.NEED)) return OPEN_ONLY
-        if (card != null && canLand && !card.archived && card.status == READY) {
+        if (card != null && canLand && !notice.assistant && !card.archived && card.status == READY) {
             val land = Act(Move.LAND, Words(R.string.agents_words_land_now), settled = Words(R.string.agents_agent_status_landed))
             return Offer(listOf(land, Act(Move.REVIEW, Words(R.string.shared_review))), ready = card)
         }

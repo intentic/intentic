@@ -87,6 +87,8 @@ import { hostEnrollmentsDocument, hostPairConsumedDocument, phoneEnrollmentsDocu
 import { peerToolsDocument } from "../peers/peer-tool-memory.js";
 import { phonePairingsDocument } from "../phones/phone-pairings.js";
 import { phoneWakeDocument } from "../phones/phone-wake.js";
+import { phoneRulesDocument } from "../phones/rules/phone-rules-store.js";
+import { phoneHeardDocument, phoneSignalsDocument } from "../phones/rules/phone-signals-store.js";
 import { bundleManifestDocument } from "../portability/bundle-arrival.js";
 import { privacyLeaksDocument } from "../privacy/leaks/leak-store.js";
 import { privacyLedgerDocument } from "../privacy/privacy-ledger.js";
@@ -240,10 +242,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
+    extensionSettingsDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    extensionSettingsDocument,
     extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
     extensionUsageDocument,
@@ -280,6 +282,9 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     peerToolsDocument,
     phonePairingsDocument,
     phoneWakeDocument,
+    phoneRulesDocument,
+    phoneHeardDocument,
+    phoneSignalsDocument,
     bundleManifestDocument,
     privacyLeaksDocument,
     privacyLedgerDocument,
@@ -302,10 +307,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     identityDomainsDocument,
     sandboxIdentityDocument,
     s2sOutboxDocument,
-    s2sThreadsDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
     safetyLogDocument,

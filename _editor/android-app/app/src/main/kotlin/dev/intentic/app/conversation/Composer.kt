@@ -53,10 +53,11 @@ import dev.intentic.app.ui.Ui
  * the commands and `@` the settings and the workspace's files. The draft is kept per conversation by the core, so it
  * outlives the screen. No press in the row changes width with the model or effort, so picking one only repaints.
  *
- * The one composer for both places a message is written ([Form]): the conversation's, on its tray at the screen's
- * foot, and the New agent sheet's (redesign area 6), where the sheet is the face, the staged files are the mock's larger
+ * The one composer for every place a message is written ([Form]): the conversation's, on its tray at the screen's
+ * foot; the New agent sheet's (redesign area 6), where the sheet is the face, the staged files are the mock's larger
  * `.att` rows, and a first message's choices (who reads it, how its work lands, any other set) are worded pills over
- * the row rather than glyphs in it.
+ * the row rather than glyphs in it; and the assistant-only shell's, the conversation's without its picks: the sandbox
+ * chooses there what runs, how hard and where, and refuses this access anything else (`ChatPane.vue`, for a guest).
  */
 @SuppressLint("ViewConstructor")
 class Composer(
@@ -66,10 +67,11 @@ class Composer(
     private val stop: () -> Unit,
     private val form: Form = Form.CONVERSATION,
 ) : LinearLayout(activity) {
-    /** Where the composer is drawn: a conversation's foot, or the New agent sheet over the board. */
-    enum class Form { CONVERSATION, SHEET }
+    /** Where the composer is drawn: a conversation's foot, the New agent sheet over the board, or the assistant's foot. */
+    enum class Form { CONVERSATION, SHEET, ASSISTANT }
 
     private val sheet = form == Form.SHEET
+    private val assistant = form == Form.ASSISTANT
     private val picks = Picks()
     private val menus = ComposerMenus(activity, ui, picks, ::redraw)
     private val attachments = Attachments(activity, ui, ::refreshSend, big = sheet)
@@ -88,7 +90,7 @@ class Composer(
     private var watching: AutoCloseable? = null
 
     /** The conversation has not had its first message: that message carries where it runs, starts and lands. */
-    private val opening: Boolean get() = fresh ?: (agent == null)
+    private val opening: Boolean get() = !assistant && (fresh ?: (agent == null))
 
     private val notice = ui.text("", Ui.Type.META, R.color.danger).apply {
         visibility = View.GONE
@@ -195,7 +197,8 @@ class Composer(
         }
         // The mock's `.ctools`: 8 in from the sides, 4 under the words and 8 above the box's foot, 2 between presses; the
         // sheet's is flush, 6 past its padding on either side.
-        val toolbar = ui.row(modelPress, rungs, scroller, attach, more, go, later).apply {
+        val presses = if (assistant) arrayOf(scroller, attach, go, later) else arrayOf(modelPress, rungs, scroller, attach, more, go, later)
+        val toolbar = ui.row(*presses).apply {
             if (!sheet) setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(8))
             for (index in 0 until childCount) (getChildAt(index).layoutParams as LayoutParams).marginEnd = ui.dp(TOOL_GAP)
             (later.layoutParams as LayoutParams).marginEnd = 0
@@ -234,8 +237,10 @@ class Composer(
         input.moved = ::refreshLists
         redraw()
         refreshSend()
-        menus.loadModels(::redraw)
-        readSeal()
+        if (!assistant) {
+            menus.loadModels(::redraw)
+            readSeal()
+        }
         // After the screen has said which conversation this is ([agent]), whose kept draft this then reads.
         main.post(::readDraft)
     }
@@ -452,8 +457,10 @@ class Composer(
     // ---- The row under the words.
 
     private fun redraw() {
-        drawModel()
-        if (sheet) drawPills() else drawChips()
+        if (!assistant) {
+            drawModel()
+            if (sheet) drawPills() else drawChips()
+        }
         refreshHint()
         choicesChanged?.invoke()
     }
@@ -580,10 +587,11 @@ class Composer(
     }
 
     // The box's hint names what a message does now (`composerIntent.ts` placeholderFor): steer the running turn, or
-    // ask the model it goes to; with nothing connected, the task without a vendor.
+    // ask the model it goes to; with nothing connected, the task without a vendor. The assistant has no vendor either way.
     private fun refreshHint() {
         val provider = Catalog.provider(menus.current().first)?.label
         input.hint = override ?: when {
+            assistant -> words(R.string.chat_words_ask_anything)
             Catalog.providers.isNotEmpty() && Catalog.providers.none { it.runnable } -> words(R.string.chat_composer_intent_unconnected_placeholder)
             opening && picks.auto || provider == null -> words(R.string.chat_words_ask_anything)
             turn == true -> words(R.string.chat_composer_intent_placeholder_steer, provider)
@@ -626,7 +634,7 @@ class Composer(
 
     // The `/` commands this app answers itself (`slashCommands.ts`); the rest are the agent's, sent as words.
     private fun answer(command: LocalCommand, slash: ComposerText.Slash) {
-        if (!command.native) return say(words(R.string.chat_slash_commands_unavailable, slash.name))
+        if (!command.native || !offers(command)) return say(words(R.string.chat_slash_commands_unavailable, slash.name))
         val args = slash.args
         when (command) {
             LocalCommand.HELP -> {
@@ -671,6 +679,9 @@ class Composer(
             else -> say(words(R.string.chat_slash_commands_unavailable, slash.name))
         }
     }
+
+    // Which of them this composer has at all: with no picks there is no command that makes one.
+    private fun offers(command: LocalCommand): Boolean = !assistant || command == LocalCommand.HELP || command == LocalCommand.STOP
 
     private fun setModel(query: String) {
         val needle = query.lowercase()
@@ -723,14 +734,14 @@ class Composer(
         val caret = input.selectionStart
         if (caret != input.selectionEnd) return popover.hide()
         ComposerText.slashTyping(text, caret)?.let { return showCommands(it) }
-        ComposerText.mentionAt(text, caret)?.let { return showMentions(it) }
+        if (!assistant) ComposerText.mentionAt(text, caret)?.let { return showMentions(it) }
         popover.hide()
     }
 
     private fun showCommands(word: String, help: Boolean = false) {
         loadCommands()
         val theirs = commands.map { it.name }
-        val ours = LocalCommand.matching(word).filter { it.word !in theirs }.map { command ->
+        val ours = LocalCommand.matching(word).filter { offers(it) && it.word !in theirs }.map { command ->
             ComposerPopover.Item("/${command.word}${hintOf(command)?.let { " $it" }.orEmpty()}", describe(command), mono = true) { take("/${command.word} ") }
         }
         val agents = commands.filter { it.name.contains(word, ignoreCase = true) }.map { command ->

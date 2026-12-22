@@ -1,6 +1,7 @@
 package dev.intentic.device.protocol
 
 import dev.intentic.device.store.AllowedApp
+import dev.intentic.device.rules.RulesFacts
 import dev.intentic.device.store.Folder
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,6 +29,8 @@ data class PhoneSnapshot(
     val features: List<String>,
     /** "watch" on Wear OS; null on a phone, which is what a sandbox reads when the field is absent. */
     val form: String? = null,
+    /** The rules it holds; null in a build that holds none, which then lists no `rules` feature either. */
+    val rules: RulesFacts? = null,
 )
 
 object FactsJson {
@@ -52,8 +55,15 @@ object FactsJson {
         if (!snapshot.fcmToken.isNullOrEmpty()) {
             facts.put("wake", JSONObject().put("fcm", snapshot.fcmToken))
         }
-        if (snapshot.features.isNotEmpty()) {
-            facts.put("features", JSONArray(snapshot.features))
+        val features = snapshot.features + listOfNotNull(snapshot.rules?.let { PhoneWire.RULES_FEATURE })
+        if (features.isNotEmpty()) {
+            facts.put("features", JSONArray(features))
+        }
+        snapshot.rules?.let {
+            facts.put(
+                "rules",
+                JSONObject().put("revision", it.revision).put("management", it.management).put("enforcement", it.enforcement).put("watching", it.watching),
+            )
         }
         return facts
     }

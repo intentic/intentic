@@ -18,6 +18,7 @@ import { useT } from "@intentic/ui/i18n";
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { here, isPage, page } from "../lib/routes/links";
 import { useDeletedCount } from "../models/home/sandboxTrash";
+import { usePhoneDoors } from "../models/phone-rules/usePhoneRules";
 import { joinOsBar } from "./os/osBarPanels";
 import { hasSystemSettings, openSystemSettings } from "./os/osShell";
 
@@ -84,6 +85,12 @@ const arriveFromBar =
 // list of sandboxes (the switcher, Home's rail), where it sat until 2026-10-27 as the loudest row in the place a reader
 // picks a box to work in. Read from the first rest on the avatar, so the row is there by the time the panel is.
 const deletedCount = useDeletedCount(() => !account.local && (open.value || menu.hovering.value));
+
+// The phone the reader carries for somebody who manages it here: its rules are theirs to read and to ask about. Whoever
+// manages phones finds them in Connections instead.
+const phones = usePhoneDoors(() => !account.local && (open.value || menu.hovering.value));
+const carried = computed(() => phones.value.filter((phone) => !phone.manages));
+const onPhone = computed(() => isPage(route, `phones`));
 
 // The other accounts signed in on this browser, asked as the reader comes to the menu, as the deleted count is: a press on
 // one switches to it, the platform making it the active account and the page leaving for it (client/auth/deviceAccounts.ts).
@@ -422,6 +429,18 @@ const communityPressed = (): void => {
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="sliders-h" class="text-base text-muted" /></span>
                 {{ t(`shell.os.systemSettings`) }}
             </button>
+            <RouterLink
+                v-if="carried.length > 0"
+                :to="here(page.phones(carried.length === 1 ? carried[0]?.phone : undefined))"
+                data-menu-row
+                data-test="phone-row"
+                :data-current="onPhone || undefined"
+                class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                @click="dismiss"
+            >
+                <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="mobile" class="text-base text-muted" /></span>
+                {{ t(`phoneRules.door.yours`) }}
+            </RouterLink>
             <RouterLink
                 v-if="deletedCount > 0"
                 :to="here(page.deletedSandboxes())"

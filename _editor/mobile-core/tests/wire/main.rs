@@ -9,5 +9,6 @@ mod contract;
 mod conversation;
 mod counts;
 mod live;
+mod members;
 mod platform;
 mod sessions;

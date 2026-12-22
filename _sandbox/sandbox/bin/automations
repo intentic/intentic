@@ -39,7 +39,8 @@ Sources (no shell, no model, no token needed):
                                   Test it in your shell first; it is never run before approval. $AUTOMATION_STATE names a
                                   file it may keep between runs, $AUTOMATION_LAST holds what it printed last time.
 
-Listening instead of checking (--on): no schedule, always starts a new agent, on its --rung
+Listening instead of checking (--on): no schedule. Starts a new agent on its --rung, or goes to --target when the
+source is one nobody waits on for an answer (ci, phone)
   --on <provider>                 the listener to wake on, as \`automations sources\` names it: google, microsoft365, slack…
   --event <type>                  only this kind of event (google: mail or event); absent means every kind
   --channel <id>                  only this channel, label, folder or calendar; absent means all of them
@@ -58,10 +59,12 @@ Options for propose:
   --fire-on change                fire only when what it sees changes (the first check only notes where things stand)
   --until first-fire              switch off after firing once: for a watch waiting on one thing
   --expires <30d|12h|2w|ISO date> give up then, and say so
-  --target here|notify|new|<conversation id>
+  --target here|notify|new|<conversation id>|assistant:<address>
                                   here (default): continue THIS conversation when it fires, on its own model
                                   notify: only tell the owner, no model at all
                                   new: a new agent with the prompt, on its --rung
+                                  assistant:<address>: that person's own assistant, opened for them if it never was;
+                                  what it answers is sent to their devices, "Nothing to say." sends nothing
   --rung <low|medium|high|id>     for a new agent: the rung of the model ladder it runs on (default medium), whose
                                   models are tried in order; the owner's own rungs and what each holds are on
                                   Sandbox ▸ Agent ▸ Jobs, where its job can be moved later
@@ -164,6 +167,9 @@ const triggerText = (trigger) => {
 const targetText = (target) => {
     if (target === undefined || target.kind === "agent") {
         return "a new agent";
+    }
+    if (target.kind === "assistant") {
+        return `the assistant of ${target.member}`;
     }
     return target.kind === "notify" ? "a notification only" : `continues ${target.conversationId}`;
 };
@@ -364,6 +370,9 @@ const sources = async () => {
         if (source.sender !== undefined) {
             process.stdout.write(`  --from ${source.sender.label}${source.sender.hint === undefined ? "" : `: ${source.sender.hint}`}\n`);
         }
+        if (source.unanswered === true) {
+            process.stdout.write("  --target nobody waits on it for an answer, so it may go to a conversation, notify or assistant:<address>\n");
+        }
     }
 };
 
@@ -455,6 +464,10 @@ const targetOf = (raw) => {
     if (raw === "new") {
         return { kind: "agent" };
     }
+    if (raw.startsWith("assistant:")) {
+        const member = raw.slice("assistant:".length);
+        return member.includes("@") ? { kind: "assistant", member } : die(COMMAND, "--target assistant:<address> names a person with access here, like assistant:sam@example.com");
+    }
     return { kind: "conversation", conversationId: raw };
 };
 
@@ -537,9 +550,6 @@ const propose = async (args) => {
         if (source !== undefined || flags.every !== undefined || flags.cron !== undefined || flags.tz !== undefined) {
             return die(COMMAND, "--on listens for what arrives, so it takes no --watch, --url, --every or --cron: drop them, or drop --on for a watch");
         }
-        if (flags.target !== undefined && flags.target !== "new") {
-            return die(COMMAND, "--on answers whoever wrote, so it can only start a new agent: drop --target, or give --target new");
-        }
     } else {
         if (source === undefined && flags.guard === undefined && flags.webhook !== true) {
             return die(COMMAND, "a watch needs something to check: --watch <kind>, --url or --guard, or --on <provider> to listen instead");
@@ -561,10 +571,11 @@ const propose = async (args) => {
     if (flags.every !== undefined && flags.cron !== undefined) {
         return die(COMMAND, "give --every or --cron, not both");
     }
-    const target = targetOf(listens ? "new" : flags.target);
+    // Which sources may go anywhere but a new agent is the catalogue's to say; the daemon refuses the rest before the card.
+    const target = targetOf(flags.target ?? (listens ? "new" : undefined));
     const models = (flags.model ?? []).map(modelOf);
     if (target.kind !== "agent" && flags.rung !== undefined) {
-        return die(COMMAND, "--rung is for a new agent (--target new, or --on): a conversation runs on its own model, and a notification on none");
+        return die(COMMAND, "--rung is for a new agent (--target new, or --on without --target): a conversation runs on its own model, and a notification on none");
     }
     if (flags.rung !== undefined && models.length > 0) {
         return die(COMMAND, "give --rung or --model, not both");

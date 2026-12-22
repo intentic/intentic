@@ -1,11 +1,12 @@
-import { PhoneResponseSchema } from "@intentic/sandbox-contract/protocol/doors/phone-protocol";
+import { PhoneResponseSchema, PhoneSignalsReadySchema } from "@intentic/sandbox-contract/protocol/doors/phone-protocol";
 import type { ClientContext, ClientLink, ClientOptions } from "@orpc/client";
 import { parseJsonOr } from "@intentic/base/json";
 
 // The phone door's client link: the same typed client every peer door drives (`createORPCClient`), over plain JSON-RPC
 // 2.0 instead of oRPC's own WebSocket framing (protocol/doors/phone-protocol.ts in the contract says why). A procedure's
-// path is the method, its input the params; the phone answers each id once. Only the daemon asks, so a frame from the
-// phone that answers no outstanding id is dropped, never treated as a request.
+// path is the method, its input the params; the phone answers each id once. Only the daemon asks. The one frame a phone sends
+// unasked says it has signals to be asked for (`onSignalsReady`) and carries nothing else; any other frame that answers no
+// outstanding id is dropped, never treated as a request.
 
 // What the link needs of a socket: the `ws` package's socket and the DOM's both have it.
 export interface LinkSocket {
@@ -45,7 +46,10 @@ export class PhoneJsonRpcLink<Context extends ClientContext = ClientContext> imp
     private closed = false;
     private readonly pending = new Map<number, Pending>();
 
-    constructor(private readonly socket: LinkSocket) {
+    constructor(
+        private readonly socket: LinkSocket,
+        private readonly onSignalsReady?: () => void,
+    ) {
         socket.addEventListener("message", (event) => this.receive(event.data));
         socket.addEventListener("close", () => {
             this.closed = true;
@@ -86,7 +90,12 @@ export class PhoneJsonRpcLink<Context extends ClientContext = ClientContext> imp
 
     private receive(data: unknown): void {
         // A frame that is not JSON answers no pending call, the same as one the schema refuses; that call times out and says so.
-        const parsed = PhoneResponseSchema.safeParse(parseJsonOr(textOf(data), undefined));
+        const frame = parseJsonOr(textOf(data), undefined);
+        if (PhoneSignalsReadySchema.safeParse(frame).success) {
+            this.onSignalsReady?.();
+            return;
+        }
+        const parsed = PhoneResponseSchema.safeParse(frame);
         if (!parsed.success || parsed.data.id === null) {
             return;
         }

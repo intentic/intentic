@@ -62,6 +62,8 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "phone-enrollments.json", portability: "identity", note: "Pair your phone again from its card: the app is still installed." },
     { path: "phone-pair-consumed.json", portability: "identity" },
     { path: "phone-pairings.json", portability: "identity" },
+    { path: "phone-signals/<phone>/heard.json", portability: "identity" },
+    { path: "phone-signals/<phone>/signals.jsonl", portability: "identity" },
     { path: "phone-wake.json", portability: "identity" },
     { path: "product-usage.json", portability: "derived" },
     { path: "project-deliveries.json", portability: "identity" },

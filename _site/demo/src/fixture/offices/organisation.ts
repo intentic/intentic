@@ -6,7 +6,15 @@ export const officeOrganisation: OrgDetail = {
     name: `Transport office demo`,
     role: `admin`,
     policyVersion: 2,
-    policy: { sections: { secrets: `hidden`, access: `locked` }, preset: [`privacy`, `audit`, `actions`], membersOnly: true },
+    policy: {
+        sections: { secrets: `hidden`, access: `locked` },
+        preset: [`privacy`, `audit`, `actions`],
+        membersOnly: true,
+        phoneRules: [{
+            id: `driving-hours`, kind: `hours`, enabled: true, act: `stop`, from: `08:00`, to: `16:00`, days: [1, 2, 3, 4, 5],
+            apps: { only: [`com.google.android.youtube`, `com.zhiliaoapp.musically`] },
+        }],
+    },
     members: [{ email: `admin@example.test`, role: `admin`, addedAt: `2026-10-15T09:00:00.000Z` }],
     sandboxes: [{
         id: `office-team`, name: `Transport office team`, ownerEmail: `admin@example.test`,

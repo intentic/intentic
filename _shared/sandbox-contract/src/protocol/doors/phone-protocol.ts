@@ -10,6 +10,8 @@ import { z } from "zod";
 // The daemon sends requests, the phone only answers:
 //   → {"jsonrpc":"2.0","id":7,"method":"describe"}
 //   ← {"jsonrpc":"2.0","id":7,"result":{...PhoneFacts}}
+// One frame goes the other way, and asks nothing: `signals.ready`, a JSON-RPC notification saying the phone has signals to
+// be asked for (PhoneSignalsReadySchema). A daemon from before it drops the frame, as it drops any that answers no call.
 // `method` is a procedure of phoneContract; `params` is its input, absent when it takes none. A failure is an `error`
 // with a code and a message the agent may read.
 
@@ -38,7 +40,7 @@ export const PhoneHelloSchema = z.object({
 export type PhoneHello = z.infer<typeof PhoneHelloSchema>;
 
 // The procedures the daemon calls; each is a key of phoneContract.
-export const PHONE_METHODS = ["describe", "setScopes", "ping", "mcp"] as const;
+export const PHONE_METHODS = ["describe", "setScopes", "ping", "mcp", "setRules", "signals"] as const;
 export type PhoneMethod = (typeof PHONE_METHODS)[number];
 
 export const PhoneRequestSchema = z.object({
@@ -69,3 +71,10 @@ export const PhoneResponseSchema = z.union([
     }),
 ]);
 export type PhoneResponse = z.infer<typeof PhoneResponseSchema>;
+
+// The feature an app lists in its facts when it holds rules and answers `setRules` and `signals`.
+export const PHONE_RULES_FEATURE = "rules";
+
+// The phone's one unasked frame, sent when something worth hearing now happened while the socket is up.
+export const PHONE_SIGNALS_READY = "signals.ready";
+export const PhoneSignalsReadySchema = z.object({ jsonrpc: z.literal("2.0"), method: z.literal(PHONE_SIGNALS_READY) });

@@ -8,7 +8,7 @@ import kotlin.math.floor
 /** A failure the sandbox should read as the given JSON-RPC error: [REFUSED][PhoneWire.Error.REFUSED] for "paused", for example. */
 class RpcError(val code: Int, message: String) : Exception(message)
 
-/** What the phone answers to the four methods of the phone contract (_shared/sandbox-contract/src/contracts/phone.contract.ts). */
+/** What the phone answers to the methods of the phone contract (_shared/sandbox-contract/src/contracts/phone.contract.ts). */
 interface PhoneHandler {
     /** PhoneFacts. */
     fun describe(): JSONObject
@@ -21,12 +21,19 @@ interface PhoneHandler {
 
     /** One MCP JSON-RPC message; the answer is the MCP response object verbatim, or JSONObject.NULL for a notification. */
     fun mcp(message: Any?): Any
+
+    /** One whole policy: the rules this phone holds its apps to. Answers {"ok":true}, or refuses one it cannot read. */
+    fun setRules(params: JSONObject): JSONObject
+
+    /** `{epoch?, after}` in, `{epoch, signals, more}` out. */
+    fun signals(params: JSONObject): JSONObject
 }
 
 /**
  * Plain JSON-RPC 2.0 over the socket, after the hello frame (_shared/sandbox-contract/src/protocol/doors/phone-protocol.ts).
  * The sandbox sends requests and the phone only answers: a frame that carries no method answers nothing we asked, and
- * a request without an id is a notification, so neither is replied to.
+ * a request without an id is a notification, so neither is replied to. The one frame this phone sends unasked
+ * ([PhoneWire.SIGNALS_READY]) goes out through the link, not here.
  */
 class JsonRpcPeer(private val handler: PhoneHandler) {
     /** The frame to send back for one received frame, or null when it deserves no reply. Never throws. */
@@ -55,11 +62,9 @@ class JsonRpcPeer(private val handler: PhoneHandler) {
             val result: Any = when (method) {
                 PhoneWire.Method.DESCRIBE -> handler.describe()
                 PhoneWire.Method.PING -> handler.ping()
-                PhoneWire.Method.SET_SCOPES -> {
-                    val params = request.opt("params") as? JSONObject
-                        ?: throw RpcError(PhoneWire.Error.INVALID_PARAMS, "setScopes takes an object with the owner's switches")
-                    handler.setScopes(params)
-                }
+                PhoneWire.Method.SET_SCOPES -> handler.setScopes(paramsOf(request, "setScopes takes an object with the owner's switches"))
+                PhoneWire.Method.SET_RULES -> handler.setRules(paramsOf(request, "setRules takes an object with the whole policy"))
+                PhoneWire.Method.SIGNALS -> handler.signals(paramsOf(request, "signals takes an object with the last one kept, as `after`"))
                 else -> handler.mcp(if (request.has("params")) request.opt("params") else JSONObject.NULL)
             }
             success(id, result)
@@ -69,6 +74,9 @@ class JsonRpcPeer(private val handler: PhoneHandler) {
             failure(id, PhoneWire.Error.INTERNAL, error.message ?: "internal error")
         }
     }
+
+    private fun paramsOf(request: JSONObject, otherwise: String): JSONObject =
+        request.opt("params") as? JSONObject ?: throw RpcError(PhoneWire.Error.INVALID_PARAMS, otherwise)
 
     private fun success(id: Long, result: Any): JSONObject = JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result)
 

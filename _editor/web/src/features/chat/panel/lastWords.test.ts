@@ -1,15 +1,9 @@
 // Pins what the scratch pad's header says a conversation is at: the last words someone said, as plain text.
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
-import { lastWords, plainWords } from "./lastWords";
+import { lastWords } from "./lastWords";
 
 // SAFETY: each fixture names only the fields lastWords reads (role, text, and a card's), so the rest are never touched.
 const rows = (...list: unknown[]): TranscriptRow[] => list as TranscriptRow[];
-
-it(`reads markdown as the words a reader would see`, () => {
-    expect(plainWords(`## Plan\n\n- **one** step\n- a [link](https://x.y)\n\n\`\`\`ts\nconst code = 1;\n\`\`\`\nthen \`done\``)).toBe(
-        `Plan one step a link then done`,
-    );
-});
 
 it(`takes the newest row with words, from either side`, () => {
     expect(lastWords(rows({ role: `assistant`, text: `first` }, { role: `user`, text: `second` }))).toEqual({ who: `you`, text: `second` });

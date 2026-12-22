@@ -10,7 +10,7 @@ export const phoneHandler = peerHandler<PhoneConfig>({
     note: PHONE_TOOLS_NOTE,
     pairHint: "click Connect and scan the code with that phone's camera",
     awayHint: "asleep; the agent's first call wakes it",
-    removal: "that phone's pairing is revoked; the app installed on it stays, disconnected",
+    removal: "that phone's pairing is revoked and the rules it was held to are gone; the app installed on it stays, disconnected",
     added: (id) =>
         `Added "${id}". Install Intentic Device on that phone and scan the code its entry is offering; the agent can work on it from the next turn.`,
     store: (ctx) => ctx.phones,
@@ -19,8 +19,15 @@ export const phoneHandler = peerHandler<PhoneConfig>({
     // open or set to stay connected, and reads as away.
     wakeable: async (ctx, id) => (await ctx.phoneWake.state(id, ctx.phoneHub.state(id).facts)) === "ready",
     kept: {
-        rekey: (ctx, from, to) => ctx.phoneWake.rekey(from, to),
-        forget: (ctx, id) => ctx.phoneWake.forget(id),
+        staysFor: (ctx, id) => ctx.phoneRules.staysFor(id),
+        rekey: async (ctx, from, to) => {
+            await ctx.phoneWake.rekey(from, to);
+            await ctx.phoneRules.rekey(from, to);
+        },
+        forget: async (ctx, id) => {
+            await ctx.phoneWake.forget(id);
+            await ctx.phoneRules.forget(id);
+        },
     },
     echo: (phone) => ({
         platform: phone.platform,

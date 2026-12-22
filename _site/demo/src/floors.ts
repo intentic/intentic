@@ -1,7 +1,7 @@
 import type { MemberSelf } from "@intentic/sandbox-contract/schemas/members";
 import { MANAGE_RIGHTS, memberAccess } from "@intentic/sandbox-contract/schemas/members";
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
-import { demoAiAccounts, demoManages, demoTier } from "./mode";
+import { demoAiAccounts, demoHomeOnly, demoManages, demoTier } from "./mode";
 import { accessRequestOf } from "./fixture/access";
 import { DEMO_USER } from "./platform";
 import type { DemoHandler } from "./transport";
@@ -18,7 +18,7 @@ export const demoSelf = (): MemberSelf => {
     if (demoTier === `owner`) {
         return { tier: `owner`, agents: `run`, edit: `all`, manages: [...MANAGE_RIGHTS] };
     }
-    const access = memberAccess({ tier: demoTier, manages: demoTier === `maintainer` ? undefined : demoManages });
+    const access = memberAccess({ tier: demoTier, agents: demoHomeOnly ? `home` : undefined, manages: demoTier === `maintainer` ? undefined : demoManages });
     const self: MemberSelf = { tier: demoTier, agents: access.agents, edit: access.edit === `all` || access.edit === `none` ? access.edit : [...access.edit] };
     const manages = demoTier === `maintainer` ? MANAGE_RIGHTS : (access.manages ?? []);
     if (manages.length > 0) {

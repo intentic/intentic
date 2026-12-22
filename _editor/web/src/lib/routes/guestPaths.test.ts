@@ -7,8 +7,12 @@ const BOX = `a1b2c3d4e5f6`;
 const inside = (link: Parameters<typeof insidePath>[1]) => insidePath(BOX, link);
 
 describe(`guestAllowedPath`, () => {
-    it(`admits the chat, the board of its own conversations, its settings, and the access section`, () => {
+    it(`admits the chat, the board of its own conversations, its settings, the phone it carries, and the access section`, () => {
         for (const path of [
+            inside(page.phones()),
+            homePath(BOX, page.phones(`pixel`)),
+            // As a notification names it, with no frame (legacy.ts).
+            `/phones/pixel`,
             inside(page.chat()),
             inside(page.agents()),
             inside(page.agent(`abc`)),
@@ -62,8 +66,11 @@ describe(`guestAllowedPath`, () => {
 // A home-only guest stands in the master view and on the sessions its home started, never on a chat of its own or a
 // board, so the shell sends it to Home from anywhere else.
 describe(`homeOnlyAllowedPath`, () => {
-    it(`admits the master view, a session page, its settings and the access section`, () => {
+    it(`admits the master view, a session page, its settings, the phone it carries and the access section`, () => {
         for (const path of [
+            homePath(BOX, page.phones()),
+            homePath(BOX, page.phones(`pixel`)),
+            inside(page.phones(`pixel`)),
             homePath(),
             homePath(BOX),
             inside(page.agent(`abc`)),

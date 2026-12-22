@@ -178,15 +178,18 @@
         },
         "targetAgent": "Agente nuevo",
         "targetConversation": "Continuar una conversación",
+        "targetAssistant": "Decírselo a un asistente",
         "targetNotify": "Solo avisarme",
         "targetCaption": {
             "agent": "Se inicia un agente nuevo con la instrucción de abajo y el resultado de la comprobación.",
             "conversation": "La conversación retoma donde se detuvo, con el resultado de la comprobación y la instrucción de abajo. Usa su propio modelo.",
+            "assistant": "El asistente propio de una persona recibe lo que vio la comprobación y el prompt de abajo. Lo que responde llega a sus dispositivos.",
             "notify": "No se ejecuta ningún modelo: tus dispositivos reciben una notificación con el resultado o con el texto de abajo si no había resultado.",
             "extension": "No se ejecuta ningún modelo: se despierta el código de la extensión mediante el controlador que registró. Solo esa extensión puede dirigir una automatización hacia sí misma."
         },
         "pickConversation": "Elige una conversación",
         "conversationToContinue": "Conversación que continuar",
+        "whoseAssistant": "De quién es el asistente",
         "notOnBoard": "archivada o eliminada",
         "whatConversationIsTold": "Lo que se dice a la conversación.",
         "whatNotificationSays": "Lo que dice la notificación.",
@@ -355,6 +358,7 @@
         "pickEndDate": "Elige la fecha y hora de fin o bórrala.",
         "endPassed": "Esa fecha de fin ya ha pasado.",
         "pickConversation": "Elige la conversación que continuar.",
+        "pickAssistant": "Elige a qué asistente despierta.",
         "kindUnknown": "Ninguna extensión de aquí comprueba ya vigilancias de {kind}: instala o activa la que lo hace, o elige otra condición."
     },
     "cronSchedule": {
@@ -591,6 +595,7 @@
     },
     "thenProperty": {
         "conversation": "Continúa una conversación",
+        "assistant": "Se lo dice a un asistente",
         "pickConversation": "Elige una conversación que continuar",
         "change": "Cambiar lo que desencadena: {now}"
     },
@@ -624,6 +629,8 @@
         "runs": "Ejecuta",
         "lasts": "Dura",
         "agent": "Un agente nuevo",
+        "yourAssistant": "Tu asistente",
+        "assistantOf": "Asistente de {person}",
         "once": "Una vez",
         "forever": "Siempre",
         "untilFires": "Hasta que se dispare",

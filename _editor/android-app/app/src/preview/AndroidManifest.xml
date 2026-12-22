@@ -12,6 +12,11 @@
             android:name=".PreviewBoard"
             android:exported="true"
             android:theme="@style/Theme.Intentic" />
+        <!-- The shell of a user whose access is assistant only: one conversation, and no board. -->
+        <activity
+            android:name=".PreviewAssistant"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".PreviewConversation"
             android:exported="true"

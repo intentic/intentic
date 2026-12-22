@@ -10,8 +10,9 @@ import dev.intentic.device.tools.NoticeRecord
 
 /**
  * Notification access, which the person switches on in Android's settings. While it is connected this records what other
- * apps post (never this app's own) into the notice log, which the `notifications` tool reads when its switch is on. It
- * does nothing else: it never dismisses, replies to or acts on a notification.
+ * apps post (never this app's own) into the notice log, which the `notifications` tool reads when its switch is on. A
+ * build that holds rules also compares each one with the phrases its policy watches for ([dev.intentic.device.rules.PhoneRules.noticed]),
+ * on the phone. It does nothing else: it never dismisses, replies to or acts on a notification.
  */
 class NoticeListener : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -31,7 +32,9 @@ class NoticeListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        Graph.notices.posted(record(sbn))
+        val record = record(sbn)
+        Graph.notices.posted(record)
+        Graph.host.rules?.noticed(record)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {

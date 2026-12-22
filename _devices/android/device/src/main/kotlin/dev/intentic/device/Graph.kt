@@ -120,7 +120,7 @@ object Graph {
         )
         val gate = Gate(scopes::current, { settings.paused }, { notifier.noticeVisible() })
         val mcp = McpServer(Registry.tools(deps, host.tools(deps), watch), gate, log, host.version) { link.activity() }
-        val rpc = JsonRpcPeer(PhonePeer(facts::json, scopes, mcp))
+        val rpc = JsonRpcPeer(PhonePeer(facts::json, scopes, mcp, host.rules))
         LinkController(
             host = AndroidLinkHost(app),
             sockets = OkHttpSockets(OkHttpSockets.client()),
@@ -171,6 +171,7 @@ object Graph {
             clearGrants()
         }
         pairings.save(pairing)
+        host.rules?.paired(pairing.sandboxUrl)
         // The new sandbox sends its own switches on connect; until it does every one counts as off.
         scopes.clear()
         log.event("Paired with ${hostOf(pairing.sandboxUrl)}")
@@ -178,7 +179,10 @@ object Graph {
         changes.fire()
     }
 
-    /** The owner unpaired, or the sandbox revoked this phone: the link closes and nothing granted under the pairing survives. */
+    /**
+     * The owner unpaired, or the sandbox revoked this phone: the link closes and nothing granted under the pairing survives.
+     * A managed phone's own user is stopped before they get here (`host.rules.keepsPairing`), never by this.
+     */
     fun unpair(why: String?) {
         link.stop()
         pairings.clear()
@@ -186,6 +190,8 @@ object Graph {
         clearGrants()
         screen.stop()
         notifier.cancelAsks()
+        // After the pairing is gone, so a release that is cut short is finished when the app next starts.
+        host.rules?.unpaired()
         why?.let { log.event(it) }
         link.pairingChanged()
         changes.fire()

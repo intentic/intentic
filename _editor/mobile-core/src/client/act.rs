@@ -111,11 +111,16 @@ impl Client {
         agent: Option<String>,
         text: String,
         attachments: Vec<String>,
-        options: SendOptions,
+        mut options: SendOptions,
         fork_of: Option<crate::bridge::ForkOf>,
     ) -> Result<Outcome, SessionError> {
         let sandbox = self.open_sandbox().await?;
         let starts = agent.is_none();
+        // The first message to one's own assistant opens the conversation, which the daemon allows only in a copy of its
+        // own; the ones after it say the same and it is ignored.
+        if agent.is_some() && agent == self.assistant(&sandbox) {
+            options.isolated = Some(true);
+        }
         let outgoing = Outgoing {
             agent: agent.unwrap_or_else(uuid),
             message_id: uuid(),

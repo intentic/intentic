@@ -98,6 +98,8 @@ Pinned settings, read-time enforcement with write-back and drift records, the me
 
 Central access profiles and the ceiling are built (2026-10-26). Admins edit them in the organisation console. They travel with the policy over its existing delivery channel. The daemon lists organisation profiles read-only beside local profiles. A local profile cannot take an organisation profile's id. The ceiling is one more limit in every turn's chain, including the owner's.
 
+(2026-12-22) The policy can also carry rules for phones (`phoneRules`). Every phone paired with a bound sandbox holds them beside its own, nobody in the sandbox changes or lifts one, and an edit reaches connected phones as the daemon takes the new policy ([phone-rules.md](phone-rules.md)).
+
 Central role cards and kits remain a later phase. They would carry the organisation's prompts, skills and assistant templates, rather than the access a person or service holds.
 
 ### Phase 4: provisioning

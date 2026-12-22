@@ -34,14 +34,14 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The conversation's chrome over its rows while they are read (the approved mock's Reading phone). The [header] lies
- * over the list, which is padded under it once and never again: it moves away by translation as the list scrolls toward
- * newer rows, and comes back on any scroll toward older ones, at the very top, and whenever the list follows its
- * bottom. Under it the prompt of the turn being read is pinned ([PinnedPrompt]), moving with it. Over the dock, "↓ 3
- * new" while the list is away from its bottom ("↓" when nothing came since), which goes back there and follows again.
- * Nothing here lays anything out while the list scrolls.
+ * The conversation's chrome over its rows while they are read (the approved mock's Reading phone). The [header], a bar
+ * [ChatHeader.HEIGHT] tall, lies over the list, which is padded under it once and never again: it moves away by
+ * translation as the list scrolls toward newer rows, and comes back on any scroll toward older ones, at the very top,
+ * and whenever the list follows its bottom. Under it the prompt of the turn being read is pinned ([PinnedPrompt]),
+ * moving with it. Over the dock, "↓ 3 new" while the list is away from its bottom ("↓" when nothing came since), which
+ * goes back there and follows again. Nothing here lays anything out while the list scrolls.
  */
-class Reading(private val ui: Ui, private val transcript: TranscriptList, private val header: ChatHeader) : TranscriptList.Reader {
+class Reading(private val ui: Ui, private val transcript: TranscriptList, private val header: View) : TranscriptList.Reader {
     private val context = ui.context
     // A press on the pin goes to its prompt, with the bar back over it.
     private val pin = PinnedPrompt(ui) { start ->

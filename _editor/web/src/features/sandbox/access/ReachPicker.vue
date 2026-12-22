@@ -9,8 +9,8 @@ import { capabilitiesKey, fetchCapabilities } from "../../../models/capabilities
 import { capabilityTile } from "../../../models/capabilities/tiles";
 import { useExtensions } from "../../../models/extensions/useExtensions";
 import type { ReachDraft } from "./accessGrant";
-import MultiPick from "./pick/MultiPick.vue";
-import type { PickEntry, PickOption, PickSection } from "./pick/multiPick";
+import MultiPick from "../../../components/pick/MultiPick.vue";
+import type { PickEntry, PickOption, PickSection } from "../../../components/pick/multiPick";
 import { useT } from "@intentic/ui/i18n";
 
 // WHAT ONE PERSON'S ASSISTANTS MAY SPEND: every connected account and stored secret, or the ones picked here. Enforced

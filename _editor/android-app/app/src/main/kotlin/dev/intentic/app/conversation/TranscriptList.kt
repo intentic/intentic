@@ -32,7 +32,9 @@ import java.util.TimeZone
  * The conversation's list: a RecyclerView whose count and notifications follow Event.Rows exactly, over the layouts a
  * [RowCache] makes. It stays on the newest row until the reader scrolls away from it ([Follow]), whatever else resizes
  * it (the keyboard, a rotation, the deck), asks for the page above ([older]) when the top comes into view, and says
- * once, from inside the frame that first draws rows, that it is drawing them ([drawn]).
+ * once, from inside the frame that first draws rows, that it is drawing them ([drawn]). With [alone] set, a row's links
+ * into the sandbox (its other conversations, its files) go nowhere: the access stops at this conversation, and the
+ * screens behind them would only refuse.
  */
 class TranscriptList(
     context: Context,
@@ -42,6 +44,7 @@ class TranscriptList(
     agent: String?,
     private val older: () -> Unit,
     private val drawn: (Int) -> Unit,
+    private val alone: Boolean = false,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val counter = RowCount()
@@ -152,6 +155,7 @@ class TranscriptList(
     private fun go(target: String) {
         val context = view.context
         when {
+            alone && (target.startsWith(AGENT) || target.startsWith(FILE)) -> return
             target.startsWith(AGENT) -> context.startActivity(ConversationActivity.intent(context, target.removePrefix(AGENT)))
             target.startsWith(FILE) -> {
                 val reference = target.removePrefix(FILE)

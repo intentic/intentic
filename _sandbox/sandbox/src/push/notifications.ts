@@ -4,6 +4,7 @@ import type { Alert } from "@intentic/sandbox-contract/schemas/alerts";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
+import { plainWords } from "@intentic/base/plain-words";
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
 
 // Every notification's fixed wording, kept out of the subsystems that trigger it so the vocabulary a user can receive
@@ -34,6 +35,17 @@ export const conversationUrl = (conversationId: string, extra: { readonly need?:
 export const turnFinished = (conversationId: string, prompt: string, outcome: { ok: boolean; error?: string }): PushNotification => ({
     title: outcome.ok ? "Turn finished" : "Turn failed",
     body: outcome.ok ? summarize(prompt) : summarize(outcome.error ?? prompt),
+    url: conversationUrl(conversationId),
+    tag: `turn-${conversationId}`,
+});
+
+// Long enough to read a short message whole on a phone that opens the notification out, as it would any chat's.
+const SPOKEN_CHARS = 400;
+
+/** What a person's assistant told them, in its own words. */
+export const assistantSaid = (conversationId: string, words: string): PushNotification => ({
+    title: "Your assistant",
+    body: summarize(plainWords(words), SPOKEN_CHARS),
     url: conversationUrl(conversationId),
     tag: `turn-${conversationId}`,
 });
@@ -271,4 +283,50 @@ export const needResolved = (need: { readonly id: string; readonly conversationI
     body: "This ask is settled.",
     url: conversationUrl(need.conversationId),
     tag: `need-${need.id}`,
+});
+
+// A paired phone (docs/architecture/phone-rules.md). To whoever manages it: that time is asked for, or that it stopped
+// being held (released, declined, silent, its access taken away). To whoever carries it: what came of what they asked.
+export const phoneTimeAsked = (
+    phone: string,
+    ask: { readonly id: string; readonly minutes: number; readonly why?: string | undefined; readonly by: string },
+    rule: string,
+): PushNotification => ({
+    title: `${String(ask.minutes)} more minutes asked for on ${phone}`,
+    body: summarize(ask.why === undefined ? rule : `${rule}. ${ask.why}`),
+    url: legacyPathOf(page.phones(phone)),
+    tag: `phone-time-${ask.id}`,
+    requireInteraction: true,
+});
+
+// An agent's change to a phone's rules, for whoever manages it: opened on Asks, since the conversation it was asked from
+// may be private to the person the rules hold. Tagged as any need's, so it leaves the screen as the card settles.
+export const phoneChangeAsked = (need: { readonly id: string; readonly why?: string | undefined }, phone: string): PushNotification => ({
+    title: `A change to ${phone}'s rules is asked for`,
+    body: need.why === undefined || need.why === "" ? "See what would change, and answer it on Asks." : summarize(need.why),
+    url: legacyPathOf(page.extension("asks", undefined, { query: { ask: `need:${need.id}` } })),
+    tag: `need-${need.id}`,
+    requireInteraction: true,
+});
+
+export const phoneTimeSettled = (phone: string, ask: string): PushNotification & { readonly tag: string } => ({
+    title: "No longer waiting",
+    body: `The request for more time on ${phone} is settled.`,
+    url: legacyPathOf(page.phones(phone)),
+    tag: `phone-time-${ask}`,
+});
+
+export const phoneTimeAnswered = (phone: string, ask: { readonly id: string }, rule: string, minutes: number | undefined): PushNotification => ({
+    title: minutes === undefined ? "No more time this time" : `${String(minutes)} more minutes`,
+    body: summarize(rule),
+    url: legacyPathOf(page.phones(phone)),
+    tag: `phone-answer-${ask.id}`,
+});
+
+export const phoneAlert = (phone: string, what: string): PushNotification => ({
+    title: phone,
+    body: what,
+    url: legacyPathOf(page.phones(phone)),
+    // One tag per phone: a later word about it replaces the one before.
+    tag: `phone-${phone}`,
 });

@@ -53,8 +53,15 @@
           },
           "features": [
             "touch",
-            "notifications"
-          ]
+            "notifications",
+            "rules"
+          ],
+          "rules": {
+            "revision": 7,
+            "management": "accepted",
+            "enforcement": "managed",
+            "watching": true
+          }
         }
       },
       "resolves": {
@@ -90,8 +97,15 @@
         },
         "features": [
           "touch",
-          "notifications"
-        ]
+          "notifications",
+          "rules"
+        ],
+        "rules": {
+          "revision": 7,
+          "management": "accepted",
+          "enforcement": "managed",
+          "watching": true
+        }
       }
     },
     {
@@ -317,6 +331,322 @@
         }
       },
       "rejects": "The person paused the agent on this phone."
+    },
+    {
+      "name": "setRules",
+      "call": {
+        "path": [
+          "setRules"
+        ],
+        "input": {
+          "revision": 8,
+          "managed": true,
+          "manager": "Ada",
+          "rules": [
+            {
+              "kind": "block",
+              "id": "no-shop",
+              "enabled": true,
+              "apps": {
+                "only": [
+                  "com.example.shop"
+                ]
+              },
+              "act": "stop"
+            },
+            {
+              "kind": "hours",
+              "id": "night",
+              "enabled": true,
+              "apps": {
+                "except": [
+                  "com.example.music"
+                ]
+              },
+              "act": "stop",
+              "from": "21:30",
+              "to": "07:00",
+              "days": [
+                0,
+                1,
+                2,
+                3,
+                4
+              ]
+            },
+            {
+              "kind": "limit",
+              "id": "video",
+              "name": "Video",
+              "enabled": true,
+              "apps": {
+                "only": [
+                  "com.example.video"
+                ]
+              },
+              "act": "stop",
+              "minutes": 60
+            },
+            {
+              "kind": "streak",
+              "id": "feeds",
+              "enabled": true,
+              "apps": {
+                "only": [
+                  "com.example.feed",
+                  "com.example.video"
+                ]
+              },
+              "act": "remind",
+              "minutes": 20,
+              "rest": 15
+            }
+          ],
+          "exceptions": [
+            {
+              "id": "x1",
+              "rule": "video",
+              "from": 1760000000000,
+              "until": 1760000900000,
+              "by": "manager",
+              "why": "finishing the film"
+            }
+          ],
+          "report": {
+            "usage": true,
+            "apps": true,
+            "notices": {
+              "apps": {
+                "except": []
+              },
+              "phrases": [
+                "send me a photo"
+              ]
+            }
+          },
+          "recovery": {
+            "salt": "c2FsdHNhbHRzYWx0c2FsdA==",
+            "iterations": 210000,
+            "hash": "GBmH89HtxROXzIeoFHMEK114taCO/fnuVhAwg0e0H3s="
+          }
+        }
+      },
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "setRules",
+        "params": {
+          "revision": 8,
+          "managed": true,
+          "manager": "Ada",
+          "rules": [
+            {
+              "kind": "block",
+              "id": "no-shop",
+              "enabled": true,
+              "apps": {
+                "only": [
+                  "com.example.shop"
+                ]
+              },
+              "act": "stop"
+            },
+            {
+              "kind": "hours",
+              "id": "night",
+              "enabled": true,
+              "apps": {
+                "except": [
+                  "com.example.music"
+                ]
+              },
+              "act": "stop",
+              "from": "21:30",
+              "to": "07:00",
+              "days": [
+                0,
+                1,
+                2,
+                3,
+                4
+              ]
+            },
+            {
+              "kind": "limit",
+              "id": "video",
+              "name": "Video",
+              "enabled": true,
+              "apps": {
+                "only": [
+                  "com.example.video"
+                ]
+              },
+              "act": "stop",
+              "minutes": 60
+            },
+            {
+              "kind": "streak",
+              "id": "feeds",
+              "enabled": true,
+              "apps": {
+                "only": [
+                  "com.example.feed",
+                  "com.example.video"
+                ]
+              },
+              "act": "remind",
+              "minutes": 20,
+              "rest": 15
+            }
+          ],
+          "exceptions": [
+            {
+              "id": "x1",
+              "rule": "video",
+              "from": 1760000000000,
+              "until": 1760000900000,
+              "by": "manager",
+              "why": "finishing the film"
+            }
+          ],
+          "report": {
+            "usage": true,
+            "apps": true,
+            "notices": {
+              "apps": {
+                "except": []
+              },
+              "phrases": [
+                "send me a photo"
+              ]
+            }
+          },
+          "recovery": {
+            "salt": "c2FsdHNhbHRzYWx0c2FsdA==",
+            "iterations": 210000,
+            "hash": "GBmH89HtxROXzIeoFHMEK114taCO/fnuVhAwg0e0H3s="
+          }
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 6,
+        "result": {
+          "ok": true
+        }
+      },
+      "resolves": {
+        "ok": true
+      }
+    },
+    {
+      "name": "signals",
+      "call": {
+        "path": [
+          "signals"
+        ],
+        "input": {
+          "epoch": "e-1",
+          "after": 11
+        }
+      },
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "signals",
+        "params": {
+          "epoch": "e-1",
+          "after": 11
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "result": {
+          "epoch": "e-1",
+          "signals": [
+            {
+              "seq": 12,
+              "at": 1760000100000,
+              "kind": "rule_met",
+              "package": "com.example.feed",
+              "label": "Feed",
+              "rule": "feeds",
+              "ruleKind": "streak",
+              "act": "remind",
+              "minutes": 20
+            },
+            {
+              "seq": 13,
+              "at": 1760000200000,
+              "kind": "time_asked",
+              "rule": "video",
+              "minutes": 15,
+              "text": "Two minutes left of the episode"
+            },
+            {
+              "seq": 14,
+              "at": 1760000300000,
+              "kind": "day_usage",
+              "usage": [
+                {
+                  "package": "com.example.feed",
+                  "label": "Feed",
+                  "minutes": 41.5
+                }
+              ]
+            }
+          ],
+          "more": false
+        }
+      },
+      "resolves": {
+        "epoch": "e-1",
+        "signals": [
+          {
+            "seq": 12,
+            "at": 1760000100000,
+            "kind": "rule_met",
+            "package": "com.example.feed",
+            "label": "Feed",
+            "rule": "feeds",
+            "ruleKind": "streak",
+            "act": "remind",
+            "minutes": 20
+          },
+          {
+            "seq": 13,
+            "at": 1760000200000,
+            "kind": "time_asked",
+            "rule": "video",
+            "minutes": 15,
+            "text": "Two minutes left of the episode"
+          },
+          {
+            "seq": 14,
+            "at": 1760000300000,
+            "kind": "day_usage",
+            "usage": [
+              {
+                "package": "com.example.feed",
+                "label": "Feed",
+                "minutes": 41.5
+              }
+            ]
+          }
+        ],
+        "more": false
+      }
     }
-  ]
+  ],
+  "ready": {
+    "jsonrpc": "2.0",
+    "method": "signals.ready"
+  },
+  "recovery": {
+    "code": "482915073366",
+    "salt": "c2FsdHNhbHRzYWx0c2FsdA==",
+    "iterations": 210000,
+    "hash": "GBmH89HtxROXzIeoFHMEK114taCO/fnuVhAwg0e0H3s="
+  }
 }

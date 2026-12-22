@@ -466,12 +466,37 @@ describe("where a new agent runs", () => {
     });
 });
 
-test("an automation that listens for messages only ever starts an agent", async () => {
+test("an automation that listens for messages only ever starts an agent, and one nobody is waiting on may tell anybody", async () => {
     const services = watchServices(mkdtempSync(join(tmpdir(), "routes-")));
     const routes = createAutomationsRoutes(services);
     await expect(
-        call(routes.upsert, { ...automation("chat", { kind: "listener", provider: "ci" }), target: { kind: "notify" } }, { context }),
+        call(routes.upsert, { ...automation("chat", { kind: "listener", provider: "s2s" }), target: { kind: "notify" } }, { context }),
     ).rejects.toThrow(/can only start an agent/);
+    for (const provider of ["ci", "phone"]) {
+        await call(routes.upsert, { ...automation("told", { kind: "listener", provider }), target: { kind: "notify" } }, { context });
+        expect((await services.automations.get("told"))?.target).toEqual({ kind: "notify" });
+    }
+});
+
+test("a person's assistant is told only while they have access here that runs agents", async () => {
+    const services = unstubbed<Services>("services", {
+        ...watchServices(mkdtempSync(join(tmpdir(), "routes-"))),
+        auth: unstubbed<NonNullable<Services["auth"]>>("auth", {}),
+        ownerEmail: async () => "owner@example.com",
+        members: unstubbed<Services["members"]>("members", {
+            list: async () => [
+                { email: "sam@example.com", tier: "guest", agents: "home" },
+                { email: "lee@example.com", tier: "guest", agents: "off" },
+            ],
+        }),
+    });
+    const routes = createAutomationsRoutes(services);
+    const told = (member: string) => ({ ...automation("told", { kind: "listener", provider: "phone" }), target: { kind: "assistant" as const, member } });
+    for (const member of ["stranger@example.com", "lee@example.com"]) {
+        await expect(call(routes.upsert, told(member), { context })).rejects.toThrow(/no assistant of theirs/);
+    }
+    await call(routes.upsert, told("sam@example.com"), { context });
+    expect((await services.automations.get("told"))?.target).toEqual({ kind: "assistant", member: "sam@example.com" });
 });
 
 // Every setting on an automation's page saves it whole (sandbox-contract schemas/revisions.ts): a save names the revision

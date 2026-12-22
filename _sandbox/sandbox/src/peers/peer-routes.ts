@@ -104,7 +104,7 @@ export interface PeerRouteDeps<Client extends PeerClient<Facts, Scopes>, Announc
     // The typed client over a socket that just said hello; absent means oRPC's own WebSocket link, which every door
     // but the phone's speaks. The phone's app is not TypeScript, so its door speaks plain JSON-RPC instead
     // (phones/json-rpc-link.ts) behind the same client shape.
-    readonly client?: (socket: WebSocket) => Client;
+    readonly client?: (socket: WebSocket, id: string) => Client;
     // How a peer that holds no socket is brought back for a call that needs it: `send` asks it to dial in (a push to a
     // phone) and answers whether anything was sent, then the call waits up to `waitMs` for the socket. Absent for doors
     // whose peer cannot be woken from here, where an offline peer answers at once.
@@ -370,7 +370,7 @@ export const createPeerRoutes = <
                 // façade.
                 const socket = ws.raw as unknown as WebSocket;
                 const hangable = ws.raw;
-                const client = deps.client?.(socket) ?? (createORPCClient(new RPCLink({ websocket: socket })) as unknown as Client);
+                const client = deps.client?.(socket, id) ?? (createORPCClient(new RPCLink({ websocket: socket })) as unknown as Client);
                 detach = hub.attach(id, {
                     client,
                     close: (code, reason) => ws.close(code, reason),

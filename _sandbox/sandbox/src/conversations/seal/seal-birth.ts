@@ -29,7 +29,7 @@ export const inheritedSeal = (
 /** A person's opening turn, with the seal it is born with when it is born private. Nothing for a conversation that exists. */
 export const withOpeningSeal = async <T extends object>(
     services: Pick<Services, "agents" | "sealHouse" | "orgPolicy">,
-    context: OrpcContext,
+    context: Pick<OrpcContext, "identity">,
     conversationId: string,
     opening: T & { readonly home?: true },
     asked: boolean | undefined,

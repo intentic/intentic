@@ -1,4 +1,5 @@
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { plainWords } from "@intentic/base/plain-words";
 
 // What the scratch pad says the conversation is at, above the composer it opens (ChatQuickBar): the last thing said in
 // it, by the agent or by the reader, as one plain line the header clamps. Not a transcript: enough to know which chat
@@ -13,24 +14,14 @@ export interface LastWords {
 // Long enough to fill the header's lines at any width; the rest is the clamp's to cut, and it never reaches a reader.
 const MAX = 320;
 
-// Markdown read as plain words: fences, headings, quotes, list markers, emphasis, inline code and links reduced to
-// their text, and every run of whitespace to one space, since the header is one paragraph.
-export const plainWords = (markdown: string): string =>
-    markdown
-        .replace(/```[\s\S]*?(```|$)/gu, ` `)
-        .replace(/!\[([^\]]*)\]\([^)]*\)/gu, `$1`)
-        .replace(/\[([^\]]+)\]\([^)]*\)/gu, `$1`)
-        .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gmu, ``)
-        .replace(/(\*\*|__|\*|_|~~|`)/gu, ``)
-        .replace(/\s+/gu, ` `)
-        .trim()
-        .slice(0, MAX);
+// The header is one paragraph.
+const headerWords = (markdown: string): string => plainWords(markdown).slice(0, MAX);
 
 const wordsOf = (row: TranscriptRow): string => {
     if (row.role === `assistant`) {
-        return plainWords(row.plan?.text ?? row.text);
+        return headerWords(row.plan?.text ?? row.text);
     }
-    return row.role === `user` ? plainWords(row.text) : ``;
+    return row.role === `user` ? headerWords(row.text) : ``;
 };
 
 export const lastWords = (rows: readonly TranscriptRow[]): LastWords | undefined => {

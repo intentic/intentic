@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import type { PeerKind } from "../../peers/peer.js";
 import type { PeerHub } from "../../peers/peer-hub.js";
 import type { PeerStore } from "../../peers/peer-store.js";
@@ -30,12 +31,14 @@ export interface PeerHandlerSpec<Scopes extends { readonly platform: string }> {
     readonly hub: (ctx: CapabilityCtx) => Pick<PeerHub<never, unknown, unknown, Scopes>, "disconnect" | "online" | "pushScopes" | "rekey">;
     // Every field is a permission, none secret: the entry renders the grant back to the owner.
     readonly echo: (config: Scopes) => Record<string, string | number | boolean>;
-    // What else the door keeps per peer outside its enrollment (a phone's wake channel), moved with a rename and
-    // dropped with a removal.
     // Whether an enrolled peer holding no socket is still within reach: a phone the sandbox can wake is, and its card
     // reads active rather than away, since the agent's first call brings it.
     readonly wakeable?: (ctx: CapabilityCtx, id: string) => Promise<boolean>;
+    // What else the door keeps per peer outside its enrollment (a phone's wake channel, its rules), moved with a rename
+    // and dropped with a removal.
     readonly kept?: {
+        // Why this card cannot go yet, said to whoever is removing it; undefined when it can.
+        readonly staysFor?: (ctx: CapabilityCtx, id: string) => Promise<string | undefined>;
         readonly rekey: (ctx: CapabilityCtx, from: string, to: string) => Promise<void>;
         readonly forget: (ctx: CapabilityCtx, id: string) => Promise<void>;
     };
@@ -137,6 +140,10 @@ export const peerHandler = <Scopes extends { readonly platform: string }>(spec: 
     // Every enrollment of the card goes in one write, before any socket is cut: a failure leaves the card whole rather
     // than some of its keys live with no card listing them.
     remove: async (ctx, id) => {
+        const stays = await spec.kept?.staysFor?.(ctx, id);
+        if (stays !== undefined) {
+            throw new ORPCError("CONFLICT", { message: stays });
+        }
         for (const held of await spec.store(ctx).revokeCard(id)) {
             spec.hub(ctx).disconnect(held, `this ${spec.noun} was disconnected from the sandbox`);
             await spec.kept?.forget(ctx, held);

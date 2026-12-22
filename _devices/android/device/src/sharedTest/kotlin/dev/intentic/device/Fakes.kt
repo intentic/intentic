@@ -1,5 +1,7 @@
 package dev.intentic.device
 
+import android.app.Activity
+import android.widget.LinearLayout
 import dev.intentic.device.link.LinkHost
 import dev.intentic.device.link.LinkSocket
 import dev.intentic.device.link.LinkSocketFactory
@@ -16,6 +18,8 @@ import dev.intentic.device.protocol.McpServer
 import dev.intentic.device.protocol.PhonePeer
 import dev.intentic.device.protocol.PhoneSnapshot
 import dev.intentic.device.protocol.ToolAudit
+import dev.intentic.device.rules.PhoneRules
+import dev.intentic.device.rules.RulesFacts
 import dev.intentic.device.store.AccessRequests
 import dev.intentic.device.store.AppAllowList
 import dev.intentic.device.store.AppMode
@@ -34,12 +38,15 @@ import dev.intentic.device.tools.FrameLog
 import dev.intentic.device.tools.InstalledApp
 import dev.intentic.device.tools.LogNotices
 import dev.intentic.device.tools.NoticeLog
+import dev.intentic.device.tools.NoticeRecord
 import dev.intentic.device.tools.Registry
 import dev.intentic.device.tools.ScreenPort
 import dev.intentic.device.tools.Shot
 import dev.intentic.device.tools.Tool
 import dev.intentic.device.tools.ToolDeps
 import dev.intentic.device.tools.ToolFailed
+import dev.intentic.device.ui.Ui
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -141,11 +148,35 @@ class RecordingAudit : ToolAudit {
     }
 }
 
+/** What a JSON array holds, as a list. */
+fun JSONArray.items(): List<Any> = (0 until length()).map { get(it) }
+
+/** Rules as the library sees them: what it was told, and answers a test sets. */
+class FakeRules : PhoneRules {
+    var facts = RulesFacts(revision = 7, management = "accepted", enforcement = "managed", watching = true)
+    val received = mutableListOf<JSONObject>()
+    val asked = mutableListOf<JSONObject>()
+    var batch: JSONObject = JSONObject().put("epoch", "e-1").put("signals", JSONArray()).put("more", false)
+    override fun facts(): RulesFacts = facts
+    override fun setRules(params: JSONObject) {
+        received += params
+    }
+    override fun signals(ask: JSONObject): JSONObject {
+        asked += ask
+        return batch
+    }
+    override fun noticed(record: NoticeRecord) = Unit
+    override fun keepsPairing(sandboxUrl: String?): String? = null
+    override fun paired(sandboxUrl: String) = Unit
+    override fun unpaired() = Unit
+    override fun section(activity: Activity, ui: Ui, content: LinearLayout) = Unit
+}
+
 /**
  * The whole phone side of the protocol, assembled from fakes: what a unit test talks to as the sandbox would. [extra] builds the
- * tools a build flavor adds, from the same parts the common tools use.
+ * tools a build flavor adds, from the same parts the common tools use. [rules] is null in a build that holds none.
  */
-class FakePhone(extra: (ToolDeps) -> List<Tool> = { emptyList() }) {
+class FakePhone(val rules: PhoneRules? = null, extra: (ToolDeps) -> List<Tool> = { emptyList() }) {
     val kv = MemoryKv()
     val settings = Settings(kv)
     val scopes = ScopeStore(kv)
@@ -168,7 +199,7 @@ class FakePhone(extra: (ToolDeps) -> List<Tool> = { emptyList() }) {
                 device = "Google Pixel 8", androidRelease = "16", sdk = 36, build = "direct", paused = settings.paused,
                 accessibility = false, notifications = false, screenCapture = "consent",
                 folders = folders.all(), apps = allowList.all(), battery = Battery(81, false), fcmToken = null,
-                features = listOf("screenshot", "files", "apps", "clipboard", "notifications"),
+                features = listOf("screenshot", "files", "apps", "clipboard", "notifications"), rules = rules?.facts(),
             ),
         )
     }
@@ -177,7 +208,7 @@ class FakePhone(extra: (ToolDeps) -> List<Tool> = { emptyList() }) {
     val tools: List<Tool> = Registry.tools(deps, extra(deps))
     val gate = Gate(scopes::current, { settings.paused }, { noticeVisible })
     val mcp = McpServer(tools, gate, audit, "0.1.0") { toolCalls += 1 }
-    val rpc = JsonRpcPeer(PhonePeer(facts, scopes, mcp))
+    val rpc = JsonRpcPeer(PhonePeer(facts, scopes, mcp, rules))
 
     private var nextId = 0
 

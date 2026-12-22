@@ -24,6 +24,7 @@ const NEED_FACETS = {
     release: `connections`,
     grant: `connections`,
     deploy: `connections`,
+    "phone-rules": `connections`,
     queued: `queued`,
     asked: `actions`,
     contact: `people`,

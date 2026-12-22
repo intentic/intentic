@@ -14,6 +14,13 @@ const OPENINGS: Record<WatchOutcome, string> = {
     broken: "Watch stopped: its check can no longer run at all, so it was disarmed rather than left waiting on a condition it could never see. The reason is in the output below. Decide whether to re-arm it with a check that can run, or report back.",
 };
 
+// The same two endings said to a person's assistant (AutomationTargetSchema `assistant`), which armed nothing: told that
+// "the watch you were waiting on" fired, it would go looking for a task it never had. Anchored on like the ones above.
+const ASSISTANT_OPENINGS: Record<AssistantWakeFields["outcome"], string> = {
+    met: "An automation set up for the person you talk with here has fired.",
+    timeout: "An automation set up for the person you talk with here has reached its end date.",
+};
+
 // Labels the prompt writes and the parser reads back. `Watching` and `Elapsed` are load-bearing on both sides; the rest
 // are for the model and the reader only.
 const WATCHING = "Watching: ";
@@ -30,6 +37,12 @@ export interface WatchWakeFields {
     readonly output: string;
 }
 
+export interface AssistantWakeFields extends Pick<WatchWakeFields, "note" | "elapsed" | "output"> {
+    readonly outcome: Extract<WatchOutcome, "met" | "timeout">;
+}
+
+const outputLines = (label: string, output: string): readonly string[] => (output === "" ? [] : [label, "```", output, "```"]);
+
 // The prompt a wake actually sends. The watch id sits in the body rather than the opening: it is the handle for
 // `watch stop`, so it has to be here, but it is the least useful thing on the page to read first.
 export const watchWakePrompt = (fields: WatchWakeFields): string =>
@@ -40,9 +53,14 @@ export const watchWakePrompt = (fields: WatchWakeFields): string =>
         `Watch id: ${fields.id}`,
         `Check command: ${fields.command}`,
         `Last exit code: ${fields.exitCode === undefined ? "none (check was killed or failed to start)" : fields.exitCode}`,
-        ...(fields.output === "" ? [] : ["Last output (tail):", "```", fields.output, "```"]),
+        ...outputLines("Last output (tail):", fields.output),
         "Continue the task this watch was armed for.",
     ].join("\n");
+
+/** The wake as a person's assistant reads it: what happened and what was seen, without a watch it could stop or re-arm.
+ *  Drawn as the same row, off the same two labelled lines. */
+export const assistantWakePrompt = (fields: AssistantWakeFields): string =>
+    [ASSISTANT_OPENINGS[fields.outcome], `${WATCHING}${fields.note}`, `${ELAPSED}${fields.elapsed}`, ...outputLines("What it saw:", fields.output)].join("\n");
 
 // The one line a person reads. Present tense for the ending itself, since the row appears the moment it happens.
 const headline = (outcome: WatchOutcome, note: string, elapsed: string): string => {
@@ -60,11 +78,14 @@ const headline = (outcome: WatchOutcome, note: string, elapsed: string): string 
 
 const valueOn = (lines: readonly string[], label: string): string | undefined => lines.find((line) => line.startsWith(label))?.slice(label.length);
 
+const opensAs = <Outcome extends WatchOutcome>(openings: Record<Outcome, string>, prompt: string): Outcome | undefined =>
+    (Object.keys(openings) as Outcome[]).find((key) => prompt.startsWith(openings[key]));
+
 // Which wake a stored prompt is, if any; undefined for every prompt that isn't one, so any reader can ask without
 // checking first. A prompt that opens as a wake but lost its labelled lines is not one: half-parsing it would put a
 // blank note on the row and lose the words with it.
 export const watchWakeOf = (prompt: string): TranscriptWatchWake | undefined => {
-    const outcome = (Object.keys(OPENINGS) as WatchOutcome[]).find((key) => prompt.startsWith(OPENINGS[key]));
+    const outcome = opensAs(OPENINGS, prompt) ?? opensAs(ASSISTANT_OPENINGS, prompt);
     if (outcome === undefined) {
         return undefined;
     }

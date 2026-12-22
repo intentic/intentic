@@ -15,8 +15,8 @@ import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
 import { connectorNote } from "../../models/accountRows";
 import type { AiAccountsDraft } from "../accessGrant";
 import { type AccountlessKind, aiAccountRows } from "./aiAccountOptions";
-import MultiPick from "../pick/MultiPick.vue";
-import type { PickSection } from "../pick/multiPick";
+import MultiPick from "../../../../components/pick/MultiPick.vue";
+import type { PickSection } from "../../../../components/pick/multiPick";
 
 // WHICH AI ACCOUNTS ONE PERSON'S CONVERSATIONS RUN ON: every one, or the ones picked here. The model accounts that pay
 // for a turn, apart from the connections their agents work with (ReachPicker), since the two are narrowed for different

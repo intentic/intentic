@@ -1,5 +1,5 @@
 import type { WatchOutcome } from "./transcript.js";
-import { watchWakeOf, watchWakePrompt, watchWakeRow, type WatchWakeFields } from "./watch-wake.js";
+import { assistantWakePrompt, watchWakeOf, watchWakePrompt, watchWakeRow, type WatchWakeFields } from "./watch-wake.js";
 
 const fields = (over: Partial<WatchWakeFields> = {}): WatchWakeFields => ({
     outcome: "met",
@@ -52,6 +52,13 @@ describe("watch wake", () => {
         expect(textOf("timeout")).toBe("CI run 316 on intentic/intentic — the watch gave up after 43m.");
         expect(textOf("restart-expired")).toBe("CI run 316 on intentic/intentic — the watch stopped when the sandbox restarted, after 43m.");
         expect(textOf("broken")).toBe("CI run 316 on intentic/intentic — the watch stopped after 43m: its check can no longer run.");
+    });
+
+    it.each(["met", "timeout"] as const)("is drawn as the same row when a person's assistant is woken (%s), who armed no watch and is told of none", (outcome) => {
+        const prompt = assistantWakePrompt({ outcome, note: "Endless feeds", elapsed: "3d", output: "20 minutes of scrolling" });
+        expect(watchWakeOf(prompt)).toEqual({ outcome, note: "Endless feeds", elapsed: "3d", sent: prompt });
+        expect(prompt).toContain("20 minutes of scrolling");
+        expect(prompt).not.toMatch(/watch id|exit code|armed for/iu);
     });
 
     it("ignores a prompt that is not a wake, so any reader can ask without checking first", () => {

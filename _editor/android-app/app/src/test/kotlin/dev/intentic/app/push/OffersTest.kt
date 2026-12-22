@@ -13,6 +13,7 @@ import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.PermissionDecision
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -102,6 +103,23 @@ class OffersTest {
         assertEquals(listOf(Move.OPEN), moves(Offers.of(notice("need-n1"), null, null, canLand = true)))
         assertEquals(listOf(Move.OPEN), moves(Offers.of(notice("disk-low", waiting = false, agent = null), null, null, canLand = true)))
         assertEquals(listOf(Move.OPEN), moves(Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.BrowserHelp)), null, canLand = true)))
+    }
+
+    @Test
+    fun whatTheAssistantSaysIsAMessageToAnswer() {
+        val spoken = notice("turn-home-1a2b", waiting = false, agent = "home-1a2b")
+        assertTrue(spoken.assistant)
+        // Never work to land, whatever a card of its conversation says, even to somebody who lands the rest.
+        val offer = Offers.of(spoken, null, boardCard("home-1a2b", status = "ready"), canLand = true)
+        assertEquals(listOf(Move.OPEN, Move.REPLY), moves(offer))
+        assertNull(offer.ready)
+        // One id in every sandbox the user has, so the sandbox tells two assistants' messages apart.
+        assertEquals("turn-home-1a2b@sbx", spoken.key)
+        assertEquals(Notice.assistantKey("home-1a2b", "sbx"), spoken.key)
+        assertNotEquals(spoken.key, spoken.copy(sandbox = "other").key)
+        // An ask of its is a waiting notification like any agent's, and every other agent's news stays news.
+        assertEquals(false, notice("awaiting-req_1", agent = "home-1a2b").assistant)
+        assertEquals("turn-cnv_1", notice("turn-cnv_1", waiting = false).key)
     }
 
     @Test

@@ -41,6 +41,7 @@ import { createControlTokensRoutes } from "./auth/tokens/control-tokens.routes.j
 import { createPasskeysRoutes } from "./auth/passkeys/passkeys.routes.js";
 import { createSignInRoutes } from "./auth/access.routes.js";
 import { createPeersRoutes } from "./peers/peers.routes.js";
+import { createPhoneRulesRoutes } from "./phones/rules/phone-rules.routes.js";
 import { createDesktopSyncRoutes } from "./hosts/desktop-sync.routes.js";
 import { askerDepsOf } from "./s2s/s2s-wiring.js";
 import { createIdentityRoutes } from "./s2s/identity/identity.routes.js";
@@ -264,6 +265,14 @@ const compositionRoutes = (services: Services) => ({
     arrivals: createArrivalsRoutes(services),
 });
 
+// The computers, browsers, phones and runners paired with this sandbox (peers/), desktop sync to them, and what each phone
+// is held to and reported.
+const pairedRoutes = (services: Services) => ({
+    peers: createPeersRoutes(services),
+    phoneRules: createPhoneRulesRoutes(services),
+    desktopSync: createDesktopSyncRoutes(services),
+});
+
 export const createRouter = (services: Services): SandboxRouter => ({
     accessProfiles: createAccessProfilesRoutes(services),
     accounts: createAccountsRoutes(services),
@@ -309,9 +318,7 @@ export const createRouter = (services: Services): SandboxRouter => ({
     controlTokens: createControlTokensRoutes(services),
     passkeys: createPasskeysRoutes(services),
     signIn: createSignInRoutes(services),
-    // The computers, browsers, phones and runners paired with this sandbox (peers/), and desktop sync to them.
-    peers: createPeersRoutes(services),
-    desktopSync: createDesktopSyncRoutes(services),
+    ...pairedRoutes(services),
     ...otherSandboxesRoutes(services),
     git: createGitRoutes(services),
     // What the sandbox stops for: the posture, and the owner's answers per use case and per item.

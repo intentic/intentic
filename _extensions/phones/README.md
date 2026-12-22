@@ -19,8 +19,32 @@ flowchart LR
   The same app runs on both; on a watch it answers no folder or notification tools.
 - The far end is the app in [_devices/android](../../_devices/android), which connects out to the sandbox, enforces the
   card's switches and its own per-app allow-list, and can be paused from the phone's Quick Settings.
+- A phone can also be held to [rules](../../docs/architecture/phone-rules.md): apps closed at night, minutes a day, a break
+  from scrolling. The phone's page in Devices sets them. For most rules the app needs only the accessibility access it
+  asks for. A **managed** phone, whose rules its user cannot switch off, needs Intentic Device to own the device, below.
 - [skills/android/SKILL.md](skills/android/SKILL.md) is templated per connected phone; the tool table and the rules
   every phone shares come from the daemon (`PHONE_TOOLS_NOTE`).
+
+## Setting up a managed phone
+
+Android gives an app ownership of a device only while the device has no accounts, which in practice means right after a
+factory reset. It is done once, with a cable and a computer that has `adb`:
+
+1. Reset the phone, and set it up without adding a Google account or a second user.
+2. Install Intentic Device from the card's download link.
+3. Switch on USB debugging (Settings ▸ About phone, tap the build number seven times; then Developer options).
+4. On the computer: `adb shell dpm set-device-owner dev.intentic.device/.rules.OwnerReceiver`. It answers "Success", or
+   says which account or user is in the way.
+5. Switch on "Intentic Device rules" under Settings ▸ Accessibility. It hears which app is in front, which every rule that
+   counts minutes needs. Android does not let an owner switch it on. Where it is greyed out, open App info for Intentic
+   Device first and choose "Allow restricted settings" in its menu: Android asks for that of an app not from a store.
+6. Switch USB debugging off, add the Google account, and pair the phone with its card.
+7. Switch **Managed** on, on the phone's page, and accept it on the phone. Keep the recovery code somewhere other than
+   the phone.
+8. Before relying on it, try the recovery code once with the phone in airplane mode, and set the phone up again.
+
+Switching **Managed** off, or typing the recovery code on the phone, gives everything back: ownership ends, apps open
+and the app can be removed. So does removing its pairing, or pairing it anew. Managing it again needs steps 1 to 4 again.
 
 ## Key files
 

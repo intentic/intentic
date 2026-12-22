@@ -10,8 +10,8 @@ import { here, page } from "../../../../lib/routes/links";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
 import { useOrgPolicy } from "../../../organisations/useOrgPolicy";
 import FolderPicker from "../../../../parts/sandbox/FolderPicker.vue";
-import MultiPick from "../pick/MultiPick.vue";
-import type { PickSection } from "../pick/multiPick";
+import MultiPick from "../../../../components/pick/MultiPick.vue";
+import type { PickSection } from "../../../../components/pick/multiPick";
 import { useRoleReach } from "../useRoleReach";
 import { areaName, useFolderAreas } from "./useFolderAreas";
 

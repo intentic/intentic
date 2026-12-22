@@ -28,7 +28,8 @@ import java.util.concurrent.TimeUnit
  * its agent waits on (`PendingAsks`) for a waiting one, or the agent's card (`NotifyCard`) for news, whose work may be
  * ready to land. The notification is posted as soon as its words are here, and drawn again with its buttons when that
  * read comes, so the read never holds it back. An ask the read no longer finds was answered elsewhere: the notification
- * goes. The daemon's withdrawal of an ask (the same tag, no longer waiting) takes its notification away.
+ * goes. The daemon's withdrawal of an ask (the same tag, no longer waiting) takes its notification away. What the
+ * person's assistant says is not shown while that conversation is the one on screen ([InFront]).
  */
 class NotifyService : FirebaseMessagingService() {
     override fun onNewToken(token: String) = PushSupport.tokenIs(token)
@@ -64,9 +65,12 @@ class NotifyService : FirebaseMessagingService() {
         val words = Waiting<Outcome>()
         val read = Waiting<Pair<List<AskCard>?, BoardCard?>>()
         val agent = sent.agent
+        // An assistant's message has no card to answer or land: nothing to read, so it is drawn whole, once.
+        if (sent.assistant) read.put(null to null)
         CoreStart.then {
             Calls.send(Request.Notification(RequestNotificationInner(sandbox = sandbox, tag = tag)), words::put)
             when {
+                sent.assistant -> Unit
                 agent == null || sandbox.isEmpty() -> read.put(null to null)
                 sent.asked != null -> Calls.send(Request.PendingAsks(RequestPendingAsksInner(agent = agent, sandbox = sandbox))) { outcome ->
                     read.put((outcome as? Outcome.Asks)?.content?.asks to null)
@@ -79,10 +83,11 @@ class NotifyService : FirebaseMessagingService() {
         }
         val said = (words.take(WORDS_MS) as? Outcome.Notification)?.content
         val notice = sent.copy(
-            title = said?.title ?: sent.title,
+            title = said?.title ?: if (sent.assistant) getString(R.string.agents_session_kind_home) else sent.title,
             body = said?.body ?: when {
+                sent.assistant -> ""
                 sent.waiting -> getString(R.string.chat_chat_quick_bar_agent_waiting_for_you)
-                tag.startsWith(TURN) -> getString(R.string.shell_desktop_signal_finished)
+                tag.startsWith(Notice.TURN) -> getString(R.string.shell_desktop_signal_finished)
                 else -> ""
             },
             url = said?.url ?: sent.url,
@@ -122,7 +127,6 @@ class NotifyService : FirebaseMessagingService() {
         private const val TAG = "IntenticNotify"
         private const val WORDS_MS = 8_000L
         private const val GRACE_MS = 250L
-        private const val TURN = "turn-"
 
         /** Everything within the window Android gives a message (ten seconds): words, then the buttons. */
         private const val READ_MS = 9_000L

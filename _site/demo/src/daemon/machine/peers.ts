@@ -4,6 +4,7 @@ import type { RunnerDefinitionApplied, RunnerSummary } from "@intentic/sandbox-c
 import { type PeerPairingAnswer, SHORT_CODE_ALPHABET, SHORT_CODE_LENGTH, type SyncPairAnswer } from "@intentic/sandbox-contract/schemas/short-codes";
 import { refuse } from "@intentic/contract-serve";
 import { demoDevices, switchDemoPairings } from "../../fixture/devices";
+import { ruledPhones } from "../../fixture/phones/phoneRules";
 import { pause, pushDomains } from "./machineKit";
 
 // The machines on the other end of this sandbox's doors (the daemon's hosts/, phones/, runners/, sync/): the desktop
@@ -142,8 +143,9 @@ export const syncRunnerDefinition = async (id: string): Promise<RunnerDefinition
 };
 
 // Phones: none paired at first. Adding the Android card mints a pairing, and the recording's Pixel scans its code a
-// few seconds later, so the card goes from its QR code to a connected phone the way it does when somebody scans it.
-const phones = new Map<string, PhoneSummary>();
+// few seconds later, so the card goes from its QR code to a connected phone the way it does when somebody scans it. The
+// full recording has the phones that hold rules besides (fixture/phones/phoneRules.ts).
+const phones = new Map<string, PhoneSummary>(ruledPhones().map((phone) => [phone.id, phone]));
 
 const pixel = (id: string): PhoneSummary => ({
     id,

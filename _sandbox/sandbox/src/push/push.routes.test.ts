@@ -14,9 +14,13 @@ const laptop: PushChannel = { kind: "webpush", endpoint: "https://push.example/l
 const anonymous: OrpcContext = { headers: new Headers(), method: "POST", url: "/push/subscribe" };
 const signedIn = (email: string): OrpcContext => ({ ...anonymous, identity: { email, tier: "collaborator", methods: ["google"] } });
 
+const asGuest = (email: string): OrpcContext => ({ ...anonymous, identity: { email, tier: "guest", methods: ["google"] } });
+const config = { platform: { url: "https://api.intentic.dev" } } as Services["config"];
+
 const routes = () => {
     const filed: { readonly channel: PushChannel; readonly member: string | undefined }[] = [];
     const push = createPushRoutes({
+        config,
         push: unstubbed<Services["push"]>("push", {
             add: async (channel, member) => {
                 filed.push({ channel, member });
@@ -51,6 +55,7 @@ test("a notification's words are read back only by a member it was sent to", asy
     const sentToAda = { title: "Turn finished", body: "Fix the login redirect", url: "/?conversation=c1", tag: "turn-c1", sentAt: "2026-10-19T12:00:00.000Z" };
     const asked: { readonly tag: string; readonly member: string }[] = [];
     const push = createPushRoutes({
+        config,
         push: unstubbed<Services["push"]>("push", {}),
         pushSender: unstubbed<Services["pushSender"]>("pushSender", {
             sent: (tag, member) => {
@@ -75,6 +80,7 @@ test("a notification's words are read back only by a member it was sent to", asy
 test("the test send goes to the presser's own devices", async () => {
     const tested: (string | undefined)[] = [];
     const push = createPushRoutes({
+        config,
         push: unstubbed<Services["push"]>("push", {}),
         pushSender: unstubbed<Services["pushSender"]>("pushSender", {
             test: async (_notification, member) => {
@@ -92,6 +98,7 @@ test("the test send goes to the presser's own devices", async () => {
 test("a device that names nobody becomes the member's whose signed-in editor asks after it", async () => {
     const filed: { readonly channel: PushChannel; readonly member: string | undefined }[] = [];
     const push = createPushRoutes({
+        config,
         push: unstubbed<Services["push"]>("push", {
             keys: async () => ({ publicKey: "public-key", privateKey: "private-key" }),
             list: async () => [laptop],
@@ -105,4 +112,51 @@ test("a device that names nobody becomes the member's whose signed-in editor ask
     expect(filed).toEqual([]);
     await expect(call(push.config, { id: laptop.endpoint }, { context: signedIn("ada@example.com") })).resolves.toMatchObject({ subscribed: true });
     expect(filed).toEqual([{ channel: laptop, member: "ada@example.com" }]);
+});
+
+// A guest cannot make the daemon post anywhere in any other way, so their device may not be the way either.
+test("a guest's device is notified at a push service or this sandbox's own platform, and at no other address", async () => {
+    const { push, filed } = routes();
+    const browser = (endpoint: string): PushChannel => ({ kind: "webpush", endpoint, keys: { p256dh: "key", auth: "secret" } });
+    const app = (url: string): PushChannel => ({ kind: "relay", url, deviceId: "d1", secret: "s1" });
+    const taken = [
+        browser("https://fcm.googleapis.com/fcm/send/abc"),
+        browser("https://updates.push.services.mozilla.com/wpush/v2/abc"),
+        browser("https://web.push.apple.com/abc"),
+        app("https://api.intentic.dev/api/push/send"),
+    ];
+    for (const channel of taken) {
+        await call(push.subscribe, channel, { context: asGuest("sam@example.com") });
+    }
+    expect(filed.map(({ member }) => member)).toEqual(taken.map(() => "sam@example.com"));
+    for (const channel of [
+        browser("http://127.0.0.1:4100/agent"),
+        browser("https://fcm.googleapis.com.evil.example/abc"),
+        browser("https://evilpush.apple.com.example/abc"),
+        browser("https://fcm.googleapis.com:8443/abc"),
+        app("http://169.254.169.254/latest"),
+        app("https://api.intentic.dev.evil.example/api/push/send"),
+    ]) {
+        await expect(call(push.subscribe, channel, { context: asGuest("sam@example.com") })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    expect(filed).toHaveLength(taken.length);
+});
+
+test("a guest unregisters their own devices and nobody else's, and is told no different", async () => {
+    const removed: string[] = [];
+    const push = createPushRoutes({
+        config,
+        push: unstubbed<Services["push"]>("push", {
+            list: async () => [
+                { ...laptop, member: "ada@example.com" },
+                { kind: "relay", url: "https://api.intentic.dev/api/push/send", deviceId: "sams", secret: "s", member: "Sam@example.com" },
+            ],
+            remove: async (id) => void removed.push(id),
+        }),
+        pushSender: unstubbed<Services["pushSender"]>("pushSender", {}),
+    });
+    expect(await call(push.unsubscribe, { id: "https://push.example/laptop" }, { context: asGuest("sam@example.com") })).toEqual({ ok: true });
+    expect(removed).toEqual([]);
+    await call(push.unsubscribe, { id: "sams" }, { context: asGuest("sam@example.com") });
+    expect(removed).toEqual(["sams"]);
 });

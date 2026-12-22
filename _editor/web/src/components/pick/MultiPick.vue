@@ -35,6 +35,7 @@ const {
     tally = false,
     disabled = false,
     inlineLimit = INLINE_LIMIT,
+    typed,
     ariaLabel,
 } = defineProps<{
     sections: readonly PickSection[];
@@ -45,6 +46,9 @@ const {
     tally?: boolean;
     disabled?: boolean;
     inlineLimit?: number;
+    /** What the words searched for would be picked as when the list has no such option (an app's package name); nothing
+     *  while they are not one. Offered as a row under what the search found, and the caller lists it from then on. */
+    typed?: (query: string) => PickOption | undefined;
     /** Names the list for assistive tech. */
     ariaLabel?: string;
 }>();
@@ -106,7 +110,11 @@ const onTriggerKey = (event: KeyboardEvent): void => {
     }
 };
 
-const shown = computed(() => filterSections(sections, query.value));
+const typedSection = computed<readonly PickSection[]>(() => {
+    const option = typed?.(query.value);
+    return option === undefined || options.value.some((each) => each.value === option.value) ? [] : [{ key: `typed`, entries: [option] }];
+});
+const shown = computed(() => [...filterSections(sections, query.value), ...typedSection.value]);
 const rows = computed(() => rowsOf(shown.value));
 const walkable = computed<readonly PickableRow[]>(() => rows.value.filter(pickable));
 const shownValues = computed(() => valuesOf(shown.value.flatMap((section) => section.entries)));
@@ -180,7 +188,9 @@ const optionNote = (option: PickOption, inFamily: boolean): string | undefined =
                     />
                     <slot name="mark" :value="option.value" :size="22" />
                     <span class="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span class="truncate text-content" :class="option.mono ? `font-mono text-xs` : `text-sm`" data-select-title>{{ option.label }}</span>
+                        <span class="truncate text-content" :class="option.mono ? `font-mono text-xs` : `text-sm`" data-select-title>{{
+                            option.label
+                        }}</span>
                         <!-- The detail takes what the name leaves, so on a narrow row it is cut short and the name is not. -->
                         <span v-if="option.detail" class="min-w-0 flex-1 truncate font-mono text-2xs text-subtle">{{ option.detail }}</span>
                     </span>
@@ -213,7 +223,14 @@ const optionNote = (option: PickOption, inFamily: boolean): string | undefined =
 
         <div class="flex items-center gap-3">
             <span class="text-xs text-muted" role="status">{{ t(`sandbox.sandboxAccess.reachPickedCount`, { picked: count, total }) }}</span>
-            <button v-if="count > 0" type="button" class="ml-auto" :class="ui.textButton({ tone: `quiet`, size: `xs` })" :disabled="disabled" @click="noneOf">
+            <button
+                v-if="count > 0"
+                type="button"
+                class="ml-auto"
+                :class="ui.textButton({ tone: `quiet`, size: `xs` })"
+                :disabled="disabled"
+                @click="noneOf"
+            >
                 {{ t(`ui.action.clear`) }}
             </button>
         </div>
@@ -227,7 +244,9 @@ const optionNote = (option: PickOption, inFamily: boolean): string | undefined =
                 <slot v-if="chip.lead !== undefined" name="mark" :value="chip.lead" :size="16" />
                 <Icon v-else-if="chip.icon !== undefined" :name="chip.icon" class="shrink-0 text-2xs text-subtle" />
                 <span class="min-w-0 truncate" :class="{ 'font-mono text-2xs': chip.mono }">{{ chip.label }}</span>
-                <span v-if="chip.count !== undefined" class="shrink-0 text-2xs text-subtle">{{ t(`sandbox.sandboxAccess.pickAllCount`, { count: chip.count }) }}</span>
+                <span v-if="chip.count !== undefined" class="shrink-0 text-2xs text-subtle">{{
+                    t(`sandbox.sandboxAccess.pickAllCount`, { count: chip.count })
+                }}</span>
                 <button
                     type="button"
                     :class="ui.iconButton({ size: `xs`, tone: `subtle` })"
@@ -246,7 +265,11 @@ const optionNote = (option: PickOption, inFamily: boolean): string | undefined =
         </ul>
 
         <ResponsiveOverlay v-model="open" :anchor="trigger ?? undefined" :header="searchLabel" side="bottom">
-            <div class="flex min-h-0 min-w-0 flex-col" :style="mobile ? undefined : { width: `min(${width}px, calc(100vw - 1rem))` }" @keydown="onListKey">
+            <div
+                class="flex min-h-0 min-w-0 flex-col"
+                :style="mobile ? undefined : { width: `min(${width}px, calc(100vw - 1rem))` }"
+                @keydown="onListKey"
+            >
                 <SearchBar
                     ref="search"
                     v-model="query"
@@ -264,7 +287,9 @@ const optionNote = (option: PickOption, inFamily: boolean): string | undefined =
                             :disabled="shownValues.length === 0"
                             @click="set(shownValues, true)"
                         >
-                            {{ searching ? t(`sandbox.sandboxAccess.pickShown`, { count: shownValues.length }) : t(`sandbox.sandboxAccess.selectAll`) }}
+                            {{
+                                searching ? t(`sandbox.sandboxAccess.pickShown`, { count: shownValues.length }) : t(`sandbox.sandboxAccess.selectAll`)
+                            }}
                         </button>
                         <button
                             type="button"
@@ -306,28 +331,56 @@ const optionNote = (option: PickOption, inFamily: boolean): string | undefined =
                             <span
                                 aria-hidden="true"
                                 class="flex size-3.5 shrink-0 items-center justify-center rounded-sm border transition-colors"
-                                :class="stateOfRow(row) === `none` ? `border-line-strong bg-canvas` : `border-primary-fill bg-primary-fill text-fill-content`"
+                                :class="
+                                    stateOfRow(row) === `none`
+                                        ? `border-line-strong bg-canvas`
+                                        : `border-primary-fill bg-primary-fill text-fill-content`
+                                "
                             >
                                 <Icon v-if="stateOfRow(row) === `all`" name="check" class="text-4xs" />
                                 <Icon v-else-if="stateOfRow(row) === `some`" name="minus" class="text-4xs" />
                             </span>
                             <template v-if="row.kind === `section`">
-                                <span class="min-w-0 flex-1 truncate text-2xs font-medium text-subtle" data-select-title>{{ row.section.label }}</span>
-                                <span class="shrink-0 text-2xs tabular-nums text-subtle">{{ stateOfRow(row) === `none` ? row.values.length : `${row.values.filter((value) => held.has(value)).length}/${row.values.length}` }}</span>
+                                <span class="min-w-0 flex-1 truncate text-2xs font-medium text-subtle" data-select-title>{{
+                                    row.section.label
+                                }}</span>
+                                <span class="shrink-0 text-2xs tabular-nums text-subtle">{{
+                                    stateOfRow(row) === `none`
+                                        ? row.values.length
+                                        : `${row.values.filter((value) => held.has(value)).length}/${row.values.length}`
+                                }}</span>
                             </template>
                             <template v-else-if="row.kind === `family`">
                                 <slot name="mark" :value="row.family.lead" :size="18" />
-                                <span class="min-w-0 flex-1 truncate text-sm font-medium text-content md:text-xs" data-select-title>{{ row.family.label }}</span>
-                                <span class="shrink-0 text-2xs tabular-nums text-subtle">{{ stateOfRow(row) === `none` ? row.values.length : `${row.values.filter((value) => held.has(value)).length}/${row.values.length}` }}</span>
+                                <span class="min-w-0 flex-1 truncate text-sm font-medium text-content md:text-xs" data-select-title>{{
+                                    row.family.label
+                                }}</span>
+                                <span class="shrink-0 text-2xs tabular-nums text-subtle">{{
+                                    stateOfRow(row) === `none`
+                                        ? row.values.length
+                                        : `${row.values.filter((value) => held.has(value)).length}/${row.values.length}`
+                                }}</span>
                             </template>
                             <template v-else>
                                 <slot name="mark" :value="row.option.value" :size="18" />
                                 <span class="flex min-w-0 flex-1 items-baseline gap-2">
-                                    <span class="truncate text-content" :class="row.option.mono ? `font-mono text-xs` : `text-sm md:text-xs`" data-select-title>{{ row.option.label }}</span>
-                                    <span v-if="row.option.detail" class="min-w-0 flex-1 truncate font-mono text-2xs text-subtle">{{ row.option.detail }}</span>
+                                    <span
+                                        class="truncate text-content"
+                                        :class="row.option.mono ? `font-mono text-xs` : `text-sm md:text-xs`"
+                                        data-select-title
+                                        >{{ row.option.label }}</span
+                                    >
+                                    <span v-if="row.option.detail" class="min-w-0 flex-1 truncate font-mono text-2xs text-subtle">{{
+                                        row.option.detail
+                                    }}</span>
                                 </span>
-                                <span v-if="optionNote(row.option, row.inFamily)" class="inline-flex shrink-0 items-center gap-1 text-2xs text-subtle">
-                                    <Icon v-if="row.option.noteIcon" :name="row.option.noteIcon" class="text-3xs" />{{ optionNote(row.option, row.inFamily) }}
+                                <span
+                                    v-if="optionNote(row.option, row.inFamily)"
+                                    class="inline-flex shrink-0 items-center gap-1 text-2xs text-subtle"
+                                >
+                                    <Icon v-if="row.option.noteIcon" :name="row.option.noteIcon" class="text-3xs" />{{
+                                        optionNote(row.option, row.inFamily)
+                                    }}
                                 </span>
                             </template>
                         </button>

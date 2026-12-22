@@ -21,6 +21,7 @@ import { useAudience } from "../../../app/useAudience";
 import { here, page } from "../../../lib/routes/links";
 import ChatComputerBadge from "../models/computer/ChatComputerBadge.vue";
 import ChatJobsReadout from "./jobs/ChatJobsReadout.vue";
+import CarriedPhoneDoor from "../../phones/CarriedPhoneDoor.vue";
 import HomeDoor from "./pane/HomeDoor.vue";
 import HomeMemory from "./pane/HomeMemory.vue";
 import { useHomeMemory } from "../../../models/home/homeMemory";
@@ -55,6 +56,9 @@ const route = useRoute();
 const homeDoor = computed(
     () => route.name === `home` && !homeOnly.value && homeConversation.value?.conversationId === conversation.value.conversationId,
 );
+
+// That guest has the phone it carries instead, whose rules are the one other page here that is about them.
+const phoneDoor = computed(() => route.name === `home` && homeOnly.value);
 
 // Per-conversation context-window fill: a ring that warns as the chat approaches auto-compaction.
 const contextRing = computed(() => {
@@ -235,6 +239,7 @@ const balanceChip = computed(() => {
             </span>
             <span v-else-if="!mobile" class="@max-md:hidden min-w-0 flex-1 truncate">{{ hint }}</span>
             <HomeDoor v-if="homeDoor" :class="{ 'ml-auto': mobile && block === undefined }" />
+            <CarriedPhoneDoor v-if="phoneDoor" :class="{ 'mb-2 ml-auto': mobile }" />
             <!-- ONE LINE, EVERY READOUT WHOLE. On a phone only the refusal stands here, and the strip takes no room without it:
              the readouts are the desktop's. Under a phone's composer each held a whole row for a glance nobody takes there,
              and each has its own place on the phone (running jobs on their transcript rows and the card, keeping the chat

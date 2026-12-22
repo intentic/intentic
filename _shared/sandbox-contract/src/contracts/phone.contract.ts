@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
 import { PhoneFactsSchema, PhoneScopesSchema } from "../schemas/phone.js";
+import { PhonePolicySchema, PhoneSignalsAskSchema, PhoneSignalsBatchSchema } from "../schemas/phone-rules.js";
 import { OkSchema } from "../schemas/shared.js";
 
 // What a connected phone can be asked, over the socket its app opened; the phone answers, the daemon asks, inverted
@@ -18,4 +19,10 @@ export const phoneContract = {
     ping: oc.output(OkSchema),
     // One MCP JSON-RPC message forwarded verbatim in both directions.
     mcp: oc.input(z.unknown()).output(z.unknown()),
+    // The rules the phone holds its apps to by itself, whole, on connect and on every change. Asked only of an app that lists
+    // `rules` in its facts' features; an older one is never sent rules it would drop in silence.
+    setRules: oc.input(PhonePolicySchema).output(OkSchema),
+    // What happened since the last signal the daemon kept. Asked on connect and whenever the phone says it has some
+    // (PHONE_SIGNALS_READY), so the phone still only answers; asking also tells it which ones it may forget.
+    signals: oc.input(PhoneSignalsAskSchema).output(PhoneSignalsBatchSchema),
 };

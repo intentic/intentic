@@ -262,6 +262,32 @@ class LinkControllerTest {
     }
 
     @Test
+    fun `a signal worth hearing now is said on an open link, which then stays for the answer`() {
+        val link = controller()
+        link.wake()
+        val socket = sockets.opened.single()
+        socket.listener.onOpen()
+        link.ready()
+        assertEquals("only the hello: the sandbox has not spoken, and asks by itself when it does", 1, socket.sent.size)
+        socket.listener.onMessage("x")
+        quietFor(socket, PhoneWire.LINGER_MS - 60_000)
+        link.ready()
+        assertEquals(1, socket.sent.count { it == PhoneWire.SIGNALS_READY })
+        quietFor(socket, PhoneWire.LINGER_MS - 1)
+        assertNull(socket.closedWith)
+    }
+
+    @Test
+    fun `a signal on a sleeping link dials, and says nothing until it is asked`() {
+        val link = controller()
+        link.ready()
+        val socket = sockets.opened.single()
+        socket.listener.onOpen()
+        socket.listener.onMessage("x")
+        assertTrue(socket.sent.none { it == PhoneWire.SIGNALS_READY })
+    }
+
+    @Test
     fun `waking with no pairing dials nothing`() {
         host.pairing = null
         val link = controller()

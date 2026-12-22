@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The listening service of the direct build, for phone rules. It hears four events and reads nothing: canRetrieveWindowContent
+    is false, so Android gives it no way to look at the screen, and it performs no gesture and takes no screenshot.
+    notificationTimeout is 0: with any other, Android keeps only the last event of a kind within it, and the keyboard opening
+    right after an app would hide that the app had come to the front.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeViewScrolled|typeViewClicked|typeViewTextChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/listen_service_description"
+    android:notificationTimeout="0"
+    android:settingsActivity="dev.intentic.device.rules.RulesActivity" />

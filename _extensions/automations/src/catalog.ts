@@ -11,9 +11,13 @@ import base from "./locales/en.json";
 // picker offers, since there is only one list.
 
 // `provider` names the connected instance, not the card it was made from, so this reads the capability's config, not
-// its manifest.
+// its manifest. A phone has no provider: its kind is the whole of what it is.
 const connectedProviders = (capabilities: readonly CapabilityFacts[]): ReadonlySet<string> =>
-    new Set(capabilities.flatMap((capability) => (typeof capability.config[`provider`] === `string` ? [capability.config[`provider`]] : [])));
+    new Set(
+        capabilities.flatMap((capability) =>
+            typeof capability.config[`provider`] === `string` ? [capability.config[`provider`]] : capability.kind === `phone` ? [capability.kind] : [],
+        ),
+    );
 
 // Whether this can be picked now, not whether it can be described: an existing row stays readable even when its pack is
 // off. `requires` needs any one entry, not all, so a CI trigger doesn't demand both github and gitlab.

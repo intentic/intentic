@@ -81,6 +81,11 @@ androidComponents {
     }
 }
 
+// The rules' tests hold a phone to the same wire examples the sandbox is tested against, as the library's own tests do.
+tasks.withType<Test>().configureEach {
+    systemProperty("intentic.golden.phoneWire", projectDir.resolve("../../../_shared/sandbox-contract/golden/phone-wire.json").canonicalPath)
+}
+
 dependencies {
     implementation(project(":device"))
     implementation("androidx.core:core:1.19.1")

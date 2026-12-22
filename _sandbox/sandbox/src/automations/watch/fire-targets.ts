@@ -1,41 +1,71 @@
-import { watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
+import { assistantWakePrompt, watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
+import type { MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../composition.js";
 import { conversationProfile } from "../../conversations/registry/agents-store.js";
+import type { Unsaid } from "../../seams/turn-starter.js";
 import { deliverWake } from "../../seams/wake-delivery.js";
-import { automationExpired, automationFired } from "../../push/notifications.js";
+import { automationFired } from "../../push/notifications.js";
 import type { AutomationRecord } from "../automations-store.js";
 import { conditionLabel, sinceLabel } from "./watch-condition.js";
 import { automationAudience } from "../../push/push-audience.js";
 
 // Where a passing check goes when it is not a new agent (AutomationTargetSchema): back into a conversation that is
-// already there, or to the owner's phone with no model at all. Also what a watch says when it reaches its end date.
+// already there, to one person's assistant (assistant-target.ts), or to the owner's phone with no model at all. What a
+// watch says when it reaches its end date is automation-end.ts.
 
 // `carried`: nothing failed, the target took it later rather than now (an extension's backend that was down).
 export type TargetOutcome =
     | { readonly ok: true; readonly conversationId?: string; readonly detail?: string; readonly carried?: true }
     | { readonly ok: false; readonly error: string };
 
+// What a fire hands the conversation it wakes: the event that woke it and what its check saw, each sealed already where it
+// came from outside, and which outside world that was.
+export interface Observed {
+    readonly text?: string;
+    readonly outside?: string;
+}
+
 // What a conversation-bound wake reads: the same notice a condition watch's wake is (watch-wake.ts), so the conversation
 // draws it as the watch it is and the model reads it the way it reads every watch, then the automation's own words on
-// what to do now. `outcome` is `met` for a fire and `timeout` for an end date reached.
-const conversationWake = (automation: AutomationRecord, outcome: "met" | "timeout", observed: string | undefined, now: number, check: string | undefined): string => {
-    const armedAt = automation.watch?.armedAt ?? now;
-    const notice = watchWakePrompt({
+// what to do now. A person's assistant is told the same without the watch, which it never armed. `outcome` is `met` for a
+// fire and `timeout` for an end date reached.
+export const conversationWake = async (services: Services, automation: AutomationRecord, outcome: "met" | "timeout", observed: string | undefined): Promise<string> => {
+    const now = Date.now();
+    // A person's assistant did not set this up: somebody pointed it at them, so it is told of no watch of its own.
+    const assistant = automation.target?.kind === "assistant";
+    const seen = {
         outcome,
-        id: automation.id,
         note: automation.note ?? automation.id,
-        elapsed: sinceLabel(now - armedAt),
-        command: check ?? "(no check: it fires on its trigger alone)",
-        exitCode: outcome === "met" ? 0 : undefined,
+        elapsed: sinceLabel(now - (automation.watch?.armedAt ?? now)),
         output: observed ?? "",
-    });
+    };
+    const notice = assistant
+        ? assistantWakePrompt(seen)
+        : watchWakePrompt({
+              ...seen,
+              id: automation.id,
+              command: (await conditionLabel(services, automation)) ?? "(no check: it fires on its trigger alone)",
+              exitCode: outcome === "met" ? 0 : undefined,
+          });
     const standing =
         outcome === "timeout"
             ? `This came from the automation \`${automation.id}\`, which has reached its end date and is now switched off.`
             : automation.until === "first-fire"
               ? `This came from the automation \`${automation.id}\`, which has now switched itself off: it was waiting for this one thing.`
               : `This came from the automation \`${automation.id}\`, which stays on and will wake this conversation again the next time it fires.`;
-    return `${notice}\n\n${standing}\n\nWhat you asked to be told when this happened:\n${automation.prompt}`;
+    const words = assistant ? "What it asks of you" : "What you asked to be told when this happened";
+    return `${notice}\n\n${standing}\n\n${words}:\n${automation.prompt}`;
+};
+
+/** Where a wake went, from the receipt the one door for sandbox-spoken words answers with. */
+export const wakeMessage = (receipt: MessageReceipt | Unsaid, conversationId: string): TargetOutcome => {
+    if ("invalid" in receipt) {
+        return { ok: false, error: `The wake could not be delivered: ${receipt.invalid}` };
+    }
+    if ("why" in receipt) {
+        return { ok: false, error: `The conversation took nothing: ${receipt.why}` };
+    }
+    return { ok: true, conversationId, detail: `Woke ${conversationId} (${receipt.delivered}).` };
 };
 
 // Continues the named conversation on its own model and routing, through the one door every sandbox-spoken wake takes:
@@ -47,7 +77,7 @@ export const continueConversation = async (
     automation: AutomationRecord,
     conversationId: string,
     outcome: "met" | "timeout",
-    observed: { readonly text?: string; readonly outside?: string },
+    observed: Observed,
     fire: string,
 ): Promise<TargetOutcome> => {
     const entry = services.agents.entry(conversationId);
@@ -65,12 +95,11 @@ export const continueConversation = async (
     if (services.conversations.archived(conversationId)) {
         await services.agents.clearArchived([conversationId]);
     }
-    const now = Date.now();
     const receipt = await deliverWake(
         { turns: services.turns },
         {
             conversationId,
-            prompt: conversationWake(automation, outcome, observed.text, now, await conditionLabel(services, automation)),
+            prompt: await conversationWake(services, automation, outcome, observed.text),
             voice: "sandbox",
             source: `automation:${automation.id}`,
             // One per fire, so a delivery repeated for the same fire is met with the first one's receipt.
@@ -79,13 +108,7 @@ export const continueConversation = async (
             profile: conversationProfile(entry),
         },
     );
-    if ("invalid" in receipt) {
-        return { ok: false, error: `The wake could not be delivered: ${receipt.invalid}` };
-    }
-    if ("why" in receipt) {
-        return { ok: false, error: `The conversation took nothing: ${receipt.why}` };
-    }
-    return { ok: true, conversationId, detail: `Woke ${conversationId} (${receipt.delivered}).` };
+    return wakeMessage(receipt, conversationId);
 };
 
 // No model: the phone of whoever made it hears what the check saw, and the run's history keeps it. `notify` rather than
@@ -97,59 +120,6 @@ export const notifyOwner = async (services: Services, automation: AutomationReco
         ok: true,
         detail: `${saw}${delivery.delivered === 0 ? "No device is subscribed to notifications, so nobody was told: turn them on in Settings." : `Told ${delivery.delivered} device(s).`}`,
     };
-};
-
-// Its end date reached: switched off, its history says so, and whoever it was for hears it, since a watch that stops
-// without a word reads exactly like one still waiting. Only the call that switches it off says so: one already off has
-// ended (or was switched off by hand) and been told, and a "Run now" pressed on it must not tell anybody again. False
-// when this call ended nothing.
-export const expireAutomation = async (services: Services, automation: AutomationRecord): Promise<boolean> => {
-    if ((await services.automations.setEnabled(automation.id, false)) !== "changed") {
-        return false;
-    }
-    const fired = automation.watch?.firedAt !== undefined;
-    const ended = new Date(automation.expiresAt ?? Date.now()).toISOString();
-    await services.automations.recordRun(automation.id, {
-        at: Date.now(),
-        outcome: "skipped",
-        detail: fired
-            ? `Reached its end date (${ended}) and switched itself off.`
-            : `Reached its end date (${ended}) without firing, and switched itself off.`,
-    });
-    const target = automation.target ?? { kind: "agent" as const };
-    if (target.kind === "conversation") {
-        const told = await continueConversation(services, automation, target.conversationId, "timeout", {}, String(automation.expiresAt));
-        if (!told.ok) {
-            services.logger.warn({ automation: automation.id, error: told.error }, "automation expiry could not be told to its conversation");
-        }
-        return true;
-    }
-    const notice = automationExpired(automation, fired);
-    const to = automationAudience((id) => services.agents.entry(id), automation.createdBy);
-    void (target.kind === "notify" ? services.pushSender.notify(notice, to) : services.pushSender.notifyIfAway(notice, to));
-    return true;
-};
-
-// Past its end date a fire does nothing but end the automation; true when that is what happened.
-export const endedInstead = async (
-    services: Services,
-    automation: AutomationRecord,
-    cleared: "approval" | "both" | undefined,
-    stream: { readonly failed: (reason: string) => void } | undefined,
-): Promise<boolean> => {
-    if (automation.expiresAt === undefined || automation.expiresAt > Date.now() || cleared === "both") {
-        return false;
-    }
-    // Ended before (a press of "Run now" on it): nobody is told again, but the press is answered in its history.
-    if (!(await expireAutomation(services, automation)) && cleared === "approval") {
-        await services.automations.recordRun(automation.id, {
-            at: Date.now(),
-            outcome: "skipped",
-            detail: `It reached its end date (${new Date(automation.expiresAt).toISOString()}): move the end date to run it again.`,
-        });
-    }
-    stream?.failed("this automation reached its end date");
-    return true;
 };
 
 // Which outside world a wake's words came from, for the guard layer: the listener's provider, else a check that read

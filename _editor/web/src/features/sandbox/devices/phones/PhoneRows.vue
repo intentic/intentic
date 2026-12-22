@@ -5,6 +5,8 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { capabilityRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import { PHONE_DOOR, usePeerConnect } from "../../../../models/sandbox/devices/usePeerConnect";
+import { here, page } from "../../../../lib/routes/links";
+import { usePhoneDoors } from "../../../../models/phone-rules/usePhoneRules";
 import { type PhoneRow, phoneRowOf, phoneStateWord } from "./phoneRows";
 
 const t = useT();
@@ -13,6 +15,9 @@ const t = useT();
 const { peers, rosterNotice } = usePeerConnect(PHONE_DOOR);
 
 const rows = computed(() => peers.value.map(phoneRowOf));
+// The phones with rules of their own to open, and how many requests for more time wait on each.
+const phones = usePhoneDoors();
+const ruled = computed(() => new Map(phones.value.map((phone) => [phone.phone, phone.asks.length])));
 // The states with a glyph of their own; the rest wear their tone's mark.
 const STATE_GLYPH: Partial<Record<PhoneRow[`state`], IconName>> = { paused: `pause`, asleep: `moon` };
 </script>
@@ -42,6 +47,9 @@ const STATE_GLYPH: Partial<Record<PhoneRow[`state`], IconName>> = { paused: `pau
                 </span>
             </template>
             <template #control>
+                <RouterLink v-if="ruled.has(row.id)" :to="here(page.phones(row.id))" class="text-sm text-link hover:underline" data-phone-rules>
+                    {{ ruled.get(row.id) === 0 ? t(`phoneRules.door.title`) : t(`phoneRules.door.asks`, { count: ruled.get(row.id) }, ruled.get(row.id)!) }}
+                </RouterLink>
                 <RouterLink :to="capabilityRoute(row.platform, { edit: row.id })" class="text-sm text-link hover:underline">
                     {{ t(`sandbox.phoneRows.manage`) }}
                 </RouterLink>

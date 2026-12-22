@@ -293,6 +293,17 @@
                 "default": "./dist/web/capped-read.js"
             }
         },
+        "./plain-words": {
+            "types": "./dist/text/plain-words.d.ts",
+            "import": {
+                "@intentic/src": "./src/text/plain-words.ts",
+                "default": "./dist/text/plain-words.js"
+            },
+            "require": {
+                "@intentic/src": "./src/text/plain-words.ts",
+                "default": "./dist/text/plain-words.js"
+            }
+        },
         "./one-line": {
             "types": "./dist/text/one-line.d.ts",
             "import": {

@@ -96,7 +96,7 @@ class PreviewConversation : ConversationActivity() {
         ))))
     }
 
-    override fun open(agent: String) {
+    override fun open(agent: String, failed: (String) -> Unit) {
         if (intent.getBooleanExtra("specimen", false)) {
             val specimen = assets.open(SPECIMEN).use { it.readBytes().decodeToString() }
             Calls.send(Request.OpenSpecimen(RequestOpenSpecimenInner(agent = agent, json = specimen))) { outcome ->

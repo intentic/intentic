@@ -30,7 +30,8 @@ import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { versionedRepoWrite } from "../seams/config-commits/settings-versions.js";
 import { deliverWake } from "../seams/wake-delivery.js";
 import { oweToListenerChannel } from "../extensions/listener/listener-outbox.js";
-import { awaitingResolved, needRaised, needResolved } from "../push/notifications.js";
+import { maySeePhone } from "../phones/rules/phone-reach.js";
+import { awaitingResolved, needRaised, needResolved, phoneChangeAsked } from "../push/notifications.js";
 import { defineSlice } from "../seams/slice.js";
 import { capabilityNeed } from "./kinds/capability-need.js";
 import { automationNeed } from "./kinds/automation-need.js";
@@ -51,8 +52,9 @@ import { refuseInvalidAutomation, saveAutomation } from "../automations/automati
 import { checkWatchSource } from "../automations/watch/contributed-check.js";
 import { catalogWatchKinds } from "../automations/watch/watch-kinds.js";
 import { grantNeed } from "./kinds/grant-need.js";
-import { hostPowerNeed } from "./kinds/host-power-need.js";
-import { wslMemoryNeed } from "./kinds/wsl-memory-need.js";
+import { hostPowerNeed, type HostPowerNeedDeps } from "./kinds/host-power-need.js";
+import { phoneRulesNeed } from "./kinds/phone-rules-need.js";
+import { wslMemoryNeed, type WslMemoryNeedDeps } from "./kinds/wsl-memory-need.js";
 import { runDeviceAgentFlow } from "../hosts/device-reports.js";
 import { releaseNeed } from "./kinds/release-need.js";
 import { keepOnDevice } from "./kinds/secret-keep-on.js";
@@ -191,23 +193,27 @@ const environmentNeedOf = (whole: NeedsSliceDeps["whole"]) =>
         },
     });
 
-// A host-power need over the computer's facts as the hub holds them, its agent op run as the Devices view runs it.
-const hostPowerNeedOf = (whole: NeedsSliceDeps["whole"]) =>
-    hostPowerNeed({
+// The needs about the owner's own devices. A computer's two read its facts as the hub holds them and run their agent op as
+// the Devices view does; a change to a phone's rules is raised only about a phone everyone its conversation acts for may see.
+const deviceNeedsOf = (whole: NeedsSliceDeps["whole"]): Pick<NeedKinds, "host-power" | "wsl-memory" | "phone-rules"> => {
+    const computer: HostPowerNeedDeps & WslMemoryNeedDeps = {
         facts: (device) => whole().hostHub.state(device).facts,
         online: (device) => whole().hostHub.online(device),
         runAgentFlow: (device, flow) => runDeviceAgentFlow(whole(), device, flow),
         refresh: (device) => whole().hostHub.refresh(device, POWER_REFRESH_MS),
-    });
-
-// A wsl-memory need over the PC's facts as the hub holds them, its agent op run as the power card's is.
-const wslMemoryNeedOf = (whole: NeedsSliceDeps["whole"]) =>
-    wslMemoryNeed({
-        facts: (device) => whole().hostHub.state(device).facts,
-        online: (device) => whole().hostHub.online(device),
-        runAgentFlow: (device, flow) => runDeviceAgentFlow(whole(), device, flow),
-        refresh: (device) => whole().hostHub.refresh(device, POWER_REFRESH_MS),
-    });
+    };
+    return {
+        "host-power": hostPowerNeed(computer),
+        "wsl-memory": wslMemoryNeed(computer),
+        "phone-rules": phoneRulesNeed({
+            phoneRules: {
+                propose: (phone, rules) => whole().phoneRules.propose(phone, rules),
+                replaceRules: (phone, before, rules) => whole().phoneRules.replaceRules(phone, before, rules),
+            },
+            mayAsk: (conversationId, phone) => maySeePhone(whole(), conversationId, phone),
+        }),
+    };
+};
 
 // A gate's need over the gates' own records, and the bound owner a payment waits on (only where people sign in: a loopback
 // daemon's one person answers).
@@ -263,7 +269,8 @@ const needSettled =
 // (2026-11-22) A host-power card is about one of the owner's own computers, and only a maintainer may answer it
 // (kinds/host-power-need.ts `mayAnswer`): it goes to the sandbox's operators, never to the conversation's other people,
 // and never into the channel it came from, where nobody could act on it. (2026-11-26) A wsl-memory card is the same: the
-// owner's PC, a maintainer's answer.
+// owner's PC, a maintainer's answer. So is a change to a phone's rules, which its manager is told of whatever tab they
+// left open somewhere, as they are of more time asked for (phones/rules/phone-rules-slice.ts).
 // A gate's ask is told as the card it is drawn as, as every card a turn raises is (push/awaiting-detail.ts).
 const notifyNeed =
     (whole: NeedsSliceDeps["whole"], logger: NeedsSliceDeps["logger"]): NeedsDeps["notify"] =>
@@ -278,6 +285,10 @@ const notifyNeed =
         }
         const entry = services.agents.entry(need.conversationId);
         const raised = needRaised(need, entry?.social.title?.text);
+        if (need.subject.kind === "phone-rules") {
+            void services.pushSender.notify(phoneChangeAsked(need, need.subject.phone), OPERATORS);
+            return;
+        }
         if (need.subject.kind === "host-power" || need.subject.kind === "wsl-memory") {
             void services.pushSender.notifyIfAway(raised, OPERATORS);
             return;
@@ -403,8 +414,7 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
             }),
             // On the main tree, the owner's own copy, never a conversation's checkout.
             instruction: instructionNeed(mainTreeFiles(workspaceRoot, whole)),
-            "host-power": hostPowerNeedOf(whole),
-            "wsl-memory": wslMemoryNeedOf(whole),
+            ...deviceNeedsOf(whole),
             // The platform's directory, asked over the connect token; the claim itself is the owner's press.
             claim: claimNeed({
                 normalize: projectOfRemote,

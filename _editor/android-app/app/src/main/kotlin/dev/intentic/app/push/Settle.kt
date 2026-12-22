@@ -22,7 +22,7 @@ object Settle {
     @Volatile private var read = false
 
     fun posted(notice: Notice) {
-        shown[notice.tag] = Shown(notice.tag, notice.sandbox, notice.agent, notice.asked)
+        shown[notice.key] = Shown(notice.key, notice.sandbox, notice.agent, notice.asked)
     }
 
     fun gone(tag: String) {

@@ -23,7 +23,7 @@ import dev.intentic.app.ui.MainActivity
 
 /**
  * Draws this app's notifications (redesign area 7): one per daemon tag, in a group per sandbox under its summary, on
- * the waiting channel (high importance) or the news one (default). A notification is drawn whole from its
+ * the waiting channel (high importance), the assistant's own (high) or the news one (default). A notification is drawn whole from its
  * [Notice] each time, asking (its [Offer]'s buttons), answered (its words for a moment, then gone) or failed (why, and
  * Open), so the receiver needs nothing but what its press carried. Nothing here inflates a View.
  */
@@ -33,7 +33,7 @@ class Shade(private val context: Context) {
 
     /** [notice] with [offer]'s buttons (none yet while its ask is read). */
     fun post(notice: Notice, offer: Offer?) {
-        if (offer?.settled == true) {
+        if (offer?.settled == true || InFront.holds(notice)) {
             cancel(notice)
             return
         }
@@ -65,7 +65,7 @@ class Shade(private val context: Context) {
                     .setOngoing(false)
                     .addExtras(Bundle().apply { putLong(EXTRA_GOING, mark) })
                 show(notice, builder.build(), going = true)
-                Settle.gone(notice.tag)
+                Settle.gone(notice.key)
                 return mark
             }
             is Settled.Failed -> {
@@ -83,16 +83,16 @@ class Shade(private val context: Context) {
 
     /** Takes the answered [notice] [settled] marked away, unless something newer was drawn under its tag since. */
     fun leave(notice: Notice, mark: Long) {
-        if (active().any { it.id == ID && it.tag == notice.tag && it.notification.extras.getLong(EXTRA_GOING) == mark }) cancel(notice)
+        if (active().any { it.id == ID && it.tag == notice.key && it.notification.extras.getLong(EXTRA_GOING) == mark }) cancel(notice)
     }
 
     /** Takes [notice] away, and its sandbox's summary with the last of them. */
-    fun cancel(notice: Notice) = cancel(notice.tag, notice.sandbox)
+    fun cancel(notice: Notice) = cancel(notice.key, notice.sandbox)
 
-    fun cancel(tag: String, sandbox: String) {
-        manager.cancel(tag, ID)
-        Settle.gone(tag)
-        if (children(sandbox, except = tag).isEmpty()) manager.cancel(summaryTag(sandbox), ID)
+    fun cancel(key: String, sandbox: String) {
+        manager.cancel(key, ID)
+        Settle.gone(key)
+        if (children(sandbox, except = key).isEmpty()) manager.cancel(summaryTag(sandbox), ID)
     }
 
     /** Every notification of ours on screen now that waits on the person: its tag, sandbox, agent and the card it asks. */
@@ -111,7 +111,7 @@ class Shade(private val context: Context) {
             putString(EXTRA_ASKED, notice.asked)
             putBoolean(EXTRA_WAITING, notice.waiting)
         }
-        return NotificationCompat.Builder(context, if (notice.waiting) WAITING else NEWS)
+        return NotificationCompat.Builder(context, channel(notice))
             .setSmallIcon(R.drawable.glyph_robot)
             .setColor(BRAND)
             .setContentTitle(title)
@@ -120,10 +120,18 @@ class Shade(private val context: Context) {
             .setSubText(sandboxName(notice.sandbox))
             .setGroup(group(notice.sandbox))
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
+            // Drawn again with its buttons, a notification does not ring again. The assistant's next message replaces the
+            // one before it too, and that is somebody speaking again.
+            .setOnlyAlertOnce(!notice.assistant)
             .setSilent(notice.silent)
-            .setCategory(if (notice.waiting) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
-            .setPriority(if (notice.waiting) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(
+                when {
+                    notice.waiting -> NotificationCompat.CATEGORY_REMINDER
+                    notice.assistant -> NotificationCompat.CATEGORY_MESSAGE
+                    else -> NotificationCompat.CATEGORY_STATUS
+                },
+            )
+            .setPriority(if (notice.waiting || notice.assistant) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(opening(notice, review = false))
             .addExtras(extras)
     }
@@ -132,7 +140,7 @@ class Shade(private val context: Context) {
     private fun show(notice: Notice, notification: Notification, going: Boolean = false) {
         if (!manager.areNotificationsEnabled()) return
         try {
-            manager.notify(notice.tag, ID, notification)
+            manager.notify(notice.key, ID, notification)
             summarize(notice, going)
         } catch (denied: SecurityException) {
             // POST_NOTIFICATIONS was taken back between the check and the post: nothing to show.
@@ -145,7 +153,7 @@ class Shade(private val context: Context) {
     // [cancel] takes the summary too if nothing else is left, as a summary would otherwise outlive its last child alone.
     @SuppressLint("MissingPermission")
     private fun summarize(notice: Notice, going: Boolean) {
-        val others = children(notice.sandbox, except = notice.tag)
+        val others = children(notice.sandbox, except = notice.key)
         val name = sandboxName(notice.sandbox)
         val lines = NotificationCompat.InboxStyle().also { style ->
             if (!going) style.addLine(notice.title)
@@ -153,7 +161,7 @@ class Shade(private val context: Context) {
             name?.let(style::setSummaryText)
         }
         val waiting = notice.waiting || others.any { it.notification.extras.getBoolean(EXTRA_WAITING) }
-        val summary = NotificationCompat.Builder(context, if (waiting) WAITING else NEWS)
+        val summary = NotificationCompat.Builder(context, if (waiting) WAITING else channel(notice))
             .setSmallIcon(R.drawable.glyph_robot)
             .setColor(BRAND)
             .setContentTitle(name ?: context.getString(R.string.app_name))
@@ -167,6 +175,13 @@ class Shade(private val context: Context) {
             .setContentIntent(opening(notice.copy(url = null), review = false))
         manager.notify(summaryTag(notice.sandbox), ID, summary.build())
     }
+
+    private fun channel(notice: Notice): String =
+        when {
+            notice.waiting -> WAITING
+            notice.assistant -> ASSISTANT
+            else -> NEWS
+        }
 
     private fun active() = try {
         system?.activeNotifications.orEmpty().toList()
@@ -183,7 +198,7 @@ class Shade(private val context: Context) {
 
     private fun action(notice: Notice, act: Act, index: Int): NotificationCompat.Action {
         val label = say(act.label)
-        val code = "${notice.tag}#$index".hashCode()
+        val code = "${notice.key}#$index".hashCode()
         return when (act.move) {
             Move.OPEN -> NotificationCompat.Action.Builder(0, label, opening(notice, review = false, code = code)).build()
             Move.REVIEW -> NotificationCompat.Action.Builder(0, label, opening(notice, review = true, code = code)).build()
@@ -213,7 +228,7 @@ class Shade(private val context: Context) {
     }
 
     /** The in-app path as the web link the app already routes: a conversation opens natively, its changes over it. */
-    private fun opening(notice: Notice, review: Boolean, code: Int = notice.tag.hashCode()): PendingIntent {
+    private fun opening(notice: Notice, review: Boolean, code: Int = notice.key.hashCode()): PendingIntent {
         val agent = notice.agent
         val link = when {
             agent == null -> null
@@ -255,6 +270,7 @@ class Shade(private val context: Context) {
 
         private const val WAITING = "waiting"
         private const val NEWS = "news"
+        private const val ASSISTANT = "assistant"
         private const val EXTRA_SANDBOX = "dev.intentic.app.notify.sandbox"
         private const val EXTRA_AGENT = "dev.intentic.app.notify.agent"
         private const val EXTRA_ASKED = "dev.intentic.app.notify.asked"
@@ -273,9 +289,10 @@ class Shade(private val context: Context) {
             SandboxSheet.atLeast(AppState.snapshot.sandboxes.firstOrNull { it.id == sandbox }?.role, "maintainer")
 
         /**
-         * The two channels, named and described in the reader's language each time a notification is drawn (Android
-         * keeps a channel's importance as first made, and takes a new name or description): what waits on the person,
-         * high, so it shows over what they are doing; and news, default.
+         * The channels, named and described in the reader's language each time a notification is drawn (Android keeps a
+         * channel's importance as first made, and takes a new name or description): what waits on the person, high, so
+         * it shows over what they are doing; news, default; and what their assistant says to them, high as a chat's
+         * messages are, on its own so its sound can be set apart from the rest.
          */
         fun channels(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -288,6 +305,9 @@ class Shade(private val context: Context) {
                 NotificationChannel(NEWS, context.getString(R.string.shell_phone_notifications_news_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = context.getString(R.string.shell_phone_notifications_news_channel_hint)
                 },
+            )
+            manager.createNotificationChannel(
+                NotificationChannel(ASSISTANT, context.getString(R.string.agents_session_kind_home), NotificationManager.IMPORTANCE_HIGH),
             )
         }
     }

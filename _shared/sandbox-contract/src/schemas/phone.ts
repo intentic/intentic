@@ -1,5 +1,6 @@
 // phone: the user's own Android phone (the `phone` capability's live half)
 import { z } from "zod";
+import { PhoneRulesFactsSchema } from "./phone-rules.js";
 import { RelayChannelSchema } from "./push.js";
 
 // The card's switches. A phone's sibling of `device` and `webext`, not an arm of either: it has no shell and no home
@@ -85,6 +86,8 @@ export const PhoneFactsSchema = z.object({
     wake: z.object({ fcm: z.string().min(1) }).optional(),
     // Optional procedures and tool families this build answers; strings, so a newer build's never fails a read.
     features: z.array(z.string()).optional(),
+    // The rules this phone holds and how well it can hold them (phone-rules.ts). Absent from an app that holds none.
+    rules: PhoneRulesFactsSchema.optional(),
 });
 export type PhoneFacts = z.infer<typeof PhoneFactsSchema>;
 

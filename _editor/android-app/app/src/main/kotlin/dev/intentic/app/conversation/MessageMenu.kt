@@ -26,9 +26,10 @@ interface MessageHost {
 /**
  * What a long press on a row offers, as the web's "Fork here" menu and its reply actions: select or copy the row's
  * text, edit the message, fork (with its files as they were there, or as they are), rewind (pressed twice, as the web's),
- * and read a reply aloud. On the last turn the only fork is the whole conversation's.
+ * and read a reply aloud. On the last turn the only fork is the whole conversation's. Without [forks], where the
+ * access has no other conversation to cut one into, it is the rest.
  */
-class MessageMenu(private val activity: Activity, private val host: MessageHost, private val speech: Speech) {
+class MessageMenu(private val activity: Activity, private val host: MessageHost, private val speech: Speech, private val forks: Boolean = true) {
     /**
      * [text] the row's words, [select] makes them selectable in place; [actions] is the core's answer for the row
      * (absent while it has none), [live] a turn is running, [isolated] the conversation works in a copy of its own.
@@ -46,14 +47,14 @@ class MessageMenu(private val activity: Activity, private val host: MessageHost,
             sheet.row(R.drawable.ic_msg_speak, activity.getString(if (reading) R.string.chat_read_aloud_stop else R.string.chat_read_aloud_read),
                 onClick = press { if (reading) speech.stop() else speech.read(words) })
         }
-        if (actions != null) forks(sheet, actions, live, isolated, ::press)
+        if (actions != null) changes(sheet, actions, live, isolated, ::press)
         sheet.show()
     }
 
-    private fun forks(sheet: Sheet, actions: MessageActions, live: Boolean, isolated: Boolean, press: (() -> Unit) -> (Sheet.Row) -> Unit) {
+    private fun changes(sheet: Sheet, actions: MessageActions, live: Boolean, isolated: Boolean, press: (() -> Unit) -> (Sheet.Row) -> Unit) {
         val draft = actions.messageText
         if (actions.whole) {
-            sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork_whole_conversation),
+            if (forks) sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork_whole_conversation),
                 activity.getString(R.string.chat_chat_fork_cut_new_chat_everything_far), onClick = press { host.fork(actions, ForkFiles.Now, null) })
             return
         }
@@ -64,14 +65,14 @@ class MessageMenu(private val activity: Activity, private val host: MessageHost,
         }
         // A conversation with a copy of its own forks with its files as they were here, which needs the saved state and
         // a finished turn; its chat alone takes the files as they are. One in the shared tree has only the files now.
-        if (isolated) {
+        if (forks && isolated) {
             val why = whyNot(actions, live)
             sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork),
                 why ?: activity.getString(R.string.chat_chat_fork_cut_new_chat_own_copy), enabled = why == null && !actions.head,
                 onClick = press { host.fork(actions, ForkFiles.Then, draft) })
             sheet.row(null, activity.getString(R.string.chat_chat_fork_cut_fork_chat_only), activity.getString(R.string.chat_chat_fork_cut_new_chat_files_they),
                 enabled = !actions.head, onClick = press { host.fork(actions, ForkFiles.Now, draft) })
-        } else {
+        } else if (forks) {
             sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork), activity.getString(R.string.chat_chat_fork_cut_new_chat_files_they),
                 enabled = !actions.head, onClick = press { host.fork(actions, ForkFiles.Now, draft) })
         }

@@ -161,12 +161,18 @@ export const ownPhoneReach = async (
     };
 };
 
-export const phonePeerRoutes = (services: Services) =>
-    createPeerRoutes(services, PHONE_PEER, {
+export const phonePeerRoutes = (services: Services) => {
+    // Its rules sent and its signals read, once it is greeted and whenever it says there are more (rules/phone-rules.ts).
+    const heard = (id: string, work: Promise<void>): void => {
+        work.catch((err: Error) => services.logger.warn({ err, id }, "phones: what the phone has to say could not be read; it is asked again as it next connects"));
+    };
+    return createPeerRoutes(services, PHONE_PEER, {
         store: services.phones,
         hub: services.phoneHub,
         sealAnswer: sealAnswer("phone", PHONE_PEER.noun),
-        client: (socket) => createORPCClient(new PhoneJsonRpcLink(socket)) as unknown as PhoneClient,
+        client: (socket, id) =>
+            createORPCClient(new PhoneJsonRpcLink(socket, () => heard(id, services.phoneRules.drain(id)))) as unknown as PhoneClient,
+        onConnected: (id, facts) => heard(id, services.phoneRules.connected(id, facts)),
         wake: { send: (id) => services.phoneWake.send(id), waitMs: PHONE_WAKE_WAIT_MS },
         beforeCall: async (payload, call) => {
             const typed = typedOnPhone(payload);
@@ -177,3 +183,4 @@ export const phonePeerRoutes = (services: Services) =>
             return refusal === undefined ? undefined : { refusal };
         },
     });
+};

@@ -5,8 +5,8 @@ import { noticeFrom } from "@intentic/ui/async";
 import { computed, ref } from "vue";
 import FolderPicker from "../../../parts/sandbox/FolderPicker.vue";
 import { areaName, useFolderAreas } from "./folders/useFolderAreas";
-import MultiPick from "./pick/MultiPick.vue";
-import type { PickSection } from "./pick/multiPick";
+import MultiPick from "../../../components/pick/MultiPick.vue";
+import type { PickSection } from "../../../components/pick/multiPick";
 import { useT } from "@intentic/ui/i18n";
 
 // WHERE ONE PERSON MAY CHANGE FILES BY HAND, inside what they may see: nowhere, everything they see, or the folders

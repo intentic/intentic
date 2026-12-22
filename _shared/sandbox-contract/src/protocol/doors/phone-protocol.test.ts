@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { OkSchema } from "../../schemas/shared.js";
 import { PhoneFactsSchema, PhoneScopesSchema } from "../../schemas/phone.js";
-import { PHONE_ERROR, PhoneHelloSchema, PhoneRequestSchema, PhoneResponseSchema } from "./phone-protocol.js";
+import { PhonePolicySchema, PhoneSignalsAskSchema, PhoneSignalsBatchSchema } from "../../schemas/phone-rules.js";
+import { PHONE_ERROR, PHONE_SIGNALS_READY, PhoneHelloSchema, PhoneRequestSchema, PhoneResponseSchema, PhoneSignalsReadySchema } from "./phone-protocol.js";
 import { parsePhonePairingCode, phoneConnectUrl, phoneEnrollUrl, phonePairingCode, phonePairingLink, watchPairingLink } from "./phone-links.js";
 
 // The phone door's wire as examples, spelled once here: golden/phone-wire.json is this file's `wire` as JSON, and both
@@ -25,7 +26,8 @@ const facts = PhoneFactsSchema.parse({
     apps: [{ package: "com.android.chrome", label: "Chrome", mode: "act" }],
     battery: { level: 81, charging: false },
     wake: { fcm: "fcm-token-example" },
-    features: ["touch", "notifications"],
+    features: ["touch", "notifications", "rules"],
+    rules: { revision: 7, management: "accepted", enforcement: "managed", watching: true },
 });
 
 const scopes = { ...PhoneScopesSchema.parse({}), platform: "android" };
@@ -40,6 +42,32 @@ const toolsList = {
         },
     ],
 };
+
+// One rule of each kind, so both far ends read all four.
+const policy = PhonePolicySchema.parse({
+    revision: 8,
+    managed: true,
+    manager: "Ada",
+    rules: [
+        { kind: "block", id: "no-shop", enabled: true, apps: { only: ["com.example.shop"] }, act: "stop" },
+        { kind: "hours", id: "night", enabled: true, apps: { except: ["com.example.music"] }, act: "stop", from: "21:30", to: "07:00", days: [0, 1, 2, 3, 4] },
+        { kind: "limit", id: "video", name: "Video", enabled: true, apps: { only: ["com.example.video"] }, act: "stop", minutes: 60 },
+        { kind: "streak", id: "feeds", enabled: true, apps: { only: ["com.example.feed", "com.example.video"] }, act: "remind", minutes: 20, rest: 15 },
+    ],
+    exceptions: [{ id: "x1", rule: "video", from: 1_760_000_000_000, until: 1_760_000_900_000, by: "manager", why: "finishing the film" }],
+    report: { usage: true, apps: true, notices: { apps: { except: [] }, phrases: ["send me a photo"] } },
+    recovery: { salt: "c2FsdHNhbHRzYWx0c2FsdA==", iterations: 210_000, hash: "GBmH89HtxROXzIeoFHMEK114taCO/fnuVhAwg0e0H3s=" },
+});
+
+const batch = PhoneSignalsBatchSchema.parse({
+    epoch: "e-1",
+    signals: [
+        { seq: 12, at: 1_760_000_100_000, kind: "rule_met", rule: "feeds", ruleKind: "streak", act: "remind", package: "com.example.feed", label: "Feed", minutes: 20 },
+        { seq: 13, at: 1_760_000_200_000, kind: "time_asked", rule: "video", minutes: 15, text: "Two minutes left of the episode" },
+        { seq: 14, at: 1_760_000_300_000, kind: "day_usage", usage: [{ package: "com.example.feed", label: "Feed", minutes: 41.5 }] },
+    ],
+    more: false,
+});
 
 const callResult = { content: [{ type: "text", text: 'Tapped [e4] "Send".' }] };
 
@@ -96,7 +124,24 @@ const wire = {
             response: { jsonrpc: "2.0", id: 5, error: { code: PHONE_ERROR.refused, message: "The person paused the agent on this phone." } },
             rejects: "The person paused the agent on this phone.",
         },
+        {
+            name: "setRules",
+            call: { path: ["setRules"], input: policy },
+            request: { jsonrpc: "2.0", id: 6, method: "setRules", params: policy },
+            response: { jsonrpc: "2.0", id: 6, result: { ok: true } },
+            resolves: { ok: true },
+        },
+        {
+            name: "signals",
+            call: { path: ["signals"], input: PhoneSignalsAskSchema.parse({ epoch: "e-1", after: 11 }) },
+            request: { jsonrpc: "2.0", id: 7, method: "signals", params: { epoch: "e-1", after: 11 } },
+            response: { jsonrpc: "2.0", id: 7, result: batch },
+            resolves: batch,
+        },
     ],
+    ready: PhoneSignalsReadySchema.parse({ jsonrpc: "2.0", method: PHONE_SIGNALS_READY }),
+    // A code and what the phone holds of it, so both far ends derive the same bytes.
+    recovery: { code: "482915073366", ...policy.recovery },
 };
 
 test("every example frame is one the protocol's schemas accept", () => {

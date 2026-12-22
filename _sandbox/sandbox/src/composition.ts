@@ -79,7 +79,7 @@ import { fileRuntimeInstallsStore, runtimeInstallsDocument, type RuntimeInstalls
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
 import { turnStandingOf } from "./conversations/actor/turn-standing.js";
 import { turnNotice, turnRunOf } from "./conversations/actor/conversation-holdings.js";
-import { dispatchWorkspaceEvent } from "./automations/workspace-events.js";
+import { automationsListen } from "./automations/announced-events.js";
 import { clearTurnTaint } from "./guard/turn-taint.js";
 import { awaitingResolved } from "./push/notifications.js";
 import { notifyTurnFinished } from "./push/push-audience.js";
@@ -864,15 +864,11 @@ export const servicesTeardown = (services: Services): readonly (() => unknown)[]
     () => services.extensionBackend.stop(),
 ];
 
-// What reacts to the turns' and the fleet's announcements, subscribed in this order: chores to workspace events, the
-// owner's devices to a turn that parks or ends, history to a main tree a turn changed. Shared with the route harness,
-// so a suite's turn reaches the same reactions.
+// What reacts to the turns' and the fleet's announcements, subscribed in this order: automations to workspace events and
+// what a phone reports, the owner's devices to a turn that parks or ends, history to a main tree a turn changed. Shared
+// with the route harness, so a suite's turn reaches the same reactions.
 export const wireReactions = (services: Services): void => {
-    services.events.subscribe("workspace", (event) =>
-        dispatchWorkspaceEvent(services, event).catch((error: unknown) =>
-            services.logger.warn({ err: error, event: event.event }, "workspace event dispatch failed"),
-        ),
-    );
+    automationsListen(services);
     services.events.subscribe("turn.awaiting", ({ conversationId, awaiting, requestId, insist }) =>
         notifyAwaiting(services, {
             conversationId,
@@ -882,7 +878,7 @@ export const wireReactions = (services: Services): void => {
             ...(insist === true ? { insist } : {}),
         }),
     );
-    services.events.subscribe("turn.finished", ({ conversationId, prompt, outcome }) => notifyTurnFinished(services, conversationId, prompt, outcome));
+    services.events.subscribe("turn.finished", (finished) => notifyTurnFinished(services, finished));
     services.events.subscribe("run.started", (started) => mentionsOfRun(services, started));
     // Each card's own push is replaced as it settles (conversations-slice.ts); this is the conversation-wide tag an ask
     // goes out under when its card could not be read, which nothing but the turn's end can say is over.

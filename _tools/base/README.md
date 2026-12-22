@@ -128,6 +128,8 @@ flowchart LR
   since a checked Content-Length is not a ceiling on a chunked answer.
 - `text/one-line.ts` is outside text as one bounded line: whitespace flattened, control and format characters (ESC,
   BEL, bidi overrides) removed, cut at a character boundary with the `…` inside the limit.
+- `text/plain-words.ts` is markdown as one paragraph of plain words, for what draws no markup: a notification, a chat's
+  last line.
 - `text/tokens.ts` is the token count every budget uses, with no tokenizer: the text is split the way o200k_base splits
   it, and each piece is priced at what o200k_base charges for that kind of piece. On held-out text it is 4% off on
   average and 8% on the worst kind of content, where four characters a token was 18% off and 61% under on base64

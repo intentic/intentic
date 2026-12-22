@@ -17,6 +17,7 @@ import { Code, Icon, Notice, ui } from "@intentic/ui";
 import { formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import { useAccount } from "../../client/auth/useAccount";
 import { useAgents } from "../../models/fleet/useAgents";
 import { modelLabelFor } from "../../models/providers/providerCatalog";
 import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
@@ -32,6 +33,7 @@ const props = defineProps<{ need: Need; subject: AutomationNeed }>();
 
 const needs = useNeeds();
 const { agentById } = useAgents();
+const { user } = useAccount();
 const automation = computed<Automation>(() => props.subject.automation);
 
 // The cron shapes a proposed watch is made of (`automations propose --every`), in words; anything else is said as written.
@@ -98,6 +100,9 @@ const thenWords = computed<string>(() => {
         return target.conversationId === props.need.conversationId
             ? t(`needs.automation.conversationHere`)
             : t(`needs.automation.conversation`, { conversation: agentById(target.conversationId)?.title ?? target.conversationId });
+    }
+    if (target?.kind === `assistant`) {
+        return target.member === user.value?.email ? t(`needs.automation.yourAssistant`) : t(`needs.automation.assistantOf`, { person: target.member });
     }
     return target?.kind === `notify` ? t(`needs.automation.notify`) : t(`needs.automation.agent`);
 });

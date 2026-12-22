@@ -14,7 +14,9 @@ import { sessionFor } from "../../conversations/registry/routing.js";
 import { type AutomationRecord, consecutiveFailures } from "../automations-store.js";
 import { opt } from "../../opt.js";
 import { TITLE_MAX } from "../../seams/conversation-title.js";
-import { continueConversation, endedInstead, notifyOwner, outsideWakeOf, type TargetOutcome } from "../watch/fire-targets.js";
+import { tellConversation } from "../watch/assistant-target.js";
+import { endedInstead } from "../watch/automation-end.js";
+import { notifyOwner, outsideWakeOf, type TargetOutcome } from "../watch/fire-targets.js";
 import { conditionOutside } from "../watch/watch-condition.js";
 import { checkFireCondition, clearJournalled, journalledFire } from "../durable/fire-admission.js";
 import { type TurnProgressReader, turnProgressReader } from "../../extensions/listener/listener-progress.js";
@@ -132,15 +134,21 @@ const heldWakeSnapshot = (
 // The heading what the automation's check saw goes under in the woken prompt.
 const OBSERVED_HEADING = "What the check saw";
 
-// The prompt as the woken turn reads it: the trigger's payload under its heading, what the check saw under its own, then
-// a late fire's note. A listener payload is wrapped in the outside-content envelope here only; guard env and journal keep
-// it raw. What the check saw arrives already wrapped where it came from outside (watch/watch-condition.ts).
+// The trigger's payload under its heading, as any woken turn reads it. A listener payload is wrapped in the
+// outside-content envelope here only; guard env and journal keep it raw.
+const payloadSection = (automation: AutomationRecord, payload: string | undefined): string | undefined => {
+    if (payload === undefined || payload === "") {
+        return undefined;
+    }
+    const sealed = automation.trigger.kind === "listener" ? wrapOutsideContent(payload, { source: automation.trigger.provider }) : payload;
+    return `--- ${PAYLOAD_HEADING[automation.trigger.kind]} ---\n${sealed}`;
+};
+
+// The prompt as the woken turn reads it: the trigger's payload, what the check saw under its own heading, then a late
+// fire's note. What the check saw arrives already wrapped where it came from outside (watch/watch-condition.ts).
 const wakeBody = (automation: AutomationRecord, payload: string | undefined, late: string | undefined, observed?: string): string => {
-    const sealed = automation.trigger.kind === "listener" ? wrapOutsideContent(payload ?? "", { source: automation.trigger.provider }) : payload;
-    const told =
-        payload !== undefined && payload !== ""
-            ? `${automation.prompt}\n\n--- ${PAYLOAD_HEADING[automation.trigger.kind]} ---\n${sealed}`
-            : automation.prompt;
+    const section = payloadSection(automation, payload);
+    const told = section === undefined ? automation.prompt : `${automation.prompt}\n\n${section}`;
     const seen = observed === undefined || observed === "" ? told : `${told}\n\n--- ${OBSERVED_HEADING} ---\n${observed}`;
     return late === undefined ? seen : `${seen}\n\n--- ${PAYLOAD_HEADING.once} ---\n${late}`;
 };
@@ -177,7 +185,7 @@ interface Elsewhere {
 }
 
 // Fires an automation whose target is not a new agent, and records its run: the owner's phone with no model, a
-// conversation that already exists, or an extension's own code through the handler its backend registered
+// conversation that already exists, one person's assistant, or an extension's own code through the handler its backend registered
 // (extensions/backend/extension-fires.ts). False for a new agent, which the caller starts itself.
 const firedElsewhere = async (services: Services, automation: AutomationRecord, fire: Elsewhere): Promise<boolean> => {
     const target = automation.target ?? { kind: "agent" as const };
@@ -201,9 +209,12 @@ const firedElsewhere = async (services: Services, automation: AutomationRecord, 
             await recordTargetRun(services, automation, fired.outcome === "error" ? { ok: false, error: fired.detail } : { ok: true, detail: fired.detail, ...carried });
             return true;
         }
-        case "conversation": {
-            const said = { ...opt("text", fire.observed), ...opt("outside", fire.observedOutside) };
-            await recordTargetRun(services, automation, await continueConversation(services, automation, target.conversationId, "met", said, fire.fireKey));
+        case "conversation":
+        case "assistant": {
+            // The event that woke it as well as what the check saw, since a source's event is all some of them have to say.
+            const text = [payloadSection(automation, fire.payload), fire.observed].filter((part) => part !== undefined && part !== "").join("\n\n");
+            const said = { ...opt("text", text === "" ? undefined : text), ...opt("outside", outsideWakeOf(automation, fire.observedOutside, fire.observed)) };
+            await recordTargetRun(services, automation, await tellConversation(services, automation, target, "met", said, fire.fireKey));
             return true;
         }
     }

@@ -23,7 +23,7 @@ export const roleReach = (
     automation: Pick<AutomationSummary, `actsAs` | `senders` | `target`>,
     { roles, capabilityKinds }: RoleReachFacts,
 ): RoleReach | undefined => {
-    // A conversation runs as itself and a notification runs nothing, so neither wears the automation's role.
+    // A conversation and a person's assistant run as themselves and a notification runs nothing, so none wears the automation's role.
     if (automation.target !== undefined && automation.target.kind !== `agent`) {
         return undefined;
     }

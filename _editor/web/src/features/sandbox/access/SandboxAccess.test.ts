@@ -1269,7 +1269,7 @@ it(`shows a service deletion refusal with the named dependency`, async () => {
 
 it(`grants a named profile with its tier and hides editable inline answers`, async () => {
     // The profile picker's overlay measures its anchor and closes on one of no size, which is every element jsdom lays
-    // out (pick/MultiPick.test.ts does the same); with sizes, a skeleton imprint then reads text lines, which jsdom's
+    // out (components/pick/MultiPick.test.ts does the same); with sizes, a skeleton imprint then reads text lines, which jsdom's
     // Range lacks (design-system/await.test.ts stubs it the same way).
     const realRect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = function rect(): DOMRect {

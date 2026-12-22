@@ -1,4 +1,4 @@
-import { accessRefusal, holdsRight, landsHere, memberAccess, peopleChangeRefusal, tierOf } from "./members.js";
+import { accessRefusal, holdsRight, landsHere, memberAccess, memberRunsCommands, peopleChangeRefusal, tierOf } from "./members.js";
 
 // A person's access is three answers, and the tier is what they add up to; a row from before the answers reads as its
 // role meant, so nobody's access moves when the daemon learns the new fields.
@@ -123,5 +123,17 @@ describe(`peopleChangeRefusal`, () => {
             peopleChangeRefusal(lead, { email: `x@example.com`, before: { tier: `viewer`, manages: [`secrets`] }, after: { tier: `writer`, manages: [`secrets`] } }),
         ).toBeUndefined();
         expect(peopleChangeRefusal(lead, { email: `x@example.com`, before: { tier: `viewer`, manages: [`secrets`] }, after: { tier: `writer` } })).toBeUndefined();
+    });
+});
+
+describe(`memberRunsCommands`, () => {
+    test(`agents that keep a shell or run scripts are ones that run commands; ones with neither, or none at all, are not`, () => {
+        const none = { shell: false, code: false } as const;
+        expect(memberRunsCommands({ tier: `guest`, agents: `home` })).toBe(true);
+        expect(memberRunsCommands({ tier: `guest`, agents: `home`, tools: { shell: false } })).toBe(true);
+        expect(memberRunsCommands({ tier: `guest`, agents: `home`, tools: none })).toBe(false);
+        expect(memberRunsCommands({ tier: `viewer` })).toBe(false);
+        // Whoever has Full access runs the sandbox, so nothing here is kept to hold them.
+        expect(memberRunsCommands({ tier: `maintainer` })).toBe(false);
     });
 });

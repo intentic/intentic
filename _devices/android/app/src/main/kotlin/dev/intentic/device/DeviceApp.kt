@@ -5,6 +5,7 @@ import android.app.Application
 import android.widget.LinearLayout
 import dev.intentic.device.app.BuildConfig
 import dev.intentic.device.platform.FirebaseSupport
+import dev.intentic.device.rules.PhoneRules
 import dev.intentic.device.tools.ScreenPort
 import dev.intentic.device.tools.Tool
 import dev.intentic.device.tools.ToolDeps
@@ -25,6 +26,7 @@ class DeviceApp : Application() {
         override val version: String = BuildConfig.VERSION_NAME
         override val build: String = BuildConfig.DISTRIBUTION
         override val features: List<String> get() = Distribution.features
+        override val rules: PhoneRules? get() = Distribution.rules(Graph.watch)
         override val updates: Updates? get() = Distribution.updates
         override val wear: DeviceHost.Wear = WearParts
 

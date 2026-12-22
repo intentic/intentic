@@ -24,6 +24,7 @@ import dev.intentic.app.BuildConfig
 import dev.intentic.app.auth.BrowserSignIn
 import dev.intentic.app.auth.SignInView
 import dev.intentic.app.conversation.ConversationActivity
+import dev.intentic.app.conversation.ConversationScreen
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
@@ -32,8 +33,10 @@ import dev.intentic.app.core.SessionState
 import dev.intentic.app.newagent.Ask
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.newagent.NewAgentSheet
+import dev.intentic.app.shell.AssistantShell
 import dev.intentic.app.shell.Shell
 import dev.intentic.app.state.AppState
+import dev.intentic.app.state.Face
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.web.AgentLink
 import dev.intentic.app.web.WebActivity
@@ -42,20 +45,24 @@ import dev.intentic.app.web.sandboxOfSegment
 import java.io.File
 
 /**
- * The app's one launcher activity: the sign-in screen while the core says nobody is signed in, the [Shell] once someone
- * is (the board, the web tabs and More under the dock, redesign area 3). It is the [WebScreen] of the shell's web
+ * The app's one launcher activity: the sign-in screen while the core says nobody is signed in, a shell once someone
+ * is. On most sandboxes that is the [Shell] (the board, the web tabs and More under the dock, redesign area 3); on one
+ * where the user's access is assistant only it is the [AssistantShell], their one conversation, and which it is follows
+ * the open sandbox and what the core last heard of the access there. It is the [WebScreen] of the shell's web
  * tabs and places. It is also where the browser's `intentic://auth` link comes back to (singleTask, so the link lands
  * here and the browser tab above it closes), and where a new agent starts (redesign area 6): the New agent sheet over
  * the board ([NewAgentSheet]), from the board's button, a conversation's fork, the launcher's shortcuts, and another
- * app's share.
+ * app's share. The assistant-only shell has no agents to start, so there the same go into its conversation's box.
  */
-class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host {
+class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, ConversationScreen.Host {
     private lateinit var frame: FrameLayout
     private lateinit var root: FrameLayout
     private lateinit var browser: BrowserSignIn
     private var watching: AutoCloseable? = null
     private var signIn: SignInView? = null
+    // One of the two while someone is signed in, never both.
     private var shell: Shell? = null
+    private var assistant: AssistantShell? = null
     private var madeIn = 0
     private var saved: Bundle? = null
     private var chosen: ValueCallback<Array<Uri>>? = null
@@ -145,18 +152,21 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host {
         watching?.close()
         chosen?.onReceiveValue(null)
         shell?.detachWeb()
+        assistant?.close(done = isFinishing)
         super.onDestroy()
     }
 
     /**
-     * Keeps the system's starting window up until the core has said who is signed in, so neither screen flashes past
-     * the other. The core says so within milliseconds of starting; past [HOLD_MS] the window is let go regardless.
+     * Keeps the system's starting window up until the core has said who is signed in and which sandbox is open, so no
+     * screen flashes past another. The core says so within milliseconds of starting; past [HOLD_MS] the window is let go
+     * regardless.
      */
     private fun holdStartingWindow() {
         val since = SystemClock.uptimeMillis()
         frame.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
-                val known = AppState.snapshot.session != null || AppState.snapshot.failure != null
+                val snapshot = AppState.snapshot
+                val known = snapshot.settled || snapshot.session is SessionState.SignedOut || snapshot.failure != null
                 if (known || SystemClock.uptimeMillis() - since > HOLD_MS) {
                     frame.viewTreeObserver.removeOnPreDrawListener(this)
                     return true
@@ -177,38 +187,27 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host {
                 })
             }
             snapshot.session is SessionState.SignedIn -> {
+                // The sandboxes come a moment after the sign-in, and the open one says which shell: until then what is up
+                // stays (the starting window, or the sign-in screen still at work).
+                if (!snapshot.settled) return
                 signIn = null
                 handoff = null
-                val shown = shell ?: Shell(this, this, ::openAgent, ::newAgent, ::signOut, { sheet() }).also {
-                    shell = it
-                    it.restore(saved)
-                    saved = null
-                    show(it)
-                    it.started(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-                }
-                shown.render(snapshot)
+                val face = snapshot.face
+                if (face == Face.WHOLE) renderShell(snapshot) else renderAssistant(snapshot)
                 agentLink?.let { link ->
                     agentLink = null
                     openLink(link, snapshot)
                 }
-                asked?.let { ask ->
+                // Not while either shell may still come up: the words are for the board's sheet or the assistant's box.
+                asked?.takeIf { face != Face.UNKNOWN }?.let { ask ->
                     asked = null
                     askedRaw = null
-                    // Up in the board's first frame when the app opened for it; slid up over a board already shown.
-                    sheet().open(ask, animate = drawn)
-                    // A start for the sheet (a share, a shortcut) is in use once the frame with the sheet is up.
-                    if (!drawn) frame.post { reportFullyDrawn() }
+                    hand(ask)
                 }
             }
             snapshot.session is SessionState.SignedOut -> {
-                shell?.let {
-                    it.started(false)
-                    it.detachWeb()
-                }
-                shell = null
-                // The sheet was the last account's: its draft and files with it.
-                sheet?.let(root::removeView)
-                sheet = null
+                closeShell()
+                closeAssistant()
                 val shown = signIn ?: SignInView(this, browser).also { signIn = it; show(it) }
                 handoff?.let { (id, verifier) ->
                     handoff = null
@@ -218,10 +217,72 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host {
         }
     }
 
+    private fun renderShell(snapshot: Snapshot) {
+        closeAssistant()
+        val shown = shell ?: Shell(this, this, ::openAgent, ::newAgent, ::signOut, { sheet() }).also {
+            shell = it
+            it.restore(saved)
+            saved = null
+            show(it)
+            it.started(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        }
+        shown.render(snapshot)
+    }
+
+    private fun renderAssistant(snapshot: Snapshot) {
+        closeShell()
+        saved = null
+        val shown = assistant ?: AssistantShell(this, this, ::signOut).also {
+            assistant = it
+            show(it)
+            it.front(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        }
+        shown.render(snapshot)
+    }
+
+    private fun closeShell() {
+        shell?.let {
+            it.started(false)
+            it.detachWeb()
+        }
+        shell = null
+        // The sheet was the last account's, or is a board's that is gone: its draft and files with it.
+        sheet?.let(root::removeView)
+        sheet = null
+    }
+
+    private fun closeAssistant() {
+        assistant?.close(done = true)
+        assistant = null
+    }
+
     override fun onResume() {
         super.onResume()
         Looks.refresh(this, madeIn)
         shell?.resumed()
+        assistant?.front(true)
+    }
+
+    override fun onPause() {
+        assistant?.front(false)
+        super.onPause()
+    }
+
+    // --- The assistant-only shell's conversation (ConversationScreen.Host) ---------------------------------------------
+
+    override fun rowsDrawn(count: Int) = reportFullyDrawn()
+
+    // The app's root: there is nowhere behind it to go.
+    override fun leave() = Unit
+
+    // Words, files or a start by voice from a share, a shortcut or another screen: the New agent sheet's over the board,
+    // the one conversation's where the assistant is all there is.
+    private fun hand(ask: Ask) {
+        assistant?.let { return it.take(ask) }
+        // Up in the board's first frame when the app opened for it; slid up over a board already shown.
+        sheet().open(ask, animate = drawn)
+        // A start for the sheet (a share, a shortcut) is in use once the frame with the sheet is up.
+        if (!drawn) frame.post { reportFullyDrawn() }
     }
 
     // --- The shell's web tabs and places (WebScreen) ------------------------------------------------------------------
@@ -291,6 +352,15 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host {
         val sandbox = link.sandbox?.let { named -> sandboxOfSegment(named, snapshot.sandboxes)?.id ?: named } ?: snapshot.open
         if (sandbox != null && sandbox != snapshot.open) {
             Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = sandbox)))
+        }
+        // Assistant only there: this activity is that conversation, so moving to the sandbox is all there is to open. A
+        // page the assistant made goes over it.
+        val only = Snapshot.assistantOf(snapshot.sandboxes.firstOrNull { it.id == sandbox })
+        if (only != null) {
+            if (link.page != null && link.agent == only.conversation) {
+                WebActivity.open(this, WebActivity.onSandbox("/agents/${Uri.encode(link.agent)}/pages/${Uri.encode(link.page)}", sandbox))
+            }
+            return
         }
         val conversation = ConversationActivity.intent(this, link.agent)
         val agent = Uri.encode(link.agent)

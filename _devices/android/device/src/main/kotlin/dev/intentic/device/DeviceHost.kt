@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.widget.LinearLayout
 import androidx.core.app.NotificationCompat
+import dev.intentic.device.rules.PhoneRules
 import dev.intentic.device.tools.ScreenPort
 import dev.intentic.device.tools.Tool
 import dev.intentic.device.tools.ToolDeps
@@ -31,6 +32,12 @@ interface DeviceHost {
 
     /** Tool families this build answers beyond the common ones (`facts.features`). */
     val features: List<String> get() = emptyList()
+
+    /**
+     * The rules this phone holds its apps to by itself, or null in a build that cannot: the store builds carry no
+     * accessibility service, so they list no `rules` feature and answer neither `setRules` nor `signals`.
+     */
+    val rules: PhoneRules? get() = null
 
     /** The self-updater the About row shows, or null when a store updates the app. */
     val updates: Updates? get() = null

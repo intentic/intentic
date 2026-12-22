@@ -1,9 +1,13 @@
+import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { audienceOf, recordFacts } from "@intentic/sandbox-contract/schemas/agent-people";
+import { NOTHING_TO_SAY } from "@intentic/sandbox-contract/schemas/automation-target";
+import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import { provenanceOf, type Provenance } from "../auth/fleet-scope.js";
 import { parentOfActor, supervisorOf } from "../auth/principal.js";
 import { opt } from "../opt.js";
-import { turnFinished } from "./notifications.js";
+import type { DomainEventMap } from "../seams/domain-events.js";
+import { assistantSaid, turnFinished } from "./notifications.js";
 import type { PushSender } from "./push.js";
 
 // WHO A PUSH IS FOR. Every send names its people; nothing goes to "everyone in the sandbox" any more (until 2026-11-06 a
@@ -89,15 +93,28 @@ export const automationAudience = (entryOf: (id: string) => PersistedAgent | und
     return createdBy !== undefined && createdBy.includes("@") ? peopleAudience([createdBy]) : OPERATORS;
 };
 
+// A person's assistant is the one conversation that writes to them, so what they are sent of it is what it said. One that
+// answered words nobody typed (a signal, a subagent's report) may have nothing to tell them, and says so itself.
+const assistantSpoke = (finished: DomainEventMap["turn.finished"]): PushNotification | "nothing" | undefined => {
+    const said = finished.closing?.trim() ?? "";
+    if (!finished.outcome.ok || !isHomeConversationId(finished.conversationId)) {
+        return undefined;
+    }
+    if (finished.speaker?.kind !== "person" && (said === "" || said === NOTHING_TO_SAY)) {
+        return "nothing";
+    }
+    return said === "" ? undefined : assistantSaid(finished.conversationId, said);
+};
+
 /** A finished turn's push, to whoever `finishedAudience` names, and to nobody when that is nobody. */
 export const notifyTurnFinished = async (
     services: { readonly agents: { readonly entry: (id: string) => PersistedAgent | undefined }; readonly pushSender: Pick<PushSender, "notifyIfAway"> },
-    conversationId: string,
-    prompt: string,
-    outcome: { ok: boolean; error?: string },
+    finished: DomainEventMap["turn.finished"],
 ): Promise<void> => {
+    const { conversationId, prompt, outcome } = finished;
     const to = finishedAudience(services.agents.entry, conversationId);
-    if (to !== undefined) {
-        await services.pushSender.notifyIfAway(turnFinished(conversationId, prompt, outcome), to);
+    const spoke = assistantSpoke(finished);
+    if (to !== undefined && spoke !== "nothing") {
+        await services.pushSender.notifyIfAway(spoke ?? turnFinished(conversationId, prompt, outcome), to);
     }
 };

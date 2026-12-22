@@ -45,7 +45,7 @@ it(`gives each slot to the kinds that branched on it by name`, () => {
         addLead: [`plugin`],
         formExtra: [`docker`],
         formFields: [`device`],
-        formTail: [`endpoint`, `localmodel`, `wallet`],
+        formTail: [`phone`, `endpoint`, `localmodel`, `wallet`],
         addsByItself: [`fleet`],
         needLead: [`fleet`],
         inlineInNeed: [`mcp`, `cli`, `ssh`, `endpoint`, `fleet`],

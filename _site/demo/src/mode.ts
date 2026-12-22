@@ -188,26 +188,35 @@ export const demoMode = resolve();
 // grant, which changes what the shell draws at all. A desk is a different app — two rail seats, no hub, no files —
 // and without this the recording could only ever be looked at as the owner, which is the one tier none of that
 // narrowing applies to. `?as=owner` (or a fresh tab) is the way back.
+//
+// `?as=home` is a guest with a home conversation and nothing else (members.ts `agents: "home"`), whose pages are the
+// master view and the phone they carry.
 const TIER_KEY = `intentic.demo.tier`;
-const TIERS = [`owner`, `maintainer`, `collaborator`, `viewer`, `guest`] as const;
-export type DemoTier = (typeof TIERS)[number];
+const READERS = [`owner`, `maintainer`, `collaborator`, `viewer`, `guest`, `home`] as const;
+type DemoReader = (typeof READERS)[number];
+export type DemoTier = Exclude<DemoReader, `home`>;
 
-const resolveTier = (): DemoTier => {
+const resolveReader = (): DemoReader => {
     const url = new URL(window.location.href);
     const asked = url.searchParams.get(`as`);
     if (asked !== null) {
         url.searchParams.delete(`as`);
         window.history.replaceState(window.history.state, ``, url);
     }
-    const tier = TIERS.find((candidate) => candidate === (asked ?? window.sessionStorage.getItem(TIER_KEY)));
-    if (tier !== undefined) {
-        window.sessionStorage.setItem(TIER_KEY, tier);
+    const reader = READERS.find((candidate) => candidate === (asked ?? window.sessionStorage.getItem(TIER_KEY)));
+    if (reader !== undefined) {
+        window.sessionStorage.setItem(TIER_KEY, reader);
     }
-    return tier ?? `owner`;
+    return reader ?? `owner`;
 };
 
+const demoReader = resolveReader();
+
+/** Whether the reader is a guest with a home and nothing else. */
+export const demoHomeOnly = demoReader === `home`;
+
 /** The grant this page load is read with; the platform's sandbox row carries it, as a real one would. */
-export const demoTier = resolveTier();
+export const demoTier: DemoTier = demoReader === `home` ? `guest` : demoReader;
 
 // WHICH AI ACCOUNTS THE READER IS HELD TO, from `?ai=` (comma-separated keys as Access ▸ People writes them:
 // `codex:chatgpt-ada`, or `gemini` for every account of a provider), sticky per tab like the tier above. `?ai=all` lifts

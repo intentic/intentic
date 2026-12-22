@@ -178,15 +178,18 @@
         },
         "targetAgent": "Nouvel agent",
         "targetConversation": "Poursuivre une conversation",
+        "targetAssistant": "Prévenir un assistant",
         "targetNotify": "Juste me notifier",
         "targetCaption": {
             "agent": "Un nouvel agent démarre avec la consigne ci-dessous et ce que la vérification a vu.",
             "conversation": "La conversation reprend là où elle s'était arrêtée, avec ce que la vérification a vu et la consigne ci-dessous. Elle tourne sur son propre modèle.",
+            "assistant": "L’assistant personnel d’une personne reçoit ce que la vérification a vu et le prompt ci-dessous. Sa réponse arrive sur ses appareils.",
             "notify": "Aucun modèle ne tourne : vos appareils reçoivent une notification avec ce que la vérification a vu, ou le texte ci-dessous si elle n'a rien vu.",
             "extension": "Aucun modèle ne tourne : le code de l'extension est réveillé par le gestionnaire qu'elle a enregistré. Seule cette extension peut diriger une automatisation vers elle-même."
         },
         "pickConversation": "Choisir une conversation",
         "conversationToContinue": "Conversation à poursuivre",
+        "whoseAssistant": "L’assistant de qui",
         "notOnBoard": "archivée ou disparue",
         "whatConversationIsTold": "Ce qui est dit à la conversation.",
         "whatNotificationSays": "Ce que dit la notification.",
@@ -355,6 +358,7 @@
         "pickEndDate": "Choisissez la date et l'heure de fin, ou effacez-les.",
         "endPassed": "Cette date de fin est déjà passée.",
         "pickConversation": "Choisissez la conversation à poursuivre.",
+        "pickAssistant": "Choisissez quel assistant réveiller.",
         "kindUnknown": "Aucune extension ici ne vérifie plus les surveillances {kind} : installez ou activez celle qui le fait, ou choisissez une autre condition."
     },
     "cronSchedule": {
@@ -591,6 +595,7 @@
     },
     "thenProperty": {
         "conversation": "Poursuit une conversation",
+        "assistant": "Prévient un assistant",
         "pickConversation": "Choisissez une conversation à poursuivre",
         "change": "Modifier ce qu’elle déclenche : {now}"
     },
@@ -624,6 +629,8 @@
         "runs": "Lance",
         "lasts": "Durée",
         "agent": "Un nouvel agent",
+        "yourAssistant": "Votre assistant",
+        "assistantOf": "Assistant de {person}",
         "once": "Une fois",
         "forever": "Toujours",
         "untilFires": "Jusqu’à ce qu’il se déclenche",

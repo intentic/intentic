@@ -579,3 +579,9 @@ sandbox.deviceScreen.connecting
 shared.connected
 agents.childRows.paused
 settings.accessMap.state.asleep
+
+# Assistant only: the one conversation, its greeting, its menu and the channel its messages come on.
+agents.sessionKind.home
+chat.chatPane.plain.startConversation
+home.loading
+phoneRules.page.yours

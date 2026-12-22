@@ -52,7 +52,8 @@ export const automationAxes = (automation: Pick<Automation, "trigger" | "guard" 
     const checked = automation.guard !== undefined || automation.source !== undefined;
     const axes: AutomationAxes = {
         when: clocked && checked ? "condition" : WHEN_OF_TRIGGER[automation.trigger.kind],
-        runs: automation.target?.kind ?? "agent",
+        // A person's assistant is a conversation that already exists, or is opened as one.
+        runs: automation.target?.kind === "assistant" ? "conversation" : (automation.target?.kind ?? "agent"),
         lasts: automation.trigger.kind === "once" ? "once" : automation.until === "first-fire" ? "until-fires" : "forever",
     };
     return automation.expiresAt === undefined ? axes : { ...axes, endsAt: automation.expiresAt };

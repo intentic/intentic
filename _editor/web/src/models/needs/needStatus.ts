@@ -32,6 +32,8 @@ export const NEED_ICONS: Readonly<Record<NeedKind, IconName>> = {
     contact: `users`,
     // One of the owner's own sandboxes made a contact.
     "contact-pair": `users`,
+    // A change to what a paired phone is held to: the phone's own glyph.
+    "phone-rules": `mobile`,
     // A call the owner's guardrails queued for their yes: the glyph the Guardrails page gives its Queue answer.
     queued: `clock`,
     // A call a gate asks about, drawn as the card of its own that asks (useNeeds.ts `asks`).

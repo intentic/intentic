@@ -38,6 +38,7 @@ const CI: AvailableSource = {
     events: [{ value: `pipeline_failed`, label: `Pipeline failed` }],
     channel: { label: `Repository`, placeholder: `all repos` },
     starterPrompt: `Handle CI results.`,
+    unanswered: true,
 };
 
 // Stand-ins for the daemon's template catalogue: one listener trigger, one workspace trigger with a guard.
@@ -571,6 +572,30 @@ describe(`what a passing check sets off`, () => {
         expect(valid.value).toBe(true);
         expect(build().target).toEqual({ kind: `conversation`, conversationId: `c-123` });
         expect(build().setup).toBeUndefined();
+    });
+
+    it(`wakes somebody's assistant only once it is said whose, on no rung of its own`, () => {
+        const { form, memberError, valid, build } = filled();
+        form.target = `assistant`;
+        expect(memberError.value).toMatch(/whose assistant/);
+        expect(valid.value).toBe(false);
+        form.member = `jo@acme.dev`;
+        expect(valid.value).toBe(true);
+        expect(build().target).toEqual({ kind: `assistant`, member: `jo@acme.dev` });
+        expect(build().setup).toBeUndefined();
+    });
+
+    it(`offers a conversation and an assistant for a source nobody waits on, and neither for one with somebody behind it`, () => {
+        const { form, targetKinds, build } = filled();
+        form.kind = `listener`;
+        form.provider = `ci`;
+        expect(targetKinds.value).toEqual([`agent`, `conversation`, `assistant`]);
+        form.target = `assistant`;
+        form.member = `jo@acme.dev`;
+        expect(build().target).toEqual({ kind: `assistant`, member: `jo@acme.dev` });
+        form.provider = `discord`;
+        expect(targetKinds.value).toEqual([`agent`]);
+        expect(build().target).toBeUndefined();
     });
 
     it(`is always a new agent for a listener, which answers whoever wrote`, () => {

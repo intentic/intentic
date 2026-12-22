@@ -101,6 +101,23 @@ pub(super) async fn follow(
                     }
                     paged = true;
                 }
+                // Nobody has spoken to their assistant yet, so there is nothing to page: an empty conversation, read
+                // again once a run starts in it. (Known to run already, it is a page like any other, asked for again.)
+                Err(HttpError::Status { status: 404, .. })
+                    if client.assistant(&sandbox).as_ref() == Some(&agent)
+                        && runs.borrow().as_deref().is_none_or(str::is_empty) =>
+                {
+                    if let Ok(mut held) = rows.lock()
+                        && held.is_empty()
+                    {
+                        let change = held.local(Vec::new());
+                        say(&held, change);
+                    }
+                    if runs.changed().await.is_err() {
+                        return;
+                    }
+                    continue;
+                }
                 Err(error) => {
                     log::info!("conversation {agent}: {error}");
                     tokio::time::sleep(retry).await;
@@ -227,6 +244,15 @@ fn said(client: &'static Client, agent: &str, held: &Conversation, change: Chang
         live: held.live(),
         more: held.more(),
     });
+}
+
+/// The rows as they stand, for a screen that starts from none. Nothing while there are none: those are on their way.
+pub(super) fn said_again(client: &'static Client, agent: &str, rows: &Mutex<Conversation>) {
+    if let Ok(held) = rows.lock()
+        && !held.is_empty()
+    {
+        said(client, agent, &held, Change::Reset);
+    }
 }
 
 /// A press opened or folded part of a row (`Request::Fold`).

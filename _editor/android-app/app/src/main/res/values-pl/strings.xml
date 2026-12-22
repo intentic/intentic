@@ -657,4 +657,8 @@
     <string name="shared_connected">Podłączone</string>
     <string name="agents_child_rows_paused">Wstrzymany</string>
     <string name="settings_access_map_state_asleep">Uśpiony</string>
+    <string name="agents_session_kind_home">Twój asystent</string>
+    <string name="chat_chat_pane_plain_start_conversation">Zacznij rozmowę z asystentem.</string>
+    <string name="home_loading">Otwieranie twojego asystenta…</string>
+    <string name="phone_rules_page_yours">Twój telefon</string>
 </resources>

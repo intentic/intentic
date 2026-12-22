@@ -20,7 +20,11 @@ const reddit = {
     ],
 };
 const reachList: PickSection[] = [
-    { key: `connections`, label: `Connections`, entries: [{ value: `c:github`, label: `github` }, reddit, { value: `c:npmjs`, label: `npmjs`, note: `npmjs.com` }] },
+    {
+        key: `connections`,
+        label: `Connections`,
+        entries: [{ value: `c:github`, label: `github` }, reddit, { value: `c:npmjs`, label: `npmjs`, note: `npmjs.com` }],
+    },
     { key: `secrets`, label: `Stored secrets`, entries: [{ value: `s:DATABASE_URL`, label: `DATABASE_URL`, mono: true }] },
 ];
 
@@ -28,7 +32,10 @@ const labelsOf = (kept: readonly PickSection[]): string[] => allOptions(kept).ma
 
 describe(`filterSections`, () => {
     it(`keeps a whole family when its name matches, though no member's own name says it`, () => {
-        const named = reachList.map((section) => ({ ...section, entries: section.entries.map((entry) => (isFamily(entry) ? { ...entry, label: `Social` } : entry)) }));
+        const named = reachList.map((section) => ({
+            ...section,
+            entries: section.entries.map((entry) => (isFamily(entry) ? { ...entry, label: `Social` } : entry)),
+        }));
         expect(labelsOf(filterSections(named, `social`))).toEqual([`reddit-a`, `reddit-b`]);
     });
 
@@ -210,7 +217,9 @@ it(`finds by what was typed, and picks only what the search shows`, async () => 
     await settle();
 
     expect(options().map((row) => row.textContent?.trim())).toEqual([`github`]);
-    [...document.body.querySelectorAll<HTMLButtonElement>(`[role=dialog] button`)].find((button) => button.textContent?.includes(`Pick the 1 shown`))?.click();
+    [...document.body.querySelectorAll<HTMLButtonElement>(`[role=dialog] button`)]
+        .find((button) => button.textContent?.includes(`Pick the 1 shown`))
+        ?.click();
     await settle();
     expect(sent.at(-1)).toEqual([`github`]);
 });
@@ -226,7 +235,9 @@ it(`takes a pick back from its chip, and leaves the rest`, async () => {
 });
 
 it(`folds chips past a dozen behind a count, and opens them on a press`, async () => {
-    const many: PickSection[] = [{ key: `secrets`, entries: Array.from({ length: 15 }, (_, index) => ({ value: `S${index}`, label: `S${index}`, mono: true })) }];
+    const many: PickSection[] = [
+        { key: `secrets`, entries: Array.from({ length: 15 }, (_, index) => ({ value: `S${index}`, label: `S${index}`, mono: true })) },
+    ];
     picked.value = many[0]?.entries.map((entry) => (`value` in entry ? entry.value : ``)) ?? [];
     const el = document.createElement(`div`);
     document.body.append(el);
@@ -242,4 +253,38 @@ it(`folds chips past a dozen behind a count, and opens them on a press`, async (
     await settle();
     expect(chipTexts()).toHaveLength(16);
     expect(chipTexts().at(-1)).toBe(`Show fewer`);
+});
+
+it(`offers what was typed as a row of its own when the list lacks it, and picks it like any other`, async () => {
+    const el = document.createElement(`div`);
+    document.body.append(el);
+    const picks: string[][] = [];
+    app = createApp({
+        render: () =>
+            h(MultiPick, {
+                sections,
+                picked: [],
+                searchLabel: `Find a connection or secret`,
+                typed: (query: string) => (query.includes(`.`) ? { value: query, label: query, mono: true } : undefined),
+                onChange: (next: string[]) => picks.push(next),
+            }),
+    });
+    app.component(`Icon`, IconStub);
+    app.directive(`tooltip`, {});
+    app.use(PrimeVue);
+    app.mount(el);
+    await settle();
+    trigger()?.click();
+    await settle();
+    const field = document.body.querySelector<HTMLInputElement>(`[role=dialog] input`);
+    if (field === null) {
+        throw new Error(`no search field in the open list`);
+    }
+    field.value = `org.example.notes`;
+    field.dispatchEvent(new Event(`input`));
+    await settle();
+    expect(options().map((row) => row.textContent?.trim())).toEqual([`org.example.notes`]);
+    options()[0]?.click();
+    await settle();
+    expect(picks.at(-1)).toEqual([`org.example.notes`]);
 });

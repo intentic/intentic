@@ -41,6 +41,14 @@ class GoldenWireTest {
             received = message
             return answer()
         }
+        override fun setRules(params: JSONObject): JSONObject {
+            received = params
+            return answer()
+        }
+        override fun signals(params: JSONObject): JSONObject {
+            received = params
+            return answer()
+        }
     }
 
     @Test
@@ -76,7 +84,8 @@ class GoldenWireTest {
 
     @Test
     fun `the real handler answers the golden requests with the same ids and result shapes`() {
-        val phone = FakePhone()
+        val rules = FakeRules()
+        val phone = FakePhone(rules)
         for (exchange in exchanges.filter { !it.has("rejects") }) {
             val request = exchange.getJSONObject("request")
             val reply = JSONObject(phone.rpc.handle(request.toString())!!)
@@ -85,8 +94,9 @@ class GoldenWireTest {
             assertEquals("2.0", reply.getString("jsonrpc"))
             assertTrue("${exchange.getString("name")} has a result", reply.has("result"))
             when (request.getString("method")) {
-                "setScopes", "ping" -> JsonAssert.same(expected.getJSONObject("result"), reply.getJSONObject("result"))
+                "setScopes", "ping", "setRules" -> JsonAssert.same(expected.getJSONObject("result"), reply.getJSONObject("result"))
                 "describe" -> assertEquals(keysOf(expected.getJSONObject("result"), required = true), keysOf(reply.getJSONObject("result"), required = true))
+                "signals" -> assertEquals(setOf("epoch", "signals", "more"), reply.getJSONObject("result").keys().asSequence().toSet())
                 "mcp" -> {
                     // The MCP response keeps the inner id verbatim, string or number, and a tool table.
                     val inner = reply.getJSONObject("result")
@@ -95,11 +105,52 @@ class GoldenWireTest {
                 }
             }
         }
+        JsonAssert.same(paramsOf("setRules"), rules.received.single(), "the policy reaches whoever holds it, whole")
+        JsonAssert.same(paramsOf("signals"), rules.asked.single(), "and so does the last signal kept")
     }
 
-    // The keys PhoneFactsSchema requires; battery, wake and features are optional and a build may omit them.
+    private fun paramsOf(method: String): JSONObject = exchanges.map { it.getJSONObject("request") }.single { it.getString("method") == method }.getJSONObject("params")
+
+    // The keys PhoneFactsSchema requires; battery, wake, features and rules are optional and a build may omit them.
     private fun keysOf(facts: JSONObject, required: Boolean): Set<String> =
-        facts.keys().asSequence().filter { !required || it !in setOf("battery", "wake", "features") }.toSet()
+        facts.keys().asSequence().filter { !required || it !in setOf("battery", "wake", "features", "rules") }.toSet()
+
+    @Test
+    fun `the frame the phone sends unasked is the golden one`() {
+        JsonAssert.same(golden.getJSONObject("ready"), JSONObject(PhoneWire.SIGNALS_READY))
+    }
+
+    @Test
+    fun `a build that holds rules says so in the golden shape, and one that holds none does not know the methods`() {
+        val expected = exchanges.first().getJSONObject("response").getJSONObject("result")
+        val facts = FakePhone(FakeRules()).call("describe").getJSONObject("result")
+        JsonAssert.same(expected.getJSONObject("rules"), facts.getJSONObject("rules"))
+        assertTrue("rules" in facts.getJSONArray("features").items())
+
+        val without = FakePhone()
+        val plain = without.call("describe").getJSONObject("result")
+        assertTrue(!plain.has("rules"))
+        assertTrue("rules" !in plain.getJSONArray("features").items())
+        for (method in listOf("setRules", "signals")) {
+            assertEquals(PhoneWire.Error.METHOD_NOT_FOUND, without.call(method, paramsOf(method)).getJSONObject("error").getInt("code"))
+        }
+    }
+
+    @Test
+    fun `rules and signals without their parameters are refused as such`() {
+        val phone = FakePhone(FakeRules())
+        for (method in listOf("setRules", "signals")) {
+            assertEquals(PhoneWire.Error.INVALID_PARAMS, phone.call(method).getJSONObject("error").getInt("code"))
+        }
+    }
+
+    @Test
+    fun `rules are sent and signals asked for whatever the person paused`() {
+        val phone = FakePhone(FakeRules())
+        phone.settings.paused = true
+        assertTrue(phone.call("setRules", paramsOf("setRules")).has("result"))
+        assertTrue(phone.call("signals", paramsOf("signals")).has("result"))
+    }
 
     @Test
     fun `describe facts carry exactly the fields PhoneFacts asks for, with the right types`() {

@@ -2,4 +2,7 @@
 <resources>
     <string name="touch_service_label">Intentic Device</string>
     <string name="touch_service_description">Lets the AI agent you connected to this phone read the screen and tap, swipe and type in the apps you allow. You can pause it from Quick Settings at any time.</string>
+    <string name="listen_service_label">Intentic Device rules</string>
+    <string name="listen_service_description">For the rules this phone is held to, such as a daily limit for an app. It hears which app is in front, and that you scrolled, tapped or typed, to count minutes. It cannot see your screen, and it never takes in what is on it or what you type. Every rule, and everything reported, is listed in Intentic Device.</string>
+    <string name="owner_description">Lets Intentic Device keep apps closed by the rules this phone\'s user accepted, and nothing until they accept.</string>
 </resources>

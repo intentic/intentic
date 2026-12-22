@@ -6,7 +6,9 @@ import { CORE_TRIGGER_SOURCES, S2S_PROVIDER } from "./catalog.js";
 // contact request.
 
 test(`the daemon's own sources are the ones it emits, and only s2s is reached by strangers`, () => {
-    expect(CORE_TRIGGER_SOURCES.map((source) => source.provider)).toEqual([`ci`, `s2s`]);
+    expect(CORE_TRIGGER_SOURCES.map((source) => source.provider)).toEqual([`ci`, `s2s`, `phone`]);
+    // Nobody is waiting on what these say, so an automation on one may wake a conversation or a phone instead of an agent.
+    expect(CORE_TRIGGER_SOURCES.filter((source) => source.unanswered === true).map((source) => source.provider)).toEqual([`ci`, `phone`]);
     expect(CORE_TRIGGER_SOURCES.filter((source) => source.strangers !== undefined).map((source) => [source.provider, source.strangers])).toEqual([
         [`s2s`, `contact`],
     ]);

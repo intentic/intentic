@@ -19,7 +19,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import dev.intentic.app.R
-import dev.intentic.app.auth.Passkeys
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.BoardAsk
 import dev.intentic.app.core.BoardCard
@@ -60,7 +59,6 @@ class BoardView(
     night: (dev.intentic.app.core.NightHours) -> Unit,
 ) : LinearLayout(activity), MenuHost, LaneActs {
     private val ui = Ui(activity)
-    private val ages = AgeText(activity)
     private val cards = BoardAdapter(ui, this, this)
     private val menuOf = CardMenu(activity, this)
     private val main = Handler(Looper.getMainLooper())
@@ -97,10 +95,7 @@ class BoardView(
     }
 
     private val header = BoardHeader(ui, sandboxes, account, night) { query, matchCase, mine -> filtered(query, matchCase, mine) }
-    private val banner = ui.text("", Ui.Type.ITEM).apply {
-        setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))
-        visibility = View.GONE
-    }
+    private val banner = LinkBanner(activity, ui)
     private val emptyText = ui.body("", muted = true).apply { gravity = Gravity.CENTER }
     private val ignoreCase = ui.button(activity.getString(R.string.agents_agents_view_ignore_case), Ui.Tier.QUIET) { header.setMatchCase(false) }
     private val trimSpaces = ui.button(activity.getString(R.string.agents_agents_view_ignore_outer_spaces), Ui.Tier.QUIET) { header.query = header.query.trim() }
@@ -279,7 +274,7 @@ class BoardView(
         if (next.open != null && (next.open != archiveOf || left)) loadArchive()
         header.shared(shared(next))
         draw()
-        showBanner(bannerOf(next.link, next.openSandbox?.name, activity, ages))
+        banner.render(next)
         readAhead()
         if (answersReady) answers.refresh()
     }
@@ -615,46 +610,6 @@ class BoardView(
             .filter { it.card.lane == BoardLane.Finished && it.card.clearable }
             .map { it.card.id }
         archive(ids)
-    }
-
-    // --- The banner ------------------------------------------------------------------------------------------------
-
-    private fun showBanner(shown: Banner?) {
-        banner.visibility = if (shown == null) View.GONE else View.VISIBLE
-        if (shown == null) return
-        banner.text = shown.text
-        banner.setTextColor(ui.color(if (shown.trouble) R.color.warning else R.color.muted))
-        banner.setBackgroundColor(ui.color(if (shown.trouble) R.color.warning_tint else R.color.overlay))
-        // A banner that is a button is a whole finger's height; one that only says something is no button at all
-        // (setOnClickListener makes a view clickable even when handed null).
-        val action: (() -> Unit)? = when {
-            shown.signInAgain -> ::signOut
-            shown.passkey != null -> { -> passkey(shown.passkey) }
-            else -> null
-        }
-        banner.setOnClickListener(action?.let { run -> View.OnClickListener { run() } })
-        banner.isClickable = action != null
-        banner.minHeight = if (action != null) ui.dp(48) else 0
-    }
-
-    private fun signOut() = Calls.send(Request.SignOut)
-
-    // The core reconnects by itself once the ceremony went through; a closed sheet leaves the banner as it was.
-    private var ceremony = false
-
-    private fun passkey(asked: Passkey) {
-        val sandbox = snapshot.open ?: return
-        if (ceremony) {
-            return
-        }
-        ceremony = true
-        Passkeys(activity).run(sandbox, asked.register) { failed ->
-            ceremony = false
-            if (failed != null) {
-                val sentence = activity.getString(if (asked.register) R.string.sandbox_sign_in_wall_passkey_not_added else R.string.sandbox_sign_in_wall_passkey_sign_in_incomplete)
-                android.widget.Toast.makeText(activity, "$sentence $failed".trim(), android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
     }
 
     // --- The clocks ------------------------------------------------------------------------------------------------

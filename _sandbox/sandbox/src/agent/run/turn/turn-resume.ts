@@ -245,7 +245,7 @@ export const startConversationTurn = async (
         attempts,
         observer: {
             awaiting: (awaiting, requestId) => services.events.publish("turn.awaiting", { conversationId, awaiting, requestId }),
-            settled: (outcome) => services.events.publish("turn.finished", { conversationId, prompt, outcome }),
+            settled: (outcome, closing) => services.events.publish("turn.finished", { conversationId, prompt, speaker: sent.speaker, closing, outcome }),
         },
         ...(senderKeeps
             ? {}

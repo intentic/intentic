@@ -37,9 +37,12 @@ const placeOf = (path: string): Placed | undefined => {
     return legacy === undefined ? undefined : { frame: legacy.frame, link: legacy.link };
 };
 
-// Either guest's own pages, in any frame: its settings, and its card in the sandbox's Access.
+// Either guest's own pages, in any frame: its settings, its card in the sandbox's Access, and the phone it carries, whose
+// rules the daemon reads to whoever carries it.
 const ownPage = (link: Pick<PageLink, `page` | `params`>): boolean =>
-    link.page === `account` || (link.page === `sandboxSettings` && link.params[`tab`] === GUEST_SETTINGS);
+    link.page === `account` ||
+    link.page === `phones` ||
+    (link.page === `sandboxSettings` && link.params[`tab`] === GUEST_SETTINGS);
 
 export const guestAllowedPath = (path: string): boolean => {
     if (onTopPage(path)) {

@@ -15,6 +15,8 @@ import type { Services } from "../../../composition.js";
 import { createDiagnosticsServer } from "../../../logs/diagnostics-tools.js";
 import { audioDevicesOf, createAudioServer } from "../../../hosts/audio/audio-tools.js";
 import { cameraDevicesOf, createCameraServer } from "../../../hosts/camera/camera-tools.js";
+import { phoneReadersOf } from "../../../phones/rules/phone-reach.js";
+import { createPhonesServer } from "../../../phones/rules/phone-rules-tools.js";
 import { mayDelegate, type TurnRole } from "../../../roles/roles.js";
 import { gateTargetOf } from "../../../secrets/credential-gates.js";
 import { createDepsServer } from "../../../workspace/deps/deps-tools.js";
@@ -67,7 +69,11 @@ export type HarnessServersDeps = Pick<
     | "dependencies"
     | "drawPicture"
     | "logger"
+    | "members"
+    | "needs"
     | "openBrowserAccount"
+    | "ownerEmail"
+    | "phoneRules"
     | "secretRegistry"
     | "secretUses"
     | "usage"
@@ -413,6 +419,23 @@ export const cameraServerFor = (
           });
 };
 
+// What paired phones are held to (phones/rules/phone-rules-tools.ts): only where the turn is granted a phone and belongs to
+// a conversation, whose people decide which phones it sees and what it may change there, asked at each call.
+export const phonesServerFor = (
+    deps: HarnessServersDeps,
+    { input, granted }: Pick<DaemonServerTurn, "input"> & { readonly granted: readonly Capability[] },
+): McpSdkServerConfigWithInstance | undefined => {
+    const { conversationId } = input;
+    if (conversationId === undefined || !granted.some((capability) => capability.kind === "phone")) {
+        return undefined;
+    }
+    return createPhonesServer({
+        phoneRules: deps.phoneRules,
+        readers: () => phoneReadersOf(deps, conversationId),
+        raise: (ask, why, signal) => deps.needs.ask({ raise: { ask, why }, conversationId, signal }),
+    });
+};
+
 // Pictures drawn by a model of this sandbox that can (agent/run/images/): only while one can, judged from the runtimes' health
 // sweep so building the turn waits on nothing (`ready`); never for a turn whose own loop draws (a native Codex turn has its
 // own picture tool), nor a core-tools turn, nor a `none` card, since a picture lands in the workspace.
@@ -455,6 +478,7 @@ export const harnessServers = (
     const sound = audioServerFor(deps, turn);
     const sight = cameraServerFor(deps, turn);
     const pictures = imagesServerFor(deps, turn);
+    const phoneRules = phonesServerFor(deps, turn);
     return {
         ...(typist === undefined ? {} : { secrets: typist }),
         subagents: subagentsServerFor(deps, turn),
@@ -464,6 +488,7 @@ export const harnessServers = (
         ...(sound === undefined ? undefined : { audio: sound }),
         ...(sight === undefined ? undefined : { camera: sight }),
         ...opt("images", pictures),
+        ...(phoneRules === undefined ? undefined : { phones: phoneRules }),
     };
 };
 

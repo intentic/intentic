@@ -83,6 +83,7 @@ const stand = async () => {
             onWake();
             return { delivered: true };
         }),
+        phoneRules: unstubbed<Services["phoneRules"]>("phoneRules", { connected: async () => {}, dropped: async () => {}, drain: async () => {} }),
     } as unknown as Services;
     const routes = phonePeerRoutes(services);
     const mounts = createTurnMounts({ baseUrl: () => "http://127.0.0.1:1/mcp" });

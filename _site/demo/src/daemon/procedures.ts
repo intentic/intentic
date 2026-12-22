@@ -36,6 +36,7 @@ import { orgDoors } from "./account/org.handler";
 import { pagesDoors } from "./board/pages.handler";
 import { panelsDoors } from "./extensions/panels.handler";
 import { rolesDoors } from "./extensions/roles.handler";
+import { phoneRulesDoors } from "./machine/phoneRules.handler";
 import { portsDoors } from "./machine/ports.handler";
 import { privacyDoors } from "./account/privacy.handler";
 import { providersDoors } from "./account/providers.handler";
@@ -164,6 +165,7 @@ export const procedures = {
     arrivals: arrivalsDoors,
     speech: speechDoors,
     peers: peersDoors,
+    phoneRules: phoneRulesDoors,
     desktopSync: desktopSyncDoors,
     // Contacts and messages between sandboxes (s2s/s2s.handler.ts), and the owner's account across theirs.
     identity: identityDoors,

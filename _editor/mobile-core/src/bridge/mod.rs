@@ -8,8 +8,8 @@ mod messages;
 
 pub use messages::{
     BoardCard, BoardLane, CardAnswer, CardOption, CardQuestion, CardRow, CardRowKind, Config,
-    Event, LinkState, OfferKind, Outcome, PermissionDecision, Request, RowChange, SandboxLogo,
-    SandboxRow, SessionState, WebDaemonSession,
+    Event, LinkState, OfferKind, Outcome, PermissionDecision, Request, RowChange, SandboxAccess,
+    SandboxLogo, SandboxRow, SessionState, WebDaemonSession,
 };
 // Area 4 (conversation chrome).
 pub use messages::{

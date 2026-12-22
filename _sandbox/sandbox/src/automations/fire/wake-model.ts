@@ -35,6 +35,13 @@ const wakeLadder = async (services: Services, automation: AutomationRecord): Pro
         ? pinsNow(services, automation.models)
         : ladderPinsNow(services, roleLadder(await services.sandboxSettings.get(), automationJob(automation.id), AUTOMATION_JOB_SETUP));
 
+/** What a wake opens a conversation on that is not its own to run (watch/assistant-target.ts); undefined when nothing can serve. */
+export const wakePin = async (services: Services, automation: AutomationRecord): Promise<ModelPin | undefined> => {
+    const ladder = await wakeLadder(services, automation);
+    const [only, ...rest] = ladder;
+    return rest.length === 0 ? only : ((await pinnedRunModel(services, ladder)) ?? only);
+};
+
 // What a wake runs on: the rung it opens on, and the rungs behind it a spent allowance moves it onto (wake-fallback.ts).
 export interface WakeModel {
     readonly pin: ModelPin;

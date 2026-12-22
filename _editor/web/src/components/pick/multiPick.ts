@@ -45,8 +45,7 @@ export const CHIP_LIMIT = 12;
 
 export const isFamily = (entry: PickEntry): entry is PickFamily => `family` in entry;
 
-const optionsOf = (entries: readonly PickEntry[]): readonly PickOption[] =>
-    entries.flatMap((entry) => (isFamily(entry) ? entry.options : [entry]));
+const optionsOf = (entries: readonly PickEntry[]): readonly PickOption[] => entries.flatMap((entry) => (isFamily(entry) ? entry.options : [entry]));
 
 export const valuesOf = (entries: readonly PickEntry[]): readonly string[] => optionsOf(entries).map((option) => option.value);
 
@@ -66,7 +65,11 @@ export const withValues = (picked: readonly string[], values: readonly string[],
     return on ? [...without, ...values] : without;
 };
 
-const words = (...parts: readonly (string | undefined)[]): string => parts.filter((part) => part !== undefined).join(` `).toLowerCase();
+const words = (...parts: readonly (string | undefined)[]): string =>
+    parts
+        .filter((part) => part !== undefined)
+        .join(` `)
+        .toLowerCase();
 
 // A search keeps an option whose own words match, and a family whose name matches keeps all it holds, so "reddit" finds
 // every Reddit account even when their names do not say so. A section's name keeps nothing by itself: it is a word too
@@ -121,8 +124,19 @@ export const rowsOf = (sections: readonly PickSection[]): readonly PickRow[] =>
             ...section.entries.flatMap((entry): PickRow[] =>
                 isFamily(entry)
                     ? [
-                          { kind: `family`, key: `f:${section.key}:${entry.family}`, family: entry, values: entry.options.map((option) => option.value) },
-                          ...entry.options.map((option): PickRow => ({ kind: `option`, key: `o:${option.value}`, option, inFamily: true, values: [option.value] })),
+                          {
+                              kind: `family`,
+                              key: `f:${section.key}:${entry.family}`,
+                              family: entry,
+                              values: entry.options.map((option) => option.value),
+                          },
+                          ...entry.options.map((option): PickRow => ({
+                              kind: `option`,
+                              key: `o:${option.value}`,
+                              option,
+                              inFamily: true,
+                              values: [option.value],
+                          })),
                       ]
                     : [{ kind: `option`, key: `o:${entry.value}`, option: entry, inFamily: false, values: [entry.value] }],
             ),
@@ -155,7 +169,9 @@ export const chipsOf = (sections: readonly PickSection[], picked: ReadonlySet<st
             if (isFamily(entry)) {
                 const members = entry.options.map((option) => option.value);
                 if (stateOf(members, picked) === `all`) {
-                    return [{ key: `f:${section.key}:${entry.family}`, label: entry.label, values: members, count: members.length, lead: entry.lead }];
+                    return [
+                        { key: `f:${section.key}:${entry.family}`, label: entry.label, values: members, count: members.length, lead: entry.lead },
+                    ];
                 }
             }
             return optionsOf([entry])

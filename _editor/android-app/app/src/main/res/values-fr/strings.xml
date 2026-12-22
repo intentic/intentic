@@ -634,4 +634,8 @@
     <string name="shared_connected">Connecté</string>
     <string name="agents_child_rows_paused">En pause</string>
     <string name="settings_access_map_state_asleep">En veille</string>
+    <string name="agents_session_kind_home">Votre assistant</string>
+    <string name="chat_chat_pane_plain_start_conversation">Commencez une conversation avec votre assistant.</string>
+    <string name="home_loading">Ouverture de votre assistant…</string>
+    <string name="phone_rules_page_yours">Votre téléphone</string>
 </resources>

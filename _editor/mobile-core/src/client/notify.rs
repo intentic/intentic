@@ -60,6 +60,8 @@ impl Client {
             prompt: text,
             conversation_id: Some(agent.clone()),
             message_id: Some(super::act::uuid()),
+            // As act.rs sends it: a conversation cleared since the notification is opened again by the reply.
+            isolated: (self.assistant(&sandbox).as_ref() == Some(&agent)).then_some(true),
             ..SendMessage::default()
         };
         let _: MessageReceipt = self

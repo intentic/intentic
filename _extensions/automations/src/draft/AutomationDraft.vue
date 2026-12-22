@@ -141,6 +141,7 @@ const missing = computed(() =>
         state.originsError.value,
         state.expiresError.value,
         state.conversationError.value,
+        state.memberError.value,
         state.sendersError.value,
         form.kind === `schedule` && state.cronPreview.value !== undefined && `error` in state.cronPreview.value ? state.cronPreview.value.error : undefined,
     ].filter((problem): problem is string => problem !== undefined),

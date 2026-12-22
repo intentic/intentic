@@ -7,6 +7,7 @@ import { LOCAL_MODEL_KV_BYTES_PER_TOKEN, LOCAL_MODEL_WINDOWS, LOCAL_MODELS } fro
 import { deskEdition, freshEdition } from "../mode";
 import { DESK_REPOS } from "./desk";
 import { linkCapabilities } from "./devices";
+import { ruledPhones } from "./phones/phoneRules";
 
 // The installed extensions moved to daemon/extensionList.ts, beside their lifecycle; the bundle route still reads here.
 export { vendoredBundle } from "../daemon/extensions/extensionList";
@@ -106,6 +107,14 @@ export const demoCapabilities = (): CapabilitySummary[] => [
         },
         secrets: [],
     },
+    // The phones that hold rules, each a card of its own (fixture/phones/phoneRules.ts).
+    ...ruledPhones().map((phone): CapabilitySummary => ({
+        id: phone.id,
+        kind: `phone`,
+        status: { state: `active` },
+        config: { platform: `android`, screen: `off`, control: `off`, files: `off`, write: `off`, notifications: `off`, apps: `off`, destructive: `off`, confirm: `sensitive` },
+        secrets: [],
+    })),
     { id: `github`, kind: `cli`, status: { state: `active` }, config: { provider: `github`, git: `on` }, secrets: [`token`] },
     {
         id: `postgres`,

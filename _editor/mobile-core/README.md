@@ -24,6 +24,17 @@ The native mobile client's Rust core: everything the app does that is not drawin
   session, sandboxes and board as the core starts, then refreshes them and follows the open sandbox's `/events`
   stream, on the daemon's presence roster as a web tab is, so the sandbox stays awake while the app is in sight on it.
   `tests/flow.rs` runs the whole path against a fake platform and daemon.
+- **What a person may do in a sandbox is the sandbox's word** ([access.rs](src/client/access.rs),
+  `tests/assistant.rs`). `SandboxRow.role` is the platform's tier, which cannot tell a guest who chats with a few agents
+  from a user whose access is assistant only (`agents: "home"`). So the link reads `GET /members/self` beside the roster,
+  as the web's `useTier` does, and for an assistant-only user `GET /agents/home` for their conversation's id and whether
+  it was opened. `SandboxRow.access` carries the answer. It is kept per sandbox, so a cold start with no network opens
+  the right shell. A guest's link does not go live before the first answer, and a daemon too old to have the route
+  means full access. The daemon cuts a person's streams when their access changes, so the redial reads it again; a
+  sandbox that then refuses them by name ends its link, and if the platform's list has dropped it too, the next sandbox
+  opens. An assistant-only user's first message opens the conversation, on a copy of its own as the daemon asks of a
+  guest, and until then following it answers with no rows rather than waiting. Following a conversation the app already
+  has open says its rows again, for a screen that was made again.
 - **The account's picture rides the session** ([picture.rs](src/client/picture.rs)). `SessionState::SignedIn` carries
   it as base64 bytes, from the platform's `user.image`: a data URL the web's cropper saved is decoded here, and a
   Google photo's address is fetched with no credential, as the web's `<img referrerpolicy="no-referrer">` does. It is

@@ -19,7 +19,7 @@ import { type AvailableSource, listenerSourceOf, useWatchKinds } from "./catalog
 import AutomationDetail from "./detail/AutomationDetail.vue";
 import AutomationEditor from "./AutomationEditor.vue";
 import RunStrip from "./RunStrip.vue";
-import { useConversations, useSandboxZone } from "./useAutomations";
+import { useAssistants, useConversations, useSandboxZone } from "./useAutomations";
 import { isWatch, sourceLabel, watchLine } from "./watch";
 import { useServices } from "./service/useServices";
 import { useRoleReach } from "./role/useRoleReach";
@@ -153,12 +153,13 @@ const leadsWithWatch = computed(() => watched.value !== undefined && isWatch(pro
 const checkedAt = computed<number | undefined>(() => props.automation.watch?.checkedAt);
 
 // What a passing check sets off, the page's second axis (axes/axesWords.ts), said on the row only when it is not the
-// default new agent: the conversation it continues, by its title, the owner's phone, an extension's handler. Read only
-// for a row that names a conversation.
+// default new agent: the conversation it continues, by its title, a person's assistant, the owner's phone, an extension's
+// handler. The conversations and the people are each read only for a row that names one.
 const target = computed(() => props.automation.target);
 const { titleOf } = useConversations(computed(() => target.value?.kind === `conversation`));
+const { assistantOf } = useAssistants(computed(() => target.value?.kind === `assistant`));
 const targetPhrase = computed<string | undefined>(() =>
-    target.value === undefined || target.value.kind === `agent` ? undefined : runsWords(target.value, titleOf),
+    target.value === undefined || target.value.kind === `agent` ? undefined : runsWords(target.value, titleOf, assistantOf),
 );
 
 // Every value of an opened automation is changed where it is shown (properties/); the full form is for what has no

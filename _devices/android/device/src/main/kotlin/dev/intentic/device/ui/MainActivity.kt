@@ -74,7 +74,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(scroll)
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(bars.left, 0, bars.right, bars.bottom)
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
     }
@@ -102,6 +102,8 @@ class MainActivity : AppCompatActivity() {
         content.addView(ui.title(Graph.host.screenTitle))
         content.addView(ui.body("Lets your own AI agent help on this phone, and only as far as you allow. You can pause it any time.", muted = true))
         pairingSection()
+        // Before everything the agent may do: who holds this phone to what is the first thing its user should find.
+        Graph.host.rules?.section(this, ui, content)
         if (Graph.pairings.get() != null) {
             agentSection()
             passwordsSection()
@@ -175,7 +177,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         content.addView(pause)
-        content.addView(ui.body("While paused every request is refused. The Quick Settings tile \"Intentic agent\" does the same; add it from the tile editor.", muted = true))
+        val rulesStay = if (Graph.host.rules == null) "" else " It pauses your agent's tools, not the rules this phone holds."
+        content.addView(ui.body("While paused every request is refused.$rulesStay The Quick Settings tile \"Intentic agent\" does the same; add it from the tile editor.", muted = true))
 
         content.addView(ui.body("How it connects"))
         val group = RadioGroup(this)
@@ -380,6 +383,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun confirmUnpair() {
         val host = Graph.pairings.get()?.sandboxUrl?.let { Graph.hostOf(it) } ?: return
+        val kept = Graph.host.rules?.keepsPairing()
+        if (kept != null) {
+            AlertDialog.Builder(this).setTitle("This phone stays paired").setMessage(kept).setPositiveButton("OK", null).show()
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle("Unpair from $host?")
             .setMessage("Your agent loses this phone, and the folders and apps you allowed are cleared. To remove the phone from your sandbox as well, delete its card there.")
@@ -392,7 +400,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(ui.heading("About"))
         val code = PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
         content.addView(ui.body("Version ${Graph.host.version} ($code), ${Graph.host.build} build."))
-        content.addView(ui.body("Open source. It only does what you switch on here and on your sandbox's card, and it keeps the log above.", muted = true))
+        content.addView(ui.body("Open source. It does what you switch on here and what your sandbox says on this phone's page, and it keeps the log above.", muted = true))
         val updates = Graph.host.updates
         if (updates != null) {
             content.addView(ui.body("Updates: ${updates.status()}"))

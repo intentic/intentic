@@ -10,7 +10,7 @@ import { addWorkspaceEvent, consumeInbox, dropWorkspaceBacklog, type WorkspaceEn
 // Chores: automations triggered by a WorkspaceEvent the daemon both emits and consumes, no webhook or token involved.
 // Serial on two levels: a per-chore FIFO queue coalesces by agent (oldest dropped past QUEUE_MAX), and one shared chain
 // keeps every chore's turn from overlapping another's. Never fires on the `turn.settled` its own turn raises. Subscribed
-// to the daemon's domain events in composition.ts, never called by whatever announced one.
+// to the daemon's domain events in announced-events.ts, never called by whatever announced one.
 
 // Distinct agents that may wait on one chore; a deeper backlog means narrowing the trigger, not queuing harder.
 const QUEUE_MAX = 4;

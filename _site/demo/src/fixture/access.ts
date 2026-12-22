@@ -5,7 +5,7 @@ import { tierOf } from "@intentic/sandbox-contract/schemas/members";
 import type { InviteRecord } from "@intentic/api-contract";
 import type { AccessAsk, AccessRequest, AgentAccess, CredentialReach, EditScope, ManageRight } from "@intentic/sandbox-contract/schemas/members";
 import type { GrantedTier } from "@intentic/sandbox-contract/schemas/shared";
-import { demoManages, demoQuiet, demoTier } from "../mode";
+import { demoHomeOnly, demoManages, demoQuiet, demoTier } from "../mode";
 import { DEMO_USER } from "../world/account";
 
 // THE SHARED ACCESS ROSTER: the Access tab reads two copies of who may reach this sandbox — the platform's record
@@ -49,6 +49,9 @@ const readerRow = (tier: GrantedTier): DemoMember => {
     if (tier !== `maintainer` && demoManages.length > 0) {
         row.manages = [...demoManages];
     }
+    if (demoHomeOnly) {
+        row.agents = `home`;
+    }
     return row;
 };
 
@@ -68,6 +71,11 @@ const roster: DemoMember[] = [
         invitedAt: ago(26),
     },
     ...(demoQuiet() ? [] : [{ email: `sam@acme.dev`, tier: `guest` as const, areas: [`support`], status: `accepted` as const, invitedAt: ago(9) }]),
+    // Somebody with nothing here but a home conversation, whose agents run no commands: the one whose phone is managed
+    // (fixture/phones/phoneRules.ts).
+    ...(demoQuiet()
+        ? []
+        : [{ email: `noa@acme.dev`, tier: `guest` as const, agents: `home` as const, tools: { shell: false as const, code: false as const }, status: `accepted` as const, invitedAt: ago(20) }]),
     { email: `rin@acme.dev`, tier: `viewer`, status: `pending`, invitedAt: ago(1) },
     // Someone the owner made a co-admin, whose access only the owner or Full access changes.
     ...(demoQuiet() ? [] : [{ email: `max@acme.dev`, tier: `maintainer` as const, status: `accepted` as const, invitedAt: ago(40) }]),

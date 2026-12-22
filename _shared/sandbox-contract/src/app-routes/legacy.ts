@@ -51,6 +51,10 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
     },
     { pattern: `devices`, to: (_p, q, h) => inside(page.devices(extras(q, h))) },
     { pattern: `sandbox/devices`, to: (_p, q, h) => inside(page.devices(extras(q, h))) },
+    // Newer than frames: a page a notification or the app's bridge names in the old form (`legacyPathOf`), which has to
+    // read back as itself or its press ends on Home.
+    { pattern: `phones/:phone?`, to: (p, q, h) => inside(page.phones(p[`phone`], extras(q, h))) },
+    { pattern: `messages/:contact?`, to: (p, q, h) => inside(page.messages(p[`contact`], extras(q, h))) },
     { pattern: `capabilities/:entry?`, to: (p, q, h) => inside(page.capabilities(p[`entry`], extras(q, h))) },
     // Not an address from before frames: the Connections page by its own name (2026-12-19) in the same short form, as the
     // agents' skill names the views, so `/connections` opens it in the sandbox open last as `/capabilities` does.
@@ -132,6 +136,7 @@ const OLD_PATTERNS = {
     workspace: `workspace/:path(.*)*`,
     browsers: `browsers/:tab(.*)?`,
     devices: `devices`,
+    phones: `phones/:phone?`,
     messages: `messages/:contact?`,
     capabilities: `capabilities/:entry?`,
     extension: `ext/:ext/:key?`,

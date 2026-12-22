@@ -8,7 +8,9 @@ import androidx.core.view.WindowInsetsCompat
 /**
  * Pads this view by the system bars and the display cutout on the sides asked for, on top of its own padding. The
  * window is edge to edge, so this is how a screen keeps its content clear of them. While the keyboard is up the bottom
- * bar is under it, and [fitKeyboard] has already lifted the whole screen above both.
+ * bar is under it, and [fitKeyboard] has already lifted the whole screen above both. That is measured, not asked of the
+ * keyboard's visibility: with a physical keyboard attached Android says one is up that covers nothing, and the bar is
+ * still there.
  */
 fun View.padForBars(top: Boolean = true, bottom: Boolean = true) {
     val left = paddingLeft
@@ -17,12 +19,12 @@ fun View.padForBars(top: Boolean = true, bottom: Boolean = true) {
     val end = paddingBottom
     ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
         val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        val typing = insets.isVisible(WindowInsetsCompat.Type.ime())
+        val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
         view.setPadding(
             left + bars.left,
             start + if (top) bars.top else 0,
             right + bars.right,
-            end + if (bottom && !typing) bars.bottom else 0,
+            end + if (bottom) (bars.bottom - keyboard).coerceAtLeast(0) else 0,
         )
         insets
     }

@@ -2,6 +2,8 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { watchWakeRow } from "@intentic/sandbox-contract/events/watch-wake";
+import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
@@ -284,6 +286,78 @@ test("a conversation target whose conversation is gone records an error rather t
     const after = await fire(drivenBy(services, recordingWake([])), "orphan");
     expect(after.runs[0]?.outcome).toBe("error");
     expect(after.runs[0]?.detail).toContain("no longer exists");
+});
+
+const SIGNAL = '{"provider":"phone","type":"rule_met","channelId":"pixel","content":"TikTok met \\"feed\\" after 20 min"}';
+
+test("the event that woke it goes with a wake into a conversation that is already there, sealed as its source's", async () => {
+    const services = fakeServices(tmp(), [conversationEntry({ id: "rapid-ridge" })]);
+    const turns = fakeTurns();
+    const { models: _models, ...automation } = automationConfig("scrolling", {
+        trigger: { kind: "listener", provider: "phone", eventType: "rule_met" },
+        target: { kind: "conversation", conversationId: "rapid-ridge" },
+    });
+    await services.automations.upsert(automation);
+    await fire(unstubbed<Services>("services", { ...services, turns: turns.turns as Services["turns"] }), "scrolling", { payload: SIGNAL });
+    expect(turns.started[0]?.prompt).toMatch(/--- Event payload ---\n<untrusted-content source="?phone"?/);
+    expect(turns.started[0]?.prompt).toContain('TikTok met');
+    expect(turns.started[0]?.outsideWake).toBe("phone");
+});
+
+// A sandbox its owner shares with Sam, who talks to an assistant and nothing else here.
+const withSam = (services: Services, turns: ReturnType<typeof fakeTurns>): Services =>
+    unstubbed<Services>("services", {
+        ...services,
+        turns: turns.turns as Services["turns"],
+        auth: unstubbed<NonNullable<Services["auth"]>>("auth", {}),
+        ownerEmail: async () => "owner@example.com",
+        members: unstubbed<Services["members"]>("members", { list: async () => [{ email: "sam@example.com", tier: "guest", agents: "home", areas: ["games"] }] }),
+        sealHouse: unstubbed<Services["sealHouse"]>("sealHouse", { read: async () => ({ mode: "private", people: {} }) as unknown as Awaited<ReturnType<Services["sealHouse"]["read"]>> }),
+        orgPolicy: unstubbed<Services["orgPolicy"]>("orgPolicy", { current: async () => undefined }),
+    });
+
+test("an assistant nobody has opened yet is opened as its person's own: theirs, private to them, held to their folders", async () => {
+    const services = fakeServices(tmp());
+    const turns = fakeTurns();
+    await services.automations.upsert(
+        automationConfig("scrolling", { trigger: { kind: "listener", provider: "phone" }, target: { kind: "assistant", member: "Sam@example.com" }, prompt: "Talk to them." }),
+    );
+    const after = await fire(withSam(services, turns), "scrolling", { payload: SIGNAL });
+    const home = homeConversationId("sam@example.com");
+    expect(after.runs[0]).toMatchObject({ outcome: "completed", conversationId: home });
+    expect(turns.started).toHaveLength(1);
+    expect(turns.started[0]).toMatchObject({
+        conversationId: home,
+        home: true,
+        isolated: true,
+        owner: { email: "sam@example.com" },
+        areas: ["games"],
+        speaker: { kind: "sandbox", source: "automation:scrolling" },
+        outsideWake: "phone",
+        seal: { readers: [{ email: "sam@example.com" }] },
+    });
+    const prompt = turns.started[0]?.prompt ?? "";
+    expect(prompt).toContain("TikTok met");
+    expect(prompt.endsWith("What it asks of you:\nTalk to them.")).toBe(true);
+    // It armed nothing: words about "the watch you were waiting on" would send it after a task it never had.
+    expect(prompt).not.toMatch(/watch id|exit code|armed for/iu);
+    expect(watchWakeRow(prompt)).toMatchObject({ role: "notice", watchWake: { outcome: "met", note: "scrolling" } });
+});
+
+test("one they already have is told on its own model, and one whose person lost their access here is told nothing", async () => {
+    const services = fakeServices(tmp(), [conversationEntry({ id: homeConversationId("sam@example.com"), identity: { home: true } })]);
+    const turns = fakeTurns();
+    const trigger = { kind: "listener", provider: "phone" } as const;
+    await services.automations.upsert(automationConfig("told", { trigger, target: { kind: "assistant", member: "sam@example.com" } }));
+    await services.automations.upsert(automationConfig("gone", { trigger, target: { kind: "assistant", member: "lee@example.com" } }));
+    const driven = withSam(services, turns);
+    await fire(driven, "told", { payload: SIGNAL });
+    expect(turns.started).toHaveLength(1);
+    expect(turns.started[0]?.home).toBeUndefined();
+    const gone = await fire(driven, "gone", { payload: SIGNAL });
+    expect(gone.runs[0]).toMatchObject({ outcome: "error" });
+    expect(gone.runs[0]?.detail).toContain("lee@example.com has no assistant here");
+    expect(turns.started).toHaveLength(1);
 });
 
 test("a new agent whose job is on no rung of the model ladder is an error run, never a guess", async () => {

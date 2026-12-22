@@ -411,6 +411,17 @@ it(`stores profiles and the ceiling and delivers them with the policy`, async ()
     await expect(call(orgRoutes.setPolicy, { orgId: org.id, rules, expectedVersion: 2 }, { context: as(admin.prisma, `reader@gmina.test`) })).rejects.toMatchObject({ code: `FORBIDDEN` });
 });
 
+it(`stores phone rules, delivers them with the policy, and leaves out only the ones it cannot read`, async () => {
+    const { admin, org } = await started();
+    const night = { id: `night`, kind: `hours` as const, apps: { except: [] }, from: `22:00`, to: `06:00` };
+    const saved = await call(orgRoutes.setPolicy, { orgId: org.id, rules: { sections: {}, phoneRules: [night] }, expectedVersion: 1 }, { context: admin });
+    expect(saved.policy.phoneRules).toMatchObject([night]);
+    await call(orgRoutes.bindSandbox, { orgId: org.id, sandboxId: `sbx-1` }, { context: admin });
+    expect((await orgPolicyForToken(admin.prisma, `digest-1`, undefined))?.policy?.phoneRules).toMatchObject([night]);
+    expect(rulesOf({ phoneRules: [{ id: `odd`, kind: `telepathy` }, night] }).phoneRules).toMatchObject([night]);
+    expect(rulesOf({ phoneRules: `all of them` })).toEqual({ sections: {} });
+});
+
 it.each([
     { profiles: [{ id: `same` }, { id: `same` }] },
     { profiles: [{ id: `bad id` }] },

@@ -1,6 +1,7 @@
 import type { ConversationGrantRevoke, GrantRevoke, Need, NeedAnswer, StandingGrants } from "@intentic/sandbox-contract/schemas/needs";
-import { demoQuiet, freshEdition } from "../mode";
+import { demoMode, demoQuiet, freshEdition } from "../mode";
 import { AWAITING_AGENT_ID, FEATURED_AGENT_ID } from "./fleet";
+import { phoneRulesAtStart } from "./phones/phoneRules";
 
 // What the demo's agents are waiting on people for (docs/architecture/needs.md): one of each kind a visitor is likely
 // to meet, on conversations the board already shows, so the chat's cards, the strip above the composer, the board's
@@ -65,7 +66,38 @@ export const queuedCard = (now: number): Need => ({
     updatedAt: now - minutes(9),
 });
 
+// What an agent asks to change on a phone past what it may change by itself: longer videos, no scrolling rule, one app
+// closed. There while the recording has the phone (fixture/phones/phoneRules.ts).
+const PHONE = `galaxy-s24`;
+const phoneChange = (now: number): Need[] => {
+    const before = phoneRulesAtStart().find((state) => state.phone === PHONE)?.config.rules;
+    return before === undefined || demoMode.id !== `full`
+        ? []
+        : [
+              {
+                  id: `need-2p8hr`,
+                  conversationId: AWAITING_AGENT_ID,
+                  subject: {
+                      kind: `phone-rules`,
+                      phone: PHONE,
+                      device: `Samsung Galaxy S24`,
+                      before,
+                      rules: [
+                          ...before.filter((rule) => rule.id !== `feeds`).map((rule) => (rule.id === `videos` && rule.kind === `limit` ? { ...rule, minutes: 90 } : rule)),
+                          { id: `rule-5`, kind: `block`, enabled: true, apps: { only: [`com.reddit.frontpage`] }, act: `stop` },
+                      ],
+                  },
+                  title: `Change the rules on ${PHONE}`,
+                  why: `noa asked for longer videos at weekends and offered to give up Reddit for them`,
+                  status: `open`,
+                  createdAt: now - minutes(8),
+                  updatedAt: now - minutes(8),
+              },
+          ];
+};
+
 const seed = (now: number): Need[] => [
+    ...phoneChange(now),
     {
         id: `need-7k2qa`,
         conversationId: FEATURED_AGENT_ID,
@@ -187,6 +219,9 @@ export const answerDemoNeed = (id: string, answer: NeedAnswer): Need =>
                         told: `turn`,
                         answeredBy: `demo@intentic.dev`,
                     };
+                }
+                if (need.subject.kind === `phone-rules`) {
+                    return { ...need, status: `met`, outcome: `The rules on ${need.subject.phone} are the ones you asked for.`, told: `turn`, answeredBy: `demo@intentic.dev` };
                 }
                 return need.subject.kind === `automation`
                     ? { ...need, status: `met`, outcome: `The automation ${need.subject.automation.id} is saved and switched on.`, told: `turn`, answeredBy: `demo@intentic.dev` }

@@ -17,6 +17,7 @@ import {
     accountsFactoryFor,
     audioServerFor,
     cameraServerFor,
+    phonesServerFor,
     depsServerFor,
     diagnosticsServerFor,
     type HarnessServersDeps,
@@ -101,6 +102,7 @@ const TIMEOUTS = new Map([
     [GATE_SERVER, CARD_WAIT_MS],
     ["subagents", CHILD_WAIT_MS],
     ["deps", CHILD_WAIT_MS],
+    ["phones", CARD_WAIT_MS],
 ]);
 
 // A door call the daemon answers holds the turn's watchdog for as long as it runs: the turn is waiting on the daemon (a
@@ -225,6 +227,7 @@ export const daemonServersFor = (deps: DaemonServersDeps, turn: DaemonServersTur
         audio: audioServerFor(deps, turn),
         camera: cameraServerFor(deps, turn),
         images: imagesServerFor(deps, turn),
+        phones: phonesServerFor(deps, turn),
         code: codeServer(turn, relay, secrets),
         terminal: terminalServer(turn, relay),
         gate:

@@ -7,7 +7,9 @@ import { HostPowerFindingSchema } from "./host-power.js";
 import { WslMemoryNeedSchema } from "./wsl-memory.js";
 import { RedirectNeedSchema } from "./redirect-need.js";
 import { ContactNeedAskSchema, ContactNeedSchema, ContactPairNeedSchema } from "./contact-need.js";
+import { PhoneRulesNeedAskSchema, PhoneRulesNeedSchema } from "./phone-rules.js";
 import { S2sRefSchema } from "./s2s-identity.js";
+import { ClaimNeedSchema } from "./claim-need.js";
 import { RouteNeedSchema } from "./route-need.js";
 import { GateNeedSchema, YesReachSchema } from "./queued-need.js";
 import { entryId } from "./internal.js";
@@ -23,6 +25,7 @@ import { AppManagerSchema, EnvironmentNeedSchema } from "./environment.js";
 
 export { isNeedId, NEED_ID_PREFIX, NEED_KINDS, type NeedKind, NeedKindSchema } from "./need-kinds.js";
 export { REDIRECT_WORDS_MAX, type RedirectNeed, RedirectNeedSchema } from "./redirect-need.js";
+export { type ClaimNeed, ClaimNeedSchema } from "./claim-need.js";
 export { type RouteNeed, RouteNeedSchema } from "./route-need.js";
 export { QUEUED_GATES, type QueuedCall, QueuedCallSchema, type QueuedGate, type QueuedNeed, QueuedNeedSchema } from "./queued-need.js";
 
@@ -221,17 +224,6 @@ export const HostPowerNeedSchema = z.object({
 });
 export type HostPowerNeed = z.infer<typeof HostPowerNeedSchema>;
 
-// A project claimed for this sandbox (docs/architecture/account-routing.md): the owner's other sandboxes then report the
-// problems they see in it here (`contacts report`), into this sandbox's issues inbox. Only the owner, signed in to the
-// platform, writes a claim, so the agent proposes it and the owner's press makes it; one sandbox per project on an
-// account, so a claim another sandbox held moves here.
-export const ClaimNeedSchema = z.object({
-    kind: z.literal("claim"),
-    project: z.string().min(1).describe("The project, as its repository: github.com/owner/repo."),
-    heldBy: z.string().optional().describe("The sandbox on the owner's account that claims it now, which a yes moves it from."),
-});
-export type ClaimNeed = z.infer<typeof ClaimNeedSchema>;
-
 export const NeedSubjectSchema = z
     .discriminatedUnion("kind", [
         CapabilityNeedSchema,
@@ -249,6 +241,7 @@ export const NeedSubjectSchema = z
         DeployNeedSchema,
         ContactNeedSchema,
         ContactPairNeedSchema,
+        PhoneRulesNeedSchema,
         ...GateNeedSchema.options,
     ])
     .describe("What exactly is asked for.");
@@ -352,6 +345,7 @@ export const NeedAskSchema = z.discriminatedUnion("kind", [
     ContactNeedAskSchema,
     // Asked as it is shown: the name is all there is.
     ContactPairNeedSchema,
+    PhoneRulesNeedAskSchema,
 ]);
 export type NeedAsk = z.infer<typeof NeedAskSchema>;
 
@@ -431,6 +425,7 @@ export const NeedSecretInputSchema = NeedIdParamSchema.extend({
         "The hosts you let it go to unasked, of those the agent proposed: its host guard starts on with them. Absent or empty leaves its host guard as it is, and a guard already on is never widened from here. Ignored with keepOn, whose keyring keeps its own list.",
     ),
 });
+// A query string's words, so `z.stringbool()`: a `z.boolean()` here refused every list that named one (2026-12-22).
 export const NeedsQuerySchema = z.object({
     conversationId: z.string().optional().describe("One conversation's needs. Absent is every conversation's."),
     open: z.stringbool().optional().describe("Only the ones still waiting."),

@@ -1,5 +1,7 @@
 import { needsContract } from "@intentic/sandbox-contract/contracts/needs.contract";
 import { gateCardOf } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
+import type { Need } from "@intentic/sandbox-contract/schemas/needs";
+import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
@@ -56,10 +58,14 @@ export const createNeedsRoutes = ({ needs, grants, visible, maintains }: NeedsRo
         }
         return conversationId;
     };
+    // A change to a phone's rules is asked of whoever manages the phone, and often from the private conversation of the
+    // person they hold: its card is theirs to read and answer, the conversation behind it is not.
+    const askedOf = (need: Need, caller: Caller | undefined): boolean => need.subject.kind === "phone-rules" && caller !== undefined && tierAtLeast(caller.tier, "maintainer");
+    const readable = (need: Need, caller: Caller | undefined): boolean => visible(caller, need.conversationId) || askedOf(need, caller);
     // A need of a conversation the caller cannot see reads as no need at all, as that conversation does.
     const seen = async (id: string, context: OrpcContext): Promise<void> => {
         const need = await needs.get(id);
-        if (need === undefined || !visible(context.identity, need.conversationId)) {
+        if (need === undefined || !readable(need, context.identity)) {
             throw new ORPCError("NOT_FOUND", { message: `No need is named "${id}".` });
         }
     };
@@ -79,7 +85,7 @@ export const createNeedsRoutes = ({ needs, grants, visible, maintains }: NeedsRo
         done: i.done.handler(({ input, context }) => answered(needs.done(input.id, owningTurn(context), input.how))),
         list: i.list.handler(async ({ input, context }) => ({
             // An editor from before a gate's ask was a need asks for none, and draws it as its card alone.
-            needs: (await needs.list(input)).filter((need) => (input.asks === true || gateCardOf(need) === undefined) && visible(context.identity, need.conversationId)),
+            needs: (await needs.list(input)).filter((need) => (input.asks === true || gateCardOf(need) === undefined) && readable(need, context.identity)),
         })),
         answer: i.answer.handler(async ({ input, context }) => {
             await seen(input.id, context);

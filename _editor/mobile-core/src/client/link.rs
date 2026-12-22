@@ -41,6 +41,8 @@ const WAKE_REFUSED: Duration = Duration::from_secs(10 * 60);
 const WAKING_FOR: Duration = Duration::from_secs(3 * 60);
 const WAKING_RETRY: Duration = Duration::from_secs(1);
 
+const NOT_FOR_YOU: &str = "This sandbox does not open for this account.";
+
 pub(super) fn now() -> Millis {
     Millis(
         SystemTime::now()
@@ -97,7 +99,11 @@ pub(super) async fn run(client: &'static Client, sandbox: SandboxSummary, cookie
         match attempt(client, &sandbox, &cookie).await {
             Ended::Again => continue,
             Ended::Stop(state) => {
+                let shut_out = matches!(state, LinkState::Refused { .. });
                 say(state);
+                if shut_out {
+                    client.shut_out(sandbox.id);
+                }
                 return;
             }
             Ended::Lost { why, live } => {
@@ -235,16 +241,14 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
         });
     };
     let auth = Auth::Bearer(&session.token);
-    let roster = client
-        .http
-        .json::<AgentsList>(
-            reqwest::Method::GET,
-            &format!("{base}{}", AGENTS.path),
-            auth,
-            &[],
-            None::<&()>,
-        )
-        .await;
+    let url = format!("{base}{}", AGENTS.path);
+    // What this person may do here rides beside the roster (access.rs), so the board waits on nothing more.
+    let (roster, access) = tokio::join!(
+        client
+            .http
+            .json::<AgentsList>(reqwest::Method::GET, &url, auth, &[], None::<&()>),
+        client.read_access(sandbox, base, &session.token),
+    );
     let mut rev = match roster {
         Ok(answer) => {
             client.board_changed(&sandbox.id, &answer.value.agents);
@@ -253,6 +257,9 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
         }
         Err(error) => return lost(client, &key, error),
     };
+    if let Err(error) = access {
+        return lost(client, &key, error);
+    }
     client.emit(Event::Link {
         sandbox: sandbox.id.clone(),
         state: LinkState::Live,
@@ -346,8 +353,8 @@ impl Drop for Ticker {
     }
 }
 
-/// A failed call on a live link: a token the daemon refused is forgotten and minted afresh at once, anything else
-/// waits. Refused means a 401 carrying the daemon's own error (oRPC's `code`, a raw route's `error`): a 401 page from
+/// A failed call on a live link: a token the daemon refused is forgotten and minted afresh at once, one it knows for
+/// somebody who is no longer let in stops the link, and anything else waits. Refused means a 401 carrying the daemon's own error (oRPC's `code`, a raw route's `error`): a 401 page from
 /// something in front of it says nothing about the token, and forgetting it while the platform is down would leave
 /// nothing to mint a new one with.
 fn lost(client: &Client, key: &str, error: HttpError) -> Ended {
@@ -355,6 +362,11 @@ fn lost(client: &Client, key: &str, error: HttpError) -> Ended {
         HttpError::Status { status: 401, body } if refusal_names(&body, &["code", "error"]) => {
             client.stored(|store| store.forget_secret(key));
             Ended::Again
+        }
+        HttpError::Status { status: 403, body } if refusal_names(&body, &["error"]) => {
+            Ended::Stop(LinkState::Refused {
+                reason: NOT_FOR_YOU.into(),
+            })
         }
         error => Ended::lost(error.to_string()),
     }
@@ -377,7 +389,7 @@ fn refused(error: SessionError, via_google: bool) -> Ended {
             "This sandbox does not allow email sign-in for you: ask its owner."
         }
         SessionError::Refused(SessionRefusal::Forbidden(_) | SessionRefusal::Unauthorized(_)) => {
-            "This sandbox does not open for this account."
+            NOT_FOR_YOU
         }
         SessionError::NoAddress => "This sandbox has no address yet.",
         other => return Ended::lost(other.to_string()),

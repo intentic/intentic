@@ -94,6 +94,9 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     { path: "keyring-copies.json", portability: "identity" },
     { path: "keyring-sync-mailbox.json", portability: "identity" },
     { path: "keyring-needs.json", portability: "identity" },
+    // (2026-12-22) What each paired phone is held to, with the code that releases it (the daemon's
+    // phones/rules/phone-rules-store.ts): it belongs to a phone paired here, and a phone pairs with the target anew.
+    { path: "phone-rules.json", portability: "identity", note: "Set each phone's rules again from Connections once it is paired there." },
     // What this sandbox saved to the connections hub and what it made from hub entries shared here (hub/): entry names
     // and the cards they became, no credential.
     { path: "connection-hub.json", portability: "identity" },

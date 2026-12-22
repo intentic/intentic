@@ -107,6 +107,9 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     roles: [`roles.list`, `roles.kit`],
     // The forward table moving: the rail's exposure indicator, Preview's targets and the preview extension's ports view.
     ports: [`ports.list`],
+    // A phone dialling in, what it reported, and its rules, their exceptions and the requests on them moving (the `phones`
+    // domain, which the roster of paired phones is filed under as well).
+    phones: [`phoneRules.list`, `phoneRules.signals`],
     // A write under `public/`, through the preview extension's manifest: its outbox view and the shell's Preview target.
     public: [`public.list`],
     "privacy-log": [`privacy.log`],

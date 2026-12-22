@@ -781,6 +781,23 @@ flowchart LR
   corner (`FloatingAction`): New agent on the board, upload in the file tree. The review's Land button sits under the
   Changes tab instead of in the header. _2026-09-29: an index page, not a strip of section chips wrapping above
   every section. With extensions installed that strip was seventeen chips over every page of the sandbox hub._
+- **A paired phone's rules** (2026-12-22, `features/phones/`, the wire in the contract's `schemas/phone-rules.ts`). One
+  page for both people a phone has, told apart by the daemon's `manages`: whoever manages it (the owner or Full access)
+  sees whether it holds, answers what waits for them and edits; the person who carries it reads the same rules and asks
+  for more time. `/s/<sandbox>/phones/<phone>` is reached from the phone's card in Connections and
+  its row in Devices, and `/home/<sandbox>/phones` from the chat's status line at home and from the account menu, both
+  drawn only for someone whose phone it is.
+  - The page answers in one order: holding or why not (`models/phone-rules/holding.ts`), requests, rules, what it
+    reports, what an agent may do by itself, whose phone it is, and what the phone reported, by day. A phone whose app
+    cannot hold rules and has none shows only that.
+  - Every rule is said by `models/phone-rules/phoneRuleWords.ts`, on the page, in the organisation's list and in an agent's
+    ask to change them (`features/needs/phone-rules/NeedPhoneRulesBody.vue`), so a rule reads the same in all three. The list and its
+    editor are `parts/phone-rules/`; the organisation console edits its `phoneRules` with them.
+  - A save carries the `revision` it was made on. A stale one shows what changed meanwhile and saves only when asked again.
+  - A phone let go while it is away stays managed until it hears of it (`config.managed` false over a `held.management`
+    still `accepted`): the page says it is not released yet and keeps the recovery code within reach.
+  - Managing a phone is refused while its user's agents can run commands here (`models/phone-rules/exposure.ts`), and the
+    switch says so with a link to that person's access.
 - **A hub in a narrow pane.** On a desktop whose pane is too narrow for the hub's rail beside the page (under 48rem, as
   beside a docked chat), the rail folds to the row it has picked: one control names the open section, in the rail's
   raised look with a chevron, and opens the rail's grouped index as a popover, with the search beside it. While another
@@ -1283,10 +1300,10 @@ finished is offered first, and signed out it also offers sign-in, at the rail's 
 
 A **home-only** member (Access ▸ People, Agents: Home only) reaches nothing else: the shell fence
 (`lib/routes/guestPaths.ts` `homeOnlyAllowedPath`) keeps them on `/home`, the sessions their home started, their own
-settings and their access card, and the rail and command palette offer no chat or board. The access panel's "Lands its
-work" switch decides both whether their home lands by itself and whether they may press Land on it. `useTier`
-`canLandHome` reads that answer from `/members/self`, and the home view shows the Land press on held work only to
-whoever has it. Anyone else sees a line saying the work waits for a maintainer.
+settings, their access card and the rules of the phone they carry (`page.phones`), and the rail and command palette
+offer no chat or board. The access panel's "Lands its work" switch decides both whether their home lands by itself and
+whether they may press Land on it. `useTier` `canLandHome` reads that answer from `/members/self`, and the home view
+shows the Land press on held work only to whoever has it. Anyone else sees a line saying the work waits for a maintainer.
 
 ## Processes under way: one rail group, both faces
 

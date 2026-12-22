@@ -281,6 +281,13 @@ export const MemberRowSchema = z.object({
 export const MemberSchema = withLegacyTier(MemberRowSchema);
 export type Member = z.infer<typeof MemberRowSchema>;
 
+/**
+ * Whether somebody who does not run the sandbox has agents in it with a shell, or that run scripts: such an agent is root
+ * here, and can rewrite whatever the sandbox keeps to hold that person, a phone's rules among it (schemas/phone-rules.ts).
+ */
+export const memberRunsCommands = (member: Pick<Member, "tier" | "agents" | "tools">): boolean =>
+    member.tier !== "maintainer" && memberAccess(member).agents !== "off" && !(member.tools?.shell === false && member.tools.code === false);
+
 // What every roster write answers: the roster after it.
 export const MembersListSchema = z.object({ members: z.array(MemberSchema) });
 export type MembersList = z.infer<typeof MembersListSchema>;

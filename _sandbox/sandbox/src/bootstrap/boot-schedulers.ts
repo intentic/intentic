@@ -79,6 +79,7 @@ import { startLandedExtensions } from "../extensions/landed-extensions.js";
 import { startUnaskedExtensions } from "../extensions/unasked-extensions.js";
 import { continueAfterContextStops } from "../loops/context-continue.js";
 import { recordWhatTurnsLeftOpen } from "./left-open-wiring.js";
+import { startPhoneRules } from "../phones/rules/phone-rules-watch.js";
 
 // What a child's report reads off the daemon: the doors a wake goes through, the child's and parent's entries, how a
 // killed runtime reads, and where the child's work went.
@@ -436,6 +437,7 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
         shutdown.push(inBackground("needs", () => services.needs.start()));
         shutdown.push(inBackground("gpu-watch", () => startGpuWatch(services, logger)));
         startComputers(services, shutdown);
+        shutdown.push(inBackground("phone-rules", () => startPhoneRules(services)));
         startAcrossSandboxes(services, shutdown);
     }
     // Payments a restart left open (signed, their outcome unknown) are reconciled a minute in, and while any stays open;

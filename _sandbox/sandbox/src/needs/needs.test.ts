@@ -86,6 +86,7 @@ const harness = (): Harness => {
         instruction: handler,
         "host-power": { ...handler, tellsAgent: false },
         "wsl-memory": { ...handler, tellsAgent: false },
+        "phone-rules": handler,
         claim: handler,
         route: handler,
         redirect: { ...handler, wakesOn: "declined" },

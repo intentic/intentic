@@ -53,7 +53,8 @@
                     "member": "Member",
                     "service": "Bot"
                 }
-            }
+            },
+            "phoneRules": "Rules on every phone"
         },
         "held": {
             "notice": "{org} manages this part of the sandbox. You can look, but changes are made by your organisation's admin."
@@ -7155,7 +7156,9 @@
             "approveHint": "Approving saves it exactly as shown, switched on.",
             "approve": "Approve and switch on",
             "conversationHere": "Picks this conversation back up",
-            "firstPass": "The first time the check passes"
+            "firstPass": "The first time the check passes",
+            "yourAssistant": "Tells your assistant",
+            "assistantOf": "Tells {person}’s assistant"
         },
         "hostPower": {
             "lead": "{device} would stop the work booked for {when}.",
@@ -7228,6 +7231,10 @@
             "tooOld": "{name} runs a sandbox too old for contacts. Update it, then add it again.",
             "couldntPair": "Couldn't add the contact on {name}.",
             "couldntReadRoles": "Couldn't read that sandbox's roles."
+        },
+        "phoneRules": {
+            "approve": "Change the rules",
+            "all": "All rules on {phone}"
         }
     },
     "preview": {
@@ -18014,6 +18021,233 @@
         "goTo": "Go to the alert",
         "news": {
             "ranOut": "Time ran out before your reply was sent"
+        }
+    },
+    "phoneRules": {
+        "page": {
+            "title": "Phones",
+            "yours": "Your phone",
+            "none": "No phone here is yours",
+            "saveFailed": "The change was not saved",
+            "answerFailed": "The request was not answered",
+            "endTimeFailed": "The time was not taken back",
+            "timeFailed": "The time was not sent",
+            "recoveryFailed": "The recovery code could not be read"
+        },
+        "holding": {
+            "held": "Holding its rules",
+            "basic": "Holding its rules",
+            "basicDetail": "Can be switched off in Android’s settings",
+            "idle": "Nothing to hold",
+            "off": "Not holding its rules",
+            "offDetail": "Intentic Device is switched off in Accessibility, in the phone’s settings",
+            "pending": "Waiting for a yes on the phone",
+            "pendingDetail": "Accept it in Intentic Device. Until then its rules can be switched off there.",
+            "declined": "Management was declined on the phone",
+            "declinedDetail": "Its rules can be switched off there",
+            "silent": "Not heard from for over a day",
+            "silentDetail": "Changes reach it when it connects",
+            "releasing": "Not released yet",
+            "releasingDetail": "It lets go when it next connects",
+            "unheard": "Not connected yet",
+            "unheardDetail": "Its rules are sent when it connects",
+            "unsupported": "The app on this phone cannot hold rules",
+            "unsupportedStore": "It came from Google Play. The one from intentic.dev can.",
+            "unsupportedOld": "Update Intentic Device on the phone, or install it from intentic.dev",
+            "unsent": "The last change has not reached the phone",
+            "heard": "Heard {ago}"
+        },
+        "asks": {
+            "title": "Waiting for you",
+            "moreOn": "{time} more: {rule}",
+            "more": "{time} more",
+            "byPhone": "Asked on the phone",
+            "byAgent": "Asked by an agent",
+            "minutes": "Time to give",
+            "refuse": "Refuse",
+            "give": "Give"
+        },
+        "list": {
+            "title": "Rules",
+            "organisation": "From the organisation",
+            "add": "Add rule",
+            "new": "New rule",
+            "empty": "No rules",
+            "off": "Off",
+            "switch": "Rule on: {rule}"
+        },
+        "editor": {
+            "apps": "Apps",
+            "rule": "Rule",
+            "between": "Closed between",
+            "and": "and",
+            "from": "From",
+            "to": "To",
+            "minutes": "Minutes",
+            "rest": "Closed for",
+            "days": "Days",
+            "then": "Then",
+            "name": "Name",
+            "optional": "Optional",
+            "remove": "Remove rule",
+            "needsApps": "Pick at least one app",
+            "needsHours": "Set both times",
+            "needsDays": "Pick at least one day",
+            "needsMinutes": "Minutes must be a whole number from 1"
+        },
+        "kind": {
+            "block": "Always closed",
+            "hours": "Closed hours",
+            "limit": "Time a day",
+            "streak": "Scrolling"
+        },
+        "act": {
+            "stop": "Close",
+            "remind": "Remind",
+            "report": "Only report"
+        },
+        "block": {
+            "stop": "Always closed",
+            "remind": "A reminder whenever opened",
+            "report": "Reported whenever opened"
+        },
+        "hours": {
+            "stop": "Closed from {from} to {to}",
+            "remind": "A reminder when opened from {from} to {to}",
+            "report": "Reported when opened from {from} to {to}"
+        },
+        "limit": {
+            "each": "{time} a day",
+            "together": "{time} a day together",
+            "stop": "{allowed}, then closed",
+            "remind": "{allowed}, then a reminder",
+            "report": "{allowed}, then reported"
+        },
+        "streak": {
+            "stop": "{time} of unbroken scrolling, then closed for {rest}",
+            "remind": "{time} of unbroken scrolling, then a reminder",
+            "report": "{time} of unbroken scrolling, then reported"
+        },
+        "words": {
+            "quoted": "“{phrase}”",
+            "minutes": "{count} min",
+            "hours": "{count} h",
+            "hoursMinutes": "{hours} h {minutes} min",
+            "moreApps": "{count} more | {count} more",
+            "everyApp": "Every app",
+            "everyAppBut": "Every app except: {apps}"
+        },
+        "apps": {
+            "these": "These",
+            "allBut": "All except these",
+            "find": "Find an app, or type its package name"
+        },
+        "time": {
+            "give": "Give time",
+            "ask": "Ask for more time",
+            "giveThis": "Give {time}",
+            "askThis": "Ask for {time}",
+            "take": "Take more time",
+            "takeThis": "Take {time}",
+            "why": "Why (optional)",
+            "lifted": "Lifted until {until}, {left} left",
+            "waiting": "Asked for {time}, no answer yet",
+            "takeBack": "Take back"
+        },
+        "report": {
+            "title": "What it reports",
+            "always": "Rules met, requests for time, lost access",
+            "alwaysOn": "Always",
+            "usage": "Time in each app, once a day",
+            "apps": "Apps installed and removed",
+            "notices": "Notifications with these words",
+            "noticesNone": "None",
+            "phrases": "Words or phrases, one a line",
+            "stop": "Stop reporting them"
+        },
+        "agent": {
+            "title": "What an agent may do by itself",
+            "minutes": "Give more time",
+            "tighten": "Add rules and lower minutes",
+            "none": "None",
+            "aDay": "{time} a day",
+            "left": "{time} left today"
+        },
+        "manage": {
+            "title": "Whose phone",
+            "titleUser": "Management",
+            "exposed": "{person}’s agents can run commands here, and so change any rule. Give them an access with Commands and Scripts off.",
+            "openAccess": "Open their access",
+            "user": "Phone’s user",
+            "owner": "The sandbox’s owner",
+            "managed": "Managed",
+            "notManaged": "Not managed",
+            "managedBy": "Managed by {manager}",
+            "managedUser": "The rules hold until whoever manages it lets go",
+            "notManagedUser": "You can switch the rules off in Intentic Device",
+            "accepted": "Accepted on the phone",
+            "pending": "Waiting for a yes on the phone",
+            "declined": "Declined on the phone",
+            "start": "Manage this phone?",
+            "startMeans": "The phone asks its user for a yes. From then on the rules hold until you let go, or the recovery code is typed on it.",
+            "startConfirm": "Ask on the phone",
+            "letGo": "Let this phone go?",
+            "letGoMeans": "Its rules stay, and its user can switch them off.",
+            "letGoConfirm": "Let go",
+            "code": "Recovery code",
+            "codeUse": "Lets the phone go when typed on it",
+            "show": "Show"
+        },
+        "timeline": {
+            "title": "Reported",
+            "empty": "Nothing reported yet",
+            "older": "Show older",
+            "olderFailed": "Older reports could not be read"
+        },
+        "signal": {
+            "closed": "{app} closed",
+            "reminded": "Reminder: {app}",
+            "reported": "Rule met: {app}",
+            "anApp": "an app",
+            "dayUsage": "{time} on the phone",
+            "installed": "Installed: {app}",
+            "removed": "Removed: {app}",
+            "noticeMatched": "“{phrase}” in {app}",
+            "accessLost": "Stopped holding its rules",
+            "accessRestored": "Holding its rules again",
+            "access": {
+                "watching": "Hearing which app is in front",
+                "closing": "Closing apps",
+                "notices": "Reading notifications"
+            },
+            "timeAsked": "Asked for {time} more",
+            "managementAccepted": "Management accepted",
+            "managementDeclined": "Management declined",
+            "managementEnded": "Management ended",
+            "silent": "Not heard from",
+            "back": "Heard from again"
+        },
+        "changes": {
+            "on": "on",
+            "off": "off",
+            "ruleAdded": "Added: {rule}",
+            "rule": "{rule}. {line}",
+            "ruleChanged": "Changed: {was} → {now}",
+            "ruleSwitched": "{rule}: {state}",
+            "ruleRemoved": "Removed: {rule}",
+            "setting": "{setting}: {state}"
+        },
+        "stale": {
+            "title": "Somebody else changed this phone",
+            "meaning": "Your change is not saved yet.",
+            "save": "Save mine too"
+        },
+        "door": {
+            "title": "Rules",
+            "rules": "{count} rule | {count} rules",
+            "asks": "{count} request waiting | {count} requests waiting",
+            "yours": "Your phone",
+            "yoursUntil": "Your phone, more time until {until}"
         }
     }
 }

@@ -148,6 +148,7 @@ export const askHarness = ({ conversationId = ASKED_IN, answered = async () => u
             instruction: inert,
             "host-power": inert,
             "wsl-memory": inert,
+            "phone-rules": inert,
             claim: inert,
             route: inert,
             redirect: inert,

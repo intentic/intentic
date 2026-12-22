@@ -40,7 +40,7 @@ const act = (name: string, change: OrgChange): Promise<OrgDetail | null | undefi
 // THE POLICY, edited as a draft and saved as one new edition: how each section is held, which groups of the
 // public-office preset every sandbox is pinned to (the daemon holds them on what it reads, whatever its files say), and
 // whether only the organisation's people may be given access (removing someone then removes them everywhere).
-const { profiles, ceiling, draft, pins, membersOnly, dirty, rules, expectedVersion, accept } = useOrgPolicyDraft(() => org);
+const { profiles, ceiling, phoneRules, draft, pins, membersOnly, dirty, rules, expectedVersion, accept } = useOrgPolicyDraft(() => org);
 const MODES: readonly OrgSectionMode[] = [`open`, `locked`, `hidden`];
 const modeOptions = computed(() => MODES.map((mode) => ({ value: mode, label: t(`organisations.mode.${mode}`) })));
 const savePolicy = async (): Promise<void> => {
@@ -194,7 +194,14 @@ const sandboxLine = (sandbox: NonNullable<OrgDetail[`sandboxes`]>[number]): stri
             </Row>
         </RowGroup>
 
-        <OrgAccessPolicy v-if="advanced" v-model:profiles="profiles" v-model:ceiling="ceiling" :readonly="!admin" @keydown="onPolicyKey" />
+        <OrgAccessPolicy
+            v-if="advanced"
+            v-model:profiles="profiles"
+            v-model:ceiling="ceiling"
+            v-model:phone-rules="phoneRules"
+            :readonly="!admin"
+            @keydown="onPolicyKey"
+        />
         <div v-if="admin">
             <Button tier="accent" :label="t(`organisations.detail.savePolicy`)" size="small" :disabled="!dirty || busy" :loading="busy" @click="savePolicy" />
         </div>

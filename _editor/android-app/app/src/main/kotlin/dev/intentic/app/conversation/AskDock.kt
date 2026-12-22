@@ -40,10 +40,11 @@ data class Editing(val messageId: String, val drops: Int)
 /**
  * What sits over the composer: the strips about the session, one line each (an edit under way, archived, a wall the
  * turn keeps hitting, the turn's stop, jobs left running, a land under way or refused), over the [AskDeck] of
- * everything waiting on the person, its work ready to land among them.
+ * everything waiting on the person, its work ready to land among them. For somebody whose access is their [assistant]
+ * only, what is left is what they can answer: an edit, a turn to carry on, and the cards.
  */
 @SuppressLint("ViewConstructor")
-class AskDock(private val ui: Ui, private val host: DockHost) : LinearLayout(ui.context) {
+class AskDock(private val ui: Ui, private val host: DockHost, private val assistant: Boolean = false) : LinearLayout(ui.context) {
     private val context = ui.context
     private val strips = ui.column()
     private val deck = AskDeck(ui, host)
@@ -71,11 +72,12 @@ class AskDock(private val ui: Ui, private val host: DockHost) : LinearLayout(ui.
             add(strip(R.drawable.ic_msg_edit, R.color.link, context.getString(R.string.chat_chat_pane_editing_message), detail,
                 quiet(R.string.chat_chat_pane_cancel_edit) { host.cancelEdit() }))
         }
-        land(if (facts != null && !facts.archived && !live && facts.status == "ready") {
+        // The assistant's work lands by itself, or waits on somebody who may land it.
+        land(if (!assistant && facts != null && !facts.archived && !live && facts.status == "ready") {
             DeckItem.Land(facts.diffFiles?.toInt(), (facts.diffInsertions ?: 0u).toInt(), (facts.diffDeletions ?: 0u).toInt())
         } else null)
         if (facts == null) return
-        if (facts.archived) {
+        if (facts.archived && !assistant) {
             add(strip(R.drawable.ic_session_archive, R.color.subtle, context.getString(R.string.chat_chat_pane_notices_archived),
                 context.getString(R.string.chat_chat_pane_notices_archived_detail), quiet(R.string.ui_action_restore) { host.restore() }))
             return
@@ -88,9 +90,9 @@ class AskDock(private val ui: Ui, private val host: DockHost) : LinearLayout(ui.
                 wall.workspace -> context.getString(R.string.chat_way_out_workspace)
                 else -> context.getString(R.string.chat_way_out_repeated, count.toString())
             }
-            add(strip(R.drawable.ic_status_warning, R.color.warning, said, null,
-                quiet(R.string.chat_way_out_try_again) { host.carryOn() },
-                bright(R.string.chat_way_out_new_conversation) { host.newChat() }))
+            val again = quiet(R.string.chat_way_out_try_again) { host.carryOn() }
+            if (assistant) add(strip(R.drawable.ic_status_warning, R.color.warning, said, null, again))
+            else add(strip(R.drawable.ic_status_warning, R.color.warning, said, null, again, bright(R.string.chat_way_out_new_conversation) { host.newChat() }))
         } ?: facts.press?.let { press ->
             val said = context.getString(
                 when (press.reason) {
@@ -102,6 +104,7 @@ class AskDock(private val ui: Ui, private val host: DockHost) : LinearLayout(ui.
             )
             add(strip(R.drawable.ic_status_stopped, R.color.subtle, said, null, bright(R.string.ui_action_continue) { host.carryOn() }))
         }
+        if (assistant) return
         if (facts.jobs.isNotEmpty()) jobs(facts.jobs)
         when (facts.status) {
             "landing" -> add(strip(null, R.color.link, context.getString(R.string.agents_words_landing), null))

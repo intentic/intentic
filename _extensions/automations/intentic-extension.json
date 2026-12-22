@@ -17,6 +17,7 @@
             "GET /access/profiles",
             "GET /settings",
             "GET /ci/runs",
+            "GET /members",
             "POST /automations",
             "POST /automations/check",
             "POST /automations/*/enabled",

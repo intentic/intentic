@@ -27,7 +27,7 @@ import dev.intentic.app.ui.Ui
  * whether it is awake in its lower right (the web's `SandboxPresenceDot.vue`): green awake, green pulsing while its agents
  * work, grey while it starts, red while it does not answer, nothing while it sleeps. One that cannot be reached now is
  * faded. The open one stands on a raised plate. A setup left unfinished is faded with its name in the warning's ink and
- * opens Home, which finishes it. Add, at the top, is the web's own Add sandbox dialog. Where each one runs is not here:
+ * opens Home, which finishes it. Add, at the top where a shell has it ([adds]), is the web's own Add sandbox dialog. Where each one runs is not here:
  * More says it for the open one. The shell keeps one and [prepare]s it while the app is idle; a showing with nothing
  * changed builds no tile.
  */
@@ -35,6 +35,7 @@ class SandboxSheet(
     private val activity: Activity,
     private val pick: (SandboxRow) -> Unit,
     private val place: (path: String, title: String) -> Unit,
+    private val adds: Boolean = true,
 ) {
     private val sheet = Sheet(activity)
     private val ui = sheet.ui
@@ -66,7 +67,7 @@ class SandboxSheet(
         if (tiles == drawn) return
         drawn = tiles
         sheet.clear()
-        sheet.title(activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), addButton())
+        sheet.title(activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), if (adds) addButton() else null)
         val grid = ui.column().apply { setPadding(ui.dp(GUTTER), ui.dp(4), ui.dp(GUTTER), 0) }
         for (line in tiles.chunked(COLUMNS)) {
             val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }

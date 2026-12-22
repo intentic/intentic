@@ -8,6 +8,9 @@ import dev.intentic.app.core.EventLinkInner
 import dev.intentic.app.core.EventSandboxesInner
 import dev.intentic.app.core.EventSessionInner
 import dev.intentic.app.core.LinkState
+import dev.intentic.app.core.SandboxAccess
+import dev.intentic.app.core.SandboxAccessAssistantInner
+import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.core.SessionStateSignedInInner
 import dev.intentic.app.sandboxRow
@@ -47,5 +50,45 @@ class SnapshotTest {
             .with(Event.Board(EventBoardInner(sandbox = "s1", cards = listOf(card))))
             .with(Event.Session(EventSessionInner(SessionState.SignedOut)))
         assertEquals(Snapshot(session = SessionState.SignedOut), state)
+    }
+
+    private val assistant = SandboxAccess.Assistant(SandboxAccessAssistantInner(conversation = "home-1", opened = false))
+
+    private fun listing(open: String?, vararg rows: SandboxRow) = Event.Sandboxes(EventSandboxesInner(sandboxes = rows.toList(), open = open))
+
+    @Test
+    fun eachSandboxGetsTheShellItsAccessAsksFor() {
+        val whole = sandboxRow("s1", "one", "guest", access = SandboxAccess.Full)
+        val only = sandboxRow("s2", "two", "guest", access = assistant)
+        val unread = sandboxRow("s3", "three", "guest")
+        val at = { open: String -> Snapshot().with(signedIn).with(listing(open, whole, only, unread)) }
+        assertEquals(Face.WHOLE, at("s1").face)
+        assertNull(at("s1").assistant)
+        assertEquals(Face.ASSISTANT, at("s2").face)
+        assertEquals("home-1", at("s2").assistant?.conversation)
+        assertEquals(Face.UNKNOWN, at("s3").face)
+        // Nobody above a guest has their assistant and nothing else, so nobody else waits to be told.
+        assertEquals(Face.WHOLE, Snapshot().with(signedIn).with(listing("s4", sandboxRow("s4", "four", "writer"))).face)
+    }
+
+    @Test
+    fun theShellFollowsAnAccessThatChanges() {
+        val before = Snapshot().with(signedIn).with(listing("s2", sandboxRow("s2", "two", "guest", access = assistant)))
+        assertEquals(Face.WHOLE, before.with(listing("s2", sandboxRow("s2", "two", "writer", access = SandboxAccess.Full))).face)
+        assertEquals(Face.WHOLE, before.with(listing(null)).face)
+    }
+
+    @Test
+    fun noShellIsPickedBeforeTheSandboxesAreListed() {
+        val out = Snapshot().with(Event.Session(EventSessionInner(SessionState.SignedOut))).with(listing(null))
+        val signed = out.with(signedIn)
+        assertEquals(false, signed.settled)
+        // Listed, and one of them about to be opened.
+        assertEquals(false, signed.with(listing(null, row)).settled)
+        assertEquals(true, signed.with(listing("s1", row)).settled)
+        // An account with no sandbox has its answer too.
+        assertEquals(true, signed.with(listing(null)).settled)
+        // A picture read later is the same session said again.
+        assertEquals(true, signed.with(listing(null)).with(signedIn).settled)
     }
 }

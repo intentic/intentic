@@ -25,6 +25,7 @@ export const DAEMON_MCP_SERVERS: Readonly<Record<string, ServerProvenance>> = {
     diagnostics: "outside", // harness: two tools relay a provider's own sentence verbatim
     audio: "outside", // harness: listening sessions' transcripts are whatever the owner's computer played or heard (hosts/audio/audio-tools.ts)
     camera: "outside", // harness: snapshots and kept frames are whatever the owner's camera saw (hosts/camera/camera-tools.ts)
+    phones: "outside", // harness: a phone's rules and what it reported, app names and notifications' words among them (phones/rules/phone-rules-tools.ts)
     images: "control", // harness: a job id, or a picture's path and size; a refusal quotes the sandbox's own model (agent/run/images/images-tools.ts)
     context: "control", // claude-code-runner: the agent's own context prune (agent/run/harness/prune/context-prune.ts)
     gate: "control", // daemon-servers: the policy gate a runtime's own hooks call through the door (runtimes/daemon-tools/policy-gate-server.ts)

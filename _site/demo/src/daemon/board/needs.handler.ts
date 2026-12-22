@@ -1,5 +1,6 @@
 import { answerDemoNeed, demoGrants, demoNeeds, provideDemoSecret, revokeDemoGrant } from "../../fixture/needs";
 import { approveTool } from "../machine/environment";
+import { replacePhoneRules } from "../machine/phoneRules.handler";
 import { broadcastRoster } from "./roster";
 import type { Doors } from "../doors";
 
@@ -17,6 +18,9 @@ export const needsDoors = {
         // An approved tool's steps join the image's recipe, waiting to go in (daemon/machine/environment.ts).
         if (answer.kind === `approve` && need.subject.kind === `environment` && need.subject.remove !== true && need.subject.replacedBy === undefined) {
             approveTool(need.subject.tool, need.subject.steps);
+        }
+        if (answer.kind === `approve` && need.subject.kind === `phone-rules`) {
+            replacePhoneRules(need.subject.phone, need.subject.rules);
         }
         broadcastRoster();
         return need;

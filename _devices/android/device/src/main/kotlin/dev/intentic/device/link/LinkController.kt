@@ -88,7 +88,7 @@ interface LinkHost {
  * Holds the one WebSocket to the sandbox and decides when it should exist.
  *
  * - "Stay connected": always dialled, on the backoff ladder ([DialPolicy]).
- * - "On demand": dialled when asked ([wake]: the app opened, a push arrived) and closed normally after
+ * - "On demand": dialled when asked ([wake]: the app opened, a push arrived, the phone has a signal) and closed normally after
  *   [PhoneWire.LINGER_MS] without a `tools/call` ([activity]).
  * - Closed 1008 by the sandbox means the pairing is revoked: it is forgotten and dialling stops for good. Every other
  *   close, and silence for three heartbeats, is a retry.
@@ -127,6 +127,19 @@ class LinkController(
         }
         ensureDialing()
         scheduleLinger()
+    }
+
+    /**
+     * The phone has signals worth asking for now ([PhoneWire.SIGNALS_READY]). An open link says so. Otherwise dialling is
+     * enough: the sandbox asks for signals on every connect, so nothing is sent before it has spoken.
+     */
+    fun ready() {
+        scheduler.post {
+            if (state == LinkState.CONNECTED) {
+                socket?.send(PhoneWire.SIGNALS_READY)
+            }
+        }
+        wake()
     }
 
     /** A `tools/call` arrived: the agent is still here. */

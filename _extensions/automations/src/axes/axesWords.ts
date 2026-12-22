@@ -9,16 +9,18 @@ import { t } from "../i18n.js";
 // When is each kind's own sentence (its schedule, its source, its check); these are the words for the other two.
 
 /**
- * What runs, for a saved automation: a new agent, a conversation carried on by its title, a notification, or an
- * extension's own handler. (A chain of steps runs only from a workflow's gate, which this page does not list.)
+ * What runs, for a saved automation: a new agent, a conversation carried on by its title, a person's own assistant, a
+ * notification, or an extension's own handler. (A chain of steps runs only from a workflow's gate, which this page does not list.)
  */
-export const runsWords = (target: AutomationTarget | undefined, titleOf: (id: string) => string): string => {
+export const runsWords = (target: AutomationTarget | undefined, titleOf: (id: string) => string, assistantOf: (person: string) => string): string => {
     switch (target?.kind) {
         case undefined:
         case `agent`:
             return t(`axes.agent`);
         case `conversation`:
             return t(`automationRow.continues`, { conversation: titleOf(target.conversationId) });
+        case `assistant`:
+            return assistantOf(target.member);
         case `notify`:
             return t(`automationRow.notifiesYou`);
         case `extension`:

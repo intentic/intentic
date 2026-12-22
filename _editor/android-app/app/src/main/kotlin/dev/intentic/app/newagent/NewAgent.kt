@@ -28,7 +28,8 @@ data class Ask(
  * The ways into the New agent sheet over the board, all of them MainActivity's (singleTask, so a screen above it closes
  * as it comes forward): the board's New agent, a conversation's fork and `/clear`, the launcher's static shortcuts, and
  * another app's share (`ACTION_SEND`, `ACTION_SEND_MULTIPLE`). There is no empty conversation screen any more: one
- * opens only for an agent that exists.
+ * opens only for an agent that exists. Where the access is assistant only the words go into that conversation's box
+ * instead, by the same intents.
  */
 object NewAgent {
     /** The sheet, as the launcher's "New agent" shortcut and the app's own screens ask for it. */

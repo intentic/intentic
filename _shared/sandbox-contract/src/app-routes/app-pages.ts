@@ -24,6 +24,8 @@ export const SANDBOX_PAGES = {
     browsers: `browsers/:tab(.*)?`,
     /** The machines the sandbox reaches: the Connections page with its Devices filter open. */
     devices: `devices`,
+    /** The paired phones the reader manages or carries, and the rules of one of them, by its card. */
+    phones: `phones/:phone?`,
     /** The sandbox's contacts, and the conversation with one of them open. */
     messages: `messages/:contact?`,
     /**
@@ -96,6 +98,8 @@ export const page = {
     workspace: (path?: string, extras?: LinkExtras) => link(`workspace`, { path }, extras),
     browsers: (tab?: string, extras?: LinkExtras) => link(`browsers`, { tab }, extras),
     devices: (extras?: LinkExtras) => link(`devices`, {}, extras),
+    /** The phones the reader manages or carries, or one phone's rules, by its card. */
+    phones: (phone?: string, extras?: LinkExtras) => link(`phones`, { phone }, extras),
     /** The contacts, with the conversation with one of them open, by the contact's id here. */
     messages: (contact?: string, extras?: LinkExtras) => link(`messages`, { contact }, extras),
     capabilities: (entry?: string, extras?: LinkExtras) => link(`capabilities`, { entry }, extras),

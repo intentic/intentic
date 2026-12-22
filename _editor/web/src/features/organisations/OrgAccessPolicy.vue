@@ -2,16 +2,20 @@
 import { computed, ref, toRaw } from "vue";
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { OrgCeiling } from "@intentic/sandbox-contract/schemas/organisation";
+import type { PhoneRule } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { Button, Icon, Row, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { idFromName } from "../../lib/idFromName";
+import { withoutRule, withRule } from "../../models/phone-rules/ruleDraft";
+import PhoneRuleList from "../../parts/phone-rules/PhoneRuleList.vue";
 import OrgCeilingExplainer from "./OrgCeilingExplainer.vue";
 import OrgPolicyList from "./OrgPolicyList.vue";
 import OrgProfilesExplainer from "./OrgProfilesExplainer.vue";
 import OrgToolCeiling from "./OrgToolCeiling.vue";
 const profiles = defineModel<AccessProfile[]>("profiles");
 const ceiling = defineModel<OrgCeiling>("ceiling");
+const phoneRules = defineModel<readonly PhoneRule[]>("phoneRules", { default: () => [] });
 defineProps<{ readonly?: boolean }>();
 const t = useT();
 const tools = computed({
@@ -154,5 +158,14 @@ const shelves = (profile: AccessProfile) =>
                 :readonly="readonly"
             />
         </RowGroup>
+        <PhoneRuleList
+            :label="t(`organisations.accessPolicy.phoneRules`)"
+            :rules="phoneRules"
+            :editable="!readonly"
+            :max="20"
+            pending
+            @write="(rule) => (phoneRules = withRule(phoneRules, rule))"
+            @remove="(id) => (phoneRules = withoutRule(phoneRules, id))"
+        />
     </div>
 </template>

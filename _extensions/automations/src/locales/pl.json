@@ -178,15 +178,18 @@
         },
         "targetAgent": "Nowy agent",
         "targetConversation": "Kontynuuj rozmowę",
+        "targetAssistant": "Powiedz asystentowi",
         "targetNotify": "Tylko powiadom mnie",
         "targetCaption": {
             "agent": "Nowy agent zaczyna od poniższego promptu i tego, co zobaczyło sprawdzenie.",
             "conversation": "Rozmowa wraca tam, gdzie się zatrzymała, z tym, co zobaczyło sprawdzenie, i poniższym promptem. Działa na własnym modelu.",
+            "assistant": "Własny asystent jednej osoby dowiaduje się, co zobaczyło sprawdzenie, i dostaje poniższy prompt. Jego odpowiedź trafia na jej urządzenia.",
             "notify": "Nie uruchamia się żaden model: twoje urządzenia dostają powiadomienie z tym, co zobaczyło sprawdzenie, albo z poniższymi słowami, gdy nic nie zobaczyło.",
             "extension": "Żaden model nie działa: budzony jest kod rozszerzenia, przez zarejestrowaną przez nie obsługę. Tylko to rozszerzenie może wskazać automatyzację na siebie."
         },
         "pickConversation": "Wybierz rozmowę",
         "conversationToContinue": "Rozmowa do kontynuowania",
+        "whoseAssistant": "Czyj asystent",
         "notOnBoard": "zarchiwizowana lub usunięta",
         "whatConversationIsTold": "Co usłyszy rozmowa.",
         "whatNotificationSays": "Co mówi powiadomienie.",
@@ -355,6 +358,7 @@
         "pickEndDate": "Wybierz datę i godzinę zakończenia albo ją wyczyść.",
         "endPassed": "Ta data zakończenia już minęła.",
         "pickConversation": "Wybierz rozmowę do kontynuowania.",
+        "pickAssistant": "Wybierz, czyjego asystenta budzi.",
         "kindUnknown": "Żadne rozszerzenie tutaj nie sprawdza już obserwacji {kind}: zainstaluj lub włącz to, które to robi, albo wybierz inny warunek."
     },
     "cronSchedule": {
@@ -591,6 +595,7 @@
     },
     "thenProperty": {
         "conversation": "Kontynuuje rozmowę",
+        "assistant": "Mówi asystentowi",
         "pickConversation": "Wybierz rozmowę do kontynuowania",
         "change": "Zmień, co uruchamia: {now}"
     },
@@ -624,6 +629,8 @@
         "runs": "Uruchamia",
         "lasts": "Trwa",
         "agent": "Nowego agenta",
+        "yourAssistant": "Twój asystent",
+        "assistantOf": "Asystent: {person}",
         "once": "Raz",
         "forever": "Zawsze",
         "untilFires": "Aż się uruchomi",

@@ -4,6 +4,7 @@ import dev.intentic.device.tools.Registry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,6 +27,12 @@ class DirectRegistryTest {
         val watch = FakePhone()
         val listed = Registry.tools(watch.deps, Distribution.tools(watch.deps), watch = true).map { it.name }
         assertEquals(listOf("describe", "screenshot", "open", "apps", "ask_access", "clipboard", "ui_elements", "ui_act", "device"), listed)
+    }
+
+    @Test
+    fun `the direct build holds a phone to rules, and a watch to none`() {
+        assertNotNull(Distribution.rules(watch = false))
+        assertNull(Distribution.rules(watch = true))
     }
 
     @Test

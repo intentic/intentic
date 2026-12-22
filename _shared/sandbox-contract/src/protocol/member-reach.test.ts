@@ -165,6 +165,16 @@ describe("guestReach", () => {
         expect(guestReach("POST", "/workspace/upload", `${ATTACHMENTS_DIR}/u1/shot.png`)).toBe(true);
     });
 
+    test("a guest's own phone rules and their own devices' notifications", () => {
+        expect(guestReach("GET", "/phone-rules")).toBe(true);
+        expect(guestReach("POST", "/phone-rules/pixel/time")).toBe(true);
+        expect(guestReach("PUT", "/phone-rules/pixel")).toBe(false);
+        expect(guestReach("GET", "/push/config")).toBe(true);
+        expect(guestReach("POST", "/push/subscribe")).toBe(true);
+        expect(guestReach("POST", "/push/unsubscribe")).toBe(true);
+        expect(guestReach("GET", "/push/notification")).toBe(true);
+    });
+
     // Every guest holds an area — the roster refuses one that names none (auth.ts MemberSchema) — and each route below
     // applies that fence itself, so none of them can answer with the whole tree.
     test("a guest reads the workspace, which its own fence then cuts", () => {

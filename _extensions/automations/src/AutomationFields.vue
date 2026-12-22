@@ -14,14 +14,16 @@ import {
 } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import AutomationLabels from "./AutomationLabels.vue";
+import type { TargetKind } from "./automationTarget";
 import ConditionFields from "./fields/ConditionFields.vue";
+import AssistantPicker from "./fields/AssistantPicker.vue";
 import TriggerFields from "./fields/TriggerFields.vue";
 import { useTriggerKinds } from "./fields/triggerKinds";
 import EndsFields from "./schedule/EndsFields.vue";
 import { since } from "./cronSchedule";
 import { host } from "./host";
 import { useConversations, useSenders } from "./useAutomations";
-import { type AutomationFormState, type SenderRuleDraft, splitIds, type TargetKind } from "./useAutomationForm";
+import { type AutomationFormState, type SenderRuleDraft, splitIds } from "./useAutomationForm";
 import { t } from "./i18n.js";
 import ServicePicker from "./service/ServicePicker.vue";
 import { useRoleOptions } from "./role/roleOptions";
@@ -53,12 +55,14 @@ const {
     removeSenderRule,
     sendersError,
     targetsOffered,
+    targetKinds,
     effectiveTarget,
     startsAgent,
     retireOffered,
     expiresAt,
     expiresError,
     conversationError,
+    memberError,
 } = props.state;
 
 // Who its wakes act as: the built-ins and the cards, for the automation and for each sender rule, and the one sentence
@@ -129,15 +133,19 @@ const notOnRung = computed(() => {
 
 /* ---- what it sets off ---- */
 
-const TARGET_TABS = computed<readonly { value: TargetKind; label: string; icon: IconName }[]>(() => [
-    { value: `agent`, label: t(`automationFields.targetAgent`), icon: `sparkles` },
-    { value: `conversation`, label: t(`automationFields.targetConversation`), icon: `comments` },
-    { value: `notify`, label: t(`automationFields.targetNotify`), icon: `mobile` },
-]);
+const TARGET_TABS = computed<readonly { value: TargetKind; label: string; icon: IconName }[]>(() =>
+    [
+        { value: `agent` as const, label: t(`automationFields.targetAgent`), icon: `sparkles` as const },
+        { value: `conversation` as const, label: t(`automationFields.targetConversation`), icon: `comments` as const },
+        { value: `assistant` as const, label: t(`automationFields.targetAssistant`), icon: `user` as const },
+        { value: `notify` as const, label: t(`automationFields.targetNotify`), icon: `mobile` as const },
+    ].filter(({ value }) => targetKinds.value.includes(value)),
+);
 const targetCaption = (target: TargetKind): string =>
     ({
         agent: t(`automationFields.targetCaption.agent`),
         conversation: t(`automationFields.targetCaption.conversation`),
+        assistant: t(`automationFields.targetCaption.assistant`),
         notify: t(`automationFields.targetCaption.notify`),
         extension: t(`automationFields.targetCaption.extension`),
     })[target];
@@ -147,6 +155,7 @@ const promptCaption = computed<string>(
         ({
             agent: t(`automationFields.whatWakes`),
             conversation: t(`automationFields.whatConversationIsTold`),
+            assistant: t(`automationFields.whatConversationIsTold`),
             notify: t(`automationFields.whatNotificationSays`),
             extension: t(`automationFields.whatExtensionIsHanded`),
         })[effectiveTarget.value],
@@ -256,7 +265,7 @@ const roleShown = computed(() => startsAgent.value || form.condition === `guard`
                 >
             </div>
             <div class="flex min-w-0 flex-1 flex-col gap-3">
-                <!-- WHAT IT SETS OFF. A listener answers whoever wrote, so it only ever starts an agent and is not asked. -->
+                <!-- WHAT IT SETS OFF. A listener with a person behind it answers them, so it only ever starts an agent and is not asked. -->
                 <template v-if="targetsOffered">
                     <SegmentedControl v-model="form.target" :options="TARGET_TABS" stretch class="max-w-2xl" />
                     <p class="text-2xs text-subtle">{{ targetCaption(form.target) }}</p>
@@ -271,6 +280,13 @@ const roleShown = computed(() => startsAgent.value || form.condition === `guard`
                         <span v-if="touched.has(`conversation`) && conversationError" class="ui-field-error">
                             <Icon name="exclamation-triangle" class="text-2xs" />
                             {{ conversationError }}
+                        </span>
+                    </div>
+                    <div v-if="form.target === `assistant`" class="ui-field max-w-md">
+                        <AssistantPicker v-model="form.member" class="w-full" />
+                        <span v-if="touched.has(`member`) && memberError" class="ui-field-error">
+                            <Icon name="exclamation-triangle" class="text-2xs" />
+                            {{ memberError }}
                         </span>
                     </div>
                 </template>

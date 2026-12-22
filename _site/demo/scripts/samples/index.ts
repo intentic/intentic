@@ -75,6 +75,7 @@ import { membersSamples } from "./members.samples.ts";
 import { messagesSamples } from "./messages.samples.ts";
 import { passkeysSamples } from "./passkeys.samples.ts";
 import { peersSamples } from "./peers.samples.ts";
+import { phoneRulesSamples } from "./phoneRules.samples.ts";
 import { signInSamples } from "./signIn.samples.ts";
 import { speechSamples } from "./speech.samples.ts";
 
@@ -158,6 +159,7 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         messages: messagesSamples(context),
         passkeys: passkeysSamples(context),
         peers: peersSamples(context),
+        phoneRules: phoneRulesSamples(context),
         signIn: signInSamples(context),
         speech: speechSamples(context),
     };

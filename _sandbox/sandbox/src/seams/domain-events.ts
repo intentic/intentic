@@ -1,3 +1,4 @@
+import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 import type { TurnErrand, TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
@@ -67,6 +68,9 @@ export interface DomainEventMap {
     readonly "turn.finished": {
         readonly conversationId: string;
         readonly prompt: string;
+        // Who spoke it, as `run.settled` says it, and its last top-level prose, as `closing` there.
+        readonly speaker?: TurnSpeaker | undefined;
+        readonly closing?: string;
         readonly outcome: { readonly ok: boolean; readonly error?: string };
     };
     // A turn changed the main tree, by running on it or by landing there; `label` is the words that caused it.
@@ -83,6 +87,9 @@ export interface DomainEventMap {
     // Conversations left the registry for good, discarded or purged (conversations/registry/archive.ts): whatever waited
     // on one of them, or on its copy of the workspace, waits for nothing now.
     readonly "conversations.forgotten": { readonly ids: readonly string[] };
+    // A phone reported something its rules made it watch for (phones/rules/phone-rules.ts), as the automations listening to
+    // phones read it. Published once it is on record, so a reaction that fails costs the wake and never the signal.
+    readonly "phone.reported": ListenerMessage;
 }
 
 export type DomainEventName = keyof DomainEventMap;
@@ -113,6 +120,7 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         "landing.describing": new Set(),
         "landing.described": new Set(),
         "conversations.forgotten": new Set(),
+        "phone.reported": new Set(),
     };
     return {
         // A subscriber added or removed during delivery waits for the next announcement.

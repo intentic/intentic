@@ -29,6 +29,7 @@ import { type ContributionOf, contributionFor } from "../model/effects";
 import { hostPresets, localModelMemorySummary, matchHostPreset, walletPolicySummary } from "../model/previews";
 import { pushWalletPolicy } from "../model/walletPolicy";
 import EndpointToolCalls from "./EndpointToolCalls.vue";
+import PhoneRulesDoor from "../../phones/PhoneRulesDoor.vue";
 import WalletActivity from "../../wallet/WalletActivity.vue";
 import WalletOverview from "../../wallet/WalletOverview.vue";
 
@@ -228,6 +229,8 @@ export const KIND_SLOTS = {
                 platform: String(instance.config[`platform`] ?? `android`),
             }),
         },
+        // Its rules are a page of their own, read by whoever carries it as well (features/phones).
+        formTail: ({ editing }) => (editing === undefined ? undefined : { is: PhoneRulesDoor, props: { editing } }),
     },
     // An ACP agent with a loginCommand signs in interactively: the daemon starts it and the terminal panel opens on it.
     agent: { signsInByCommand: (instance) => instance.config[`loginCommand`] !== undefined },

@@ -5,10 +5,11 @@ import type { ExtensionHost, InstalledExtension } from "../capabilities/extensio
 import { type DeclaredKind, declaredKindsOf, sourceProblemAmong } from "./watch/watch-kinds.js";
 import { opt } from "../opt.js";
 import { S2S_LISTENER_PROVIDER } from "../s2s/heard.js";
+import { PHONE_SOURCE } from "../phones/rules/phone-source.js";
 
 // Trigger catalogue for what can wake an agent: sources and templates the composer offers and `upsert` validates
 // against, drawn from one list.
-// Declares only what the daemon itself emits (ci, and s2s since 2026-11-27); everything else comes from an extension
+// Declares only what the daemon itself emits (ci, s2s since 2026-11-27, and phone since 2026-12-22); everything else comes from an extension
 // manifest. Bug reports (`issues`) and the Visitor chat (`webchat`) were the daemon's own until 2026-11-26 and are the
 // issues and visitor-chat extensions' listeners now, under the same providers, so a stored intake's or chat's trigger
 // reads unchanged; `deploys` is the Deployments extension's own provider since 2026-11-25.
@@ -26,6 +27,7 @@ const CI_SOURCE: TriggerSource = {
     // One source for both vendors: a trigger narrows by repo, branch and result, not by who hosts the pipeline.
     requires: ["github", "gitlab"],
     enabled: true,
+    unanswered: true,
     events: [
         { value: "pipeline_failed", label: "Pipeline failed" },
         { value: "pipeline_broken", label: "Pipeline broke" },
@@ -91,7 +93,7 @@ const S2S_SOURCE: TriggerSource = {
 
 // (2026-11-25) Not `deploys`: the Deployments extension contributes that provider itself, and a core source of the same
 // name would shadow it.
-export const CORE_TRIGGER_SOURCES: readonly TriggerSource[] = [CI_SOURCE, S2S_SOURCE];
+export const CORE_TRIGGER_SOURCES: readonly TriggerSource[] = [CI_SOURCE, S2S_SOURCE, PHONE_SOURCE];
 
 // An extension's declared template, parsed with the daemon's own template schema (the manifest package can't import it),
 // or undefined for one that would not be offered: a shape `upsert` would refuse; a watch whose kind no enabled extension
@@ -126,7 +128,7 @@ const sourceOf = (extension: InstalledExtension, listener: ListenerContribution)
     enabled: extension.enabled,
 });
 
-// One source per provider, first wins: an extension can never shadow the daemon's own (ci, s2s).
+// One source per provider, first wins: an extension can never shadow the daemon's own (ci, s2s, phone).
 export const automationCatalog = async (services: ExtensionHost): Promise<AutomationCatalog> => {
     const installed = await installedExtensions(services);
     const kinds = declaredKindsOf(installed);
@@ -135,7 +137,7 @@ export const automationCatalog = async (services: ExtensionHost): Promise<Automa
     // chores, the agent-work review and the dreaming session the maintenance extension's, failing CI the pipelines
     // extension's, the release watches and the linked-sandboxes digest the connectors extension's, a page watch the
     // automations extension's, bug reports the issues extension's and the Visitor chat the visitor-chat extension's
-    // (each with its source, since their moves). The daemon's own sources (CI, s2s) offer none.
+    // (each with its source, since their moves). The daemon's own sources (CI, s2s, phone) offer none.
     const templates: AutomationTemplate[] = [];
     const providers = new Set(sources.map((source) => source.provider));
     const ids = new Set(templates.map((template) => template.id));

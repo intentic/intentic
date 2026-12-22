@@ -627,6 +627,28 @@ sealed class SandboxLogo {
 	data class Glyph(val content: SandboxLogoGlyphInner): SandboxLogo()
 }
 
+/// Generated type representing the anonymous struct variant `Assistant` of the `SandboxAccess` Rust enum
+@Serializable
+data class SandboxAccessAssistantInner (
+	/// That conversation's id, whether or not it has been opened.
+	val conversation: String,
+	/// Something has been said in it. The first message opens it, under this id.
+	val opened: Boolean
+)
+
+/// How much of a sandbox this person has.
+@Serializable
+sealed class SandboxAccess {
+	/// What their role holds: the board and what stands beside it.
+	@Serializable
+	@SerialName("Full")
+	object Full: SandboxAccess()
+	/// Assistant only: the one conversation with their assistant, and nothing else of the sandbox.
+	@Serializable
+	@SerialName("Assistant")
+	data class Assistant(val content: SandboxAccessAssistantInner): SandboxAccess()
+}
+
 @Serializable
 data class SandboxRow (
 	/// The platform's id, what [`Request::OpenSandbox`] names.
@@ -648,7 +670,10 @@ data class SandboxRow (
 	val unfinished: Boolean,
 	/// The logo its owner gave it, drawn where the name's letter would be. Absent for none, and for a picture the
 	/// app cannot draw (an SVG file uploaded before the web's cropper re-encoded every upload), which keeps the letter.
-	val logo: SandboxLogo? = null
+	val logo: SandboxLogo? = null,
+	/// What this person may do there as the sandbox itself last said it, which picks the app's shell. Absent until it
+	/// has: only a guest's is worth waiting for, since nobody above one has their assistant and nothing else.
+	val access: SandboxAccess? = null
 )
 
 /// What waits in a sandbox other than the open one (redesign area 2), as the web's Home reads it.

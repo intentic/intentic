@@ -17,7 +17,7 @@ import { t } from "../i18n.js";
 const props = defineProps<{
     automation: AutomationSummary;
     triggerLabel: string;
-    // Where a fire goes when it is not a new agent ("Continues …", "Notifies you"); undefined for a new agent.
+    // Where a fire goes when it is not a new agent ("Continues …", "Your assistant", "Notifies you"); undefined for a new agent.
     targetPhrase: string | undefined;
     spent: boolean;
 }>();

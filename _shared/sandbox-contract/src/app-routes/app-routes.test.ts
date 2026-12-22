@@ -1,5 +1,5 @@
 import { fillPattern, matchPattern } from "./patterns.js";
-import { page, PAGE_PATTERNS, type PageLink, withExtras } from "./app-pages.js";
+import { page, PAGE_PATTERNS, type PageLink, type PageName, withExtras } from "./app-pages.js";
 import { floatingPath, homePath, insidePath, localPath, parseAppPath, parseFloatingPath, topPath } from "./paths.js";
 import { legacyPathOf, legacySandbox, legacyTarget } from "./legacy.js";
 
@@ -87,6 +87,8 @@ describe(`reading an address back`, () => {
         page.browsers(),
         page.browsers(`app:shop/web`),
         page.devices(),
+        page.phones(),
+        page.phones(`pixel`),
         page.capabilities(),
         page.capabilities(`github`),
         page.extension(`pipelines`),
@@ -180,5 +182,31 @@ describe(`the addresses from before frames`, () => {
         expect(legacyPathOf(page.agentPage(`c1`, `p9`))).toBe(`/agents/c1/pages/p9`);
         expect(legacyPathOf(page.agent(`c1`, { query: { view: `changes` } }), SB)).toBe(`/agents/c1?view=changes&sandbox=${SB}`);
         expect(legacyPathOf(page.menu())).toBe(`/menu`);
+    });
+
+    // One of every page, by name, so a page added later is asked for here too: a push names its page in this form, and
+    // one that did not read back opened Home (a phone's requests, 2026-12-22).
+    const EVERY: Readonly<Record<PageName, PageLink>> = {
+        chat: page.chat(),
+        agents: page.agents(),
+        agent: page.agent(`c1`),
+        agentPage: page.agentPage(`c1`, `p9`),
+        workspace: page.workspace(`src/a.ts`),
+        browsers: page.browsers(`desktop`),
+        devices: page.devices(),
+        phones: page.phones(`pixel`),
+        messages: page.messages(`sam`),
+        capabilities: page.capabilities(`github`),
+        extension: page.extension(`asks`),
+        sandboxSettings: page.sandboxSettings(`models`),
+        terminal: page.terminal(),
+        menu: page.menu(),
+        account: page.account(`appearance`),
+        deletedSandboxes: page.deletedSandboxes(),
+    };
+    it.each(Object.entries(EVERY))(`reads what it wrote for %s back as that page`, (_name, link) => {
+        const read = legacyTarget(legacyPathOf(link));
+        expect(read?.link.page).toBe(link.page);
+        expect(insidePath(SB, read!.link)).toBe(insidePath(SB, link));
     });
 });

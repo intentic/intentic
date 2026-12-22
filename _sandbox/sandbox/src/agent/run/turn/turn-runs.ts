@@ -32,7 +32,7 @@ export interface TurnObserver {
     // Agent waits on the user on any card it can park on, named by its request id; may fire several times.
     readonly awaiting: (kind: ParkKind, requestId: string) => void;
     // Run ended, exactly once; `error` only for a real failure, a /agent/stop abort settles as a clean "done".
-    readonly settled: (outcome: { readonly ok: boolean; readonly error?: string }) => void;
+    readonly settled: (outcome: { readonly ok: boolean; readonly error?: string }, closing: string) => void;
 }
 
 // The card a frame parks the turn on: every frame of a parking kind names the request it waits on.
@@ -378,6 +378,12 @@ const newRun = (opening: RunOptions["opening"]): TurnRun => {
     return new TurnRun(opening?.(startedAt) ?? [], startedAt);
 };
 
+// The conversation's pulse while it is still this run's: a turn started since keeps its own.
+const pulseOfRun = (conversationId: string, run: TurnRun): ReturnType<typeof turnPulseOf> => {
+    const pulse = turnPulseOf(conversationId);
+    return pulse?.run === run.id ? pulse : undefined;
+};
+
 // Starts a detached run for the conversation's turn, or names why not: one is live, or it is archived, which leaves no
 // run behind. A thrown turn folds into the transcript as an error, so followers see it settle.
 export function startTurnRun(
@@ -562,8 +568,7 @@ export function startTurnRun(
                 // Whatever the journal answered, so what waits on the record is never held for good.
                 run.recordedNow();
             }
-            const pulse = turnPulseOf(input.conversationId);
-            const ours = pulse?.run === run.id ? pulse : undefined;
+            const ours = pulseOfRun(input.conversationId, run);
             deps.logger?.info(
                 {
                     conversationId: input.conversationId,
@@ -577,8 +582,9 @@ export function startTurnRun(
                 },
                 "turn ended",
             );
-            tell((target) => target.settled(failure === undefined ? { ok: true } : { ok: false, error: failure }));
-            deps.events.publish("run.settled", settledOf(input, run.rows, { run: run.id, failure, stopped, rerun }));
+            const settled = settledOf(input, run.rows, { run: run.id, failure, stopped, rerun });
+            tell((target) => target.settled(failure === undefined ? { ok: true } : { ok: false, error: failure }, settled.closing));
+            deps.events.publish("run.settled", settled);
         }
     })();
     return run;

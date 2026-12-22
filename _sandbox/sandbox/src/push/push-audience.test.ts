@@ -1,7 +1,9 @@
+import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { childActor } from "../auth/principal.js";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import { conversationEntry } from "../conversations/registry/agents-store.testing.js";
-import { askedAudience, automationAudience, finishedAudience, OPERATORS } from "./push-audience.js";
+import { askedAudience, automationAudience, finishedAudience, notifyTurnFinished, OPERATORS } from "./push-audience.js";
 
 // A conversation's news is for the people who took part in it, as much of it as each asked for; a subagent's ending is
 // the conversation it reports to's to judge; a card down a family waits on the people at its top.
@@ -71,4 +73,42 @@ test("an automation's notices go to whoever made it: a person, the people of the
     expect(automationAudience(entryOf, childActor("program"))).toEqual(OPERATORS);
     expect(automationAudience(entryOf, childActor("gone"))).toEqual(OPERATORS);
     expect(automationAudience(entryOf, undefined)).toEqual(OPERATORS);
+});
+
+describe("what an assistant sends its person", () => {
+    const home = homeConversationId("ada@example.com");
+    const spoken = async (finished: Omit<Parameters<typeof notifyTurnFinished>[1], "conversationId" | "outcome"> & { readonly outcome?: { readonly ok: boolean; readonly error?: string } }) => {
+        const sent: PushNotification[] = [];
+        await notifyTurnFinished(
+            {
+                agents: { entry: (id) => (id === home ? conversationEntry({ id: home, identity: { home: true }, social: { owner: ADA, reactions: [] } }) : undefined) },
+                pushSender: {
+                    notifyIfAway: async (notification) => {
+                        sent.push(notification);
+                        return { delivered: 1, failed: 0 };
+                    },
+                },
+            },
+            { conversationId: home, outcome: { ok: true }, ...finished },
+        );
+        return sent;
+    };
+    const signal = { prompt: "Watch fired", speaker: { kind: "sandbox", source: "automation:scrolling" } } as const;
+
+    test("its own words, as any chat's, whoever it answered", async () => {
+        expect(await spoken({ ...signal, closing: "**Twenty minutes** of videos.\n\n- Want a break?" })).toMatchObject([
+            { title: "Your assistant", body: "Twenty minutes of videos. Want a break?" },
+        ]);
+        expect(await spoken({ prompt: "What is on today?", speaker: { kind: "person", email: "ada@example.com" }, closing: "Two lessons." })).toMatchObject([{ body: "Two lessons." }]);
+    });
+
+    test("nothing when it was told something it had nothing to say about", async () => {
+        expect(await spoken({ ...signal, closing: "Nothing to say." })).toEqual([]);
+        expect(await spoken({ ...signal, closing: "" })).toEqual([]);
+    });
+
+    test("a turn that failed says so, and a person's own that said nothing still finished", async () => {
+        expect(await spoken({ ...signal, outcome: { ok: false, error: "out of allowance" } })).toMatchObject([{ title: "Turn failed" }]);
+        expect(await spoken({ prompt: "Tidy up", speaker: { kind: "person", email: "ada@example.com" }, closing: "" })).toMatchObject([{ title: "Turn finished", body: "Tidy up" }]);
+    });
 });

@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed, type ComputedRef, type Ref } from "vue";
 import { automationsAttention, automationsQuery } from "./attention";
 import { host } from "./host";
+import { t } from "./i18n.js";
 
 // Who has written to a listener source, admitted or not, for the sender rules picker: offered by name, stored by id.
 // Fetched only while a form on that source is open, and re-read on open rather than pushed: the daemon writes this on
@@ -77,6 +78,27 @@ export function useConversations(enabled: Ref<boolean>) {
         fetched: computed(() => query.isFetched.value),
         // What to call one: its title, else its id, which is also what an archived or deleted one is left with.
         titleOf: (id: string): string => conversations.value.find((conversation) => conversation.id === id)?.title ?? id,
+    };
+}
+
+// The people whose assistants an automation can wake, the sandbox's owner first, and what to call one's: the reader's own is
+// known only for the owner, since nothing tells an extension who is reading but their tier. The roster is Full access's to
+// read; for anyone below, an assistant is named by the address the automation holds.
+const NO_PEOPLE: readonly string[] = [];
+
+export function useAssistants(enabled: Ref<boolean>) {
+    const api = host();
+    const { query } = api.sandbox.query({
+        queryKey: api.sandbox.readKey(`members.list`),
+        queryFn: () => api.sandbox.rpc.members.list(),
+        select: (roster): readonly string[] => [...new Set([...(roster.owner === undefined ? [] : [roster.owner]), ...roster.members.map((member) => member.email)])],
+        enabled: computed(() => enabled.value && (api.sandbox.tier() === `owner` || api.sandbox.tier() === `maintainer`)),
+    });
+    const people = computed<readonly string[]>(() => query.data.value ?? NO_PEOPLE);
+    return {
+        people,
+        assistantOf: (person: string): string =>
+            api.sandbox.tier() === `owner` && person === people.value[0] ? t(`axes.yourAssistant`) : t(`axes.assistantOf`, { person }),
     };
 }
 

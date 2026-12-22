@@ -4,8 +4,8 @@ import { CEILING_SWITCHES, type ToolCeiling } from "@intentic/sandbox-contract/s
 import { BrandMark, Picker } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import MultiPick from "../pick/MultiPick.vue";
-import type { PickSection } from "../pick/multiPick";
+import MultiPick from "../../../../components/pick/MultiPick.vue";
+import type { PickSection } from "../../../../components/pick/multiPick";
 import { ceilingExtensions } from "./extensionCeiling";
 // `installed` is the sandbox's extension inventory (useExtensions), which the extensions row offers from.
 const {

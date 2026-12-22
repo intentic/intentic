@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AccessProfileSchema } from "./access-profiles.js";
 import { PRESET_GROUPS, type PresetGroup, PresetGroupSchema } from "./compliance.js";
 import { AiAccountKeySchema } from "./members.js";
+import { PhoneRuleSchema } from "./phone-rules.js";
 import { SealModeSchema } from "./seal.js";
 import { ToolCeilingSchema } from "./tool-ceiling.js";
 
@@ -90,6 +91,9 @@ export const OrgPolicyRulesSchema = z.object({
     // Private conversations (seal.ts): the house rule every bound sandbox holds, and whether opening one without asking
     // needs a second person. Optional like the rest: a policy stored before it fixes neither.
     conversations: OrgConversationsSchema.optional().describe("Who reads whose conversations in every bound sandbox, and how one is opened without asking."),
+    // Held on every phone whose rules a bound sandbox keeps, beside the phone's own and changed by nobody there
+    // (phone-rules.ts). A phone the sandbox does not manage holds them as far as its user leaves them on.
+    phoneRules: z.array(PhoneRuleSchema).max(20).optional().describe("Phone rules every phone of a bound sandbox holds as well as its own."),
 });
 export type OrgPolicyRules = z.infer<typeof OrgPolicyRulesSchema>;
 

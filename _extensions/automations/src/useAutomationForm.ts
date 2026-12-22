@@ -1,7 +1,6 @@
 import type {
     Automation,
     AutomationSummary,
-    AutomationTarget,
     AutomationTemplate,
     FireOn,
     SenderRule,
@@ -23,6 +22,7 @@ import {
 import { unwatchedPick, VISITOR_CHAT_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { asZone, type Zone } from "@intentic/sandbox-contract/time";
 import { computed, type ComputedRef, reactive, shallowRef, watch } from "vue";
+import { standingTarget, type TargetKind, targetDraftOf, targetKindsOf, targetOf } from "./automationTarget";
 import { type AvailableSource, listenerSourceOf } from "./catalog";
 import { withoutRung } from "./properties/automationWrites";
 import { cronOf, defaultSchedule, instantOf, localInputOf, parseCron, previewOf } from "./cronSchedule";
@@ -37,8 +37,6 @@ export type TriggerKind = `schedule` | `once` | `event` | `listener` | `workspac
 // What decides, without a model, whether a fire goes ahead: nothing, the owner's own command, a page, or a watch kind an
 // extension declares, by its id. One choice, since the daemon refuses a guard beside a source.
 export type ConditionKind = `none` | `guard` | `url` | string;
-// What a passing check sets off; `agent` is what every automation did before it had a choice.
-export type TargetKind = AutomationTarget[`kind`];
 
 // Why a typed pattern does not compile, the one thing the daemon refuses a page's `select` for; undefined when it does.
 const patternProblem = (pattern: string): string | undefined => {
@@ -158,11 +156,7 @@ export function useAutomationForm(
         // Retirement: switched off as it fires, or at an end date, as a `datetime-local` box reads it (blank is none).
         stopAfterFirst: false,
         expiresAt: ``,
-        target: `agent` as TargetKind,
-        conversationId: ``,
-        // An extension's own target (`kind: extension`): set only by that extension, kept as loaded, never offered.
-        extension: ``,
-        handler: ``,
+        ...targetDraftOf(undefined),
         // One line on what it watches for; a notification's title and what a woken conversation reads it as.
         note: ``,
         group: ``,
@@ -296,9 +290,9 @@ export function useAutomationForm(
 
     /* ---- the check, what it sets off, and when it stops ---- */
 
-    // A listener answers whoever wrote, so it only ever starts an agent: the daemon refuses any other target there.
-    const targetsOffered = computed(() => form.kind !== `listener`);
-    const effectiveTarget = computed<TargetKind>(() => (targetsOffered.value ? form.target : `agent`));
+    const targetKinds = computed(() => targetKindsOf({ listens: form.kind === `listener`, unanswered: listenerSource.value.unanswered === true }));
+    const targetsOffered = computed(() => targetKinds.value.length > 1);
+    const effectiveTarget = computed<TargetKind>(() => standingTarget(form.target, targetKinds.value));
     // Only a new agent runs on a rung of its own: a conversation runs on its own model, a notification on none.
     const startsAgent = computed(() => effectiveTarget.value === `agent`);
     // A one-time wake retires itself as it fires, so neither way of retiring one means anything there.
@@ -371,6 +365,9 @@ export function useAutomationForm(
 
     const conversationError = computed<string | undefined>(() =>
         effectiveTarget.value === `conversation` && form.conversationId.trim() === `` ? t(`useAutomationForm.pickConversation`) : undefined,
+    );
+    const memberError = computed<string | undefined>(() =>
+        effectiveTarget.value === `assistant` && form.member === `` ? t(`useAutomationForm.pickAssistant`) : undefined,
     );
 
     /* ---- the prompt follows the trigger ---- */
@@ -480,6 +477,7 @@ export function useAutomationForm(
             conditionError.value === undefined &&
             expiresError.value === undefined &&
             conversationError.value === undefined &&
+            memberError.value === undefined &&
             (form.kind !== `schedule` || (cronPreview.value !== undefined && `runs` in cronPreview.value)),
     );
 
@@ -500,10 +498,7 @@ export function useAutomationForm(
             fireOn: `pass`,
             stopAfterFirst: false,
             expiresAt: ``,
-            target: `agent`,
-            conversationId: ``,
-            extension: ``,
-            handler: ``,
+            ...targetDraftOf(undefined),
             note: ``,
             group: ``,
             prompt: ``,
@@ -557,14 +552,6 @@ export function useAutomationForm(
         }
     };
 
-    // What a passing check sets off, the inverse of `targetOf`; absent is a new agent.
-    const loadTarget = (target: AutomationTarget | undefined): void => {
-        form.target = target?.kind ?? `agent`;
-        form.conversationId = target?.kind === `conversation` ? target.conversationId : ``;
-        form.extension = target?.kind === `extension` ? target.extension : ``;
-        form.handler = target?.kind === `extension` ? target.handler : ``;
-    };
-
     // Prefills only the fields a template carries; everything else resets first, so picking twice can't accumulate
     // state, and a template switch replaces the condition with the new template's own (or none). `chore` is carried,
     // not inferred: a schedule trigger alone can't tell a dependency sweep from an external poll. A template's `note` is
@@ -576,7 +563,7 @@ export function useAutomationForm(
         loadCondition(template);
         form.fireOn = template.fireOn ?? `pass`;
         form.stopAfterFirst = template.until === `first-fire`;
-        loadTarget(template.target);
+        Object.assign(form, targetDraftOf(template.target));
         form.holdForSeconds = template.holdForSeconds ?? 0;
         form.prompt = template.prompt;
         form.chore = template.chore === true;
@@ -644,7 +631,7 @@ export function useAutomationForm(
         form.fireOn = automation.fireOn ?? `pass`;
         form.stopAfterFirst = automation.until === `first-fire`;
         form.expiresAt = automation.expiresAt === undefined ? `` : localInputOf(automation.expiresAt);
-        loadTarget(automation.target);
+        Object.assign(form, targetDraftOf(automation.target));
         form.note = boxOf(automation.note);
         form.group = boxOf(automation.group);
         form.prompt = automation.prompt;
@@ -753,21 +740,6 @@ export function useAutomationForm(
         }
     };
 
-    // What a passing check sets off, as stored: absent for a new agent, the default and a listener's only choice.
-    const targetOf = (): AutomationTarget | undefined => {
-        switch (effectiveTarget.value) {
-            case `agent`:
-                return undefined;
-            case `conversation`:
-                return { kind: `conversation`, conversationId: form.conversationId.trim() };
-            case `notify`:
-                return { kind: `notify` };
-            // Kept as loaded: only the extension itself points an automation at its code (the daemon refuses anyone else).
-            case `extension`:
-                return { kind: `extension`, extension: form.extension, handler: form.handler };
-        }
-    };
-
     // The end date as stored. The box reads to the minute, so an untouched one keeps the exact instant it was loaded
     // with rather than the minute it rounds to: an agent's "in a week" is rarely on a minute.
     const expiresAtOf = (): number | undefined => {
@@ -807,7 +779,7 @@ export function useAutomationForm(
         } else {
             automation.expiresAt = ends;
         }
-        const target = targetOf();
+        const target = targetOf(effectiveTarget.value, form);
         if (target === undefined) {
             delete automation.target;
         } else {
@@ -933,6 +905,7 @@ export function useAutomationForm(
         onceError,
         // the check, its target, its retirement
         targetsOffered,
+        targetKinds,
         effectiveTarget,
         startsAgent,
         ownModels,
@@ -943,6 +916,7 @@ export function useAutomationForm(
         expiresAt,
         expiresError,
         conversationError,
+        memberError,
         valid,
         // directions
         reset,

@@ -4,6 +4,8 @@ import dev.intentic.app.core.BarCounts
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.LinkState
+import dev.intentic.app.core.SandboxAccess
+import dev.intentic.app.core.SandboxAccessAssistantInner
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SandboxWaiting
 import dev.intentic.app.core.SessionState
@@ -25,8 +27,25 @@ data class Snapshot(
     // Redesign area 3 (shell): the bottom bar's counts per sandbox, and what waits in the sandboxes not open.
     val counts: Map<String, BarCounts> = emptyMap(),
     val waiting: List<SandboxWaiting> = emptyList(),
+    /** The core has said this account's sandboxes, which it does a moment after who is signed in. */
+    val listed: Boolean = false,
 ) {
     val openSandbox: SandboxRow? get() = sandboxes.firstOrNull { it.id == open }
+
+    /** The conversation the open sandbox comes down to for somebody whose access there is their assistant only. */
+    val assistant: SandboxAccessAssistantInner? get() = assistantOf(openSandbox)
+
+    /** Someone is signed in and the sandbox to open is known, or known to be none: which shell to show can be told. */
+    val settled: Boolean get() = session is SessionState.SignedIn && listed && (open != null || sandboxes.isEmpty())
+
+    /** Which shell the open sandbox gets. */
+    val face: Face
+        get() = when {
+            assistant != null -> Face.ASSISTANT
+            // Only a guest can have their assistant and nothing else, so only a guest waits for the sandbox to say.
+            openSandbox?.let { it.access == null && it.role == GUEST } == true -> Face.UNKNOWN
+            else -> Face.WHOLE
+        }
 
     /** The open sandbox's cards, or null before the core has said any. */
     val board: List<BoardCard>? get() = open?.let(boards::get)
@@ -41,8 +60,9 @@ data class Snapshot(
             // Signing out forgets every account's state, so nothing of one account is shown to the next.
             is Event.Session ->
                 if (event.content.state is SessionState.SignedOut) Snapshot(session = event.content.state)
-                else copy(session = event.content.state)
-            is Event.Sandboxes -> copy(sandboxes = event.content.sandboxes, open = event.content.open)
+                // What was listed while nobody was signed in is no account's: that there is nothing.
+                else copy(session = event.content.state, listed = listed && (session is SessionState.SignedIn || sandboxes.isNotEmpty()))
+            is Event.Sandboxes -> copy(sandboxes = event.content.sandboxes, open = event.content.open, listed = true)
             is Event.Board -> copy(boards = boards + (event.content.sandbox to event.content.cards))
             is Event.Link -> copy(links = links + (event.content.sandbox to event.content.state))
             is Event.Counts -> copy(counts = counts + (event.content.sandbox to event.content.counts))
@@ -50,4 +70,22 @@ data class Snapshot(
             // Replies and conversation rows are not state: Calls and the conversation screen take those.
             else -> this
         }
+
+    companion object {
+        private const val GUEST = "guest"
+
+        fun assistantOf(sandbox: SandboxRow?): SandboxAccessAssistantInner? = (sandbox?.access as? SandboxAccess.Assistant)?.content
+    }
+}
+
+/** What the app looks like on a sandbox, by what the person may do there. */
+enum class Face {
+    /** The board, the web tabs and More (`shell/Shell.kt`). */
+    WHOLE,
+
+    /** The one conversation with their assistant (`shell/AssistantShell.kt`). */
+    ASSISTANT,
+
+    /** Either, once the sandbox has said which: the first time it is opened, before it answers. */
+    UNKNOWN,
 }

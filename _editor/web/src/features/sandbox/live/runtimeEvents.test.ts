@@ -77,7 +77,17 @@ it(`refreshes a device's roster, the fleet and the sync state from one hosts fra
 
 it(`refreshes the browser, phone and runner rosters on their own domains`, () => {
     applySystemEvent({ kind: `runtimeChanged`, domains: [`webext`, `phones`, `runners`] }, SANDBOX);
-    expect(invalidated).toEqual([[`capabilities`], [`capabilities.list`], [`hub.state`], [`webext`], [`phones`], [`runners`]]);
+    expect(invalidated).toEqual([
+        [`capabilities`],
+        [`capabilities.list`],
+        [`hub.state`],
+        [`webext`],
+        [`phones`],
+        // A phone's rules, what waits on them and what it reported move with the phone.
+        [`phoneRules.list`],
+        [`phoneRules.signals`],
+        [`runners`],
+    ]);
 });
 
 it(`asks nothing of a domain this build does not know`, () => {

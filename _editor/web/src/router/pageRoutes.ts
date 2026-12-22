@@ -112,6 +112,9 @@ const SANDBOX_VIEWS = {
             heldView((await import(`../features/sandbox/devices/DevicesView.vue`)).default, () => t(`sandbox.words.devicesSection`), `capabilities.list`),
         ),
     },
+    // A paired phone's rules, for whoever manages it and for whoever carries it, who may be a guest with a home and nothing
+    // else (guestPaths.ts), so held for nobody: the daemon answers each reader about their own phones alone.
+    phones: { title: () => t(`phoneRules.page.title`), component: asyncView(() => import(`../features/phones/PhonesView.vue`)) },
     // The contacts and the conversation with one of them (`messages/<contact>`), a messenger beside the agents: its contact
     // list is the split's index, the conversation its document.
     messages: { title: () => t(`sandbox.messages.view.title`), component: asyncView(() => import(`../features/messages/MessagesView.vue`)) },

@@ -12,7 +12,7 @@ import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js
 import { onSettingsFileChange } from "../settings/settings-store.js";
 import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { onMachineWoke } from "../system/resources/loop/loop-watchdog.js";
-import { expireAutomation } from "./watch/fire-targets.js";
+import { expireAutomation } from "./watch/automation-end.js";
 import { forgetHeldWake } from "./durable/fire-admission.js";
 import { withdrawApprovalPush } from "./held-wake-answers.js";
 import { noteUsage } from "../product-usage/usage-tally.js";

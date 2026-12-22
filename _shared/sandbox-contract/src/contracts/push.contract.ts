@@ -32,6 +32,7 @@ export const pushContract = {
             summary: "What a device needs to subscribe",
             description: "The public key and settings a browser or app needs before it can register for notifications from this sandbox.",
         })
+        .meta({ guest: true })
         .input(PushConfigQuerySchema)
         .output(PushConfigSchema),
     subscribe: pushRoute
@@ -42,8 +43,9 @@ export const pushContract = {
             description:
                 "Registers one device. The sandbox only interrupts you on the three moments where attention is genuinely wanted: a turn has finished, the agent is stuck on a question, and something is waiting for approval.",
         })
-        // A member's own device notifications.
-        .meta({ floor: "collaborator" })
+        // A member's own device notifications. A guest's too: somebody whose only access is their assistant hears of it on
+        // their phone or not at all. The handler holds a guest's device to a push service's address and to being theirs.
+        .meta({ floor: "collaborator", guest: true })
         .input(PushChannelSchema)
         .output(OkSchema),
     unsubscribe: pushRoute
@@ -53,7 +55,7 @@ export const pushContract = {
             summary: "Stop notifying a device",
             description: "Removes one registered device. Others keep receiving.",
         })
-        .meta({ floor: "collaborator" })
+        .meta({ floor: "collaborator", guest: true })
         .input(PushChannelIdSchema)
         .output(OkSchema),
     test: pushRoute
@@ -64,7 +66,7 @@ export const pushContract = {
             description:
                 "Proves the whole chain end to end. Worth having, because there are four separate places a notification can be lost that nobody can inspect from the outside: the device's permission, its registration, the sandbox's key, and the delivery service.",
         })
-        .meta({ floor: "collaborator" })
+        .meta({ floor: "collaborator", guest: true })
         .output(PushTestSchema),
     // A read at the default viewer floor: the gate is the recipient check in the handler, which answers only what was sent
     // to the caller's own devices, and answers not found for everything else.
@@ -76,6 +78,7 @@ export const pushContract = {
             description:
                 "The notification this sandbox last sent to your devices under a tag: its words, where it points, and when it went. For a native app whose push carries only the tag, so the words never pass through the push service. Not found once it is no longer kept (the newest 200 tags for a day, never across a restart) and for a tag none of your devices was sent.",
         })
+        .meta({ guest: true })
         .input(PushSentQuerySchema)
         .output(PushSentNotificationSchema),
 };

@@ -178,15 +178,18 @@
         },
         "targetAgent": "Neuer Agent",
         "targetConversation": "Eine Unterhaltung fortsetzen",
+        "targetAssistant": "Einem Assistenten sagen",
         "targetNotify": "Nur benachrichtigen",
         "targetCaption": {
             "agent": "Ein neuer Agent startet mit dem Prompt unten und dem, was die Prüfung gesehen hat.",
             "conversation": "Die Unterhaltung macht dort weiter, wo sie aufgehört hat, und erfährt, was die Prüfung gesehen hat, sowie den Prompt unten. Sie läuft auf ihrem eigenen Modell.",
+            "assistant": "Der eigene Assistent einer Person erfährt, was die Prüfung sah, und den Prompt unten. Seine Antwort erreicht ihre Geräte.",
             "notify": "Kein Modell läuft: Ihre Geräte bekommen eine Benachrichtigung mit dem, was die Prüfung gesehen hat, oder mit dem Text unten, wenn sie nichts gesehen hat.",
             "extension": "Kein Modell läuft: Der eigene Code der Erweiterung wird über den von ihr registrierten Handler geweckt. Nur diese Erweiterung kann eine Automatisierung auf sich selbst richten."
         },
         "pickConversation": "Unterhaltung wählen",
         "conversationToContinue": "Fortzusetzende Unterhaltung",
+        "whoseAssistant": "Wessen Assistent",
         "notOnBoard": "archiviert oder weg",
         "whatConversationIsTold": "Was der Unterhaltung gesagt wird.",
         "whatNotificationSays": "Was die Benachrichtigung sagt.",
@@ -355,6 +358,7 @@
         "pickEndDate": "Wählen Sie Enddatum und -uhrzeit oder leeren Sie das Feld.",
         "endPassed": "Dieses Enddatum ist schon vorbei.",
         "pickConversation": "Wählen Sie die fortzusetzende Unterhaltung.",
+        "pickAssistant": "Wählen Sie, wessen Assistenten es weckt.",
         "kindUnknown": "Keine Erweiterung hier prüft mehr {kind}-Beobachtungen: Installiere oder aktiviere die passende, oder wähle eine andere Bedingung."
     },
     "cronSchedule": {
@@ -591,6 +595,7 @@
     },
     "thenProperty": {
         "conversation": "Setzt eine Unterhaltung fort",
+        "assistant": "Sagt es einem Assistenten",
         "pickConversation": "Unterhaltung zum Fortsetzen wählen",
         "change": "Ändern, was es auslöst: {now}"
     },
@@ -624,6 +629,8 @@
         "runs": "Führt aus",
         "lasts": "Dauer",
         "agent": "Einen neuen Agenten",
+        "yourAssistant": "Ihr Assistent",
+        "assistantOf": "Assistent von {person}",
         "once": "Einmal",
         "forever": "Für immer",
         "untilFires": "Bis es auslöst",

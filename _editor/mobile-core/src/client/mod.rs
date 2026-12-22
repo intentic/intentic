@@ -2,6 +2,7 @@
 //! learns in the store and says it as whole-state events, store first, so a cold start shows the last board before
 //! any network answers.
 
+mod access;
 mod act;
 mod asks;
 mod board;
@@ -22,7 +23,9 @@ mod title;
 mod waiting;
 mod wallet;
 
-use crate::bridge::{Config, Event, Outcome, Placement, Request, SandboxRow, SessionState};
+use crate::bridge::{
+    Config, Event, Outcome, Placement, Request, SandboxAccess, SandboxRow, SessionState,
+};
 use crate::conversation::Conversation;
 use crate::net::Auth;
 use crate::net::Http;
@@ -67,8 +70,9 @@ fn failed(error: SessionError) -> Outcome {
 }
 
 /// One sandbox as the switcher draws it: its tier, where it runs (the web's `placement.ts`, from what the platform
-/// lists), whether it is someone else's, and whether its machine sleeps.
-fn sandbox_row(sandbox: &SandboxSummary) -> SandboxRow {
+/// lists), whether it is someone else's, and whether its machine sleeps; and what its daemon last said this person may
+/// do there (access.rs).
+fn sandbox_row(sandbox: &SandboxSummary, access: Option<SandboxAccess>) -> SandboxRow {
     let tier = sandbox.tier();
     let owner = tier == crate::wire::session::MemberTier::Owner;
     let hosted_state = sandbox
@@ -103,6 +107,7 @@ fn sandbox_row(sandbox: &SandboxSummary) -> SandboxRow {
         // Never checked in, on a row of the reader's own (`unfinishedSandboxes`): its setup was left unfinished.
         unfinished: owner && sandbox.last_seen_at.is_none(),
         logo: logo::logo(sandbox.image.as_deref()),
+        access,
     }
 }
 
@@ -206,7 +211,9 @@ impl Client {
         let Ok(mut open) = self.conversations.lock() else {
             return;
         };
-        if open.contains_key(&agent) {
+        if let Some(held) = open.get(&agent) {
+            // A screen made again (a new look, a rotation) goes on with the conversation it had, from the rows it has.
+            conversations::said_again(self, &agent, &held.rows);
             return;
         }
         // The board knows whether a run is going; until it says, try attaching once.
@@ -709,6 +716,8 @@ impl Client {
     async fn after_sign_in(&'static self) {
         if let Err(error) = self.refresh_sandboxes().await {
             log::info!("sandboxes: {error}");
+            // Said all the same: the app waits for the list before it shows a shell, and this is the list it has.
+            self.say_sandboxes(&*self.state.lock().await);
         }
         let next = {
             let state = self.state.lock().await;
@@ -846,7 +855,11 @@ impl Client {
     }
 
     fn say_sandboxes(&self, state: &State) {
-        let sandboxes = state.sandboxes.iter().map(sandbox_row).collect();
+        let sandboxes = state
+            .sandboxes
+            .iter()
+            .map(|sandbox| sandbox_row(sandbox, self.access(&sandbox.id)))
+            .collect();
         self.emit(Event::Sandboxes {
             sandboxes,
             open: state.open.clone(),
@@ -878,6 +891,7 @@ impl Client {
     /// attention moved (asks.rs).
     fn board_changed(&'static self, sandbox: &str, agents: &[AgentSummary]) {
         self.stored(|store| store.put_json(&board_key(sandbox), &agents));
+        self.assistant_opened(sandbox, agents);
         self.follow_asks(sandbox, agents);
         self.say_board(sandbox, agents);
         self.runs_changed(agents);

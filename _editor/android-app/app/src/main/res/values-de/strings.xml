@@ -611,4 +611,8 @@
     <string name="shared_connected">Verbunden</string>
     <string name="agents_child_rows_paused">Pausiert</string>
     <string name="settings_access_map_state_asleep">Schläft</string>
+    <string name="agents_session_kind_home">Ihr Assistent</string>
+    <string name="chat_chat_pane_plain_start_conversation">Beginne ein Gespräch mit deinem Assistenten.</string>
+    <string name="home_loading">Ihr Assistent wird geöffnet…</string>
+    <string name="phone_rules_page_yours">Ihr Telefon</string>
 </resources>

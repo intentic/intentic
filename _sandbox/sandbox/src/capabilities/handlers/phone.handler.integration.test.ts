@@ -16,7 +16,7 @@ import { phoneHandler } from "./phone.handler.js";
 const EXTENSIONS_DIR = join(repoRoot(import.meta.url), "_extensions");
 
 // A ctx exposing only what phoneHandler touches, with the enrollment, socket and wake channel each set by the test.
-const tempCtx = (state: { enrolled?: boolean; online?: boolean; wake?: "ready" | "register" | "none" } = {}) => {
+const tempCtx = (state: { enrolled?: boolean; online?: boolean; wake?: "ready" | "register" | "none"; stays?: string } = {}) => {
     const root = mkdtempSync(join(tmpdir(), "phone-cap-"));
     const forgotten: string[] = [];
     const ctx = {
@@ -33,6 +33,7 @@ const tempCtx = (state: { enrolled?: boolean; online?: boolean; wake?: "ready" |
             disconnect: () => {},
         },
         phoneWake: { state: async () => state.wake ?? "none", forget: async (id: string) => void forgotten.push(id), rekey: async () => {} },
+        phoneRules: { staysFor: async () => state.stays, forget: async (id: string) => void forgotten.push(`${id}'s rules`), rekey: async () => {} },
     } as unknown as CapabilityCtx;
     return { ctx, root, forgotten };
 };
@@ -87,11 +88,20 @@ test("a paired phone reads active when it is connected or the sandbox can wake i
     }
 });
 
-test("removing a phone revokes it and forgets the channel that could wake it", async () => {
+test("removing a phone revokes it and forgets the channel that could wake it and what it was held to", async () => {
     const { ctx, forgotten } = tempCtx({ enrolled: true });
     await drain(phoneHandler.apply(ctx, "my-pixel", pixel.config));
     await phoneHandler.remove?.(ctx, "my-pixel", pixel.config);
-    expect(forgotten).toEqual(["my-pixel"]);
+    expect(forgotten).toEqual(["my-pixel", "my-pixel's rules"]);
+});
+
+// What releases a managed phone is kept with its card: gone, the phone would stay locked with nobody to ask.
+test("a phone managed from here keeps its card, its pairing and its skill until it is let go", async () => {
+    const { ctx, root, forgotten } = tempCtx({ enrolled: true, stays: "Switch Managed off first." });
+    await drain(phoneHandler.apply(ctx, "my-pixel", pixel.config));
+    await expect(phoneHandler.remove?.(ctx, "my-pixel", pixel.config)).rejects.toMatchObject({ code: "CONFLICT", message: "Switch Managed off first." });
+    expect(forgotten).toEqual([]);
+    expect(await readWorkspaceFile(skillPath(root))).toBeDefined();
 });
 
 test("each contributed phone family, an Android phone and a Wear OS watch, names where its app comes from", async () => {

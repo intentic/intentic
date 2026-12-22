@@ -56,6 +56,7 @@ import { pagesContract } from "./contracts/pages.contract.js";
 import { panelsContract } from "./contracts/panels.contract.js";
 import { passkeysContract } from "./contracts/passkeys.contract.js";
 import { peersContract } from "./contracts/peers.contract.js";
+import { phoneRulesContract } from "./contracts/phone-rules.contract.js";
 import { portsContract } from "./contracts/ports.contract.js";
 import { privacyContract } from "./contracts/privacy.contract.js";
 import { providersContract } from "./contracts/providers.contract.js";
@@ -146,6 +147,7 @@ export const sandboxContract: {
     panels: typeof panelsContract;
     passkeys: typeof passkeysContract;
     peers: typeof peersContract;
+    phoneRules: typeof phoneRulesContract;
     ports: typeof portsContract;
     privacy: typeof privacyContract;
     providers: typeof providersContract;
@@ -230,6 +232,7 @@ export const sandboxContract: {
     panels: panelsContract,
     passkeys: passkeysContract,
     peers: peersContract,
+    phoneRules: phoneRulesContract,
     ports: portsContract,
     privacy: privacyContract,
     providers: providersContract,

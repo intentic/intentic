@@ -2,7 +2,7 @@ import { aiAccountKey } from "@intentic/sandbox-contract/schemas/members";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { TranslatorAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { PickEntry, PickOption } from "../pick/multiPick";
+import type { PickEntry, PickOption } from "../../../../components/pick/multiPick";
 
 // THE AI ACCOUNTS A PERSON CAN BE HELD TO, as one list: every account a provider holds, by the key the daemon judges a
 // turn by (sandbox-contract `aiAccountKey`, read at planning by the daemon's agent/run/decide/account-reach.ts), and

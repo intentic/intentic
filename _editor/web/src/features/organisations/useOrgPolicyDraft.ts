@@ -1,6 +1,7 @@
 import type { OrgDetail } from "@intentic/api-contract";
 import { PRESET_GROUPS } from "@intentic/sandbox-contract/schemas/compliance";
 import { ORG_SECTIONS, type OrgPolicyRules, orgPinnedGroups, orgSectionMode } from "@intentic/sandbox-contract/schemas/organisation";
+import type { PhoneRule } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { computed, ref, shallowRef, watch } from "vue";
 
 // A policy draft belongs to the edition it was edited from. Member and sandbox changes also return OrgDetail, so
@@ -14,13 +15,15 @@ export const useOrgPolicyDraft = (org: () => OrgDetail) => {
     const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
     const profiles = ref<OrgPolicyRules[`profiles`]>(copy(base.value.policy.profiles));
     const ceiling = ref<OrgPolicyRules[`ceiling`]>(copy(base.value.policy.ceiling));
+    const phoneRules = ref<readonly PhoneRule[]>(copy(base.value.policy.phoneRules ?? []));
     const dirty = computed(
         () =>
             draft.value.some((row) => row.mode !== orgSectionMode(base.value.policy, row.section)) ||
             pins.value.some((row) => row.pinned !== orgPinnedGroups(base.value.policy).includes(row.group)) ||
             membersOnly.value !== (base.value.policy.membersOnly === true) ||
             JSON.stringify(profiles.value) !== JSON.stringify(base.value.policy.profiles) ||
-            JSON.stringify(ceiling.value) !== JSON.stringify(base.value.policy.ceiling),
+            JSON.stringify(ceiling.value) !== JSON.stringify(base.value.policy.ceiling) ||
+            JSON.stringify(phoneRules.value) !== JSON.stringify(base.value.policy.phoneRules ?? []),
     );
     const rules = computed(() => {
         const sections: OrgPolicyRules[`sections`] = Object.fromEntries(
@@ -30,6 +33,7 @@ export const useOrgPolicyDraft = (org: () => OrgDetail) => {
         return {
             ...(profiles.value !== undefined && { profiles: profiles.value }),
             ...(ceiling.value !== undefined && { ceiling: ceiling.value }),
+            ...(phoneRules.value.length > 0 && { phoneRules: [...phoneRules.value] }),
             sections,
             ...(preset.length > 0 && { preset }),
             ...(membersOnly.value && { membersOnly: true }),
@@ -42,11 +46,12 @@ export const useOrgPolicyDraft = (org: () => OrgDetail) => {
         membersOnly.value = detail.policy.membersOnly === true;
         profiles.value = copy(detail.policy.profiles);
         ceiling.value = copy(detail.policy.ceiling);
+        phoneRules.value = copy(detail.policy.phoneRules ?? []);
     };
     watch(org, (detail) => {
         if (!dirty.value) {
             accept(detail);
         }
     });
-    return { profiles, ceiling, draft, pins, membersOnly, dirty, rules, expectedVersion: computed(() => base.value.policyVersion), accept };
+    return { profiles, ceiling, phoneRules, draft, pins, membersOnly, dirty, rules, expectedVersion: computed(() => base.value.policyVersion), accept };
 };

@@ -12,11 +12,13 @@ await registerExtensionMessages(extensionIdOf(manifest), messages);
 
 const saved = (fields: Partial<Automation>): Automation => ({ id: `a`, trigger: { kind: `schedule`, cron: `0 9 * * *` }, prompt: `p`, enabled: true, ...fields });
 
-test(`what runs names a conversation by its title and says the rest plainly`, () => {
+test(`what runs names a conversation by its title, an assistant by whose it is, and says the rest plainly`, () => {
     const titleOf = (id: string): string => (id === `c1` ? `Weekly review` : id);
-    expect(runsWords(undefined, titleOf)).toBe(`A new agent`);
-    expect(runsWords({ kind: `conversation`, conversationId: `c1` }, titleOf)).toBe(`Continues “Weekly review”`);
-    expect(runsWords({ kind: `notify` }, titleOf)).toBe(`Notifies you`);
+    const assistantOf = (person: string): string => `The assistant of ${person}`;
+    expect(runsWords(undefined, titleOf, assistantOf)).toBe(`A new agent`);
+    expect(runsWords({ kind: `conversation`, conversationId: `c1` }, titleOf, assistantOf)).toBe(`Continues “Weekly review”`);
+    expect(runsWords({ kind: `assistant`, member: `jo@acme.dev` }, titleOf, assistantOf)).toBe(`The assistant of jo@acme.dev`);
+    expect(runsWords({ kind: `notify` }, titleOf, assistantOf)).toBe(`Notifies you`);
 });
 
 test(`how long: once, forever, until it fires, until done, and the latest it lasts`, () => {

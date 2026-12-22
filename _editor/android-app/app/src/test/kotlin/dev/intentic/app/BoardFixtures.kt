@@ -5,6 +5,7 @@ import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.Placement
 import dev.intentic.app.core.Ring
 import dev.intentic.app.core.RingSeal
+import dev.intentic.app.core.SandboxAccess
 import dev.intentic.app.core.SandboxRow
 
 /** A board card with everything the test does not name at rest: an idle card of nobody's, nothing to offer. */
@@ -38,5 +39,5 @@ fun boardCard(
     )
 
 /** A sandbox row of the reader's own, on their own machine. */
-fun sandboxRow(id: String, name: String, role: String = "owner", asleep: Boolean = false): SandboxRow =
-    SandboxRow(id = id, name = name, role = role, asleep = asleep, placement = Placement.Own, shared = role != "owner", unfinished = false)
+fun sandboxRow(id: String, name: String, role: String = "owner", asleep: Boolean = false, access: SandboxAccess? = null): SandboxRow =
+    SandboxRow(id = id, name = name, role = role, asleep = asleep, placement = Placement.Own, shared = role != "owner", unfinished = false, access = access)

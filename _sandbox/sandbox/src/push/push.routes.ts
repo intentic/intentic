@@ -3,8 +3,9 @@ import { pushContract } from "@intentic/sandbox-contract/contracts/push.contract
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
+import { guestMayRegister } from "./guest-channel.js";
 
-export type PushRoutesDeps = Pick<Services, "push" | "pushSender">;
+export type PushRoutesDeps = Pick<Services, "config" | "push" | "pushSender">;
 
 // The device's half of push: read the VAPID public key and this device's registration state, register, unregister, send
 // a test, and read back what a notification said. Every route identifies a device by channelId (a browser's endpoint or
@@ -30,10 +31,19 @@ export const createPushRoutes = (services: PushRoutesDeps) => {
         // Filed under the caller's verified identity, never one the device names, so a notification skips only the
         // devices of the member who is looking.
         subscribe: i.subscribe.handler(async ({ input, context }) => {
+            if (context.identity?.tier === "guest" && !guestMayRegister(input, services.config.platform.url)) {
+                throw new ORPCError("BAD_REQUEST", { message: "That is not an address a browser or the Intentic app is notified at." });
+            }
             await services.push.add(input, context.identity?.email);
             return { ok: true } as const;
         }),
-        unsubscribe: i.unsubscribe.handler(async ({ input }) => {
+        // A device is known by an id only it and this sandbox hold, so naming one is holding it; a guest is held to their
+        // own all the same, and told no different about another's.
+        unsubscribe: i.unsubscribe.handler(async ({ input, context }) => {
+            const guest = context.identity?.tier === "guest" ? context.identity.email.toLowerCase() : undefined;
+            if (guest !== undefined && !(await services.push.list()).some((channel) => channelId(channel) === input.id && channel.member?.toLowerCase() === guest)) {
+                return { ok: true } as const;
+            }
             await services.push.remove(input.id);
             return { ok: true } as const;
         }),

@@ -47,6 +47,7 @@ class DeviceFacts(
             fcmToken = host.wakeToken(),
             features = commonFeatures(form) + host.features,
             form = if (form == Form.WATCH) form.key else null,
+            rules = host.rules?.facts(),
         )
 
     /** The tool families every build answers here: a watch has no folders and no notification access to read with. */

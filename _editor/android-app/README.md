@@ -8,8 +8,26 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   x86_64, in the release profile.
 - **The core's state, kept once.** The core says each part of its state whole (session, sandboxes, board, link),
   once as it boots and again on every change. `state/AppState.kt` listens from before the start and keeps the latest of
-  each, so a screen that opens later still has them. The one activity shows sign-in or the shell from the session, and
-  holds the system's starting window until the first Session event, so neither flashes past the other.
+  each, so a screen that opens later still has them. The one activity shows sign-in or a shell from the session, and
+  holds the system's starting window until the core has said who is signed in and which sandbox is open
+  (`Snapshot.settled`), so no screen flashes past another.
+- **Assistant only is one conversation, not a smaller board** (`shell/AssistantShell.kt`). On a sandbox where the user's
+  access is their assistant and nothing else, the app is that conversation: no board, dock, New agent, Chats sheet or
+  sandbox tools, all of which the sandbox would refuse. The core says which sandboxes those are (`SandboxRow.access`),
+  and `MainActivity` picks the shell from the open one at every state it says, so changing sandbox, a cold start
+  offline, and an access that changes while the app is open all go through one place (`Snapshot.face`). A guest's
+  sandbox that has not said yet shows neither shell, only that it is loading. A user in one sandbox sees no sandbox
+  named; in several, the bar names it and opens the sandbox sheet, without its Add.
+  - It is the conversation every other agent has. `ConversationScreen` is that screen as a view, which
+    `ConversationActivity` holds over the board and this shell holds as its root. What the access cannot use is left
+    out: the composer's model, effort, More, seal, `@` list and the commands that pick them (its `ASSISTANT` form, as
+    the web's composer draws for a guest), the message menu's forks, the dock's Land, Review and way out into a new
+    chat, and a row's links to other conversations and files.
+  - The bar (`AssistantBar.kt`) has one menu: Your phone (the web's `/phones`, where the phone's rules are), Account (the
+    web's `/settings`) and Sign out. Both pages open in the shared WebView.
+  - Before anything was said the conversation is a line of greeting over the composer, and the first message opens it.
+  - A link, a share or a page's offered words that would open another conversation or the New agent sheet come here
+    instead, words and files into the box.
 - **Views built in code.** There are no layout files and no Compose: `ui/Ui.kt` is the vocabulary every screen uses.
   The theme is the platform's Material one, since the app draws its own chrome and so needs no AppCompat.
 - **Three ways in, as on the web.** Google's sheet through Credential Manager asks for an ID token minted for the web
@@ -261,10 +279,17 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   sandbox's answer stood in for. A press that started the app's process took 98 ms from the process's start, 61 ms of
   it in the receiver with the core's start and one real request (answered "signed out" there). `PreviewNotify` posts
   the approved mock's four notifications with the sandbox stood in for. A real FCM message was not tried.
-- **Grouped per sandbox, on two channels, asked for when it matters.** Each sandbox's notifications are one group
+- **What the assistant says is a message, on a channel of its own.** A home conversation's turn is pushed under the tag
+  `turn-home-…` with the assistant's words as its body. It is drawn whole, expandable, with Open and Reply and never
+  Land, on the high-importance channel "Your assistant", so its sound can be set apart. Each one rings, where a second
+  drawing of any other notification does not. It is not drawn while that conversation is on screen, and opening the
+  conversation takes it away (`InFront.kt`). A user's home conversation has the same id in every sandbox they are in, so
+  these are told apart by tag and sandbox (`Notice.key`).
+- **Grouped per sandbox, on three channels, asked for when it matters.** Each sandbox's notifications are one group
   under a summary. What waits on the person is on a high-importance channel and news on a default one, both named and
-  described from the web's catalogs. Android 13's leave to notify is asked the first time an agent of the person's
-  waits while the app is in front, not at first launch (`NotifyPermission.kt`). More's This phone › Notifications says
+  described from the web's catalogs; the assistant's is the third. Android 13's leave to notify is asked the first time
+  an agent of the person's waits while the app is in front, not at first launch (`NotifyPermission.kt`), and for a user
+  who has their assistant only, once the two have spoken. More's This phone › Notifications says
   On, Off or Blocked; its press asks while Android still lets the app ask, else opens Android's settings for the app.
 - **Preview builds.** Every build but `release` carries `src/preview` (`debug`, `bench`, and the Baseline Profile
   plugin's own builds). It holds the board filled from a fixture, the conversation over the spike's fixture (the core
@@ -391,9 +416,10 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
 - [app/src/main/kotlin/dev/intentic/app/state/AppState.kt](app/src/main/kotlin/dev/intentic/app/state/AppState.kt) —
   the core's state as the screens read it.
 - [app/src/main/kotlin/dev/intentic/app/ui/MainActivity.kt](app/src/main/kotlin/dev/intentic/app/ui/MainActivity.kt) —
-  sign-in or the shell, where the browser's sign-in comes back, and where shares and shortcuts arrive.
-  [shell/Shell.kt](app/src/main/kotlin/dev/intentic/app/shell/Shell.kt) is the shell: the dock's tabs, the web
+  sign-in or a shell, where the browser's sign-in comes back, and where shares and shortcuts arrive.
+  [shell/Shell.kt](app/src/main/kotlin/dev/intentic/app/shell/Shell.kt) is the whole one: the dock's tabs, the web
   tabs and places in the one WebView, and Back.
+  [shell/AssistantShell.kt](app/src/main/kotlin/dev/intentic/app/shell/AssistantShell.kt) is the assistant-only one.
 - [app/src/main/kotlin/dev/intentic/app/ui/Ui.kt](app/src/main/kotlin/dev/intentic/app/ui/Ui.kt) — the Views-in-code
   builder: type styles, button tiers and faces. [ui/Faces.kt](app/src/main/kotlin/dev/intentic/app/ui/Faces.kt) draws
   them: the plate, its drop baked once per shape, and the night's room light.
@@ -415,6 +441,7 @@ node _editor/android-app/scripts/icons.mjs      # the launcher and Play icons fr
 node --test '_editor/android-app/scripts/**/*.test.mjs'
 bash _editor/mobile-core/scripts/messages.sh    # core/Messages.kt from the core's messages
 adb shell am start -n dev.intentic.app/.PreviewBoard   # debug build, once the app has started: the board from a fixture; --es link passkey
+adb shell am start -n dev.intentic.app/.PreviewAssistant   # assistant only; --ez empty|several|notify true, --es link lost, --es then full
 bash _editor/android-app/scripts/gradle.sh :app:connectedDebugAndroidTest   # accessibility checks on a phone
 bash _editor/android-app/scripts/gradle.sh :app:generateBaselineProfile     # records the profile on an emulator
 ANDROID_SERIAL=emulator-5554 bash _editor/android-app/scripts/gradle.sh -Pintentic.profileDevice=connected \

@@ -21,6 +21,11 @@ answers only while that computer and its container run.
 - Android and iOS shells of the same app exist in the repository. Do not promise a store listing.
 - Letting the agent WORK on a phone (its screen, apps, files) is different: the Intentic Device app from
   intentic.dev/phone, paired by scanning the QR code on an Android phone card in Connections. Android only.
+- A paired phone can be held to rules, which it keeps by itself with no network: apps closed at some hours, minutes a
+  day, a break after so many minutes of scrolling. They are on the phone's page under Phones. `mcp__phones__*` (only
+  with a phone granted) reads them and what the phone reported, gives more time and proposes changes, as far as whoever
+  manages the phone allows; past that it asks them. `automations propose <id> --on phone --event rule_met --target
+  assistant:<address>` tells the person's own assistant when a rule is met.
 
 ## The desktop app
 

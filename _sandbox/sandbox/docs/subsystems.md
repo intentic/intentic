@@ -72,9 +72,9 @@ contract alone decides which of two overlapping routes answers and none exists w
 
 Subsystems that react to each other never import each other:
 
-- `seams/domain-events.ts` carries `workspace`, `run.settled`, `turn.awaiting`, `turn.finished` and `tree.changed`.
-  Publishers name the event; `wireReactions` sends them to chore automations, push notifications, history snapshots
-  and the conversation queue. `landing.described` (a land's commit message stopped being written) and
+- `seams/domain-events.ts` carries `workspace`, `run.settled`, `turn.awaiting`, `turn.finished`, `tree.changed` and
+  `phone.reported`. Publishers name the event; `wireReactions` sends them to chore automations, the automations that
+  listen to phones, push notifications, history snapshots and the conversation queue. `landing.described` (a land's commit message stopped being written) and
   `conversations.forgotten` (conversations discarded or purged) are what a step a person promised for later waits on:
   a commit queued on its message, or on the land itself (`git/ops/queued-commits.ts`; `landing.describing` tells it a
   message is about to be written), and a conflict fix queued on a turn

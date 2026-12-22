@@ -11,6 +11,7 @@ import {
     orgSectionMode,
 } from "@intentic/sandbox-contract/schemas/organisation";
 import { PRESET_GROUPS, PresetGroupSchema } from "@intentic/sandbox-contract/schemas/compliance";
+import { PhoneRuleSchema } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Prisma, PrismaClient } from "@intentic/prisma";
 import { ORPCError } from "@orpc/server";
@@ -33,10 +34,11 @@ const StoredRulesSchema = z
         membersOnly: z.unknown().optional(),
         profiles: z.array(z.unknown()).optional().catch(undefined),
         ceiling: z.unknown().optional(),
+        phoneRules: z.array(z.unknown()).optional().catch(undefined),
     })
     .catch({ sections: {} });
 export const rulesOf = (stored: Prisma.JsonValue): OrgPolicyRules => {
-    const { sections, preset, membersOnly, profiles, ceiling } = StoredRulesSchema.parse(stored);
+    const { sections, preset, membersOnly, profiles, ceiling, phoneRules } = StoredRulesSchema.parse(stored);
     const read: Partial<Record<OrgSection, OrgSectionMode>> = {};
     for (const section of ORG_SECTIONS) {
         const mode = sections[section];
@@ -63,6 +65,15 @@ export const rulesOf = (stored: Prisma.JsonValue): OrgPolicyRules => {
     const parsedCeiling = OrgCeilingSchema.safeParse(ceiling);
     if (parsedCeiling.success) {
         rules.ceiling = parsedCeiling.data;
+    }
+    // One rule this build cannot read is left out on its own: the others still hold every phone.
+    if (phoneRules !== undefined) {
+        rules.phoneRules = phoneRules
+            .flatMap((rule) => {
+                const parsed = PhoneRuleSchema.safeParse(rule);
+                return parsed.success ? [parsed.data] : [];
+            })
+            .slice(0, 20);
     }
     return rules;
 };

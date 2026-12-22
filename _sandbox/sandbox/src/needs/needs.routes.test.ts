@@ -138,3 +138,42 @@ describe("an agent's shell", () => {
         expect(await call(routes.mine, undefined, { context: shell({}) })).toEqual({ needs: [] });
     });
 });
+
+// A change to a phone's rules is asked from the assistant of the person they hold, which is often private to them; the
+// card is whoever manages the phone's all the same, and shows them nothing else of that conversation.
+describe("a phone's rules asked for in a conversation its manager may not see", () => {
+    const routesHiding = (held: Need) => {
+        const answered: NeedAnswer[] = [];
+        const routes = createNeedsRoutes({
+            needs: unstubbed<Needs>("needs", {
+                get: async () => held,
+                list: async () => [held],
+                answer: async (_id, answer) => {
+                    answered.push(answer);
+                    return { ...held, status: "met" };
+                },
+            }),
+            grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
+            visible: () => false,
+            maintains: async () => true,
+        });
+        return { routes, answered };
+    };
+    const RULES = need({ kind: "phone-rules", phone: "pixel", rules: [], before: [] });
+
+    test("is listed to a maintainer and answered by them, and is nobody else's to read", async () => {
+        const { routes, answered } = routesHiding(RULES);
+        const { needs } = await call(routes.list, {}, { context: as("pat@example.com", "maintainer") });
+        expect(needs.map((one) => one.id)).toEqual(["need-1"]);
+        await call(routes.answer, { id: "need-1", answer: { kind: "approve" } }, { context: as("pat@example.com", "maintainer") });
+        expect(answered).toEqual([{ kind: "approve" }]);
+        expect(await call(routes.list, {}, { context: as("lee@example.com", "writer") })).toEqual({ needs: [] });
+    });
+
+    test("any other need of that conversation stays hidden from them", async () => {
+        const { routes, answered } = routesHiding(need({ kind: "environment", tool: "ffmpeg", steps: "RUN true" }));
+        expect(await call(routes.list, {}, { context: as("pat@example.com", "maintainer") })).toEqual({ needs: [] });
+        await expect(call(routes.answer, { id: "need-1", answer: { kind: "approve" } }, { context: as("pat@example.com", "maintainer") })).rejects.toMatchObject({ code: "NOT_FOUND" });
+        expect(answered).toEqual([]);
+    });
+});

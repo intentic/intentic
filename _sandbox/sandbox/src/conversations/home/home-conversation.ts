@@ -25,7 +25,7 @@ import { boardCard } from "../registry/board-card.js";
 // - It works in a checkout of its own, where accepted work gathers before it lands: the shared tree has nothing to land.
 
 // The loopback owner (no auth configured) holds the whole sandbox and has no email to derive an id from.
-const LOOPBACK_OWNER = "owner@loopback";
+export const LOOPBACK_OWNER = "owner@loopback";
 
 const NOT_A_PERSON = "Your assistant is a person's own: sign in as a member to open yours.";
 const NOT_YOURS = "That is not your assistant: every member has their own, and only its owner speaks into it.";

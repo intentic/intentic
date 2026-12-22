@@ -1,0 +1,104 @@
+{
+  "MemberSelfSchema": {
+    "their assistant and nothing else": {
+      "tier": "guest",
+      "agents": "home",
+      "edit": "none",
+      "lands": true,
+      "profile": "assistant"
+    },
+    "a guest who chats with two assistants": {
+      "tier": "guest",
+      "agents": "chat",
+      "edit": "none",
+      "areas": [
+        "shop"
+      ],
+      "assistants": [
+        "support",
+        "orders"
+      ]
+    },
+    "a writer in two folders": {
+      "tier": "writer",
+      "agents": "run",
+      "edit": [
+        "shop",
+        "docs"
+      ],
+      "tools": {
+        "files": "write",
+        "shell": false
+      }
+    }
+  },
+  "HomeConversationSchema": {
+    "nobody has spoken yet": {
+      "conversationId": "home-1k2x9qf0c81d4e",
+      "lands": "itself"
+    },
+    "opened, its turn running": {
+      "conversationId": "home-1k2x9qf0c81d4e",
+      "lands": "asks",
+      "agent": {
+        "id": "home-1k2x9qf0c81d4e",
+        "sessionId": "8f1d2c4e-1b7a-4b39-9a51-2c7c1e0a9d55",
+        "title": "Your assistant",
+        "titleAction": "feature",
+        "status": "running",
+        "provider": "claude",
+        "harness": "native",
+        "model": "claude-opus-5-5",
+        "effort": "high",
+        "thinking": true,
+        "account": "claude-max",
+        "branch": "agent/home-1k2x9qf0c81d4e",
+        "base": "d6069bb",
+        "startedBy": "ada@example.com",
+        "owner": {
+          "email": "ada@example.com",
+          "name": "Ada",
+          "since": 1760870000000
+        },
+        "costUsd": 0.4213,
+        "inputTokens": 12044,
+        "outputTokens": 3311,
+        "contextTokens": 81234,
+        "contextWindow": 200000,
+        "activity": {
+          "tool": "Edit",
+          "target": "src/invoices/repository.ts",
+          "todo": "Filter deleted rows"
+        },
+        "checklist": {
+          "done": 2,
+          "total": 5
+        },
+        "startedAt": 1760870400000,
+        "run": "run_9f2c",
+        "updatedAt": 1760870461000,
+        "seenAt": 1760870400000,
+        "attention": {
+          "plan": false,
+          "question": false,
+          "permission": false,
+          "capability": false,
+          "credential": false,
+          "conflict": false,
+          "need": false
+        },
+        "turns": 3,
+        "toolUses": 41,
+        "subagents": {
+          "running": 1,
+          "total": 2
+        },
+        "diff": {
+          "files": 4,
+          "insertions": 120,
+          "deletions": 18
+        }
+      }
+    }
+  }
+}

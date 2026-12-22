@@ -6,6 +6,8 @@ import android.util.Log
 import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
+import dev.intentic.app.newagent.NewAgent
+import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.MainActivity
 import kotlinx.serialization.json.Json
@@ -102,7 +104,11 @@ internal object Bridge {
                 Looks.choose(message.look, screen.applicationContext)
                 screen.recreate()
             }
-            is PageMessage.Compose -> WebHost.screen?.activity?.let { it.startActivity(ConversationActivity.intent(it, message.conversationId, message.text)) }
+            is PageMessage.Compose -> WebHost.screen?.activity?.let {
+                // Assistant only: there is one conversation to write in, and the shell under this page is it.
+                val only = AppState.snapshot.assistant != null
+                it.startActivity(if (only) NewAgent.intent(it, message.text) else ConversationActivity.intent(it, message.conversationId, message.text))
+            }
             is PageMessage.Download -> WebHost.screen?.activity?.let { Downloads.save(it, message.name, message.mime, message.data) }
             null -> Log.d("WebHost", "a message this app does not know")
         }
@@ -112,7 +118,8 @@ internal object Bridge {
         val context: Context = WebHost.screen?.activity ?: return
         val (screen, agent) = nativeScreenOf(path)
         when (screen) {
-            NativeScreen.CONVERSATION -> agent?.let { context.startActivity(ConversationActivity.intent(context, it)) }
+            NativeScreen.CONVERSATION ->
+                if (AppState.snapshot.assistant != null) home() else agent?.let { context.startActivity(ConversationActivity.intent(context, it)) }
             NativeScreen.HOME -> home()
             NativeScreen.NONE -> Unit
         }

@@ -100,3 +100,18 @@ it(`follows new access rules while clean and resets removed rules`, async () => 
     expect(draft.rules.value).toEqual({ sections: {} });
     expect(draft.dirty.value).toBe(false);
 });
+
+it(`carries the organisation's phone rules through an edit, and writes none when the last one goes`, async () => {
+    const rule = { id: `rule-1`, kind: `block` as const, enabled: true, apps: { only: [`com.android.vending`] }, act: `stop` as const };
+    const { org, draft } = stage(detail(1, { sections: {}, phoneRules: [rule] }));
+    expect(draft.dirty.value).toBe(false);
+    expect(draft.rules.value).toEqual({ sections: {}, phoneRules: [rule] });
+    draft.phoneRules.value = [];
+    expect(draft.dirty.value).toBe(true);
+    expect(draft.rules.value).toEqual({ sections: {} });
+    const saved = detail(2, { sections: {} });
+    draft.accept(saved);
+    org.value = saved;
+    await nextTick();
+    expect(draft.dirty.value).toBe(false);
+});

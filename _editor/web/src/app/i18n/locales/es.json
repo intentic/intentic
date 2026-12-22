@@ -53,7 +53,8 @@
                     "member": "Miembro",
                     "service": "Bot"
                 }
-            }
+            },
+            "phoneRules": "Reglas en cada teléfono"
         },
         "held": {
             "notice": "{org} gestiona esta parte del sandbox. Puedes verla, pero los cambios los hace el administrador de tu organización."
@@ -7155,7 +7156,9 @@
             "approveHint": "Aprobar la guarda exactamente como se muestra, activada.",
             "approve": "Aprobar y activar",
             "conversationHere": "Retoma esta conversación",
-            "firstPass": "La primera vez que la comprobación se supera"
+            "firstPass": "La primera vez que la comprobación se supera",
+            "yourAssistant": "Se lo dice a tu asistente",
+            "assistantOf": "Se lo dice al asistente de {person}"
         },
         "hostPower": {
             "lead": "{device} detendría el trabajo programado para {when}.",
@@ -7228,6 +7231,10 @@
             "tooOld": "{name} ejecuta un sandbox demasiado antiguo para los contactos. Actualízalo y vuelve a añadirlo.",
             "couldntPair": "No se pudo crear el contacto en {name}.",
             "couldntReadRoles": "No se pudieron leer los roles de ese sandbox."
+        },
+        "phoneRules": {
+            "approve": "Cambiar las reglas",
+            "all": "Todas las reglas de {phone}"
         }
     },
     "preview": {
@@ -18014,6 +18021,233 @@
         "goTo": "Ir a la alerta",
         "news": {
             "ranOut": "El tiempo se acabó antes de enviar tu respuesta"
+        }
+    },
+    "phoneRules": {
+        "page": {
+            "title": "Teléfonos",
+            "yours": "Tu teléfono",
+            "none": "Ningún teléfono de aquí es tuyo",
+            "saveFailed": "El cambio no se guardó",
+            "answerFailed": "La solicitud no se respondió",
+            "endTimeFailed": "El tiempo no se retiró",
+            "timeFailed": "El tiempo no se envió",
+            "recoveryFailed": "No se pudo leer el código de recuperación"
+        },
+        "holding": {
+            "held": "Aplica sus reglas",
+            "basic": "Aplica sus reglas",
+            "basicDetail": "Se puede desactivar en los ajustes de Android",
+            "idle": "Nada que aplicar",
+            "off": "No aplica sus reglas",
+            "offDetail": "Intentic Device está desactivado en Accesibilidad, en los ajustes del teléfono",
+            "pending": "Esperando un sí en el teléfono",
+            "pendingDetail": "Acéptalo en Intentic Device. Hasta entonces, sus reglas se pueden desactivar allí.",
+            "declined": "La gestión se rechazó en el teléfono",
+            "declinedDetail": "Sus reglas se pueden desactivar allí",
+            "silent": "Sin noticias desde hace más de un día",
+            "silentDetail": "Los cambios le llegarán cuando se conecte",
+            "releasing": "Aún no liberado",
+            "releasingDetail": "Se liberará cuando vuelva a conectarse",
+            "unheard": "Aún no se ha conectado",
+            "unheardDetail": "Sus reglas se envían cuando se conecte",
+            "unsupported": "La app de este teléfono no puede aplicar reglas",
+            "unsupportedStore": "Vino de Google Play. La de intentic.dev sí puede.",
+            "unsupportedOld": "Actualiza Intentic Device en el teléfono o instálalo desde intentic.dev",
+            "unsent": "El último cambio aún no ha llegado al teléfono",
+            "heard": "Visto {ago}"
+        },
+        "asks": {
+            "title": "Te espera",
+            "moreOn": "{time} más: {rule}",
+            "more": "{time} más",
+            "byPhone": "Pedido en el teléfono",
+            "byAgent": "Pedido por un agente",
+            "minutes": "Tiempo que das",
+            "refuse": "Rechazar",
+            "give": "Dar"
+        },
+        "list": {
+            "title": "Reglas",
+            "organisation": "De la organización",
+            "add": "Añadir regla",
+            "new": "Nueva regla",
+            "empty": "Sin reglas",
+            "off": "Desactivada",
+            "switch": "Regla activa: {rule}"
+        },
+        "editor": {
+            "apps": "Apps",
+            "rule": "Regla",
+            "between": "Cerradas entre",
+            "and": "y",
+            "from": "Desde",
+            "to": "Hasta",
+            "minutes": "Minutos",
+            "rest": "Cerradas durante",
+            "days": "Días",
+            "then": "Después",
+            "name": "Nombre",
+            "optional": "Opcional",
+            "remove": "Quitar la regla",
+            "needsApps": "Elige al menos una app",
+            "needsHours": "Indica las dos horas",
+            "needsDays": "Elige al menos un día",
+            "needsMinutes": "Los minutos deben ser un número entero desde 1"
+        },
+        "kind": {
+            "block": "Siempre cerradas",
+            "hours": "Horas cerradas",
+            "limit": "Tiempo al día",
+            "streak": "Desplazamiento"
+        },
+        "act": {
+            "stop": "Cerrar",
+            "remind": "Recordar",
+            "report": "Solo avisar"
+        },
+        "block": {
+            "stop": "Siempre cerrado",
+            "remind": "Recordatorio cada vez que se abre",
+            "report": "Aviso cada vez que se abre"
+        },
+        "hours": {
+            "stop": "Cerrado de {from} a {to}",
+            "remind": "Recordatorio al abrir de {from} a {to}",
+            "report": "Aviso al abrir de {from} a {to}"
+        },
+        "limit": {
+            "each": "{time} al día",
+            "together": "{time} al día en total",
+            "stop": "{allowed}, luego cerrado",
+            "remind": "{allowed}, luego un recordatorio",
+            "report": "{allowed}, luego un aviso"
+        },
+        "streak": {
+            "stop": "{time} de desplazamiento sin pausa, luego cerrado {rest}",
+            "remind": "{time} de desplazamiento sin pausa, luego un recordatorio",
+            "report": "{time} de desplazamiento sin pausa, luego un aviso"
+        },
+        "words": {
+            "quoted": "«{phrase}»",
+            "minutes": "{count} min",
+            "hours": "{count} h",
+            "hoursMinutes": "{hours} h {minutes} min",
+            "moreApps": "{count} más | {count} más",
+            "everyApp": "Todas las apps",
+            "everyAppBut": "Todas las apps salvo: {apps}"
+        },
+        "apps": {
+            "these": "Estas",
+            "allBut": "Todas salvo estas",
+            "find": "Busca una app o escribe su nombre de paquete"
+        },
+        "time": {
+            "give": "Dar tiempo",
+            "ask": "Pedir más tiempo",
+            "giveThis": "Dar {time}",
+            "askThis": "Pedir {time}",
+            "take": "Tomar más tiempo",
+            "takeThis": "Tomar {time}",
+            "why": "Por qué (opcional)",
+            "lifted": "Levantada hasta las {until}, quedan {left}",
+            "waiting": "Pedidos {time}, aún sin respuesta",
+            "takeBack": "Retirar"
+        },
+        "report": {
+            "title": "Lo que comunica",
+            "always": "Reglas alcanzadas, peticiones de tiempo, acceso perdido",
+            "alwaysOn": "Siempre",
+            "usage": "Tiempo en cada app, una vez al día",
+            "apps": "Apps instaladas y quitadas",
+            "notices": "Notificaciones con estas palabras",
+            "noticesNone": "Ninguna",
+            "phrases": "Palabras o frases, una por línea",
+            "stop": "Dejar de comunicarlas"
+        },
+        "agent": {
+            "title": "Lo que un agente puede hacer solo",
+            "minutes": "Dar más tiempo",
+            "tighten": "Añadir reglas y bajar minutos",
+            "none": "Nada",
+            "aDay": "{time} al día",
+            "left": "Quedan {time} hoy"
+        },
+        "manage": {
+            "title": "De quién es",
+            "titleUser": "Gestión",
+            "exposed": "Los agentes de {person} pueden ejecutar comandos aquí y así cambiar cualquier regla. Dale un acceso con Comandos y Scripts desactivados.",
+            "openAccess": "Abrir su acceso",
+            "user": "Usuario del teléfono",
+            "owner": "Propietario del sandbox",
+            "managed": "Gestionado",
+            "notManaged": "Sin gestionar",
+            "managedBy": "Lo gestiona {manager}",
+            "managedUser": "Las reglas valen hasta que quien lo gestiona lo libere",
+            "notManagedUser": "Puedes desactivar las reglas en Intentic Device",
+            "accepted": "Aceptado en el teléfono",
+            "pending": "Esperando un sí en el teléfono",
+            "declined": "Rechazado en el teléfono",
+            "start": "¿Gestionar este teléfono?",
+            "startMeans": "El teléfono pide un sí a quien lo usa. Desde entonces las reglas valen hasta que lo liberes o se escriba en él el código de recuperación.",
+            "startConfirm": "Pedirlo en el teléfono",
+            "letGo": "¿Liberar este teléfono?",
+            "letGoMeans": "Sus reglas siguen, y quien lo usa puede desactivarlas.",
+            "letGoConfirm": "Liberar",
+            "code": "Código de recuperación",
+            "codeUse": "Libera el teléfono al escribirlo en él",
+            "show": "Mostrar"
+        },
+        "timeline": {
+            "title": "Comunicado",
+            "empty": "Aún no ha comunicado nada",
+            "older": "Mostrar anteriores",
+            "olderFailed": "No se pudieron leer los anteriores"
+        },
+        "signal": {
+            "closed": "{app}: cerrada",
+            "reminded": "Recordatorio: {app}",
+            "reported": "Regla alcanzada: {app}",
+            "anApp": "una app",
+            "dayUsage": "{time} en el teléfono",
+            "installed": "Instalada: {app}",
+            "removed": "Quitada: {app}",
+            "noticeMatched": "«{phrase}» en {app}",
+            "accessLost": "Dejó de aplicar sus reglas",
+            "accessRestored": "Vuelve a aplicar sus reglas",
+            "access": {
+                "watching": "Saber qué aplicación está en primer plano",
+                "closing": "Cerrar aplicaciones",
+                "notices": "Leer las notificaciones"
+            },
+            "timeAsked": "Pidió {time} más",
+            "managementAccepted": "Gestión aceptada",
+            "managementDeclined": "Gestión rechazada",
+            "managementEnded": "Gestión terminada",
+            "silent": "Sin noticias",
+            "back": "Vuelve a dar noticias"
+        },
+        "changes": {
+            "on": "sí",
+            "off": "no",
+            "ruleAdded": "Añadida: {rule}",
+            "rule": "{rule}. {line}",
+            "ruleChanged": "Cambiada: {was} → {now}",
+            "ruleSwitched": "{rule}: {state}",
+            "ruleRemoved": "Quitada: {rule}",
+            "setting": "{setting}: {state}"
+        },
+        "stale": {
+            "title": "Otra persona cambió este teléfono",
+            "meaning": "Tu cambio aún no se ha guardado.",
+            "save": "Guardar también la mía"
+        },
+        "door": {
+            "title": "Reglas",
+            "rules": "{count} regla | {count} reglas",
+            "asks": "{count} solicitud espera | {count} solicitudes esperan",
+            "yours": "Tu teléfono",
+            "yoursUntil": "Tu teléfono, más tiempo hasta las {until}"
         }
     }
 }

@@ -1148,6 +1148,20 @@ describe("the automations command speaks the automations and needs contracts", (
         });
     });
 
+    it("propose --on --target assistant:<address> names whose assistant is told, and needs an address", async () => {
+        server.answer = raised({ state: "open", message: "Asked.", need: OPEN_NEED });
+        const told = (target: string) =>
+            run(server.port, "automations", ["propose", "scrolling", "--on", "phone", "--event", "rule_met", "--target", target, "--prompt", "Talk to them.", "--why", "help Sam stop"]);
+        expect((await told("assistant:sam")).stdout).toContain("names a person with access here");
+        expect(server.seen).toEqual([]);
+        expect((await told("assistant:sam@example.com")).code).toBe(3);
+        const ask = NeedRaiseSchema.parse(server.seen[0]?.body).ask;
+        expect(ask).toMatchObject({
+            kind: "automation",
+            automation: { trigger: { kind: "listener", provider: "phone", eventType: "rule_met" }, target: { kind: "assistant", member: "sam@example.com" } },
+        });
+    });
+
     it("propose --on refuses what a listener cannot be, and a listener's filters without --on", async () => {
         const scheduled = await run(server.port, "automations", [
             "propose",
@@ -1162,19 +1176,6 @@ describe("the automations command speaks the automations and needs contracts", (
             "p",
         ]);
         expect(scheduled.stdout).toContain("takes no --watch, --url, --every or --cron");
-        const continuing = await run(server.port, "automations", [
-            "propose",
-            "x",
-            "--on",
-            "google",
-            "--target",
-            "here",
-            "--model",
-            "a/b",
-            "--prompt",
-            "p",
-        ]);
-        expect(continuing.stdout).toContain("can only start a new agent");
         server.answer = withKinds(() => ({ status: 404, body: {} }));
         const stray = await run(server.port, "automations", [
             "propose",

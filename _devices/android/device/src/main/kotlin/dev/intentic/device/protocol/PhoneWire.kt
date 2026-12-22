@@ -35,14 +35,22 @@ object PhoneWire {
     const val WATCH_HOST = "watch"
     private const val PAIRING_PREFIX = "ixp1_"
 
-    /** The four JSON-RPC methods the sandbox may call. */
+    /** The JSON-RPC methods the sandbox may call. */
     object Method {
         const val DESCRIBE = "describe"
         const val SET_SCOPES = "setScopes"
         const val PING = "ping"
         const val MCP = "mcp"
-        val ALL = setOf(DESCRIBE, SET_SCOPES, PING, MCP)
+        const val SET_RULES = "setRules"
+        const val SIGNALS = "signals"
+        val ALL = setOf(DESCRIBE, SET_SCOPES, PING, MCP, SET_RULES, SIGNALS)
     }
+
+    /** The feature an app lists in its facts when it holds rules and answers `setRules` and `signals`. */
+    const val RULES_FEATURE = "rules"
+
+    /** The one frame the phone sends unasked: it has signals worth asking for now. A notification, so nothing answers it. */
+    val SIGNALS_READY: String = JSONObject().put("jsonrpc", "2.0").put("method", "signals.ready").toString()
 
     /** JSON-RPC's own codes, plus the one the phone answers a refusal with. */
     object Error {

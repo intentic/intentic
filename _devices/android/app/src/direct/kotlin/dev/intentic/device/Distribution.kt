@@ -5,6 +5,8 @@ import android.app.Application
 import android.provider.Settings
 import android.content.Intent
 import android.widget.LinearLayout
+import dev.intentic.device.rules.PhoneRules
+import dev.intentic.device.rules.RulesRuntime
 import dev.intentic.device.tools.ScreenPort
 import dev.intentic.device.tools.Tool
 import dev.intentic.device.tools.ToolDeps
@@ -17,9 +19,10 @@ import dev.intentic.device.ui.Ui
 import dev.intentic.device.update.DirectUpdater
 
 /**
- * What the `direct` build (downloaded from intentic.dev) adds to the common app: it updates itself, and it carries the
- * touch service behind ui_elements, ui_act and device, with screenshots that need no prompt. Google Play does not allow an
- * agent to drive other apps through an accessibility service, which is why the `play` build has none of this.
+ * What the `direct` build (downloaded from intentic.dev) adds to the common app: it updates itself, it carries the touch
+ * service behind ui_elements, ui_act and device, with screenshots that need no prompt, and it holds the phone to rules
+ * ([RulesRuntime]). Google Play does not allow an agent to drive other apps through an accessibility service, which is why
+ * the `play` build has none of this.
  */
 object Distribution {
     val updates: Updates? get() = DirectUpdater
@@ -27,7 +30,13 @@ object Distribution {
     /** The tool families this build answers beyond the common ones. */
     val features: List<String> = listOf("touch")
 
+    /** The rules this build holds a phone to. A watch has no feed to scroll and no settings to switch the service on with. */
+    fun rules(watch: Boolean): PhoneRules? = if (watch) null else RulesRuntime
+
     fun start(app: Application) {
+        if (!Graph.watch) {
+            RulesRuntime.start(app)
+        }
         Graph.settings.onPauseChanged { paused ->
             if (paused) {
                 TouchRuntime.confirmations.pauseAll()

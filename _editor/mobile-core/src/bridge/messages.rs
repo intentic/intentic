@@ -911,6 +911,25 @@ pub struct SandboxRow {
     /// The logo its owner gave it, drawn where the name's letter would be. Absent for none, and for a picture the
     /// app cannot draw (an SVG file uploaded before the web's cropper re-encoded every upload), which keeps the letter.
     pub logo: Option<SandboxLogo>,
+    /// What this person may do there as the sandbox itself last said it, which picks the app's shell. Absent until it
+    /// has: only a guest's is worth waiting for, since nobody above one has their assistant and nothing else.
+    pub access: Option<SandboxAccess>,
+}
+
+/// How much of a sandbox this person has.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "content")]
+pub enum SandboxAccess {
+    /// What their role holds: the board and what stands beside it.
+    Full,
+    /// Assistant only: the one conversation with their assistant, and nothing else of the sandbox.
+    Assistant {
+        /// That conversation's id, whether or not it has been opened.
+        conversation: String,
+        /// Something has been said in it. The first message opens it, under this id.
+        opened: bool,
+    },
 }
 
 #[typeshare]

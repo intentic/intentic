@@ -15,6 +15,7 @@ pub mod events;
 pub mod git;
 pub mod lanes;
 pub(crate) mod lenient;
+pub mod members;
 pub mod platform;
 pub mod providers;
 pub mod push;

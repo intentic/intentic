@@ -56,7 +56,7 @@ class PairActivity : AppCompatActivity() {
             setContentView(scroll)
             ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
                 val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-                view.setPadding(bars.left, 0, bars.right, bars.bottom)
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 insets
             }
         }
@@ -120,7 +120,10 @@ class PairActivity : AppCompatActivity() {
             content.addView(ui.heading("Pair with this sandbox?"))
             // An address has no spaces to wrap at; on a round watch it may break after its dots instead of running off the edge.
             content.addView(ui.body(if (Graph.watch) found.url.replace(".", ".\u200B") else found.url))
-            if (!found.url.startsWith("https://")) {
+            val kept = Graph.host.rules?.keepsPairing(found.url)
+            if (kept != null) {
+                content.addView(ui.body(kept))
+            } else if (!found.url.startsWith("https://")) {
                 content.addView(ui.body("This address does not use https, so what it sends would not be private. This app only pairs with https sandboxes."))
             } else {
                 content.addView(ui.body("Only continue if this is your own sandbox. Once paired, your agent there can use this $noun only as far as you allow, and you can pause or unpair at any time.", muted = true))
@@ -192,7 +195,7 @@ class PairActivity : AppCompatActivity() {
     }
 
     private fun enroll(found: PhoneWire.Pairing) {
-        if (enrolling || !found.url.startsWith("https://")) {
+        if (enrolling || !found.url.startsWith("https://") || Graph.host.rules?.keepsPairing(found.url) != null) {
             return
         }
         enrolling = true

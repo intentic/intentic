@@ -3,6 +3,7 @@ package dev.intentic.device
 import android.app.Activity
 import android.app.Application
 import android.widget.LinearLayout
+import dev.intentic.device.rules.PhoneRules
 import dev.intentic.device.tools.ScreenPort
 import dev.intentic.device.tools.Tool
 import dev.intentic.device.tools.ToolDeps
@@ -19,6 +20,9 @@ object Distribution {
 
     /** The tool families this build answers beyond the common ones. */
     val features: List<String> = emptyList()
+
+    /** No rules: holding one takes an accessibility service. Nothing here reports the feature or answers for it. */
+    fun rules(watch: Boolean): PhoneRules? = null
 
     fun start(app: Application) = Unit
 

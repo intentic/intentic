@@ -167,6 +167,12 @@ flowchart LR
   ([netd's term/hidden.rs](../netd/crates/netd/src/term/hidden.rs)). Here the prompt is judged again, so one-time
   codes are skipped. The value is then sealed to the inbox key of the most recently active computer whose keyring has
   remembering from sandboxes on, and sent with `keyringCapture`. The pane gets one dim "Saved … to Passwords on …" line.
+- Phone rules (`phones/rules/`, `/phone-rules`; [phone-rules.md](../../docs/architecture/phone-rules.md)): what each paired
+  phone holds its apps to by itself, kept in `phone-rules.json` under the auth root and sent whole under a number that
+  only grows (`phone-policy.ts`). What the phone reports is drained as it connects and as it says it has something, kept
+  in `phone-signals/<card>/`, and sent to automations as the `phone` source. An agent holds the `phones` tools
+  (`phone-rules-tools.ts`) for a phone it is granted: it gives time and tightens rules as far as the manager's bounds
+  say, counted here (`phone-time.ts`), and asks for the rest as a time request or a `phone-rules` need.
 - Phone passwords (`phones/phone-passwords.routes.ts`, `/system/phones/passwords/*`): the Intentic Device app, as
   Android's autofill service, lists the owner's keyrings (online, locked, inbox key, whether remembering from the phone
   is on there, whether this phone is paired), pairs with one, sends what the person signed in with already sealed to

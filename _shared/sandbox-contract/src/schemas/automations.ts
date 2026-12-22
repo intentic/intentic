@@ -1,6 +1,7 @@
 // automations: scheduled agent wake-ups (.intentic/config/automations.json)
 import { MODEL_ROLE_ID_MAX } from "@intentic/extension-manifest";
 import { z } from "zod";
+import { AutomationTargetSchema } from "./automation-target.js";
 import { AgentOriginSchema, ModelPinSchema } from "./agent.js";
 import { entryId } from "./internal.js";
 import { IssuesConfigSchema } from "./issues.js";
@@ -124,27 +125,7 @@ export const TriggerSchema = z.discriminatedUnion("kind", [
 ]);
 export type Trigger = z.infer<typeof TriggerSchema>;
 export * from "./watch-sources.js";
-// What a passing check sets off. `agent` (the default) is a new agent with the prompt, as every automation always did;
-// `conversation` continues one that already exists, the way a watch wakes the conversation that armed it, so a plan
-// made weeks ago resumes where it stopped; `notify` runs no model at all, and only tells the owner what the check saw.
-// (2026-11-26) `extension` runs no model either: it hands the fire to a handler an extension's backend registered
-// (`api.automations.onFire`) and its manifest declares (`permissions.fires`), through a backend-host door no person's,
-// panel's or agent's token reaches. Only that extension saves one naming itself; a fire made while its backend is down
-// is kept and handed over once it is back. An older daemon skips such an entry and keeps it in the file.
-export const AutomationTargetSchema = z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("agent").describe("A new agent, told the prompt and what the check saw.") }),
-    z.object({
-        kind: z.literal("conversation").describe("An existing conversation, continued with what the check saw and the prompt."),
-        conversationId: z.string().min(1).describe("Which conversation."),
-    }),
-    z.object({ kind: z.literal("notify").describe("No agent: a notification to the owner with what the check saw.") }),
-    z.object({
-        kind: z.literal("extension").describe("No agent: an extension's own code, woken through a handler its backend registered."),
-        extension: z.string().min(1).describe("The extension, as publisher.name."),
-        handler: z.string().min(1).describe("Which of its handlers, as its manifest's `permissions.fires` names them."),
-    }),
-]);
-export type AutomationTarget = z.infer<typeof AutomationTargetSchema>;
+export { type AutomationTarget, AutomationTargetSchema } from "./automation-target.js";
 // `pass` (the default): every check that passes fires. `change`: a check fires only when what it saw differs from what
 // it saw last time, and the first one only records where things stand, so a watch says when something moves rather
 // than that it is still there.
@@ -652,6 +633,10 @@ export const TriggerSourceSchema = z.object({
     // `contact` (a contact request from a sandbox that is not a contact yet). Absent: a source whose senders the owner
     // connected, held to the team chat floor.
     strangers: z.enum(["visitor", "report", "contact"]).optional(),
+    // Its events are facts the sandbox or a paired device states, with nobody waiting for an answer (a pipeline, a phone's
+    // signals). Such a source may wake an existing conversation or a person's assistant; one with a person behind it only
+    // starts an agent, whose reply goes back to whoever wrote.
+    unanswered: z.literal(true).optional(),
     // Any one connected capability is enough; computed client-side, since capability facts are pushed live and a served
     // boolean would go stale between polls.
     requires: z.array(z.string().min(1)).default([]),

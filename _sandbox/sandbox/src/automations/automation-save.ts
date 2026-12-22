@@ -15,6 +15,7 @@ import { nextRunOf, sandboxZone, zoneOf } from "./schedule-zone.js";
 import { parentOfActor } from "../auth/principal.js";
 import { checkHostPowerFor } from "../hosts/power/host-power.js";
 import { watchSourceProblem } from "./watch/watch-kinds.js";
+import { assistantOwner } from "./watch/assistant-target.js";
 import { opt } from "../opt.js";
 import { servedModelRoles } from "../agent/models/declared-roles.js";
 import { type RungMove, rungMove } from "./automation-rung.js";
@@ -47,9 +48,9 @@ export const refusePastEnd = (automation: Pick<Automation, "expiresAt">, now: nu
 };
 
 // The watch fields' rules across fields, which the schema cannot state one field at a time: one check, not two; a
-// change needs something to compare; a conversation must be there to continue; and a listener answers whoever wrote, so
-// it only ever starts an agent. Where a new agent runs is its rung's (refuseUnplaceable). The source itself is checked against its kind
-// below (watch-kinds.ts), which needs the installed extensions.
+// change needs something to compare; and a conversation must be there to continue. Where a new agent runs is its rung's
+// (refuseUnplaceable). The source itself is checked against its kind below (watch-kinds.ts), which needs the installed
+// extensions; whether a listener's source may wake anything but a new agent, against the catalogue (refuseUnanswerable).
 const refuseMisshapenWatch = (services: Services, automation: Automation): void => {
     if (automation.guard !== undefined && automation.source !== undefined) {
         throw new ORPCError("BAD_REQUEST", {
@@ -63,10 +64,26 @@ const refuseMisshapenWatch = (services: Services, automation: Automation): void 
     if (target.kind === "conversation" && services.agents.entry(target.conversationId) === undefined) {
         throw new ORPCError("BAD_REQUEST", { message: `there is no conversation ${target.conversationId} to continue` });
     }
-    if (target.kind !== "agent" && automation.trigger.kind === "listener") {
+};
+
+// Whoever writes to a channel, or to a sandbox, waits for the agent their message starts, and nothing else answers them.
+// A source nobody writes to (a pipeline, a phone's signals) has nobody waiting, so its events may go anywhere.
+const refuseUnanswerable = (automation: Automation, catalog: AutomationCatalog): void => {
+    if (automation.trigger.kind !== "listener" || startsAgent(automation)) {
+        return;
+    }
+    const { provider } = automation.trigger;
+    if (catalog.sources.find((source) => source.provider === provider)?.unanswered !== true) {
         throw new ORPCError("BAD_REQUEST", {
             message: "an automation that listens for messages answers whoever wrote, so it can only start an agent",
         });
+    }
+};
+
+// A person's assistant is theirs through their access here: nobody without it has one.
+const refuseStrangersAssistant = async (services: Services, automation: Automation): Promise<void> => {
+    if (automation.target?.kind === "assistant" && (await assistantOwner(services, automation.target.member)) === undefined) {
+        throw new ORPCError("BAD_REQUEST", { message: `${automation.target.member} has no access to this sandbox, so there is no assistant of theirs to tell` });
     }
 };
 
@@ -151,6 +168,7 @@ export const refuseInvalidAutomation = async (services: Services, automation: Au
     refusePastMoment(automation.trigger, Date.now());
     refusePastEnd(automation, Date.now());
     refuseMisshapenWatch(services, automation);
+    await refuseStrangersAssistant(services, automation);
     const placed = await refuseUnplaceable(services, automation);
     // A source no enabled extension checks, or whose parameters its kind does not take, would only ever fail.
     const problem = automation.source === undefined ? undefined : await watchSourceProblem(services, automation.source);
@@ -197,6 +215,7 @@ export const refuseInvalidAutomation = async (services: Services, automation: Au
         }
     }
     refuseMisplacedSenders(automation, await automationCatalog(services));
+    refuseUnanswerable(automation, await automationCatalog(services));
 };
 
 // Saves an automation already checked, and brings into being what it needs: its door's credential, the Visitor chat's

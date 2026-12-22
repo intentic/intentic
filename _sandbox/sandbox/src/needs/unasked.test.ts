@@ -101,6 +101,7 @@ const harness = async (guardrails: Partial<Guardrails>, tainted: boolean | "live
         }),
         "host-power": unasked,
         "wsl-memory": unasked,
+        "phone-rules": unasked,
         claim: unasked,
         route: unasked,
         redirect: unasked,

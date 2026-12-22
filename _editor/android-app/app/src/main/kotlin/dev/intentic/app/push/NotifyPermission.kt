@@ -16,11 +16,13 @@ import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.AppState
+import dev.intentic.app.state.Snapshot
 import java.lang.ref.WeakReference
 
 /**
  * Android 13's leave to notify (redesign area 7). Asked the first time an agent of this person's waits on them while the
- * app is in front: the moment the leave is worth something to them, not the first launch. Asked once that way; More's
+ * app is in front: the moment the leave is worth something to them, not the first launch. For somebody who has their
+ * assistant only, that is once the two have spoken: its answers are what they would be told of. Asked once; More's
  * This phone › Notifications says the state (on, off, blocked) and asks again from a press while Android still lets the
  * app ask, else opens Android's notification settings for it.
  */
@@ -60,6 +62,10 @@ object NotifyPermission {
                 (card.owner == null || email == null || card.owner.equals(email, ignoreCase = true))
         }
 
+    /** Something this person would want to be told of has happened. */
+    fun worthAsking(snapshot: Snapshot, email: String?): Boolean =
+        snapshot.assistant?.opened ?: waitsOnMe(snapshot.board, email)
+
     fun state(activity: Activity): State =
         decide(
             sdk = Build.VERSION.SDK_INT,
@@ -81,7 +87,7 @@ object NotifyPermission {
         }
     }
 
-    /** From the app's start: asks once, the first time an agent waits on the signed-in person while the app is in front. */
+    /** From the app's start: asks once, the first time it is [worthAsking] while the app is in front. */
     fun watch(app: Application) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !PushSupport.configured) return
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
@@ -109,7 +115,7 @@ object NotifyPermission {
         val session = snapshot.session as? SessionState.SignedIn ?: return
         // Cheapest first: this runs on every change of the app's state while a screen is in front, and once asked it
         // stops at the first test.
-        if (asked(activity) || !waitsOnMe(snapshot.board, session.content.email) || granted(activity)) return
+        if (asked(activity) || !worthAsking(snapshot, session.content.email) || granted(activity)) return
         ask(activity) {}
     }
 

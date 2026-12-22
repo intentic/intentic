@@ -178,15 +178,18 @@
         },
         "targetAgent": "New agent",
         "targetConversation": "Continue a conversation",
+        "targetAssistant": "Tell an assistant",
         "targetNotify": "Just notify me",
         "targetCaption": {
             "agent": "A new agent starts with the prompt below and what the check saw.",
             "conversation": "The conversation picks up where it stopped, told what the check saw and the prompt below. It runs on its own model.",
+            "assistant": "One person’s own assistant is told what the check saw and the prompt below. What it answers reaches their devices.",
             "notify": "No model runs: your devices get a notification with what the check saw, or the words below when it saw nothing.",
             "extension": "No model runs: the extension's own code is woken through the handler it registered. Only that extension points an automation at itself."
         },
         "pickConversation": "Pick a conversation",
         "conversationToContinue": "Conversation to continue",
+        "whoseAssistant": "Whose assistant",
         "notOnBoard": "archived or gone",
         "whatConversationIsTold": "What the conversation is told.",
         "whatNotificationSays": "What the notification says.",
@@ -355,6 +358,7 @@
         "pickEndDate": "Pick the end date and time, or clear it.",
         "endPassed": "That end date has already passed.",
         "pickConversation": "Pick the conversation to continue.",
+        "pickAssistant": "Pick whose assistant it wakes.",
         "kindUnknown": "No extension here checks {kind} watches any more: install or switch on the one that does, or pick another condition."
     },
     "cronSchedule": {
@@ -591,6 +595,7 @@
     },
     "thenProperty": {
         "conversation": "Continues a conversation",
+        "assistant": "Tells an assistant",
         "pickConversation": "Pick a conversation to continue",
         "change": "Change what it sets off: {now}"
     },
@@ -624,6 +629,8 @@
         "runs": "Runs",
         "lasts": "Lasts",
         "agent": "A new agent",
+        "yourAssistant": "Your assistant",
+        "assistantOf": "{person}’s assistant",
         "once": "Once",
         "forever": "Forever",
         "untilFires": "Until it fires",

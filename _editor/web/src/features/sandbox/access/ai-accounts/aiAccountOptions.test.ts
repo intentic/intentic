@@ -1,5 +1,5 @@
 import { type AiAccountSources, aiAccountRows } from "./aiAccountOptions";
-import { isFamily } from "../pick/multiPick";
+import { isFamily } from "../../../../components/pick/multiPick";
 
 // What the AI accounts picker offers: every account by the key the daemon judges a turn by, a provider's accounts as one
 // family, a provider holding none of its own by its own id, and a local model never as a row.

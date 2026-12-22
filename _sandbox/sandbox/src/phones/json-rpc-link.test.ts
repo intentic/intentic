@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import type { phoneContract } from "@intentic/sandbox-contract/contracts/phone.contract";
+import { PHONE_SIGNALS_READY } from "@intentic/sandbox-contract/protocol/doors/phone-protocol";
 import { createORPCClient } from "@orpc/client";
 import type { ContractRouterClient } from "@orpc/contract";
 import { type LinkSocket, PhoneCallError, PhoneJsonRpcLink } from "./json-rpc-link.js";
@@ -107,4 +108,16 @@ test("a frame that answers nothing outstanding, or is not JSON-RPC, is ignored",
     far.answer("not even an object");
     far.answer({ jsonrpc: "2.0", id: 0, result: { ok: true } });
     expect(await pending).toEqual({ ok: true });
+});
+
+test("the one frame a phone sends unasked says it has something to be asked for, and answers no call", async () => {
+    const far = fakeSocket();
+    let ready = 0;
+    const client = createORPCClient(new PhoneJsonRpcLink(far.socket, () => void (ready += 1))) as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
+    const pending = client["describe"]?.();
+    far.answer({ jsonrpc: "2.0", method: PHONE_SIGNALS_READY });
+    far.answer({ jsonrpc: "2.0", method: "something.else" });
+    expect(ready).toBe(1);
+    far.answer({ jsonrpc: "2.0", id: 0, result: { device: "Pixel" } });
+    expect(await pending).toEqual({ device: "Pixel" });
 });

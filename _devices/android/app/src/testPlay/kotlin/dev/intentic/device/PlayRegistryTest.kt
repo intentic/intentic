@@ -48,6 +48,23 @@ class PlayRegistryTest {
     }
 
     @Test
+    fun `the play build holds no rules, reports none, and carries none of what holding them takes`() {
+        assertEquals(null, Distribution.rules(watch = false))
+        val phone = FakePhone(Distribution.rules(watch = false))
+        val facts = phone.call("describe").getJSONObject("result")
+        assertFalse(facts.has("rules"))
+        assertFalse("rules" in facts.getJSONArray("features").items())
+        for (name in listOf("ListenService", "OwnerReceiver", "RulesService", "RulesReceiver", "CheckInJob", "RulesKeeper", "RuleEngine")) {
+            try {
+                Class.forName("dev.intentic.device.rules.$name")
+                fail("$name is in the play build")
+            } catch (absent: ClassNotFoundException) {
+                // As it should be.
+            }
+        }
+    }
+
+    @Test
     fun `the play build has no updater`() {
         assertEquals(null, Distribution.updates)
     }

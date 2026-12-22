@@ -9,7 +9,7 @@ import EditPicker from "../EditPicker.vue";
 import ReachPicker from "../ReachPicker.vue";
 import AiAccountsPicker from "../ai-accounts/AiAccountsPicker.vue";
 import FoldersField from "../folders/FoldersField.vue";
-import MultiPick from "../pick/MultiPick.vue";
+import MultiPick from "../../../../components/pick/MultiPick.vue";
 import { useRoleReach } from "../useRoleReach";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
 import { useExtensions } from "../../../../models/extensions/useExtensions";
