@@ -73,9 +73,10 @@ android {
     }
 }
 
-// The store flavor's registry test assembles a phone from the library's fakes.
+// The store flavor's registry test assembles a phone from the library's fakes. Only that flavor takes them: `direct` has no
+// tests here (its own are in ../control), and Gradle fails a test task that has sources and finds no test in them.
 androidComponents {
-    onVariants { variant ->
+    onVariants(selector().withFlavor("distribution" to "play")) { variant ->
         variant.hostTests.values.forEach { it.sources.kotlin?.addStaticSourceDirectory("../device/src/sharedTest/kotlin") }
     }
 }

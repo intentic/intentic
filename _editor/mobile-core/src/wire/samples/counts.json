@@ -498,7 +498,12 @@
             ],
             "updateDefaults": { "updates": "notify", "advisories": "auto-disable" }
         },
-        "nothing waiting": { "extensions": [], "invalid": [], "pending": [] }
+        "nothing waiting": {
+            "extensions": [],
+            "invalid": [],
+            "pending": [],
+            "updateDefaults": { "updates": "notify", "advisories": "auto-disable" }
+        }
     },
     "AccessRequestsSchema": {
         "two people asking": {

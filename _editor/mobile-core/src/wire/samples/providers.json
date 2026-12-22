@@ -12,7 +12,8 @@
         "nothing connected yet": {
             "native": [],
             "agents": [],
-            "endpoints": []
+            "endpoints": [],
+            "loops": {}
         }
     },
     "ModelsSchema": {
