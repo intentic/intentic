@@ -1,0 +1,115 @@
+<!-- The Connected slice: what is connected, drawn as the catalog draws what can be (CatalogTile, at the same widths), one
+     tile per connection rather than per service, since one service can back several (three SSH boxes, two accounts). A
+     category here often holds a single tile, which under a heading of its own line left most of the pane empty and the
+     rest of the list below the fold, so a category is only as wide as its tiles and small ones share a line. -->
+
+<script lang="ts">
+import type { IconName, StatusVariant } from "@intentic/ui";
+
+export interface CapabilityConnection {
+    /** The name its owner typed, or the tile's own name if they never typed one (a singleton tile uses its id). */
+    readonly title: string;
+    /** Tile it came from; omitted when the title already is the tile, so none says "docker / Docker". */
+    readonly tile?: string;
+    /** What that tile does, in the catalog's line: said where the connection has nothing of its own to say. */
+    readonly about: string;
+    /** Where pressing it leads. */
+    readonly entryId: string;
+    /** Distinguishes two connections that came from the same tile and would otherwise share a key. */
+    readonly id: string;
+    readonly logo?: string;
+    readonly icon: IconName;
+    /** What tells this one apart from another of the same tile: a host, an account, a database. May be empty. */
+    readonly detail: string;
+    /** The state in the reader's words ("ready", "offline", "needs sign-in"), and the tint it earns. */
+    readonly state: string;
+    readonly tone: StatusVariant;
+    /** What is still missing, when something is: the daemon's own sentence, already written for a reader. */
+    readonly note?: string;
+    /** A code to type on another device to finish this connection. */
+    readonly code?: string;
+}
+
+export interface CapabilityConnectionGroup {
+    readonly label: string;
+    /** These wait on the reader, so each says what for, in full. */
+    readonly attention: boolean;
+    readonly rows: readonly CapabilityConnection[];
+}
+</script>
+
+<script setup lang="ts">
+import { Section, StatusBadge, toneDot } from "@intentic/ui";
+import CatalogTile from "../../../../components/catalog/CatalogTile.vue";
+import { capitalized } from "../secrets/secretFacts";
+
+defineProps<{ groups: readonly CapabilityConnectionGroup[] }>();
+const emit = defineEmits<{ open: [entryId: string, connectionId: string] }>();
+
+// How many of the grid's columns a category takes, by how many tiles it holds, and the columns inside it. The widths are
+// <CatalogGrid>'s. A category wider than the pane takes the whole line, so those sharing one are all a single tile high.
+const SPANS = [
+    { section: ``, grid: `` },
+    { section: `@xl:col-span-2`, grid: `@xl:grid-cols-2` },
+    { section: `@xl:col-span-2 @3xl:col-span-3`, grid: `@xl:grid-cols-2 @3xl:grid-cols-3` },
+    { section: `@xl:col-span-2 @3xl:col-span-3 @5xl:col-span-4`, grid: `@xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4` },
+] as const;
+const WIDEST = SPANS[3];
+const spanOf = (group: CapabilityConnectionGroup): (typeof SPANS)[number] => (group.attention ? WIDEST : (SPANS[group.rows.length - 1] ?? WIDEST));
+
+// Off or asleep: the tile goes quiet and says so first, since that is what tells it from its working neighbours.
+const resting = (row: CapabilityConnection): boolean => row.tone === `neutral`;
+
+// An address without its scheme: the tile has one short line, and eight characters of it said nothing.
+const bare = (facts: string): string => facts.replaceAll(/https?:\/\//g, ``);
+const joined = (...parts: readonly (string | undefined)[]): string => parts.filter((part) => part !== undefined && part !== ``).join(` · `);
+
+// The one line under the name. What needs attention gives its reason next, so it keeps only what tells it apart, never
+// what its kind does; elsewhere a note is a fact about a working machine (it only syncs).
+const lineOf = (row: CapabilityConnection, attention: boolean): string =>
+    attention
+        ? joined(row.tile, bare(row.detail))
+        : joined(resting(row) ? capitalized(row.state) : ``, joined(row.tile, row.note, bare(row.detail)) || row.about);
+</script>
+
+<template>
+    <div class="@container">
+        <div class="grid grid-cols-1 gap-x-2 gap-y-6 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
+            <!-- Under the catalog's own headings, in its order. -->
+            <Section v-for="group in groups" :key="group.label" :label="group.label" class="min-w-0" :class="spanOf(group).section">
+                <div class="grid grid-cols-1 gap-2" :class="spanOf(group).grid">
+                    <CatalogTile
+                        v-for="row in group.rows"
+                        :key="`${row.entryId}:${row.id}`"
+                        :name="row.title"
+                        :logo="row.logo"
+                        :icon="row.icon"
+                        :idle="resting(row)"
+                        @click="emit(`open`, row.entryId, row.id)"
+                    >
+                        <!-- A dot for the state, as the connection's own row on its tile wears it; its word shows only where it is not fine. -->
+                        <template v-if="!group.attention" #marks>
+                            <span
+                                :class="toneDot(row.tone, `h-1.5 w-1.5 shrink-0 rounded-full`)"
+                                role="img"
+                                :aria-label="row.state"
+                                v-tooltip.top="capitalized(row.state)"
+                            />
+                        </template>
+                        <template #description>
+                            <span v-tooltip.overflow="lineOf(row, group.attention)" class="block truncate">{{ lineOf(row, group.attention) }}</span>
+                        </template>
+                        <!-- Two lines hold the daemon's sentence nearly always; the rest of a longer one is on hover, and on its page. -->
+                        <template v-if="group.attention" #note>
+                            <span v-tooltip.bottom.overflow="row.note" class="line-clamp-2">
+                                <StatusBadge :variant="row.tone" size="xs" :label="row.state" /><template v-if="row.code">
+                                    · <span class="font-mono font-semibold tracking-widest text-content">{{ row.code }}</span></template
+                                ><template v-if="row.note"> · {{ row.note }}</template>
+                            </span>
+                        </template>
+                    </CatalogTile>
+                </div>
+            </Section>
+        </div>
+    </div>
+</template>

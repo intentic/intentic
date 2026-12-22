@@ -208,6 +208,7 @@ describe(`the Connected slice`, () => {
         expect(connectionRow(tile, unnamed, sources({ vpn: [tunnel(`vpn`, `connected`)] }))).toEqual({
             title: VPN.name,
             tile: undefined,
+            about: VPN.description,
             entryId: `vpn`,
             id: `vpn`,
             logo: VPN.logo,
@@ -262,6 +263,7 @@ describe(`the Connected slice`, () => {
         expect(deviceConnectionRow(tileOf(WINDOWS, []), synced)).toEqual({
             title: `rog`,
             tile: `Windows PC`,
+            about: `Your Windows PC.`,
             entryId: `windows`,
             id: `device:rog`,
             logo: undefined,
@@ -276,8 +278,8 @@ describe(`the Connected slice`, () => {
         });
     });
 
-    it(`lists every connection, then the synced machines whose tile this sandbox carries`, () => {
-        const pc = instance(`omen`, `device`, { platform: `windows` });
+    it(`lists connections in the catalog's order, each tile's by name with the machines only syncing beside them`, () => {
+        const pc = (id: string) => instance(id, `device`, { platform: `windows` });
         const synced = (entryId: string, machine: string): DeviceConnection => ({
             id: `device:${machine}`,
             entryId,
@@ -290,14 +292,18 @@ describe(`the Connected slice`, () => {
             machine,
         });
 
-        const rows = connectionRows([tileOf(WINDOWS, [pc])], [synced(`windows`, `rog`), synced(`macos`, `air`)], sources());
+        const office = instance(`office`, `vpn`, { provider: `wireguard` });
+        const tiles = [tileOf(WINDOWS, [pc(`pc10`), pc(`pc2`)]), tileOf(VPN, [office])];
+        const rows = connectionRows(tiles, [synced(`windows`, `rog`), synced(`macos`, `air`)], sources());
 
-        expect(rows.map((row) => row.id)).toEqual([`omen`, `device:rog`]);
+        // A machine whose tile this sandbox lacks (macOS) has nowhere to stand.
+        expect(rows.map((row) => row.id)).toEqual([`pc2`, `pc10`, `device:rog`, `office`]);
     });
 
-    it(`groups rows under the catalog's headings, what needs attention first within each`, () => {
+    it(`leads with what needs attention, worst first, and keeps the rest under the catalog's headings`, () => {
         const row = (id: string, category: CapabilityCategory, rank: number): ConnectionRow => ({
             title: id,
+            about: ``,
             entryId: id,
             id,
             icon: `bolt`,
@@ -308,12 +314,18 @@ describe(`the Connected slice`, () => {
             rank,
             haystack: id,
         });
-        const groups = groupConnections([row(`b`, `servers`, 3), row(`a`, `servers`, 3), row(`z`, `servers`, 0), row(`pc`, `devices`, 2)]);
+        const ids = (rows: readonly ConnectionRow[]) =>
+            groupConnections(rows).map((group) => [group.label, group.attention, group.rows.map((entry) => entry.id)]);
 
-        expect(groups.map((group) => [group.label, group.rows.map((entry) => entry.id)])).toEqual([
-            [`Your devices`, [`pc`]],
-            [`Servers`, [`z`, `a`, `b`]],
+        // Signed out in one category and broken in another: both leave it. Asleep (rank 2) is no errand, so it stays put.
+        expect(
+            ids([row(`pc`, `devices`, 2), row(`mac`, `devices`, 1), row(`b`, `servers`, 3), row(`z`, `servers`, 0), row(`a`, `servers`, 3)]),
+        ).toEqual([
+            [`Needs attention`, true, [`z`, `mac`]],
+            [`Your devices`, false, [`pc`]],
+            [`Servers`, false, [`b`, `a`]],
         ]);
+        expect(ids([row(`a`, `servers`, 3)])).toEqual([[`Servers`, false, [`a`]]]);
     });
 });
 

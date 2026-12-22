@@ -38,7 +38,7 @@ import { useCapabilityRoute } from "./capabilityRoute";
 import { here, page as pages } from "../../lib/routes/links";
 import { useCapabilitySubmit } from "./capabilitySubmit";
 import BrowserProfileDialog from "./connect/BrowserProfileDialog.vue";
-import CapabilityConnections from "./connect/CapabilityConnections.vue";
+import CapabilityConnections from "./connect/connected/CapabilityConnections.vue";
 import CapabilityContext from "./connect/CapabilityContext.vue";
 import CapabilityDraftRow from "./connect/CapabilityDraftRow.vue";
 import CapabilityEffects from "./connect/CapabilityEffects.vue";

@@ -40,7 +40,7 @@ export const rebuildStep = (kind: CapabilityKind | undefined, instance: Capabili
 // What identifies a connection, in the order a person would say it. `provider`/`platform` are excluded since the
 // row already names the tile; secrets never reach here (the daemon strips them). `purpose` sits last, the widest
 // and least identifying fact, though often the only one an identity-filed account has.
-const CONNECTION_FACTS = [`host`, `server`, `url`, `account`, `email`, `identity`, `org`, `guild`, `database`, `user`, `path`, `purpose`] as const;
+const CONNECTION_FACTS = [`host`, `server`, `url`, `account`, `email`, `username`, `identity`, `org`, `guild`, `database`, `user`, `path`, `purpose`] as const;
 
 // Two facts at most. A row is a line, and the third fact is the one that pushes the state badge off the end of it.
 export const connectionFacts = (instance: CapabilitySummary): string =>

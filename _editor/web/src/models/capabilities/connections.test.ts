@@ -113,6 +113,8 @@ test(`names a connection by what tells it apart, two facts at most`, () => {
             instance({ state: `active` }, { platform: `reddit`, identity: `radarsuspam2`, purpose: `community research`, openedAt: `2026-08-11` }),
         ),
     ).toBe(`radarsuspam2 · community research`);
+    // Several accounts on one site: the handle is what tells them apart, before whose they are.
+    expect(connectionFacts(instance({ state: `active` }, { platform: `x`, identity: `brand`, username: `acmeshop` }))).toBe(`acmeshop · brand`);
 });
 
 // Tunnel address/routes come from the live link, never stored config; a down tunnel says nothing here since the

@@ -1,12 +1,13 @@
 import { CAPABILITY_CATEGORIES, type CapabilityCatalogEntry, type CapabilityCategory } from "@intentic/capability-catalog";
 import type { CapabilityKind, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import type { CapabilityConnection, CapabilityConnectionGroup } from "../connect/CapabilityConnections.vue";
+import type { CapabilityConnection, CapabilityConnectionGroup } from "../connect/connected/CapabilityConnections.vue";
 import { type ConnectionState, connectionState, hostPresence } from "../../../models/capabilities/connections";
 import type { DeviceConnection } from "./deviceConnections";
 import { type ConnectionSources, rowFactsOf } from "./rowFacts";
-import { categoryLabel, entryName } from "../../../models/capabilities/catalogCopy";
+import { categoryLabel, entryDescription, entryName } from "../../../models/capabilities/catalogCopy";
 import type { CatalogTile } from "./slices";
 import { entryIcon } from "../../../models/capabilities/tiles";
+import { t } from "@intentic/ui/i18n";
 
 export type { ConnectionSources } from "./rowFacts";
 
@@ -24,6 +25,10 @@ export const liveState = (entry: CapabilityCatalogEntry, instance: CapabilitySum
 // and the slot registry would bring every pairing dialog into the map's graph.
 export const tileRowFacts = (kind: CapabilityKind | undefined, instance: CapabilitySummary, sources: ConnectionSources): string =>
     rowFactsOf(kind, instance, sources);
+
+// Broken, unfinished or signed out: the ranks (connections.ts `connectionState`) that wait on the reader, where a
+// connection that is merely off or asleep does not.
+const waitsOnReader = (rank: number): boolean => rank <= 1;
 
 // One row per live connection, carrying its category (for grouping) and a haystack of what a reader would actually
 // search for: the name they gave it and the address they typed, neither in any tile's prose.
@@ -44,6 +49,7 @@ export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, so
     return {
         title: named ? instance.id : name,
         tile: named ? name : undefined,
+        about: entryDescription(tile.entry),
         entryId: tile.entry.id,
         id: instance.id,
         logo: tile.entry.logo,
@@ -53,8 +59,8 @@ export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, so
         tone: state.tone,
         // Only shown where something is outstanding, so a working connection's row stays quiet; the roster's own word
         // first, where it knows better than the stored status (a PC up only through its distro).
-        note: state.rank <= 1 ? (state.note ?? instance.status.detail) : undefined,
-        code: state.rank <= 1 ? instance.status.code : undefined,
+        note: waitsOnReader(state.rank) ? (state.note ?? instance.status.detail) : undefined,
+        code: waitsOnReader(state.rank) ? instance.status.code : undefined,
         category: tile.entry.category,
         rank: state.rank,
         haystack: `${instance.id} ${searchedNames(tile.entry)} ${tile.entry.kind} ${facts}`.toLowerCase(),
@@ -66,6 +72,7 @@ export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, so
 export const deviceConnectionRow = (tile: CatalogTile, device: DeviceConnection): ConnectionRow => ({
     title: device.title,
     tile: entryName(tile.entry),
+    about: entryDescription(tile.entry),
     entryId: tile.entry.id,
     id: device.id,
     logo: tile.entry.logo,
@@ -79,20 +86,30 @@ export const deviceConnectionRow = (tile: CatalogTile, device: DeviceConnection)
     haystack: `${device.machine} ${searchedNames(tile.entry)} ${tile.entry.kind} ${device.detail}`.toLowerCase(),
 });
 
-export const connectionRows = (tiles: readonly CatalogTile[], devices: readonly DeviceConnection[], sources: ConnectionSources): ConnectionRow[] => [
-    ...tiles.flatMap((tile) => tile.instances.map((instance) => connectionRow(tile, instance, sources))),
-    // Joined to the catalog here, so a machine whose tile this sandbox lacks is dropped by the rule that makes tiles exist.
-    ...devices.flatMap((device) => {
-        const tile = tiles.find((candidate) => candidate.entry.id === device.entryId);
-        return tile === undefined ? [] : [deviceConnectionRow(tile, device)];
-    }),
-];
+// Numbered names in the order a person counts them: `x-brand2` before `x-brand10`.
+const byName = (left: { readonly id: string }, right: { readonly id: string }): number =>
+    left.id.localeCompare(right.id, undefined, { numeric: true });
 
-// Same headings as the grid; sorted within each group so a row needing attention rises past its group, not past others.
-export const groupConnections = (rows: readonly ConnectionRow[]): CapabilityConnectionGroup[] =>
-    CAPABILITY_CATEGORIES.flatMap((category) => {
-        const grouped = rows
-            .filter((row) => row.category === category.id)
-            .toSorted((left, right) => left.rank - right.rank || left.id.localeCompare(right.id));
-        return grouped.length === 0 ? [] : [{ label: categoryLabel(category), rows: grouped }];
+// In the catalog's own order, tile by tile, so one service's accounts stand together and a connection keeps its place
+// whatever its state. A synced machine sits with the tile that would connect it; one whose tile this sandbox lacks is
+// dropped by the rule that makes tiles exist.
+export const connectionRows = (tiles: readonly CatalogTile[], devices: readonly DeviceConnection[], sources: ConnectionSources): ConnectionRow[] =>
+    tiles.flatMap((tile) => [
+        ...tile.instances.toSorted(byName).map((instance) => connectionRow(tile, instance, sources)),
+        ...devices
+            .filter((device) => device.entryId === tile.entry.id)
+            .toSorted(byName)
+            .map((device) => deviceConnectionRow(tile, device)),
+    ]);
+
+// What waits on the reader leads, worst first, out of every category at once: left in its category it could sit a
+// screen below the fold. The rest stand under the grid's own headings.
+export const groupConnections = (rows: readonly ConnectionRow[]): CapabilityConnectionGroup[] => {
+    const waiting = rows.filter((row) => waitsOnReader(row.rank)).toSorted((left, right) => left.rank - right.rank);
+    const attention = waiting.length === 0 ? [] : [{ label: t(`sandbox.words.needsAttention`), attention: true, rows: waiting }];
+    const settled = CAPABILITY_CATEGORIES.flatMap((category) => {
+        const grouped = rows.filter((row) => row.category === category.id && !waitsOnReader(row.rank));
+        return grouped.length === 0 ? [] : [{ label: categoryLabel(category), attention: false, rows: grouped }];
     });
+    return [...attention, ...settled];
+};
