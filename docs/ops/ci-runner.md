@@ -68,7 +68,7 @@ Runners are not ephemeral. Fleet checkouts use `clean: false` to keep `node_modu
 | each runner's `_diag` (its logs, and step-log `pages/` and `blocks/` it never uploaded) | the janitor, after 14 days |
 | superseded runner versions (`bin.<version>`, `externals.<version>`) and `actions-work-N/_update` | the janitor, while that runner is idle: every version the `bin`/`externals` links no longer point at, and an update download a day old |
 | `actions-work-N/.pnpm-store` | the janitor, above 6 GB |
-| each runner checkout's `.git` (`actions/checkout` sets `gc.auto=0`, and every shallow fetch adds a pack) | the janitor, while that runner is idle: `git gc --prune=now` once it holds more than 50 packs, with the runner's service stopped for the 20 seconds it takes |
+| each runner checkout's `.git` (`actions/checkout` sets `gc.auto=0`, and every shallow fetch adds a pack) | the janitor, while that runner is idle: `git gc --prune=now` once it holds more than 50 packs, with the runner's service stopped for the 20 seconds it takes. That drops the history a shallow checkout no longer reaches, so a `ci.yml` job that compares with an earlier commit fetches back to it with [`fetch-base.sh`](../../_tools/scripts/ci/fetch-base.sh) rather than taking `fetch-depth: 0` |
 | `/ci-cache/turbo` | age sweep in the `pnpm-setup` action; the janitor above 10 GB |
 | `/ci-cache/pnpm-metadata` | 14-day age sweep in `pnpm-setup`; pnpm's successful lockfile/policy verification records survive jobs here |
 | `/ci-cache/test-timings` | [`timings.ts`](../../_tools/testing/src/timings.ts) keeps the 24 newest histories per package and test kind, each written once by Bun; filtered runs merge earlier file timings rather than forgetting them |

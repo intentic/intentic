@@ -29,7 +29,7 @@ if [ "$BASE" = "0000000000000000000000000000000000000000" ] || [ -z "$BASE" ]; t
 else
     echo "==> applied migrations are immutable (against $BASE)"
     if ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
-        echo "error: cannot resolve base ref '$BASE'. In CI, check out with fetch-depth: 0." >&2
+        echo "error: cannot resolve base ref '$BASE'. In CI, _tools/scripts/ci/fetch-base.sh fetches it." >&2
         exit 1
     fi
     # The merge base, not the base tip: on a branch that is simply behind, the tip carries migrations this

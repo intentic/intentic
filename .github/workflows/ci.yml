@@ -149,14 +149,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history: a pull request's base.sha can sit arbitrarily far back and the diff below needs it
-          # present. Cheap after the first run — the workspace persists, so this is an incremental fetch.
-          fetch-depth: 0
+          # Depth 1; fetch-base.sh below fetches as far back as the base the diff needs, and says why not everything.
           # Keeping node_modules is per-checkout on Actions, and this job runs in every pipeline: a
           # `git clean -ffdx` here deletes the 69k-file install, the local .turbo and .image-out on whichever
           # of the six workspaces it lands on, and the next job to land there repays it as a 2-3 minute cold
           # install.
           clean: false
+      - name: Fetch the history back to the base
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.before }}
+        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
 
       # For the `missing` probe below — the CI images are private packages, so reading a manifest needs the
       # same credential pulling one does. Seconds, and this job is off the critical path: preflight starts
@@ -326,9 +329,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The base can sit any distance back, the same reason `changes` takes the full history.
-          fetch-depth: 0
           clean: false
+      - name: Fetch the history back to the base
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.before }}
+        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
       # THROUGH THE ENVIRONMENT, for the reason the `changes` job's filter step spells out. A first push names the
       # all-zero sha, a force push can name a commit this clone no longer holds, and a dispatch names none: each of
       # those measures what the checked-out commit adds over main instead (its merge base with origin/main, or on
@@ -423,8 +429,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
           clean: false
+      - name: Fetch the history back to the base
+        shell: bash
+        env:
+          BASE: ${{ github.event.before }}
+        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
       # What the push changed, through the environment for the reason the `changes` job's filter step spells out. A
       # first push names the all-zero sha and a force push can name a commit this clone lacks: neither is a range a
       # formatter can be scoped to, so the job does nothing for them.
@@ -523,7 +533,7 @@ jobs:
 
   # Prove append-only applied migrations, safe additions to populated tables, and replay parity with schema.prisma.
   # Fresh databases cannot expose edits to already-applied SQL or NOT NULL additions without defaults; check-migrations.sh reads both.
-  # Use full Git history and an empty disposable Postgres service; Actions services share this job's network, unlike host-socket docker run.
+  # Use Git history back to the base (fetch-base.sh) and an empty disposable Postgres service; Actions services share this job's network, unlike host-socket docker run.
   migrations:
     needs: [changes, preflight]
     if: ${{ !cancelled() && needs.changes.outputs.platform == 'true' && needs.preflight.result != 'skipped' }}
@@ -575,11 +585,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The immutability half diffs against the merge base, which on a pull request can sit arbitrarily far
-          # back — the same reason the `changes` job takes the full history, and just as incremental after the
-          # first run on a persistent workspace.
-          fetch-depth: 0
           clean: false
+      # The immutability half diffs against the merge base, which on a pull request can sit arbitrarily far back.
+      - name: Fetch the history back to the base
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.before }}
+        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
       - uses: ./.github/actions/pnpm-setup
         with:
           lockfile-drift: measure
