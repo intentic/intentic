@@ -6,6 +6,7 @@ import { onJobEnded } from "../agent/tools/jobs/job-ended.js";
 import { noteLinkCardSettled, noteLinkTurnAwaiting } from "../links/link-tasks.js";
 import { notePersonOpening } from "../account-routing/person-opening.js";
 import { childLandingWords, reportChildLanded } from "../conversations/land/child-lands.js";
+import { draftHeldWork } from "../conversations/land/message/draft-ahead.js";
 import { afterLanded } from "../agent/subagents/starting/child-after.js";
 import { capacityNoticer } from "../agent/subagents/capacity-reopened.js";
 import { type ChildReportDeps, owedReports, reportChildTurn } from "../agent/subagents/child-report.js";
@@ -476,6 +477,8 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     // So is its work reaching the main tree, while the parent still supervises (child-lands.ts), and a turn that starts on
     // it without the parent, which the parent supervises like its own (children.ts adoptChildTurn).
     shutdown.push(services.events.subscribe("workspace", (event) => reportChildLanded(services, event)));
+    // Work a turn leaves on its branch has its commit message written while it waits (draft-ahead.ts).
+    shutdown.push(services.events.subscribe("workspace", draftHeldWork(services)));
     // A land may be what a subagent waiting after that one was held for (child-after.ts).
     shutdown.push(services.events.subscribe("workspace", afterLanded));
     shutdown.push(countLandsForRuns(services));

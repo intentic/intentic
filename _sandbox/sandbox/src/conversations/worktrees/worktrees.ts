@@ -2,7 +2,6 @@ import { lstat, mkdir, readdir, realpath, rename, rm, rmdir, symlink, writeFile 
 import { dirname, join } from "node:path";
 import { pathExists, pathPresence } from "@intentic/base/fs";
 import { currentGitCaller, defaultGit, gitCallerWith, type GitRunner, withGitCaller } from "@intentic/base/git";
-import { keyedLock } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { Logger } from "pino";
 import { checkedOutBranch, commonDirOf, gitDirOf, headBranchIn } from "../../store/git/git-dir.js";
@@ -25,6 +24,7 @@ import { coneForScope } from "./worktree-cone.js";
 import { addWorktree } from "./lifecycle/checkout-aside.js";
 import { addWorktreeShared } from "./lifecycle/shared-checkout.js";
 import { mirrorLinks } from "./mirror-links.js";
+import { createRepoLock, type RepoLockMode } from "../../store/git/repo-lock.js";
 import { keepLocalFiles } from "./lifecycle/local-files.js";
 import { includeIntoCheckout } from "./lifecycle/worktree-include.js";
 import { type HookPlace, runArchiveHooks, runSetupHooks } from "./lifecycle/checkout-hooks.js";
@@ -115,8 +115,9 @@ export interface AgentWorktrees {
     // discard or purge removes its checkout, overlay and refs before its rows, so an unnamed one is data this store never
     // held. The id sets are callbacks re-read at each decision since this runs detached behind boot.
     readonly prune: (knownIds: () => readonly string[], archivedIds: () => readonly string[]) => Promise<void>;
-    // Serialize git ops that touch a repo's shared worktree admin area / main index (create/remove/land).
-    readonly withRepoLock: <T>(repo: string, task: () => Promise<T>) => Promise<T>;
+    // Serialize git ops that touch a repo's shared worktree admin area / main index (create/remove/land). Exclusive
+    // unless `mode` says it is one of the two kinds that may run side by side (repo-lock.ts).
+    readonly withRepoLock: <T>(repo: string, task: () => Promise<T>, mode?: RepoLockMode) => Promise<T>;
     // Whether that chain is held or queued on right now; a read that would otherwise wait behind a land asks this.
     readonly repoBusy: (repo: string) => boolean;
     // Brings each checkout of these repos that still stands on disk back to being one of its repository's own worktrees
@@ -208,25 +209,18 @@ export const createAgentWorktrees = (
     const repoBehind = async (worktree: string): Promise<boolean> => (await gitDirOf(worktree)) !== undefined;
 
     // Per-repo op chains: worktree add/remove and land touch the repo's admin area and, for land, the main index.
-    const repoChain = keyedLock<string>();
-    // Tasks queued on each repo's chain right now; measurement only.
-    const queued = new Map<string, number>();
+    const repoLock = createRepoLock();
     // Wait and hold are measured separately: a slow git op (hold) and one queued behind another repo's lock (wait) are
     // different problems.
     // `depth` is what was already ahead of it in the queue, so a line reads "waited 3.2s behind 2 tasks".
     // The git it runs is counted under who took it, `<taker> › lock`: under the span's own name it hid every taker.
-    const withRepoLock = <T>(repo: string, task: () => Promise<T>): Promise<T> => {
+    const withRepoLock = <T>(repo: string, task: () => Promise<T>, mode: RepoLockMode = "exclusive"): Promise<T> => {
         const held = gitCallerWith(currentGitCaller(), "lock");
-        const depth = queued.get(repo) ?? 0;
-        queued.set(repo, depth + 1);
+        const depth = repoLock.depth(repo);
         const from = process.hrtime.bigint();
-        return repoChain(repo, async (): Promise<T> => {
-            perf.record("git.lock.wait", Number(process.hrtime.bigint() - from) / 1e6, { repo, depth });
-            try {
-                return await perf.track("git.lock.hold", { repo }, () => withGitCaller(held, task));
-            } finally {
-                queued.set(repo, (queued.get(repo) ?? 1) - 1);
-            }
+        return repoLock.run(repo, mode, async (): Promise<T> => {
+            perf.record("git.lock.wait", Number(process.hrtime.bigint() - from) / 1e6, { repo, depth, mode });
+            return await perf.track("git.lock.hold", { repo, mode }, () => withGitCaller(held, task));
         });
     };
 
@@ -753,7 +747,7 @@ export const createAgentWorktrees = (
             }
         },
         withRepoLock,
-        repoBusy: (repo) => (queued.get(repo) ?? 0) > 0,
+        repoBusy: (repo) => repoLock.depth(repo) > 0,
         healShared: async (repos) =>
             (await Promise.all(repos.map((repo) => withRepoLock(repo, () => healSharedCheckoutLinks({ mainDir, worktreeDir, conversationDir }, [repo], logger))))).flat(),
         relink: async (id, repos) => {

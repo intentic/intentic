@@ -9,6 +9,7 @@ import type { Services } from "../../../composition.js";
 import { cloneCommits } from "../../../conversations/land/settle/nested-clone.js";
 import { headSha } from "../../../git/changes/changes.js";
 import { scratchOf } from "../../../git/changes/scratch.js";
+import { readOnFeed } from "../../../git/feed/checkout-feed.js";
 import { composeReach, type ReachFrames, type StrandedClone } from "../../verification/agent-reach.js";
 
 // The half of a turn's reach (agent-reach.ts) only git can tell, read as the turn closes: what changed in an installed
@@ -42,8 +43,11 @@ const dirtyFiles = (porcelain: string): string[] => {
 };
 
 const installState = async (dir: string, git: GitRunner): Promise<InstallState> => {
-    const head = await headSha(dir, git);
-    const { stdout } = await git(dir, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall"]);
+    const [head, stdout] = await Promise.all([
+        headSha(dir, git),
+        // Kept while nothing in the install moved (git/feed): every turn reads each install twice, nearly all untouched.
+        readOnFeed("install-status", dir, git, async () => (await git(dir, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall"])).stdout),
+    ]);
     // Size and mtime of each dirty file, so a file edited again while already dirty still reads as a change.
     const signed = await Promise.all(
         dirtyFiles(stdout)
@@ -191,13 +195,16 @@ export const reachWatch = (
             const at = Date.now();
             try {
                 const before = await opened;
-                const after = before === undefined ? new Map<string, InstallState>() : await snapshotInstalls(root, git);
-                const pins = pinsOf(await deps.capabilities.list());
+                const [after, stranded, capabilities] = await Promise.all([
+                    before === undefined ? new Map<string, InstallState>() : snapshotInstalls(root, git),
+                    strandedClones(repos, git),
+                    deps.capabilities.list(),
+                ]);
+                const pins = pinsOf(capabilities);
                 const changed = before === undefined ? [] : changedInstalls(before, after, new Map([...pins].map(([dir, pin]) => [dir, pin.ref])));
                 const installs = await Promise.all(
                     changed.map(async (dir) => ({ dir, extension: await extensionNameOf(root, dir, pins.get(dir)?.path) })),
                 );
-                const stranded = await strandedClones(repos, git);
                 const reach = composeReach({ framed, installs, covered: new Set(after.keys()), stranded }, at);
                 deps.conversations.send(conversationId, { kind: "reach-noted", reach });
             } catch (error) {

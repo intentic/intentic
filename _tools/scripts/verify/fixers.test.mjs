@@ -136,6 +136,34 @@ test("writers of disjoint files run together, and one reading another's output r
     }
 });
 
+// The freeze loads a thousand modules to find, for nearly every daemon land, that none of them moved. Its `fresh` check
+// says so in a tenth of the time, and a check that is missing or cannot tell runs the writer.
+test("a writer whose own check says it would write nothing is not run, and one it cannot vouch for is", async () => {
+    const root = mkdtempSync(join(tmpdir(), "derived-fresh-"));
+    const frozen = join(root, "_sandbox/sandbox/src/store/generated/state-shapes.json");
+    const fresh = join(root, "_sandbox/sandbox/scripts/state-freeze-fresh.mjs");
+    const only = new Set(["state shapes"]);
+    try {
+        spawnSync("git", ["init", "-q"], { cwd: root });
+        for (const dir of ["scripts", "src/store/shapes", "src/store/generated"]) {
+            mkdirSync(join(root, "_sandbox/sandbox", dir), { recursive: true });
+        }
+        writeFileSync(join(root, "_sandbox/sandbox/src/store/shapes/write-state-shapes.ts"), `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(frozen)}, "frozen\\n");\n`);
+        writeFileSync(fresh, "process.exit(0);\n");
+        assert.deepEqual(await writeDerived(root, ["_sandbox/sandbox/src/a.ts"], only), []);
+        assert.throws(() => readFileSync(frozen), { code: "ENOENT" });
+        writeFileSync(fresh, "process.exit(1);\n");
+        assert.deepEqual(await writeDerived(root, ["_sandbox/sandbox/src/a.ts"], only), ["state shapes"]);
+        assert.equal(readFileSync(frozen, "utf8"), "frozen\n");
+        // A test file is no source of any of them.
+        rmSync(frozen);
+        assert.deepEqual(await writeDerived(root, ["_sandbox/sandbox/src/a.test.ts", "_shared/sandbox-contract/src/b.testing.ts"]), []);
+        assert.throws(() => readFileSync(frozen), { code: "ENOENT" });
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("extension schemas and generator changes refresh the wire lock", async () => {
     const root = mkdtempSync(join(tmpdir(), "derived-contract-"));
     const contract = join(root, "_shared/sandbox-contract");

@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { defaultGit, gitCommandLabel, gitInit, observeGitCommands } from "@intentic/base/git";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { ensureRootRepo } from "../../../git/remote/root-repo.js";
 import { createLogger } from "../../../logger.js";
 import { createPerfTracker } from "../../../system/resources/perf.js";
@@ -105,4 +106,64 @@ test("a repo that cannot be planned fails the land, and nothing is written in an
     };
     await expect(landAgent(worktrees, isolatedAgent(conversation.repos), "check", "outstanding", undefined, undefined, failing)).rejects.toThrow("three cannot be read");
     expect(await readFile(join(work, "busy", "app.ts"), "utf8")).toBe("one\n");
+});
+
+// A pressed land asks a dozen repos what they hold. Asked under the locks, it queued every commit, stage and other land
+// behind those answers; only the main trees' reads and writes need them.
+test("what a conversation's own checkouts hold is read and committed ahead of the repos' locks", async () => {
+    await writeFile(join(conversation.cwd, "busy", "app.ts"), "two\n");
+    const release = Promise.withResolvers<void>();
+    const holding = Promise.withResolvers<void>();
+    const held = worktrees.withRepoLock("busy", async () => {
+        holding.resolve();
+        await release.promise;
+    });
+    await holding.promise;
+    const landing = landAgent(worktrees, isolatedAgent(conversation.repos));
+    const committed = async (): Promise<string> => (await defaultGit(join(conversation.cwd, "busy"), ["status", "--porcelain"])).stdout;
+    await waitFor(async () => expect(await committed()).toBe(""), SETTLES);
+    // Nothing reaches the main tree until its lock is free.
+    expect(await readFile(join(work, "busy", "app.ts"), "utf8")).toBe("one\n");
+    release.resolve();
+    await held;
+    expect(await landing).toMatchObject({ landed: true, changed: true });
+    expect(await readFile(join(work, "busy", "app.ts"), "utf8")).toBe("two\n");
+});
+
+// A checkout's own status is the dearest thing a land asks of a large repository, and the lockfile's check asked for a
+// second one (2026-12-22): it reads the delta the capture just committed instead.
+test("a manifest edited by hand lands with the lockfile written for it", async () => {
+    const bin = join(base, "bin");
+    await mkdir(bin);
+    await writeFile(join(bin, "pnpm"), "#!/bin/sh\ncat package.json > pnpm-lock.yaml\n");
+    await chmod(join(bin, "pnpm"), 0o755);
+    await writeFile(join(conversation.cwd, "busy", "pnpm-lock.yaml"), "old\n");
+    let entry = isolatedAgent(conversation.repos);
+    entry = isolatedAgent((await landAgent(worktrees, entry)).repos);
+    await writeFile(join(conversation.cwd, "busy", "package.json"), "{}\n");
+    const path = process.env["PATH"];
+    process.env["PATH"] = `${bin}${delimiter}${path}`;
+    try {
+        const seen = await spawned(async () => {
+            const result = await landAgent(worktrees, entry);
+            expect(result).toMatchObject({ landed: true, changed: true });
+            expect(result.lockfileFailures).toBeUndefined();
+        });
+        // One for the manifest, one for the lockfile the resolution wrote after it.
+        expect(seen.get("busy")?.filter((command) => command.startsWith("status"))).toHaveLength(2);
+    } finally {
+        process.env["PATH"] = path;
+    }
+    expect(await readFile(join(work, "busy", "package.json"), "utf8")).toBe("{}\n");
+    expect(await readFile(join(work, "busy", "pnpm-lock.yaml"), "utf8")).toBe("{}\n");
+});
+
+test("a repo that was written in is asked for one status as well", async () => {
+    await landAgent(worktrees, isolatedAgent(conversation.repos));
+    await writeFile(join(conversation.cwd, "busy", "pnpm-lock.yaml"), "locked\n");
+    await writeFile(join(conversation.cwd, "busy", "app.ts"), "two\n");
+    const seen = await spawned(async () => {
+        expect(await landAgent(worktrees, isolatedAgent(conversation.repos))).toMatchObject({ landed: true, diff: { files: 2 } });
+    });
+    expect(seen.get("busy")?.filter((command) => command.startsWith("status"))).toHaveLength(1);
 });

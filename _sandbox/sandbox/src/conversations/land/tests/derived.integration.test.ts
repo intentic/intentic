@@ -410,7 +410,25 @@ test("a land announced to a recently read Changes list starts its scan at once, 
     expect(scans).toEqual([1, 2]);
 });
 
-test.each(["chip", "scope", "commit", "stage-run", "commit-run"] as const)("%s includes background outputs with landed work and preserves unrelated staging", async (mode) => {
+test("a land's writes start a scan of a recently read list before the land is announced, and nobody else's do", async () => {
+    const { work, worktrees } = await setup();
+    let taken = 0;
+    const watched = { ...perf, record: (...args: Parameters<typeof perf.record>) => {
+        taken += args[0] === "git.scan" ? 1 : 0;
+        perf.record(...args);
+    } };
+    const routed = services({ workspace: workspacePaths(work), git: realGit, agentWorktrees: worktrees, agentOrigins: originsOf([]), perf: watched });
+    const client = clientFor(createApp(routed));
+    routed.events.publish("tree.written", { conversationId: "c1" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(taken).toBe(0);
+
+    await client.git.changes();
+    routed.events.publish("tree.written", { conversationId: "c1" });
+    await waitFor(() => expect(taken).toBe(2), SETTLES);
+});
+
+test.each(["scope", "commit", "stage-run", "commit-run"] as const)("%s includes background outputs with landed work and preserves unrelated staging", async (mode) => {
     const { work, worktrees } = await setup();
     const conversation = await worktrees.ensure("c1", []);
     await write(conversation.cwd, { "src/a.txt": "a1\n" });
@@ -431,8 +449,7 @@ test.each(["chip", "scope", "commit", "stage-run", "commit-run"] as const)("%s i
     const scope = { origin: "c1" };
     const message = "fix: landed sources";
     // The writer has not even taken its lock yet. Start the user operation before allowing the hand-off through.
-    const operation = mode === "chip" ? client.git.stage({ repo: "root", chip: "c1" })
-        : mode === "scope" ? client.git.stage({ repo: "root", scope })
+    const operation = mode === "scope" ? client.git.stage({ repo: "root", scope })
         : mode === "commit" ? client.git.commit({ repo: "root", stage: { scope }, message })
         : mode === "stage-run" ? client.git.indexRunStart({ repo: "root", op: "stage", target: { scope } })
         : client.git.indexRunStart({ repo: "root", op: "commit", target: { scope }, message });
@@ -457,6 +474,70 @@ test.each(["chip", "scope", "commit", "stage-run", "commit-run"] as const)("%s i
     expect(await sh(work, "show", "HEAD:derived.txt")).toBe("a1\nb");
     expect(await sh(work, "show", "HEAD:owner.txt")).toBe("staged");
     expect(await sh(work, "status", "--porcelain")).toBe("M owner.txt\n?? unrelated.txt");
+});
+
+// A chip pressed right after a land waited out the writers, 4 to 7 s of the owner's presses on 2026-12-22, though a
+// writer never touches the index and a chip never touches a file. Held here until told to go, so the staging can only
+// answer by not waiting for them.
+const whileDeriving = async () => {
+    const { work, worktrees } = await setup();
+    const conversation = await worktrees.ensure("c1", []);
+    await write(conversation.cwd, { "src/a.txt": "a1\n" });
+    const landed = await landAgent(worktrees, isolatedAgent(conversation.repos));
+    const origins = originsOf([isolatedAgent(landed.repos)]);
+    const client = clientFor(createApp(services({ workspace: workspacePaths(work), git: realGit, agentWorktrees: worktrees, agentOrigins: origins })));
+    const { promise: begun, resolve: begin } = Promise.withResolvers<void>();
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    scheduleRederive({ agentWorktrees: worktrees, logger }, "c1", landed.rederive ?? [], defaultGit, async (dir, _pathsFile, pass) => {
+        if (pass === "tracked") {
+            begin();
+            await held;
+            await writeFile(join(dir, "derived.txt"), "a1\nb\n");
+            return JSON.stringify({ ran: ["derived"], wrote: ["derived.txt"] });
+        }
+        return JSON.stringify({ ran: [], wrote: [] });
+    });
+    await begun;
+    const staged = (): Promise<string> => sh(work, "diff", "--cached", "--name-only");
+    return { work, client, staged, release };
+};
+
+test.each(["chip", "paths"] as const)("staging by %s goes ahead of the writers, and a commit after it still carries what they wrote", async (by) => {
+    const { work, client, staged, release } = await whileDeriving();
+    await client.git.stage(by === "chip" ? { repo: "root", chip: "c1" } : { repo: "root", paths: ["src/a.txt"] });
+    expect(await staged()).toBe("src/a.txt");
+    // The commit does wait: what it records has to include what the sources make.
+    const committing = client.git.commit({ repo: "root", message: "fix: landed sources" });
+    release();
+    expect(await committing).toMatchObject({ committed: true });
+    // A chip stands for its landing, whose derived file it takes; a file staged by hand stands for itself.
+    expect(await sh(work, "show", "--format=", "--name-only", "HEAD")).toBe(by === "chip" ? "derived.txt\nsrc/a.txt" : "src/a.txt");
+});
+
+test("a derived file staged by hand while the writers run is staged again as they leave it", async () => {
+    const { work, client, release } = await whileDeriving();
+    await write(work, { "derived.txt": "half\n" });
+    await client.git.stage({ repo: "root", paths: ["derived.txt"] });
+    release();
+    await rederiveSettled([work]);
+    expect(await sh(work, "show", ":derived.txt")).toBe("a1\nb");
+});
+
+test("a chip cleared while the writers run takes nothing they write, and one lit then clears whole", async () => {
+    const cleared = await whileDeriving();
+    await cleared.client.git.stage({ repo: "root", chip: "c1" });
+    await cleared.client.git.unstage({ repo: "root", chip: "c1" });
+    cleared.release();
+    await rederiveSettled([cleared.work]);
+    expect(await cleared.staged()).toBe("");
+
+    const kept = await whileDeriving();
+    await kept.client.git.stage({ repo: "root", chip: "c1" });
+    kept.release();
+    await rederiveSettled([kept.work]);
+    expect(await kept.staged()).toBe("derived.txt\nsrc/a.txt");
+    await kept.client.git.unstage({ repo: "root", chip: "c1" });
+    expect(await kept.staged()).toBe("");
 });
 
 test("with the repository's merge driver armed, a sync onto a main that moved the derived file does not stop on it", async () => {

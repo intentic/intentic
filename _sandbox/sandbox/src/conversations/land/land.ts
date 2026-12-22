@@ -1,21 +1,18 @@
-import { sharedTitleOf } from "../seal/seal-family.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mapPool } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
 import type { AgentSpan, LandConflict, LandMode, LandResult } from "@intentic/sandbox-contract/schemas/agents";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
-import { headSha } from "../../git/changes/changes.js";
+import { changesBetweenRefs, headSha } from "../../git/changes/changes.js";
 import { pruneEmptiedDirs } from "../../git/changes/changes-index.js";
 import { classifyDelta, type DeltaReport, refusalInto, unwrittenReasons } from "./patch/classify-delta.js";
-import { captureWorktreeRemainder } from "../../git/remote/root-repo.js";
 import { agentRepoChanges, agentRepoModules, agentRepoWholeAnchor, anchorOf } from "./agent-changes.js";
 import { type DiffStat, diffStatOf, sumDiffStats } from "./change-modules.js";
-import { branchSha, mainBranchOf } from "../../git/agent-refs.js";
-import { withConversationTrailer } from "../../git-identity.js";
+import { mainBranchOf } from "../../git/agent-refs.js";
 import { writeChangesPatch, writePatch } from "./patch/land-patch.js";
-import { lockfileInstall, reconcileLockfile } from "./lockfile-reconcile.js";
+import { type LandRun, landTimings, overRepos, writtenInto } from "./run/land-run.js";
+import { type FoundTip, type LockfileFailure, prepareRepos } from "./run/prepare-repos.js";
 import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChanges, gitSaid, refusal } from "./patch/apply-refusal.js";
 import { type RederiveWrite, rederiveWrites, UNDERIVED, withoutBuilds } from "./rederive.js";
 import { planThreeWay, type ThreeWay, unwrittenThreeWay, writeThreeWay } from "./patch/three-way.js";
@@ -61,11 +58,6 @@ export interface LandOutcome extends LandResult {
     // Repos where the land wrote the whole branch rather than the remainder past the last land (wholeBranchPlan), each
     // with the anchor it measured from: what reads the land's span afterwards widens it there (widenedSpan).
     readonly wholeBranch?: readonly { readonly repo: string; readonly from: string }[];
-}
-
-export interface LockfileFailure {
-    readonly repo: string;
-    readonly reason: string;
 }
 
 // Re-diffed over the changes' own paths so rename pairing stays coherent; an empty set must return early since a bare
@@ -187,27 +179,6 @@ const refusedWrite = async (write: RepoLandWrite, error: unknown, git: GitRunner
     return conflictOf(write.main, write.repo, { blocked, clean: changes.filter((change) => !named.has(change)) }, git);
 };
 
-// A land's steps, timed: the phase is the perf op, and each step has its own rollup within it, across conversations and
-// repositories (perf-rollup.ts spanSubject).
-export const landTimings = (perf: Pick<PerfTracker, "track"> | undefined, id: string) =>
-    <T>(phase: "prepare" | "plan" | "write" | "finish", step: string, run: () => Promise<T>, repo?: string): Promise<T> =>
-        perf === undefined ? run() : perf.track(`agent.land.${phase}`, { id, step, repo }, run);
-type LandTimings = ReturnType<typeof landTimings>;
-
-// Everything one land holds constant across its repos; phase one reads it, phase two only the patch dir and runner.
-interface LandRun {
-    readonly time: LandTimings;
-    readonly worktrees: AgentWorktrees;
-    readonly entry: IsolatedAgent;
-    // The parent whose checkout takes the work instead of the main tree (land-target.ts).
-    readonly into: string | undefined;
-    readonly mode: LandMode;
-    readonly span: AgentSpan;
-    readonly lines: BranchLines;
-    readonly patchDir: string;
-    readonly git: GitRunner;
-}
-
 // What phase one decided about one repo.
 interface RepoPlanning {
     readonly plan: RepoLandPlan;
@@ -227,66 +198,17 @@ const conflictOf = async (main: string, repo: string, report: DeltaReport, git: 
     return { repo, paths: report.blocked, clean: report.clean.length, ...(mainBranch !== undefined ? { mainBranch } : {}) };
 };
 
-// Lockfile fixed ahead of the locks, so manifest and lockfile still land as one commit: a resolution can run for minutes
-// and touches only the worktree, and every repo's lock held through it would queue the board behind it.
-const reconcileLockfiles = async ({ worktrees, entry, git }: LandRun): Promise<LockfileFailure[]> => {
-    const failures: LockfileFailure[] = [];
-    for (const composed of entry.placement.repos) {
-        if (!(await worktrees.attached(entry.id, composed.repo))) {
-            continue;
-        }
-        const reconciled = await reconcileLockfile(
-            worktrees.worktreeDir(entry.id, composed.repo),
-            composed.landedTip ?? composed.base,
-            git,
-            lockfileInstall(entry.id),
-        );
-        if (reconciled.outcome === "failed") {
-            failures.push({ repo: composed.repo, reason: reconciled.reason });
-        }
-    }
-    return failures;
-};
-
-interface FoundTip {
-    readonly tip: string;
-    readonly refDir: string;
-    // The checkout held nothing past `tip` when it was captured, so the tip alone is the conversation's work here.
-    readonly clean: boolean;
-}
-
-// The branch tip to land, and where ref-only reads run: the worktree while attached, the main repo after. A retired
-// checkout still holds the branch's work via the shared store: not 'nothing to land'. Undefined: no branch at all.
-const tipOf = async ({ worktrees, entry, git }: LandRun, repo: string, main: string): Promise<FoundTip | undefined> => {
-    const attached = await worktrees.attached(entry.id, repo);
-    const worktree = worktrees.worktreeDir(entry.id, repo);
-    if (!attached) {
-        const tip = await branchSha(main, entry.placement.branch, git);
-        return tip === undefined ? undefined : { tip, refDir: main, clean: true };
-    }
-    // Stages staged/unstaged/untracked alike; a no-op when the only change is a nested repo's gitlink.
-    const captured = await captureWorktreeRemainder(
-        repo,
-        worktree,
-        withConversationTrailer(`Agent: ${sharedTitleOf(entry) ?? entry.id}`, entry.id),
-        worktrees.mainDir("root"),
-        git,
-    );
-    const tip = await headSha(worktree, git);
-    if (tip === undefined) {
-        throw new Error(`${worktree} stands on no commit to land`);
-    }
-    return { tip, refDir: worktree, clean: captured === "clean" };
-};
-
-// Totalled by the review's own reader, so the card's count can't disagree with the review; its packages are bucketed
-// by the review's own rule, off the tree the review reads them from. A repo the conversation wrote nothing in, most of
-// every composition, stands on the commit the review measures from and holds nothing past it: no diff is asked of it.
-const cumulativeDiff = async ({ worktrees, entry, git }: LandRun, composed: RepoRecord, { tip, clean }: FoundTip): Promise<DiffStat> => {
-    if (clean && (await agentRepoWholeAnchor(worktrees, entry, composed, git)) === tip) {
+// Totalled by the review's own readers, so the card's count can't disagree with the review; its packages are bucketed
+// by the review's own rule, off the tree the review reads them from. The checkout was captured a moment ago, so its work
+// is read between two commits, as the review reads a retired one's, and no untracked file is listed again. A repo the
+// conversation wrote nothing in, most of every composition, stands on the commit the review measures from: no diff is
+// asked of it at all.
+const cumulativeDiff = async ({ worktrees, entry, git }: LandRun, composed: RepoRecord, { tip, refDir, whole }: FoundTip): Promise<DiffStat> => {
+    const from = whole ? await agentRepoWholeAnchor(worktrees, entry, composed, git) : undefined;
+    if (from === tip) {
         return diffStatOf([], [], composed.repo);
     }
-    const changes = await agentRepoChanges(worktrees, entry, composed, "cumulative", git);
+    const changes = from === undefined ? await agentRepoChanges(worktrees, entry, composed, "cumulative", git) : await changesBetweenRefs(refDir, from, tip, git);
     return diffStatOf(changes, changes.length === 0 ? [] : await agentRepoModules(worktrees, entry, composed.repo), composed.repo);
 };
 
@@ -357,23 +279,21 @@ const judgeRepo = async (
 };
 
 // Phase one for one repo: read-only, decides what phase two writes.
-const planRepo = async (run: LandRun, composed: RepoRecord): Promise<RepoPlanning> => {
-    const { worktrees } = run;
+const planRepo = async (run: LandRun, composed: RepoRecord, prepared: FoundTip | undefined): Promise<RepoPlanning> => {
     const { repo } = composed;
-    // Where the main line is read, and the tree the patch is written into: the same checkout unless a child lands into
-    // its parent's.
-    const mainLine = lineDirOf(worktrees, run.lines, repo);
-    const main = run.into === undefined ? mainLine : worktrees.worktreeDir(run.into, repo);
+    const mainLine = lineDirOf(run.worktrees, run.lines, repo);
+    const main = writtenInto(run, repo);
     const none = { files: 0, insertions: 0, deletions: 0 };
     if (!(await pathExists(join(main, ".git")))) {
         // Vanished main checkout: surfaced as a conflict, not silently skipped.
         return { plan: { next: composed }, conflict: { repo, paths: [], clean: 0 }, changed: true, diff: none };
     }
-    const found = await run.time("plan", "tip", () => tipOf(run, repo, mainLine), repo);
-    if (found === undefined) {
+    if (prepared === undefined) {
         return { plan: { next: composed }, changed: false, diff: none };
     }
-    // The card's count reads only the conversation's side, which tipOf has just committed, so it runs beside the main
+    // Archived while the locks were waited for: its checkout is gone, and the main repo reads the branch it left.
+    const found = (await pathExists(join(prepared.refDir, ".git"))) ? prepared : { ...prepared, refDir: mainLine };
+    // The card's count reads only the conversation's side, committed already (prepareRepos), so it runs beside the main
     // line's reads and the gate rather than ahead of them with every repo lock held.
     const [diff, planned] = await Promise.all([
         run.time("plan", "diff", () => cumulativeDiff(run, composed, found), repo),
@@ -386,24 +306,12 @@ const planRepo = async (run: LandRun, composed: RepoRecord): Promise<RepoPlannin
 // planned, so the lands and catch-ups queued behind them wait on the sum of a one-by-one pass.
 const PLANNED_AT_ONCE = 4;
 
-// Phase one over the composition, in its order. A repo that cannot be planned fails the land as before, once the repos
-// being planned beside it are done with their checkouts.
-const planRepos = async (run: LandRun): Promise<RepoPlanning[]> => {
+// Phase one over the composition, in its order.
+const planRepos = async (run: LandRun, tips: ReadonlyMap<string, FoundTip>): Promise<RepoPlanning[]> => {
     const planned = new Map<string, RepoPlanning>();
-    const failures: unknown[] = [];
-    await mapPool(run.entry.placement.repos, PLANNED_AT_ONCE, async (composed) => {
-        if (failures.length > 0) {
-            return;
-        }
-        try {
-            planned.set(composed.repo, await run.time("plan", "repo", () => planRepo(run, composed), composed.repo));
-        } catch (error) {
-            failures.push(error);
-        }
+    await overRepos(run, PLANNED_AT_ONCE, async (composed) => {
+        planned.set(composed.repo, await run.time("plan", "repo", () => planRepo(run, composed, tips.get(composed.repo)), composed.repo));
     });
-    if (failures.length > 0) {
-        throw failures[0];
-    }
     return run.entry.placement.repos.flatMap(({ repo }) => planned.get(repo) ?? []);
 };
 
@@ -553,12 +461,12 @@ export const landAgent = async (
         git,
     };
     try {
-        const lockfileFailures = await time("prepare", "lockfiles", () => reconcileLockfiles(run));
+        const { tips, lockfileFailures } = await time("prepare", "repos", () => prepareRepos(run));
         const outcome = await withRepoLocks<LandOutcome>(
             run,
             async () => {
                 // Phase one: read-only, computes every repo's plan; nothing is written if any repo conflicts.
-                const plannings = await planRepos(run);
+                const plannings = await planRepos(run, tips);
                 const diff = sumDiffStats(plannings.map((planning) => planning.diff));
                 const changed = plannings.some((planning) => planning.changed);
                 // Only where nothing else moved: a land that also wrote is plainly `changed`, and records its tips anyway.

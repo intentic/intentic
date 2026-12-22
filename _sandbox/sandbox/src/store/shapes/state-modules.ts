@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
@@ -126,10 +127,12 @@ const refuseUnreadable = ({ unnamed, undeclared }: Found): void => {
 // sees, a route no table serves, or a slice nothing builds.
 export const sourceDefinitions = async (source: string): Promise<SourceDefinitions> => {
     const found: Found = { documents: [], steps: [], rawRoutes: [], slices: [], unnamed: [], undeclared: [] };
+    // Read synchronously: this is a generator with nothing else to do, and an awaited read apiece over 2,700 modules took
+    // 1.2 s of a land's derived run where this takes 0.1 s (2026-12-22).
     for (const file of (await sourceFiles(source)).toSorted()) {
         const module = relative(source, file).split("\\").join("/");
         if (!SKIPPED.has(module)) {
-            scanModule(module, await readFile(file, "utf8"), found);
+            scanModule(module, readFileSync(file, "utf8"), found);
         }
     }
     refuseUnreadable(found);

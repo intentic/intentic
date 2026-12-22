@@ -15829,7 +15829,7 @@
             "commitAll": "Zacommituj wszystko",
             "blockedByConflicts": "Najpierw rozwiąż konflikty: git nie zrobi commita, dopóki któraś ścieżka jest niescalona.",
             "stillCommitting": "Commit w {repos} wciąż trwa. Skończy się sam.",
-            "deriving": "Zapisywanie wygenerowanych plików dla wprowadzonej pracy… Stage i Commit na nie czekają.",
+            "deriving": "Zapisywanie wygenerowanych plików dla wprowadzonej pracy… Commit na nie czeka.",
             "nothingToCommit": "Nie ma czego commitować.",
             "writeMessageFirst": "Najpierw napisz wiadomość commita.",
             "anotherGitAction": "Inna operacja git wciąż trwa.",

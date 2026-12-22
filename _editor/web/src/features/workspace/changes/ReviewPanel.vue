@@ -32,7 +32,6 @@ import IndexRunPrompt from "./commit/IndexRunPrompt.vue";
 import { barLine } from "./commit/commitBar";
 import { useSyncPress } from "./commit/syncPress";
 import { useRunLine } from "./commit/runLine";
-import { useSettlingMove } from "./commit/settlingMove";
 import { sideViews, type SideView } from "./reviewSides";
 import { clickIntent, rangeSelect } from "../../../lib/multiSelect";
 import { rendersAsBytes } from "../../../models/workspace/tree/fileType";
@@ -225,12 +224,8 @@ const originTargets = (id: string, side: GitDiffSide): readonly RepoTarget[] =>
 // Staging stays the only selection Commit reads, and the Staged list shows exactly what the commit will take. The lit
 // chip still narrows the list and names the commit, recorded outside this component (nameCommitAfter) so the name holds
 // after the panel closes. Conflicts are left alone: staging one marks it resolved, which no chip should do for the owner.
-// From a chip's click until the review shows what it staged: the Commit press's count is stale in between, so the move
-// holds the face the press had at the click.
-const chipMove = useSettlingMove<PressFace>(changes.fetching);
+// The list and Commit read as the move will leave them from the click on, and a Commit pressed meanwhile goes behind it.
 const toggleOrigin = async (id: string): Promise<void> => {
-    // The face as the press stood at the click: lighting the chip changes what it would say before the rescan does.
-    const face = commitFace.value;
     const was = originFilter.value;
     const next = was === id ? undefined : id;
     originFilter.value = next;
@@ -239,7 +234,7 @@ const toggleOrigin = async (id: string): Promise<void> => {
     // answers with a no-op. Lighting asks only the repos holding that origin's work.
     const clearing = was === undefined ? [] : scannable.value.map((repo) => repo.repo);
     const lighting = next === undefined ? [] : originTargets(next, `unstaged`).map((target) => target.repo);
-    await chipMove.run(face, () => changes.swapChip({ origin: was, repos: clearing }, { origin: next, repos: lighting }));
+    await changes.swapChip({ origin: was, repos: clearing }, { origin: next, repos: lighting });
 };
 
 // Computed, not read at the click: recomputes as the review updates, so a message drafted seconds after
@@ -551,11 +546,10 @@ const commitReady = computed(
 );
 // A plain Commit carries its staged count beside the label; the stage-first press says "all" instead.
 const commitLabel = computed(() => (stagesFirst.value ? t(`workspace.reviewPanel.commitAll`) : t(`workspace.reviewPanel.commit`)));
-// The face as pressed, read off the commit's own record while it runs under a spinner that keeps its width, and off the
-// chip's move while its staging awaits its rescan (else "Commit all", "Commit", "Commit 4" inside a second), so neither
+// The face as pressed, read off the commit's own record while it runs under a spinner that keeps its width, so nothing
 // resizes it. Live otherwise.
 const commitFace = computed<PressFace>(
-    () => changes.press.value?.face ?? chipMove.held.value ?? { label: commitLabel.value, count: stagesFirst.value ? 0 : changes.stagedCount.value },
+    () => changes.press.value?.face ?? { label: commitLabel.value, count: stagesFirst.value ? 0 : changes.stagedCount.value },
 );
 
 // The chord that presses Commit from the box.
@@ -612,7 +606,8 @@ const unaffected = computed(() => commitGroups.value.filter((group) => !writingR
 const runCommit = async (target: readonly RepoTarget[]): Promise<void> => {
     const message = commitMessage.value;
     const recorded = await changes.commitRepos(target, message, stagesFirst.value, commitFace.value, () => clearCommittedMessage(message));
-    if (!recorded && !changes.failures.value.has(COMMIT_SCOPE)) {
+    // A refusal is said where it is filed: in this box, or on the row of the repository whose staging it waited for.
+    if (!recorded && changes.failures.value.size === 0) {
         blockerNotice.value = t(`workspace.reviewPanel.nothingToCommit`);
     }
 };
@@ -652,7 +647,8 @@ watch([commitMessage, commitBlocker], () => {
 const { queued, canQueue, press } = useQueuedCommit({
     lit: () => (originFilter.value === YOURS ? undefined : originFilter.value),
     draft: () => filterDraft.value,
-    onlyMessageMissing: () => commitMessage.value.trim().length === 0 && pressBlocker.value === undefined && chipMove.held.value === undefined,
+    onlyMessageMissing: () => commitMessage.value.trim().length === 0 && pressBlocker.value === undefined,
+    staged: () => changes.indexMoved(),
     targets: () => stagedTargets(changes.repos.value),
     // After the reset of `blockerNotice` above on the same change, so the reason is not cleared in that flush.
     refuse: (reason) => void nextTick(() => (blockerNotice.value = reason)),
@@ -1469,7 +1465,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                 />
 
                 <!-- What runs here that the rows can't show, both reported by the daemon so a reload keeps the line: a discard waiting
-                     minutes on its restore point, or a land's generated files being written, which a Stage or Commit here waits for. -->
+                     minutes on its restore point, or a land's generated files being written, which a Commit here waits for. -->
                 <p v-if="discardingIn(group.repo) || changes.deriving.value.includes(group.repo)" class="mx-1 mb-1.5 mt-0.5 flex items-center gap-1.5 text-2xs text-muted" aria-live="polite">
                     <span :class="LEAD"><Icon name="spinner" spin class="text-2xs" /></span>{{ discardingIn(group.repo) ? t(`workspace.words.discarding`) : t(`workspace.reviewPanel.deriving`) }}
                 </p>

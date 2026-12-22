@@ -16592,7 +16592,7 @@
             "commitAll": "Alles committen",
             "blockedByConflicts": "Lösen Sie zuerst die Konflikte: git kann nicht committen, solange ein Pfad nicht gemergt ist.",
             "stillCommitting": "{repos} wird noch committet. Das schließt von selbst ab.",
-            "deriving": "Generierte Dateien für die übernommene Arbeit werden geschrieben… Stagen und Committen warten darauf.",
+            "deriving": "Generierte Dateien für die übernommene Arbeit werden geschrieben… Committen wartet darauf.",
             "nothingToCommit": "Nichts zu committen.",
             "writeMessageFirst": "Schreiben Sie zuerst eine Commit-Nachricht.",
             "anotherGitAction": "Eine andere git-Aktion läuft noch.",

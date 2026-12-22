@@ -8,7 +8,8 @@ import { opt } from "../../opt.js";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { agentBranchTips } from "../../git/agent-refs.js";
 import { type IsolatedAgent, isIsolated, type RepoRecord } from "../registry/agents-store.js";
-import { landAgent, landTimings, type LandOutcome } from "./land.js";
+import { landAgent, type LandOutcome } from "./land.js";
+import { landTimings } from "./run/land-run.js";
 import { afterLand } from "./rederive.js";
 import { intoOf, type LandTarget, landTargetOf, recordedTargetOf, upstreamOf, underLeases } from "./land-target.js";
 import { carryOn, type RestingLand } from "./rest/carry-on.js";
@@ -112,6 +113,10 @@ export const landByHand = async (
             throw cause;
         });
     await time("finish", "afterLand", async () => afterLand(services, entry.id, result));
+    const reached = into === undefined && result.landed && result.changed;
+    if (reached) {
+        services.events.publish("tree.written", { conversationId: entry.id });
+    }
     // Stores the tips and conflict report and re-derives standing; the settle below clears the prior ending without a turn,
     // unless a parent's merge keeps it.
     await time("finish", "record", () => services.agents.recordLanded(entry.id, result));
@@ -124,12 +129,12 @@ export const landByHand = async (
             (result.conflicts ?? []).flatMap(({ repo, paths }) => paths.map(({ path }) => (repo === "root" ? path : `${repo}/${path}`))),
         );
     }
-    // Only on a resting agent: a running turn would have its mutex freed and its ending overwritten.
-    if (!services.conversations.running(entry.id)) {
-        await time("finish", "settle", () => services.conversations.send(entry.id, press === "parent-merge" ? { kind: "settle", keepsEnding: true } : { kind: "settle" }).settled);
-    }
-
-    if (into === undefined && result.landed && result.changed) {
+    // Only on a resting agent: a running turn would have its mutex freed and its ending overwritten. The announcement does
+    // not wait for it: what hears of the land (the review, the message's draft) reads the record above, not the card.
+    const settled = services.conversations.running(entry.id)
+        ? undefined
+        : time("finish", "settle", () => services.conversations.send(entry.id, press === "parent-merge" ? { kind: "settle", keepsEnding: true } : { kind: "settle" }).settled);
+    if (reached) {
         // Wider where the land put the whole branch back (patch/whole-branch.ts): the reconcile below must see all it wrote.
         const wrote = widenedSpan(span, result);
         await time("finish", "announce", async () => announceLanded(services, entry, wrote, press));
@@ -144,6 +149,7 @@ export const landByHand = async (
             })
             .catch((error: unknown) => services.logger.warn({ err: error, id: entry.id }, "agents: the installed tree could not be reconciled after the land"));
     }
+    await settled;
     return {
         landed: result.landed,
         // Carried, not dropped: a press that found nothing on the branch is the one outcome the review can't

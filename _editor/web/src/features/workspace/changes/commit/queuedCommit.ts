@@ -262,6 +262,8 @@ export interface QueueInputs {
     readonly onlyMessageMissing: () => boolean;
     /** The repositories the commit would record: those with something staged. */
     readonly targets: () => readonly string[];
+    /** Resolves once the chip's staging is in the index, which a queued commit records; false when git refused it. */
+    readonly staged: () => Promise<boolean>;
     /** Says why a queue was dropped, on the bar's line. */
     readonly refuse: (reason: string) => void;
 }
@@ -306,7 +308,14 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
                 nameCommitAfter(lit);
             }
             if (heldCommitsOffered()) {
-                void queueHeldCommit(lit, workspaceView.value, inputs.targets()).catch((error) => inputs.refuse(errorMessage(error)));
+                const [view, targets] = [workspaceView.value, inputs.targets()];
+                const queue = async (): Promise<void> => {
+                    // Refused, the repository's row says why, and there is nothing of the chip's to commit.
+                    if (await inputs.staged()) {
+                        await queueHeldCommit(lit, view, targets);
+                    }
+                };
+                void queue().catch((error) => inputs.refuse(errorMessage(error)));
             } else {
                 queuedCommit.value = { origin: lit, view: workspaceView.value };
             }

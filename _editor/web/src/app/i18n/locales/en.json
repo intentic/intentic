@@ -16592,7 +16592,7 @@
             "commitAll": "Commit all",
             "blockedByConflicts": "Resolve the conflicts first: git cannot commit while a path is unmerged.",
             "stillCommitting": "Still committing {repos}. This finishes on its own.",
-            "deriving": "Writing generated files for the landed work… Stage and Commit wait for them.",
+            "deriving": "Writing generated files for the landed work… Commit waits for them.",
             "nothingToCommit": "Nothing to commit.",
             "writeMessageFirst": "Write a commit message first.",
             "anotherGitAction": "Another git action is still running.",

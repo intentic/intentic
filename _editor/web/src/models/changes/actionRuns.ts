@@ -1,4 +1,4 @@
-import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
+import { sandboxRef, sandboxScopeGuard, sandboxShallowRef } from "@intentic/extension-api";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
 import type { Undertaking } from "@intentic/sandbox-contract/schemas/undertakings";
 import { messageOr, type NoticeModel } from "@intentic/ui/async";
@@ -102,8 +102,20 @@ const fileAt = async (key: string, failure: ActionFailed, what = failure.action)
 /** Files `failure` against `scope` in `view`, as a task that failed there would be: the same row, words and fix. */
 export const fileFailure = (view: ViewScope, scope: string, failure: ActionFailure): Promise<void> => fileAt(actionKey(view, scope), failed(failure));
 
+// This window's index moves over a copy (a chip lit or cleared, a row staged), the newest of the line they stand in, and
+// whether it went. Not an action that holds the presses: a move is done in a fraction of a second, whatever is pressed
+// next takes its place behind it, and the panel already shows what it will have done (indexMoves.ts).
+const moving = sandboxShallowRef<ReadonlyMap<string, Promise<boolean>>>(() => new Map());
+
+/** Resolves once this window's index moves over `view` are done: false when the last of them failed or was not sent. */
+export const indexMoved = (view: ViewScope): Promise<boolean> => moving.value.get(scopeKey(view)) ?? Promise.resolve(true);
+
 /** Whether a git action runs over `view`'s repos now, here or in another window. Reactive. */
-export const actionBusyIn = (view: ViewScope): boolean => batches.value.has(scopeKey(view)) || operationRunning(copyScope(view));
+export const actionBusyIn = (view: ViewScope): boolean => {
+    const copy = scopeKey(view);
+    // A move of this window's own is what runs there while one stands: nothing else is let start beside it (runBatch).
+    return batches.value.has(copy) || (!moving.value.has(copy) && operationRunning(copyScope(view)));
+};
 
 /** The failures filed over `view`'s repos, by repo (or COMMIT_SCOPE): every window's, the newest of each scope. Reactive. */
 export const actionFailuresIn = (view: ViewScope): ReadonlyMap<string, ActionFailure> => {
@@ -143,8 +155,8 @@ export const dismissFailure = (scope: string, view: ViewScope): void => {
     }
 };
 
-// One task as its run: a failure is kept until put away; a run that went leaves nothing behind.
-const runTask = async (view: ViewScope, task: ScopedTask, part: string | undefined): Promise<void> => {
+// One task as its run: a failure is kept until put away; a run that went leaves nothing behind. Answers whether it went.
+const runTask = async (view: ViewScope, task: ScopedTask, part: string | undefined): Promise<boolean> => {
     const key = actionKey(view, task.scope, part);
     const record = task.recorded === true ? {} : undefined;
     if (record !== undefined) {
@@ -162,20 +174,62 @@ const runTask = async (view: ViewScope, task: ScopedTask, part: string | undefin
         record,
         task: task.run,
     });
-    if (started.kind === `ran` && started.run.state === `done` && operationAt(key) === started.run) {
+    const went = started.kind === `ran` && started.run.state === `done`;
+    if (went && operationAt(key) === started.run) {
         dismissOperation(key);
     }
+    return went;
 };
 
 /**
  * Runs per-scope tasks concurrently under one busy span over `view`; a failure is filed per scope without cancelling the
  * rest. `settle` runs unawaited, since holding busy across a slow rescan would freeze the panel with no explanation. A
- * batch over a copy something already runs over, here or in another window, is not sent.
+ * batch over a copy something already runs over, here or in another window, is not sent; one pressed while this window's
+ * index moves run is, once they are done.
  */
 export const runBatch = async (tasks: readonly ScopedTask[], settle: () => Promise<readonly void[] | void>, view: ViewScope): Promise<void> => {
     if (actionBusyIn(view)) {
         return;
     }
+    const copy = scopeKey(view);
+    const current = sandboxScopeGuard();
+    // Held from the press, the wait for a move included, so nothing else is pressed in between.
+    batches.value.add(copy);
+    try {
+        await indexMoved(view);
+        if (current()) {
+            await runTasks(tasks, settle, view);
+        }
+    } finally {
+        if (current()) {
+            batches.value.delete(copy);
+        }
+    }
+};
+
+/**
+ * Runs an index move's tasks as a batch that holds no press (`indexMoved`): behind the moves already in line, and not at
+ * all while an action runs over the copy. Resolves once it is done; answers whether every task went.
+ */
+export const runIndexMove = async (tasks: readonly ScopedTask[], settle: () => Promise<readonly void[] | void>, view: ViewScope): Promise<boolean> => {
+    if (actionBusyIn(view)) {
+        return false;
+    }
+    const copy = scopeKey(view);
+    const current = sandboxScopeGuard();
+    const run = indexMoved(view).then(() => (current() ? runTasks(tasks, settle, view) : false));
+    moving.value = new Map([...moving.value, [copy, run]]);
+    try {
+        return await run;
+    } finally {
+        if (current() && moving.value.get(copy) === run) {
+            moving.value = new Map([...moving.value].filter(([key]) => key !== copy));
+        }
+    }
+};
+
+// A batch's tasks, each filing its own failure, then its settling. Answers whether every one of them went.
+const runTasks = async (tasks: readonly ScopedTask[], settle: () => Promise<readonly void[] | void>, view: ViewScope): Promise<boolean> => {
     // Two tasks of one scope with no part of their own each get one, so neither turns the other away.
     const shared = new Set(tasks.filter((task, index) => tasks.findIndex((other) => other.scope === task.scope) !== index).map((task) => task.scope));
     const partOf = (task: ScopedTask, index: number): string | undefined => task.part ?? (shared.has(task.scope) ? String(index) : undefined);
@@ -191,23 +245,16 @@ export const runBatch = async (tasks: readonly ScopedTask[], settle: () => Promi
         await Promise.all(
             tasks.map((task, index) => fileAt(actionKey(view, task.scope, partOf(task, index)), failed({ action: task.action, detail: note }))),
         );
-        return;
+        return false;
     }
-    const copy = scopeKey(view);
-    batches.value.add(copy);
     // A batch outlasting a switch settles nothing: its busy span and its settling (dropping buffers, rescanning) were the
     // outgoing sandbox's. Its runs end in that sandbox's ledger, where its failures wait for the reader's return.
     const current = sandboxScopeGuard();
-    try {
-        await Promise.all(tasks.map((task, index) => runTask(view, task, partOf(task, index))));
-    } finally {
-        if (current()) {
-            batches.value.delete(copy);
-        }
-    }
+    const went = await Promise.all(tasks.map((task, index) => runTask(view, task, partOf(task, index))));
     if (current()) {
         void settle();
     }
+    return went.every(Boolean);
 };
 
 /**

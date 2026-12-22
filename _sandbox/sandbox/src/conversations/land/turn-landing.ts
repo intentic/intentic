@@ -188,6 +188,9 @@ const landUnderLease = async (
         landAgent(deps.agentWorktrees, landing, mode, "outstanding", intoOf(target), await branchLinesOf(deps, landing.placement), undefined, deps.perf),
     );
     afterLand(deps, id, outcome);
+    if (outcome.into === undefined && outcome.landed && outcome.changed) {
+        deps.events.publish("tree.written", { conversationId: id });
+    }
     return outcome;
 };
 

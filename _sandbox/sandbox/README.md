@@ -1664,10 +1664,14 @@ flowchart LR
   never wrote it (`store/shapes/default-releases.ts`): `store/released-defaults.test.ts` fails on a default that moved
   from its newest released value with no `pinDefault` keeping the old one, except in a document of choices (`sparse`,
   settings.json): its file holds only what differs from the defaults, so what it leaves out nobody chose, and a new
-  default is meant to reach it. These writers run in the background after landing. Staging landed work and committing wait
-  for them before taking the repository lock, so generated outputs join the source changes in the same commit.
+  default is meant to reach it. The freeze first asks `scripts/state-freeze-fresh.mjs`, which loads no daemon
+  module, whether any file the last certified freeze read has moved (`store/shapes/freeze-closure.ts`), and is skipped
+  when none has. These writers run in the background after landing. A commit waits for them, so generated outputs join
+  the source changes in it. Staging by a chip or by the file does not: it writes the index and the writers write files, so
+  the two hold the repository's lock side by side (`store/git/repo-lock.ts`), and what the writers move
+  after a chip took it is staged again before a commit may start (`afterDeriving` in `conversations/land/rederive.ts`).
   While they run or wait, `GET /git/changes` names the repository in `deriving`, and their start and end go out on the
-  `landings` push, so the Changes panel says what a Stage or Commit is waiting on, and the read after the end lists what
+  `landings` push, so the Changes panel says what a Commit is waiting on, and the read after the end lists what
   they wrote (`git/review/coalesced-scan.ts`). Attribution caches source claims only and reads generated paths afresh, including release-stamp updates with the
   latest landed work. Explicit file selections and existing unrelated staging keep their normal Git behavior.
   `--checks` (this package's `pretypecheck`) derives the uncommitted `state-shapes.ts` from it: every released shape

@@ -1,4 +1,5 @@
-import { access, lstat, readFile, writeFile } from "node:fs/promises";
+import { access, lstat, readFile, stat } from "node:fs/promises";
+import { pathExists } from "@intentic/base/fs";
 import { join, resolve } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { VERSIONED_STATE_PATHS } from "@intentic/sandbox-contract/state/workspace-state";
@@ -81,14 +82,42 @@ const trackedStateExcludes = (): string[] => {
     ];
 };
 
+// The files an exclude was last found right by, as they stood: the Changes scan converges every repository's on each
+// pass, and reading a dozen files one after another ahead of any status cost over a second of a scan on a busy disk
+// (2026-12-22). A directory is told by its inode alone, since git writes inside it all the time. Undefined where one is
+// missing, which nothing is remembered by.
+const stampOf = async (paths: readonly string[]): Promise<string | undefined> => {
+    const told = await Promise.all(
+        paths.map(async (path) => {
+            const held = await stat(path, { bigint: true }).catch(undefinedIfMissing);
+            if (held === undefined) {
+                return undefined;
+            }
+            return held.isDirectory() ? `${held.dev}:${held.ino}` : `${held.dev}:${held.ino}:${held.mtimeNs}:${held.size}`;
+        }),
+    );
+    return told.includes(undefined) ? undefined : told.join(" ");
+};
+
+// By history root, the list its two excludes last held and the files they were read from.
+const rootConverged = new Map<string, { readonly base: string; readonly stamp: string }>();
+
 // Converges the root exclude list onto both consumers (the /work repo's git dir and the history root scope) so history
 // and the Changes review agree; skips a target whose git dir does not exist yet. The two marked blocks the root's own
 // file carries (skill links, files kept hidden after a land) survive the rewrite and are copied onto the scope.
 export const syncRootExcludes = async (historyRoot: string, repoIds: readonly string[]): Promise<void> => {
     const rootGitDir = repoGitDir(historyRoot, "root");
+    const gitDirs = [rootGitDir, join(historyRoot, "scopes", "root.git")];
     const base = `${rootExcludes(repoIds).join("\n")}\n`;
+    // Stamped before they are read: a write in between moves the stamp, and the next pass converges again.
+    const stamp = await stampOf(gitDirs.map((gitDir) => join(gitDir, "info", "exclude")));
+    const held = rootConverged.get(historyRoot);
+    if (stamp !== undefined && held?.stamp === stamp && held.base === base) {
+        return;
+    }
     let blocks = "";
-    for (const gitDir of [rootGitDir, join(historyRoot, "scopes", "root.git")]) {
+    let wrote = false;
+    for (const gitDir of gitDirs) {
         try {
             await access(join(gitDir, "info"));
         } catch {
@@ -97,11 +126,17 @@ export const syncRootExcludes = async (historyRoot: string, repoIds: readonly st
         const target = join(gitDir, "info", "exclude");
         const content = await textFile(target).update((current) => {
             const next = `${base}${gitDir === rootGitDir ? `${keptHiddenBlock(current)}${skillLinkExcludeBlock(current)}` : blocks}`;
+            wrote ||= next !== current;
             return next === current ? undefined : next;
         });
         if (gitDir === rootGitDir) {
             blocks = `${keptHiddenBlock(content)}${skillLinkExcludeBlock(content)}`;
         }
+    }
+    if (stamp === undefined || wrote) {
+        rootConverged.delete(historyRoot);
+    } else {
+        rootConverged.set(historyRoot, { base, stamp });
     }
 };
 
@@ -162,22 +197,33 @@ export const convergedExclude = (current: string, lines: readonly string[]): str
     return converged.length === 0 ? "" : `${converged.join("\n")}\n`;
 };
 
-// Converges project repos' info/exclude onto the heavy-dir list. Called from scanAll alongside syncRootExcludes, so a
-// fresh clone's panel never sees its node_modules as 12k changes.
-export const syncProjectExcludes = async (workspaceRoot: string, repoIds: readonly string[]): Promise<void> => {
-    const lines = projectExcludes();
-    for (const repo of repoIds) {
-        const gitDir = await excludeGitDir(join(workspaceRoot, repo));
-        try {
-            await access(join(gitDir, "info"));
-        } catch {
-            continue;
-        }
-        const target = join(gitDir, "info", "exclude");
-        const current = (await readFile(target, "utf8").catch(undefinedIfMissing)) ?? "";
-        const next = convergedExclude(current, lines);
-        if (next !== current) {
-            await writeFile(target, next);
-        }
+// By checkout, the exclude its git reads and the files it was last found right by.
+const projectConverged = new Map<string, { readonly target: string; readonly stamp: string }>();
+
+// Converges one project repo's info/exclude onto the heavy-dir list. Asked by the scan ahead of each repo's own status,
+// so a fresh clone's panel never sees its node_modules as 12k changes; answered by two stats while neither the `.git`
+// it is reached through nor the exclude itself has moved since it was last found right.
+export const syncProjectExclude = async (dir: string): Promise<void> => {
+    const dotGit = join(dir, ".git");
+    const held = projectConverged.get(dir);
+    if (held !== undefined && (await stampOf([dotGit, held.target])) === held.stamp) {
+        return;
+    }
+    projectConverged.delete(dir);
+    const gitDir = await excludeGitDir(dir);
+    if (!(await pathExists(join(gitDir, "info")))) {
+        return;
+    }
+    const target = join(gitDir, "info", "exclude");
+    // Stamped before it is read, as the root's is.
+    const stamp = await stampOf([dotGit, target]);
+    let wrote = false;
+    await textFile(target).update((current) => {
+        const next = convergedExclude(current, projectExcludes());
+        wrote = next !== current;
+        return wrote ? next : undefined;
+    });
+    if (stamp !== undefined && !wrote) {
+        projectConverged.set(dir, { target, stamp });
     }
 };

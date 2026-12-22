@@ -285,6 +285,16 @@ const carrySkills = async (deps: Pick<LandingDeps, "agentWorktrees" | "logger">,
     }
 };
 
+// A pass run once however many of the turn's steps ask for it, its answer shared. One with nothing to read yet has not
+// run: the next step to ask starts it.
+const sharedPass = (start: () => Promise<void> | undefined): (() => Promise<void>) => {
+    let started: Promise<void> | undefined;
+    return () => {
+        started ??= start();
+        return started ?? Promise.resolve();
+    };
+};
+
 export const worktreePlacement = (
     deps: LandingDeps & Pick<Services, "turnCheckpoints" | "turnIsolation">,
     turn: {
@@ -310,13 +320,11 @@ export const worktreePlacement = (
     // The refs as the turn opened, once its copy is composed and synced: what tells the turn's own commits on a branch
     // it switched to from that branch's history. Carried once per turn, before a clean turn's land and in any turn's close.
     let opened: { readonly repos: ConversationWorktree["repos"]; readonly refs: RefSnapshot } | undefined;
-    let carried: Promise<void> | undefined;
-    const carryOnce = (): Promise<void> => {
-        if (opened !== undefined) {
-            carried ??= carryStray(deps, conversationId, opened.repos, opened.refs);
-        }
-        return carried ?? Promise.resolve();
-    };
+    const carryOnce = sharedPass(() => (opened === undefined ? undefined : carryStray(deps, conversationId, opened.repos, opened.refs)));
+    // Where the turn's work went besides its branch, read once as its body ends and so beside its land, which it neither
+    // reads nor waits on: read after it, a dozen statuses stood between a finished turn and its card (2026-12-22). Clones
+    // are read in the checkouts the turn opened on; one that never came up has none to strand.
+    const reachOnce = sharedPass(() => turn.reach?.close((opened?.repos ?? []).map(({ repo }) => ({ repo, dir: deps.agentWorktrees.worktreeDir(conversationId, repo) }))));
     return {
         async *open () {
             const entry = deps.agents.entry(conversationId);
@@ -375,6 +383,7 @@ export const worktreePlacement = (
             return steps.run({ id: conversationId, cwd: worktree.cwd, fence: worktree.fence, synced, resync, ...opt("catchUp", catchUp) });
         },
         async *land(failed, awaiting) {
+            void reachOnce();
             await carryOnce();
             yield* landTurn(
                 deps,
@@ -398,8 +407,7 @@ export const worktreePlacement = (
             if (!books.reconciled && !failed) {
                 await settleLandBooks(deps, conversationId);
             }
-            // Clones are read in the checkouts the turn opened on; one that never came up has none to strand.
-            await turn.reach?.close((opened?.repos ?? []).map(({ repo }) => ({ repo, dir: deps.agentWorktrees.worktreeDir(conversationId, repo) })));
+            await reachOnce();
         },
         // Once per turn, whatever the outcome; an empty span means the worktree never came up.
         settled: (ending) => {

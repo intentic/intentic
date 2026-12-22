@@ -41,7 +41,7 @@ import type { LandOutcome } from "../land/land.js";
 import { countsOf, rankedModules } from "../land/change-modules.js";
 import type { LandedPresence, LandedPresences } from "../land/landed-presence.js";
 import type { LandStanding, LandStandings } from "../land/standing.js";
-import { landingInputs, mainTreeWriters, readsMainFiles, renamedRemovers, type StandingChange } from "../land/standing-probe.js";
+import { landingInputs, mainTreeWriters, readsMainFiles, renamedRemovers, type StandingChange, standAfterLand } from "../land/standing-probe.js";
 import { subagentCountsOf } from "../actor/subagent-roster.js";
 import { sanitizeTitle, withHomeTitle, automaticMayWrite, openingTitle } from "./naming/title-policy.js";
 import { postures, reportedOpenWork, leftOpenFlag, queueClause, describedBy, spentBy, liveReadings } from "./projection/agent-summary.js";
@@ -1283,8 +1283,7 @@ export const createFleet = (
             });
             await persist();
             // landedTips just moved, half of what every standing is measured against.
-            await reprobe();
-            broadcast();
+            await standAfterLand(entryOf(id), { standings, presences, reprobe, broadcast });
         },
         recordLandFailure: landFailureRecorder({ entryOf, replace, persist, broadcast }),
         clearCheckFailure: checkFailureClearer({ entryOf, replace, persist, broadcast }),

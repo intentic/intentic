@@ -15,14 +15,15 @@
 // seconds, so they stay commands a person or CI runs. The sandbox runs them in two halves:
 // `--only derived:tracked`, the writers of files git tracks, under the repo lock, since a commit of the landed work has
 // to carry what they write; then `--only derived:untracked`, the writers of what git ignores (the dist), with the lock
-// already released, so a person's Stage or Commit never waits on a build it does not carry. Writers with disjoint
+// already released, so a person's Commit never waits on a build it does not carry. Writers with disjoint
 // declared outputs run together. State shapes waits for daemon indexes. Writers measured against every dirty path run alone.
 //
 // Every fixer is scoped to the change and idempotent: a second run writes nothing. It prints one JSON line on stdout,
 // `{"ran":[…],"wrote":[…]}`, the fixers that ran and the repo-relative paths whose content moved, and exits 0; a bad
 // argument exits 2. It touches nothing outside the tree it is pointed at.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CHECKS } from "../../checks/manifest.mjs";
@@ -85,6 +86,7 @@ const tightenBaselines = async (root, changed) => {
 // after a land the sandbox runs these (and only these) in the tree it wrote into instead. The layer tables and the translations are the exception: a
 // generated region inside a hand-written README, and what a machine may decide about a hand-written catalog (dropping
 // what English no longer has), both merged like the rest of the file. A dependency names an earlier writer whose output this writer reads.
+// `fresh`, where a writer has one, exits 0 when running it would write nothing, and spares the run.
 //
 // From source, never from a build: `bun` with the `@intentic/src` condition reads every workspace package's own src/,
 // so a writer answers for the tree as it stands in any checkout with an install. The lock and the shapes used to read
@@ -92,7 +94,9 @@ const tightenBaselines = async (root, changed) => {
 // lacked a module new in the contract, so the stored shapes fell behind main's schemas unseen.
 const CONTRACT_SOURCES = "_shared/sandbox-contract/src/";
 const DAEMON_SOURCES = "_sandbox/sandbox/src/";
-const under = (...prefixes) => (_root, path) => prefixes.some((prefix) => path.startsWith(prefix));
+// A test is no source of anything derived: a land that moved only tests writes nothing again.
+const TEST_FILE = /\.(?:test|testing)\.[mc]?tsx?$/u;
+const under = (...prefixes) => (_root, path) => !TEST_FILE.test(path) && prefixes.some((prefix) => path.startsWith(prefix));
 const FROM_SOURCE = ["bun", "--conditions=@intentic/src"];
 const EXT_SHIMS = ["vue.js", "extension-api.js", "extension-manifest.js", "extension-ui.js", "vue-query.js"];
 export const DERIVED = [
@@ -126,6 +130,8 @@ export const DERIVED = [
         wants: under(DAEMON_SOURCES, CONTRACT_SOURCES),
         cwd: "_sandbox/sandbox",
         argv: [...FROM_SOURCE, "src/store/shapes/write-state-shapes.ts", "--freeze"],
+        // Most daemon lands touch no module a stored shape is made of; this exits 0 for one of those, in a tenth of the time.
+        fresh: [process.execPath, "scripts/state-freeze-fresh.mjs"],
         // The shapes and, beside them, the defaults each document's keys read as (store/shapes/default-releases.ts).
         writes: ["_sandbox/sandbox/src/store/generated/state-shapes.json", "_sandbox/sandbox/src/store/generated/state-defaults.json"],
     },
@@ -168,9 +174,6 @@ export const DERIVED = [
 const TRACKED_DERIVED = new Set(DERIVED.filter((writer) => writer.tracked !== false).map((writer) => writer.id));
 const UNTRACKED_DERIVED = new Set(DERIVED.filter((writer) => writer.tracked === false).map((writer) => writer.id));
 
-// Past node's 1 MiB default, a tree with thousands of dirty paths would read as a failed hash.
-const HASH_BUFFER = 64 * 1024 * 1024;
-
 // Every path git reports dirty, untracked files included, a rename by its new name. `-z`, so a path git would quote reads
 // as itself.
 const dirtyPaths = (root) => {
@@ -187,34 +190,30 @@ const dirtyPaths = (root) => {
     return paths;
 };
 
-// Each path's content hash, `absent` for one not there and `dir` for a directory (a nested repository): one batched
-// `hash-object` for the lot rather than one process per path, which this ran several times a land under the repo lock.
-const contentsOf = (root, paths) => {
-    const kind = (path) => {
-        try {
-            return statSync(join(root, path)).isDirectory() ? "dir" : "file";
-        } catch {
-            // allow(silent-catch): a path that cannot be read is one the tree does not hold, which is what it records
-            return "absent";
-        }
-    };
-    const kinds = new Map(paths.map((path) => [path, kind(path)]));
-    const files = paths.filter((path) => kinds.get(path) === "file" && !path.includes("\n"));
-    const batch = files.length === 0 ? undefined : spawnSync("git", ["hash-object", "--stdin-paths"], { cwd: root, input: files.join("\n"), encoding: "utf8", maxBuffer: HASH_BUFFER });
-    const hashes = batch?.status === 0 ? batch.stdout.split("\n") : [];
-    const hashed = new Map(hashes.length >= files.length ? files.map((path, index) => [path, hashes[index]]) : []);
-    // A batch git refused (a file gone between the stat and the hash) is asked again a path at a time.
-    return new Map(paths.map((path) => [path, kinds.get(path) === "file" ? (hashed.get(path) ?? git(root, "hash-object", path)?.trim()) : kinds.get(path)]));
+// Each path's content hash, or why it has none (`EISDIR` for a nested repository, `ENOENT` for a file not there). Read
+// here rather than by a `git hash-object`: these are only ever compared with each other.
+const contentOf = (root, path) => {
+    try {
+        return createHash("sha1").update(readFileSync(join(root, path))).digest("hex");
+    } catch (error) {
+        // allow(silent-catch): a path that cannot be read is one the tree does not hold, which is what it records
+        return error?.code ?? "unreadable";
+    }
 };
+const contentsOf = (root, paths) => new Map(paths.map((path) => [path, contentOf(root, path)]));
 
 // Each dirty path's content (or its absence), so a fixer's write shows even on a file the change had already modified.
 const dirtyContents = (root) => contentsOf(root, dirtyPaths(root));
 
-// What a writer could have moved, as it stands: the files it declares, or every dirty path for one writing inside
-// hand-written files (the layer tables, the translations), which declares none, and for a formatter (no writer).
-const snapshot = (root, writer = undefined) => JSON.stringify([...contentsOf(root, (writer?.writes.length ?? 0) > 0 ? writer.writes : dirtyPaths(root))]);
+// What `writers` could move, as it stands: the files they declare, or every dirty path once one of them writes inside
+// hand-written files (the layer tables, the translations), which declares none.
+const contentsFor = (root, writers) =>
+    writers.some((writer) => writer.writes.length === 0) ? dirtyContents(root) : contentsOf(root, writers.flatMap((writer) => writer.writes));
 
-// A command run to its end, however it ends.
+// The same for one writer, or for a formatter (no writer), as text to compare.
+const snapshot = (root, writer = undefined) => JSON.stringify([...(writer === undefined ? dirtyContents(root) : contentsFor(root, [writer]))]);
+
+// A command run to its end, however it ends: its exit code, or whatever kept it from having one.
 const ended = (command, args, cwd) =>
     new Promise((done) => {
         const child = spawn(command, args, { cwd, stdio: "ignore" });
@@ -224,19 +223,24 @@ const ended = (command, args, cwd) =>
 
 // A failed writer leaves its files for CI to check. Count any file it did move, as with a successful exit.
 const runWriter = async (root, writer) => {
+    const cwd = join(root, writer.cwd);
+    if (writer.fresh !== undefined && (await ended(writer.fresh[0], writer.fresh.slice(1), cwd)) === 0) {
+        return false;
+    }
     const before = writer.tracked === false ? undefined : snapshot(root, writer);
-    await ended(writer.argv[0], writer.argv.slice(1), join(root, writer.cwd));
+    await ended(writer.argv[0], writer.argv.slice(1), cwd);
     return before !== undefined && before !== snapshot(root, writer);
 };
+
+// The writers `changed` calls for, of those `ids` names (every one without it), in DERIVED's order.
+const writersFor = (root, changed, ids = undefined) =>
+    DERIVED.filter((writer) => (ids?.has(writer.id) ?? true) && changed.some((path) => writer.wants(root, path)) && existsSync(join(root, writer.cwd)));
 
 // Each declared writer observes only its own outputs and can overlap other declared writers once its input is ready.
 // The others take a whole-tree snapshot or build the dist from generated source. Give each the tree to itself.
 export const writeDerived = async (root, changed, ids = undefined) => {
     const jobs = new Map();
-    for (const writer of DERIVED) {
-        if ((ids && !ids.has(writer.id)) || !changed.some((path) => writer.wants(root, path)) || !existsSync(join(root, writer.cwd))) {
-            continue;
-        }
+    for (const writer of writersFor(root, changed, ids)) {
         if (writer.writes.length === 0) {
             await Promise.all(jobs.values());
             jobs.set(writer.id, await runWriter(root, writer));
@@ -279,7 +283,15 @@ export const fixChange = async (root, changed, only = undefined) => {
         await writeDerived(root, changed, UNTRACKED_DERIVED);
         return { ran: [], wrote: [] };
     }
-    const before = dirtyContents(root);
+    // What runs after a land looks only at what its writers declare, and at nothing where the change calls for none: the
+    // whole tree's `git status` and a hash of every dirty file, twice, was most of what those lands held the lock for.
+    const ids = only === "derived:tracked" ? TRACKED_DERIVED : undefined;
+    const wanted = only === "derived:tracked" || only === "derived" ? writersFor(root, changed, ids) : undefined;
+    if (wanted?.length === 0) {
+        return { ran: [], wrote: [] };
+    }
+    const look = () => (wanted === undefined ? dirtyContents(root) : contentsFor(root, wanted));
+    const before = look();
     const ran = [];
     if ((only === "format" || only === undefined) && rustfmtAvailable(root) && formatCrates(root, touchedCrates(root, changed)).length > 0) {
         ran.push("rustfmt");
@@ -291,9 +303,9 @@ export const fixChange = async (root, changed, only = undefined) => {
         // After the rest: a fix may be what shrank an entry.
         ran.push(...await writeDerived(root, changed, FORMAT_DERIVED), ...await tightenBaselines(root, changed));
     } else {
-        ran.push(...await writeDerived(root, changed, only === "derived:tracked" ? TRACKED_DERIVED : undefined));
+        ran.push(...await writeDerived(root, changed, ids));
     }
-    const after = dirtyContents(root);
+    const after = look();
     const wrote = [...new Set([...before.keys(), ...after.keys()])].filter((path) => before.get(path) !== after.get(path)).toSorted();
     return { ran, wrote };
 };

@@ -324,10 +324,10 @@ it(`stages a session's work when its chip is lit, and unstages it when the chip 
     await settle();
     expect(stage).toHaveBeenCalledWith({ repo: `root`, chip: `a1` }, { context: { gitView: {} } });
     expect(unstage).not.toHaveBeenCalled();
-    // Under a lit chip Commit records the index, never a stage-first over rows the filter hides. Until the rescan says
-    // what the chip staged, the press keeps the face it had (its label changing twice in a second moved the bar) but
-    // can't be pressed: there is nothing in the index for it to record yet.
-    expect(buttonNamed(el, `Commit all`)?.disabled).toBe(true);
+    // Under a lit chip Commit records the index, never a stage-first over rows the filter hides, and says so before the
+    // rescan does: it used to stand greyed out on its old face until a scan of every repository came back.
+    expect(buttonNamed(el, `Commit all`)).toBeUndefined();
+    expect(buttonNamed(el, `Commit`)?.textContent?.replace(/\s+/g, ` `).trim()).toBe(`Commit 1`);
 
     await answer(unstagedTree(true));
     expect(buttonNamed(el, `Commit all`)).toBeUndefined();
@@ -342,10 +342,72 @@ it(`stages a session's work when its chip is lit, and unstages it when the chip 
     expect(stage).toHaveBeenCalledTimes(1);
 });
 
+const TITLE = `Fix sandbox turn cleanup`;
+const agentTree = (staged: boolean): GitChanges => ({
+    repos: [
+        {
+            repo: `root`,
+            branch: `main`,
+            conflicted: [],
+            staged: staged ? [{ path: `agent.ts`, status: `modified` }] : [],
+            unstaged: staged ? [] : [{ path: `agent.ts`, status: `modified` }],
+            origins: { "agent.ts": [`a1`] },
+        },
+    ],
+    originAgents: { a1: { title: TITLE, provider: `claude` } },
+});
+
+// From Land to the commit the owner presses the chip and then Commit, and used to wait between the two: 1 to 7 s of the
+// presses of 2026-12-22, for git to stage the files and for a scan of every repository to say it had.
+it(`takes a Commit pressed while the chip's files are still being staged, and sends it once they are`, async () => {
+    const el = await mount();
+    await answer(agentTree(false));
+    commitMessage.value = `fix: turn cleanup`;
+    await settle();
+    let staged!: () => void;
+    stage.mockImplementationOnce(() => new Promise((resolve) => (staged = () => resolve({ ok: true as const }))));
+    chip(TITLE)?.click();
+    await settle();
+    // A read asked before the press answers in the middle of it, with the index as it was.
+    void queryClient.invalidateQueries({ queryKey: changesKey() });
+    await settle();
+    await answer(agentTree(false));
+    const press = buttonNamed(el, `Commit 1`);
+    expect(press?.disabled).toBe(false);
+    press?.click();
+    await settle();
+    expect(indexRunStart).not.toHaveBeenCalled();
+
+    staged();
+    await settle();
+    await settle();
+    expect(indexRunStart).toHaveBeenCalledWith({ repo: `root`, op: `commit`, message: `fix: turn cleanup` });
+});
+
+it(`commits nothing when git refused to stage the chip's files, and shows them unstaged again beside the reason`, async () => {
+    const el = await mount();
+    await answer(agentTree(false));
+    commitMessage.value = `fix: turn cleanup`;
+    await settle();
+    let refuse!: (error: Error) => void;
+    stage.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    chip(TITLE)?.click();
+    await settle();
+    buttonNamed(el, `Commit 1`)?.click();
+    await settle();
+    refuse(new Error(`index.lock exists`));
+    await settle();
+    await settle();
+    expect(indexRunStart).not.toHaveBeenCalled();
+    expect(el.textContent).toContain(`index.lock exists`);
+    expect(el.textContent).not.toContain(`Nothing to commit.`);
+    expect(buttonNamed(el, `Commit 1`)).toBeUndefined();
+    expect(commitMessage.value).toBe(`fix: turn cleanup`);
+});
+
 const buttons = (): HTMLButtonElement[] => [...document.body.querySelectorAll<HTMLButtonElement>(`button`)];
 const chip = (text: string): HTMLButtonElement | undefined =>
     buttons().find((button) => button.getAttribute(`aria-pressed`) !== null && (button.textContent ?? ``).toLowerCase().includes(text.toLowerCase()));
-const TITLE = `Fix sandbox turn cleanup`;
 
 // Switching chips swaps one for the other in one move per repo, the clear first, and each by the chip's own name.
 it(`moving from one chip to another clears the first by name before lighting the second`, async () => {

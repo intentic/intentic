@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { observeGitCommands } from "@intentic/base/git";
+import { defaultGit, type GitRunner, observeGitCommands } from "@intentic/base/git";
 import { isolatedAgent } from "../../registry/agents-store.testing.js";
 import { noIsolation } from "../../worktrees/isolation.testing.js";
 import { ensureRootRepo } from "../../../git/remote/root-repo.js";
@@ -572,4 +572,27 @@ test("main reset behind the commit a branch synced onto does not hand the droppe
     const status = await sh(work, "status", "--porcelain");
     expect(status).toContain("app.ts");
     expect(status).not.toContain("pin.json");
+});
+
+// A land answers on its own card's reading while a pass over the board that began before it is still at git: that pass
+// read the card as it stood before the land, and must not put "ready" back over work that has just landed.
+test("a pass that began before a card was read again does not put its older reading back", async () => {
+    const { worktrees, conversation } = await setup();
+    await writeFile(join(conversation.cwd, "app.ts"), "line one EDITED\nline two\nline three\n");
+    const before = isolatedAgent(conversation.repos);
+    const landed = await landAgent(worktrees, before);
+    const held = Promise.withResolvers<void>();
+    let gate: Promise<void> | undefined = held.promise;
+    const git: GitRunner = async (...asked) => {
+        await gate;
+        return defaultGit(...asked);
+    };
+    const standings = createLandStandings(worktrees, git);
+    const board = standings.refresh([before]);
+    gate = undefined;
+    await standings.refresh([isolatedAgent(landed.repos)]);
+    expect(standings.of(before.id)).toBe("landed");
+    held.resolve();
+    await board;
+    expect(standings.of(before.id)).toBe("landed");
 });

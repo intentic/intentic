@@ -78,6 +78,9 @@ Subsystems that react to each other never import each other:
   `conversations.forgotten` (conversations discarded or purged) are what a step a person promised for later waits on:
   a commit queued on its message (`git/ops/queued-commits.ts`) and a conflict fix queued on a turn
   (`conversations/land/settle/queued-fixes.ts`), which the sandbox keeps and fires itself, whoever is looking.
+  `tree.written` says a land's patches are in the main tree before its records are kept, and a Changes list somebody
+  read in the last minute starts its scan on it (`git/review/coalesced-scan.ts`), so the read that follows the land's
+  announcement joins a scan already under way.
 - `seams/runtime-feed.ts` announces tmux sessions, panels, browsers and child turns to `system/runtime-watch.ts`,
   which pushes them over `/events` beside the file watcher and the git ref watcher.
 - `seams/turn-starter.ts` is how automations, loops, approvals, CI fixes, subagents and runners start or drive a turn;
@@ -134,13 +137,18 @@ whose steps are named in `agent/run/placement/turn-close.ts`:
    `merge=derived` and then runs the repository's own fixers (`_tools/scripts/verify/fixers.mjs` where it ships them)
    in the tree it wrote into, on what landed, so a derived file is always the one that tree's sources make
    (`conversations/land/rederive.ts`): the writers of tracked files under the repo lock, which a commit there waits for,
-   then those of ignored files (main's dist) with the lock released, which nothing waits for. With the owner's version rule standing, the land's claim is then committed
+   then those of ignored files (main's dist) with the lock released, which nothing waits for. What a land asks of each
+   repo's checkout (its lockfile, its captured tip) is read for several repos at once and before any repo's lock is
+   taken; the locks cover planning and writing. With the owner's version rule standing, the land's claim is then committed
    (`conversations/land/version-landed.ts`), the one place any land (a turn's, by hand, a conflict's re-land, a fix
    agent's) becomes a commit: a subject that narrates instead of describing a change is replaced there by one built
    from the claimed paths (`committableSubject`), whichever path drafted or stored it.
 5. **Settle.** The placement's books, then the conversation's actor.
 6. **Publish, once.** The placement announces how the turn ended (`PlacedTurnEnding`: failed, stopped, awaiting a wake, or
-   finished); a worktree turn's is the workspace `turn.settled` event.
+   finished); a worktree turn's is the workspace `turn.settled` event. One that leaves its work held on the branch
+   (`ready`) has the land's commit message written then (`conversations/land/message/draft-ahead.ts`), one ask per change. The
+   land takes that message, or joins the ask, only where what it put in the tree is the change the message was written
+   from; anything else is described at the land (`conversations/land/message/landed-subject.ts`).
 
 After all of it the run registry announces `run.settled` (`agent/run/turn/turn-runs.ts`). Its listeners are independent
 of each other: none reads what another writes, each reads the conversation as the settle left it, and none may be moved

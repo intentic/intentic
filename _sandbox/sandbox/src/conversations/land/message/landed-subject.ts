@@ -1,25 +1,17 @@
 import { errorMessage } from "@intentic/base/errors";
 import { declaredAllows, declaredTestNote } from "@intentic/sandbox-contract/state/landed-commit";
 import type { LandedMessageDraft, LandedMessageStep } from "@intentic/sandbox-contract/schemas/agents";
-import { type RoleAnswer, sentenceReason } from "../../engines/role-answer.js";
-import type { RoleModelAttempt } from "../../agent/models/role-model.js";
-import type { Services } from "../../composition.js";
-import { AgentDomainRefusedError, withAgentExecution } from "../../workload/agent-execution.js";
-import type { PersistedAgent } from "../registry/agents-store.js";
-import {
-    cleanBreakingNote,
-    cleanCommitSubject,
-    cleanReleaseNote,
-    commitSubjectFlaw,
-    fallbackBreakingNote,
-    markSubjectBreaking,
-    type RepoDiff,
-    sizedCommitMessagePrompt,
-} from "../../git/ops/commit-message.js";
-import { claimedContractShrink } from "../../git/changes/contract-shrink.js";
-import { publishRuntimeChange } from "../../seams/runtime-feed.js";
-import { reposOf } from "../registry/agents-store.js";
-import { opt } from "../../opt.js";
+import type { RoleModelAttempt } from "../../../agent/models/role-model.js";
+import type { Services } from "../../../composition.js";
+import { AgentDomainRefusedError } from "../../../workload/agent-execution.js";
+import type { PersistedAgent } from "../../registry/agents-store.js";
+import { commitSubjectFlaw, fallbackBreakingNote, markSubjectBreaking } from "../../../git/ops/commit-message.js";
+import { claimedContractShrink } from "../../../git/changes/contract-shrink.js";
+import { publishRuntimeChange } from "../../../seams/runtime-feed.js";
+import { isIsolated, reposOf } from "../../registry/agents-store.js";
+import { opt } from "../../../opt.js";
+import { type Claim, takeDraftAhead } from "./draft-ahead.js";
+import { askLandingMessage, type DraftedMessage, type MessageSource, recentSubjects, wantsNoteFor } from "./landing-message.js";
 
 // The commit subject read off the code at land time, not the frozen session title (which describes the ask, not the
 // change). Read through the same collectRepoDiff a real commit uses, so the two agree. Ordinary draft failures may
@@ -28,44 +20,30 @@ import { opt } from "../../opt.js";
 // Past this many repos the per-repo patch budget is too thin to say anything; caps one runaway land's prompt.
 const MAX_REPOS = 12;
 
-// One repo's still-claimed paths, described as the eventual commit would, plus what they'd remove from the wire
-// contract. Undefined when nothing is claimed (nothing landed, or history already absorbed it).
-const claimedDiff = async (services: Services, id: string, repo: string): Promise<{ diff: RepoDiff; removed: string[] } | undefined> => {
+// One repo's still-claimed paths, plus what they'd remove from the wire contract. Undefined when nothing is claimed
+// (nothing landed, or history already absorbed it).
+interface LandedClaim extends Claim {
+    readonly dir: string;
+    readonly removed: readonly string[];
+}
+const claimIn = async (services: Services, id: string, repo: string): Promise<LandedClaim | undefined> => {
     const dir = services.agentWorktrees.mainDir(repo);
     const origins = await services.agentOrigins.forRepo(repo, dir);
     const paths = Object.entries(origins)
         .filter(([, ids]) => ids.includes(id))
         .map(([path]) => path);
-    if (paths.length === 0) {
-        return undefined;
-    }
-    // `paths`, not `all`: this is one agent's landed work in a tree that may hold others' too.
-    return { diff: await services.git.collectRepoDiff(repo, dir, { paths }), removed: await claimedContractShrink(dir, paths) };
+    return paths.length === 0 ? undefined : { repo, dir, paths, removed: await claimedContractShrink(dir, paths) };
 };
 
-// Ceiling past which a reply is a runaway answer, not an overrun subject; refused replies route to the next model.
-const SUBJECT_MAX_WORDS = 20;
-
-// Everything one reply carries in one read: the subject plus its two optional trailers, so callers get one value
-// instead of parsing the raw reply three times.
-interface DraftedMessage {
-    readonly subject: string;
-    readonly note: string;
-    readonly breaking: string;
-}
-
-// Subject decides if the reply was worth anything; the two trailers are optional (most commits earn neither), so their
-// absence isn't a failure, but a missing subject is.
-export const messageAnswer = (wantsNote: boolean, recent: readonly string[] = []): RoleAnswer<DraftedMessage> => ({
-    what: `a commit subject`,
-    read: (reply) => ({
-        subject: cleanCommitSubject(reply),
-        note: wantsNote ? cleanReleaseNote(reply) : ``,
-        breaking: cleanBreakingNote(reply),
-    }),
-    // Refused like any other unusable answer, so the ask moves to the next model rather than committing it.
-    unusable: ({ subject }) => sentenceReason(`a commit subject`, subject, SUBJECT_MAX_WORDS) ?? commitSubjectFlaw(subject, recent),
-});
+// The claims described as the eventual commit would describe them.
+const sourceOf = async (services: Services, claims: readonly LandedClaim[]): Promise<MessageSource> => {
+    const [diffs, wantsNote] = await Promise.all([
+        // `paths`, not `all`: this is one agent's landed work in a tree that may hold others' too.
+        Promise.all(claims.map(({ repo, dir, paths }) => services.git.collectRepoDiff(repo, dir, { paths }))),
+        wantsNoteFor(services, claims.map(({ repo }) => repo)),
+    ]);
+    return { diffs, wantsNote, removed: claims.flatMap(({ removed }) => removed) };
+};
 
 // Sentence rides the changelog gate only when nothing was detected; a detected shrink always keeps one (CI's
 // contract-shrink check reads it), falling back to a generated sentence if the model wrote none.
@@ -109,6 +87,27 @@ const step = (attempt: RoleModelAttempt): LandedMessageStep => ({
     ...(attempt.reason === undefined ? {} : { reason: attempt.reason }),
 });
 
+interface Written {
+    readonly value: DraftedMessage;
+    readonly source: MessageSource;
+}
+
+// The message written while this work waited on its branch (draft-ahead.ts), where it describes exactly what landed.
+// Undefined where there is none, where its ask came to nothing, and where it no longer stands: a commit since took its
+// subject, or the tree has lost more of the wire contract than the branch showed.
+const writtenAhead = async (services: Services, entry: PersistedAgent, claims: readonly LandedClaim[], onProgress: (attempts: readonly RoleModelAttempt[]) => void): Promise<Written | undefined> => {
+    if (!isIsolated(entry)) {
+        return undefined;
+    }
+    const taken = await takeDraftAhead(services, entry, claims, onProgress);
+    if (taken === undefined || (taken.removed.length === 0 && claims.some(({ removed }) => removed.length > 0))) {
+        return undefined;
+    }
+    // allow(silent-catch): an ask that failed ahead of the land is made again at it, which reports its own failure.
+    const value = await taken.message.catch(() => undefined);
+    return value === undefined || commitSubjectFlaw(value.subject, recentSubjects(taken.diffs)) !== undefined ? undefined : { value, source: taken };
+};
+
 // No-op when there's nothing to say; a failed draft is reported and rethrown to its detached caller. The land's own
 // response must not wait on this cheap-model call.
 export const describeLanding = async (services: Services, id: string): Promise<void> => {
@@ -128,11 +127,13 @@ export const describeLanding = async (services: Services, id: string): Promise<v
     };
     const ended = (outcome: `written` | `failed`, reason?: string): void =>
         publish({ ...draft, outcome, ...(reason === undefined ? {} : { reason }), finishedAt: Date.now() });
+    // Each walk beat publishes immediately; the outcome (`ended`) is written last, after the sentence is already live.
+    const onProgress = (attempts: readonly RoleModelAttempt[]): void => publish({ ...draft, steps: attempts.map(step) });
     publish(draft);
     // Everything after the report goes up sits inside the try: a throw reading the diff must end it as failed, or it
     // reads as still writing until the next restart.
     try {
-        const claims = (await Promise.all(reposOf(entry).slice(0, MAX_REPOS).map((composed) => claimedDiff(services, id, composed.repo)))).filter(
+        const claims = (await Promise.all(reposOf(entry).slice(0, MAX_REPOS).map((composed) => claimIn(services, id, composed.repo)))).filter(
             (claim) => claim !== undefined,
         );
         if (claims.length === 0) {
@@ -141,29 +142,12 @@ export const describeLanding = async (services: Services, id: string): Promise<v
             services.events.publish("landing.described", { conversationId: id, outcome: "withdrawn" });
             return;
         }
-        const diffs = claims.map((claim) => claim.diff);
-        // Non-empty is what forces a Breaking-Note rather than merely allowing one (commitMessagePrompt).
-        const removed = claims.flatMap((claim) => claim.removed);
-        // Asked for when any spanned repo keeps a changelog, the same 'any, not all' rule the commit box follows.
-        const { changelogRepos } = await services.sandboxSettings.get();
-        const wantsNote = diffs.some((diff) => changelogRepos.includes(diff.repo));
-        // Diff only, no title: a title-plus-diff answer tends to write the title back verbatim, poisoning the commit.
-        // Each walk beat publishes immediately; the outcome (`ended`) is written last, after the sentence is already live.
-        const { value } = await withAgentExecution(services.agentExecution, { localCwd: services.workspace.root }, (execution) =>
-            services.perf.track("landing.subject", { agent: id, repos: diffs.length }, () =>
-                services.turnEngine.askRoleModel(
-                    services,
-                    execution,
-                    `commit-message`,
-                    // Sized per rung rather than built once: the patch budget is the largest thing any helper sends, and a
-                    // model on a small window gets a clipped diff instead of a prompt it has to refuse.
-                    { prompt: (room) => sizedCommitMessagePrompt(room, diffs, wantsNote, removed), answer: messageAnswer(wantsNote, diffs.flatMap((diff) => diff.subjects)) },
-                    new AbortController().signal,
-                    // The land's own conversation: a provider the owner let read it reads the diff it made too.
-                    { onProgress: (attempts) => publish({ ...draft, steps: attempts.map(step) }), conversationId: id },
-                ),
-            ),
-        );
+        const writtenNow = async (): Promise<Written> => {
+            const source = await sourceOf(services, claims);
+            return { source, value: await askLandingMessage(services, id, source, { onProgress, signal: new AbortController().signal }) };
+        };
+        const { value, source } = (await writtenAhead(services, entry, claims, onProgress)) ?? (await writtenNow());
+        const { removed, wantsNote } = source;
         // `!` is forced whenever a shrink was detected, not trusted from the model: release tooling majors on it.
         const subject = removed.length > 0 ? markSubjectBreaking(value.subject) : value.subject;
         // Usability is judged inside the ask now (messageAnswer); reaching this line already means a usable subject.

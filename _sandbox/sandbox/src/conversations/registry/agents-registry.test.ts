@@ -241,10 +241,11 @@ describe("agents registry", () => {
             diff: { files: 0, insertions: 0, deletions: 0 },
         });
         await registry.refreshStandings();
-        expect(probes).toBe(settled + 1);
+        // The land's own card, then the pass over the board that follows it.
+        expect(probes).toBe(settled + 2);
         report?.("files");
         await registry.refreshStandings();
-        expect(probes).toBe(settled + 2);
+        expect(probes).toBe(settled + 3);
     });
 
     // A probe under way began after every change the feed has reported since; the standings it is about to replace may
@@ -1695,6 +1696,37 @@ describe("agents registry", () => {
             { repo: "root", base: "a".repeat(40), landedTip: "b".repeat(40) },
         ]);
         expect(registry.get("c1")?.diff).toEqual({ files: 12, insertions: 412, deletions: 96 });
+    });
+
+    // A pressed Land waited on a git read of every live conversation, when the land moved one card's standing.
+    it("recordLanded answers on the landed card's own standing, with the pass over the board following it", async () => {
+        const read: string[][] = [];
+        const board = Promise.withResolvers<boolean>();
+        let landed = false;
+        const own = {
+            ...standings(),
+            of: () => (landed ? ("landed" as const) : ("ready" as const)),
+            refresh: async (entries: readonly { readonly id: string }[]) => {
+                read.push(entries.map((entry) => entry.id));
+                landed = true;
+                return true;
+            },
+        };
+        const { agents: registry, conversations } = createFleet(memoryStore(), own, { ...presences(), refresh: () => board.promise });
+        void registry.init();
+        await beginTurn(conversations, turn(), 1_000);
+        await beginTurn(conversations, { ...turn(), conversationId: "c2" }, 1_000);
+        await registry.recordWorktree("c1", [{ repo: "root", base: "a".repeat(40) }]);
+        read.length = 0;
+        landed = false;
+        await registry.recordLanded("c1", {
+            landed: true,
+            changed: true,
+            repos: [{ repo: "root", base: "a".repeat(40), landedTip: "b".repeat(40) }],
+            diff: { files: 1, insertions: 1, deletions: 0 },
+        });
+        expect(read).toEqual([["c1"]]);
+        board.resolve(false);
     });
 
     // The sentence describes the claim at its landedTips: a later land that moves one puts different work in the tree,

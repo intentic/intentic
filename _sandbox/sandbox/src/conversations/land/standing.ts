@@ -273,11 +273,43 @@ const deltaOf = async (
 // the whole of it again. Ends as its premise does: the work back in the tree, or a land that runs to a new verdict.
 const awayRefused = (refusal: Refusal, away: boolean): boolean => refusal.stands && away;
 
+interface Verdict {
+    readonly standing: LandStanding;
+    readonly causes: readonly LandConflictReason[];
+}
+
+// One card's verdict as last read, what it was read from, and the pass that read it or found it unchanged.
+interface Reading extends Verdict {
+    readonly key: string;
+    pass: number;
+}
+
+// The report explains a refusal, it does not create one: nothing outstanding, nothing to be about. Causes ride only their
+// own verdict: a report that outlived its delta says nothing about the card.
+const verdictOf = (refusal: Refusal, outstanding: boolean, produced: boolean): Verdict => {
+    if (!outstanding) {
+        return { standing: produced ? "landed" : "idle", causes: [] };
+    }
+    return refusal.stands ? { standing: "conflict", causes: refusal.causes } : { standing: "ready", causes: [] };
+};
+
 // Agents probed at once: each is a handful of short git reads, and a board after a restart probes every live one.
 const PROBES = 8;
 
 export const createLandStandings = (worktrees: AgentWorktrees, git: GitRunner = defaultGit): LandStandings => {
-    const cache = new Map<string, { key: string; standing: LandStanding; causes: readonly LandConflictReason[] }>();
+    // `pass` is the refresh a reading came from: a land reads its own card while a pass over the board that began before
+    // it is still reading (agents-registry.ts recordLanded), and that pass must not put the older reading back over it.
+    const cache = new Map<string, Reading>();
+    let passes = 0;
+    // Files a card's reading unless a later pass has read it since; answers whether the card says something else for it.
+    const keep = (id: string, reading: Reading): boolean => {
+        const cached = cache.get(id);
+        if (cached !== undefined && cached.pass > reading.pass) {
+            return false;
+        }
+        cache.set(id, reading);
+        return cached?.standing !== reading.standing || cached.causes.join("+") !== reading.causes.join("+");
+    };
     const outstandingIn = keptRepoOutstanding(worktrees, git);
     return {
         of: (id) => cache.get(id)?.standing ?? "idle",
@@ -288,6 +320,8 @@ export const createLandStandings = (worktrees: AgentWorktrees, git: GitRunner = 
             }
         },
         refresh: async (entries, missing = () => false) => {
+            passes += 1;
+            const pass = passes;
             const readers = passReaders(worktrees, git);
             const branches = new Map(entries.map((entry) => [entry.id, entry.placement.branch]));
             let moved = false;
@@ -296,18 +330,14 @@ export const createLandStandings = (worktrees: AgentWorktrees, git: GitRunner = 
                 const refusal = await refusalOf(entry, readers.dirtyAt);
                 const away = missing(entry.id);
                 const key = keyOf(refusal, away, shas);
-                const cached = cache.get(entry.id);
-                if (cached?.key === key) {
+                const known = cache.get(entry.id);
+                if (known?.key === key) {
+                    known.pass = Math.max(known.pass, pass);
                     return;
                 }
                 const delta = await deltaOf(entry.placement, shas, refusal.stands, outstandingIn);
-                const outstanding = delta.outstanding || awayRefused(refusal, away);
-                // The report explains a refusal, it does not create one: nothing outstanding, nothing to be about.
-                const standing: LandStanding = outstanding ? (refusal.stands ? "conflict" : "ready") : delta.produced ? "landed" : "idle";
-                // Causes ride only their own verdict: a report that outlived its delta says nothing about the card.
-                const causes = standing === "conflict" ? refusal.causes : [];
-                moved ||= cached?.standing !== standing || cached.causes.join("+") !== causes.join("+");
-                cache.set(entry.id, { key, standing, causes });
+                const verdict = verdictOf(refusal, delta.outstanding || awayRefused(refusal, away), delta.produced);
+                moved = keep(entry.id, { key, ...verdict, pass }) || moved;
             });
             return moved;
         },

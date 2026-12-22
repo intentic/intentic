@@ -1,22 +1,21 @@
-import { derivingRepos } from "../conversations/land/rederive.js";
+import { afterDeriving, derivingRepos } from "../conversations/land/rederive.js";
 import { mapBounded } from "./review/scan-repos.js";
 import { gitRoutesInViews } from "./review/git-view.routes.js";
 import { writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { pathExists } from "@intentic/base/fs";
-import { scopedPaths } from "@intentic/sandbox-contract/schemas/git/git-scope";
-import { type GitChange, type GitChanges, isScratch, type OriginAgent, type RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { GitChange, GitChanges, OriginAgent, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { ORPCError } from "@orpc/server";
 import type { GitView } from "@intentic/sandbox-contract/schemas/git/git-view";
 import { gitViewKey, gitViewRepoDir, gitViewRepos, gitViewHistory } from "./review/git-view.js";
 import type { Services } from "../composition.js";
-import { repoGitDir, syncRootExcludes, syncProjectExcludes } from "../workspace/layout/git-layout.js";
+import { repoGitDir, syncProjectExclude, syncRootExcludes } from "../workspace/layout/git-layout.js";
 import { isValidRepoId } from "../workspace/layout/repo-discovery.js";
 import { currentRepos } from "../workspace/watch/repo-watch.js";
 import type { ActionResult } from "./changes/changes-commits.js";
 import { MAX_REPO_CHANGES } from "./changes/changes.js";
-import { createChipStaging } from "./changes/chip-staging.js";
+import { createChipMoves } from "./chip-moves.js";
 import { createCoalescedScan } from "./review/coalesced-scan.js";
 import { conflictedSides, stagedSides, unstagedSides, withCodeCounts } from "./changes/code-counts.js";
 import { createIndexTargets, ownWork } from "./changes/index-targets.js";
@@ -30,6 +29,7 @@ import { everyPush, type PushesFor } from "./every-push.js";
 import { backupRoutes } from "./remote/backup/backup.routes.js";
 import { arrivalLanding } from "./remote/project-arrival.js";
 import { gitImplementer, indexRoutes } from "./index.routes.js";
+import type { RepoLockMode } from "../store/git/repo-lock.js";
 import type { QueuedCommits } from "./ops/queued-commits.js";
 import { commitDoor, createGitQueuedCommits, queuedCommitRoutes } from "./queued-commits.routes.js";
 import { createOffMainLine, mainLineRoutes } from "./main-line.routes.js";
@@ -101,30 +101,15 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
     });
     // Serializes user writes here with an agent's land (conversations/land.ts) on the same repo lock (worktrees.withRepoLock);
     // never nest calls, the chain is a queue, not reentrant. Read-only routes stay outside it.
-    const onRepo = async <T>(repo: string, task: (dir: string) => Promise<T>): Promise<T> => {
+    const onRepo = async <T>(repo: string, task: (dir: string) => Promise<T>, mode?: RepoLockMode): Promise<T> => {
         const dir = await repoDir(repo);
-        return services.agentWorktrees.withRepoLock(repo, () => task(dir));
+        return services.agentWorktrees.withRepoLock(repo, () => task(dir), mode);
     };
 
     // What a target names in a repo, and the index moves over it (index-targets.ts).
     const targets = createIndexTargets(services);
-    // An origin chip's staging, remembered per repo and origin so clearing the chip puts back exactly what lighting it
-    // replaced (chip-staging.ts). Only the unstaged side: staging a conflict marks it resolved, which no chip does for
-    // the owner. Callers hold the repo lock.
-    const chips = createChipStaging({
-        indexEntries: services.git.indexEntries,
-        writeIndexEntries: services.git.writeIndexEntries,
-        stagePaths: services.git.stagePaths,
-    });
-    const lightChip = async (repo: string, dir: string, origin: string): Promise<void> => {
-        const { head, unstaged } = await services.git.changedFiles(dir);
-        const origins = await services.agentOrigins.forRepo(repo, dir, head, view);
-        const scratch = await targets.scratchIn(repo, dir);
-        const paths = scopedPaths({ conflicted: [], staged: [], unstaged: ownWork(repo, unstaged) }, ["unstaged"], { origin }, origins);
-        await chips.light(repo, dir, origin, head, paths.filter((path) => !isScratch(path, scratch)));
-    };
-    const clearChip = (repo: string, dir: string, origin: string): Promise<void> =>
-        chips.clear(repo, dir, origin, async () => (await services.git.changedFiles(dir)).head);
+    // The staging a chip or a row's press asks for, ahead of a land's derived writers (chip-moves.ts).
+    const { stageByHand, lightChip, clearChip } = createChipMoves({ services, targets, view, afterDeriving, invalidateScan: () => invalidateScan() });
 
     // Repos mid-commit or mid-discard; held here (not per-tab) so a reload or second tab agrees; empty again on restart.
     const committing = new Set<string>();
@@ -190,9 +175,17 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                     services.git.operationInProgress(dir),
                 ]);
                 const worktree = ownWork(repo, unstaged);
-                const [scratch, mainBranch] = await Promise.all([targets.scratchRow(repo, dir, worktree), mainBranchOf(dir, branch)]);
-                // `remote` feeds the sync bar; `landed` is which agent touched each path, independently of it.
-                const [remote, landed] = await Promise.all([
+                const capped = capRepoChanges(conflicted, staged, worktree);
+                // Everything the row says beyond the status needs only the status, so none of it waits for another.
+                const [scratch, mainBranch, countedConflicted, countedStaged, countedUnstaged, remote, landed] = await Promise.all([
+                    targets.scratchRow(repo, dir, worktree),
+                    mainBranchOf(dir, branch),
+                    // Code-only +/- per row (code-counts.ts), computed here so a badge never moves after it's drawn.
+                    // Done after the cap (uncounted rows aren't shipped) and per side (a partial file has two diffs).
+                    withCodeCounts(dir, capped.conflicted, conflictedSides(dir, head)),
+                    withCodeCounts(dir, capped.staged, stagedSides(head, blobs)),
+                    withCodeCounts(dir, capped.unstaged, unstagedSides(dir, blobs)),
+                    // `remote` feeds the sync bar; `landed` is which agent touched each path, independently of it.
                     services.git.remoteState(dir, { branch }),
                     // Attribution only decorates rows; a failure here degrades to none, not a whole-repo error.
                     services.agentOrigins.forRepo(repo, dir, head, view).catch((error: unknown) => {
@@ -216,14 +209,6 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
                     // Off its main line, the way back must show even on a clean tree (main-line-lock.ts).
                     mainBranch !== undefined
                 ) {
-                    const capped = capRepoChanges(conflicted, staged, worktree);
-                    // Code-only +/- per row (code-counts.ts), computed here so a badge never moves after it's drawn.
-                    // Done after the cap (uncounted rows aren't shipped) and per side (a partial file has two diffs).
-                    const [countedConflicted, countedStaged, countedUnstaged] = await Promise.all([
-                        withCodeCounts(dir, capped.conflicted, conflictedSides(dir, head)),
-                        withCodeCounts(dir, capped.staged, stagedSides(head, blobs)),
-                        withCodeCounts(dir, capped.unstaged, unstagedSides(dir, blobs)),
-                    ]);
                     // Limited to paths this scan actually reports (capped lists): an agent's landed delta outlives the
                     // review, so the full set would attribute files no longer changed.
                     const dirty = new Set(
@@ -279,18 +264,19 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
             return { repos, ...(Object.keys(originAgents).length > 0 ? { originAgents } : {}) };
         }
         const repoIds = await services.perf.track("git.discover", {}, () => currentRepos(services.workspace.root));
-        // Converges root excludes on the repo set first, so a fresh clone isn't swept into the root scope.
-        await syncRootExcludes(services.config.historyRoot, repoIds);
-        // Project repos get the same heavy-dir excludes in info/exclude, so a fresh pip install doesn't show 50k changes.
-        await syncProjectExcludes(services.workspace.root, repoIds);
         // A project folder mid-copy waits for the commit that files it as received (remote/project-arrival.ts): no phantom 99+.
         const candidates = [
             { repo: "root", dir: services.workspace.root },
             ...repoIds.filter((id) => !arrivalLanding(id)).map((id) => ({ repo: id, dir: join(services.workspace.root, id) })),
         ];
         scannedRepos = candidates.length;
-        // Each candidate has its own .git, so scans run concurrently, up to SCAN_CONCURRENCY at once.
-        const scanned = await mapBounded(candidates, SCAN_CONCURRENCY, (candidate) => scanRepo(candidate.repo, candidate.dir));
+        // Each candidate has its own .git, so scans run concurrently, up to SCAN_CONCURRENCY at once. Each repo's excludes
+        // are converged ahead of its own status and no other's: the root's on the repo set, so a fresh clone isn't swept
+        // into the root scope; a project's on the heavy dirs, so a fresh pip install doesn't show 50k changes.
+        const scanned = await mapBounded(candidates, SCAN_CONCURRENCY, async ({ repo, dir }) => {
+            await (repo === "root" ? syncRootExcludes(services.config.historyRoot, repoIds) : syncProjectExclude(dir));
+            return scanRepo(repo, dir);
+        });
         const repos = scanned.filter((repo) => repo !== undefined);
         const originAgents = identifyOrigins(repos);
         return { repos, ...(Object.keys(originAgents).length > 0 ? { originAgents } : {}) };
@@ -298,7 +284,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
 
     const changesNow = async (): Promise<GitChanges> => ({ ...(await scans.read()), ...runningNow() });
 
-    const indexDeps = { services, repoDir, onRepo, whileCommitting, invalidateScan, targets, lightChip, scanRepo, identifyOrigins };
+    const indexDeps = { services, repoDir, onRepo, whileCommitting, invalidateScan, targets, lightChip, stageByHand, scanRepo, identifyOrigins };
 
     const routes = {
         branchLandings: i.branchLandings.handler(async ({ input, context }) => {
@@ -476,11 +462,15 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         // Checkout, branch-and-switch and the way back: the shared checkout stays on its main line (main-line.routes.ts).
         ...mainLineRoutes(i, { services, repoDir, onRepo, invalidateScan, checkpoint, notifyWrite, fixedCheckout: view !== undefined }),
         unstage: i.unstage.handler(({ input }) =>
-            onRepo(input.repo, async (dir) => {
-                await (input.chip === undefined ? targets.unstageTarget(input.repo, dir, input) : clearChip(input.repo, dir, input.chip));
-                invalidateScan();
-                return { ok: true } as const;
-            }),
+            onRepo(
+                input.repo,
+                async (dir) => {
+                    await (input.chip === undefined ? targets.unstageTarget(input.repo, dir, input) : clearChip(input.repo, dir, input.chip));
+                    invalidateScan();
+                    return { ok: true } as const;
+                },
+                "index",
+            ),
         ),
         branches: i.branches.handler(async ({ input }) => {
             const dir = await repoDir(input.repo);

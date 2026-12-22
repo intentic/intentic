@@ -8,6 +8,7 @@ import { BULLET, FENCE } from "@intentic/sandbox-contract/text/model-answer";
 // - staged (default): index vs HEAD
 // - all: the worktree, untracked files included
 // - paths: the worktree narrowed to those paths
+// - between: two commits, narrowed to `paths` when it names any
 
 // Patch budget, split across repos; stat/file list survive truncation even when the patch itself is clipped.
 const MAX_PATCH_BYTES = 48_000;
@@ -109,23 +110,26 @@ const untrackedFiles = async (
     return { names: listed.map((path) => `A\t${path}`).join(`\n`), blocks };
 };
 
-// One repo's contribution to the draft; `all`/`paths` describe the worktree (what staging would sweep), otherwise it's
-// the index.
+// One repo's contribution to the draft; `all`/`paths` describe the worktree (what staging would sweep), `between` two
+// commits, otherwise it's the index.
 export interface CommitScope {
     // `commit -a`, the whole worktree, untracked files included.
     readonly all?: boolean;
     // The repo-relative paths the commit will stage first, when it stages only a subset.
     readonly paths?: readonly string[];
+    // Two commits whose difference is the change, for work still on its branch (conversations/land/message/draft-ahead.ts).
+    readonly between?: readonly [from: string, tip: string];
 }
 
 export const collectRepoDiff = async (repo: string, dir: string, scope: CommitScope, git: GitRunner = defaultGit): Promise<RepoDiff> => {
-    const worktree = scope.all === true || scope.paths !== undefined;
+    const worktree = scope.between === undefined && (scope.all === true || scope.paths !== undefined);
+    const base = scope.between === undefined ? diffBase(worktree) : [`diff`, ...scope.between];
     const spec = pathspec(scope.paths);
     const [subjects, stat, names, patch, untracked] = await Promise.all([
         tryGit(dir, [`log`, `-n`, String(RECENT_SUBJECTS), `--format=%s`], git),
-        tryGit(dir, [...diffBase(worktree), `--stat`, ...spec], git),
-        tryGit(dir, [...diffBase(worktree), `--name-status`, ...spec], git),
-        tryGit(dir, [...diffBase(worktree), ...spec], git),
+        tryGit(dir, [...base, `--stat`, ...spec], git),
+        tryGit(dir, [...base, `--name-status`, ...spec], git),
+        tryGit(dir, [...base, ...spec], git),
         // Only a commit that stages first sweeps untracked files; a staged commit's index holds none.
         worktree ? untrackedFiles(dir, scope.paths, git) : Promise.resolve({ names: ``, blocks: [] as PatchBlock[] }),
     ]);

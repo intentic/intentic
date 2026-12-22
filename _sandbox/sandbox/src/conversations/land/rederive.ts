@@ -14,15 +14,16 @@ import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import type { LandOutcome } from "./land.js";
 import { unhiddenSentences } from "./unhidden/unhidden.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
-import { opt } from "../../opt.js";
 
 // Exclude merge=derived files from land/rebase deltas; regenerate them from landed sources in the destination tree with its dependencies.
 // After the land lease releases, run only derived writers, serializing per tree and coalescing bursts of lands: the writers
-// of tracked files under the repo lock, which every Stage, Commit and version commit waits for, since it carries what they
+// of tracked files under the repo lock, which every Commit and version commit waits for, since it carries what they
 // write; then the writers of ignored files (main's dist) with the lock released, which nothing waits for. Until
 // 2026-12 both ran under the lock, and of 38 slow Stage presses on intentic in a week, 36 had waited on it (7 s mean,
-// 40 s worst). Keep rustfmt and ratchet tightening out of land. Writer failures leave existing files for CI to report
-// rather than failing the land.
+// 40 s worst). Since 2026-12-22 a chip or a file staged meanwhile waits for neither: it goes ahead beside the writers
+// (store/git/repo-lock.ts), and what they move under it is staged again before any commit is let through
+// (`afterDeriving`). Keep rustfmt and ratchet tightening out of land. Writer failures leave existing files for CI to
+// report rather than failing the land.
 
 export const REPO_FIXERS = "_tools/scripts/verify/fixers.mjs";
 
@@ -73,31 +74,31 @@ export const rederiveWrites = (writes: readonly ((RederiveWrite & { readonly kin
 // Runs one half of the repository's derived writers in `dir` over the paths listed in `pathsFile`, answering what they printed.
 export type FixersRunner = (dir: string, pathsFile: string, pass: FixersPass) => Promise<string>;
 
-const runFixers = (dir: string, pathsFile: string, only: string, env?: NodeJS.ProcessEnv) =>
+// Both halves run beside an index a person is staging or committing: their `git status` reads must not take the lock
+// that write needs. The tracked half is what a Commit waits for, so it runs as the daemon's own services do; at a build's
+// niceness (19, idle disk) it took a median of 8 s of the lands it was slow for, on a machine busy with builds. The dist
+// is one of those builds.
+const runFixers = (dir: string, pathsFile: string, only: string, pass: FixersPass) =>
     runCheck({
         argv: [process.execPath, REPO_FIXERS, "--worktree", dir, "--paths-file", pathsFile, "--only", only],
         cwd: dir,
-        ...opt("env", env),
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
         timeoutMs: FIXERS_TIMEOUT_MS,
-        workload: { class: "toolchain" },
+        workload: { class: pass === "tracked" ? "service" : "toolchain" },
         kind: "fixers",
         captureBytes: 64 * 1024,
         keep: "tail",
     });
 
-// The untracked half runs beside a commit that holds the repo lock: its `git status` reads must not take the index lock
-// that commit needs.
-const unlockedEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_OPTIONAL_LOCKS: "0" });
-
 const defaultRunner: FixersRunner = async (dir, pathsFile, pass) => {
-    let ran = await runFixers(dir, pathsFile, `derived:${pass}`, pass === "untracked" ? unlockedEnv() : undefined);
+    let ran = await runFixers(dir, pathsFile, `derived:${pass}`, pass);
     // A checkout whose fixers.mjs predates the halves: the tracked run is every writer under the lock, as it always was,
     // and leaves the untracked run nothing to do.
     if (ran.exitCode === REFUSED_ARGUMENT) {
         if (pass === "untracked") {
             return NOTHING_RAN;
         }
-        ran = await runFixers(dir, pathsFile, "derived");
+        ran = await runFixers(dir, pathsFile, "derived", pass);
     }
     if (ran.exitCode !== 0) {
         throw new Error(ran.spawnError ?? ran.ended ?? (ran.stderr.trim() || `exit ${String(ran.exitCode)}`));
@@ -138,6 +139,8 @@ interface TreeQueue {
     readonly pending: Set<string>;
     readonly ids: Set<string>;
     readonly handed: Set<Promise<void>>;
+    // What was staged while the writers ran and takes what they move, by who staged it (afterDeriving).
+    readonly follow: Map<string, (wrote: readonly string[]) => Promise<void>>;
     draining: Promise<void> | undefined;
     taken: PromiseWithResolvers<void>;
     readonly owed: Set<string>;
@@ -146,7 +149,7 @@ interface TreeQueue {
 }
 const queues = new Map<string, TreeQueue>();
 
-/** Main-tree repositories whose tracked hand-offs a Stage or Commit would wait for right now. */
+/** Main-tree repositories whose tracked hand-offs a Commit would wait for right now. */
 export const derivingRepos = (root: string): string[] => [...queues].flatMap(([main, { repo, handed }]) =>
     handed.size > 0 && main === (repo === "root" ? root : join(root, repo)) ? [repo] : [],
 );
@@ -161,6 +164,7 @@ const queueOf = (main: string, repo: string): TreeQueue => {
         pending: new Set(),
         ids: new Set(),
         handed: new Set(),
+        follow: new Map(),
         draining: undefined,
         taken: Promise.withResolvers(),
         owed: new Set(),
@@ -179,13 +183,51 @@ const report = (logger: RederiveDeps["logger"], ids: readonly string[], done: Re
     }
 };
 
+/**
+ * Asks, for something staged in `main` while its derived files are owed, to be told what each tracked run wrote, in
+ * time to stage it before a commit goes through: `task` runs under the repo's index lock, once per `key`, after every run
+ * until none is owed. Asked BEFORE the staging reads the tree: writers that finish in between are then either told of
+ * here or already read there. False, and nothing asked, where no writer is owed.
+ */
+export const afterDeriving = (main: string, key: string, task: (wrote: readonly string[]) => Promise<void>): boolean => {
+    const queue = queues.get(main);
+    if (queue === undefined || queue.handed.size === 0) {
+        return false;
+    }
+    queue.follow.set(key, task);
+    return true;
+};
+
+// Hands what a run wrote to everything staged beside it. Inside that run's hold of the lock: an `index` task never
+// waits for a `derive` one (store/git/repo-lock.ts), so this nests where nothing else may.
+const tellFollowers = async (deps: RederiveDeps, queue: TreeQueue, wrote: readonly string[]): Promise<void> => {
+    if (wrote.length === 0) {
+        return;
+    }
+    for (const [key, task] of queue.follow) {
+        try {
+            await deps.agentWorktrees.withRepoLock(queue.repo, () => task(wrote), "index");
+        } catch (error) {
+            deps.logger.warn({ err: error, repo: queue.repo, key }, "land: what the repository's fixers wrote could not be staged beside the work it came from");
+        }
+    }
+};
+
 // One tracked run under the repo lock, so no land writes the tree while the writers read and write it, and no commit
 // records the landed work without what they write.
-const runLocked = async (deps: RederiveDeps, main: string, repo: string, paths: readonly string[], run: FixersRunner): Promise<Rederived | undefined> => {
+const runLocked = async (deps: RederiveDeps, main: string, queue: TreeQueue, paths: readonly string[], run: FixersRunner): Promise<Rederived | undefined> => {
     try {
-        return await deps.agentWorktrees.withRepoLock(repo, () => rederive(main, repo, paths, run, "tracked"));
+        return await deps.agentWorktrees.withRepoLock(
+            queue.repo,
+            async () => {
+                const done = await rederive(main, queue.repo, paths, run, "tracked");
+                await tellFollowers(deps, queue, done !== undefined && "wrote" in done ? done.wrote : []);
+                return done;
+            },
+            "derive",
+        );
     } catch (error) {
-        return { repo, failed: errorMessage(error) };
+        return { repo: queue.repo, failed: errorMessage(error) };
     }
 };
 
@@ -202,7 +244,7 @@ const drain = async (deps: RederiveDeps, main: string, queue: TreeQueue, run: Fi
             queue.ids.clear();
             queue.taken = Promise.withResolvers();
             try {
-                const done = await runLocked(deps, main, queue.repo, paths, run);
+                const done = await runLocked(deps, main, queue, paths, run);
                 if (done !== undefined) {
                     report(deps.logger, ids, done);
                 }
@@ -309,6 +351,7 @@ export const scheduleRederive = (
         void handed.finally(() => {
             queue.handed.delete(handed);
             if (queue.handed.size === 0) {
+                queue.follow.clear();
                 publishRuntimeChange("landings");
             }
         });
@@ -317,8 +360,8 @@ export const scheduleRederive = (
 
 /**
  * Resolves once no writer of tracked derived files is running or queued for any of `mains`, or after `capMs`; never
- * rejects. What a version commit and a person's Stage or Commit wait on, so the derived files ride the commit of the work
- * they were derived from. The untracked writers (the dist) may still be running: a commit carries nothing of theirs.
+ * rejects. What a version commit and a person's Commit wait on, so the derived files ride the commit of the work they
+ * were derived from. The untracked writers (the dist) may still be running: a commit carries nothing of theirs.
  */
 export const rederiveSettled = async (mains: readonly string[], capMs: number = FIXERS_TIMEOUT_MS): Promise<void> => {
     const going = mains.flatMap((main) => [...(queues.get(main)?.handed ?? [])]);
@@ -330,7 +373,7 @@ export const rederiveSettled = async (mains: readonly string[], capMs: number = 
     cap.abort();
 };
 
-// Stage/commit only after the background writers, without holding the lock those writers need. A land may queue a
+// Commit (or stage a whole scope) only after the background writers, without holding the lock those writers need. A land may queue a
 // writer while this caller waits for the lock: check again inside it, release it, and wait for that hand-off too.
 export const withRederivedRepo = async <T>(
     main: string,

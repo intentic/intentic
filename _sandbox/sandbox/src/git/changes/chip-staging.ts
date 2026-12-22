@@ -69,6 +69,10 @@ export interface ChipStaging {
     // Stages `paths` for `origin`, remembering what the index held at each. Lit twice on one commit (a second tab),
     // the first `before` is kept, so clearing still goes back to the index as it was before either.
     readonly light: (repo: string, dir: string, origin: string, head: string | undefined, paths: readonly string[]) => Promise<void>;
+    // Takes what the repository's own writers moved under a lit chip (`wrote`): the paths it staged, where the index
+    // still holds what it left there, and those `claims` says are the origin's now (a derived file is the newest
+    // landing's once written). Nothing for a chip cleared since, or one whose commit has gone.
+    readonly retake: (repo: string, dir: string, origin: string, head: string | undefined, wrote: readonly string[], claims: (path: string) => boolean) => Promise<void>;
     // Writes back what that chip changed, where the index still holds what the chip left. A path staged differently
     // since is the owner's newer decision, and a moved HEAD means a commit took the chip's staging, so both stay.
     readonly clear: (repo: string, dir: string, origin: string, head: () => Promise<string | undefined>) => Promise<void>;
@@ -77,26 +81,38 @@ export interface ChipStaging {
 export const createChipStaging = (index: ChipIndex): ChipStaging => {
     const lit = new Map<string, LitChip>();
     const keyOf = (repo: string, origin: string): string => JSON.stringify([repo, origin]);
+    const light: ChipStaging["light"] = async (repo, dir, origin, head, paths) => {
+        if (paths.length === 0) {
+            return;
+        }
+        const before = await index.indexEntries(dir, paths);
+        await index.stagePaths(dir, paths);
+        const after = await index.indexEntries(dir, paths);
+        const key = keyOf(repo, origin);
+        const held = lit.get(key);
+        const merged = new Map(held !== undefined && held.head === head ? held.paths : []);
+        for (const path of paths) {
+            const earlier = merged.get(path);
+            const was = earlier === undefined ? before.get(path) : earlier.before;
+            const now = after.get(path);
+            if (earlier !== undefined || was !== now) {
+                merged.set(path, { before: was, after: now });
+            }
+        }
+        lit.set(key, { head, paths: merged });
+    };
     return {
-        light: async (repo, dir, origin, head, paths) => {
-            if (paths.length === 0) {
+        light,
+        retake: async (repo, dir, origin, head, wrote, claims) => {
+            const held = lit.get(keyOf(repo, origin));
+            if (held === undefined || held.head !== head) {
                 return;
             }
-            const before = await index.indexEntries(dir, paths);
-            await index.stagePaths(dir, paths);
-            const after = await index.indexEntries(dir, paths);
-            const key = keyOf(repo, origin);
-            const held = lit.get(key);
-            const merged = new Map(held !== undefined && held.head === head ? held.paths : []);
-            for (const path of paths) {
-                const earlier = merged.get(path);
-                const was = earlier === undefined ? before.get(path) : earlier.before;
-                const now = after.get(path);
-                if (earlier !== undefined || was !== now) {
-                    merged.set(path, { before: was, after: now });
-                }
-            }
-            lit.set(key, { head, paths: merged });
+            const current = await index.indexEntries(dir, wrote);
+            await light(repo, dir, origin, head, wrote.filter((path) => {
+                const staged = held.paths.get(path);
+                return staged === undefined ? claims(path) : current.get(path) === staged.after;
+            }));
         },
         clear: async (repo, dir, origin, head) => {
             const key = keyOf(repo, origin);

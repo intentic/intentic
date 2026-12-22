@@ -11,7 +11,7 @@ import { gitViewKey } from "../review/git-view.js";
 // Under a lit chip the Changes panel's message is one a model is still writing for that conversation's landed work, and
 // a press then means "commit whatever it writes". The editor held that promise in the window that took the press, so a
 // reload or a closed tab took it back and another window never knew of it. Here it waits on the drafting's own end
-// (`landing.described`, conversations/land/landed-subject.ts) and commits with the panel's own commit (index.routes.ts),
+// (`landing.described`, conversations/land/message/landed-subject.ts) and commits with the panel's own commit (index.routes.ts),
 // whoever is looking. What becomes of it is kept as its record for every window to read, one that connects later
 // included, until it is put away or replaced. Memory only, like the drafting it waits on, which a restart also ends.
 //

@@ -35,7 +35,8 @@ import { agentReviewPrefixes, GIT_LOG, rpcKey, rpcPrefix, workingReviewKeys } fr
 import { t } from "@intentic/ui/i18n";
 import { dismissOperation, operationAt, startOperation } from "../../workbench/operations/operations";
 import { rereadAsTurnsEnd } from "./turnEndRefresh";
-import { actionBusyIn, actionFailuresIn, COMMIT_SCOPE, dismissFailure, fileFailure, PushRefused, runBatch } from "./actionRuns";
+import { actionBusyIn, actionFailuresIn, COMMIT_SCOPE, dismissFailure, fileFailure, indexMoved, PushRefused, runBatch, runIndexMove } from "./actionRuns";
+import { chipCleared, chipLit, type IndexMove, movesIn, readingReview, settledBy, showMoves, withMoves } from "./indexMoves";
 
 rereadAsTurnsEnd();
 
@@ -99,12 +100,21 @@ const fileDiff = (repo: string, path: string, side: GitDiffSide, view: ViewScope
 // Named apart from the composable that reads it, so the loader can warm the same cache entry.
 export const changesKey = (view: ViewScope = SHARED_SCOPE): unknown[] => rpcKey(`git.changes`, isShared(view) ? undefined : { view });
 
-export const fetchChanges = (view: ViewScope = SHARED_SCOPE): Promise<GitChanges> => isShared(view) ? sandboxRpc.git.changes() : sandboxRpc.git.viewChanges({ view });
+export const fetchChanges = async (view: ViewScope = SHARED_SCOPE): Promise<GitChanges> => {
+    const answered = readingReview(view);
+    const changes = await (isShared(view) ? sandboxRpc.git.changes() : sandboxRpc.git.viewChanges({ view }));
+    answered();
+    return changes;
+};
 
 // Invalidates the change list, its file diffs, and every agent's review: committing or discarding changes what a review
 // reads though no ref moved. Fired directly, not left to the throttled file-watcher pass.
 const invalidateChanges = (): Promise<void> =>
     Promise.all([...workingReviewKeys, ...agentReviewPrefixes].map((queryKey) => queryClient.invalidateQueries({ queryKey }))).then(() => undefined);
+
+// What an index move makes stale: the list and its file diffs. No agent's review, which reads the tree and the refs alone.
+const invalidateStaged = (): Promise<void> =>
+    Promise.all(workingReviewKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey }))).then(() => undefined);
 
 // Two target shapes: `paths` are rows the user picked (limited to what's rendered); `scope` is a description
 // the daemon resolves itself. Bulk verbs send a scope, so a truncated review can still act on all of it.
@@ -120,6 +130,7 @@ const targetBody = (target: GitTarget): GitTarget => {
 const applyCommitResult = async (repo: string, result: CommitResult, view: ViewScope): Promise<void> => {
     const queryKey = changesKey(view);
     await queryClient.cancelQueries({ queryKey });
+    settledBy(view, repo);
     queryClient.setQueryData<GitChanges>(queryKey, (held) => (held === undefined ? held : spliceRepoChanges(held, repo, result)));
 };
 
@@ -144,6 +155,11 @@ const commitRepos = async (view: ViewScope, ...[groups, message, stageFirst, fac
         // The panel is where a commit ends, and its rows say so: no receipt.
         quiet: true,
         task: async () => {
+            // Pressed right after a chip, it commits what the chip staged: behind that move, and not at all if git
+            // refused it, which its repository's row says.
+            if (!(await indexMoved(view))) {
+                return;
+            }
             await runBatch(
                 groups.map((group) => ({
                     scope: COMMIT_SCOPE,
@@ -242,35 +258,79 @@ const abortOperation = (repo: string, view: ViewScope = SHARED_SCOPE): Promise<v
         view,
     );
 
-// Index-only move; the worktree is untouched, so unlike discard nothing needs resetting or refetching.
-// A group with an empty path list is dropped, since sending it would read as the whole-repo target. A described target
-// (a side, an origin, the whole repo) stages as a run (indexRuns.ts), since it has no size bound; picked paths are
-// bounded by the wire (MAX_ACTION_PATHS) and stay one request.
-const stageGroups = (groups: readonly RepoTarget[], staged: boolean, view: ViewScope = SHARED_SCOPE): Promise<void> =>
-    runBatch(
-        groups
-            .filter((group) => group.paths === undefined || group.paths.length > 0)
-            .map((group) => ({
-                scope: group.repo,
-                action: staged ? t(`workspace.useChanges.stageFailed`) : t(`workspace.useChanges.unstageFailed`),
-                run: async (): Promise<void> => {
-                    if (staged && group.paths === undefined) {
-                        await runIndexJob(group.repo, { op: `stage`, target: targetBody(group) }, view);
-                        return;
-                    }
-                    const target = { repo: group.repo, ...targetBody(group) };
-                    await (staged ? sandboxRpc.git.stage(target, { context: { gitView: view } }) : sandboxRpc.git.unstage(target, { context: { gitView: view } }));
-                },
-            })),
-        invalidateChanges,
+// The review as this window shows it: the last answer with its own index moves laid over it (indexMoves.ts).
+const reviewNow = (view: ViewScope): readonly RepoChanges[] =>
+    withMoves(queryClient.getQueryData<GitChanges>(changesKey(view))?.repos ?? [], movesIn(view));
+
+// Sends index moves, shown on the review from the press. One a repository refuses comes off it there, beside the reason.
+interface MoveTask {
+    readonly repo: string;
+    readonly action: string;
+    readonly run: () => Promise<void>;
+}
+const moveIndex = async (moves: readonly IndexMove[], tasks: readonly MoveTask[], view: ViewScope): Promise<void> => {
+    if (tasks.length === 0) {
+        return;
+    }
+    const shown = showMoves(view, moves);
+    await runIndexMove(
+        tasks.map(({ repo, action, run }) => ({
+            scope: repo,
+            action,
+            run: async (): Promise<void> => {
+                try {
+                    await run();
+                } catch (error) {
+                    shown.refused(repo);
+                    throw error;
+                }
+            },
+        })),
+        () => {
+            shown.went();
+            return invalidateStaged();
+        },
         view,
     );
+    shown.lift();
+};
+
+// Index-only move; the worktree is untouched, so unlike discard nothing needs resetting or refetching.
+// A group with an empty path list is dropped, since sending it would read as the whole-repo target. A described target
+// (a side, an origin, the whole repo) stages as a run (indexRuns.ts), since it has no size bound and may stop to ask;
+// picked paths are bounded by the wire (MAX_ACTION_PATHS) and stay one request, shown as they are pressed.
+const stageGroups = (groups: readonly RepoTarget[], staged: boolean, view: ViewScope = SHARED_SCOPE): Promise<void> => {
+    const sent = groups.filter((group) => group.paths === undefined || group.paths.length > 0);
+    const send = (group: RepoTarget): Promise<unknown> => {
+        const target = { repo: group.repo, ...targetBody(group) };
+        return staged ? sandboxRpc.git.stage(target, { context: { gitView: view } }) : sandboxRpc.git.unstage(target, { context: { gitView: view } });
+    };
+    const action = staged ? t(`workspace.useChanges.stageFailed`) : t(`workspace.useChanges.unstageFailed`);
+    if (sent.some((group) => group.paths === undefined)) {
+        return runBatch(
+            sent.map((group) => ({
+                scope: group.repo,
+                action,
+                run: async (): Promise<void> => {
+                    await (staged && group.paths === undefined ? runIndexJob(group.repo, { op: `stage`, target: targetBody(group) }, view) : send(group));
+                },
+            })),
+            invalidateStaged,
+            view,
+        );
+    }
+    return moveIndex(
+        sent.map((group) => ({ repo: group.repo, into: staged, paths: new Set(group.paths) })),
+        sent.map((group) => ({ repo: group.repo, action, run: async () => void (await send(group)) })),
+        view,
+    );
+};
 
 // Each embedded repository's gitlink out of the index, its folder kept and left out of saves (GitHub issue #69).
 const stopTracking = (repo: string, paths: readonly string[], view: ViewScope = SHARED_SCOPE): Promise<void> => {
     // Acts where the panel's scan read, the active sandbox, as every git verb in this file does.
     const run = (): Promise<void> => sandboxRpc.git.stopTracking({ repo, paths: [...paths] }, { context: { gitView: view } }).then(() => undefined);
-    return runBatch([{ scope: repo, action: t(`workspace.useChanges.stopTrackingFailed`), run }], invalidateChanges, view);
+    return runBatch([{ scope: repo, action: t(`workspace.useChanges.stopTrackingFailed`), run }], invalidateStaged, view);
 };
 
 // An origin chip's reversible move (GitIndexMove.chip): clearing writes back what the daemon remembers that chip
@@ -284,12 +344,17 @@ const swapChip = (clear: ChipMove, light: ChipMove, view: ViewScope = SHARED_SCO
     const clearIn = clear.origin === undefined ? [] : clear.repos;
     const lightIn = light.origin === undefined ? [] : light.repos;
     const repos = [...new Set([...clearIn, ...lightIn])];
-    if (repos.length === 0) {
-        return Promise.resolve();
-    }
-    return runBatch(
+    // Each repository's own order: what is cleared goes back before what is lit is taken.
+    const moves = repos.flatMap((repo) => {
+        const row = reviewNow(view).find((held) => held.repo === repo);
+        const cleared = row === undefined || clear.origin === undefined || !clearIn.includes(repo) ? [] : [chipCleared(view, row, clear.origin)];
+        const [after] = row === undefined ? [] : withMoves([row], cleared);
+        return after === undefined || light.origin === undefined || !lightIn.includes(repo) ? cleared : [...cleared, chipLit(view, after, light.origin)];
+    });
+    return moveIndex(
+        moves,
         repos.map((repo) => ({
-            scope: repo,
+            repo,
             action: lightIn.includes(repo) ? t(`workspace.useChanges.stageFailed`) : t(`workspace.useChanges.unstageFailed`),
             run: async (): Promise<void> => {
                 if (clear.origin !== undefined && clearIn.includes(repo)) {
@@ -300,7 +365,6 @@ const swapChip = (clear: ChipMove, light: ChipMove, view: ViewScope = SHARED_SCO
                 }
             },
         })),
-        invalidateChanges,
         view,
     );
 };
@@ -398,6 +462,16 @@ export const syncAll = (targets: readonly SyncTarget[], view: ViewScope = SHARED
 // before that push (it pushes no `git-runs` either, which came with it) is asked every second while one runs.
 const COMMIT_WATCH_MS = 1000;
 
+// What is being carried into this tree as a view reads it: the roster's lands, then the last one to end until that view's
+// review has answered (or failed) since, the read that shows its files.
+const arrivingSince = (answeredAt: number): readonly LandingAgent[] => {
+    if (landingAgents.value.length > 0) {
+        return landingAgents.value;
+    }
+    const ended = landEnded.value;
+    return ended !== undefined && answeredAt < ended.at ? ended.agents : [];
+};
+
 export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
     const press = computed(() => {
         const held = commitPress(toValue(view));
@@ -422,7 +496,12 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
     // Also includes repos git couldn't scan (empty lists plus an `error`) and repos that are merely out of sync;
     // both contribute 0 to `count` and the panel splits them into their own rows. Narrowed to the open project
     // (app/projectScope.ts), under which the workspace's own repository is outside every project.
-    const repos = computed<readonly RepoChanges[]>(() => (query.data.value?.repos ?? []).filter((repo) => withinScope(repo.repo)));
+    // With this window's own index moves laid over it until a read has shown them (indexMoves.ts), which is why the
+    // read's time is asked for beside its data: a read that answers the same rows again still says it has seen the move.
+    const repos = computed<readonly RepoChanges[]>(() => {
+        void query.dataUpdatedAt.value;
+        return withMoves(query.data.value?.repos ?? [], movesIn(toValue(view))).filter((repo) => withinScope(repo.repo));
+    });
     // Agent identities come straight off the response, not the fleet roster, since the roster drops archived agents
     // that a landing still names.
     const originAgents = computed<Readonly<Record<string, OriginAgent>>>(() => query.data.value?.originAgents ?? {});
@@ -441,19 +520,10 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
     // The same union for a discard: this tab's own press, and the daemon's word that one is running (a reload, a second tab).
     // Rows stay listed meanwhile; the panels say it and hold their presses rather than let a second one through.
     const discarding = computed<readonly string[]>(() => discardingRepos(query.data.value, discardingHere(toValue(view))));
-    // Repos whose landed work is still having its generated files written: a Stage or Commit there waits for them. The
+    // Repos whose landed work is still having its generated files written: a Commit there waits for them. The
     // daemon's word alone, kept current by the `landings` push it sends as the writers start and end, so nothing polls.
     const deriving = computed<readonly string[]>(() => (query.data.value?.deriving ?? []).filter((repo) => withinScope(repo)));
-    // What is being carried into this tree as this view reads it: the roster's lands, then the last one to end until this
-    // view's review has answered (or failed) since, the read that shows its files.
-    const arriving = computed<readonly LandingAgent[]>(() => {
-        if (landingAgents.value.length > 0) {
-            return landingAgents.value;
-        }
-        const ended = landEnded.value;
-        const answeredAt = Math.max(query.dataUpdatedAt.value, query.errorUpdatedAt.value);
-        return ended !== undefined && answeredAt < ended.at ? ended.agents : [];
-    });
+    const arriving = computed(() => arrivingSince(Math.max(query.dataUpdatedAt.value, query.errorUpdatedAt.value)));
 
     return {
         repos,
@@ -489,6 +559,8 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
         abortOperation: (repo: string) => abortOperation(repo, toValue(view)),
         stageGroups: (groups: readonly RepoTarget[], staged: boolean) => stageGroups(groups, staged, toValue(view)),
         stopTracking: (repo: string, paths: readonly string[]) => stopTracking(repo, paths, toValue(view)),
+        // Resolves once every move pressed here is in the index: false when the last was refused.
+        indexMoved: () => indexMoved(toValue(view)),
         swapChip: (clear: ChipMove, light: ChipMove) => swapChip(clear, light, toValue(view)),
         fetchRepos: (repoIds: readonly string[]) => fetchRepos(repoIds, toValue(view)),
         syncAll: (targets: readonly SyncTarget[]) => syncAll(targets, toValue(view)),

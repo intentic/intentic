@@ -19,9 +19,12 @@ export interface CoalescedScan {
  * promise, and on the main tree the result is reused for COALESCE_MS after (`reusableUntil` at 0 marks a scan still in
  * flight); a checkout view only shares the flight. A main-tree scan started before the latest `landings` change (a
  * land's tracked derived writers starting or ending, a landed subject written) is never reused: the refetch that change
- * sets off must list what the writers wrote, not what was there before. A land into the main tree is announced after its
- * writes and before its lease is released, which is when an editor's Changes query wakes up: the scan starts there, so
- * that request joins it instead of waiting for one of its own.
+ * sets off must list what the writers wrote, not what was there before.
+ *
+ * A land into the main tree is scanned for twice, ahead of the editor asking. Once as its writes are in the tree
+ * (`tree.written`), while the land still keeps its books: the statuses and code counts that scan takes are kept by what
+ * they were read from, so the one the owner sees finds them made. Again as it is announced (`agent.landed`), its books
+ * kept, which is when its files carry its name; the editor's request joins that one.
  */
 export const createCoalescedScan = (
     services: Pick<Services, "perf" | "events">,
@@ -76,15 +79,14 @@ export const createCoalescedScan = (
         return started;
     };
 
+    // A failed warm scan is dropped like any other; the read that follows retries and reports it.
+    const warm = (): Promise<GitChanges> | undefined => {
+        invalidate();
+        return performance.now() - lastRead < WARM_AFTER_LAND_MS ? scanShared() : undefined;
+    };
     if (mainTree) {
-        services.events.subscribe("workspace", (event) => {
-            if (event.event !== "agent.landed" || event.outcome !== "landed") {
-                return undefined;
-            }
-            invalidate();
-            // A failed warm scan is dropped like any other; the read that follows retries and reports it.
-            return performance.now() - lastRead < WARM_AFTER_LAND_MS ? scanShared() : undefined;
-        });
+        services.events.subscribe("tree.written", warm);
+        services.events.subscribe("workspace", (event) => (event.event === "agent.landed" && event.outcome === "landed" ? warm() : undefined));
     }
 
     return {

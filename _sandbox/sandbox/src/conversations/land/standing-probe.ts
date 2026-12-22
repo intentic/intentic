@@ -1,7 +1,7 @@
 import { opt } from "../../opt.js";
 import type { ConversationActors } from "../actor/conversation-actors.js";
 import { type LandedPresences, presenceReadsFiles, removerKey } from "./landed-presence.js";
-import { standingReadsFiles } from "./standing.js";
+import { type LandStandings, standingReadsFiles } from "./standing.js";
 import { type IsolatedAgent, isIsolated, type PersistedAgent, type Remover } from "../registry/agents-store.js";
 
 // What the registry's land-standing probe (registry/agents-registry.ts) reads besides git, and what it names: the inputs whose
@@ -49,3 +49,32 @@ export const renamedRemovers = (
         const { removedBy: _was, ...landing } = entry.landing;
         return [{ ...entry, landing: { ...landing, ...opt("removedBy", named) } }];
     });
+
+// The board after a land moved `landed`'s tips. Its own card's standing is the one that moved, so the land answers on that
+// reading alone; the pass over the board, a git read per live conversation, follows it (2026-12-22: a quarter second of
+// every pressed land, more on a full board). A card missing landed work waits for the pass, which is what says the land
+// put it back.
+export const standAfterLand = async (
+    landed: PersistedAgent | undefined,
+    board: {
+        readonly standings: Pick<LandStandings, "refresh">;
+        readonly presences: Pick<LandedPresences, "of">;
+        // The pass over every live card; answers whether one moved.
+        readonly reprobe: () => Promise<boolean>;
+        readonly broadcast: () => void;
+    },
+): Promise<void> => {
+    if (landed === undefined || !isIsolated(landed) || landed.archivedAt !== undefined || board.presences.of(landed.id) !== undefined) {
+        await board.reprobe();
+        board.broadcast();
+        return;
+    }
+    // allow(silent-catch): a standing git could not read is the pass's to read again, as any failed probe is.
+    await board.standings.refresh([landed]).catch(() => undefined);
+    board.broadcast();
+    void board.reprobe().then((others) => {
+        if (others) {
+            board.broadcast();
+        }
+    });
+};

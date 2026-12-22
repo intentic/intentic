@@ -4,11 +4,12 @@ import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { withRederivedRepo } from "../conversations/land/rederive.js";
+import type { RepoLockMode } from "../store/git/repo-lock.js";
 import { attributionFor, memberOfCaller } from "./attribution/commit-attribution.js";
 import { commitAsPanel } from "./attribution/panel-commit.js";
 import { jailMayRun } from "../agent/run/placement/jail-placement.js";
 import type { GitRunner } from "@intentic/base/git";
-import { syncProjectExcludes } from "../workspace/layout/git-layout.js";
+import { syncProjectExclude } from "../workspace/layout/git-layout.js";
 import { stageHold } from "./changes/index-preflight.js";
 import { NotEmbeddedRepository } from "./gitlinks/gitlinks.js";
 import type { IndexTargets } from "./changes/index-targets.js";
@@ -29,11 +30,14 @@ export interface IndexRouteDeps {
     readonly services: Services;
     // Resolves and heals a repo id, NOT_FOUND for an unknown one.
     readonly repoDir: (repo: string) => Promise<string>;
-    readonly onRepo: <T>(repo: string, task: (dir: string) => Promise<T>) => Promise<T>;
+    readonly onRepo: <T>(repo: string, task: (dir: string) => Promise<T>, mode?: RepoLockMode) => Promise<T>;
     readonly whileCommitting: <T>(repo: string, run: () => Promise<T>) => Promise<T>;
     readonly invalidateScan: () => void;
     readonly targets: IndexTargets;
     readonly lightChip: (repo: string, dir: string, origin: string) => Promise<void>;
+    // Files staged one by one or by the row: both of these go ahead of a land's derived writers and take what those
+    // write afterwards (chip-moves.ts).
+    readonly stageByHand: (repo: string, dir: string, paths: readonly string[]) => Promise<void>;
     // One repo's review row and the agents it names, for a commit's answer (git.routes.ts scanRepo / identifyOrigins).
     readonly scanRepo: (repo: string, dir: string) => Promise<RepoChanges | undefined>;
     readonly identifyOrigins: (repos: readonly RepoChanges[]) => Record<string, OriginAgent>;
@@ -183,7 +187,7 @@ export const indexRoutes = (i: GitImplementer, deps: IndexRouteDeps) => {
                 // Converged here as well as on every scan, so a run reached before the panel ever scanned this repo
                 // still leaves a dependency dir out of what it stages.
                 if (repo !== "root") {
-                    await syncProjectExcludes(services.workspace.root, [repo]);
+                    await syncProjectExclude(dir);
                 }
                 return targets.stagedBy(repo, dir, target);
             },
@@ -197,15 +201,23 @@ export const indexRoutes = (i: GitImplementer, deps: IndexRouteDeps) => {
         commit: commitRoute(i, deps),
         // Index-only: no checkpoint or history notification, since the worktree is untouched. A target means the whole
         // side, not just the rows a response could fit.
-        stage: i.stage.handler(({ input }) =>
-            onReadyRepo(deps, input.repo, (dir) =>
-                services.perf.track("git.stage", { repo: input.repo }, async () => {
-                    await (input.chip === undefined ? targets.stageTarget(input.repo, dir, input) : deps.lightChip(input.repo, dir, input.chip));
+        stage: i.stage.handler(({ input }) => {
+            const { repo, chip, paths } = input;
+            const staging = (move: (dir: string) => Promise<void>) => (dir: string) =>
+                services.perf.track("git.stage", { repo }, async () => {
+                    await move(dir);
                     deps.invalidateScan();
                     return { ok: true } as const;
-                }),
-            ),
-        ),
+                });
+            if (chip !== undefined) {
+                return deps.onRepo(repo, staging((dir) => deps.lightChip(repo, dir, chip)), "index");
+            }
+            if (paths !== undefined) {
+                return deps.onRepo(repo, staging((dir) => deps.stageByHand(repo, dir, paths)), "index");
+            }
+            // "Everything of some kind" counts what the writers are still to write, so it waits for them.
+            return onReadyRepo(deps, repo, staging((dir) => targets.stageTarget(repo, dir, input)));
+        }),
         stopTracking: stopTrackingRoute(i, deps),
         // Resolved before the run exists, so an unknown repo is a NOT_FOUND rather than a run that fails at once.
         indexRunStart: i.indexRunStart.handler(async ({ input: { repo, ...request }, context }) => {

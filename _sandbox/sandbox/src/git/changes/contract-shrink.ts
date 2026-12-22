@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { lockShrinkage } from "@intentic/constants/contract-shrink";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { materializedPaths } from "./changes-porcelain.js";
 
 // Detects a wire-contract shrink when the landing commit message is drafted (conversations/landed-subject.ts) and forces the
 // `!`/Breaking-Note onto it, using the same comparison (@intentic/constants/contract-shrink) as CI's check
@@ -23,4 +24,26 @@ export const claimedContractShrink = async (dir: string, paths: readonly string[
         }
     }
     return removed;
+};
+
+// What a branch takes off the wire contract between two of its commits, each lock read at both; never throws, as above.
+export const contractShrinkBetween = async (dir: string, from: string, tip: string, git: GitRunner = defaultGit): Promise<string[]> => {
+    const at = (rev: string, path: string): Promise<string | undefined> =>
+        git(dir, [`show`, `${rev}:${path}`])
+            .then((result) => result.stdout)
+            // allow(silent-catch): a lock one side does not have is one added or removed whole, which shrinks nothing listed in it.
+            .catch(() => undefined);
+    const changed = await git(dir, [`diff`, `--name-only`, `--no-renames`, `-z`, from, tip])
+        .then((result) => materializedPaths(result.stdout))
+        // allow(silent-catch): a span git cannot list is described without a shrink, as an unreadable lock is.
+        .catch((): string[] => []);
+    const removed = await Promise.all(
+        changed
+            .filter((path) => basename(path) === CONTRACT_LOCK_NAME)
+            .map(async (path) => {
+                const [base, head] = await Promise.all([at(from, path), at(tip, path)]);
+                return base === undefined || head === undefined ? [] : lockShrinkage(base, head);
+            }),
+    );
+    return removed.flat();
 };

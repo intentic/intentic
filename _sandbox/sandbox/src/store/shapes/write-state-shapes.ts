@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -8,6 +10,7 @@ import { z } from "zod";
 import { type DocumentSpec, documentKey } from "../evolution/documents.js";
 import { type AbsentKeys, absentKeys } from "../evolution/absent-keys.js";
 import { absentKeysText, type Defaults, DefaultsSchema, freezeDefaults } from "./default-releases.js";
+import { recordClosure } from "./freeze-closure.js";
 import { FREEZE_STAMP, freezeStamp } from "./freeze-inputs.js";
 import { ANYTHING, typeFromSchema } from "./json-schema-type.js";
 import { beforeHorizon, freeze, type FrozenShape, isRelease, type Release, type Shapes } from "./shape-releases.js";
@@ -352,6 +355,21 @@ const stamp = `${CONVERSION_CHECKS_STAMP}${await conversionChecksInputs(SOURCE, 
 const checks = [stamp, ...(certified === undefined ? [] : [certified]), checksSource(sorted, located)].join("\n");
 if (checks !== priorChecks) {
     await writeFile(CHECKS_FILE, checks);
+}
+// Every module bun loaded for this run, each package's manifest its imports resolved through, and what the run read as
+// text. Beside the certificate, on the same terms: a run that wrote a record certifies nothing until the next one agrees.
+const packageManifests = (files: readonly string[]): string[] => {
+    const seen = new Set<string>();
+    for (const file of files) {
+        for (let dir = dirname(file); dir.startsWith(REPO) && !seen.has(dir); dir = dirname(dir)) {
+            seen.add(dir);
+        }
+    }
+    return [...seen].map((dir) => join(dir, "package.json")).filter((file) => existsSync(file));
+};
+if (freezing) {
+    const loaded = Object.keys(createRequire(import.meta.url).cache).filter((file) => file.startsWith("/"));
+    recordClosure(REPO, PACKAGE, certified === undefined ? undefined : [...loaded, ...packageManifests(loaded), SHAPES_FILE, DEFAULTS_FILE]);
 }
 const defaultCount = Object.values(defaults).reduce((sum, keys) => sum + Object.keys(keys).length, 0);
 process.stdout.write(

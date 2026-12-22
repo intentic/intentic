@@ -24,16 +24,16 @@ export const assertLandable = async (
     if (into !== undefined || (entry.placement.branches?.length ?? 0) > 0) {
         return;
     }
-    for (const { repo } of entry.placement.repos) {
+    const strayed = await Promise.all(
+        entry.placement.repos.map(async ({ repo }) => {
+            const main = worktrees.mainDir(repo);
+            // A vanished main checkout is the land's own conflict to report (land.ts planRepo). The cheap read, asked of every
+            // repo at every land; git's own answer below, only where it says no.
+            return branchOf(entry.placement, repo) === undefined && (await pathExists(join(main, ".git"))) && !(await standsOnMainLine(main, git));
+        }),
+    );
+    for (const { repo } of entry.placement.repos.filter((_, index) => strayed[index] === true)) {
         const main = worktrees.mainDir(repo);
-        // A vanished main checkout is the land's own conflict to report (land.ts planRepo).
-        if (branchOf(entry.placement, repo) !== undefined || !(await pathExists(join(main, ".git")))) {
-            continue;
-        }
-        // The cheap read first, asked of every repo at every land; git's own answer only where it says no.
-        if (await standsOnMainLine(main, git)) {
-            continue;
-        }
         const standing = await mainLineStanding(main, git);
         if (!standing.on && standing.locked !== undefined) {
             // A shared checkout linked into a worktree's record was moved by git, not by a person: undone here, and the

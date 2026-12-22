@@ -15,7 +15,7 @@ import { standing } from "../../rules/rules.js";
 import { reposOf, type PersistedAgent } from "../registry/agents-store.js";
 import { landMarksOf } from "../registry/land-marks.js";
 import { pushLanded } from "./settle/push-landed.js";
-import { conversationTrailers, describeLanding } from "./landed-subject.js";
+import { conversationTrailers, describeLanding } from "./message/landed-subject.js";
 import { rederiveSettled, withRederivedRepo } from "./rederive.js";
 import { opt } from "../../opt.js";
 

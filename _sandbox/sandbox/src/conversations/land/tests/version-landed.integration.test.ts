@@ -15,7 +15,7 @@ import { opt } from "../../../opt.js";
 import * as changesOriginal from "../../../git/changes/changes.js";
 
 const describeLanding = jest.fn<() => Promise<void>>();
-jest.doMock("../landed-subject.js", () => ({ describeLanding: () => describeLanding() }));
+jest.doMock("../message/landed-subject.js", () => ({ describeLanding: () => describeLanding() }));
 const commitOnly = jest.fn<(dir: string, paths: readonly string[], subject: string) => Promise<boolean>>(async () => true);
 // Who signed each commit, kept apart so the assertions on what a commit says stay about its words.
 const signers: CommitSigner[] = [];

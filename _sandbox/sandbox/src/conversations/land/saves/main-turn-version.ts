@@ -9,7 +9,7 @@ import { type CommitSigner, withConversationTrailer, withTrailers } from "../../
 import { opt } from "../../../opt.js";
 import { currentRepos } from "../../../workspace/watch/repo-watch.js";
 import { sharedTitleOf } from "../../seal/seal-family.js";
-import { conversationTrailers } from "../landed-subject.js";
+import { conversationTrailers } from "../message/landed-subject.js";
 import { committableDirt, dirtyFiles, signDirt, signedDirt } from "./main-tree-dirt.js";
 import { quietSaveRefusal } from "./quiet-save.js";
 import { fallbackSubject, pendingClaims, versionRuleOf } from "../version-landed.js";

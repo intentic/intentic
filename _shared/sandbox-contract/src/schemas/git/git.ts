@@ -370,7 +370,7 @@ export const GitChangesSchema = z.object({
         .describe(
             "Who each conversation named above is, keyed by id, so a caller need not look them up. Absent when nothing in the review can be attributed.",
         ),
-    deriving: runningIn("the writers of a land's generated files (queued ones too; Stage and Commit wait for them)", "writing generated files"),
+    deriving: runningIn("the writers of a land's generated files (queued ones too; a commit waits for them)", "writing generated files"),
     committing: runningIn("a commit", "committing"),
     discarding: runningIn("a discard (its restore point being taken, or the files going)", "being discarded"),
 });

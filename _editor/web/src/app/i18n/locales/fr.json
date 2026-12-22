@@ -16592,7 +16592,7 @@
             "commitAll": "Tout committer",
             "blockedByConflicts": "Résolvez d'abord les conflits : git ne peut pas committer tant qu'un chemin n'est pas fusionné.",
             "stillCommitting": "Commit en cours dans {repos}. Cela se termine tout seul.",
-            "deriving": "Écriture des fichiers générés pour le travail intégré… Indexer et Valider les attendent.",
+            "deriving": "Écriture des fichiers générés pour le travail intégré… Valider les attend.",
             "nothingToCommit": "Rien à committer.",
             "writeMessageFirst": "Écrivez d'abord un message de commit.",
             "anotherGitAction": "Une autre action git est encore en cours.",

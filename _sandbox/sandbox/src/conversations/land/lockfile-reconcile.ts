@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { errorMessage } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
-import { headSha } from "../../git/changes/changes.js";
+import { materializedPaths } from "../../git/changes/changes-porcelain.js";
 import { ownerStamp } from "../../seams/workload-stamp.js";
 
-// A manifest edit and its lockfile must leave the worktree in the same patch: reconciled here, before the land commits
-// the remainder, for a turn that edited a manifest by hand rather than through its package manager. Runs only when the
-// delta changed a manifest without the lockfile; best-effort, pnpm only.
+// A manifest edit and its lockfile must reach the main tree in the same patch: reconciled here, before the land measures
+// it, for a turn that edited a manifest by hand rather than through its package manager. Runs only when the delta changed
+// a manifest without the lockfile; best-effort, pnpm only.
 
 export const LOCKFILE = "pnpm-lock.yaml";
 const MANIFEST = /(^|\/)(package\.json|pnpm-workspace\.yaml)$/;
@@ -39,39 +39,29 @@ export const lockfileInstall =
 
 const defaultInstall: InstallRunner = lockfileInstall();
 
-// Every path the delta touches: the dirty tree, plus what the commits since `from` changed.
-const changedPaths = async (dir: string, from: string | undefined, git: GitRunner): Promise<string[]> => {
-    const status = await git(dir, ["status", "--porcelain", "--untracked-files=all"]);
-    const dirty = status.stdout
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => line.slice(3).trim().split(" -> ").at(-1) ?? "");
-    // Most repos of a composition stand on the commit they are measured from: nothing was committed there to list.
-    const committed =
-        from === undefined || from === (await headSha(dir, git))
-            ? []
-            : await git(dir, ["diff", "--name-only", from, "HEAD"])
-                  .then((result) => result.stdout.split("\n").filter(Boolean))
-                  .catch(() => []);
-    return [...dirty, ...committed];
-};
-
-// Whether the delta changed a manifest without changing the lockfile beside it.
-export const lockfileBehind = async (dir: string, from: string | undefined, git: GitRunner = defaultGit): Promise<boolean> => {
-    if (!existsSync(join(dir, LOCKFILE))) {
+// Whether the delta from `from` to `tip`, the checkout's own commits, changed a manifest without the lockfile beside it.
+// Read between commits, once the land has captured what the checkout held (2026-12-22): asked of the working tree, it
+// spent a status of its own over every file of the checkout right before the capture asked for the same one.
+export const lockfileBehind = async (dir: string, from: string, tip: string, git: GitRunner = defaultGit): Promise<boolean> => {
+    // Most repos of a composition stand on the commit they are measured from.
+    if (from === tip || !existsSync(join(dir, LOCKFILE))) {
         return false;
     }
-    const changed = await changedPaths(dir, from, git);
+    const changed = await git(dir, ["diff", "--name-only", "--no-renames", "-z", from, tip])
+        .then((result) => materializedPaths(result.stdout))
+        // allow(silent-catch): a delta git cannot list is left as it is; the plan reads it next, and says what is wrong.
+        .catch((): string[] => []);
     return changed.some((path) => MANIFEST.test(path)) && !changed.includes(LOCKFILE);
 };
 
 export const reconcileLockfile = async (
     dir: string,
-    from: string | undefined,
+    from: string,
+    tip: string,
     git: GitRunner = defaultGit,
     install: InstallRunner = defaultInstall,
 ): Promise<LockfileReconciliation> => {
-    if (!(await lockfileBehind(dir, from, git))) {
+    if (!(await lockfileBehind(dir, from, tip, git))) {
         return { outcome: "current" };
     }
     try {

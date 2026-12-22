@@ -80,6 +80,10 @@ const standingAt = async (dir: string, git: GitRunner): Promise<string> => {
     return head;
 };
 
+// How many commits `tip` is behind `head`.
+const commitsBetween = async (dir: string, tip: string, head: string, git: GitRunner): Promise<number> =>
+    Number((await git(dir, ["rev-list", "--count", `${tip}..${head}`])).stdout.trim());
+
 // Whether `tip` already contains `head`, via one `merge-base` spawn.
 const contains = async (dir: string, tip: string, head: string, git: GitRunner): Promise<boolean> => {
     try {
@@ -188,25 +192,31 @@ const syncOne = async (
         return undefined; // Unborn HEAD, or the main checkout is gone: no main line to sit on.
     }
     const tip = await standingAt(worktree, git);
-    if (tip === head || (await contains(worktree, tip, head, git))) {
+    if (tip === head) {
+        return undefined;
+    }
+    // Where the two parted, which also says whether the branch holds the main line's tip already.
+    const merged = await mergeBaseOf(worktree, tip, head, git);
+    if (merged === head) {
         return undefined;
     }
     // Main rewritten behind `base` (mainLineUnder): the commits between the merge-base and `base` are ones main dropped,
     // not this branch's work, so only what follows `base` is replayed and counted as the branch's own. A plain rebase
     // would carry every dropped commit back into the branch, and from there into the owner's tree at the next land.
-    const merged = await mergeBaseOf(worktree, tip, head, git);
     const floor = base === undefined || merged === "" ? merged : await mainLineUnder(worktree, merged, base, tip, git);
     const since = floor === merged ? undefined : floor;
-    // Main-line movement since divergence (three-dot), or since `base` when main was rewritten; read before the rebase moves `tip`.
-    const moved = await pathsOf(worktree, since === undefined ? [`${tip}...${head}`] : [since, head], git);
-    const mine = new Set(await pathsOf(worktree, since === undefined ? [`${head}...${tip}`] : [since, tip], git));
-    // What the agent has written and not yet committed is its own work too: mid-turn the likeliest to be open, and at a
-    // Stop the files a refused rebase will stop on (agent/run/main-catch-up.ts).
-    for (const path of await dirtyPathsOf(worktree, git)) {
-        mine.add(path);
-    }
+    // Read before the rebase moves `tip`, and side by side: a land waits on them, and none needs another's answer.
+    const [moved, own, dirty, commits] = await Promise.all([
+        // Main-line movement since divergence (three-dot), or since `base` when main was rewritten.
+        pathsOf(worktree, since === undefined ? [`${tip}...${head}`] : [since, head], git),
+        pathsOf(worktree, since === undefined ? [`${head}...${tip}`] : [since, tip], git),
+        // What the agent has written and not yet committed is its own work too: mid-turn the likeliest to be open, and at a
+        // Stop the files a refused rebase will stop on (agent/run/main-catch-up.ts).
+        dirtyPathsOf(worktree, git),
+        commitsBetween(worktree, tip, head, git),
+    ]);
+    const mine = new Set([...own, ...dirty]);
     const overlap = moved.filter((path) => mine.has(path));
-    const commits = Number((await git(worktree, ["rev-list", "--count", `${tip}..${head}`])).stdout.trim());
     const behind = { repo, onto: head, commits, moved, overlap };
     if (gate === "clear" && overlap.length > 0) {
         return { ...behind, held: true };
@@ -252,10 +262,13 @@ const syncOntoCheckout = async (
     if (tip === head || (await contains(worktree, tip, head, git))) {
         return undefined;
     }
-    const moved = await pathsOf(worktree, [`${tip}...${head}`], git);
-    const mine = new Set(await pathsOf(worktree, [`${head}...${tip}`], git));
-    const dirty = await dirtyPathsOf(worktree, git);
-    const commits = Number((await git(worktree, ["rev-list", "--count", `${tip}..${head}`])).stdout.trim());
+    const [moved, own, dirty, commits] = await Promise.all([
+        pathsOf(worktree, [`${tip}...${head}`], git),
+        pathsOf(worktree, [`${head}...${tip}`], git),
+        dirtyPathsOf(worktree, git),
+        commitsBetween(worktree, tip, head, git),
+    ]);
+    const mine = new Set(own);
     const behind = { repo, onto: head, commits, moved, overlap: moved.filter((path) => mine.has(path)) };
     await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), worktrees.mainDir("root"), git);
     const beforeTip = await standingAt(worktree, git);
