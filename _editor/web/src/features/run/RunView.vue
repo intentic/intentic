@@ -26,6 +26,7 @@ import {
     SplitView,
     ui,
     usePageBack,
+    useRailMemory,
 } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, provide, ref } from "vue";
@@ -44,7 +45,7 @@ import { placesWithApps } from "./apps/nativeApps";
 import { APP_PRESSES, APPS_STATE, useAppPresses, useNativeApps } from "./apps/useNativeApps";
 import { RUN_ACTIONS, useRunActions } from "./runActions";
 import RunLane from "./RunLane.vue";
-import { narrowLanes, runningCount } from "./runLanes";
+import { hiddenActive, narrowLanes, runningCount } from "./runLanes";
 import { SANDBOX } from "./runRows";
 import { useRunLanes } from "./useRunLanes";
 
@@ -66,14 +67,17 @@ const projectHidden = computed(() => repos.value.length - inProject.value.length
 
 // The picked repository lives in the address (`?repo=`), so a link from the Workspace opens on it and Back works; one the
 // workspace no longer has falls back to every repository.
-const picked = computed<string | undefined>({
+const inAddress = computed<string | undefined>({
     get: () => inProject.value.find(({ repo }) => repo === route.query[`repo`])?.repo,
     set: (repo) => void router.replace({ query: { ...route.query, repo } }),
 });
+// Remembered across visits; every pick is written through here, so showing every repository again is remembered too.
+const picked = useRailMemory(`run.repo`, inAddress, () => inProject.value.map(({ repo }) => repo));
 const lanes = computed(() => narrowLanes(allLanes.value, picked.value));
 // The docks are drawn with no repository picked, and their running apps count with the rest then.
 const runningApps = computed(() => (picked.value === undefined ? (nativeApps.state.value?.installed.filter((app) => app.running).length ?? 0) : 0));
 const running = computed(() => runningCount(lanes.value) + runningApps.value);
+const hidden = computed(() => hiddenActive(allLanes.value, lanes.value));
 
 const repoOptions = computed<PickerOption[]>(() =>
     inProject.value.map(({ repo, declared: file }) => {
@@ -167,14 +171,17 @@ const EXAMPLE = `{
 
 <template>
     <SplitView :title scroll="page" :scroll-key="scrollKey">
-        <template v-if="running > 0 && screen.kind === `lanes`" #info>
-            <span class="text-sm tabular-nums text-muted">{{ t(`run.view.runningCount`, { count: running }, running) }}</span>
+        <template v-if="(running > 0 || hidden > 0) && screen.kind === `lanes`" #info>
+            <span v-if="running > 0" class="text-sm tabular-nums text-muted">{{ t(`run.view.runningCount`, { count: running }, running) }}</span>
+            <button v-if="hidden > 0" type="button" :class="ui.textButton()" data-show-hidden @click="picked = undefined">
+                {{ t(`run.view.inOtherRepositories`, { count: hidden }, hidden) }}
+            </button>
         </template>
 
         <template v-if="screen.kind === `lanes`" #actions>
             <!-- The open project, and the way out of it: the same scope every other area narrows by. -->
             <ProjectChip :project="projectScope" :hidden="projectHidden" noun="repositories" @clear="setProjectScope(undefined)" />
-            <RepoPicker v-model="picked" :repos="repoOptions" :all="everyRepo" memory="run.repo" />
+            <RepoPicker v-model="picked" :repos="repoOptions" :all="everyRepo" />
             <PageAction
                 v-if="pickedFile !== undefined"
                 quiet

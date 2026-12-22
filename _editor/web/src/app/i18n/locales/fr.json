@@ -17663,6 +17663,7 @@
             "fileUnreadable": "Le run.json de ce dépôt n'a pas pu être lu",
             "title": "Apps",
             "runningCount": "{count} en cours | {count} en cours",
+            "inOtherRepositories": "{count} dans un autre dépôt | {count} dans d'autres dépôts",
             "targetsCount": "{count} app | {count} apps",
             "sandboxNote": "Les apps d'ici s'ouvrent en aperçu",
             "online": "En ligne",

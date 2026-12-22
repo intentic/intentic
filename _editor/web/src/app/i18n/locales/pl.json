@@ -17663,6 +17663,7 @@
             "fileUnreadable": "Nie udało się odczytać pliku run.json tego repozytorium",
             "title": "Aplikacje",
             "runningCount": "{count} działa | {count} działają | {count} działa",
+            "inOtherRepositories": "{count} w innym repozytorium | {count} w innych repozytoriach | {count} w innych repozytoriach",
             "targetsCount": "{count} aplikacja | {count} aplikacje | {count} aplikacji",
             "sandboxNote": "Aplikacje stąd otwierają się jako podgląd",
             "online": "Online",

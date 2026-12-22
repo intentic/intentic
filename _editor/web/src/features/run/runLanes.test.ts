@@ -1,7 +1,7 @@
 import type { DeviceRun, RepoRunTargets } from "@intentic/sandbox-contract/schemas/run-targets";
 import { RunTargetsFileSchema } from "@intentic/sandbox-contract/schemas/run-targets";
 import { appTargets, runnerPortTarget } from "../../models/preview/previewModel";
-import { type DeviceRunList, narrowLanes, type RunDevice, type RunLaneInput, runLanesOf, runningCount } from "./runLanes";
+import { type DeviceRunList, hiddenActive, narrowLanes, type RunDevice, type RunLaneInput, runLanesOf, runningCount } from "./runLanes";
 import { SANDBOX } from "./runRows";
 
 // The Apps view's lanes: the sandbox and each computer, what runs on each whoever started it, and what could start there.
@@ -139,7 +139,7 @@ test(`what the sandbox serves that no file names is an app of its own on the san
     expect(keys(scoped[0]!.idle)).toEqual([`app:site/admin`]);
 });
 
-test(`one repository picked: its rows only, its places only; programs of another stay out`, () => {
+test(`one repository picked: its rows and places, and programs no repository is known for; another's are counted as hidden`, () => {
     const lanes = runLanesOf(
         input({
             lists: {
@@ -149,7 +149,12 @@ test(`one repository picked: its rows only, its places only; programs of another
     );
     const game = narrowLanes(lanes, `game`);
     expect(game.map((lane) => lane.place)).toEqual([`omen`, `rog`]);
-    expect(keys(game.find((lane) => lane.place === `rog`)!.active)).toEqual([`game/server`]);
+    expect(keys(game.find((lane) => lane.place === `rog`)!.active)).toEqual([`game/server`, `run:x1`]);
+    expect(hiddenActive(lanes, game)).toBe(0);
+    // Picked on the other repository, the stray stays on screen and the game's server is said to be hidden.
+    const shop = narrowLanes(lanes, `shop`);
+    expect(keys(shop.find((lane) => lane.place === `rog`)!.active)).toEqual([`run:x1`]);
+    expect(hiddenActive(lanes, shop)).toBe(1);
     expect(runningCount(lanes, `game`)).toBe(1);
     expect(runningCount(lanes)).toBe(2);
     // The open project's scope applies before: a program no repository is known for is shown only while none narrows.

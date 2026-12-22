@@ -6,8 +6,8 @@ import { usePreviewTargets } from "../preview/usePreviewTargets";
 import { type RunRepo, runLanesOf } from "./runLanes";
 
 // THE APPS VIEW'S LANES, read: what every repository declares and what runs on the sandbox and each computer, made into
-// lanes of the open project (runLanes.ts). One reading for the view and the rail's Apps tile, so the number on the tile is
-// the number on the page it opens. `active` holds every read off while nothing shows them; `pollMs` is how often the
+// lanes of the open project (runLanes.ts). One reading for the view and the rail's Apps tile, so what the tile counts is
+// on the page it opens, or said there as hidden by the picked repository. `active` holds every read off while nothing shows them; `pollMs` is how often the
 // computers are asked again (the view asks often, the tile seldom; the faster of the two wins while both are up).
 // `docked` names the places with programs installed (apps/nativeApps.ts), each a lane for its dock; the rail's tile
 // counts runs only and leaves it out.

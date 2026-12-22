@@ -232,7 +232,9 @@ export const runningCount = (lanes: readonly RunLane[], repo?: string): number =
 // How many programs run on the lane.
 export const laneRunning = (lane: RunLane): number => lane.active.filter(up).length;
 
-// The lanes as one repository sees them: its rows only, and only the places it runs in or runs something on.
+// The lanes as one repository sees them: its rows, and only the places it runs in or runs something on. A program no
+// repository is known for (an agent's app_start, a forwarded port) is never narrowed away: it may be this one's, and the
+// rail's badge counts it.
 export const narrowLanes = (lanes: readonly RunLane[], repo: string | undefined): RunLane[] => {
     if (repo === undefined) {
         return [...lanes];
@@ -241,10 +243,17 @@ export const narrowLanes = (lanes: readonly RunLane[], repo: string | undefined)
         .map(
             (lane): RunLane => ({
                 ...lane,
-                active: lane.active.filter((item) => item.repo === repo),
+                active: lane.active.filter((item) => item.repo === repo || item.repo === undefined),
                 idle: lane.idle.filter((item) => item.repo === repo),
                 runnable: lane.runnable.filter((target) => target.repo === repo),
             }),
         )
         .filter((lane) => lane.active.length > 0 || (lane.place === SANDBOX ? lane.idle.length > 0 : lane.runnable.length > 0));
+};
+
+// How many programs up, starting or fallen over the narrowed lanes leave out: another repository's, which the rail's
+// badge still counts, so the view says them beside its own count.
+export const hiddenActive = (all: readonly RunLane[], narrowed: readonly RunLane[]): number => {
+    const count = (lanes: readonly RunLane[]): number => lanes.reduce((sum, lane) => sum + lane.active.length, 0);
+    return count(all) - count(narrowed);
 };

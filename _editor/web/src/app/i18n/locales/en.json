@@ -17663,6 +17663,7 @@
             "fileUnreadable": "This repository's run.json could not be read",
             "title": "Apps",
             "runningCount": "{count} running | {count} running",
+            "inOtherRepositories": "{count} in another repository | {count} in other repositories",
             "targetsCount": "{count} app | {count} apps",
             "sandboxNote": "Apps here open as previews",
             "online": "Online",
