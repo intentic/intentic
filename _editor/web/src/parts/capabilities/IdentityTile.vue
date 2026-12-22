@@ -11,6 +11,8 @@ import type { ChildTally } from "../fleet/childCount";
 // (null when it started nothing), as its branch already says what kind of session it is.
 // `initials`: what the disc says when it would say nothing else, for a host that shows no title beside it (a tile card).
 const props = defineProps<{ session: SessionFacts | undefined; children?: ChildTally | null | undefined; initials?: string }>();
+// The largest number the disc can hold at a readable size: two digits.
+const MOST_COUNTED = 99;
 const counted = computed(() => props.children !== undefined);
 const originSources = useOriginSources();
 const kind = computed(() => sessionKind(props.session, originSources.value));
@@ -34,16 +36,19 @@ const running = computed(() => props.session?.subagents?.running ?? 0);
         :data-context-pressure="pressure"
         :data-session-kind="kind.name"
     >
-        <!-- The family's total, live-tinted while any of it works; 99+ past two digits, the exact figure in the label. -->
+        <!-- The family's total, live-tinted while any of it works. Past two digits a number only fits this disc too small to
+             read ("99+" ran into the ring), so the agents glyph stands for a crowd and the label and hover keep the figure. -->
         <span
             v-if="children"
             role="img"
             :aria-label="children.hint"
-            class="pt-px text-[0.625rem] font-semibold leading-none tabular-nums"
+            class="flex leading-none"
             :class="children.running > 0 && pressure !== `full` ? `text-link` : ``"
             data-children-count
-            >{{ children.total > 99 ? `99+` : children.total }}</span
         >
+            <Icon v-if="children.total > MOST_COUNTED" name="subagents" aria-hidden="true" />
+            <span v-else class="pt-px text-[0.625rem] font-semibold leading-none tabular-nums">{{ children.total }}</span>
+        </span>
         <!-- The everyday kind draws nothing inside the disc: a mark on every card would tell none of them apart. -->
         <Icon v-else-if="!counted && kind.icon !== undefined" :name="kind.icon" aria-hidden="true" />
         <span v-else-if="pressure === `filling`" class="size-[0.45em] rounded-full bg-current" aria-hidden="true"></span>
