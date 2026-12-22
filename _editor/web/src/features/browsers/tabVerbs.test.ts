@@ -165,6 +165,18 @@ describe(`a tab's other verbs`, () => {
     });
 });
 
+describe(`a sandbox's page in the reader's own browser`, () => {
+    test(`opens the address there, and one of the sandbox's own machine is not offered`, () => {
+        const open = jest.spyOn(globalThis.window, `open`).mockImplementation(() => null);
+        const own = window(`browser-own`, [page(`a`), page(`b`, { url: `http://localhost:5173/` })]);
+        const staged = stage([own]);
+        press(staged.verbs, staged.tabOf(`browser-own:a`), `Open in your browser`);
+        press(staged.verbs, staged.tabOf(`browser-own:b`), `Open in your browser`);
+        expect(open.mock.calls).toEqual([[page(`a`).url, `_blank`, `noopener,noreferrer`]]);
+        open.mockRestore();
+    });
+});
+
 describe(`dragging a tab to a new place`, () => {
     test(`holds the new order at once and tells the window the place among its own tabs`, () => {
         const own = window(`browser-own`, [page(`a`), page(`b`), page(`c`)]);

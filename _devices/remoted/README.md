@@ -144,8 +144,9 @@ The daemon's calls carry no token: the uplink is the sandbox's alone, and netd p
 
 ## Terminals
 
-([`src/term/`](src/term)) Shells on a pseudo-terminal through portable-pty (wezterm's, MIT): ConPTY on Windows, openpty
-elsewhere. On Windows `pwsh` where it is installed (on PATH or under Program Files), else Windows PowerShell; `cmd` and
+([`crates/terminals/`](crates/terminals), a crate of its own that the desktop app builds too for the Terminal on This
+computer, which has no sandbox and no uplink; [`src/term/`](src/term) carries one over a viewer's socket) Shells on a
+pseudo-terminal through portable-pty (wezterm's, MIT): ConPTY on Windows, openpty elsewhere. On Windows `pwsh` where it is installed (on PATH or under Program Files), else Windows PowerShell; `cmd` and
 `powershell` when asked for; `wsl.exe -d <distro> --cd <cwd or ~>` for `wsl:<distro>`. On Linux the user's login shell
 (`$SHELL`, else the password database, run as `-bash`), or a shell `/etc/shells` lists when asked for by name, with
 `TERM=xterm-256color`. A terminal outlives every viewer and the uplink dropping, for as long as remoted runs, which under
@@ -167,11 +168,11 @@ elsewhere. On Windows `pwsh` where it is installed (on PATH or under Program Fil
   size bounds nothing. A socket outlives its newest token by `MEDIA_TOKEN_GRACE_SECONDS` (600 s) and is then closed with
   4002; a drop closes it with 4001. A debug build reads a shorter grace from `INTENTIC_REMOTED_TOKEN_GRACE_MS`, which the
   end-to-end test ("Measured end to end") uses to see a socket closed for its token and another kept by a fresh one.
-- **One hub per terminal** ([`src/term/session.rs`](src/term/session.rs)), a single task, so a joining viewer's snapshot
+- **One hub per terminal** ([`session.rs`](crates/terminals/src/session.rs)), a single task, so a joining viewer's snapshot
   is cut exactly where its live output resumes. The grid is netd's rule: the per-axis minimum over the viewers in sight
   that may type, recomputed on join, resize, `away` and leave, applied to the pseudo-terminal only when it changes; with
   none in sight it stays. A viewer 1 MiB behind drops its backlog and, once its socket drained, is drawn a fresh snapshot.
-- **The screen is kept by vt100** ([`src/term/screen.rs`](src/term/screen.rs)), 5,000 lines of history: a snapshot is a
+- **The screen is kept by vt100** ([`screen.rs`](crates/terminals/src/screen.rs)), 5,000 lines of history: a snapshot is a
   reset, the history scrolled into the viewer's scrollback, the screen, the cursor and the input modes (an alternate
   screen as the alternate screen). remoted is the terminal the program talks to: it answers the status and cursor-position
   queries (`ESC[5n`, `ESC[6n`) itself and keeps them from the viewers, so the answer is typed once however many watch.
@@ -181,7 +182,7 @@ elsewhere. On Windows `pwsh` where it is installed (on PATH or under Program Fil
   the snapshot; the cost is that a scroll region and the title are not re-sent.
 - A program's exit ends the terminal, its viewers sent `exit` with its code; output still on its way is waited for until
   the pseudo-terminal is quiet 200 ms, 2 s at most (a ConPTY reader ends only once the pseudo-console is closed).
-- **What runs in front** (Linux, [`src/term/procs.rs`](src/term/procs.rs)): the hub reads the terminal's foreground
+- **What runs in front** (Linux, [`procs.rs`](crates/terminals/src/procs.rs)): the hub reads the terminal's foreground
   process group (`tcgetpgrp` on the pseudo-terminal) 100 ms after output arrives and every second while anyone watches,
   never with nobody attached. When it is not the shell's own group, browser-wire's `{"type":"foreground","command"}`
   names its leader (`/proc/<pgid>/comm`, or a member's once the leader has exited); at the prompt `command` is absent.
@@ -695,8 +696,8 @@ into `REMOTED_SHOTS`), which with the real service installed is how the secure d
 
 - [src/uplink.rs](src/uplink.rs) — dialling a sandbox, the backoff, and serving the yamux streams it opens.
 - [src/http.rs](src/http.rs) — every route on a stream, the token check and the terminal socket's upgrade.
-- [src/term/session.rs](src/term/session.rs) — one terminal: its pseudo-terminal, the shared grid and the viewers' hub.
-- [src/term/screen.rs](src/term/screen.rs) — the screen remoted keeps, its snapshot, and the queries it answers itself.
+- [crates/terminals/src/session.rs](crates/terminals/src/session.rs) — one terminal: its pseudo-terminal, the shared grid and the viewers' hub.
+- [crates/terminals/src/screen.rs](crates/terminals/src/screen.rs) — the screen remoted keeps, its snapshot, and the queries it answers itself.
 - [src/daemon.rs](src/daemon.rs) — the configuration as it stands, enforced: switches, drops and the pause.
 - [src/media/mod.rs](src/media/mod.rs) — the screens: one pipeline per monitor, the media socket's route, its guard, the peer port.
 - [src/media/linux/mod.rs](src/media/linux/mod.rs) — which Linux case this computer is, its monitors, opening one.

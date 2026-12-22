@@ -14,14 +14,15 @@ const fromRoot = (path: string): string => join(repoRoot(import.meta.url), path)
 const here = (path: string): string => join(packageRoot(import.meta.url), path);
 
 // Every document request answers with the one page, as the app's asset protocol does in a built app: the sandbox face
-// for `/files/sandbox`, the folder face for everything else.
+// for `/files/sandbox`, the browser's own window for `/files/browser`, the folder face for everything else.
+const PAGES = [`sandbox`, `browser`] as const;
 const onePage = (): Plugin => ({
     name: `local-face-one-page`,
     configureServer: (server) => {
         const base = server.config.base;
         server.middlewares.use((request, _response, next) => {
             if (request.method === `GET` && request.headers.accept?.includes(`text/html`) === true) {
-                request.url = request.url?.startsWith(`${base}sandbox`) === true ? `${base}sandbox.html` : `${base}local.html`;
+                request.url = `${base}${PAGES.find((page) => request.url?.startsWith(`${base}${page}`)) ?? `local`}.html`;
             }
             next();
         });
@@ -98,6 +99,8 @@ export const LOCAL_ALIASES = {
     "@intentic/web/local": fromRoot(`_editor/web/src/app/environments/local.ts`),
     // The seam this app's half of the shell is written against (src/host.ts).
     "@intentic/web/local-host": fromRoot(`_editor/web/src/app/environments/localHost.ts`),
+    // Intentic Browser's own window (local/browser.ts).
+    "@intentic/web/browser-window": fromRoot(`_editor/web/src/local/browser/browserWindow.ts`),
     // The process list both faces draw (src/processes.ts).
     "@intentic/web/process-report": fromRoot(`_editor/web/src/app/environments/processes/processReport.ts`),
 };
@@ -124,7 +127,8 @@ export default defineConfig({
         // As the app's own build: no preload wait on the whole route graph, one stylesheet.
         modulePreload: false,
         cssCodeSplit: false,
-        // The folder face, and the sandbox face (local/sandbox.ts): this computer's sandboxes when the internet is out.
-        rolldownOptions: { input: { local: here(`local.html`), sandbox: here(`sandbox.html`) } },
+        // The folder face, the sandbox face (local/sandbox.ts): this computer's sandboxes when the internet is out, and the
+        // browser's own window (local/browser.ts).
+        rolldownOptions: { input: { local: here(`local.html`), sandbox: here(`sandbox.html`), browser: here(`browser.html`) } },
     },
 });

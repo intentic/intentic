@@ -31,6 +31,7 @@ const {
     busy = false,
     siteLabel,
     marks = NO_MARKS,
+    offering = true,
 } = defineProps<{
     // The page's own address; empty for a blank page. Typing never changes it, the caller does after `submit`.
     value: string;
@@ -60,6 +61,8 @@ const {
     siteLabel?: string;
     // Which pages are bookmarked and each site's icon, for the suggestions (bookmarks/bookmarkTree.ts).
     marks?: PageMarks;
+    // Whether the empty field lists where to go before anything is typed; not over a new tab that shows the same sites.
+    offering?: boolean;
 }>();
 
 const loading = computed(() => page?.loading === true);
@@ -79,6 +82,7 @@ const field = useOmniboxField({
     engine: toRef(() => engine),
     tabs: toRef(() => tabs),
     marks: toRef(() => marks),
+    offering: toRef(() => offering),
     input,
     submit: (url) => emit(`submit`, url),
     switchTab: (tab) => emit(`switchTab`, tab),
@@ -116,6 +120,24 @@ const pressSite = (event: MouseEvent): void => {
 };
 
 const focus = (): void => input.value?.focus();
+
+// A click that brings the keyboard here selects the whole address, unless it was dragged over a part of it. Focusing selects
+// it already (useOmniboxField.ts), and Chromium leaves it so; WebKit puts the caret where the press is let go.
+const arriving = ref(false);
+const press = (): void => {
+    arriving.value = !focused.value;
+};
+const release = (event: MouseEvent): void => {
+    const box = input.value;
+    if (arriving.value && box !== undefined) {
+        const dragged = box.selectionStart !== box.selectionEnd && box.selectionEnd !== box.value.length;
+        if (!dragged) {
+            event.preventDefault();
+            box.select();
+        }
+    }
+    arriving.value = false;
+};
 
 defineExpose({ focus });
 </script>
@@ -157,6 +179,8 @@ defineExpose({ focus });
                 :aria-label="placeholder || undefined"
                 class="field-bare min-w-0 flex-1 truncate"
                 :class="[variant === 'hero' ? '' : 'md:text-xs', dressed ? 'text-transparent' : writable ? '' : 'text-muted']"
+                @mousedown.left="press"
+                @mouseup.left="release"
                 @focus="field.onFocus"
                 @blur="field.onBlur"
                 @input="field.onInput"

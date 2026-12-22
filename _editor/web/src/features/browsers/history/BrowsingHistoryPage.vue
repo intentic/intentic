@@ -9,9 +9,9 @@ import { AnchoredOverlay, Button, EmptyState, Icon, Picker, SearchBar, ui } from
 import { formatClock, formatDayLong } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref, watch } from "vue";
-import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
-import { engineName, engineOf } from "../omnibox/engines";
+import { engineName } from "../omnibox/engines";
 import { shownAddress } from "../omnibox/rank";
+import { useSearchEngineChoice } from "../omnibox/searchEngineChoice";
 import { useBrowsingHistory } from "../omnibox/useBrowsingHistory";
 import { CLEAR_SPANS, type ClearSpan, dayName, historyDays } from "./historyDays";
 
@@ -41,14 +41,14 @@ const profileOptions = computed(() =>
     })),
 );
 
-// The sandbox's search engine, set here beside the history it searches with.
-const { settings, patch } = useSandboxSettings();
+// The browser's search engine, set here beside the history it searches with.
+const { engine: chosen, choose } = useSearchEngineChoice();
 const engineOptions = SEARCH_ENGINES.map((engine) => ({ value: engine, label: engineName(engine), icon: `search` as const }));
 const engine = computed<SearchEngine | undefined>({
-    get: () => engineOf(settings.value?.searchEngine),
+    get: () => chosen.value,
     set: (value) => {
-        if (value !== undefined && value !== settings.value?.searchEngine) {
-            patch({ searchEngine: value });
+        if (value !== undefined) {
+            choose(value);
         }
     },
 });

@@ -56,7 +56,11 @@ enum Event {
     Ask {
         id: String,
         verb: String,
+        #[serde(default)]
         path: String,
+        /// What a verb that is not about one file is asked with (browser/agent_access.rs).
+        #[serde(default)]
+        body: serde_json::Value,
     },
     /// Where the office editor's download went (`prefetch-office`), for the log.
     Office {
@@ -393,7 +397,12 @@ fn read_events(app: &AppHandle, stdout: ChildStdout, generation: u64) {
                     let _ = sender.send(Err(error));
                 }
             }
-            Ok(Event::Ask { id, verb, path }) => answer(app, id, verb, path),
+            Ok(Event::Ask {
+                id,
+                verb,
+                path,
+                body,
+            }) => answer(app, id, verb, path, body),
             Ok(Event::Agents { running }) => crate::host_agents::note_running(running),
             Ok(Event::Office { state, error }) => match error {
                 Some(error) => eprintln!("intentic-files: the office editor is {state}: {error}"),
@@ -470,18 +479,20 @@ const BIN: &str = if cfg!(windows) {
     "Trash"
 };
 
-/// Answer one ask, off the reader thread: a move to the trash can take seconds (a big folder, a slow disk), and
-/// every other answer the sidecar is waiting for arrives on that thread.
-fn answer(app: &AppHandle, id: String, verb: String, path: String) {
+/// Answer one ask, off the reader thread: a move to the trash can take seconds (a big folder, a slow disk), as can a page
+/// an agent opens, and every other answer the sidecar is waiting for arrives on that thread.
+fn answer(app: &AppHandle, id: String, verb: String, path: String, body: serde_json::Value) {
     let app = app.clone();
     std::thread::spawn(move || {
         let outcome = match verb.as_str() {
-            "trash" => trash(&crate::local::folder_roots(&app), Path::new(&path)),
+            "browser" => crate::browser::agent_access::answer(&app, body),
+            "trash" => trash(&crate::local::folder_roots(&app), Path::new(&path))
+                .map(|()| serde_json::Value::Null)
+                .inspect_err(|error| {
+                    eprintln!("intentic-files asked to trash {path}: {error}");
+                }),
             _ => Err(format!("Intentic can't do “{verb}” to a file.")),
         };
-        if let Err(error) = &outcome {
-            eprintln!("intentic-files asked to {verb} {path}: {error}");
-        }
         if let Err(error) = send(&app, &answer_line(&id, &outcome)) {
             eprintln!("intentic-files could not be answered: {error}");
         }
@@ -525,9 +536,12 @@ pub(crate) fn trashable(roots: &[PathBuf], path: &Path) -> Result<PathBuf, Strin
     }
 }
 
-fn answer_line(id: &str, outcome: &Result<(), String>) -> String {
+fn answer_line(id: &str, outcome: &Result<serde_json::Value, String>) -> String {
     let answer = match outcome {
-        Ok(()) => serde_json::json!({ "op": "answer", "id": id, "ok": true }),
+        Ok(serde_json::Value::Null) => {
+            serde_json::json!({ "op": "answer", "id": id, "ok": true })
+        }
+        Ok(body) => serde_json::json!({ "op": "answer", "id": id, "ok": true, "body": body }),
         Err(error) => serde_json::json!({ "op": "answer", "id": id, "ok": false, "error": error }),
     };
     format!("{answer}\n")
@@ -621,7 +635,8 @@ mod tests {
             Event::Ask {
                 id: "a1".into(),
                 verb: "trash".into(),
-                path: "/home/me/app/old.md".into()
+                path: "/home/me/app/old.md".into(),
+                body: serde_json::Value::Null
             }
         );
         assert_eq!(
@@ -663,7 +678,11 @@ mod tests {
     #[test]
     fn an_answer_carries_its_id_and_either_ok_or_why_not() {
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&answer_line("a1", &Ok(()))).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&answer_line(
+                "a1",
+                &Ok(serde_json::Value::Null)
+            ))
+            .unwrap(),
             serde_json::json!({ "op": "answer", "id": "a1", "ok": true })
         );
         assert_eq!(
@@ -674,7 +693,15 @@ mod tests {
             .unwrap(),
             serde_json::json!({ "op": "answer", "id": "a2", "ok": false, "error": "no \"way\"" })
         );
-        assert!(answer_line("a1", &Ok(())).ends_with('\n'));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&answer_line(
+                "a1",
+                &Ok(serde_json::json!({ "tabs": [] }))
+            ))
+            .unwrap(),
+            serde_json::json!({ "op": "answer", "id": "a1", "ok": true, "body": { "tabs": [] } })
+        );
+        assert!(answer_line("a1", &Ok(serde_json::Value::Null)).ends_with('\n'));
     }
 
     /// Only an entry strictly inside a folder a window shows goes to the trash: never the folder itself, nothing

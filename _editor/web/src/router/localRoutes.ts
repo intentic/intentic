@@ -31,6 +31,9 @@ const desktopRoute: RouteRecordRaw = {
     component: asyncView(() => import(`../local/LocalDesktop.vue`)),
 };
 
+// A page over one part of the app's: routed only where the app behind this window has that part.
+const given = (part: unknown, route: RouteRecordRaw): RouteRecordRaw[] => (part === undefined ? [] : [route]);
+
 // A DESKTOP WINDOW ON A FOLDER OF THIS COMPUTER (app/environments/local.ts) has a shell of its own, not a sandbox's: the
 // same rail, holding what needs no sandbox (local/LocalShell.vue). Files is the folder; every other tile is a view the app
 // adds (localHost.ts), This device first; the account's Settings open from the rail's foot, as in the sandbox shell.
@@ -63,63 +66,61 @@ export const localRoutes = (): RouteRecordRaw[] => [
                 meta: { title: () => t(`local.agents.title`) },
                 component: asyncView(() => import(`../local/agents/LocalAgents.vue`)),
             },
+            // Intentic Browser (local/browser/LocalBrowser.vue), as its own window draws it.
+            ...given(localHost().browser, {
+                path: LOCAL_PAGES.browser,
+                name: `local-browser`,
+                props: () => ({ host: localHost().browser }),
+                meta: { title: () => t(`local.browser.title`) },
+                component: asyncView(() => import(`../local/browser/LocalBrowser.vue`)),
+            }),
+            // This computer's own shells, in the window's folder (local/terminal/LocalTerminal.vue).
+            ...given(localHost().terminals, {
+                path: LOCAL_PAGES.terminal,
+                name: `local-terminal`,
+                props: () => ({ host: localHost().terminals, browser: localHost().browser }),
+                meta: { title: () => t(`shared.terminal`) },
+                component: asyncView(() => import(`../local/terminal/LocalTerminal.vue`)),
+            }),
             // The folder's way to a sandbox of its own (local/setup/LocalSandboxSetup.vue): its tile is on the rail while the
             // folder is on its way (LocalShell.vue), and "Work on this with an agent" in Files opens it.
-            ...(localHost().project === undefined
-                ? []
-                : [
-                      {
-                          path: LOCAL_PAGES.sandboxSetup,
-                          name: `local-sandbox-setup`,
-                          meta: { title: () => t(`local.sandboxSetup.tile`, { name: localFace()?.name ?? `` }) },
-                          component: asyncView(() => import(`../local/setup/LocalSandboxSetup.vue`)),
-                      } satisfies RouteRecordRaw,
-                  ]),
+            ...given(localHost().project, {
+                path: LOCAL_PAGES.sandboxSetup,
+                name: `local-sandbox-setup`,
+                meta: { title: () => t(`local.sandboxSetup.tile`, { name: localFace()?.name ?? `` }) },
+                component: asyncView(() => import(`../local/setup/LocalSandboxSetup.vue`)),
+            }),
             // Repair, the agent that runs on this computer outside every sandbox: its tile is on the rail while it is open or at work (LocalShell.vue). (This PC's
             // own first-run setup is the app's This computer view since 2026-10-12, not a route of the shell's.)
-            ...(localHost().repair === undefined
-                ? []
-                : [
-                      {
-                          path: LOCAL_PAGES.repair,
-                          name: `local-repair`,
-                          meta: { title: () => t(`local.repair.title`) },
-                          component: asyncView(() => import(`../local/repair/LocalRepair.vue`)),
-                      } satisfies RouteRecordRaw,
-                  ]),
+            ...given(localHost().repair, {
+                path: LOCAL_PAGES.repair,
+                name: `local-repair`,
+                meta: { title: () => t(`local.repair.title`) },
+                component: asyncView(() => import(`../local/repair/LocalRepair.vue`)),
+            }),
             // A process's page (local/process/LocalProcess.vue), opened from its tile in the rail's group of processes under
             // way, the same page Home draws in the chat's place.
-            ...(localHost().processes === undefined
-                ? []
-                : [
-                      {
-                          path: LOCAL_PAGES.process,
-                          name: `local-process`,
-                          props: true,
-                          meta: { title: () => t(`processes.group`) },
-                          component: asyncView(() => import(`../local/process/LocalProcess.vue`)),
-                      } satisfies RouteRecordRaw,
-                  ]),
+            ...given(localHost().processes, {
+                path: LOCAL_PAGES.process,
+                name: `local-process`,
+                props: true,
+                meta: { title: () => t(`processes.group`) },
+                component: asyncView(() => import(`../local/process/LocalProcess.vue`)),
+            }),
             // A new sandbox made from this window (local/newSandbox/LocalNewSandbox.vue): Devices' "Set one up" and the
             // switcher's "Add a sandbox", made here rather than in the workspace.
-            ...(localHost().newSandbox === undefined
-                ? []
-                : [
-                      {
-                          path: LOCAL_PAGES.newSandbox,
-                          name: `local-new-sandbox`,
-                          meta: { title: () => t(`sandbox.words.addSandbox`) },
-                          component: asyncView(() => import(`../local/newSandbox/LocalNewSandbox.vue`)),
-                      } satisfies RouteRecordRaw,
-                  ]),
-            ...localHost().views.map(
-                (view): RouteRecordRaw => ({
-                    path: view.path,
-                    name: view.path,
-                    meta: { title: view.title },
-                    component: asyncView(view.load),
-                }),
-            ),
+            ...given(localHost().newSandbox, {
+                path: LOCAL_PAGES.newSandbox,
+                name: `local-new-sandbox`,
+                meta: { title: () => t(`sandbox.words.addSandbox`) },
+                component: asyncView(() => import(`../local/newSandbox/LocalNewSandbox.vue`)),
+            }),
+            ...localHost().views.map((view): RouteRecordRaw => ({
+                path: view.path,
+                name: view.path,
+                meta: { title: view.title },
+                component: asyncView(view.load),
+            })),
             ...settingsPartRoutes(ACCOUNT, `settings`),
             {
                 path: LOCAL_PAGES.account,

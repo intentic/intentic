@@ -34,6 +34,7 @@
         "@agentclientprotocol/sdk": "catalog:",
         "@intentic/acp-events": "workspace:*",
         "@intentic/base": "workspace:*",
+        "@intentic/browser": "workspace:*",
         "@intentic/constants": "workspace:*",
         "@intentic/contract-serve": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",

@@ -28,6 +28,44 @@ export const SEARCH_ENGINE_INFO = {
     kagi: { name: "Kagi", search: "https://kagi.com/search?q=", host: "kagi.com", param: "q" },
 } as const satisfies Readonly<Record<SearchEngine, SearchEngineInfo>>;
 
+// Each engine's suggestion endpoint, as Firefox's own engine definitions ask them. All answer OpenSearch's
+// `[query, [suggestion, …]]`; DuckDuckGo answers a list of `{ phrase }` without `type=list`, which is parsed too in case
+// it ever drops the parameter. Asked by whoever browses: the sandbox for its own browser, the desktop app for this
+// computer's (its src/browser.rs `SUGGESTERS` names the same hosts).
+export const SUGGEST_URL = {
+    brave: (query: string) => `https://search.brave.com/api/suggest?q=${encodeURIComponent(query)}`,
+    google: (query: string) => `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(query)}`,
+    duckduckgo: (query: string) => `https://duckduckgo.com/ac/?q=${encodeURIComponent(query)}&type=list`,
+    bing: (query: string) => `https://www.bing.com/osjson.aspx?query=${encodeURIComponent(query)}&form=OSDJAS`,
+    kagi: (query: string) => `https://kagi.com/api/autosuggest?q=${encodeURIComponent(query)}`,
+} as const satisfies Readonly<Record<SearchEngine, (query: string) => string>>;
+
+const OpenSearchSchema = z.tuple([z.string(), z.array(z.unknown())]).rest(z.unknown());
+const PhraseListSchema = z.array(z.object({ phrase: z.string() }));
+const MAX_SUGGESTIONS = 8;
+
+// The suggestions out of an engine's answer, whichever of the two shapes it is; none for anything else.
+export const parseSuggestions = (text: string): string[] => {
+    let body: unknown;
+    try {
+        body = JSON.parse(text);
+    } catch {
+        // allow(silent-catch): an answer that is not JSON (a captcha page, an error page) suggests nothing.
+        return [];
+    }
+    const open = OpenSearchSchema.safeParse(body);
+    const phrases = PhraseListSchema.safeParse(body);
+    const listed = open.success
+        ? open.data[1].filter((entry): entry is string => typeof entry === "string")
+        : phrases.success
+          ? phrases.data.map((entry) => entry.phrase)
+          : [];
+    return listed
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== "")
+        .slice(0, MAX_SUGGESTIONS);
+};
+
 // A browser profile's key: `_own` for the person's own window, `web` for the agents' credential-free browser, or a
 // signed-in account's id. One index per profile; the person's own history is `_own`'s alone.
 export const OWN_BROWSING_PROFILE = "_own";

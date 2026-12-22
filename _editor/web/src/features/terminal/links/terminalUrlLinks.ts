@@ -10,6 +10,12 @@ const URL_PATTERN = /https?:\/\/[^\s"'<>`]+/gi;
 // An entire row of URL-safe characters with no interior whitespace; prose always has a space.
 const SOLID_RUN = /^[^\s"'<>`]+$/;
 
+// A row that begins something of its own rather than going on with the address above it: the next address of a list, or a
+// shell's prompt back after a command that printed one (Debian's, Ubuntu's and WSL's `user@host:~/shop$` has no space).
+const STARTS_OVER = /^(?:https?:\/\/|[\w.-]+@[\w.-]+:[^\s]*[$#]$)/i;
+
+const isFragment = (text: string): boolean => text !== `` && SOLID_RUN.test(text) && !STARTS_OVER.test(text);
+
 // Sentence punctuation the joined run may collect at its tail.
 const TRAILING_PUNCTUATION = /[)\]},.;:'"!?]$/;
 
@@ -62,7 +68,7 @@ const stitch = (rowAt: RowAt, startRow: number, startIndex: number, head: string
         }
         // Panels may indent every wrapped line; after the indent a real fragment is still a solid run, unlike prose.
         const fragment = next.trimStart();
-        if (fragment === `` || !SOLID_RUN.test(fragment)) {
+        if (!isFragment(fragment)) {
             break;
         }
         url += fragment;
@@ -107,7 +113,7 @@ export const runStart = (rowAt: RowAt, row: number): number => {
     let first = row;
     while (first > 0 && row - first < MAX_RUN_ROWS) {
         const fragment = rowAt(first)?.trimStart();
-        if (fragment === undefined || fragment === `` || !SOLID_RUN.test(fragment)) {
+        if (fragment === undefined || !isFragment(fragment)) {
             return first;
         }
         const above = rowAt(first - 1);

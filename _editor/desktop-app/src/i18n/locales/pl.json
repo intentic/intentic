@@ -93,7 +93,8 @@
         },
         "back": {
             "title": "Wróć",
-            "hint": "Najpierw zapisz zmiany."
+            "hint": "Najpierw zapisz zmiany.",
+            "hintTerminals": "Twoje terminale działają dalej."
         },
         "discard": {
             "title": "Zakończ bez zapisywania",
@@ -104,6 +105,8 @@
             "unsavedThen": "Przepadną, jeśli zakończysz teraz.",
             "agents": "Agent pracuje | {count} agenty pracują | {count} agentów pracuje",
             "agentsThen": "Zatrzyma się, jeśli zakończysz teraz. Możesz go później kontynuować. | Zatrzymają się, jeśli zakończysz teraz. Możesz je później kontynuować. | Zatrzymają się, jeśli zakończysz teraz. Możesz je później kontynuować.",
+            "terminals": "W terminalu coś działa | W {count} terminalach coś działa | W {count} terminalach coś działa",
+            "terminalsThen": "Zatrzyma się, jeśli zakończysz teraz. | Zatrzymają się, jeśli zakończysz teraz. | Zatrzymają się, jeśli zakończysz teraz.",
             "moving": "Przenoszenie sandboxów",
             "movingThen": "Przerwie się, jeśli zakończysz teraz. Sandboxy wrócą na swoje miejsce przy następnej konfiguracji tego komputera.",
             "setup": "Konfiguracja sandboxa",

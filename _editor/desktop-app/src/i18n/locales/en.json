@@ -93,7 +93,8 @@
         },
         "back": {
             "title": "Go back",
-            "hint": "Save your changes first."
+            "hint": "Save your changes first.",
+            "hintTerminals": "Your terminals keep running."
         },
         "discard": {
             "title": "Quit without saving",
@@ -104,6 +105,8 @@
             "unsavedThen": "Lost if you quit now.",
             "agents": "An agent is working | {count} agents are working",
             "agentsThen": "It stops if you quit now. You can continue it later. | They stop if you quit now. You can continue them later.",
+            "terminals": "A terminal is running something | {count} terminals are running something",
+            "terminalsThen": "It stops if you quit now. | They stop if you quit now.",
             "moving": "Moving your sandboxes",
             "movingThen": "Stops if you quit now. Your sandboxes go back where they were the next time you set up this computer.",
             "setup": "Setting up a sandbox",

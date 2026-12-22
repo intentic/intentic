@@ -1337,13 +1337,13 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "intentic-terminals",
  "jpeg-decoder",
  "jpeg-encoder",
  "libc",
  "libloading",
  "log",
  "parking_lot",
- "portable-pty",
  "pq-suite",
  "rustls",
  "rustls-native-certs",
@@ -1360,6 +1360,19 @@ dependencies = [
  "windows",
  "x11rb",
  "zbus",
+]
+
+[[package]]
+name = "intentic-terminals"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "libc",
+ "log",
+ "portable-pty",
+ "tokio",
+ "vt100",
 ]
 
 [[package]]

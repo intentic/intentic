@@ -10,7 +10,6 @@ pub(crate) mod child;
 pub mod config;
 pub mod control;
 pub mod daemon;
-pub mod environments;
 pub mod file_watch;
 pub mod http;
 pub mod media;
@@ -19,6 +18,8 @@ pub mod status;
 pub mod term;
 pub mod token;
 pub mod uplink;
+
+pub use terminals::environments;
 
 /// The release this binary is, stamped by the build (`INTENTIC_REMOTED_VERSION`); `0.0.0` for a source build, as the
 /// machine agent's own.

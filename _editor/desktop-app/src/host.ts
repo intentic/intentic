@@ -8,6 +8,8 @@ import { onboardingHost } from "./onboarding";
 import { pcStanding } from "./onboarding/pc";
 import { repairHost } from "./repair";
 import { hostAgentsHost } from "./agents/hostAgents";
+import { browserHost } from "./browser/browserHost";
+import { terminalsHost } from "./terminal/terminalHost";
 import {
     foundOnMachine,
     homeFacts,
@@ -146,7 +148,7 @@ const PROJECT: LocalProjectHost = {
     detailsPath: `/${DEVICE_VIEW.path}`,
 };
 
-export const nativeHost = (): LocalHost => ({
+export const nativeHost = (face: Pick<LocalFace, `file`>): LocalHost => ({
     native: true,
     views: [DEVICE_VIEW, PASSWORDS_VIEW],
     facts: async () => {
@@ -176,6 +178,9 @@ export const nativeHost = (): LocalHost => ({
     repair: repairHost(),
     // The agents that run on this computer itself: a first message held for this window.
     agents: hostAgentsHost(),
+    browser: browserHost(),
+    // A document opened alone has no folder for a shell to start in.
+    ...(face.file === undefined ? { terminals: terminalsHost() } : {}),
     // The remove dialog's door onto this computer: the same `ic` calls This device's rows make (device/sandboxes.ts).
     machine: {
         holds: async (slug) => (await sandboxList()).some((row) => row.slug === slug),
@@ -201,7 +206,7 @@ export const installHost = (face: LocalFace): void => {
     if (!(`__TAURI_INTERNALS__` in window)) {
         return;
     }
-    window.__INTENTIC_LOCAL_HOST__ = nativeHost();
+    window.__INTENTIC_LOCAL_HOST__ = nativeHost(face);
     // Whether the window is on screen, heard from before the app first says it (onScreen.ts).
     followOnScreen();
     void startReading(face.home === true);

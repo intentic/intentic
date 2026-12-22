@@ -1260,17 +1260,18 @@ jobs:
         run: cargo xwin check --manifest-path _devices/win-launcher/Cargo.toml --target x86_64-pc-windows-msvc
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: cargo test --manifest-path _devices/win-launcher/Cargo.toml
-      # intentic-remoted, people's terminals on a connected computer. Its tests run the built binary against a fake
-      # sandbox uplink with real shells on real pseudo-terminals; the Windows half (ConPTY, wsl.exe) is `xwin check`
-      # here and run on a Windows PC by hand (its README).
+      # intentic-remoted, people's terminals on a connected computer, with the crate it shares with the desktop app
+      # (crates/terminals, hence `--workspace`). Its tests run the built binary against a fake sandbox uplink with real
+      # shells on real pseudo-terminals; the Windows half (ConPTY, wsl.exe) is `xwin check` here and run on a Windows PC
+      # by hand (its README).
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (remoted)" -- cargo fmt --manifest-path _devices/remoted/Cargo.toml --all --check
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (remoted)" --keep-status -- cargo clippy --manifest-path _devices/remoted/Cargo.toml --all-targets
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (remoted)" --keep-status -- cargo clippy --manifest-path _devices/remoted/Cargo.toml --workspace --all-targets
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo xwin check --manifest-path _devices/remoted/Cargo.toml --all-targets --target x86_64-pc-windows-msvc
+        run: cargo xwin check --manifest-path _devices/remoted/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo test --manifest-path _devices/remoted/Cargo.toml
+        run: cargo test --manifest-path _devices/remoted/Cargo.toml --workspace
 
   # The tunnel's two Rust ends. The sandbox's netd (_sandbox/netd) owns every port and the ingress tunnel and
   # supervises the daemon; the edge (_platform/ingress) holds the tunnels and routes browsers down them, building the

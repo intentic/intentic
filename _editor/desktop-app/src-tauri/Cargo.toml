@@ -55,7 +55,8 @@ sha2 = "0.11.1"
 # runtime IS tokio, so this names what is already in the graph instead of adding to it — and the alternative,
 # `spawn_blocking` around `thread::sleep`, would park a pooled worker for six hours at a time. `sync` for the waits that
 # are told rather than looked again (windows/chrome.rs: a page saying its screen is drawn, frame.rs: a face added).
-tokio = { version = "1.53.3", features = ["time", "sync"] }
+# `macros` for `select!` over a terminal's output and its page (terminals.rs).
+tokio = { version = "1.53.3", features = ["macros", "time", "sync"] }
 # The one HTTP call this app makes for a page: a local window's account menu and Settings, sent with the session the
 # workspace signed in with (src/account.rs), since that page cannot hold it. The updater's client, at the updater's
 # features (rustls with no provider of its own), so this names what is already compiled into the graph rather than
@@ -65,6 +66,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no
 rustls = { version = "0.23.46", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum"] }
 # The time-limited child every short read here goes through, shared with `ic` so a fix to it reaches both.
 intentic-bounded = { path = "../../../_hosts/ic/bounded" }
+# The shells of This computer's Terminal (src/terminals.rs), the copy `intentic-remoted` opens for a sandbox too.
+intentic-terminals = { path = "../../../_devices/remoted/crates/terminals" }
 # What docker's refusals mean and where Docker Desktop lives, the one reading `ic` makes too (a broken engine is told
 # from a slow one the same way in both, and Docker Desktop is found wherever `ic`'s probe would find it).
 intentic-docker-host = { path = "../../../_hosts/ic/docker-host" }
@@ -129,9 +132,10 @@ webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
 # The resize borders of the app's frameless window, on the faces' webviews (src/frame.rs), which Tauri attaches only to
 # a window's own content webview. The version webkit2gtk and tao already build against.
 gtk = "=0.18.2"
-# The desktop's activation token handed to GTK for the next focus (src/activation.rs): GDK's Wayland calls, which the
-# gtk crate does not bind. The version tao already builds.
-gdkwayland-sys = "=0.18.2"
+# The desktop's activation token handed to GTK for the next focus (src/activation.rs) and the browser's windows as a
+# program of their own (src/browser/identity.rs, GDK 3.24.22): GDK's Wayland calls, which the gtk crate does not bind.
+# The version tao already builds.
+gdkwayland-sys = { version = "=0.18.2", features = ["v3_24_22"] }
 # sway's IPC for Intentic OS's shell (src/shell/), the copy `ic`'s screen service uses too.
 intentic-sway-ipc = { path = "../../../_hosts/ic/sway-ipc" }
 # The shell's `ic os watch` child dies with the app (PR_SET_PDEATHSIG, src/shell/status.rs). Already in the graph through

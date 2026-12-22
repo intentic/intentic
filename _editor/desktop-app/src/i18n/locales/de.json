@@ -93,7 +93,8 @@
         },
         "back": {
             "title": "Zurück",
-            "hint": "Speichern Sie zuerst Ihre Änderungen."
+            "hint": "Speichern Sie zuerst Ihre Änderungen.",
+            "hintTerminals": "Ihre Terminals laufen weiter."
         },
         "discard": {
             "title": "Ohne Speichern beenden",
@@ -104,6 +105,8 @@
             "unsavedThen": "Gehen verloren, wenn Sie jetzt beenden.",
             "agents": "Ein Agent arbeitet | {count} Agenten arbeiten",
             "agentsThen": "Er stoppt, wenn Sie jetzt beenden. Sie können ihn später fortsetzen. | Sie stoppen, wenn Sie jetzt beenden. Sie können sie später fortsetzen.",
+            "terminals": "In einem Terminal läuft etwas | In {count} Terminals läuft etwas",
+            "terminalsThen": "Es wird beendet, wenn Sie jetzt beenden. | Sie werden beendet, wenn Sie jetzt beenden.",
             "moving": "Ihre Sandboxes werden verschoben",
             "movingThen": "Stoppt, wenn Sie jetzt beenden. Ihre Sandboxes kommen bei der nächsten Einrichtung dieses Computers dorthin zurück, wo sie waren.",
             "setup": "Eine Sandbox wird eingerichtet",

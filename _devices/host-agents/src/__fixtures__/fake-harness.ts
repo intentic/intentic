@@ -3,6 +3,7 @@ import { Readable, Writable } from "node:stream";
 import {
     agent,
     type AgentContext,
+    type McpServer,
     methods,
     ndJsonStream,
     type PromptRequest,
@@ -59,7 +60,24 @@ interface Sessions {
     readonly mode: Map<string, string>;
     readonly model: Map<string, string>;
     readonly cancelled: Map<string, () => void>;
+    // The tool servers each session was told of.
+    readonly servers: Map<string, readonly McpServer[]>;
 }
+
+// A call of a tool as a harness makes one, on the first server its session was told of: `browse <tool> <arguments>`.
+const callTool = async (server: McpServer | undefined, tool: string, given: string): Promise<string> => {
+    if (server === undefined || !(`url` in server)) {
+        return `no server`;
+    }
+    const answer = await fetch(server.url, {
+        method: `POST`,
+        headers: { "content-type": `application/json`, ...Object.fromEntries(server.headers.map(({ name, value }) => [name, value])) },
+        body: JSON.stringify({ jsonrpc: `2.0`, id: 1, method: `tools/call`, params: { name: tool, arguments: JSON.parse(given) } }),
+    });
+    const { result } = ToolAnswerSchema.parse(await answer.json());
+    return `${result.isError === true ? `refused: ` : ``}${result.content.map((part) => part.text ?? `(${part.type})`).join(``)}`;
+};
+const ToolAnswerSchema = z.object({ result: z.object({ isError: z.boolean().optional(), content: z.array(z.object({ type: z.string(), text: z.string().optional() })) }) });
 
 const ValueSchema = z.object({ value: z.string() });
 
@@ -71,6 +89,14 @@ const answerPrompt = async (sessions: Sessions, params: PromptRequest, client: A
     const say = (said: string): Promise<void> => push({ sessionUpdate: `agent_message_chunk`, content: { type: `text`, text: said } });
     if (text.includes(`explode`)) {
         throw new Error(`the harness exploded`);
+    }
+    if (text.startsWith(`browse `)) {
+        // Each line one call, answered before the next is made.
+        for (const line of text.split(`\n`)) {
+            const [, tool = ``, given = `{}`] = /^browse (\S+) ?(.*)$/.exec(line) ?? [];
+            await say(`${await callTool(sessions.servers.get(sessionId)?.[0], tool, given === `` ? `{}` : given)}\n---\n`);
+        }
+        return { stopReason: `end_turn` };
     }
     if (text.includes(`wait`)) {
         await say(`waiting`);
@@ -112,7 +138,7 @@ const answerPrompt = async (sessions: Sessions, params: PromptRequest, client: A
 
 const serve = (): void => {
     let nextSession = 0;
-    const sessions: Sessions = { mode: new Map(), model: new Map(), cancelled: new Map() };
+    const sessions: Sessions = { mode: new Map(), model: new Map(), cancelled: new Map(), servers: new Map() };
     const stateOf = (sessionId: string) => ({
         modes: { currentModeId: sessions.mode.get(sessionId) ?? `bypassPermissions`, availableModes: MODES },
         configOptions: [
@@ -142,6 +168,7 @@ const serve = (): void => {
             protocolVersion: 1,
             agentCapabilities: {
                 loadSession: true,
+                mcpCapabilities: { http: !args.has(`--no-servers`) },
                 sessionCapabilities: { resume: {}, close: {} },
                 ...(args.has(`--gemini-sign-in`) ? {} : { auth: { logout: {} } }),
             },
@@ -160,10 +187,11 @@ const serve = (): void => {
             }
             return {};
         })
-        .onRequest(methods.agent.session.new, () => {
+        .onRequest(methods.agent.session.new, ({ params }) => {
             sessionGuard();
             nextSession += 1;
             const sessionId = `fake-${process.pid}-${nextSession}`;
+            sessions.servers.set(sessionId, params.mcpServers);
             return { sessionId, ...stateOf(sessionId) };
         })
         .onRequest(methods.agent.session.resume, ({ params }) => {

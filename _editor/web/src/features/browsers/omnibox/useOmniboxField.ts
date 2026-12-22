@@ -22,6 +22,8 @@ export interface OmniboxFieldOptions {
     readonly tabs: Ref<readonly TabCandidate[]>;
     // The bookmarks and site icons the pages are marked with (bookmarks/bookmarkTree.ts).
     readonly marks: Ref<PageMarks>;
+    /** Whether an empty field offers pages before anything is typed; it does unless this says not. */
+    readonly offering?: Ref<boolean>;
     readonly input: Ref<HTMLInputElement | undefined>;
     readonly submit: (url: string) => void;
     readonly switchTab: (tab: TabCandidate) => void;
@@ -226,7 +228,8 @@ export const useOmniboxField = (options: OmniboxFieldOptions): OmniboxField => {
             field.setSelectionRange(typed.length, now.length);
         }
     };
-    watch([ranking.shown, input], paint, { immediate: true });
+    // The address too: gone to in the tick it was typed in, it leaves `shown` unchanged over a field back on the page before.
+    watch([ranking.shown, options.value, input], paint, { immediate: true });
 
     const finish = (): void => {
         resetState(state);
@@ -257,8 +260,8 @@ export const useOmniboxField = (options: OmniboxFieldOptions): OmniboxField => {
             focused.value = true;
             if (options.editable.value) {
                 state.typed.value = options.value.value;
-                // A blank page's empty field offers the pages most worth going back to straight away.
-                state.wanted.value = options.value.value === ``;
+                // A blank page's empty field offers the pages most worth going back to straight away, unless the page has them.
+                state.wanted.value = options.value.value === `` && options.offering?.value !== false;
                 void ranking.refresh();
             }
             // Focusing selects the whole address, so a click then Ctrl+C copies it, and typing replaces it. Only while

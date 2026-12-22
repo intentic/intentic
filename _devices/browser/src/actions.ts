@@ -42,16 +42,20 @@ const onRef = (target: string, body: string): string =>
   ${body}`,
     );
 
+// One of in-page's functions called with values: an expression a driver runs in the page as it stands.
+export const inPage = <Args extends unknown[]>(run: (...args: Args) => unknown, ...args: Args): string =>
+    `(${run})(${args.map((arg) => JSON.stringify(arg) ?? `undefined`).join(`, `)})`;
+
 export const clickScript = (target: string): string => onRef(target, `landed((${clickRef})(ref));`);
 
 // Focuses the field, puts the text in the way it takes one, reads it back, and presses Enter where asked; answers what the
-// page made of the text, when it changed it.
-export const fillScript = (target: string, text: string, submit: boolean): string => {
+// page made of the text, when it changed it. With `pin` (describeRef) it types into the element the person was asked about.
+export const fillScript = (target: string, text: string, submit: boolean, pin?: string): string => {
     const literal = JSON.stringify(text);
     return onRef(
         target,
         `return (async function () {
-    var field = landed(await (${focusField})(ref));
+    var field = landed(await (${focusField})(ref, ${JSON.stringify(pin) ?? `undefined`}));
     landed(field.rich ? (${typeRich})(${literal}) : (${typeValue})(${literal}));
     var held = landed(await (${checkField})(ref, ${literal}));
     ${submit ? `landed((${pressEnterInField})());` : ""}

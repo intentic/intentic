@@ -55,7 +55,7 @@ import { useLocalProject } from "./useLocalProject";
 // page, Devices, as a sandbox's logo is a door to its settings) and under it the account's other sandboxes, a tile each
 // while there are at most three, else folded into the workspace's own cluster (shell/rail/OtherSandboxes.vue), with the
 // add tile after the tiles or in place of none; then Files, the
-// folder itself, and every other view the app adds (Passwords, localHost.ts); at the foot, the account, the sandbox
+// folder itself, the browser whose pages run here (local/browser/), this computer's shells (local/terminal/), and every other view the app adds (Passwords, localHost.ts); at the foot, the account, the sandbox
 // shell's own control (AccountPanel: Settings open in this window, Sign out leaves it on its folder), or the sign-in
 // before there is one (LocalAccountTile). Where this computer runs agents, the chat stands at the right of every page,
 // in the sandbox shell's own right-hand column (agents/LocalChat.vue), and the Agents tile opens the sandbox's own
@@ -189,6 +189,8 @@ watchPostEffect(() => {
 const tiles = computed<readonly Tile[]>(() => [
     ...(agentsTile.value === undefined ? [] : [agentsTile.value]),
     { section: `workspace`, to: localPath(`files`), label: t(`shared.files`) },
+    ...(host.browser === undefined ? [] : [{ section: `browsers`, to: localPath(`browser`), label: t(`local.browser.title`) }]),
+    ...(host.terminals === undefined ? [] : [{ section: `terminal`, to: TERMINAL_PATH, label: t(`shared.terminal`) }]),
     ...(setupTile.value === undefined ? [] : [setupTile.value]),
     ...(repairTile.value === undefined ? [] : [repairTile.value]),
     ...host.views.filter((view) => view.logo !== true && (unref(view.inRail) !== false || isActive(`/${view.path}`))).map(viewTile),
@@ -295,12 +297,24 @@ useRailMorph(
         return quiet;
     },
 );
+// The terminal's own chord, a page here rather than a panel: there, and back to the page it was pressed on.
+const TERMINAL_PATH = localPath(`terminal`);
+let beforeTerminal = localPath(`files`);
+const toggleTerminal = (): void => {
+    if (isActive(TERMINAL_PATH)) {
+        void router.push(beforeTerminal);
+        return;
+    }
+    beforeTerminal = route.fullPath;
+    void router.push(TERMINAL_PATH);
+};
 let sectionCommands: readonly Disposable[] = [];
 onMounted(() => {
     sectionCommands = [
         registerBuiltin(`view.previousSection`, () => cycleSection(-1)),
         registerBuiltin(`view.nextSection`, () => cycleSection(1)),
         ...(os ? [] : [registerBuiltin(`view.home`, toggleRail)]),
+        ...(host.terminals === undefined ? [] : [registerBuiltin(`terminal.toggle`, toggleTerminal)]),
     ];
 });
 onUnmounted(() => {

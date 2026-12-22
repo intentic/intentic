@@ -299,6 +299,7 @@ pub fn show(
     for each in faces(app) {
         crate::shown::tell(&each, false);
     }
+    crate::browser::faces_changed(app);
     crate::shell::face_shown(&frame);
     // The taskbar button is the drawn face's, as the title is: This computer's is never the sandbox last open.
     crate::badge::face_shown(app, &frame);
@@ -473,7 +474,7 @@ fn set_drawn(face: &Webview, drawn: bool) {
 /// Windows: Tauri's border window is a child of the frame laid over the edges of its client area, put on top when it
 /// is made. Each face added after it lands above it, so it goes back on top, or the edges would be the page's.
 #[cfg(windows)]
-fn borders(frame: &Window, _face: &Webview) {
+pub fn borders(frame: &Window, _face: &Webview) {
     use windows::core::w;
     use windows::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, SetWindowPos, HWND_TOP, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
@@ -507,12 +508,12 @@ fn borders(frame: &Window, _face: &Webview) {
 
 /// Linux: the face's webview takes the presses at the frame's edges, as Tauri's own content webview does.
 #[cfg(target_os = "linux")]
-fn borders(_frame: &Window, face: &Webview) {
+pub fn borders(_frame: &Window, face: &Webview) {
     let _ = face.with_webview(|webview| resize::attach(&webview.inner()));
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn borders(_frame: &Window, _face: &Webview) {}
+pub fn borders(_frame: &Window, _face: &Webview) {}
 
 /// Which edge of a frame `width` by `height` the point (`x`, `y`) inside it is on, within `border` of it: corners
 /// first, nothing in the middle. Pure.
@@ -588,10 +589,11 @@ mod resize {
         }
     }
 
-    /// The frame's GDK window, while it is one a reader may resize: frameless, resizable and not maximised. The face's
-    /// webview sits in the frame's box, which sits in the frame.
+    /// The frame's GDK window, while it is one a reader may resize: frameless, resizable and not maximised.
     fn resizable(webview: &webkit2gtk::WebView) -> Option<gdk::Window> {
-        let window = webview.parent()?.parent()?.downcast::<gtk::Window>().ok()?;
+        // By the window it is in, not by counting parents: the browser lays a face and its tabs in an overlay
+        // (browser/pages.rs).
+        let window = webview.toplevel()?.downcast::<gtk::Window>().ok()?;
         if window.is_decorated() || !window.is_resizable() || window.is_maximized() {
             return None;
         }

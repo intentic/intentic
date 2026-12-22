@@ -2,10 +2,10 @@ import type { BrowserClosedTab, BrowserPage } from "@intentic/sandbox-contract/s
 import type { MenuItem } from "primevue/menuitem";
 
 // A web page tab's own menu, as a browser's right-click on a tab offers it: reload, a copy beside it, mute, copy its
-// address, then the closes (it, the others, the ones after it), then bringing a closed one back (the last, or one of the
-// recently closed by name). What each row does is the caller's; this decides only which rows a tab has and what they
-// say. A row that would do nothing (close the others of a lone tab, reopen with nothing closed) is left out rather than
-// greyed, so the menu stays short.
+// address, open it in the reader's own browser, then the closes (it, the others, the ones after it), then bringing a
+// closed one back (the last, or one of the recently closed by name). What each row does is the caller's; this decides
+// only which rows a tab has and what they say. A row that would do nothing (close the others of a lone tab, reopen with
+// nothing closed) is left out rather than greyed, so the menu stays short.
 
 export interface TabMenuActions {
     readonly reload: () => void;
@@ -13,6 +13,8 @@ export interface TabMenuActions {
     // Present where the window can mute a tab (the person's own window); absent, the row is not offered.
     readonly mute?: ((muted: boolean) => void) | undefined;
     readonly copyAddress: () => void;
+    // Present on a tab of another computer's browser: its address, never its sign-ins, in the reader's own.
+    readonly openInYours?: (() => void) | undefined;
     readonly close: () => void;
     readonly closeOthers: () => void;
     readonly closeRight: () => void;
@@ -26,6 +28,7 @@ export interface TabMenuWords {
     readonly mute: string;
     readonly unmute: string;
     readonly copyAddress: string;
+    readonly openInYours: string;
     readonly close: string;
     readonly closeOthers: string;
     readonly closeRight: string;
@@ -61,6 +64,7 @@ export const tabMenu = (input: {
         ...(hasAddress ? [{ label: words.duplicate, icon: `clone`, command: act.duplicate }] : []),
         ...(canMute ? [{ label: muted ? words.unmute : words.mute, icon: muted ? `volume-up` : `volume-off`, command: () => act.mute?.(!muted) }] : []),
         ...(hasAddress ? [{ label: words.copyAddress, icon: `copy`, command: act.copyAddress }] : []),
+        ...(hasAddress && act.openInYours !== undefined ? [{ label: words.openInYours, icon: `external-link`, command: act.openInYours }] : []),
         { separator: true },
         { label: words.close, icon: `times`, command: act.close },
         ...(pages.length > 1 ? [{ label: words.closeOthers, command: act.closeOthers }] : []),

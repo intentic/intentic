@@ -986,6 +986,9 @@ importers:
       '@intentic/base':
         specifier: workspace:*
         version: link:../../_tools/base
+      '@intentic/browser':
+        specifier: workspace:*
+        version: link:../browser
       '@intentic/constants':
         specifier: workspace:*
         version: link:../../_tools/constants

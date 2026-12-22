@@ -93,7 +93,8 @@
         },
         "back": {
             "title": "Volver",
-            "hint": "Guarda primero tus cambios."
+            "hint": "Guarda primero tus cambios.",
+            "hintTerminals": "Tus terminales siguen en marcha."
         },
         "discard": {
             "title": "Salir sin guardar",
@@ -104,6 +105,8 @@
             "unsavedThen": "Se pierden si sales ahora.",
             "agents": "Un agente está trabajando | {count} agentes están trabajando",
             "agentsThen": "Se detiene si sales ahora. Puedes continuarlo más tarde. | Se detienen si sales ahora. Puedes continuarlos más tarde.",
+            "terminals": "Un terminal está ejecutando algo | {count} terminales están ejecutando algo",
+            "terminalsThen": "Se detiene si sales ahora. | Se detienen si sales ahora.",
             "moving": "Trasladando tus sandboxes",
             "movingThen": "Se detiene si sales ahora. Tus sandboxes vuelven a donde estaban la próxima vez que configures este ordenador.",
             "setup": "Configurando un sandbox",

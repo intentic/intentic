@@ -603,7 +603,9 @@ flowchart LR
   through it too, since only the workspace's page can ask a sandbox: `models/home/useSandboxPresence.ts` answers both
   windows, and `shell/rail/thisComputerRail.ts` is the workspace telling the app), Files with the folder menu on the folder's
   name (`LocalFolderMenu.vue`: open a folder, and the folders opened lately; one opened in the window's place is moved
-  to in place by `folderSwitch.ts`, as the editor's own sandbox switch to `local-<id>`, crossfaded with no reload), the views the app adds, and at
+  to in place by `folderSwitch.ts`, as the editor's own sandbox switch to `local-<id>`, crossfaded with no reload), Browser and Terminal
+  (`local/browser/`, `local/terminal/`: the sandbox's own tab strip, address bar and terminal panel over what the app keeps,
+  [browser.md](../../docs/architecture/browser.md)), the views the app adds, and at
   the foot the sandbox shell's own account control `shell/AccountPanel.vue`, or the sign-in `LocalAccountTile.vue`
   before there is an account), the workspace's own keyboard dispatcher over the one command registry (`useKeybindings`:
   Ctrl+P, Ctrl+Shift+F and Ctrl+W bound by Files, Alt+1–9 by the switcher, Alt+↑/↓ over the rail, every one in the keymap), the close guard for unsaved edits, held by the shell so a close is asked about

@@ -940,7 +940,7 @@ fn is_status_hello(url: &url::Url) -> bool {
 }
 
 /// `intentic://shell?peek=<web page>`, exactly: a web page the workspace's page could not open in the docked sandbox's
-/// browser, to open on the link card instead (shell/browser.rs). The page's address, an http or https one, as one escaped
+/// browser, to open on the link card instead (shell/docked_browser.rs). The page's address, an http or https one, as one escaped
 /// value, and nothing beside it: a shell link that navigates never carries a URL ([`shell_target`]). The app's own pages
 /// alone may ask it (`parse_link`): from outside, or from a window on a folder, it would let anything put a page of its
 /// choosing over the app. Pure.
@@ -1954,7 +1954,7 @@ mod tests {
     #[test]
     fn a_peek_is_the_app_pages_own_and_only_at_a_web_page() {
         let page = "https://example.test/a?b=c#top";
-        let link = crate::shell::browser::peek_link(&url::Url::parse(page).unwrap());
+        let link = crate::shell::docked_browser::peek_link(&url::Url::parse(page).unwrap());
         for source in [
             APP,
             Source::App {

@@ -3,7 +3,6 @@ import hostPath, { dirname, join, type PlatformPath } from "node:path";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
 import { type ProcedureHandler, refuse } from "@intentic/contract-serve";
 import { STATE_DIR } from "@intentic/sandbox-contract";
-import type { AskVerb } from "./control.js";
 import { type Grant, ONE_DOCUMENT, READ_ONLY } from "./grants.js";
 import { entryOf, type Resolved, resolveEntry, resolveWritable, segmentsOf, within } from "./paths.js";
 
@@ -14,7 +13,7 @@ import { entryOf, type Resolved, resolveEntry, resolveWritable, segmentsOf, with
 // nothing is removed at all. A link is moved, copied or deleted as itself, never what it points at.
 
 // Asks the app that started this process to do what only it may (asks.ts).
-export type Ask = (verb: AskVerb, path: string) => Promise<void>;
+export type Ask = (verb: `trash`, path: string) => Promise<void>;
 
 const NOT_HERE = `That's the folder this window opened; it can't be changed from here.`;
 const locked = (name: string): string => `“${name}” is kept by Git or Intentic, so it can't be changed here.`;

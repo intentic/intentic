@@ -1,4 +1,5 @@
 import type { TerminalClientMessage, TerminalServerMessage } from "@intentic/sandbox-contract/browser-wire";
+import type { SocketLike } from "../../client/transport/streamSocket";
 
 // WHERE A TERMINAL SESSION'S SOCKET DIALS (features/terminal/terminalSession.ts). The sandbox's own tmux sessions on /system/terminal by
 // default; a door for a pane that lives elsewhere and speaks the same protocol (a connected computer's shell on
@@ -10,11 +11,14 @@ import type { TerminalClientMessage, TerminalServerMessage } from "@intentic/san
 export type TerminalParams = { session: string; cols: string; rows: string; cwd?: string; away?: `1`; deflate?: `1` };
 
 /** A socket's address: the sandbox's base, the route on it, and the query the upgrade presents. */
-export interface TerminalAddress {
+export interface TerminalRoute {
     readonly base: string;
     readonly path: string;
     readonly query: string;
 }
+
+/** Where an attach goes: a sandbox's route, or a socket the door opens itself (this computer's own shells, which the desktop app hands over with no address at all). */
+export type TerminalAddress = TerminalRoute | { readonly dial: () => SocketLike };
 
 export interface TerminalDoor {
     // The address for this attach, carrying the grid asked for; undefined while there is nowhere to dial. A TerminalGone
@@ -27,6 +31,8 @@ export interface TerminalDoor {
     // Kills what the pane runs in front, where the far end takes that on the socket (`{type: "kill"}`); said on the
     // open socket, and dropped while none is open.
     readonly forceQuit?: () => void;
+    /** Opens a link pressed in the pane, where the pane's own `localhost` is this computer's; absent, a sandbox's, whose loopback links open as its previews. */
+    readonly openLink?: (address: string) => void;
     readonly dispose?: () => void;
 }
 

@@ -121,6 +121,9 @@ flowchart LR
   "everything moved". Windows and macOS watch a whole folder natively; Linux watches one folder at a time, so only
   the folders the explorer would open are watched, up to 4,000.
 
+- **One route is not a window's.** `/agents/browser` (2026-12-22) is where the harnesses this process runs call the
+  browser's tools ([host-agents](../host-agents)), on a bearer no page holds; a request with an `Origin` is refused there.
+
 ## The control channel
 
 One JSON object per line (`control.ts`). The app writes:
@@ -129,7 +132,7 @@ One JSON object per line (`control.ts`). The app writes:
 | --- | --- | --- |
 | `grant` | `token`, `id`, `path`, `kind` (`folder` or `file`); optional `readOnly`, `origins`, `expiresInMs` | Serves `path` to requests bearing `token`, answered `granted` or `refused`. |
 | `revoke` | `token` | Stops serving it and closes its office editor, answered `revoked`. |
-| `answer` | `id`, `ok`, and `error` when `ok` is false | Ends the `ask` with that id: done, or why not. |
+| `answer` | `id`, `ok`, `error` when `ok` is false, `body` where the verb answers with something | Ends the `ask` with that id: done, or why not. |
 | `prefetch-office` | | Downloads the office editor now, answered `office` when the download ends; once it is on disk, its largest files are read once in the background so the first document's open does not wait on them ([onlyoffice](../../_extensions/onlyoffice)). |
 
 This process writes:
@@ -140,7 +143,8 @@ This process writes:
 | `granted` | `token`, `root`, `name`, `file` for a document | A grant is served. |
 | `refused` | `token`, `error` | A grant's path cannot be served. |
 | `revoked` | `token` | A grant was revoked, or ended at its `expiresInMs`, noticed by its timer or a request. |
-| `ask` | `id`, `verb` (`trash`), `path` (absolute, no link in it) | It needs the app to move an entry to the system's trash. |
+| `ask` | `id`, `verb` `trash`, `path` (absolute, no link in it) | It needs the app to move an entry to the system's trash. |
+| `ask` | `id`, `verb` `browser`, `body` (what to do, and in which tab) | An agent works in Intentic Browser, which the app keeps ([browser.md](../../docs/architecture/browser.md)). |
 | `office` | `state` (`ready` or `failed`), `error` when failed | A `prefetch-office` download ended. |
 | `agents` | `running` | How many agents' turns run on this computer now, each time that changes: they end with this process, so the app asks before it quits. |
 

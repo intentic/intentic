@@ -5,6 +5,9 @@ import type { DesktopPresence } from "./presence/desktopPresence";
 import { askLocalApp } from "./local";
 import type { LocalDeviceAccount } from "./localHost/localAccountAnswers";
 import type { LocalAgentsHost } from "./localHost/localAgentsHost";
+import type { LocalBrowserHost } from "./localHost/localBrowserHost";
+import type { LocalRepairHost } from "./localHost/localRepairHost";
+import type { LocalTerminalsHost } from "./localHost/localTerminalsHost";
 import type { LocalNewSandboxHost, LocalProcessesHost } from "./processes/localProcessHost";
 
 // THE APP'S HALF OF A LOCAL WINDOW'S SHELL. The editor draws the shell around a folder of this computer (local/LocalShell.vue):
@@ -288,59 +291,6 @@ export interface LocalTaskHandoff {
     readonly text: string;
 }
 
-/* REPAIR (2026-10-09): an agent that runs in the app on this computer, outside every sandbox, for when a sandbox or its
-   engine is down: the moment the workspace's own agents cannot help. Its hands are `ic` (doctor, fix, restart, rollback,
-   the engine) and read-only checks of the PC; it has no shell and cannot touch the reader's files. Anything that changes
-   something waits for the reader's Allow. Its model is reached through the platform with the reader's session, so it
-   works with every sandbox down; signed out, it still runs the checks and offers the fixes, without the conversation. */
-
-/** One tool call of Repair's, drawn as a row under its message. */
-export interface LocalRepairTool {
-    readonly name: string;
-    readonly state: `running` | `done` | `failed` | `needsApproval` | `refused`;
-    /** What it is doing or found, in the reader's words. */
-    readonly summary: string;
-    /** Full tool output for the Details disclosure. */
-    readonly detail?: string;
-    /** Set while it waits for the reader: answered with `answer`. */
-    readonly approvalId: string | undefined;
-}
-
-export interface LocalRepairMessage {
-    readonly id: string;
-    readonly role: `user` | `assistant` | `tool`;
-    readonly text: string;
-    readonly tool: LocalRepairTool | undefined;
-}
-
-export interface LocalRepairSession {
-    /** `offline`: no model could be reached; `signedOut`: checks and fixes only, no conversation; `waiting`: a tool needs Allow. */
-    readonly state: `idle` | `thinking` | `waiting` | `offline` | `signedOut`;
-    readonly messages: readonly LocalRepairMessage[];
-    /** When Repair's daily allowance resets (ISO 8601), while it is spent; the checks and fixes still work meanwhile. */
-    readonly allowanceResetsAt?: string;
-}
-
-/** Where Repair was opened from, which it starts looking at. */
-export interface LocalRepairContext {
-    /** The sandbox the reader was trying to reach. */
-    readonly slug?: string;
-    /** `recovery` (the workspace stopped answering), `setup` (a setup failed), `tray`, `link`. */
-    readonly from?: string;
-    /** What the reader saw, as the opener said it. */
-    readonly reason?: string;
-}
-
-export interface LocalRepairHost {
-    readonly session: Readonly<Ref<LocalRepairSession>>;
-    /** Opens a session, or carries on the one open, looking first at `context`. */
-    start(context?: LocalRepairContext): Promise<void>;
-    send(text: string): Promise<void>;
-    answer(approvalId: string, allow: boolean): Promise<void>;
-    /** Forget the conversation; nothing it did is undone. */
-    reset(): Promise<void>;
-}
-
 /* A FOLDER'S WAY TO AN AGENT: "Work on this with an agent" asks the app on the folder's own page for it
    (local/setup/LocalSandboxSetup.vue), and the folder gets a sandbox of its own, which the app makes on the press (its
    folder_setup.rs), one setup at a time on this computer, and follows until the folder's first copy is in. Nothing waits
@@ -350,8 +300,7 @@ export interface LocalRepairHost {
 
 /** Why a folder cannot have a sandbox, by kind, drawn in the reader's words (local/projectWords.ts). */
 export type LocalProjectRefusal =
-    | { readonly kind: `disk` | `home` | `holdsHome` | `homes` | `aHome` | `system` }
-    | { readonly kind: `inside` | `around`; readonly other: string };
+    { readonly kind: `disk` | `home` | `holdsHome` | `homes` | `aHome` | `system` } | { readonly kind: `inside` | `around`; readonly other: string };
 
 /** What to beware of before a folder gets its sandbox. */
 export type LocalProjectCaution = { readonly kind: `synced`; readonly service: string };
@@ -540,6 +489,10 @@ export interface LocalHost {
     readonly repair?: LocalRepairHost;
     /** The reader's own harnesses run in this window's folder; absent where no app is behind the page, or one from before them. */
     readonly agents?: LocalAgentsHost;
+    /** The browser whose pages run on this computer; absent where no app is behind the page. */
+    readonly browser?: LocalBrowserHost;
+    /** This computer's own shells, in the window's folder; absent where no app is behind the page, and in a window on a document alone. */
+    readonly terminals?: LocalTerminalsHost;
     /** This computer's own sandboxes; absent where no app is behind the page. */
     readonly machine?: LocalMachineHost;
     /**
@@ -554,6 +507,19 @@ export interface LocalHost {
 // The agents that run on this computer itself, as the app answers for them (localHost/localAgentsHost.ts).
 export type { DesktopPresence } from "./presence/desktopPresence";
 export type { LocalAgentsHost } from "./localHost/localAgentsHost";
+// The browser on this computer, as the app keeps it (localHost/localBrowserHost.ts).
+export type {
+    LocalBrowserAct,
+    LocalBrowserAgents,
+    LocalBrowserHost,
+    LocalBrowserPlace,
+    LocalBrowserState,
+    LocalBrowserTab,
+} from "./localHost/localBrowserHost";
+// Repair, the agent that runs on this computer outside every sandbox (localHost/localRepairHost.ts).
+export type { LocalRepairContext, LocalRepairHost, LocalRepairMessage, LocalRepairSession, LocalRepairTool } from "./localHost/localRepairHost";
+// This computer's own shells (localHost/localTerminalsHost.ts).
+export type { LocalTerminal, LocalTerminalsHost } from "./localHost/localTerminalsHost";
 
 // The account's answers as the app hands them over (its src/account.ts), read as the editor reads its own
 // (localHost/localAccountAnswers.ts).

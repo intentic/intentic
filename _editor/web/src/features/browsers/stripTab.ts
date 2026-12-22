@@ -10,6 +10,9 @@ export interface StripTab {
     readonly label: string;
     // The hover's second line: an address, or a state worth a sentence.
     readonly note?: string | undefined;
+    // The hover is the title alone, a line high: the page under this strip is the app's own webview, which hides what hangs
+    // lower than the address bar.
+    readonly brief?: boolean | undefined;
     readonly icon: IconName;
     // The site's own icon, a data: URL the sandbox fetched (so drawing it asks nothing of the site); drawn in place of
     // the glyph while the tab rests, never while it turns or warns.
@@ -19,6 +22,8 @@ export interface StripTab {
     // Its window's picture is being recorded and this is the tab in front, what the recording shows: a red dot after
     // the title.
     readonly recording?: boolean | undefined;
+    // An agent opened it, and works in it: a small mark after the title.
+    readonly agent?: boolean | undefined;
     // What the glyph says, for a reader who cannot see it: spoken after the title, never drawn.
     readonly kind?: string | undefined;
     // A colour for the glyph, where the kind has a state to show (a live app running, starting, stopped).

@@ -766,6 +766,44 @@ FunctionEnd
     WriteRegStr HKCU "Software\Classes\Directory\Background\shell\Intentic\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%V"'
   ${EndIf}
   !insertmacro INTENTIC_CLI_PATH add
+  !insertmacro INTENTIC_BROWSER_SHORTCUT
+!macroend
+
+; INTENTIC BROWSER'S OWN SHORTCUT (2026-12-22): one install, two programs in the Start menu. It carries the id the app
+; gives the browser's windows (src/browser/identity.rs), so they are its button on the taskbar and a pin of it is a pin of
+; the browser. Made once, on the first install or update that has it, and by any installer a reader runs themselves, as
+; the template makes the app's own: one the reader deleted stays gone over the updates after.
+!define INTENTIC_BROWSER_LNK "$SMPROGRAMS\Intentic Browser.lnk"
+!macro INTENTIC_BROWSER_SHORTCUT
+  ReadRegDWORD $0 HKCU "${MANUPRODUCTKEY}" "BrowserShortcut"
+  ${If} $NoShortcutMode <> 1
+    ${If} $UpdateMode <> 1
+    ${OrIf} $0 <> 1
+      CreateShortcut "${INTENTIC_BROWSER_LNK}" "$INSTDIR\${MAINBINARYNAME}.exe" "--browser" "$INSTDIR\browser.ico"
+      ; The template's macro writes ${BUNDLEID}, which for this one shortcut is the browser's.
+      !define INTENTIC_APP_ID "${BUNDLEID}"
+      !undef BUNDLEID
+      !define BUNDLEID "${INTENTIC_APP_ID}.browser"
+      !insertmacro SetLnkAppUserModelId "${INTENTIC_BROWSER_LNK}"
+      !undef BUNDLEID
+      !define BUNDLEID "${INTENTIC_APP_ID}"
+      WriteRegDWORD HKCU "${MANUPRODUCTKEY}" "BrowserShortcut" 1
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; ...and what makes it a browser Windows offers as the default, which the app writes when the reader asks for that
+; (src/browser/default_app.rs `entries`). Left behind, Windows would go on offering a browser that is not there.
+!macro INTENTIC_REMOVE_BROWSER
+  !insertmacro IsShortcutTarget "${INTENTIC_BROWSER_LNK}" "$INSTDIR\${MAINBINARYNAME}.exe"
+  Pop $0
+  ${If} $0 = 1
+    !insertmacro UnpinShortcut "${INTENTIC_BROWSER_LNK}"
+    Delete "${INTENTIC_BROWSER_LNK}"
+  ${EndIf}
+  DeleteRegValue HKCU "Software\RegisteredApplications" "Intentic Browser"
+  DeleteRegKey HKCU "Software\Clients\StartMenuInternet\Intentic Browser"
+  DeleteRegKey HKCU "Software\Classes\IntenticBrowserHTML"
 !macroend
 
 ; `intentic .` IN A TERMINAL, the way `code .` opens VS Code (2026-10-11). `$INSTDIR\bin` holds two launchers
@@ -870,6 +908,7 @@ FunctionEnd
   Delete "$INSTDIR\intentic_explorer_menu.dll.*.old"
   ${If} $UpdateMode <> 1
   ${AndIf} $IntenticReinstall <> 1
+    !insertmacro INTENTIC_REMOVE_BROWSER
     !insertmacro INTENTIC_REMOVE_APP_DATA
     ${If} $PassiveMode <> 1
       !insertmacro INTENTIC_REPORT_UNINSTALL_FAILURE

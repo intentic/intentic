@@ -4,6 +4,7 @@ import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { shallowRef, type Ref } from "vue";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { isLoopback } from "../../models/preview/previewModel";
 import { closeBrowser, closeBrowserPage } from "./browsersQuery";
 import { runOf, type StripTab } from "./stripTab";
 import { tabMenu } from "./pageTabMenu";
@@ -163,6 +164,7 @@ const menuWords = () => ({
     mute: t(`browsers.browsers.muteTab`),
     unmute: t(`browsers.browsers.unmuteTab`),
     copyAddress: t(`browsers.browsers.copyTabAddress`),
+    openInYours: t(`browsers.browsers.openInYourBrowser`),
     close: t(`browsers.browsers.closeTab`),
     closeOthers: t(`browsers.browsers.closeOtherTabs`),
     closeRight: t(`browsers.browsers.closeTabsRight`),
@@ -250,6 +252,8 @@ export const useTabVerbs = (deps: TabVerbsDeps) => {
                 duplicate: () => void act(session, page, `duplicate`),
                 mute: (muted) => void act(session, page, muted ? `mute` : `unmute`),
                 copyAddress: () => void writeClipboard(page.url),
+                // An address of the sandbox's own machine is nothing on the reader's.
+                openInYours: isLoopback(page.url) ? undefined : () => void window.open(page.url, `_blank`, `noopener,noreferrer`),
                 close: () => closes.close(session, page),
                 closeOthers: () => closes.closeAround(session, page, false),
                 closeRight: () => closes.closeAround(session, page, true),

@@ -83,6 +83,8 @@
         "_editor/web": {
             "entry": [
                 "src/main.ts",
+                // Intentic Browser's own window, which the desktop app builds through an alias (its vite.local.config.ts).
+                "src/local/browser/browserWindow.ts",
                 "index.html",
                 "vite.config.ts",
                 "bun.setup.ts",

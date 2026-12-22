@@ -1,6 +1,6 @@
 # desktop-app
 
-The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and its sandboxes in the same window, and runs sandboxes on that computer from its Devices view.
+The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and its sandboxes in the same window, runs sandboxes on that computer from its Devices view, and is the person's own browser there.
 
 ```mermaid
 flowchart LR
@@ -443,6 +443,18 @@ flowchart LR
   on a screen of the Agents page (`host_agents_accept`, kept in `host-agents.json` and told to the file server). The
   owner judged that manual step a place a new reader turned back, so agents here are simply on. The chat's own "This
   computer · no sandbox" badge still says, every time, that nothing contains the agent._
+- **Intentic Browser** (2026-12-22, [src-tauri/src/browser.rs](src-tauri/src/browser.rs); why it is built this way:
+  [browser.md](../../docs/architecture/browser.md)). The person's own browser, in a window of its own
+  (`intentic-desktop --browser [url]`) and as the Browser tile of a local window. It is a second program to the system: a
+  desktop entry on Linux, a Start menu shortcut with its own taskbar id on Windows (`installer-hooks.nsh`), and an icon of
+  its own drawn by `scripts/icons.mjs`. The app is registered as the default browser only when the person presses "Make
+  this my default browser" (`browser/default_app.rs`), since on Linux an entry that merely lists `http` may be made the
+  default unasked. Agents on this computer work in it by the person's leave, site by site (`browser/agent_access.rs`).
+- **A Terminal on This computer** (2026-12-22, [src-tauri/src/terminals.rs](src-tauri/src/terminals.rs)). The person's
+  own shells in the editor's own terminal panel, started in the window's folder, or in the WSL distro that holds it. The
+  shells are `intentic-remoted`'s, from a crate both build ([terminals](../../_devices/remoted/crates/terminals)), and a
+  page reaches them over Tauri commands, so no port is open. They live until their program ends, their tab is closed or
+  the app quits; a Quit asks first while one is running something, where the system says so (Linux).
 - **Fixing a sandbox the workspace cannot reach.** The workspace's recovery panel sends `intentic://fix?slug=…`; the
   app brings Devices forward in the main window, and it runs `ic sandbox fix <slug> [--code <code>] --source app
   --json` with the installed `ic`, looked for where Devices' listing looks, with no console window, one run at a
@@ -1083,7 +1095,7 @@ flowchart LR
   system's dialog exactly as before; `INTENTIC_PICKER=app` draws the card on another Linux desktop and
   `INTENTIC_PICKER=system` keeps GTK's on Intentic OS. _(Until 2026-12-05) Intentic OS showed GTK3's stock "Select
   Folder" dialog (Recent, Home, Other Locations), the only window on that screen not in the app's look._
-- **Links out of the app on Intentic OS's screen: the docked sandbox's browser** ([src-tauri/src/shell/browser.rs](src-tauri/src/shell/browser.rs),
+- **Links out of the app on Intentic OS's screen: the docked sandbox's browser** ([src-tauri/src/shell/docked_browser.rs](src-tauri/src/shell/docked_browser.rs),
   2026-12-08). The desktop edition carries no browser of the system's, so in kiosk mode every web link out of the app (a
   link from the workspace, a local window or a framed preview, `open_url`, all through `shell::open_link`) opens as a new
   tab in the browser of the sandbox the owner keeps in the dock (`roster.docked`), a real Chromium with their own
@@ -1326,10 +1338,11 @@ reloaded onto their new address and token.
 | `{"op":"grant","token","id","path","kind"}` | in | Serve a folder or a file for one window. |
 | `{"op":"grant",…,"id":"handoff-<n>","kind":"file","readOnly":true,"origins":[…],"expiresInMs":900000}` | in | A handoff: one file, read-only, for the workspace's origin. |
 | `{"op":"revoke","token"}` | in | The window closed. |
-| `{"op":"answer","id","ok"[,"error"]}` | in | The answer to an `ask`. |
+| `{"op":"answer","id","ok"[,"error"][,"body"]}` | in | The answer to an `ask`. |
 | `{"op":"prefetch-office"}` | in | Fetch the office editor now: once per run, after the first local window opens (the main one at launch included), never with `INTENTIC_DISABLE_UPDATE_CHECK` set. |
 | `{"event":"ready","port"}`, `granted`, `refused`, `revoked` | out | Where it listens, and what it made of each grant. |
 | `{"event":"ask","id","verb":"trash","path"}` | out | Move this entry to the Recycle Bin or Trash. |
+| `{"event":"ask","id","verb":"browser","body"}` | out | An agent works in the browser (`browser/agent_access.rs`). |
 | `{"event":"office","state":"ready"\|"failed"[,"error"]}` | out | Where the office editor's download went; logged. |
 
 ## Key files
@@ -1358,7 +1371,9 @@ reloaded onto their new address and token.
 - [src-tauri/src/os.rs](src-tauri/src/os.rs) and [src/device/intenticOs/system.ts](src/device/intenticOs/system.ts) — Intentic OS: the system as `ic os` reports it, the changes made to it, and kiosk mode.
 - [src-tauri/src/os_settings.rs](src-tauri/src/os_settings.rs) and [src/device/intenticOs/settings.ts](src/device/intenticOs/settings.ts) — Intentic OS: this computer's network, sound, screens, keyboard, pointer, clock and drives as `ic os` reports them, the changes made to them, and the thread that watches the drives.
 - [src-tauri/src/picker.rs](src-tauri/src/picker.rs) and [src/picker/FilePicker.vue](src/picker/FilePicker.vue) — every folder or file the app asks for: the app's own picker on Intentic OS (its card's window in `windows/picker_card.rs`), the system's dialog elsewhere.
-- [src-tauri/src/shell/browser.rs](src-tauri/src/shell/browser.rs) — a web link on Intentic OS's screen handed to the workspace's page, for the docked sandbox's browser.
+- [src-tauri/src/browser.rs](src-tauri/src/browser.rs) and [local/browser.ts](local/browser.ts) — Intentic Browser: the tabs the app keeps, and the page of its own window. The engine is all in [src-tauri/src/browser/pages.rs](src-tauri/src/browser/pages.rs).
+- [src-tauri/src/terminals.rs](src-tauri/src/terminals.rs) — the person's own shells, by the folder their window shows.
+- [src-tauri/src/shell/docked_browser.rs](src-tauri/src/shell/docked_browser.rs) — a web link on Intentic OS's screen handed to the workspace's page, for the docked sandbox's browser.
 - [src-tauri/src/windows/link_card.rs](src-tauri/src/windows/link_card.rs) and [src/link/LinkCard.vue](src/link/LinkCard.vue) — a web page a link out of the app opened on Intentic OS's screen while the docked sandbox's browser cannot take it, and the sign-in: the app's own card, its strip over the page.
 
 ## Building

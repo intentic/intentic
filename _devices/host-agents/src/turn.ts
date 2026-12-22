@@ -3,6 +3,7 @@ import {
     type ContentBlock,
     type CreateElicitationRequest,
     type CreateElicitationResponse,
+    type McpServer,
     methods,
     type PromptResponse,
     RequestError,
@@ -23,6 +24,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { z } from "zod";
+import { asksItself } from "./browser/tools.js";
 import type { HarnessConnection } from "./connection.js";
 import type { Run } from "./run.js";
 
@@ -76,6 +78,8 @@ export interface TurnAsk {
     readonly cwd: string;
     // The platform of that place: how its paths are read.
     readonly platform: NodeJS.Platform;
+    // The tools it is offered beside its own (browser/server.ts), told to a harness that takes a server over HTTP.
+    readonly mcpServers: readonly McpServer[];
     readonly model: string | undefined;
     readonly effort: string | undefined;
     readonly permissionMode: PermissionMode | undefined;
@@ -103,6 +107,7 @@ const STOP_GRACE_MS = 5_000;
 const sessionFor = async (connection: HarnessConnection, ask: TurnAsk, publish: (event: AgentEvent) => void): Promise<string> => {
     const { agent, capabilities, sessions } = connection;
     const kept = ask.sessionId;
+    const mcpServers = capabilities.mcpCapabilities?.http === true ? [...ask.mcpServers] : [];
     if (kept !== undefined && sessions.has(kept)) {
         return kept;
     }
@@ -111,14 +116,14 @@ const sessionFor = async (connection: HarnessConnection, ask: TurnAsk, publish: 
             // `resume` reattaches without replaying the conversation; `load` replays it as updates, which reach no turn
             // (none is bound yet) and are dropped, the rows being this side's own already.
             if (capabilities.sessionCapabilities?.resume != null) {
-                const resumed = await agent.request(methods.agent.session.resume, { sessionId: kept, cwd: ask.cwd, mcpServers: [] });
+                const resumed = await agent.request(methods.agent.session.resume, { sessionId: kept, cwd: ask.cwd, mcpServers });
                 recordModes(connection.modes, kept, resumed.modes);
                 recordOptions(connection, kept, resumed.configOptions);
                 sessions.add(kept);
                 return kept;
             }
             if (capabilities.loadSession === true) {
-                const loaded = await agent.request(methods.agent.session.load, { sessionId: kept, cwd: ask.cwd, mcpServers: [] });
+                const loaded = await agent.request(methods.agent.session.load, { sessionId: kept, cwd: ask.cwd, mcpServers });
                 recordModes(connection.modes, kept, loaded.modes);
                 recordOptions(connection, kept, loaded.configOptions);
                 sessions.add(kept);
@@ -135,7 +140,7 @@ const sessionFor = async (connection: HarnessConnection, ask: TurnAsk, publish: 
             text: `The agent no longer has this conversation's session, so it starts this turn without its memory of the earlier ones.`,
         });
     }
-    const opened = await agent.request(methods.agent.session.new, { cwd: ask.cwd, mcpServers: [] });
+    const opened = await agent.request(methods.agent.session.new, { cwd: ask.cwd, mcpServers });
     recordModes(connection.modes, opened.sessionId, opened.modes);
     recordOptions(connection, opened.sessionId, opened.configOptions);
     sessions.add(opened.sessionId);
@@ -213,8 +218,8 @@ const askPermission =
         if (ask.signal.aborted) {
             return CANCELLED;
         }
-        // The reader already said yes to everything this turn asks.
-        if (standing.everything) {
+        // The reader already said yes to everything this turn asks, or the tool asks them itself, site by site.
+        if (standing.everything || asksItself(request.toolCall.title)) {
             return personAnswer(request, `once`);
         }
         const requestId = ask.mintId();

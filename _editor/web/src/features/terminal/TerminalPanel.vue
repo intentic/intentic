@@ -48,6 +48,7 @@ const {
     surfaced,
     resizable = true,
     poppable = true,
+    dismissable = true,
 } = defineProps<{
     source: TerminalTabsSource;
     storageKey: string;
@@ -58,6 +59,8 @@ const {
     // Whether this view offers to move the panel into a window of its own. A phone has no windows: there the offer
     // opened a second browser tab holding a second copy of the terminal (seen in a replay, 2026-10-21).
     poppable?: boolean;
+    // Whether it can be put away: not where the panel is the page itself, which only navigation leaves.
+    dismissable?: boolean;
 }>();
 const emit = defineEmits<{ close: [] }>();
 
@@ -278,7 +281,16 @@ watch(
             @pointerup="seamDragging = false"
             @pointercancel="seamDragging = false"
         />
-        <TerminalStrip :inert="tucked || undefined" :tabs="tabs" :floating="floating" :vertical="vertical" :offers-window="offersWindow">
+        <!-- The page's own bar where the panel is the page: as tall as any other, and clear of the window's buttons (controlsReserve.ts). -->
+        <TerminalStrip
+            :inert="tucked || undefined"
+            :data-window-bar="dismissable ? undefined : ``"
+            :class="{ 'min-h-(--bar-height)': !dismissable }"
+            :tabs="tabs"
+            :floating="floating"
+            :vertical="vertical"
+            :offers-window="offersWindow"
+        >
             <WorkTerminals />
             <BackgroundProcesses />
             <button
@@ -305,7 +317,7 @@ watch(
             <button v-if="offersWindow" type="button" :class="ui.iconButton()" @click="floating.toggle()" v-tooltip.top="floatTip" :aria-label="floatHint">
                 <Icon :name="floating.floats.value ? 'arrow-down-left' : 'external-link'" class="text-xs" />
             </button>
-            <button type="button" :class="ui.iconButton()" @click="emit(`close`)" v-tooltip.top="closeTip" :aria-label="closeHint">
+            <button v-if="dismissable" type="button" :class="ui.iconButton()" @click="emit(`close`)" v-tooltip.top="closeTip" :aria-label="closeHint">
                 <Icon :name="floating.here.value ? 'times' : 'chevron-down'" class="text-xs" />
             </button>
         </TerminalStrip>
@@ -387,7 +399,7 @@ watch(
                 icon="spinner"
                 spin
                 role="status"
-                :title="t(`terminal.terminalPanel.lookingSandboxsTerminals`)"
+                :title="t(`terminal.terminalPanel.lookingTerminals`)"
                 class="pointer-events-none absolute inset-0 p-6"
             />
             <EmptyState

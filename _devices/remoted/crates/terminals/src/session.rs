@@ -1,4 +1,4 @@
-//! One terminal: its program on a pseudo-terminal (ConPTY on Windows, openpty elsewhere), the screen remoted keeps of it,
+//! One terminal: its program on a pseudo-terminal (ConPTY on Windows, openpty elsewhere), the screen kept of it,
 //! and the hub every viewer's socket is seated at. The hub is one task, so a viewer's snapshot is cut exactly where its
 //! live output resumes: nothing the program wrote is in both, and nothing in neither.
 //!
@@ -6,10 +6,10 @@
 //! recomputed on join, resize, `away` and leave, and applied to the pseudo-terminal only when it changes. A read-only
 //! viewer is drawn the grid and bounds nothing, as castd ignores a read-only viewer's resize.
 //!
-//! Where the foreground process group can be read (Linux, [`super::procs`]), the hub says what runs in front of the
+//! Where the foreground process group can be read (Linux, [`crate::procs`]), the hub says what runs in front of the
 //! shell: looked at shortly after output arrives and every second while anyone watches, sent to every viewer when it
 //! changes and to each as it joins. A force quit SIGKILLs that group and what it started; a terminal ended (deleted,
-//! switched off, remoted stopping) has every process of its shell's session SIGTERMed, and SIGKILLed 3 s later.
+//! switched off, its server stopping) has every process of its shell's session SIGTERMed, and SIGKILLed 3 s later.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -20,10 +20,10 @@ use std::time::Duration;
 use portable_pty::{ChildKiller, MasterPty, PtySize};
 use tokio::sync::{mpsc, oneshot};
 
-use super::outbox::Outbox;
-use super::procs;
-use super::screen::Screen;
-use super::shell::Launch;
+use crate::outbox::Outbox;
+use crate::procs;
+use crate::screen::Screen;
+use crate::shell::Launch;
 
 // What the reader thread hands the hub at once.
 const READ_CHUNK: usize = 64 * 1024;
@@ -50,6 +50,8 @@ pub struct Info {
     pub environment: String,
     pub created_at: u64,
     pub title: Mutex<String>,
+    /// What runs in front of the shell, as viewers were last told; none at its prompt and where it cannot be read.
+    pub front: Mutex<Option<String>>,
     pub viewers: AtomicUsize,
 }
 
@@ -204,8 +206,9 @@ impl Session {
         let info = Arc::new(Info {
             session,
             environment,
-            created_at: crate::token::now_ms(),
+            created_at: crate::now_ms(),
             title: Mutex::new(launch.title),
+            front: Mutex::new(None),
             viewers: AtomicUsize::new(0),
         });
         let (commands, queue) = mpsc::unbounded_channel();
@@ -369,11 +372,11 @@ impl Hub {
                         self.end_session();
                     }
                     Some(command) => self.command(command),
-                    // Every handle is gone (remoted is ending): the program goes with it.
+                    // Every handle is gone (whoever serves it is ending): the program goes with it.
                     None => {
                         let _ = killer.kill();
                         self.end_session();
-                        reason.get_or_insert_with(|| "remoted stopped".to_owned());
+                        reason.get_or_insert_with(|| "the terminal's own program stopped".to_owned());
                         break;
                     }
                 },
@@ -525,6 +528,11 @@ impl Hub {
             return false;
         }
         self.front.shown.clone_from(&now);
+        self.info
+            .front
+            .lock()
+            .expect("front poisoned")
+            .clone_from(&now);
         for viewer in self.viewers.values() {
             viewer.outbox.foreground(now.clone());
         }

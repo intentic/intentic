@@ -14,7 +14,7 @@ import { transportFor } from "../../client/transport/webTransport";
 import { liveSocket, type LiveSocket } from "../../client/session/liveSocket";
 import { socketAddress } from "../../client/sandbox/streams/wsTicket";
 import { type ChannelEvents, readsDeflate, socketChannel, type TerminalChannel } from "./channel/terminalChannel";
-import { type TerminalAddress, type TerminalDoor, TerminalGone, type TerminalParams } from "../../models/terminal/terminalDoor";
+import { type TerminalAddress, type TerminalDoor, TerminalGone, type TerminalParams, type TerminalRoute } from "../../models/terminal/terminalDoor";
 import { StreamSocket } from "../../client/transport/streamSocket";
 import { editKeyBytes, optionIsMeta } from "./terminalEditKeys";
 import { swallowAnsweredQueries } from "./terminalQueryReplies";
@@ -76,9 +76,13 @@ export type TerminalSession = TerminalSizing & {
 
 // Ctrl/Cmd+click (or any tap on a coarse pointer) opens a link, from the linkifier's trusted mouseup. A sandbox
 // loopback URL opens as a port preview instead of a dead tab (a runner tab's, the runner's port); anything else opens
-// with no opener.
-const openLink = (runner: string | undefined) => (event: MouseEvent, uri: string): void => {
+// with no opener. A door that opens links itself is handed every one.
+const openLink = (runner: string | undefined, door: TerminalDoor | undefined) => (event: MouseEvent, uri: string): void => {
     if (!event.ctrlKey && !event.metaKey && !useDevice().coarse.value) {
+        return;
+    }
+    if (door?.openLink !== undefined) {
+        door.openLink(uri);
         return;
     }
     const loopback = parseLoopbackLink(uri);
@@ -99,6 +103,7 @@ const send = (s: TerminalSession, message: TerminalClientMessage): void => {
 interface BlinkingRenderer {
     readonly _renderer?: { readonly _cursorBlinkStateManager?: { readonly clear: () => void } };
 }
+// oxlint-disable-next-line no-underscore-dangle -- the addon's own names
 const stopBlinking = (webgl: WebglAddon): void => (webgl as unknown as BlinkingRenderer)._renderer?._cursorBlinkStateManager?.clear();
 
 // Releases the GPU context; xterm's DOM renderer takes back over, so a detached session keeps painting. The addon only
@@ -151,8 +156,12 @@ const terminalParams = (s: Omit<TerminalSession, "live">): TerminalParams => {
     return params;
 };
 
-// A WebSocket on a stream of the edge's WebTransport session where it is declared and ready, else the browser's own.
+// A WebSocket on a stream of the edge's WebTransport session where it is declared and ready, else the browser's own; or
+// the socket the door opens itself.
 const openChannel = (address: TerminalAddress, events: ChannelEvents): TerminalChannel => {
+    if (`dial` in address) {
+        return socketChannel(address.dial(), events);
+    }
     const { base, path, query } = address;
     const transport = transportFor(base, webTransportDeclared());
     if (transport === undefined) {
@@ -162,7 +171,7 @@ const openChannel = (address: TerminalAddress, events: ChannelEvents): TerminalC
 };
 
 // The sandbox's own terminal route, with the one-shot ticket its upgrade presents.
-const sandboxAddress = async (params: TerminalParams): Promise<TerminalAddress | undefined> => {
+const sandboxAddress = async (params: TerminalParams): Promise<TerminalRoute | undefined> => {
     const address = await socketAddress(params);
     return address === undefined ? undefined : { ...address, path: TERMINAL_PATH };
 };
@@ -426,7 +435,7 @@ export const createTerminalSession = (
         fontFamily: `'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace`,
         fontSize: toScreenPx(FONT_PX),
         // OSC 8 hyperlink support; without it xterm falls back to a blocking confirm() dialog.
-        linkHandler: { activate: openLink(parseRunnerTab(name)?.runner) },
+        linkHandler: { activate: openLink(parseRunnerTab(name)?.runner, door) },
         // Scrollback depth; deeper than the daemon's replay so long output stays reachable without reattaching.
         scrollback: 30_000,
         // Right-click on a bare word selects it first, so the context menu's Copy has something to copy.
@@ -443,7 +452,7 @@ export const createTerminalSession = (
     const search = new SearchAddon();
     term.loadAddon(search);
     // Makes plain-text URLs Ctrl/Cmd-clickable, including ones a program hard-wrapped across rows.
-    registerUrlLinks(term, openLink(parseRunnerTab(name)?.runner));
+    registerUrlLinks(term, openLink(parseRunnerTab(name)?.runner, door));
     // Makes file references Ctrl/Cmd-clickable, opening the editor at that line; registered after the URL provider.
     registerFilePathLinks(term);
     // OSC 52 forwards a clipboard copy to the browser via the terminal's window; reads go unanswered.

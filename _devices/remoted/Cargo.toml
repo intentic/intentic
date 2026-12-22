@@ -64,8 +64,9 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 # pure Rust, no dependencies, baseline with its Huffman tables as the contract wants.
 jpeg-encoder = "0.7"
 log = "0.4"
-# ConPTY on Windows, openpty on Unix (wezterm's, MIT).
-portable-pty = "0.9"
+# The shells themselves: the pseudo-terminal, its screen, its viewers' hub. A crate of their own, since the desktop app
+# opens them for its own pages too.
+intentic-terminals = { path = "crates/terminals" }
 # hsig/1 (Ed25519 + ML-DSA-87, docs/architecture/cryptography.md) to verify an administrator grant's post-quantum
 # signature (src/service/admin.rs), the same bytes the TypeScript suites make. On the aws-lc-rs above, so it adds no
 # crate; by path, so every build of remoted needs the repository's `_shared/pq-suite` beside `_devices/remoted`.
@@ -85,8 +86,6 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["h
 tokio-util = { version = "0.7", features = ["io"] }
 # The uplink's carrier, exactly the ingress tunnel's: its WebSocket pump and its yamux session (netd opens, we accept).
 tunnel = { path = "../../_sandbox/netd/crates/tunnel" }
-# Each terminal's screen as a terminal would hold it, for the snapshot a viewer joining or catching up is drawn from.
-vt100 = "0.16"
 webpki-roots = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -144,6 +143,8 @@ hyper = { version = "1", features = ["client", "http1"] }
 # The camera's frames decoded back, in its tests and examples/cameraprobe.rs (their size, brightness, not one colour).
 jpeg-decoder = { version = "0.3", default-features = false }
 tokio = { version = "1", features = ["full", "test-util"] }
+# The terminal suite's viewer, holding the screen it was drawn.
+vt100 = "0.16"
 
 # Downloaded beside the agent on every computer that turns people's access on: strip and LTO like ic's.
 [profile.release]

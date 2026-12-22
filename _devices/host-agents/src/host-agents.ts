@@ -1,5 +1,6 @@
 import type { FixtureRouter } from "@intentic/contract-serve";
 import type { SystemEvent } from "@intentic/sandbox-contract/events/system-events";
+import { browserForAgents } from "./browser/server.js";
 import { agentProcedures } from "./procedures/agent.js";
 import { agentsProcedures } from "./procedures/agents.js";
 import { accountsProcedures, providersProcedures } from "./procedures/providers.js";
@@ -23,13 +24,17 @@ export interface HostAgents {
     // How many turns run now, for the app's question before it quits.
     readonly running: () => number;
     readonly onRunningChanged: (listener: (running: number) => void) => () => void;
+    // Answers a harness that calls the browser's tools; nothing where the app has no browser to offer.
+    readonly browser: ((request: Request) => Promise<Response>) | undefined;
     // Stops every turn and every harness process: the process serving this is going away.
     readonly close: () => void;
 }
 
 export const createHostAgents = (options: HostAgentsOptions): HostAgents => {
     const state = new HostState(options);
+    state.browser = options.browser === undefined ? undefined : browserForAgents(state, options.browser);
     return {
+        browser: state.browser?.answer,
         proceduresFor: (folder) => ({
             agent: agentProcedures(state, folder),
             agents: agentsProcedures(state, folder),

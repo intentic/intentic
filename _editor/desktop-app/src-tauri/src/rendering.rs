@@ -16,6 +16,11 @@
 //! everything but the part that changed last: seen in WebKitGTK 2.54.3 under sway, in a bare GTK window with one web
 //! view as in this app's cards, while the same page composited, on the CPU too, stays whole. So the cards that stand in
 //! a clear window for their own shadow ([`see_through`], windows/close.rs `own_shadow`) are plain windows there.
+//!
+//! NO OPENGL, NO WEBGL (2026-12-22). WebKit draws a page without compositing where no OpenGL starts, but a page that asks for
+//! WebGL there takes its whole process with it ("Could not create default EGL display … Aborting", WebKitGTK 2.54.3): a
+//! terminal of the editor's, or any site that draws a map. So there no page is given WebGL ([`webgl`],
+//! page_process.rs), and each draws the way it does in a browser without it.
 
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::OnceLock;
@@ -51,29 +56,44 @@ const SOFTWARE_DRIVERS: [&str; 4] = ["swrast", "kms_swrast", "llvmpipe", "softpi
 /// Whether WebKit composites here, as [`choose`] settled it.
 static COMPOSITED: OnceLock<bool> = OnceLock::new();
 
+/// Whether a page may ask for WebGL here, as [`choose`] settled it.
+static WEBGL: OnceLock<bool> = OnceLock::new();
+
+/// Whether a page may ask for WebGL without ending: where OpenGL starts, on a GPU or in software.
+pub fn webgl() -> bool {
+    WEBGL.get().copied().unwrap_or(true)
+}
+
 /// Whether a window may be clear around what its page draws: only where WebKit composites. Yes before [`choose`] has
 /// run, which is only in the tests.
 pub fn see_through() -> bool {
     COMPOSITED.get().copied().unwrap_or(true)
 }
 
-/// Tell WebKit to draw without compositing when this computer renders OpenGL in software. Before any thread starts.
+/// Settle what WebKit may draw with on this computer. Before any thread starts.
 pub fn choose() {
-    let _ = COMPOSITED.set(settle());
+    let asked = worth_asking(&render_node_drivers());
+    let driver = if asked { mesa_driver() } else { None };
+    let _ = COMPOSITED.set(settle(asked, driver.as_deref()));
+    // Mesa's name for a driver is said by a display that started.
+    let webgl = !asked || driver.is_some() || default_display_starts();
+    if !webgl {
+        eprintln!("intentic: OpenGL does not start here: pages have no WebGL");
+    }
+    let _ = WEBGL.set(webgl);
 }
 
-/// [`choose`], answering whether WebKit composites. Where Mesa answers nothing, WebKit is told nothing, and is taken not
-/// to: it finds no OpenGL either, and a window that is plain for no reason is better than one that empties itself.
-fn settle() -> bool {
+/// Tell WebKit to draw without compositing when this computer renders OpenGL in software, answering whether it composites.
+/// Where Mesa answers nothing, WebKit is told nothing, and is taken not to: it finds no OpenGL either, and a window that is
+/// plain for no reason is better than one that empties itself.
+fn settle(asked: bool, driver: Option<&str>) -> bool {
     if let Some(said) = std::env::var_os(COMPOSITING) {
         return said == "0";
     }
-    let kernel = render_node_drivers();
-    if !worth_asking(&kernel) {
+    if !asked {
         return true;
     }
-    let driver = mesa_driver();
-    let composited = composites(driver.as_deref());
+    let composited = composites(driver);
     if let (Some(driver), false) = (driver, composited) {
         eprintln!("intentic: OpenGL renders in software here (Mesa's {driver}): WebKit draws without compositing");
         std::env::set_var(COMPOSITING, "1");
@@ -115,6 +135,7 @@ fn render_node_drivers() -> Vec<String> {
 const EGL_EXTENSIONS: i32 = 0x3055;
 const EGL_PLATFORM_SURFACELESS_MESA: u32 = 0x31DD;
 
+type GetDisplay = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
 type GetPlatformDisplay = unsafe extern "C" fn(u32, *mut c_void, *const isize) -> *mut c_void;
 type Initialize = unsafe extern "C" fn(*mut c_void, *mut i32, *mut i32) -> u32;
 type QueryString = unsafe extern "C" fn(*mut c_void, i32) -> *const c_char;
@@ -173,6 +194,35 @@ fn mesa_driver() -> Option<String> {
         };
         terminate(display);
         driver
+    }
+}
+
+/// Whether the display WebKit falls back to, EGL's default one, starts: where it does not, a page asking for WebGL ends.
+fn default_display_starts() -> bool {
+    // SAFETY: as in `mesa_driver`: EGL 1.5's own signatures, on a display started and ended here.
+    unsafe {
+        let Ok(egl) = libloading::Library::new("libEGL.so.1") else {
+            return false;
+        };
+        let (Ok(get_display), Ok(initialize), Ok(terminate)) = (
+            egl.get::<GetDisplay>(b"eglGetDisplay\0"),
+            egl.get::<Initialize>(b"eglInitialize\0"),
+            egl.get::<Terminate>(b"eglTerminate\0"),
+        ) else {
+            return false;
+        };
+        let (get_display, initialize, terminate) = (*get_display, *initialize, *terminate);
+        std::mem::forget(egl);
+        let display = get_display(std::ptr::null_mut());
+        if display.is_null() {
+            return false;
+        }
+        let (mut major, mut minor) = (0, 0);
+        let started = initialize(display, &mut major, &mut minor) != 0;
+        if started {
+            terminate(display);
+        }
+        started
     }
 }
 

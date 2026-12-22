@@ -18,6 +18,7 @@ flowchart LR
 - [topology.md](docs/architecture/topology.md): the processes and machines, which way each connection opens, and who can reach what.
 - [platform.md](docs/architecture/platform.md): the hosted account service, its registry and the hosted machines it runs.
 - [app-plane.md](docs/architecture/app-plane.md): what counts as the product, and how one editor release drives daemons of any age.
+- [browser.md](docs/architecture/browser.md): Intentic Browser, the person's own browser on their own computer: why there is one app with two entries, which engine draws a page, and how agents are let in.
 - [extensions.md](docs/architecture/extensions.md): how extensions are packaged, loaded and kept to what they declare.
 - [core-and-extensions.md](docs/architecture/core-and-extensions.md): what belongs in the core and what in a feature's extension, the API gaps that pull policy into the core, and the cases that set the line.
 - [capabilities.md](docs/architecture/capabilities.md): connectors, accounts and machines, the catalog they come from, and where their credentials live.

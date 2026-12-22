@@ -1,8 +1,22 @@
 import { sleep, within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
-import { type ActionResult, checkField, clickRef, collectPage, focusField, pressEnterInField, selectRef, typeRich, typeValue } from "@intentic/browser/in-page";
+import {
+    type ActionResult,
+    checkField,
+    clickRef,
+    collectPage,
+    describeRef,
+    focusField,
+    pressEnterInField,
+    pressKeyOnPage,
+    readPageText,
+    scrollPage,
+    selectRef,
+    typeRich,
+    typeValue,
+} from "@intentic/browser/in-page";
 import { renderPage, toPageState } from "@intentic/browser/page";
-import { describeRef, type DocumentMark, markDocument, pressKeyOnPage, readPageText, scrollPage } from "../../page/driver.js";
+import { type DocumentMark, markDocument } from "../../page/driver.js";
 import { flashBanner, OVERLAY_LOOK } from "../../page/overlay.js";
 import { isAgentWindow, type Opened, openInAgentWindow, ownWindow } from "../agent-window.js";
 import { askPerson } from "../asking.js";

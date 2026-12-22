@@ -1,10 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { BOOKMARK_ROOTS, type BookmarkNode, type BookmarkRoot } from "@intentic/sandbox-contract/schemas/bookmarks";
-import { opt } from "../../opt.js";
+import { BOOKMARK_ROOTS, type BookmarkNode, type BookmarkRoot } from "./bookmarks.js";
 
-// One profile's bookmarks as a tree held in memory: every node by id, and each folder's contents in their order. Pure;
-// bookmarks-store.ts loads it, saves it after each change and tells every viewer. Read out depth first, the two roots
-// first, which is also how it is saved, so the order within a folder is the order in the file.
+// One profile's bookmarks as a tree held in memory: every node by id, and each folder's contents in their order. Pure:
+// whoever keeps it loads and saves it (the sandbox's browser/bookmarks/bookmarks-store.ts for its own browser, the desktop
+// app's windows for this computer's). Read out depth first, the two roots first, which is also how it is saved, so the
+// order within a folder is the order in the file.
 
 // Why a change was refused, in the words a caller is told.
 export class BookmarkRefusal extends Error {
@@ -27,7 +26,7 @@ export interface NewBookmark {
 }
 
 /** A new node's id: short, and unique enough among one person's bookmarks. */
-export const mintBookmarkId = (): string => `b${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+export const mintBookmarkId = (): string => `b${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
 
 const ROOT_IDS: ReadonlySet<string> = new Set(BOOKMARK_ROOTS);
 const isRoot = (id: string): id is BookmarkRoot => ROOT_IDS.has(id);
@@ -145,8 +144,8 @@ export class BookmarkTree {
             title: input.title,
             parent,
             added: now,
-            ...opt("url", input.kind === "url" ? input.url : undefined),
-            ...opt("favicon", input.kind === "url" ? input.favicon : undefined),
+            ...(input.kind === "url" && input.url !== undefined ? { url: input.url } : {}),
+            ...(input.kind === "url" && input.favicon !== undefined ? { favicon: input.favicon } : {}),
         };
         this.nodes.set(node.id, node);
         if (node.kind === "folder") {
@@ -163,8 +162,8 @@ export class BookmarkTree {
         }
         const edited: BookmarkNode = {
             ...node,
-            ...opt("title", change.title),
-            ...opt("url", node.kind === "url" && change.url !== undefined && change.url !== "" ? change.url : undefined),
+            ...(change.title === undefined ? {} : { title: change.title }),
+            ...(node.kind === "url" && change.url !== undefined && change.url !== "" ? { url: change.url } : {}),
         };
         this.nodes.set(id, edited);
         return change.parent === undefined || change.parent === node.parent ? edited : this.move(id, change.parent, undefined);

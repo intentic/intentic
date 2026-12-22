@@ -4,6 +4,7 @@ import type { AgentCommand } from "@intentic/sandbox-contract/events/requests";
 import type { SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import type { SandboxHandlerInput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import type { BrowserForAgents, BrowserOptions } from "./browser/server.js";
 import { cardOf, type LiveTurn, type WaitingMessage } from "./cards.js";
 import { createHarnessConnections, type HarnessConnections } from "./connection.js";
 import { harnessState } from "./engines.js";
@@ -31,6 +32,8 @@ export interface HostAgentsOptions {
     readonly now?: (() => number) | undefined;
     readonly harnesses?: readonly HarnessSpec[] | undefined;
     readonly hostFor?: ((place: Place) => PlaceHost) | undefined;
+    // The browser of the app that started this process, where there is one.
+    readonly browser?: BrowserOptions | undefined;
 }
 
 export type RunAsk = SandboxHandlerInput<`agent`, `run`>;
@@ -80,6 +83,8 @@ export class HostState {
     readonly nextRun = new Map<string, Set<() => void>>();
     // Every record read off disk: what each procedure waits on before it answers.
     readonly loaded: Promise<void>;
+    // The door to that browser, once `createHostAgents` has made it.
+    browser: BrowserForAgents | undefined;
     rev = 1;
     private readonly listeners = new Map<string, Set<(event: SystemEvent) => void>>();
     private readonly runningListeners = new Set<(running: number) => void>();

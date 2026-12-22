@@ -19,8 +19,9 @@ const HISTORY = [page(`http://192.168.0.168/`, 600, `FRITZ!Box`), page(`https://
 
 let profiles = 0;
 
-const mountField = (value = `https://example.com/`, tabs: readonly TabCandidate[] = []) => {
+const mountField = (address = `https://example.com/`, tabs: readonly TabCandidate[] = []) => {
     const said: string[] = [];
+    const value = ref(address);
     const forgotten: BrowsingForgetInput[] = [];
     const source = unstubbed<BrowsingSource>(`source`, {
         history: async (profile) => ({ profile, cursor: `c.1`, full: true, entries: HISTORY, removed: [], terms: [], profiles: [profile] }),
@@ -36,7 +37,7 @@ const mountField = (value = `https://example.com/`, tabs: readonly TabCandidate[
     const { result, stop } = inSetup(
         () =>
             useOmniboxField({
-                value: ref(value),
+                value,
                 editable: ref(true),
                 // A profile of its own per field: the held history is shared by profile across a sandbox.
                 profile: ref(`_field-${profiles}`),
@@ -72,7 +73,7 @@ const mountField = (value = `https://example.com/`, tabs: readonly TabCandidate[
         stop();
         input.remove();
     };
-    return { field: result, input, said, forgotten, type, press, focus, settle, stop: unmount };
+    return { field: result, value, input, said, forgotten, type, press, focus, settle, stop: unmount };
 };
 
 test("typing a host's first digits completes it inline with the rest selected, and Enter goes there", async () => {
@@ -173,6 +174,19 @@ test("an open tab is switched to rather than opened again", async () => {
         box.field.choose(row);
     }
     expect(box.said).toEqual([`switch browser-own/p3`]);
+    box.stop();
+});
+
+test("an address gone to in the tick it was typed in is what the field shows", async () => {
+    const box = mountField(``);
+    await box.focus();
+    box.type(`https://second.example/a`);
+    await box.settle();
+    box.press(`Enter`);
+    box.value.value = `https://second.example/a`;
+    await box.settle();
+    expect(box.said).toEqual([`submit https://second.example/a`]);
+    expect(box.input.value).toBe(`https://second.example/a`);
     box.stop();
 });
 

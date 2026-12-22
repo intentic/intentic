@@ -1,6 +1,6 @@
 //! Intentic OS's desktop shell. The compositor integration runs only in the Linux kiosk session.
 
-pub mod browser;
+pub mod docked_browser;
 pub mod lock;
 pub mod screen;
 pub mod status;
@@ -81,7 +81,7 @@ pub fn open_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
         });
         return Ok(());
     }
-    open_by(app, url, browser::at_hand(app))
+    open_by(app, url, docked_browser::at_hand(app))
 }
 
 /// Open `url` as [`open_link`] does, but on Intentic OS's screen always on the link card, never in the docked sandbox's
@@ -107,7 +107,7 @@ fn open_by(app: &tauri::AppHandle, url: &str, to_browser: bool) -> Result<(), St
                 .map_err(|error| error.to_string())
         }
         Door::Browser(page) => {
-            if browser::hand(app, &page, false) {
+            if docked_browser::hand(app, &page, false) {
                 Ok(())
             } else {
                 card(page)

@@ -6,15 +6,20 @@ import { join } from "node:path";
 
 import sharp from "sharp";
 
-import { buildIco, icon, petals } from "../../../_site/site/scripts/lotus.mjs";
+import { buildIco, EMBER, icon, petals } from "../../../_site/site/scripts/lotus.mjs";
 
 const OUT = join(import.meta.dirname, "..", "src-tauri/icons");
 
 const paths = petals();
-const png = (size) =>
-    sharp(Buffer.from(icon(size, paths)))
-        .png({ compressionLevel: 9 })
-        .toBuffer();
+const rasterised = (svg) => sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toBuffer();
+const png = (size) => rasterised(icon(size, paths));
+
+/* INTENTIC BROWSER'S OWN: the same lotus, whole and white on an ember disc, so the two programs one install puts in a dock
+ * or a Start menu are told apart. */
+const browserIcon = (size) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15.5" fill="${EMBER}"/>` +
+    `<svg x="3.5" y="4" width="25" height="25" viewBox="1 1 30 30" fill="#fff">${paths.join("")}</svg></svg>`;
+const browserPng = (size) => rasterised(browserIcon(size));
 
 /* ICNS is a typed container of PNG layers. The set mirrors what `tauri icon` writes via icns.json. */
 const ICNS_LAYERS = [
@@ -75,6 +80,11 @@ const ICO_SIZES = [32, 16, 24, 48, 64, 256];
 const ico = buildIco(await Promise.all(ICO_SIZES.map(async (size) => ({ size, data: await png(size) }))));
 await writeFile(join(OUT, "icon.ico"), ico);
 console.log(`icon.ico  ${ICO_SIZES.join("/")}  ${(ico.length / 1024).toFixed(1)} KB`);
+
+const browserIco = buildIco(await Promise.all(ICO_SIZES.map(async (size) => ({ size, data: await browserPng(size) }))));
+await writeFile(join(OUT, "browser.ico"), browserIco);
+await writeFile(join(OUT, "browser.png"), await browserPng(256));
+console.log(`browser.ico  ${ICO_SIZES.join("/")}  ${(browserIco.length / 1024).toFixed(1)} KB`);
 
 /* ICNS: one PNG per layer type. */
 const icnsLayers = await Promise.all(ICNS_LAYERS.map(async ([size, type]) => [size, type, await png(size)]));

@@ -2,7 +2,7 @@
  * no browser to hand it to (the desktop edition carries none). Everywhere else every link out still goes to the machine's
  * own opener (shell.rs `open_link`); this card is kiosk mode's alone.
  *
- * A QUICK PEEK SINCE 2026-12-08: a web link now opens as a new tab in the docked sandbox's own browser (shell/browser.rs),
+ * A QUICK PEEK SINCE 2026-12-08: a web link now opens as a new tab in the docked sandbox's own browser (shell/docked_browser.rs),
  * and the card is where it opens while no sandbox is docked, when that sandbox cannot open it (the workspace's page asks
  * for the card then, `intentic://shell?peek=…`), and for the app's own flows that come back to it as an `intentic://` link
  * (the sign-in, auth.rs, through shell.rs `peek_link`). While a sandbox is docked the strip offers Open in browser, which
@@ -81,7 +81,7 @@ pub fn here() -> bool {
 pub enum Door {
     /// The machine's own opener, as always: anywhere but the kiosk screen.
     Opener,
-    /// The docked sandbox's own browser, as a new tab, by way of the workspace's page (shell/browser.rs).
+    /// The docked sandbox's own browser, as a new tab, by way of the workspace's page (shell/docked_browser.rs).
     Browser(Url),
     /// This card, with the page.
     Card(Url),
@@ -90,7 +90,7 @@ pub enum Door {
 }
 
 /// Where `url` goes: on the kiosk screen (`card`, [`here`]) or not, and there to the docked sandbox's browser while it is
-/// at hand (`browser`, shell/browser.rs `at_hand`, false for a peek, shell.rs `peek_link`), else on the card. Pure.
+/// at hand (`browser`, shell/docked_browser.rs `at_hand`, false for a peek, shell.rs `peek_link`), else on the card. Pure.
 pub fn door(url: &str, card: bool, browser: bool) -> Door {
     if !card {
         return Door::Opener;
@@ -218,7 +218,8 @@ fn tell(app: &AppHandle) {
 /// Show `page` on the card: in the one up, brought to the Space on screen, or on a new one over the app. On the main
 /// thread (shell.rs `open_link`).
 pub fn show(app: &AppHandle, page: Url) {
-    let browser = crate::shell::personal_browser().is_some() || crate::shell::browser::at_hand(app);
+    let browser =
+        crate::shell::personal_browser().is_some() || crate::shell::docked_browser::at_hand(app);
     if let (Some(window), Some(view)) = (app.get_window(LINK_CARD), app.get_webview(LINK_PAGE)) {
         set_shown(Some(Shown {
             back: shown().is_some_and(|shown| shown.back),
@@ -280,7 +281,8 @@ fn to_browser(app: &AppHandle) {
     let opened = if crate::shell::personal_browser().is_some() {
         crate::shell::open_link(app, page.as_str()).is_ok()
     } else {
-        crate::shell::browser::at_hand(app) && crate::shell::browser::hand(app, &page, true)
+        crate::shell::docked_browser::at_hand(app)
+            && crate::shell::docked_browser::hand(app, &page, true)
     };
     if opened {
         close(app);

@@ -1,0 +1,530 @@
+//! AGENTS IN THIS BROWSER (docs/architecture/browser.md): the one door they come in by. An agent that runs on this
+//! computer runs in the file server (`_devices/local-files`), which asks here over its control channel (sidecar.rs, the
+//! verb `browser`): what is open, a page opened, a script run in one, its picture.
+//!
+//! The person allows a SITE, by its origin, for reading or for reading and acting. What they allowed for good is kept
+//! here, beside the browser's own files, and their Pause stops everything at once. What they allowed for one call or one
+//! conversation is the file server's to remember, which is why every script names the site it was allowed on: a page that
+//! has moved to another one since runs nothing.
+//!
+//! An agent opens tabs of its own and leaves the person's where they are: it may work in one of theirs on a site they
+//! allowed, and never sends it elsewhere or closes it. Nothing it does takes the keyboard or changes the tab in front.
+
+use super::tabs::Tab;
+use super::{address, changed, do_act, draw, history, pages, Act, Browser};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Url, Webview};
+
+pub const EVENT: &str = "browser://agents";
+
+/// How long a page may take to load before it is answered for as it stands.
+const LOADS: Duration = Duration::from_secs(20);
+
+/// How long what was just done to a page is given to start a load.
+const STARTS: Duration = Duration::from_millis(400);
+
+/// How long a script may take. The longest the file server sends waits half a minute for a text to show.
+const RUNS: Duration = Duration::from_secs(45);
+
+const GONE: &str = "That tab is closed. List the tabs again.";
+const PAUSED: &str =
+    "Its owner paused agents in this browser. Nothing works there until they resume them.";
+const OWN: &str = "Intentic's own pages are never a page to work on here.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Read,
+    Act,
+}
+
+/// What the person allowed for good.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Allowed {
+    paused: bool,
+    /// By origin, `https://github.com`.
+    sites: BTreeMap<String, Mode>,
+}
+
+impl Allowed {
+    /// What is in `file`. One that cannot be read allows nothing: asked again is the safe way to be wrong.
+    pub fn load(file: &Path) -> Self {
+        std::fs::read(file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn set(&mut self, site: &str, mode: Option<Mode>) -> Result<(), String> {
+        let site = origin(site).ok_or("That is not a web page.")?;
+        match mode {
+            Some(_) if own(&site) => return Err(OWN.to_string()),
+            Some(mode) => self.sites.insert(site, mode),
+            None => self.sites.remove(&site),
+        };
+        Ok(())
+    }
+}
+
+/// The site an address is on, as a page's own `location.origin` says it. Pure.
+fn origin(address: &str) -> Option<String> {
+    address::web(address).map(|url| url.origin().ascii_serialization())
+}
+
+/// Whether a site is Intentic's own: a workspace is worked in by its own agents, and a page signed in to one could
+/// answer for the person what its agents ask them. Pure.
+fn own(site: &str) -> bool {
+    Url::parse(site)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_string))
+        .is_some_and(|host| host == "intentic.dev" || host.ends_with(".intentic.dev"))
+}
+
+fn file_of(browser: &Browser) -> PathBuf {
+    browser.profile.with_file_name("agents.json")
+}
+
+pub fn allowed(app: &AppHandle) -> Allowed {
+    app.state::<Browser>().agents().clone()
+}
+
+/// Changes what is allowed, on disk before it is told to the pages that show it.
+pub fn change(
+    app: &AppHandle,
+    make: impl FnOnce(&mut Allowed) -> Result<(), String>,
+) -> Result<(), String> {
+    let browser = app.state::<Browser>();
+    let now = {
+        let mut held = browser.agents();
+        let mut next = held.clone();
+        make(&mut next)?;
+        let bytes = serde_json::to_vec(&next).map_err(|error| error.to_string())?;
+        history::save(&file_of(&browser), &bytes)
+            .map_err(|error| format!("That could not be saved: {error}"))?;
+        *held = next.clone();
+        next
+    };
+    let labels: Vec<String> = browser.hosts().keys().cloned().collect();
+    for label in labels {
+        let _ = app.emit_to(EventTarget::webview(label), EVENT, &now);
+    }
+    Ok(())
+}
+
+pub fn set(app: &AppHandle, site: &str, mode: Option<Mode>) -> Result<(), String> {
+    change(app, |allowed| allowed.set(site, mode))
+}
+
+pub fn pause(app: &AppHandle, paused: bool) -> Result<(), String> {
+    change(app, |allowed| {
+        allowed.paused = paused;
+        Ok(())
+    })
+}
+
+/// What the file server asks (`_devices/local-files/src/browser-door.ts`).
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "do", rename_all = "camelCase")]
+enum Asked {
+    /// What is open, and what is allowed.
+    Look,
+    /// A tab of the agent's own, in the window that shows `folder`.
+    Open {
+        folder: String,
+        url: String,
+    },
+    /// Another page in a tab an agent opened.
+    Go {
+        tab: u32,
+        url: String,
+    },
+    /// The tab once what was just done to it has loaded.
+    Settle {
+        tab: u32,
+    },
+    /// The value of the expression `script` in a page standing on the site `on`.
+    Run {
+        tab: u32,
+        on: String,
+        script: String,
+    },
+    Picture {
+        tab: u32,
+        on: String,
+    },
+    Close {
+        tab: u32,
+    },
+    /// The person's own yes in the chat, kept for good.
+    Allow {
+        site: String,
+        mode: Mode,
+    },
+}
+
+/// Answers one ask, on a thread that may wait.
+pub fn answer(app: &AppHandle, body: Value) -> Result<Value, String> {
+    let asked: Asked = serde_json::from_value(body)
+        .map_err(|error| format!("Intentic Browser can't do that: {error}"))?;
+    if allowed(app).paused && asked != Asked::Look {
+        return Err(PAUSED.to_string());
+    }
+    tauri::async_runtime::block_on(carry_out(app, asked))
+}
+
+async fn carry_out(app: &AppHandle, asked: Asked) -> Result<Value, String> {
+    match asked {
+        Asked::Look => Ok(look(app)),
+        Asked::Open { folder, url } => {
+            let tab = open(app, Path::new(&folder), &page_at(&url)?)?;
+            settled(app, tab).await.map(|tab| said(&tab))
+        }
+        Asked::Go { tab, url } => {
+            let url = page_at(&url)?;
+            let (label, held) = tab_of(app, tab)?;
+            if !held.agent {
+                return Err("That tab is the person's own, and stays on its page: open the address in a tab of your own.".into());
+            }
+            do_act(
+                app,
+                &label,
+                Act::Navigate {
+                    id: tab,
+                    url: url.to_string(),
+                },
+            );
+            // The person typed nothing.
+            app.state::<Browser>()
+                .with_host_of(tab, |_, host| host.typed.remove(&tab));
+            settled(app, tab).await.map(|tab| said(&tab))
+        }
+        Asked::Settle { tab } => {
+            started(app, tab).await?;
+            settled(app, tab).await.map(|tab| said(&tab))
+        }
+        Asked::Run { tab, on, script } => run(app, tab, &on, &script).await,
+        Asked::Picture { tab, on } => picture(app, tab, &on).await,
+        Asked::Close { tab } => {
+            let (label, held) = tab_of(app, tab)?;
+            if !held.agent {
+                return Err("That tab is the person's own: leave it open.".into());
+            }
+            do_act(app, &label, Act::Close { id: tab });
+            Ok(Value::Null)
+        }
+        Asked::Allow { site, mode } => set(app, &site, Some(mode)).map(|()| Value::Null),
+    }
+}
+
+fn page_at(address: &str) -> Result<Url, String> {
+    let url = address::web(address)
+        .ok_or_else(|| format!("“{address}” is not the address of a web page."))?;
+    if own(url.as_str()) {
+        return Err(OWN.to_string());
+    }
+    Ok(url)
+}
+
+fn said(tab: &Tab) -> Value {
+    json!({
+        "id": tab.id,
+        "url": tab.url,
+        // None for a page no agent may work on.
+        "site": origin(&tab.url).filter(|site| !own(site)),
+        "title": tab.title,
+        "loading": tab.loading,
+        "crashed": tab.crashed,
+        "agent": tab.agent,
+    })
+}
+
+fn look(app: &AppHandle) -> Value {
+    let browser = app.state::<Browser>();
+    let tabs: Vec<Value> = {
+        let hosts = browser.hosts();
+        let mut hosts: Vec<_> = hosts.iter().collect();
+        hosts.sort_by_key(|(label, _)| (label.len(), label.as_str()));
+        hosts
+            .iter()
+            .flat_map(|(_, host)| {
+                let front = host.tabs.active();
+                host.tabs
+                    .list()
+                    .iter()
+                    .filter(|tab| !tab.url.is_empty())
+                    .map(move |tab| {
+                        let mut tab_said = said(tab);
+                        tab_said["front"] = json!(front == Some(tab.id));
+                        tab_said
+                    })
+            })
+            .collect()
+    };
+    let allowed = allowed(app);
+    json!({ "paused": allowed.paused, "sites": allowed.sites, "tabs": tabs })
+}
+
+fn tab_of(app: &AppHandle, tab: u32) -> Result<(String, Tab), String> {
+    app.state::<Browser>()
+        .with_host_of(tab, |label, host| {
+            host.tabs
+                .get(tab)
+                .map(|tab| (label.to_string(), tab.clone()))
+        })
+        .flatten()
+        .ok_or_else(|| GONE.to_string())
+}
+
+/// The window an agent working in `folder` opens its tabs in: the one that shows it, or This computer's own.
+fn window_for(app: &AppHandle, folder: &Path) -> Option<Webview> {
+    let pages = app.webviews();
+    let mut on_folder: Vec<&String> = pages
+        .keys()
+        .filter(|label| crate::windows::is_local_window(label))
+        .filter(|label| crate::local::folder_of(app, label).is_some_and(|held| held == folder))
+        .collect();
+    on_folder.sort_by_key(|label| (label.len(), label.as_str()));
+    on_folder
+        .first()
+        .and_then(|label| pages.get(*label))
+        .or_else(|| pages.get(crate::windows::HOME))
+        .cloned()
+}
+
+fn open(app: &AppHandle, folder: &Path, url: &Url) -> Result<u32, String> {
+    let window = window_for(app, folder)
+        .ok_or("No window of this folder is open on this computer to show the page in.")?;
+    super::hold(app, &window);
+    let browser = app.state::<Browser>();
+    let tab = Tab {
+        agent: true,
+        ..Tab::new(browser.id(), url.as_str())
+    };
+    let id = tab.id;
+    if let Some(host) = browser.hosts().get_mut(window.label()) {
+        host.tabs.open_behind(tab);
+    }
+    changed(app, window.label());
+    Ok(id)
+}
+
+/// The tab as it stands once its page is done loading, or once it has had long enough to.
+async fn settled(app: &AppHandle, tab: u32) -> Result<Tab, String> {
+    let mut heard = app.state::<Browser>().heard.subscribe();
+    let done = async {
+        loop {
+            let (_, held) = tab_of(app, tab)?;
+            if !held.loading || heard.changed().await.is_err() {
+                return Ok(held);
+            }
+        }
+    };
+    match tokio::time::timeout(LOADS, done).await {
+        Ok(done) => done,
+        Err(_) => tab_of(app, tab).map(|(_, held)| held),
+    }
+}
+
+/// Waits a moment for `tab` to start going somewhere.
+async fn started(app: &AppHandle, tab: u32) -> Result<(), String> {
+    let mut heard = app.state::<Browser>().heard.subscribe();
+    let (_, before) = tab_of(app, tab)?;
+    let moving = async {
+        while let Ok((_, held)) = tab_of(app, tab) {
+            if held.loading || held.url != before.url || heard.changed().await.is_err() {
+                return;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(STARTS, moving).await;
+    Ok(())
+}
+
+/// The page of a tab standing on the site `on`, made where the tab was brought back and never looked at.
+async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<Webview, String> {
+    let (label, held) = tab_of(app, tab)?;
+    if held.crashed {
+        return Err("That page crashed. Open its address again.".into());
+    }
+    if held.asleep && app.get_webview(&pages::label(tab)).is_none() {
+        app.state::<Browser>().with_host_of(tab, |_, host| {
+            if let Some(tab) = host.tabs.get_mut(tab) {
+                (tab.asleep, tab.loading) = (false, true);
+            }
+        });
+        draw(app, &label);
+        settled(app, tab).await?;
+    }
+    let (_, held) = tab_of(app, tab)?;
+    match origin(&held.url) {
+        Some(site) if own(&site) => Err(OWN.to_string()),
+        Some(site) if site == on => app
+            .get_webview(&pages::label(tab))
+            .ok_or_else(|| "That page is not open yet. Try again in a moment.".to_string()),
+        _ => Err(MOVED.to_string()),
+    }
+}
+
+/// Said by the file server's own name for it too, which asks about the site it is on now (`browser-door.ts`).
+const MOVED: &str = "The page has moved to another site.";
+
+/// `script`, an expression, as the body of a function that answers with JSON: its value, what it threw, or that the page
+/// stands on another site than `on`. Asked of the page itself as well as of the tab: a page can leave between the two.
+/// Pure.
+fn guarded(on: &str, script: &str) -> String {
+    format!(
+        "if (location.origin !== {}) return JSON.stringify({{ moved: true }});\n\
+         try {{ const value = await ({script}); return JSON.stringify({{ value: value ?? null }}); }}\n\
+         catch (error) {{ return JSON.stringify({{ error: String(error?.message ?? error) }}); }}",
+        json!(on)
+    )
+}
+
+#[derive(Deserialize)]
+struct Ran {
+    #[serde(default)]
+    value: Value,
+    error: Option<String>,
+    #[serde(default)]
+    moved: bool,
+}
+
+fn ran(answer: &str) -> Result<Value, String> {
+    match serde_json::from_str::<Ran>(answer) {
+        Ok(Ran { moved: true, .. }) => Err(MOVED.to_string()),
+        Ok(Ran {
+            error: Some(error), ..
+        }) => Err(error),
+        Ok(Ran { value, .. }) => Ok(value),
+        Err(error) => Err(format!("The page gave no answer: {error}")),
+    }
+}
+
+async fn run(app: &AppHandle, tab: u32, on: &str, script: &str) -> Result<Value, String> {
+    let page = page_on(app, tab, on).await?;
+    let (say, heard) = tokio::sync::oneshot::channel();
+    pages::run(&page, guarded(on, script), say);
+    match tokio::time::timeout(RUNS, heard).await {
+        Ok(Ok(answer)) => ran(&answer?),
+        Ok(Err(_)) => Err("The page went away before it answered.".into()),
+        Err(_) => Err("The page did not answer.".into()),
+    }
+}
+
+async fn picture(app: &AppHandle, tab: u32, on: &str) -> Result<Value, String> {
+    let shown = app
+        .state::<Browser>()
+        .with_host_of(tab, |_, host| {
+            host.tabs.active() == Some(tab) && host.place.is_some()
+        })
+        .ok_or(GONE)?;
+    if !shown {
+        return Err("Only the page in front on the person's screen has a picture, and that tab is behind another. Take a snapshot or read it instead.".into());
+    }
+    let page = page_on(app, tab, on).await?;
+    let bytes = tokio::time::timeout(LOADS, pages::picture(&page))
+        .await
+        .ok()
+        .flatten()
+        .ok_or("The page gave no picture. Take a snapshot or read it instead.")?;
+    use base64::Engine;
+    Ok(json!({ "jpeg": base64::engine::general_purpose::STANDARD.encode(bytes) }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_site_is_allowed_by_its_origin_alone() {
+        let mut allowed = Allowed::default();
+        allowed
+            .set("https://github.com/intentic/x?y#z", Some(Mode::Read))
+            .unwrap();
+        assert_eq!(allowed.sites.get("https://github.com"), Some(&Mode::Read));
+        assert_eq!(allowed.sites.get("http://github.com"), None);
+        assert_eq!(allowed.sites.get("https://gist.github.com"), None);
+        allowed
+            .set("http://localhost:5173/a", Some(Mode::Act))
+            .unwrap();
+        assert_eq!(allowed.sites.get("http://localhost:5173"), Some(&Mode::Act));
+        allowed.set("https://github.com/", None).unwrap();
+        assert_eq!(allowed.sites.len(), 1);
+    }
+
+    #[test]
+    fn intentics_own_pages_are_never_allowed() {
+        let mut allowed = Allowed::default();
+        for site in [
+            "https://app.intentic.dev",
+            "https://intentic.dev",
+            "https://sandbox-1.sbx.intentic.dev/chat",
+            "file:///etc/passwd",
+            "http://tauri.localhost",
+        ] {
+            assert!(allowed.set(site, Some(Mode::Read)).is_err(), "{site}");
+        }
+        assert_eq!(allowed, Allowed::default());
+        assert!(allowed
+            .set("https://notintentic.dev", Some(Mode::Read))
+            .is_ok());
+    }
+
+    #[test]
+    fn what_was_allowed_reads_back_and_a_spoilt_file_allows_nothing() {
+        let folder = std::env::temp_dir().join(format!("intentic-agents-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("agents.json");
+        let mut allowed = Allowed::default();
+        allowed.set("https://a.test", Some(Mode::Act)).unwrap();
+        allowed.paused = true;
+        std::fs::write(&file, serde_json::to_vec(&allowed).unwrap()).unwrap();
+        assert_eq!(Allowed::load(&file), allowed);
+        std::fs::write(&file, r#"{"sites":{"https://a.test":"everything"}}"#).unwrap();
+        assert_eq!(Allowed::load(&file), Allowed::default());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_script_answers_with_its_value_what_it_threw_or_that_the_page_moved() {
+        assert_eq!(ran(r#"{"value":{"a":1}}"#), Ok(json!({ "a": 1 })));
+        assert_eq!(ran(r#"{"value":null}"#), Ok(Value::Null));
+        assert_eq!(
+            ran(r#"{"error":"no such button"}"#),
+            Err("no such button".into())
+        );
+        assert_eq!(ran(r#"{"moved":true}"#), Err(MOVED.into()));
+        assert!(ran("undefined").is_err());
+        // A site's name reaches the page as a string, whatever is in it.
+        assert!(
+            guarded("https://a.test\"", "1").contains(r#"location.origin !== "https://a.test\"""#)
+        );
+    }
+
+    #[test]
+    fn reads_what_the_file_server_asks() {
+        let asked = |body: Value| serde_json::from_value::<Asked>(body);
+        assert_eq!(asked(json!({ "do": "look" })).unwrap(), Asked::Look);
+        assert_eq!(
+            asked(json!({ "do": "run", "tab": 3, "on": "https://a.test", "script": "1" })).unwrap(),
+            Asked::Run {
+                tab: 3,
+                on: "https://a.test".into(),
+                script: "1".into()
+            }
+        );
+        assert_eq!(
+            asked(json!({ "do": "allow", "site": "https://a.test", "mode": "act" })).unwrap(),
+            Asked::Allow {
+                site: "https://a.test".into(),
+                mode: Mode::Act
+            }
+        );
+        assert!(asked(json!({ "do": "cookies" })).is_err());
+    }
+}

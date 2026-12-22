@@ -9,6 +9,7 @@
     "include": ["./src/**/*"],
     "exclude": ["./src/**/*.test.ts", "./src/__fixtures__/**", "./src/tests/**"],
     "references": [
+        { "path": "../browser" },
         { "path": "../../_tools/base" },
         { "path": "../../_tools/constants" },
         { "path": "../../_sandbox/acp-events" },

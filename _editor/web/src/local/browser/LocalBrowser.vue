@@ -1,0 +1,333 @@
+<!-- INTENTIC BROWSER ON THIS COMPUTER: the tabs, the address bar and the new tab round a web page that runs here, with the
+     person's own sign-ins (docs/architecture/browser.md). Drawn from the sandbox browser's own parts, so the two are used
+     the same way; the page itself is a webview the app lays over the stage below (usePageStage.ts). One page of it is a
+     tile of This computer's, another is all there is in the browser's own window (BrowserWindow.vue). -->
+<script setup lang="ts">
+import { errorMessage } from "@intentic/base/errors";
+import { AnchoredOverlay, Button, EmptyState, Icon, ui } from "@intentic/ui";
+import { writeClipboard } from "@intentic/ui/clipboard";
+import { useT } from "@intentic/ui/i18n";
+import type { MenuItem } from "primevue/menuitem";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
+import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserState } from "../../app/environments/localHost";
+import BookmarksBar from "../../features/browsers/bookmarks/BookmarksBar.vue";
+import { bookmarksBarShown, toggleBookmarksBar } from "../../features/browsers/bookmarks/bookmarksBar";
+import BookmarkStar from "../../features/browsers/bookmarks/BookmarkStar.vue";
+import { pageMarks } from "../../features/browsers/bookmarks/bookmarkTree";
+import LibraryMenuItems from "../../features/browsers/bookmarks/LibraryMenuItems.vue";
+import BrowserLibrary from "../../features/browsers/history/BrowserLibrary.vue";
+import { useHistoryOverlay } from "../../features/browsers/history/historyOverlay";
+import LiveTabStrip from "../../features/browsers/LiveTabStrip.vue";
+import Omnibox from "../../features/browsers/Omnibox.vue";
+import { tabMenu } from "../../features/browsers/pageTabMenu";
+import type { StripTab } from "../../features/browsers/stripTab";
+import BrowserAgents from "./BrowserAgents.vue";
+import LocalNewTab from "./LocalNewTab.vue";
+import { provideLocalBrowsing } from "./localBrowsing";
+import { closedOf, pageOf, pressedOf, stripTabOf } from "./localTabs";
+import { usePageStage } from "./usePageStage";
+
+const { host } = defineProps<{ host: LocalBrowserHost }>();
+
+const t = useT();
+const { engine, bookmarks } = provideLocalBrowsing(host);
+
+const state = shallowRef<LocalBrowserState>();
+const tabs = computed(() => state.value?.tabs ?? []);
+const active = computed(() => tabs.value.find((tab) => tab.id === state.value?.active));
+const pages = computed(() => tabs.value.map((tab) => pageOf(tab, state.value?.active ?? null)));
+const page = computed(() => pages.value.find((listed) => listed.active && listed.url !== ``));
+const marks = computed(() => pageMarks(bookmarks.nodes.value, pages.value));
+
+const act = (asked: LocalBrowserAct): void => void host.act(asked).catch((error: unknown) => console.warn(`browser: ${asked.do} failed`, error));
+
+const omnibox = useTemplateRef<{ focus: () => void }>(`omnibox`);
+const agents = useTemplateRef<{ open: () => void }>(`agents`);
+const star = useTemplateRef<{ toggle: () => Promise<void> }>(`star`);
+const stage = useTemplateRef<HTMLElement>(`stage`);
+
+const go = (url: string, newTab: boolean): void => {
+    const tab = active.value;
+    if (newTab || tab === undefined) {
+        act({ do: `open`, url });
+    } else {
+        act({ do: `navigate`, id: tab.id, url });
+    }
+};
+const library = useHistoryOverlay(go);
+// Another tab picked, or an address gone to, is the page wanted back.
+watch([() => state.value?.active, () => active.value?.url], () => library.close());
+
+// Come to, the browser has the keyboard: the page in front once it is laid, or a new tab's address bar (the watch below).
+// Never later, when it may be somebody's who is writing in the chat beside it.
+let handing = false;
+const { still } = usePageStage(
+    host,
+    stage,
+    computed(() => page.value !== undefined && active.value?.crashed !== true && !library.shown.value),
+    () => {
+        if (handing) {
+            handing = false;
+            void host.focusPage();
+        }
+    },
+);
+
+const hear = (said: LocalBrowserState): void => {
+    if (state.value === undefined) {
+        handing = said.tabs.some((tab) => tab.id === said.active && tab.url !== ``);
+    }
+    state.value = said;
+    // A place with no tab left is on a new one; the browser's own window closes with its last instead, before it hears.
+    if (said.tabs.length === 0) {
+        act({ do: `open` });
+    }
+};
+// A new tab has the keyboard in the address bar, as in every browser.
+watch(
+    () => active.value?.id,
+    async () => {
+        if (active.value?.url === ``) {
+            await nextTick();
+            omnibox.value?.focus();
+        }
+    },
+);
+
+const strip = computed(() => tabs.value.map((tab) => stripTabOf(tab, t(`browsers.browsers.newTab`))));
+const idOf = (tab: StripTab): number => Number(tab.id);
+const menuOf = (tab: StripTab): MenuItem[] => {
+    const listed = pages.value.find((candidate) => candidate.id === tab.id);
+    const id = idOf(tab);
+    const at = tabs.value.findIndex((candidate) => candidate.id === id);
+    if (listed === undefined) {
+        return [];
+    }
+    const closeAll = (gone: readonly { readonly id: number }[]): void => gone.forEach((other) => act({ do: `close`, id: other.id }));
+    return tabMenu({
+        page: listed,
+        pages: pages.value,
+        closed: (state.value?.closed ?? []).map(closedOf),
+        words: {
+            reload: t(`browsers.browsers.reloadTab`),
+            duplicate: t(`browsers.browsers.duplicateTab`),
+            mute: t(`browsers.browsers.muteTab`),
+            unmute: t(`browsers.browsers.unmuteTab`),
+            copyAddress: t(`browsers.browsers.copyTabAddress`),
+            openInYours: t(`browsers.browsers.openInYourBrowser`),
+            close: t(`browsers.browsers.closeTab`),
+            closeOthers: t(`browsers.browsers.closeOtherTabs`),
+            closeRight: t(`browsers.browsers.closeTabsRight`),
+            reopen: t(`browsers.browsers.reopenClosedTab`),
+            recentlyClosed: t(`browsers.browsers.recentlyClosed`),
+        },
+        act: {
+            reload: () => act({ do: `reload`, id }),
+            duplicate: () => act({ do: `open`, url: listed.url }),
+            copyAddress: () => void writeClipboard(listed.url),
+            close: () => act({ do: `close`, id }),
+            closeOthers: () => closeAll(tabs.value.filter((other) => other.id !== id)),
+            closeRight: () => closeAll(tabs.value.slice(at + 1)),
+            reopen: (closed) => act(closed === undefined ? { do: `reopen` } : { do: `reopen`, id: Number(closed) }),
+        },
+    });
+};
+const switchable = computed(() =>
+    pages.value
+        .filter((other) => !other.active && other.url !== ``)
+        .map((other) => ({ session: ``, pageId: other.id, url: other.url, title: other.title, favicon: other.favicon })),
+);
+
+const step = (verb: `back` | `forward` | `reload` | `stop`): void => {
+    if (active.value !== undefined) {
+        act({ do: verb, id: active.value.id });
+    }
+};
+
+/* THE KEYBOARD, while this page has it; a web page's own keys are heard by the app, which asks here for the address bar. */
+const SHOWS = {
+    address: () => omnibox.value?.focus(),
+    history: () => library.open(),
+    star: () => void star.value?.toggle(),
+    bookmarksBar: toggleBookmarksBar,
+    window: () => void host.newWindow(),
+} as const;
+const root = useTemplateRef<HTMLElement>(`root`);
+const onKey = (event: KeyboardEvent): void => {
+    // Its own parts, and what it stands in: a press on empty space leaves the keyboard with the shell around it.
+    const { target } = event;
+    const here = target instanceof Node && root.value !== null && (root.value.contains(target) || target.contains(root.value));
+    const pressed = here && state.value !== undefined ? pressedOf(event, state.value) : undefined;
+    if (pressed === undefined) {
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (`act` in pressed) {
+        act(pressed.act);
+    } else {
+        SHOWS[pressed.show]();
+    }
+};
+
+/* THE MENU. */
+const menuOpen = ref(false);
+const menuTrigger = useTemplateRef<HTMLElement>(`menuTrigger`);
+// Unknown until the app has said, and drawn as nothing until then.
+const isDefault = ref(true);
+const readDefault = async (): Promise<void> => {
+    isDefault.value = await host.isDefault();
+};
+watch(menuOpen, (open) => {
+    if (open) {
+        void readDefault();
+    }
+});
+const defaultFailed = ref<string>();
+const makeDefault = async (): Promise<void> => {
+    defaultFailed.value = undefined;
+    try {
+        await host.makeDefault();
+        menuOpen.value = false;
+    } catch (error) {
+        defaultFailed.value = errorMessage(error);
+    }
+};
+const fromMenu = (verb: () => void): void => {
+    menuOpen.value = false;
+    verb();
+};
+const MENU_ROW = `flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5`;
+
+let stops: readonly (() => void)[] = [];
+onMounted(async () => {
+    stops = [host.onState(hear), host.onAddress(() => omnibox.value?.focus())];
+    window.addEventListener(`keydown`, onKey, true);
+    hear(await host.state());
+});
+onBeforeUnmount(() => {
+    window.removeEventListener(`keydown`, onKey, true);
+    stops.forEach((stop) => stop());
+});
+</script>
+
+<template>
+    <div ref="root" class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card">
+        <!-- The strip is the window's title bar where the browser is all there is in it (controlsReserve.ts). -->
+        <div data-window-bar class="flex h-(--bar-height) shrink-0 items-end bg-canvas pt-1">
+            <LiveTabStrip
+                class="min-w-0 flex-1"
+                :tabs="strip"
+                :active-id="active === undefined ? undefined : String(active.id)"
+                :launcher="false"
+                :menu-of="menuOf"
+                @pick="(tab) => act({ do: `select`, id: idOf(tab) })"
+                @close="(tab) => act({ do: `close`, id: idOf(tab) })"
+                @quick-open="act({ do: `open` })"
+                @move="(tab, to) => act({ do: `move`, id: idOf(tab), to })"
+            />
+        </div>
+
+        <div class="view-header flex h-10 shrink-0 items-center gap-0.5 px-2">
+            <!-- `title`, not the kit's tooltip: the system draws it over the web page, which nothing of this page's can be. -->
+            <button
+                type="button"
+                :class="ui.iconButton({ size: `md`, round: true })"
+                :disabled="active?.back !== true"
+                :aria-label="t(`browsers.browsers.back`)"
+                :title="t(`browsers.browsers.back`)"
+                @click="step(`back`)"
+            >
+                <Icon name="arrow-left" class="text-xs" />
+            </button>
+            <button
+                type="button"
+                :class="ui.iconButton({ size: `md`, round: true })"
+                :disabled="active?.forward !== true"
+                :aria-label="t(`browsers.browsers.forward`)"
+                :title="t(`browsers.browsers.forward`)"
+                @click="step(`forward`)"
+            >
+                <Icon name="arrow-right" class="text-xs" />
+            </button>
+            <button
+                type="button"
+                :class="ui.iconButton({ size: `md`, round: true })"
+                :disabled="page === undefined"
+                :aria-label="active?.loading === true ? t(`ui.action.stop`) : t(`ui.action.reload`)"
+                :title="active?.loading === true ? t(`ui.action.stop`) : t(`ui.action.reload`)"
+                @click="step(active?.loading === true ? `stop` : `reload`)"
+            >
+                <Icon :name="active?.loading === true ? `times` : `refresh`" class="text-xs" />
+            </button>
+
+            <Omnibox
+                ref="omnibox"
+                editable
+                :value="active?.url ?? ``"
+                :page="page"
+                :placeholder="t(`browsers.browsers.addressPlaceholder`)"
+                :engine="engine.engine.value"
+                :tabs="switchable"
+                :marks="marks"
+                :offering="false"
+                class="mx-1.5 flex-1"
+                @submit="(url) => go(url, false)"
+                @switch-tab="(tab) => act({ do: `select`, id: Number(tab.pageId) })"
+                @cancel="host.focusPage()"
+            >
+                <template #end>
+                    <BrowserAgents ref="agents" :host="host" :url="page?.url" :menu="menuTrigger ?? undefined" />
+                    <BookmarkStar ref="star" :page="page" />
+                </template>
+            </Omnibox>
+
+            <button
+                ref="menuTrigger"
+                type="button"
+                :class="ui.iconButton({ on: menuOpen, size: `md`, round: true })"
+                aria-haspopup="menu"
+                :aria-expanded="menuOpen"
+                :aria-label="t(`browsers.browsers.more`)"
+                :title="menuOpen ? undefined : t(`browsers.browsers.more`)"
+                @click="menuOpen = !menuOpen"
+            >
+                <Icon name="ellipsis" class="rotate-90 text-xs" />
+            </button>
+            <AnchoredOverlay v-model="menuOpen" :anchor="menuTrigger ?? undefined" side="bottom" cross="end">
+                <div class="flex w-60 flex-col gap-0.5 p-1">
+                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => act({ do: `open` }))">
+                        <Icon name="plus" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`browsers.browsers.newTab`) }}</span>
+                    </button>
+                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.newWindow())">
+                        <Icon name="browsers" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.newWindow`) }}</span>
+                    </button>
+                    <LibraryMenuItems :library="library" @done="menuOpen = false" />
+                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => agents?.open())">
+                        <Icon name="robot" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.agents`) }}</span>
+                    </button>
+                    <button v-if="!isDefault" type="button" :class="MENU_ROW" @click="makeDefault">
+                        <Icon name="globe" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.makeDefault`) }}</span>
+                    </button>
+                    <p v-if="defaultFailed" class="px-2 pb-1 text-2xs text-danger" role="alert">{{ defaultFailed }}</p>
+                </div>
+            </AnchoredOverlay>
+        </div>
+        <BookmarksBar v-if="bookmarksBarShown" @open="go" />
+
+        <div ref="stage" class="relative min-h-0 flex-1 overflow-hidden bg-canvas">
+            <BrowserLibrary v-if="library.shown.value" v-model:mode="library.mode.value" @open="library.pick" @close="library.close" />
+            <LocalNewTab v-else-if="state !== undefined && page === undefined" @open="go" />
+            <EmptyState v-else-if="active?.crashed" class="absolute inset-0" :title="t(`local.browser.crashed`)">
+                <template #actions>
+                    <Button size="small" tier="accent" :label="t(`ui.action.reload`)" @click="step(`reload`)" />
+                </template>
+            </EmptyState>
+            <img v-if="still" :src="still" alt="" class="pointer-events-none absolute inset-0 size-full object-cover object-left-top" />
+        </div>
+    </div>
+</template>

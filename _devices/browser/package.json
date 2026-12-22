@@ -17,6 +17,17 @@
         "registry": "https://registry.npmjs.org/"
     },
     "exports": {
+        "./actions": {
+            "types": "./dist/actions.d.ts",
+            "import": {
+                "@intentic/src": "./src/actions.ts",
+                "default": "./dist/actions.js"
+            },
+            "require": {
+                "@intentic/src": "./src/actions.ts",
+                "default": "./dist/actions.js"
+            }
+        },
         "./in-page": {
             "types": "./dist/in-page/index.d.ts",
             "import": {

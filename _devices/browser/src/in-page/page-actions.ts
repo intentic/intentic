@@ -15,11 +15,10 @@ declare global {
     interface Window {
         // The refs collectPage minted, by their number.
         intenticPageRefs?: Element[];
-        // The element the extension's describeRef pinned for the action the person was asked about.
+        // The element describeRef (describing.ts) pinned for the action the person was asked about.
         intenticPinned?: { readonly pin: string; readonly el: Element } | undefined;
         // Every field this document has shown as a password input, which collectPage remembers and checkField (typing.ts)
-        // and the extension's describeRef read: a "show password" button turns one into a text input still holding the
-        // password.
+        // and describeRef read: a "show password" button turns one into a text input still holding the password.
         intenticSecretFields?: WeakSet<Element>;
     }
 }

@@ -56,7 +56,14 @@ const UNHURRIED = new Set([
     `providers.models`,
 ]);
 
-export const unhurried = (request: Request): boolean => UNHURRIED.has(sandboxRouteFor(request.method, new URL(request.url).pathname)?.name ?? ``);
+// Where a harness on this computer calls the browser's tools (host-agents' browser/server.ts): its own bearer, which no
+// window's page holds, and a call may wait on the person's answer to a card.
+export const AGENTS_BROWSER_PATH = `/agents/browser`;
+
+export const unhurried = (request: Request): boolean => {
+    const { pathname } = new URL(request.url);
+    return pathname === AGENTS_BROWSER_PATH || UNHURRIED.has(sandboxRouteFor(request.method, pathname)?.name ?? ``);
+};
 
 const HEALTH = `GET /health` satisfies RawRouteKey;
 // The one route answered on a ticket rather than the bearer: an element streaming a recording (media.ts).
@@ -187,40 +194,45 @@ export const createLocalFilesServer = (deps: ServerDeps): LocalFilesServer => {
         return handler;
     };
 
+    const forWindow = async (request: Request, url: URL): Promise<Response> => {
+        const origin = request.headers.get(`origin`);
+        const handedTo = origin !== null && !deps.origins.has(origin) && deps.grants.handoffOrigins().has(origin);
+        if (origin !== null && !deps.origins.has(origin) && !handedTo) {
+            return json({ error: `not this app's page` }, 403);
+        }
+        const cors = corsFor(origin);
+        if (request.method === `OPTIONS`) {
+            return preflightAnswer(request, cors, handedTo ? HANDOFF_METHODS : `GET, POST, PUT, DELETE, OPTIONS`);
+        }
+        const open = await bearerless(deps, tickets, request, url);
+        if (open !== undefined) {
+            return withHeaders(open, cors);
+        }
+        const token = bearerOf(request);
+        const grant = token === undefined ? undefined : deps.grants.byToken(token);
+        if (grant === undefined) {
+            return withHeaders(json({ error: `this window no longer has that folder open` }, 401), cors);
+        }
+        const refused = refusalFor(grant, request, url, deps.origins);
+        if (refused !== undefined) {
+            return withHeaders(json({ error: refused }, 403), cors);
+        }
+        try {
+            return withHeaders(await handlerFor(grant)(request, url), cors);
+        } catch (error) {
+            deps.log(`${request.method} ${url.pathname} failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+            return withHeaders(json({ error: `internal` }, 500), cors);
+        }
+    };
+
     return {
         fetch: async (request, port) => {
             const url = new URL(request.url);
             if (!HOSTS.some((host) => request.headers.get(`host`) === `${host}:${port}`)) {
                 return json({ error: `wrong host` }, 421);
             }
-            const origin = request.headers.get(`origin`);
-            const handedTo = origin !== null && !deps.origins.has(origin) && deps.grants.handoffOrigins().has(origin);
-            if (origin !== null && !deps.origins.has(origin) && !handedTo) {
-                return json({ error: `not this app's page` }, 403);
-            }
-            const cors = corsFor(origin);
-            if (request.method === `OPTIONS`) {
-                return preflightAnswer(request, cors, handedTo ? HANDOFF_METHODS : `GET, POST, PUT, DELETE, OPTIONS`);
-            }
-            const open = await bearerless(deps, tickets, request, url);
-            if (open !== undefined) {
-                return withHeaders(open, cors);
-            }
-            const token = bearerOf(request);
-            const grant = token === undefined ? undefined : deps.grants.byToken(token);
-            if (grant === undefined) {
-                return withHeaders(json({ error: `this window no longer has that folder open` }, 401), cors);
-            }
-            const refused = refusalFor(grant, request, url, deps.origins);
-            if (refused !== undefined) {
-                return withHeaders(json({ error: refused }, 403), cors);
-            }
-            try {
-                return withHeaders(await handlerFor(grant)(request, url), cors);
-            } catch (error) {
-                deps.log(`${request.method} ${url.pathname} failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
-                return withHeaders(json({ error: `internal` }, 500), cors);
-            }
+            const agents = url.pathname === AGENTS_BROWSER_PATH ? deps.context.agents?.browser : undefined;
+            return agents === undefined ? forWindow(request, url) : agents(request);
         },
         forget: async (grant) => {
             handlers.delete(keyOf(grant));

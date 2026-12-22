@@ -1,0 +1,28 @@
+[package]
+name = "intentic-terminals"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "A shell on a pseudo-terminal, its screen and the hub its viewers sit at: the one copy remoted and the desktop app share."
+
+[lib]
+name = "terminals"
+
+# No socket, no server and no TLS here: remoted carries a terminal over its uplink, the desktop app over its own pages'
+# IPC (_editor/desktop-app/src-tauri/src/terminals.rs), and each brings its own.
+[dependencies]
+anyhow = "1"
+bytes = "1"
+log = "0.4"
+# ConPTY on Windows, openpty on Unix (wezterm's, MIT).
+portable-pty = "0.9"
+tokio = { version = "1", features = ["macros", "process", "rt", "sync", "time"] }
+# Each terminal's screen as a terminal would hold it, for the snapshot a viewer joining or catching up is drawn from.
+vt100 = "0.16"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full", "test-util"] }

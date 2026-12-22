@@ -24,11 +24,14 @@ import type {
 } from "../src/desktop";
 import { ACCOUNT, PLAN, TOKENS } from "./devAccount";
 import { agentsVerb } from "./devAgents";
+import { browserVerb } from "./devBrowser";
 import { followCopy } from "./devCopy";
+import { foundAt } from "./devFound";
 import { keyringVerb } from "./devKeyring";
 import { CHECK_CANT_RUN, CHECK_NEEDS_SETUP, CHECK_READY, CHECK_UNKNOWN } from "./devOnboarding";
 import { choosePicker, PICKER_CASES, pickVerb } from "./devPicker";
 import { handedSetupAnswer } from "./devSetup";
+import { terminalVerb } from "./devTerminal";
 
 // Dev-server-only Tauri IPC fixtures let the real host/store run in a plain browser; production builds exclude this module.
 // ?machine=fresh|host|setup chooses the PC; ?sandbox=creating|docker|waiting|failed|behind drives folder setup and first copy.
@@ -81,57 +84,6 @@ const recents: LocalRecent[] = [
     { path: `${HOME}\\code\\shop`, folder: true, openedAt: NOW_S - 26 * 3600, exists: true, sandbox: true },
     { path: `${HOME}\\Desktop\\old-notes`, folder: true, openedAt: NOW_S - 9 * 86_400, exists: false, sandbox: false },
 ];
-
-// What this computer's AI tools say (src-tauri/src/found.rs): on a first launch, Claude Code and Codex signed in, and
-// the folders their histories and the editors name, one of them in a WSL distro and one with a sandbox already.
-const FOUND: LocalFound = {
-    providers: [
-        { provider: `claude`, tools: [`claude-code`], email: `ada@example.com`, plan: `max`, wsl: null },
-        { provider: `codex`, tools: [`codex`, `hermes`], email: `ada@example.com`, plan: `plus`, wsl: `Ubuntu` },
-    ],
-    projects: [
-        {
-            path: `${HOME}\\code\\shop`,
-            shown: `${HOME}\\code\\shop`,
-            name: `shop`,
-            sources: [`claude-code`, `vscode`],
-            lastActive: NOW_S - 2 * 3600,
-            wsl: null,
-            git: true,
-            sandbox: true,
-        },
-        {
-            path: `\\\\wsl.localhost\\Ubuntu\\home\\ada\\api`,
-            shown: `/home/ada/api`,
-            name: `api`,
-            sources: [`codex`, `claude-code`],
-            lastActive: NOW_S - 5 * 3600,
-            wsl: `Ubuntu`,
-            git: true,
-            sandbox: false,
-        },
-        {
-            path: `${HOME}\\Documents\\thesis`,
-            shown: `${HOME}\\Documents\\thesis`,
-            name: `thesis`,
-            sources: [`claude-code`],
-            lastActive: NOW_S - 3 * 86_400,
-            wsl: null,
-            git: false,
-            sandbox: false,
-        },
-        {
-            path: `${HOME}\\IdeaProjects\\inventory`,
-            shown: `${HOME}\\IdeaProjects\\inventory`,
-            name: `inventory`,
-            sources: [`jetbrains`],
-            lastActive: NOW_S - 40 * 86_400,
-            wsl: null,
-            git: true,
-            sandbox: false,
-        },
-    ],
-};
 
 // The account's sandboxes as the workspace last listed them: one here, one in the cloud, one somebody shared.
 const SANDBOXES: LocalSandbox[] = [
@@ -639,7 +591,7 @@ const ANSWERS = new Map<string, (machine: Machine) => Answer>([
     [`home_facts`, (machine) => ({ accountSeen: signedIn(machine), lastFace: `home`, hostsSandboxes: signedIn(machine), homeFolder: `${HOME}\\intentic\\local` })],
     [`local_recents`, () => recents],
     // A first launch finds what is offered; a machine set up long ago is offered the same, under its recents.
-    [`found_on_machine`, () => FOUND],
+    [`found_on_machine`, () => foundAt(HOME)],
     [
         `local_roster`,
         (machine) => (signedIn(machine) ? { account: { email: `ada@example.com`, name: `Ada Lovelace` }, sandboxes: SANDBOXES } : { account: null, sandboxes: [] }),
@@ -697,6 +649,10 @@ const answer = (machine: Machine, command: string, args: InvokeArgs | undefined)
             state: `queued`,
         };
         return null;
+    }
+    const live = browserVerb(command, args) ?? terminalVerb(command, args);
+    if (live !== undefined) {
+        return live() as Answer;
     }
     const verb = pickVerb(command, args) ?? keyringVerb(command, args) ?? folderVerb(command, args) ?? onboardingVerb(machine, command, args) ?? agentsVerb(command);
     if (verb !== undefined) {

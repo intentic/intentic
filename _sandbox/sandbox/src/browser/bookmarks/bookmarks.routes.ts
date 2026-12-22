@@ -5,7 +5,7 @@ import type { Services } from "../../composition.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { sessionDir } from "../sessions/session-store.js";
 import { ANONYMOUS_BROWSER_SERVER } from "../tools/browser-servers.js";
-import { BookmarkRefusal } from "./bookmark-tree.js";
+import { BookmarkRefusal } from "@intentic/sandbox-contract/schemas/bookmark-tree";
 import { type BookmarksStore, bookmarksStore } from "./bookmarks-store.js";
 import { readChromiumBookmarks } from "./chromium-bookmarks.js";
 

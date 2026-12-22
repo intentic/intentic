@@ -34,6 +34,8 @@ pub struct Card {
     pub unsaved: usize,
     /// Agent turns running on this computer: they stop with the app.
     pub agents: usize,
+    /// Terminals on this computer running something: it ends with the app, and is nothing a quit could wait for.
+    pub terminals: usize,
     /// Work under way, in the order it is named.
     pub work: Vec<Work>,
     /// A setup is moving this PC's sandboxes between engines, and a quit stops the move.
@@ -77,18 +79,24 @@ impl Card {
 
     /// Anything to ask at all.
     pub fn asks(&self) -> bool {
-        self.from_close || self.unsaved > 0 || self.busy() || self.sandboxes == Sandboxes::Ask
+        self.from_close
+            || self.unsaved > 0
+            || self.terminals > 0
+            || self.busy()
+            || self.sandboxes == Sandboxes::Ask
     }
 
     /// Whether "always do this" may retire the question about work under way: never over what a quit loses.
     pub fn remembers_busy(&self) -> bool {
-        self.busy() && self.unsaved == 0 && !self.moving
+        self.busy() && self.unsaved == 0 && self.terminals == 0 && !self.moving
     }
 
     /// The sandboxes question waits for a quit that has nothing else to ask: beside work under way it would be a second
     /// decision on the card. Until then a quit does what the unchosen setting does, which is keep them running.
     fn settled(mut self) -> Card {
-        if self.sandboxes == Sandboxes::Ask && (self.busy() || self.unsaved > 0) {
+        if self.sandboxes == Sandboxes::Ask
+            && (self.busy() || self.unsaved > 0 || self.terminals > 0)
+        {
             self.sandboxes = Sandboxes::Keep;
         }
         self
@@ -264,6 +272,7 @@ fn gather(app: &AppHandle, from_close: bool) -> Card {
         from_close,
         unsaved: super::unsaved::unsaved_windows(),
         agents: crate::host_agents::running(),
+        terminals: crate::terminals::running(app),
         work: work_of(&runs, crate::project::busy()),
         moving: !super::quit::moves_stopped(&runs, crate::scripts::moving).is_empty(),
         sandboxes: sandboxes_now(app),
@@ -323,7 +332,7 @@ pub fn ask(app: &AppHandle, from_close: bool, code: i32) -> bool {
 fn fall_back(app: &AppHandle, card: &Card, code: i32) {
     if card.from_close {
         super::close::hide_faces(app);
-    } else if card.unsaved == 0 && !card.moving {
+    } else if card.unsaved == 0 && card.terminals == 0 && !card.moving {
         let choice = if card.busy() {
             Choice::Wait
         } else {
@@ -508,6 +517,13 @@ mod tests {
         };
         assert_eq!(decide(&quiet, None, false), Decision::Go);
         assert_eq!(decide(&quiet, Some(QuitBusy::Wait), false), Decision::Go);
+        // A program in a terminal ends with the app: asked about, though it is nothing to wait for.
+        let running = Card {
+            terminals: 1,
+            ..quiet.clone()
+        };
+        assert_eq!(decide(&running, None, false), Decision::Ask);
+        assert!(!running.busy());
         // The × always asks: it is the question whose answer decides.
         let close = Card {
             from_close: true,
@@ -538,6 +554,14 @@ mod tests {
             ..busy()
         };
         assert_eq!(decide(&losing, Some(QuitBusy::Now), false), Decision::Ask);
+        let in_a_terminal = Card {
+            terminals: 1,
+            ..busy()
+        };
+        assert_eq!(
+            decide(&in_a_terminal, Some(QuitBusy::Now), false),
+            Decision::Ask
+        );
         let moving = Card {
             moving: true,
             ..busy()
@@ -617,6 +641,7 @@ mod tests {
                 "fromClose": true,
                 "unsaved": 0,
                 "agents": 0,
+                "terminals": 0,
                 "work": [{ "kind": "update", "sandbox": "work" }, { "kind": "setup" }],
                 "moving": false,
                 "sandboxes": "ask",

@@ -96,7 +96,8 @@ compare_scripts() {
 # and every link in the table in _editor/desktop-app/README.md is dead.
 compare_desktop_entry() {
     local label="$1" root="$2" entry
-    entry="$(find "$root" -type f -name '*.desktop' -print -quit)"
+    # The app's own entry, not Intentic Browser's (check_browser_entry).
+    entry="$(find "$root" -type f -name '*.desktop' ! -name intentic-browser.desktop -print -quit)"
     if [ -z "$entry" ]; then
         fail "$label: no .desktop entry in the payload"
         return
@@ -113,6 +114,22 @@ compare_desktop_entry() {
         echo "  ✓ $label: $(basename "$entry") passes the url to the app (%u)"
     else
         fail "$label: $(basename "$entry") has no %u in Exec — the OS would start the app without the link"
+    fi
+}
+
+# Intentic Browser's entry, the packages' second (src-tauri/linux/intentic-browser.desktop): its icon travels with it, it
+# opens the browser, and it lists no web link, since a desktop may make a program that does the default browser unasked.
+check_browser_entry() {
+    local label="$1" root="$2" entry
+    entry="$root/usr/share/applications/intentic-browser.desktop"
+    if [ ! -f "$entry" ] || ! grep -q '^Exec=intentic-desktop --browser %u$' "$entry"; then
+        fail "$label: no Intentic Browser entry that opens the browser"
+    elif [ ! -f "$root/usr/share/icons/hicolor/256x256/apps/intentic-browser.png" ]; then
+        fail "$label: Intentic Browser has no icon"
+    elif grep -q '^MimeType=' "$entry"; then
+        fail "$label: Intentic Browser lists types, so installing it could take a person's default browser"
+    else
+        echo "  ✓ $label: Intentic Browser has an entry and an icon of its own"
     fi
 }
 
@@ -178,6 +195,7 @@ check_deb() {
     dpkg-deb --fsys-tarfile "$deb" | tar -x -C "$out"
     compare_scripts "deb" "$out"
     compare_desktop_entry "deb" "$out"
+    check_browser_entry "deb" "$out"
     check_ic "deb" "$out" intentic-ic intentic-files
     check_sidecar_runs "deb" "$out"
     check_glibc_floor "deb" "$out" "$deb"
@@ -195,6 +213,7 @@ check_rpm() {
     rpm2archive -n <"$rpm" | tar -x -C "$out"
     compare_scripts "rpm" "$out"
     compare_desktop_entry "rpm" "$out"
+    check_browser_entry "rpm" "$out"
     check_ic "rpm" "$out" intentic-ic intentic-files
     check_sidecar_runs "rpm" "$out"
     check_glibc_floor "rpm" "$out" "$rpm"
@@ -255,6 +274,12 @@ check_nsis() {
         fail "nsis: intentic_explorer_menu.dll did not ship"
     else
         echo "  ✓ nsis: explorer menu DLL present"
+    fi
+    # Intentic Browser's icon, which its Start menu shortcut and its taskbar button name by path (installer-hooks.nsh).
+    if [ -z "$(find "$out" -maxdepth 2 -type f -name browser.ico -print -quit)" ]; then
+        fail "nsis: browser.ico did not ship, so Intentic Browser's shortcut has no icon"
+    else
+        echo "  ✓ nsis: browser.ico present"
     fi
     # `intentic .` in a terminal: the two launchers in bin/ (tauri.windows.conf.json), the folder the installer's hooks
     # put on the user's PATH. Missing, the hooks still add the folder and the command is not there.

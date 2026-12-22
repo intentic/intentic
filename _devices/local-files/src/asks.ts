@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AnswerMessage, AskVerb, ControlEvent } from "./control.js";
+import type { AnswerMessage, AppAsk, ControlEvent } from "./control.js";
 
 // What this process asks of the app that started it, over the control channel: one `ask` line out, one `answer` line
 // back with the same id. The app does what only a program the user runs should do, such as moving an entry to the
@@ -10,13 +10,20 @@ import type { AnswerMessage, AskVerb, ControlEvent } from "./control.js";
 // move, short enough that the window asking is not left waiting on an app that will never answer.
 export const ASK_TIMEOUT_MS = 120_000;
 
-// Why an ask ended with no answer, in words the window can show. The app may still be at it, and whatever it does
-// reaches the window as any change on disk does, so neither says the move did not happen.
-export const NO_ANSWER = `The app hasn't said whether this went to the Trash. It may still go there; the folder will show it if it does.`;
-export const APP_GONE = `The app stopped before saying whether this went to the Trash. Look in the folder to see where it is.`;
+// Why an ask ended with no answer, in words its asker can show. The app may still be at it, and whatever it does to a
+// file reaches the window as any change on disk does, so neither says the move did not happen.
+export const NO_ANSWER: Readonly<Record<AppAsk[`verb`], string>> = {
+    trash: `The app hasn't said whether this went to the Trash. It may still go there; the folder will show it if it does.`,
+    browser: `Intentic Browser did not answer. It may still do what was asked: look at the page before asking again.`,
+};
+export const APP_GONE: Readonly<Record<AppAsk[`verb`], string>> = {
+    trash: `The app stopped before saying whether this went to the Trash. Look in the folder to see where it is.`,
+    browser: `The app closed, and Intentic Browser with it.`,
+};
 
 interface Pending {
-    readonly resolve: () => void;
+    readonly verb: AppAsk[`verb`];
+    readonly resolve: (body: unknown) => void;
     readonly reject: (error: Error) => void;
     readonly timer: ReturnType<typeof setTimeout>;
 }
@@ -29,13 +36,13 @@ export class Asks {
         private readonly timeoutMs = ASK_TIMEOUT_MS,
     ) {}
 
-    // Settles once the app has done it, and rejects with the app's own words when it could not.
-    ask(verb: AskVerb, path: string): Promise<void> {
+    // Settles with what the app answered once it has done it, and rejects with the app's own words when it could not.
+    ask(what: AppAsk): Promise<unknown> {
         const id = randomUUID();
-        const { promise, resolve, reject } = Promise.withResolvers<void>();
-        const timer = setTimeout(() => this.#settle(id, new Error(NO_ANSWER)), this.timeoutMs);
-        this.#pending.set(id, { resolve, reject, timer });
-        this.say({ event: `ask`, id, verb, path });
+        const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+        const timer = setTimeout(() => this.#settle(id, new Error(NO_ANSWER[what.verb])), this.timeoutMs);
+        this.#pending.set(id, { verb: what.verb, resolve, reject, timer });
+        this.say({ event: `ask`, id, ...what });
         return promise;
     }
 
@@ -44,19 +51,19 @@ export class Asks {
         if (!this.#pending.has(message.id)) {
             return false;
         }
-        this.#settle(message.id, message.ok ? undefined : new Error(message.error ?? `The app couldn't do that.`));
+        this.#settle(message.id, message.ok ? undefined : new Error(message.error ?? `The app couldn't do that.`), message.body);
         return true;
     }
 
     // Ends every open ask, when nothing can answer them any more.
     close(): void {
         // Settling deletes the entry, which a Map's own iteration allows.
-        for (const id of this.#pending.keys()) {
-            this.#settle(id, new Error(APP_GONE));
+        for (const [id, { verb }] of this.#pending) {
+            this.#settle(id, new Error(APP_GONE[verb]));
         }
     }
 
-    #settle(id: string, failure: Error | undefined): void {
+    #settle(id: string, failure: Error | undefined, body?: unknown): void {
         const pending = this.#pending.get(id);
         if (pending === undefined) {
             return;
@@ -64,7 +71,7 @@ export class Asks {
         this.#pending.delete(id);
         clearTimeout(pending.timer);
         if (failure === undefined) {
-            pending.resolve();
+            pending.resolve(body);
         } else {
             pending.reject(failure);
         }

@@ -9,7 +9,7 @@
      menu, whose rows the caller gives; and a tab is dragged along its own window's run to a new place. What a tab IS
      stays the caller's: this draws, it decides nothing. -->
 <script setup lang="ts">
-import { ContextMenu, Icon, ui, useDevice, vMiddleclick } from "@intentic/ui";
+import { ContextMenu, Icon, type TooltipValue, ui, useDevice, vMiddleclick } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
@@ -119,6 +119,13 @@ const close = (tab: StripTab): void => {
 };
 
 const items = computed(() => stripItems(tabs));
+
+const hoverOf = ({ label, note, brief }: StripTab): TooltipValue => {
+    if (note === undefined || note === ``) {
+        return undefined;
+    }
+    return brief === true ? label : { title: label, note };
+};
 
 // ===== The tab's own menu =====
 
@@ -315,9 +322,7 @@ const carrying = (id: string): boolean => carry.value?.ids !== undefined && carr
                             role="tab"
                             :aria-selected="item.tab.id === activeId"
                             class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch rounded-t-lg pl-3 pr-1 text-left text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 @max-[4.5rem]:justify-center @max-[4.5rem]:px-0"
-                            v-tooltip.bottom="
-                                item.tab.note === undefined || item.tab.note === `` ? undefined : { title: item.tab.label, note: item.tab.note }
-                            "
+                            v-tooltip.bottom="hoverOf(item.tab)"
                             @click="emit('pick', item.tab)"
                         >
                             <!-- Squeezed, a tab gives up what a browser's does: the selected one its glyph and then its title, keeping
@@ -348,6 +353,13 @@ const carrying = (id: string): boolean => carry.value?.ids !== undefined && carr
                             role="img"
                             :aria-label="t(`browsers.tools.recording`)"
                             v-tooltip.bottom="t(`browsers.tools.recording`)"
+                        />
+                        <Icon
+                            v-if="item.tab.agent === true"
+                            name="robot"
+                            class="shrink-0 text-3xs text-muted @max-[6.5rem]:hidden"
+                            role="img"
+                            :aria-label="t(`browsers.browsers.agentTab`)"
                         />
                         <!-- Playing or muted: the speaker says which, and pressing it turns the sound off or back on. -->
                         <button

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { t } from "@intentic/ui/i18n";
 
 // THE LINK CARD'S STRIP, IN THE READER'S WORDS (src-tauri/src/windows/link_card.rs builds the card, LinkCard.vue draws
-// the strip). On Intentic OS's screen a web link opens in the docked sandbox's own browser (src-tauri/src/shell/browser.rs)
+// the strip). On Intentic OS's screen a web link opens in the docked sandbox's own browser (src-tauri/src/shell/docked_browser.rs)
 // and, while it cannot, or for the app's own sign-in, on a card of the app's own, a quick peek: this strip over the page,
 // saying what the page is and where, with Back, Open in browser while a sandbox is docked, and Close. The page under it is
 // another webview, remote and granted nothing; the strip only hears about it from the app. Pure but for the one call.

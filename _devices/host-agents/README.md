@@ -10,6 +10,8 @@ flowchart LR
     host --> record["~/.intentic/host-agents<br/>one file per conversation"]
     host --> engines["~/.intentic/engines/host-agents<br/>harnesses fetched once,<br/>and the Bun that fetches them"]
     reading["acp-events<br/>the daemon's own reading"] --> host
+    harness -->|"MCP on loopback<br/>a bearer per conversation"| host
+    host -->|"ask: open, run a script, …"| browser["Intentic Browser<br/>in the desktop app"]
 ```
 
 - **What it is for.** A reader whose sandbox is broken, whose machine cannot run one, or who wants their own harness
@@ -37,6 +39,15 @@ flowchart LR
   own allow rules still apply, as they do in the reader's terminal: one that allow-lists its shell asks nothing before
   running it (measured 2026-11-24 with Claude Code: a file written with no card, a web fetch outside its list asked
   about).
+- **The person's browser, by the person's leave** (2026-12-22, [`src/browser/`](src/browser),
+  [browser.md](../../docs/architecture/browser.md)). Each conversation's session is told of an MCP server at this
+  process, with a bearer of its own, whose tools open, read and work pages in Intentic Browser. A site is allowed on a
+  card in the conversation: once, for the conversation, or for good, which the app keeps. Money, passwords and deletion
+  are asked about every time. These tools ask for themselves, so a harness's own question about one is answered yes
+  (`asksItself`); every other call still gets its card. A card outlives the call that raised it, since a harness gives up
+  on a tool after a minute (Codex) or five: the agent is told to try again, and finds the answer waiting. A request that
+  carries an `Origin` is a web page's and is turned away. An agent inside a WSL distro has no browser: the distro's
+  loopback is not this computer's.
 - **A conversation works in its window's folder, where the folder is** (`place.ts`). On this computer's own side the
   harness is started directly. For a folder inside a WSL distro (`\\wsl.localhost\<distro>\…`) it is started inside
   that distro, where the reader's tools and that side's sign-in live. Either way it is started with the environment the
@@ -84,6 +95,8 @@ flowchart LR
 - [src/turn.ts](src/turn.ts) — one turn over a harness's connection: session, mode, model, prompt, permission and question cards.
 - [src/turns.ts](src/turns.ts) — a turn's life in its conversation: started, followed for its card, settled into the record.
 - [src/place.ts](src/place.ts) — the two sides of a computer, and the login environment a harness is started with.
+- [src/browser/consent.ts](src/browser/consent.ts) — what an agent may do in the person's browser, and how it is asked.
+- [src/browser/tools.ts](src/browser/tools.ts) — the browser tools themselves, over the scripts of [browser](../browser).
 - [src/engines.ts](src/engines.ts) — how a harness is found in a place, and fetching its adapter.
 - [src/bun.ts](src/bun.ts) — the Bun that fetches an adapter on this computer's own side, and its pins.
 - [src/sign-in.ts](src/sign-in.ts) — the harness's own sign-in, run for a card that only waits.

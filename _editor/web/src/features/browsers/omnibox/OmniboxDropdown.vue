@@ -71,6 +71,7 @@ const partsOf = (row: OmniboxRow): RowParts => {
     <div
         :id="listId"
         role="listbox"
+        data-over-page
         :aria-label="t(`browsers.omnibox.suggestions`)"
         class="absolute inset-x-0 top-full z-40 mt-1 flex max-h-[min(28rem,60vh)] flex-col gap-px overflow-y-auto rounded-xl border border-line bg-card p-1 shadow-lg"
         @mousedown.prevent

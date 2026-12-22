@@ -9,7 +9,7 @@ import type { DockPlace, OsDock } from "./osDock";
 import { openThisComputerSpace, osShell } from "./osShell";
 
 /* A WEB LINK OPENED ANYWHERE ON INTENTIC OS (2026-12-08): a new tab in the docked sandbox's own browser, so the screen needs
-   no browser app of its own. The app hands every web link out of it to this page (its shell/browser.rs, the
+   no browser app of its own. The app hands every web link out of it to this page (its shell/docked_browser.rs, the
    `intentic-os-open-url` event), this page holding the dock and the session to that sandbox's daemon; this asks the daemon
    which app a web link opens in (`system.screenApps` `browser`, the dock's reading while it is fresh) and starts it on the
    address (`system.launchScreenApp` with `url`), which a running browser takes as a tab in its open window. The page claims
@@ -22,7 +22,7 @@ import { openThisComputerSpace, osShell } from "./osShell";
    A notice says why only where it helps: what the reader can change (let it open windows here) and a failure; the
    others only when the reader pressed Open in browser on the card, which would otherwise seem to do nothing. */
 
-// The event the app evaluates into the page (its shell/browser.rs `OPEN_EVENT`).
+// The event the app evaluates into the page (its shell/docked_browser.rs `OPEN_EVENT`).
 export const OS_OPEN_URL_EVENT = `intentic-os-open-url`;
 
 // What the app asks: a web page (the daemon takes no other, the contract's ScreenUrlSchema), and whether the reader
@@ -212,7 +212,7 @@ export function useOsLinks(dock: LinkDock, notify: (notice: Omit<NotificationInp
         if (asked === undefined) {
             return;
         }
-        // Taken: the app leaves the link to this page (its shell/browser.rs).
+        // Taken: the app leaves the link to this page (its shell/docked_browser.rs).
         event.preventDefault();
         const box = dock.box.value;
         void openInDockedBrowser(asked.url, seams).then((outcome) => {

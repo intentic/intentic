@@ -1,0 +1,118 @@
+//! The browser's own keys, pressed while a web page has the keyboard. The page is a webview of its own, so the app's page
+//! round it never hears them: the engine offers each press here first. Pure.
+
+/// The key of a press, as either engine names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    /// A letter, lower case, or a digit.
+    Char(char),
+    Tab,
+    PageUp,
+    PageDown,
+    Left,
+    Right,
+    F5,
+    F6,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Held {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chord {
+    NewTab,
+    NewWindow,
+    CloseTab,
+    ReopenTab,
+    Address,
+    Along(isize),
+    Nth(u8),
+    Back,
+    Forward,
+    Reload,
+}
+
+/// What a press asks of the browser, or nothing: then it is the page's.
+pub fn chord(key: Key, held: Held) -> Option<Chord> {
+    let Held { ctrl, shift, alt } = held;
+    Some(match (key, ctrl, shift, alt) {
+        (Key::Char('t'), true, false, false) => Chord::NewTab,
+        (Key::Char('t'), true, true, false) => Chord::ReopenTab,
+        (Key::Char('n'), true, false, false) => Chord::NewWindow,
+        (Key::Char('w'), true, false, false) => Chord::CloseTab,
+        (Key::Char('l'), true, false, false)
+        | (Key::Char('d'), false, false, true)
+        | (Key::F6, false, false, false) => Chord::Address,
+        (Key::Tab | Key::PageDown, true, false, false) => Chord::Along(1),
+        (Key::Tab, true, true, false) | (Key::PageUp, true, false, false) => Chord::Along(-1),
+        (Key::Char(digit @ '1'..='9'), true, false, false) => Chord::Nth(digit as u8 - b'0'),
+        (Key::Left, false, false, true) => Chord::Back,
+        (Key::Right, false, false, true) => Chord::Forward,
+        (Key::Char('r'), true, _, false) | (Key::F5, _, _, false) => Chord::Reload,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CTRL: Held = Held {
+        ctrl: true,
+        shift: false,
+        alt: false,
+    };
+    const CTRL_SHIFT: Held = Held {
+        ctrl: true,
+        shift: true,
+        alt: false,
+    };
+    const ALT: Held = Held {
+        ctrl: false,
+        shift: false,
+        alt: true,
+    };
+
+    #[test]
+    fn the_browsers_keys_are_taken_from_the_page() {
+        assert_eq!(chord(Key::Char('t'), CTRL), Some(Chord::NewTab));
+        assert_eq!(chord(Key::Char('t'), CTRL_SHIFT), Some(Chord::ReopenTab));
+        assert_eq!(chord(Key::Tab, CTRL_SHIFT), Some(Chord::Along(-1)));
+        assert_eq!(chord(Key::Char('9'), CTRL), Some(Chord::Nth(9)));
+        assert_eq!(chord(Key::Char('d'), ALT), Some(Chord::Address));
+        assert_eq!(chord(Key::F5, Held::default()), Some(Chord::Reload));
+    }
+
+    /// Typing, a page's own shortcuts, and AltGr (Ctrl+Alt on Windows, how Polish types ł and ą) stay the page's.
+    #[test]
+    fn everything_else_is_the_pages() {
+        for held in [
+            Held::default(),
+            Held {
+                shift: true,
+                ..Held::default()
+            },
+            Held {
+                ctrl: true,
+                shift: false,
+                alt: true,
+            },
+        ] {
+            for key in [
+                Key::Char('t'),
+                Key::Char('l'),
+                Key::Char('w'),
+                Key::Char('1'),
+            ] {
+                assert_eq!(chord(key, held), None, "{key:?} {held:?}");
+            }
+        }
+        for key in ['c', 'v', 'k', 's', 'b', 'f', '0'] {
+            assert_eq!(chord(Key::Char(key), CTRL), None, "{key}");
+        }
+    }
+}

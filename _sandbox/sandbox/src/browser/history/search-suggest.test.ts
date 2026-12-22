@@ -3,7 +3,8 @@ import { call } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import { browsingRoutes } from "./browsing.routes.js";
 import type { BrowsingStore } from "./browsing-store.js";
-import { parseSuggestions, searchSuggester } from "./search-suggest.js";
+import { parseSuggestions } from "@intentic/sandbox-contract/schemas/browsing";
+import { searchSuggester } from "./search-suggest.js";
 
 // The suggestion route over a faked network: what each engine is asked, what is made of its answer, and what a slow or
 // broken engine costs the address bar (nothing).

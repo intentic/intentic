@@ -35,8 +35,14 @@ export const ControlMessageSchema = z.discriminatedUnion(`op`, [
         expiresInMs: z.number().int().positive().optional(),
     }),
     z.object({ op: z.literal(`revoke`), token: TokenSchema }),
-    // The app's answer to an `ask`, by its id: done, or why not.
-    z.object({ op: z.literal(`answer`), id: z.string().min(1).max(128), ok: z.boolean(), error: z.string().max(2000).optional() }),
+    // The app's answer to an `ask`, by its id: done, with what it was asked for where that is something, or why not.
+    z.object({
+        op: z.literal(`answer`),
+        id: z.string().min(1).max(128),
+        ok: z.boolean(),
+        error: z.string().max(2000).optional(),
+        body: z.unknown().optional(),
+    }),
     // Fetch the office editor now, with no document open, so the first one opens without the wait.
     z.object({ op: z.literal(`prefetch-office`) }),
 ]);
@@ -44,8 +50,10 @@ export type ControlMessage = z.infer<typeof ControlMessageSchema>;
 export type AnswerMessage = Extract<ControlMessage, { readonly op: `answer` }>;
 
 // What this process asks the app to do: `trash` moves the entry at `path` (absolute, with no link in it) to the
-// system's Recycle Bin or Trash, which nothing but a program the user runs should do on their behalf.
-export type AskVerb = `trash`;
+// system's Recycle Bin or Trash, which nothing but a program the user runs should do on their behalf; `browser` is an
+// agent of this computer's in the app's own browser (host-agents' browser/app.ts says what `body` asks).
+export type AppAsk =
+    { readonly verb: `trash`; readonly path: string } | { readonly verb: `browser`; readonly body: Readonly<Record<string, unknown>> };
 
 // What this process tells the app. `granted` carries what the app shows (the folder served, the name) and `refused` why
 // a path could not be served. `ask` wants an `answer` line back with its id. `office` says where the editor's download
@@ -56,7 +64,7 @@ export type ControlEvent =
     | { readonly event: `granted`; readonly token: string; readonly root: string; readonly name: string; readonly file?: string | undefined }
     | { readonly event: `refused`; readonly token: string; readonly error: string }
     | { readonly event: `revoked`; readonly token: string }
-    | { readonly event: `ask`; readonly id: string; readonly verb: AskVerb; readonly path: string }
+    | ({ readonly event: `ask`; readonly id: string } & AppAsk)
     | { readonly event: `agents`; readonly running: number }
     | { readonly event: `office`; readonly state: `ready` }
     | { readonly event: `office`; readonly state: `failed`; readonly error: string };

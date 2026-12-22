@@ -533,6 +533,16 @@ fn put_identity(app: &AppHandle, window: &Window, identity: &Identity) {
     }
 }
 
+#[cfg(windows)]
+pub use taskbar_identity::Relaunch;
+
+/// `window`'s taskbar button under `id`, with what a pin of it runs, is called and wears.
+#[cfg(windows)]
+pub fn put_taskbar_id(window: &Window, id: &str, relaunch: &Relaunch) -> Result<(), String> {
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    taskbar_identity::put(hwnd, id, Some(relaunch)).map_err(|error| error.to_string())
+}
+
 #[cfg(not(windows))]
 fn put_identity(_app: &AppHandle, _window: &Window, _identity: &Identity) {}
 

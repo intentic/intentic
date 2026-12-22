@@ -1,0 +1,25 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "browser",
+    "description": "A window that is Intentic Browser and nothing else (src/browser.rs): the app's own small page round the web page in front, its tabs and its address bar. Local content, granted the browser's commands and no other of the app's: no folder, no device, no account. Named by WEBVIEW, never by window: each tab's page (`page-<id>`) is a webview of the same window, a stranger's page that must be granted nothing. No capability names a remote origin or a `page-` label, so a page reaches no command at all.",
+    "webviews": ["browser-*"],
+    "permissions": [
+        "core:default",
+        "allow-browser-state",
+        "allow-browser-act",
+        "allow-browser-place",
+        "allow-browser-picture",
+        "allow-browser-focus-page",
+        "allow-browser-history",
+        "allow-browser-forget",
+        "allow-browser-bookmarks",
+        "allow-browser-keep-bookmarks",
+        "allow-browser-suggest",
+        "allow-browser-window",
+        "allow-browser-agents",
+        "allow-browser-allow-agents",
+        "allow-browser-pause-agents",
+        "allow-browser-default",
+        "allow-browser-make-default"
+    ]
+}

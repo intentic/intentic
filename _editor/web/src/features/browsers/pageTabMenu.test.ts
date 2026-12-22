@@ -8,6 +8,7 @@ const words = {
     mute: `Mute tab`,
     unmute: `Unmute tab`,
     copyAddress: `Copy address`,
+    openInYours: `Open in your browser`,
     close: `Close tab`,
     closeOthers: `Close other tabs`,
     closeRight: `Close tabs to the right`,
@@ -47,6 +48,16 @@ describe(`a web page tab's own menu`, () => {
         expect(rows(tabMenu({ page: pages[1] ?? page(`b`), pages, closed: [], words, act: actions() }))).toBe(
             `Reload | Duplicate | Copy address | — | Close tab | Close other tabs | Close tabs to the right`,
         );
+    });
+
+    test(`offers a page of another computer's browser in the reader's own, and a new tab nowhere`, () => {
+        const act = { ...actions(), openInYours: () => act.calls.push(`yours`) };
+        const menu = tabMenu({ page: page(`a`), pages: [page(`a`)], closed: [], words, act });
+        expect(rows(menu)).toBe(`Reload | Duplicate | Copy address | Open in your browser | — | Close tab`);
+        run(menu, `Open in your browser`);
+        expect(act.calls).toEqual([`yours`]);
+        const blank = page(`a`, { url: `about:blank` });
+        expect(rows(tabMenu({ page: blank, pages: [blank], closed: [], words, act }))).toBe(`Reload | — | Close tab`);
     });
 
     test(`leaves out what would do nothing: no others to close, none to the right, nothing to copy or duplicate`, () => {

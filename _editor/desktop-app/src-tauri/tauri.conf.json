@@ -36,7 +36,9 @@
                 "desktopTemplate": "main.desktop",
                 "postRemoveScript": "linux/after-remove.sh",
                 "files": {
-                    "/usr/share/polkit-1/actions/dev.intentic.desktop.policy": "linux/dev.intentic.desktop.policy"
+                    "/usr/share/polkit-1/actions/dev.intentic.desktop.policy": "linux/dev.intentic.desktop.policy",
+                    "/usr/share/applications/intentic-browser.desktop": "linux/intentic-browser.desktop",
+                    "/usr/share/icons/hicolor/256x256/apps/intentic-browser.png": "icons/browser.png"
                 }
             },
             "rpm": {
@@ -45,7 +47,9 @@
                 "desktopTemplate": "main.desktop",
                 "postRemoveScript": "linux/after-remove.sh",
                 "files": {
-                    "/usr/share/polkit-1/actions/dev.intentic.desktop.policy": "linux/dev.intentic.desktop.policy"
+                    "/usr/share/polkit-1/actions/dev.intentic.desktop.policy": "linux/dev.intentic.desktop.policy",
+                    "/usr/share/applications/intentic-browser.desktop": "linux/intentic-browser.desktop",
+                    "/usr/share/icons/hicolor/256x256/apps/intentic-browser.png": "icons/browser.png"
                 }
             }
         },

@@ -3,7 +3,8 @@
     "bundle": {
         "resources": {
             "binaries/explorer-menu/*": "./",
-            "cli/*": "bin/"
+            "cli/*": "bin/",
+            "icons/browser.ico": "browser.ico"
         }
     }
 }

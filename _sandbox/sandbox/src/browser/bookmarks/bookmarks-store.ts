@@ -5,9 +5,9 @@ import { z } from "zod";
 import { stateRelPath } from "../../state-paths.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDirectory } from "../../store/open-document.js";
-import { BookmarkTree, mintBookmarkId } from "./bookmark-tree.js";
+import { BookmarkTree, mintBookmarkId } from "@intentic/sandbox-contract/schemas/bookmark-tree";
 
-// Each browser profile's bookmarks (bookmark-tree.ts), one file per profile beside the profiles themselves
+// Each browser profile's bookmarks (the contract's schemas/bookmark-tree.ts), one file per profile beside the profiles themselves
 // (`.intentic/local/browser/_bookmarks/`, an underscore no account's profile takes, as `_own` is). Loaded on first use,
 // seeded once from Chromium's own Bookmarks where the profile has one, and saved whole after every change, before the
 // change is answered: a tree is a few kilobytes, and a bookmark made is expected to be there. Every change is announced

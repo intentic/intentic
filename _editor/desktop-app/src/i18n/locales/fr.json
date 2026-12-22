@@ -93,7 +93,8 @@
         },
         "back": {
             "title": "Revenir",
-            "hint": "Enregistrez d'abord vos modifications."
+            "hint": "Enregistrez d'abord vos modifications.",
+            "hintTerminals": "Vos terminaux continuent de tourner."
         },
         "discard": {
             "title": "Quitter sans enregistrer",
@@ -104,6 +105,8 @@
             "unsavedThen": "Perdues si vous quittez maintenant.",
             "agents": "Un agent travaille | {count} agents travaillent",
             "agentsThen": "Il s'arrête si vous quittez maintenant. Vous pourrez le reprendre plus tard. | Ils s'arrêtent si vous quittez maintenant. Vous pourrez les reprendre plus tard.",
+            "terminals": "Un terminal exécute quelque chose | {count} terminaux exécutent quelque chose",
+            "terminalsThen": "Il s'arrête si vous quittez maintenant. | Ils s'arrêtent si vous quittez maintenant.",
             "moving": "Déplacement de vos sandboxes",
             "movingThen": "S'arrête si vous quittez maintenant. Vos sandboxes reviennent là où ils étaient à la prochaine configuration de cet ordinateur.",
             "setup": "Configuration d'un sandbox",

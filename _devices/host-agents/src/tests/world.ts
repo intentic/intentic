@@ -8,7 +8,7 @@ import { realSleep } from "@intentic/testing/bun";
 import { createHostAgents, type HostAgents } from "../host-agents.js";
 import type { HarnessSpec } from "../harnesses.js";
 import { nativePlace, type PlaceHost } from "../place.js";
-import type { HostFolder } from "../state.js";
+import type { HostAgentsOptions, HostFolder } from "../state.js";
 
 // A computer for one test: a home for the conversations, a folder a window shows, and one harness, the fake one
 // (__fixtures__/fake-harness.ts), started as a real process the way an installed harness is.
@@ -45,7 +45,7 @@ export interface World {
     readonly dispose: () => Promise<void>;
 }
 
-export const world = async (harness: HarnessSpec = fakeHarness(), installed = true): Promise<World> => {
+export const world = async (harness: HarnessSpec = fakeHarness(), installed = true, browser?: HostAgentsOptions[`browser`]): Promise<World> => {
     const home = await mkdtemp(join(tmpdir(), `host-agents-home-`));
     const root = await realpath(await mkdtemp(join(tmpdir(), `host-agents-folder-`)));
     const native = nativePlace();
@@ -56,6 +56,7 @@ export const world = async (harness: HarnessSpec = fakeHarness(), installed = tr
             log: (line) => (process.env[`HOST_AGENTS_TEST_LOG`] === undefined ? undefined : console.error(line)),
             harnesses: [harness],
             hostFor: () => host,
+            browser,
         });
     let agents = started();
     return {

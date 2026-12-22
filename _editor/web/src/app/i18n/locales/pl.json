@@ -1487,6 +1487,7 @@
             "reopenClosedTab": "Otwórz ponownie zamkniętą kartę",
             "recentlyClosed": "Ostatnio zamknięte",
             "copyTabAddress": "Kopiuj adres",
+            "openInYourBrowser": "Otwórz w swojej przeglądarce",
             "playingAudio": "Odtwarza dźwięk",
             "copyAddress": "Kopiuj ten adres",
             "foldOutWay": "Zwiń",
@@ -1522,7 +1523,8 @@
             "starting": "Uruchamianie Twojej przeglądarki…",
             "waitingFor": "Oczekiwanie na {host}…",
             "startCaption": "Twoja przeglądarka działa w tym sandboksie: strony ładują się przez jego sieć, a to, do czego się zalogujesz, pozostaje zalogowane.",
-            "replyFailed": "Nie udało się przekazać agentowi Twojej odpowiedzi. Spróbuj ponownie."
+            "replyFailed": "Nie udało się przekazać agentowi Twojej odpowiedzi. Spróbuj ponownie.",
+            "agentTab": "Otwarta przez agenta"
         },
         "area": {
             "inOwnWindow": "Przeglądarki są w osobnym oknie",
@@ -5183,7 +5185,7 @@
             "unfold": "Rozwiń",
             "show": "Pokaż",
             "showIt": "Pokaż",
-            "fetching": "Pobieramy to z Twojego sandboxa…",
+            "fetching": "Pobieranie…",
             "approveWithNotes": "Zatwierdź z tymi uwagami",
             "keepPlanning": "Planuj dalej",
             "openPage": "Otwórz stronę",
@@ -15195,7 +15197,7 @@
             "killTerminalRunning": "Zabij terminal, wykonuje {command}",
             "killTerminals": "Zabij terminale ({count})",
             "lines": "Linii: {toLocaleString}",
-            "lookingSandboxsTerminals": "Szukanie terminali tego sandboxa…",
+            "lookingTerminals": "Szukanie terminali…",
             "newTerminal": "Nowy terminal",
             "newWindow": "Nowe okno",
             "nextMatch": "Następne trafienie",
@@ -17292,6 +17294,18 @@
                 "finishedFirst": "Zakończone rozmowy czekają tutaj. To, co zmieniły, jest już w Twoim folderze.",
                 "finishedEmpty": "Zakończone rozmowy czekają tutaj."
             }
+        },
+        "browser": {
+            "title": "Przeglądarka",
+            "newWindow": "Nowe okno",
+            "makeDefault": "Ustaw jako domyślną przeglądarkę",
+            "crashed": "Ta strona uległa awarii",
+            "agents": "Agenci",
+            "agentsOn": "Włączeni",
+            "agentsPaused": "Wstrzymani",
+            "agentsOff": "Nie",
+            "agentsRead": "Czytanie",
+            "agentsAct": "Czytanie i działanie"
         }
     },
     "gettingStarted": {

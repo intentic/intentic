@@ -151,6 +151,10 @@ export const LOCAL_PAGES = {
     // the chat, where the app's sidecar serves them.
     agents: `agents`,
     files: `workspace/:path(.*)*`,
+    // Intentic Browser: web pages that run on this computer, with its own sign-ins.
+    browser: `browser`,
+    /** This computer's own shells, in the window's folder. */
+    terminal: `terminal`,
     device: `device`,
     // Intentic OS's screen gone into This computer with nothing opened in it yet: its rail over the wallpaper.
     desktop: `desktop`,

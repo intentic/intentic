@@ -1487,6 +1487,7 @@
             "reopenClosedTab": "Volver a abrir la pestaña cerrada",
             "recentlyClosed": "Cerradas recientemente",
             "copyTabAddress": "Copiar dirección",
+            "openInYourBrowser": "Abrir en tu navegador",
             "playingAudio": "Reproduciendo audio",
             "copyAddress": "Copiar esta dirección",
             "foldOutWay": "Plegar",
@@ -1522,7 +1523,8 @@
             "starting": "Iniciando tu navegador…",
             "waitingFor": "Esperando a {host}…",
             "startCaption": "Tu navegador se ejecuta en este sandbox: las páginas cargan por su red y donde inicies sesión seguirás conectado.",
-            "replyFailed": "No se pudo hacer llegar tu respuesta al agente. Vuelve a intentarlo."
+            "replyFailed": "No se pudo hacer llegar tu respuesta al agente. Vuelve a intentarlo.",
+            "agentTab": "Abierta por un agente"
         },
         "area": {
             "inOwnWindow": "Navegadores está en su propia ventana",
@@ -5183,7 +5185,7 @@
             "unfold": "Desplegar",
             "show": "Mostrar",
             "showIt": "Mostrar",
-            "fetching": "Obteniéndolo de tu sandbox…",
+            "fetching": "Obteniéndolo…",
             "approveWithNotes": "Aprobar con estas notas",
             "keepPlanning": "Seguir planificando",
             "openPage": "Abrir la página",
@@ -6955,6 +6957,18 @@
                 "finishedFirst": "Las conversaciones terminadas esperan aquí. Lo que cambiaron ya está en tu carpeta.",
                 "finishedEmpty": "Las conversaciones terminadas esperan aquí."
             }
+        },
+        "browser": {
+            "title": "Navegador",
+            "newWindow": "Ventana nueva",
+            "makeDefault": "Establecer como navegador predeterminado",
+            "crashed": "Esta página ha dejado de funcionar",
+            "agents": "Agentes",
+            "agentsOn": "Activos",
+            "agentsPaused": "En pausa",
+            "agentsOff": "No",
+            "agentsRead": "Leer",
+            "agentsAct": "Leer y actuar"
         }
     },
     "needs": {
@@ -15945,7 +15959,7 @@
             "killTerminalRunning": "Terminar el terminal, ejecutando {command}",
             "killTerminals": "Terminar {count} terminales",
             "lines": "{toLocaleString} líneas",
-            "lookingSandboxsTerminals": "Buscando los terminales de este sandbox…",
+            "lookingTerminals": "Buscando terminales…",
             "newTerminal": "Terminal nuevo",
             "newWindow": "Nueva ventana",
             "nextMatch": "Coincidencia siguiente",

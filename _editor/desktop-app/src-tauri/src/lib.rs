@@ -7,6 +7,7 @@ mod auth;
 mod autostart;
 mod badge;
 mod bindings;
+mod browser;
 mod changes;
 mod cli_path;
 mod commands;
@@ -36,6 +37,7 @@ mod offline;
 mod onboarding;
 mod os;
 mod os_settings;
+mod page_process;
 mod picker;
 mod prefetch;
 mod presence;
@@ -55,6 +57,7 @@ mod shell;
 mod shown;
 mod sidecar;
 mod state;
+mod terminals;
 mod tls;
 mod update;
 mod wake;
@@ -130,6 +133,7 @@ pub fn run() {
                 .open_js_links_on_click(false)
                 .build(),
         )
+        .plugin(page_process::plugin())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build());
 
@@ -150,6 +154,10 @@ pub fn run() {
                 // The resume entry's launch (resume.rs) finding the app already up, started at the same sign-in by the
                 // start at login: that launch has the parked setup it came for.
                 if argv.iter().any(|arg| arg == resume::ARG) {
+                    return;
+                }
+                // Intentic Browser's own entry in the system, or a link the system opens with it.
+                if browser::open_args(app, argv.iter().skip(1).cloned()) {
                     return;
                 }
                 // A double-click on a document, or "Open with Intentic" on a folder, while the app is up.
@@ -173,6 +181,26 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sign_in,
             commands::desktop_info,
+            browser::browser_state,
+            browser::browser_act,
+            browser::browser_place,
+            browser::browser_picture,
+            browser::browser_focus_page,
+            browser::browser_history,
+            browser::browser_forget,
+            browser::browser_bookmarks,
+            browser::browser_keep_bookmarks,
+            browser::browser_suggest,
+            browser::browser_window,
+            browser::browser_agents,
+            browser::browser_allow_agents,
+            browser::browser_pause_agents,
+            browser::browser_default,
+            browser::browser_make_default,
+            terminals::terminals_list,
+            terminals::terminal_attach,
+            terminals::terminal_say,
+            terminals::terminal_close,
             machine_face::machine_face,
             machine_face::machine_face_renew,
             machine_face::machine_face_wake,
@@ -350,6 +378,8 @@ pub fn run() {
             app.manage(local::LocalFiles::default());
             app.manage(found::FoundCache::default());
             app.manage(sidecar::Sidecar::default());
+            app.manage(browser::Browser::load(app.handle())?);
+            app.manage(terminals::Terminals::default());
             app.manage(badge::Badge::default());
             app.manage(notice::Notices::default());
             app.manage(processes::Processes::default());
@@ -406,11 +436,13 @@ pub fn run() {
 
             // A COLD start on a document or a folder (a double-click, "Open with Intentic"): its window is what
             // this launch is for, so no face opens beside it.
-            let opened_local = local::open_args(
-                app.handle(),
-                std::env::args().skip(1),
-                std::env::current_dir().ok().as_deref(),
-            );
+            // The browser's own entry likewise.
+            let opened_local = browser::open_args(app.handle(), std::env::args().skip(1))
+                || local::open_args(
+                    app.handle(),
+                    std::env::args().skip(1),
+                    std::env::current_dir().ok().as_deref(),
+                );
 
             // A launch at sign-in, which the reader asked for once, from the tray (autostart.rs).
             let background = std::env::args().any(|arg| arg == autostart::ARG);
@@ -438,6 +470,7 @@ pub fn run() {
                     local::open_home_hidden_later(app.handle());
                 }
             }
+            browser::resume(app.handle());
             let windowed = !app.webviews().is_empty();
             if windowed {
                 launch::reached(launch::Stage::Window);
@@ -529,6 +562,10 @@ pub fn run() {
             // Nothing the app put up can be answered once it has gone.
             notice::clear_before_exit(app);
             sidecar::shutdown(app);
+            // The browser's tabs and history as they stand, for the next run (browser/session.rs).
+            browser::before_exit(app);
+            // This computer's own shells and what they run (terminals.rs).
+            terminals::before_exit(app);
             update::install_on_exit(app);
         }
         _ => {}
@@ -642,6 +679,8 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let agent = MenuItemBuilder::with_id("agent", "Machine agent: checking…").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
     // A folder or a document of this computer, in a window of its own (local.rs): no sandbox, no sign-in.
+    // The browser's own window, as its entry in the Start menu or the dock opens it (browser.rs).
+    let browser = MenuItemBuilder::with_id("browser", browser::NAME).build(app)?;
     let open_folder = MenuItemBuilder::with_id("open-folder", "Open a folder…").build(app)?;
     let open_file = MenuItemBuilder::with_id("open-file", "Open a file…").build(app)?;
     let repair = MenuItemBuilder::with_id("repair", "Repair Intentic…").build(app)?;
@@ -662,6 +701,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = MenuBuilder::new(app)
         .item(&open)
         .item(&manager)
+        .item(&browser)
         .separator()
         .item(&open_folder)
         .item(&open_file)
@@ -695,6 +735,9 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             "open" => windows::show_last_face(app, TRAY),
             "manager" => windows::show_home(app, TRAY),
             "workspace" => windows::show_workspace(app, TRAY),
+            "browser" => {
+                browser::open_args(app, [browser::ARG.to_string()]);
+            }
             "agent" => windows::show_device(app, TRAY),
             "open-folder" => local::pick(app, true),
             "open-file" => local::pick(app, false),

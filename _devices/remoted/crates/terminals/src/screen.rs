@@ -1,6 +1,6 @@
-//! A terminal's screen as remoted holds it: every byte the program wrote goes through a vt100 parser, so a viewer joining
+//! A terminal's screen as it is held here: every byte the program wrote goes through a vt100 parser, so a viewer joining
 //! (or one that fell behind) is drawn the screen as it stands, history included, instead of being sent everything since
-//! the start. remoted is also the terminal the program talks to: it answers the program's status and cursor-position
+//! the start. This is also the terminal the program talks to: it answers the program's status and cursor-position
 //! queries itself and keeps them from the viewers, so an answer is typed once whether nobody or five people are watching.
 //! ConPTY asks for the cursor position as it starts (portable-pty opens it with PSEUDOCONSOLE_INHERIT_CURSOR) and holds
 //! the program's output until it is answered, so a terminal with no viewer yet would otherwise hang.

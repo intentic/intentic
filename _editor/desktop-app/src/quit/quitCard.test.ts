@@ -6,7 +6,7 @@ import { cardView, type QuitCardFacts } from "./quitCard";
 
 await registerDesktopCatalog();
 
-const QUIET: QuitCardFacts = { fromClose: false, unsaved: 0, agents: 0, work: [], moving: false, sandboxes: `keep` };
+const QUIET: QuitCardFacts = { fromClose: false, unsaved: 0, agents: 0, terminals: 0, work: [], moving: false, sandboxes: `keep` };
 const view = (card: Partial<QuitCardFacts>, onWindows = false) => cardView({ ...QUIET, ...card }, onWindows);
 const titles = (card: Partial<QuitCardFacts>, onWindows = false) => view(card, onWindows).choices.map((choice) => choice.title);
 
@@ -84,6 +84,17 @@ it(`lets "always do this" retire the question about work under way, but not over
     expect(moving.facts[0]?.outcome).toBe(
         `Stops if you quit now. Your sandboxes go back where they were the next time you set up this computer.`,
     );
+});
+
+it(`names the terminals a quit ends, never waits for them, and asks every time`, () => {
+    const card = view({ terminals: 2 });
+    expect(card.facts.map(({ tone, title, outcome }) => ({ tone, title, outcome }))).toEqual([
+        { tone: `warning`, title: `2 terminals are running something`, outcome: `They stop if you quit now.` },
+    ]);
+    expect(card.choices.map((choice) => choice.answer)).toEqual([`back`, `now`]);
+    expect(card.canRemember).toBe(false);
+    // Beside work a quit could wait for, the wait is offered, but never kept over a program it would end.
+    expect(view({ terminals: 1, agents: 1 }).canRemember).toBe(false);
 });
 
 it(`offers going back first when a quit would only lose unsaved changes`, () => {

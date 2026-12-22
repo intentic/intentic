@@ -23,6 +23,8 @@ export interface QuitCardFacts {
     readonly fromClose: boolean;
     readonly unsaved: number;
     readonly agents: number;
+    /** Terminals on this computer running something, which ends with the app. */
+    readonly terminals: number;
     readonly work: readonly Work[];
     /** A setup is moving this PC's sandboxes, and a quit stops the move. */
     readonly moving: boolean;
@@ -85,7 +87,7 @@ declare global {
 
 /** The facts the app put on the window; a page opened any other way (a preview) draws the ×'s plain question. */
 export const readCard = (): QuitCardFacts =>
-    window.__INTENTIC_QUIT_CARD__ ?? { fromClose: true, unsaved: 0, agents: 0, work: [], moving: false, sandboxes: `keep` };
+    window.__INTENTIC_QUIT_CARD__ ?? { fromClose: true, unsaved: 0, agents: 0, terminals: 0, work: [], moving: false, sandboxes: `keep` };
 
 /** The answer, to the one command the card may call. Closing the card instead is the cancel. */
 export const quitCardAnswer = (answer: Exclude<AnswerKind, `back`>, keepSandboxes: boolean | undefined, remember: boolean): Promise<void> =>
@@ -165,6 +167,15 @@ const factsOf = (card: QuitCardFacts): Fact[] => {
             outcome: t(`desktop.quitCard.fact.agentsThen`, card.agents),
         });
     }
+    if (card.terminals > 0) {
+        facts.push({
+            key: `terminals`,
+            icon: `terminal`,
+            tone: `warning`,
+            title: t(`desktop.quitCard.fact.terminals`, { count: card.terminals }, card.terminals),
+            outcome: t(`desktop.quitCard.fact.terminalsThen`, card.terminals),
+        });
+    }
     const stops = card.work.filter((work) => work.kind === `setup`);
     const carries = card.work.filter((work) => work.kind !== `setup`);
     // A setup that is moving sandboxes is said once, as the move.
@@ -238,6 +249,9 @@ const choicesOf = (card: QuitCardFacts, onWindows: boolean): Choice[] => {
         }
         choices.push({ key: `discard`, answer: `now`, icon: `sign-out`, danger: true, title: t(`desktop.quitCard.discard.title`), hint: t(`desktop.quitCard.discard.hint`), note: undefined });
     } else {
+        if (card.terminals > 0 && !card.fromClose) {
+            choices.push({ key: `back`, answer: `back`, icon: `arrow-left`, danger: false, title: t(`desktop.quitCard.back.title`), hint: t(`desktop.quitCard.back.hintTerminals`), note: undefined });
+        }
         choices.push({ key: `quit`, answer: `now`, icon: `sign-out`, danger: false, title: t(`desktop.quitCard.quit.title`), hint: quitHint(card.sandboxes), note: undefined });
     }
     return choices;
@@ -263,7 +277,7 @@ export const cardView = (card: QuitCardFacts, onWindows: boolean): CardView => {
         facts: factsOf(card),
         choices: choicesOf(card, onWindows),
         // The ×'s answer is always worth keeping; the one about work under way only where a quit loses nothing.
-        canRemember: card.fromClose || (busyOf(card) && card.unsaved === 0 && !card.moving),
-        asksSandboxes: card.sandboxes === `ask` && !busyOf(card) && card.unsaved === 0,
+        canRemember: card.fromClose || (busyOf(card) && card.unsaved === 0 && card.terminals === 0 && !card.moving),
+        asksSandboxes: card.sandboxes === `ask` && !busyOf(card) && card.unsaved === 0 && card.terminals === 0,
     };
 };

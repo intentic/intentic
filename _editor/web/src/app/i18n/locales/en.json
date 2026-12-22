@@ -1487,6 +1487,7 @@
             "reopenClosedTab": "Reopen closed tab",
             "recentlyClosed": "Recently closed",
             "copyTabAddress": "Copy address",
+            "openInYourBrowser": "Open in your browser",
             "playingAudio": "Playing audio",
             "copyAddress": "Copy this address",
             "foldOutWay": "Fold away",
@@ -1522,7 +1523,8 @@
             "starting": "Starting your browser…",
             "waitingFor": "Waiting for {host}…",
             "startCaption": "Your browser runs in this sandbox: pages load over its network, and what you sign into stays signed in.",
-            "replyFailed": "Couldn't reach the agent with your answer. Try again."
+            "replyFailed": "Couldn't reach the agent with your answer. Try again.",
+            "agentTab": "Opened by an agent"
         },
         "area": {
             "inOwnWindow": "Browsers is in its own window",
@@ -5183,7 +5185,7 @@
             "unfold": "Unfold",
             "show": "Show",
             "showIt": "Show it",
-            "fetching": "Getting it from your sandbox…",
+            "fetching": "Getting it…",
             "approveWithNotes": "Approve with these notes",
             "keepPlanning": "Keep planning",
             "openPage": "Open page",
@@ -6955,6 +6957,18 @@
                 "finishedFirst": "Finished conversations wait here. What they changed is already in your folder.",
                 "finishedEmpty": "Finished conversations wait here."
             }
+        },
+        "browser": {
+            "title": "Browser",
+            "newWindow": "New window",
+            "makeDefault": "Make this your default browser",
+            "crashed": "This page crashed",
+            "agents": "Agents",
+            "agentsOn": "On",
+            "agentsPaused": "Paused",
+            "agentsOff": "Off",
+            "agentsRead": "Read",
+            "agentsAct": "Read and act"
         }
     },
     "needs": {
@@ -15945,7 +15959,7 @@
             "killTerminalRunning": "Kill terminal, running {command}",
             "killTerminals": "Kill {count} terminals",
             "lines": "{toLocaleString} lines",
-            "lookingSandboxsTerminals": "Looking for this sandbox's terminals…",
+            "lookingTerminals": "Looking for terminals…",
             "newTerminal": "New terminal",
             "newWindow": "New window",
             "nextMatch": "Next match",

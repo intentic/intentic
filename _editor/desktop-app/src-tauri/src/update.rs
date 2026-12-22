@@ -654,8 +654,10 @@ pub fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
     let update = staged.update.restart_after_install(restart);
     // The Windows updater exits the process itself; it does not emit RunEvent::Exit.
     let before_update = crate::launch::updater_exit();
+    crate::browser::before_update(app, restart);
     if let Err(error) = update.install(bytes) {
         crate::launch::updater_refused(before_update);
+        crate::browser::before_update(app, false);
         if resume_prefetch {
             let _ = crate::onboarding::onboarding_pause(app.clone(), false);
         }
@@ -685,6 +687,7 @@ fn restart_onto_update(app: &AppHandle) -> Result<(), String> {
     }
     crate::onboarding::pause_for_update(app)?;
     crate::launch::exiting(crate::launch::ExitCause::Update);
+    crate::browser::before_update(app, true);
     app.restart();
 }
 

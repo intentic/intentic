@@ -9,8 +9,8 @@
    its layout spends it (ChatPanel.vue). A bar still comes first: where one meets the corner, it is the surface's top row,
    unless the surface reaches past it to the window's edge (a strip standing there), when both make room (`cornerHolders`). */
 
-/** Every row that can run into the corner, as one selector: a shell column's bar, and a page's title row. */
-export const BAR = `.view-header, .ui-page-header`;
+/** Every row that can run into the corner, as one selector: a shell column's bar, a page's title row, and a browser's tabs. */
+export const BAR = `.view-header, .ui-page-header, [data-window-bar]`;
 
 /** Every surface that has no bar along its top and so clears the buttons' band itself, when it is the one at the corner. */
 export const SURFACE = `[data-window-band]`;

@@ -54,6 +54,15 @@ const follow = (state: HostState, id: string, turn: Live, event: AgentEvent): vo
     }
 };
 
+/** A turn's run whose frames its card reads too: what anything drawn in the turn is published to. */
+export const followedRun = (state: HostState, id: string, turn: Live): Run => ({
+    ...turn.run,
+    publish: (event) => {
+        follow(state, id, turn, event);
+        turn.run.publish(event);
+    },
+});
+
 const failed = (run: Run, sessionId: string | undefined, message: string, own: boolean): TurnOutcome => {
     run.publish(own ? { kind: `error`, own: true, message } : { kind: `error`, message });
     return { sessionId, ending: `failed` };
@@ -95,13 +104,8 @@ const drive = async (state: HostState, folder: HostFolder, id: string, turn: Liv
         return failed(turn.run, record.sessionId, errorMessage(error), false);
     }
     let minted = 0;
-    const followed: Run = {
-        ...turn.run,
-        publish: (event) => {
-            follow(state, id, turn, event);
-            turn.run.publish(event);
-        },
-    };
+    // A distro's own loopback is not this computer's, so only an agent on this side is told of the browser.
+    const browser = folder.place.kind === `native` ? state.browser?.serverFor(id, harness.id) : undefined;
     return runTurn(
         connection,
         {
@@ -111,6 +115,7 @@ const drive = async (state: HostState, folder: HostFolder, id: string, turn: Liv
             sessionId: record.sessionId,
             cwd,
             platform: host.platform,
+            mcpServers: browser === undefined ? [] : [browser],
             model: queued.ask.model,
             effort: queued.ask.effort,
             permissionMode: queued.ask.permissionMode,
@@ -126,7 +131,7 @@ const drive = async (state: HostState, folder: HostFolder, id: string, turn: Liv
                 return `${turn.run.id}-ask-${minted}`;
             },
         },
-        followed,
+        followedRun(state, id, turn),
     );
 };
 

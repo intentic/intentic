@@ -6,14 +6,14 @@ import { parseArgs } from "node:util";
 import { within } from "@intentic/base/async";
 import { STATE_DIR } from "@intentic/constants";
 import { createLocalOffice } from "@intentic/ext-onlyoffice/local-office";
-import { createHostAgents } from "@intentic/host-agents";
+import { createHostAgents, type HostAgentsOptions } from "@intentic/host-agents";
 import { Asks } from "./asks.js";
 import { controlChannel } from "./channel.js";
 import { controlLine, type ControlEvent } from "./control.js";
 import { DerivedTexts } from "./derived.js";
 import { Grants } from "./grants.js";
 import { ripgrepWith, searchToolsIn } from "./ripgrep.js";
-import { createLocalFilesServer, unhurried } from "./server.js";
+import { AGENTS_BROWSER_PATH, createLocalFilesServer, unhurried } from "./server.js";
 import { Watches } from "./watch.js";
 
 // intentic-files: started by the desktop app, one process for all its windows. It listens on a loopback port it picks,
@@ -37,10 +37,11 @@ const say = (event: ControlEvent): void => {
 };
 
 // The agents that run on this computer itself, served to the windows beside their folders: where their conversations
-// are kept, and how many turns run, said to the app each time that changes.
-const agentsOfThisComputer = (home: string | undefined) => {
+// are kept, how many turns run, said to the app each time that changes, and the app's browser they may ask for.
+const agentsOfThisComputer = (home: string | undefined, browser: HostAgentsOptions[`browser`]) => {
     const agents = createHostAgents({
         home: home ?? join(homedir(), STATE_DIR, `host-agents`),
+        browser,
         log: (line) => log(`[agents] ${line}`),
     });
     agents.onRunningChanged((running) => say({ event: `agents`, running }));
@@ -78,7 +79,14 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
     const tools = searchToolsIn(values[`search-tools`]);
     log(`search: ${tools.native ?? `no ripgrep here`}${tools.linux === undefined ? `` : `, ${tools.linux} for WSL folders`}`);
     const rg = tools.native === undefined && tools.linux === undefined ? undefined : ripgrepWith(tools);
-    const agents = values[`no-agents`] ? undefined : agentsOfThisComputer(values[`agents-home`]);
+    // Where this process answers, once it listens.
+    const listens: { port?: number | undefined } = {};
+    const agents = values[`no-agents`]
+        ? undefined
+        : agentsOfThisComputer(values[`agents-home`], {
+              ask: (body) => asks.ask({ verb: `browser`, body }),
+              url: () => (listens.port === undefined ? undefined : `http://127.0.0.1:${listens.port}${AGENTS_BROWSER_PATH}`),
+          });
     const server = createLocalFilesServer({
         grants,
         office,
@@ -86,7 +94,9 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
             watches: new Watches(log),
             build: `local-files-${VERSION}`,
             startedAt: Date.now(),
-            ask: (verb, path) => asks.ask(verb, path),
+            ask: async (verb, path) => {
+                await asks.ask({ verb, path });
+            },
             derived,
             rg,
             agents,
@@ -107,6 +117,7 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
             return server.fetch(request, self.port ?? 0);
         },
     });
+    listens.port = listening.port;
     say({ event: `ready`, port: listening.port ?? 0, version: VERSION });
 
     const lines = createInterface({ input: process.stdin });

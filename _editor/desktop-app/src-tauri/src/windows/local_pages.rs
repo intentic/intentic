@@ -200,6 +200,49 @@ pub fn show_files_window(
     Ok(window)
 }
 
+/// A window that is the browser and nothing else (browser.rs): its own small page of the app's bundle, which needs no
+/// folder, no sidecar and no account, in a window like every other.
+pub fn show_browser_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+    let screen = work_area(app);
+    let (size, min) = opening_bounds(screen.map(|screen| screen.size));
+    let window = local_page!(
+        WebviewWindowBuilder::new(app, label, WebviewUrl::App("files/browser".into())),
+        app,
+        label,
+        ""
+    )
+    .title(crate::browser::NAME)
+    .decorations(false)
+    .shadow(true)
+    .inner_size(size.0, size.1)
+    .min_inner_size(min.0, min.1)
+    .visible(false)
+    .build()
+    .map_err(|error| format!("the browser's window did not open: {error}"))?;
+    crate::browser::identity::put(&window.as_ref().window());
+    crate::webview_sync::watch(&window.as_ref().window());
+    let handle = app.clone();
+    let own = label.to_string();
+    window.on_window_event(move |event| match event {
+        WindowEvent::Resized(_) => {
+            if let Some(page) = handle.get_webview(&own) {
+                announce_frame(&page, false);
+            }
+        }
+        WindowEvent::CloseRequested { .. } => quit_with_last_window(&handle, &own),
+        WindowEvent::Destroyed => forget_chrome(&own),
+        _ => {}
+    });
+    if let Some(screen) = screen {
+        place_in_work_area(&window.as_ref().window(), screen, size);
+    }
+    arm_frame_fallback(app, label);
+    let _ = window.show();
+    let _ = window.set_focus();
+    crate::webview_sync::shown(window.as_ref());
+    Ok(window)
+}
+
 /// The main window: the local face of the frame on `init`'s folder ([`local_page`]), added out of sight and drawn in
 /// the workspace's place. Like the workspace, its × hides the frame rather than closing anything (`request_close`), so
 /// nothing it holds unsaved is lost and the tray brings it back as it was.

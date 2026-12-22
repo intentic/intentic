@@ -1,0 +1,268 @@
+//! THE TABS THAT COME BACK (2026-12-22), kept in one file as they change, so a quit, an update and a crash all leave them:
+//! - A place of This computer's keeps its tabs with the folder it shows, its window closed or not, as its terminals are.
+//! - A window of the browser's own that was open as the app ended comes back when the browser is next opened. One the
+//!   person closed does not, but is what Ctrl+Shift+T brings back once a window has no closed tab left to, in this run or
+//!   a later one.
+//!
+//!   After a restart the app asked for itself (an update) those windows come back at once.
+//!
+//! What comes back is asleep (tabs.rs `Tab::asleep`): it loads when it is looked at, not all at once.
+
+use super::tabs::Tab;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// How many folders' tabs are kept, the ones used longest ago let go first.
+const PLACES: usize = 60;
+/// How many closed windows are kept to bring back.
+const CLOSED: usize = 10;
+/// A site's icon longer than this is fetched again rather than kept.
+const ICON_MAX: usize = 8 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeptTab {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favicon: Option<String>,
+}
+
+/// The tabs of one place, left to right, and which was in front.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Kept {
+    pub tabs: Vec<KeptTab>,
+    #[serde(default)]
+    pub active: usize,
+}
+
+impl Kept {
+    /// What is worth keeping of `tabs`: every page, none of the new tabs. None when nothing is.
+    pub fn of(tabs: &[Tab], active: Option<u32>) -> Option<Self> {
+        let pages: Vec<&Tab> = tabs.iter().filter(|tab| !tab.url.is_empty()).collect();
+        // A new tab in front leaves the page left of it there.
+        let front = tabs.iter().position(|tab| Some(tab.id) == active);
+        let before = front.map_or(0, |front| {
+            tabs[..=front]
+                .iter()
+                .filter(|tab| !tab.url.is_empty())
+                .count()
+        });
+        (!pages.is_empty()).then(|| Kept {
+            active: before.saturating_sub(1),
+            tabs: pages
+                .into_iter()
+                .map(|tab| KeptTab {
+                    url: tab.url.clone(),
+                    title: tab.title.clone(),
+                    favicon: tab.favicon.clone().filter(|icon| icon.len() <= ICON_MAX),
+                })
+                .collect(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Folder {
+    /// Empty for This computer itself.
+    key: String,
+    #[serde(flatten)]
+    kept: Kept,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Written {
+    /// Used last at the end.
+    places: Vec<Folder>,
+    windows: Vec<Kept>,
+    /// The windows the person closed, last at the end.
+    closed: Vec<Kept>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    restarting: bool,
+}
+
+#[derive(Default)]
+pub struct Session {
+    file: PathBuf,
+    places: Vec<Folder>,
+    /// The windows open as the app last ended, until the browser is next opened.
+    left: Vec<Kept>,
+    /// The app is restarting, or did just now, by itself: whoever had the browser open goes on with it.
+    pub restarting: bool,
+    closed: Vec<Kept>,
+    saved: Vec<u8>,
+}
+
+impl Session {
+    pub fn load(file: PathBuf) -> Self {
+        let Written {
+            places,
+            windows,
+            closed,
+            restarting,
+        } = std::fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Session {
+            file,
+            places,
+            left: windows,
+            closed,
+            restarting,
+            ..Session::default()
+        }
+    }
+
+    /// The tabs `key`'s place had when it was last drawn.
+    pub fn place(&self, key: &str) -> Option<&Kept> {
+        self.places
+            .iter()
+            .find(|place| place.key == key)
+            .map(|place| &place.kept)
+    }
+
+    /// `key`'s place as it stands now, used last; none leaves it with no tabs.
+    pub fn keep(&mut self, key: &str, kept: Option<Kept>) {
+        let at = self.places.iter().position(|place| place.key == key);
+        // Kept where it is while it stays the same, so telling an open place again rewrites nothing.
+        if at.is_some_and(|at| Some(&self.places[at].kept) == kept.as_ref()) {
+            return;
+        }
+        if let Some(at) = at {
+            self.places.remove(at);
+        }
+        if let Some(kept) = kept {
+            self.places.push(Folder {
+                key: key.to_string(),
+                kept,
+            });
+        }
+        let over = self.places.len().saturating_sub(PLACES);
+        self.places.drain(..over);
+    }
+
+    /// The windows the last run left, handed over once.
+    pub fn take_left(&mut self) -> Vec<Kept> {
+        std::mem::take(&mut self.left)
+    }
+
+    pub fn closed_window(&mut self, kept: Kept) {
+        self.closed.push(kept);
+        let over = self.closed.len().saturating_sub(CLOSED);
+        self.closed.drain(..over);
+    }
+
+    pub fn reopen_window(&mut self) -> Option<Kept> {
+        self.closed.pop()
+    }
+
+    /// The file and its next bytes with `open` the browser's own windows now, when they differ from what is on disk.
+    pub fn unsaved(&mut self, open: Vec<Kept>) -> Option<(PathBuf, Vec<u8>)> {
+        let written = Written {
+            places: self.places.clone(),
+            windows: self.left.iter().cloned().chain(open).collect(),
+            closed: self.closed.clone(),
+            restarting: self.restarting,
+        };
+        let bytes = serde_json::to_vec(&written).ok()?;
+        if bytes == self.saved {
+            return None;
+        }
+        self.saved.clone_from(&bytes);
+        Some((self.file.clone(), bytes))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kept(urls: &[&str], active: usize) -> Kept {
+        Kept {
+            tabs: urls
+                .iter()
+                .map(|url| KeptTab {
+                    url: (*url).to_string(),
+                    title: None,
+                    favicon: None,
+                })
+                .collect(),
+            active,
+        }
+    }
+
+    fn tabs(urls: &[&str]) -> Vec<Tab> {
+        (1..).zip(urls).map(|(id, url)| Tab::new(id, url)).collect()
+    }
+
+    #[test]
+    fn pages_are_kept_with_the_one_in_front_and_new_tabs_are_not() {
+        let open = tabs(&["https://a.test/", "", "https://b.test/", ""]);
+        assert_eq!(
+            Kept::of(&open, Some(3)),
+            Some(kept(&["https://a.test/", "https://b.test/"], 1))
+        );
+        assert_eq!(
+            Kept::of(&open, Some(2)),
+            Some(kept(&["https://a.test/", "https://b.test/"], 0)),
+            "a new tab in front leaves the page left of it there"
+        );
+        assert_eq!(Kept::of(&tabs(&["", ""]), Some(1)), None);
+    }
+
+    #[test]
+    fn an_icon_too_long_to_keep_is_left_out() {
+        let mut open = tabs(&["https://a.test/"]);
+        open[0].favicon = Some("x".repeat(ICON_MAX + 1));
+        let kept = Kept::of(&open, Some(1)).unwrap();
+        assert_eq!(kept.tabs[0].favicon, None);
+    }
+
+    #[test]
+    fn a_run_leaves_its_places_and_open_windows_to_the_next() {
+        let file =
+            std::env::temp_dir().join(format!("intentic-session-{}.json", std::process::id()));
+        let mut run = Session::load(file.clone());
+        run.keep("", Some(kept(&["https://home.test/"], 0)));
+        run.keep("/code/shop", Some(kept(&["http://localhost:5173/"], 0)));
+        run.closed_window(kept(&["https://closed.test/"], 0));
+        let open = || vec![kept(&["https://a.test/", "https://b.test/"], 1)];
+        let (to, bytes) = run.unsaved(open()).unwrap();
+        assert_eq!(run.unsaved(open()), None, "nothing changed since");
+        std::fs::write(to, bytes).unwrap();
+
+        let mut next = Session::load(file.clone());
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(
+            next.place("/code/shop"),
+            Some(&kept(&["http://localhost:5173/"], 0))
+        );
+        assert_eq!(next.place("/code/other"), None);
+        // Left until the browser is opened, over any number of runs that never do.
+        let (_, bytes) = next.unsaved(Vec::new()).unwrap();
+        assert!(String::from_utf8(bytes)
+            .unwrap()
+            .contains("https://b.test/"));
+        assert_eq!(next.take_left(), open());
+        assert_eq!(next.take_left(), Vec::new());
+        assert_eq!(
+            next.reopen_window(),
+            Some(kept(&["https://closed.test/"], 0))
+        );
+        assert_eq!(next.reopen_window(), None);
+    }
+
+    #[test]
+    fn the_folders_used_longest_ago_are_let_go() {
+        let mut run = Session::default();
+        for at in 0..=PLACES {
+            run.keep(&at.to_string(), Some(kept(&["https://a.test/"], 0)));
+        }
+        assert_eq!(run.place("0"), None);
+        assert!(run.place("1").is_some());
+        run.keep("1", None);
+        assert_eq!(run.place("1"), None);
+    }
+}

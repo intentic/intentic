@@ -1,0 +1,13 @@
+# Intentic Browser: the app's second entry, opening straight onto a web page (../src/browser.rs). It names no MimeType, for
+# the reason ../main.desktop gives: a program that lists http may be made the default browser by itself. "Make this my
+# default browser" writes the person's own entry, under this same name, that does (../src/browser/default_app.rs).
+[Desktop Entry]
+Type=Application
+Name=Intentic Browser
+GenericName=Web Browser
+Comment=Browse the web on this computer
+Exec=intentic-desktop --browser %u
+StartupWMClass=intentic-browser
+Icon=intentic-browser
+Terminal=false
+Categories=Network;WebBrowser;

@@ -140,20 +140,15 @@ export const runnerPortTarget = (runner: string, port: number, url: string | und
     windows: [],
 });
 
+const LOOPBACK = new Set([`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`]);
+export const isLoopback = (url: string): boolean => URL.canParse(url) && LOOPBACK.has(new URL(url).hostname);
+
 // A link to a server on the sandbox's own loopback (`http://localhost:5173`, the address an agent's dev server prints):
 // the preview target of that port, while the preview has one, which is only once the port is forwarded or was left
 // running for the person. Any other link is not the preview's.
-const LOOPBACK = new Set([`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`]);
 export const loopbackPreviewTarget = (url: string, ports: readonly PortSummary[]): string | undefined => {
-    let parsed: URL;
-    try {
-        parsed = new URL(url);
-        // allow(silent-catch): A malformed URL is an invalid preview target.
-    } catch {
-        return undefined;
-    }
-    const port = Number(parsed.port);
-    if (!LOOPBACK.has(parsed.hostname) || !Number.isInteger(port) || port === 0) {
+    const port = isLoopback(url) ? Number(new URL(url).port) : 0;
+    if (port === 0) {
         return undefined;
     }
     const served = ports.some((entry) => entry.port === port && ((entry.forwarded && entry.previewUrl !== undefined) || entry.job !== undefined));

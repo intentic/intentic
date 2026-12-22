@@ -206,7 +206,7 @@ describe(`the asks a chat waits on`, () => {
         const dock = mountDock(chat, { card: { status: `awaiting`, attention: { ...NO_ATTENTION, question: true } } });
         await nextTick();
 
-        expect(dock.lines()).toEqual([`Question Getting it from your sandbox… Show it`]);
+        expect(dock.lines()).toEqual([`Question Getting it… Show it`]);
         dock.press(`Show it`);
         expect(retryHydrate.mock.calls.map(([called]) => called === chat)).toEqual([true]);
     });

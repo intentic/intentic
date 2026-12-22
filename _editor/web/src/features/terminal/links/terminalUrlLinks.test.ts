@@ -46,6 +46,15 @@ describe(`findUrls`, () => {
         expect(span?.endRow).toBe(0);
     });
 
+    it(`ends at the next address and at a shell's prompt, which goes on with nothing`, () => {
+        const rowAt = rows(`$ gh pr list`, `https://example.com/pull/1`, `https://example.com/pull/2`, `ada@laptop:~/code/shop$`);
+        expect(findUrls(rowAt, 0, 3).map((span) => span.url)).toEqual([`https://example.com/pull/1`, `https://example.com/pull/2`]);
+        expect(runStart(rowAt, 2)).toBe(2);
+        // An address with a user, a port and a fragment of its own still wraps.
+        const wrapped = rows(`https://example.com/a?next=`, `ada@example.com:443/b#c`);
+        expect(findUrls(wrapped, 0, 0)[0]?.url).toBe(`https://example.com/a?next=ada@example.com:443/b#c`);
+    });
+
     it(`stops at a blank row, and at the end of the buffer`, () => {
         expect(findUrls(rows(`https://example.com/a&`, ``, `b=2`), 0, 0)[0]?.url).toBe(`https://example.com/a&`);
         expect(findUrls(rows(`https://example.com/a&`), 0, 0)[0]?.endRow).toBe(0);
@@ -95,9 +104,9 @@ describe(`findUrls`, () => {
 describe(`runStart`, () => {
     it(`walks up from a mid-URL fragment to the row the URL starts on`, () => {
         const rowAt = rows(...OAUTH_LINES);
-        // Any hovered fragment walks back to row 1, the prose line that stops it.
-        expect(runStart(rowAt, 4)).toBe(0);
-        expect(runStart(rowAt, 2)).toBe(0);
+        // Any hovered fragment walks back to row 1, where the address begins.
+        expect(runStart(rowAt, 4)).toBe(1);
+        expect(runStart(rowAt, 2)).toBe(1);
     });
 
     it(`stays put on a row that is not a bare fragment`, () => {

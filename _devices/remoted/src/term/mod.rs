@@ -5,12 +5,10 @@
 //! one sandbox cannot list, open or end another's.
 
 pub mod deflate;
-pub mod outbox;
-pub mod procs;
-pub mod screen;
-pub mod session;
-pub mod shell;
 pub mod socket;
+
+// The terminals themselves, which the desktop app opens too (crates/terminals).
+pub use terminals::{outbox, procs, session, shell};
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;

@@ -433,7 +433,7 @@ const pickedTier = ref(`collaborator`);
                         <EmptyState tone="danger" title="The file could not be read." line="EACCES: permission denied" class="h-full" />
                     </Card>
                     <Card class="h-56 p-0">
-                        <EmptyState icon="spinner" spin role="status" title="Looking for this sandbox's terminals…" class="h-full" />
+                        <EmptyState icon="spinner" spin role="status" title="Looking for terminals…" class="h-full" />
                     </Card>
                     <Card class="h-56 p-0">
                         <EmptyState icon="robot" size="page" title="No working copy to show." line="The agent was archived; its work stays on its branch." class="h-full">
