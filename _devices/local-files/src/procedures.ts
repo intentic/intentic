@@ -55,8 +55,6 @@ const NO_SANDBOX_CHROME = {
     panels: { list: () => ({ panels: [] }) },
     capabilities: { list: () => ({ capabilities: [] }) },
     roles: { list: () => ({ roles: [], connected: [] }) },
-    // No model trial runs through a folder.
-    endpoints: { trial: () => ({ available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` as const }) },
 } satisfies FixtureRouter;
 
 export interface ProcedureContext {
