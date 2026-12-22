@@ -193,7 +193,7 @@ const EXAMPLE = `{
 </script>
 
 <template>
-    <SplitView :title scroll="page" :scroll-key="scrollKey">
+    <SplitView :title width="wide" scroll="page" :scroll-key="scrollKey">
         <!-- Beside an index, its Running row says this. -->
         <template v-if="running > 0 && screen.kind === `lanes` && !railed" #info>
             <span class="text-sm tabular-nums text-muted">{{ t(`run.view.runningCount`, { count: running }, running) }}</span>

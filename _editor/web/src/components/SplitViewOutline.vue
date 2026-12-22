@@ -6,7 +6,7 @@ import SectionsOutline from "./SectionsOutline.vue";
 
 const t = useT();
 
-const { search = false, labelled = true } = defineProps<{
+const { search = false, labelled = true, wide = false } = defineProps<{
     /** The page's real heading: a static string the route table already knows, never a guess. */
     title: string;
     description?: string;
@@ -19,6 +19,8 @@ const { search = false, labelled = true } = defineProps<{
     search?: boolean;
     /** Whether each group stands under a heading, as a hub's do; an index of bare rows (Capabilities') has none. */
     labelled?: boolean;
+    /** Whether the page takes the wide column (<SplitView>'s `wide`), as a grid of cards does. */
+    wide?: boolean;
 }>();
 
 // The groups' headings, uneven the way real section names are.
@@ -26,7 +28,7 @@ const LABEL_WIDTHS = [`w-16`, `w-24`, `w-14`, `w-20`];
 </script>
 
 <template>
-    <SplitView :title="title" :description="description" scroll="page">
+    <SplitView :title="title" :description="description" :width="wide ? `wide` : `content`" scroll="page">
         <!-- A hub's narrow pane, as <HubLayout> draws it: one row of the section switcher and the search beside it. The hubs
              are the outlines with a search; an index without one (Capabilities') stacks its rows above the page instead,
              which the #rail below already outlines. -->

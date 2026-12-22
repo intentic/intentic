@@ -27,7 +27,7 @@ const t = useT();
 </script>
 
 <template>
-    <div role="group" :aria-label="t(`shared.models`)" class="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1">
+    <div role="group" :aria-label="t(`shared.models`)" class="grid grid-cols-[repeat(auto-fill,minmax(4.75rem,1fr))] gap-1">
         <ProviderTile
             v-for="tile in tiles"
             :key="tile"

@@ -315,7 +315,7 @@ const toggleDetail = (id: string): void => {
 </script>
 
 <template>
-    <SplitView :title="t(`automationsView.automations`)" scroll="page" :scroll-key="railShelf">
+    <SplitView :title="t(`automationsView.automations`)" width="wide" scroll="page" :scroll-key="railShelf">
         <template #actions>
             <SegmentedControl v-model="lens" :options="lensOptions" />
             <PageAction icon="plus" :label="t(`automationsView.newAutomation`)" primary @click="openNew" />

@@ -10,6 +10,8 @@ export interface HubTab {
     readonly icon: IconName;
     /** The trailing chip, in the same shape the rail's tiles use, so a count, a glyph and a tone mean the same thing on both surfaces. */
     readonly badge?: ViewBadge | undefined;
+    /** Whether the section takes the wide column (<SplitView>'s `wide`): a drawing or a grid, never a list of settings. */
+    readonly wide?: boolean | undefined;
     /**
      * The sections this one row stands for, in tab order: drawn as tabs above whichever of them is open, the row current
      * while any is. The row opens the first. Never empty; a row left with nothing to open leaves the index instead.

@@ -617,18 +617,20 @@
         box-shadow: var(--ui-lip), var(--ui-drop-lg);
     }
 
-/* Centered, width-constrained page shell. */
+/* Centered, width-constrained page shell. The cap is the content's (tokens.css, --container-page): the gutters are added to it. */
     .ui-page {
         display: block;
         width: 100%;
-        max-width: var(--ui-page-max-width);
+        max-width: calc(var(--container-page) + 2 * var(--ui-page-gutter));
         margin-inline: auto;
-        padding: var(--ui-page-padding);
+        padding: var(--ui-page-padding) var(--ui-page-gutter);
     }
     .ui-page[data-width="wide"] {
-        max-width: 80rem;
+        max-width: calc(var(--container-page-wide) + 2 * var(--ui-page-gutter));
     }
+    /* A board spends the pane on its columns, so its gutters stop opening sooner. */
     .ui-page[data-width="full"] {
+        --ui-page-gutter: clamp(var(--ui-page-padding), 10% - 2rem, 2.5rem);
         max-width: none;
     }
 

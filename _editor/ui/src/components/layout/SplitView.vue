@@ -18,7 +18,7 @@ const {
     detailBleeds = false,
     scroll = `panes`,
     scrollKey = undefined,
-    width = `wide`,
+    width = `content`,
     description,
 } = defineProps<{
     title: string;
@@ -39,9 +39,10 @@ const {
     scroll?: `panes` | `page`;
     // Identifies what's shown in `page` mode, so a subject change resets scroll instead of landing mid-page.
     scrollKey?: unknown;
-    // The body's width cap. `wide` suits a document beside an index; `full` is for a body that runs sideways (a
+    // The body's width cap, the same docked and folded (<Page>). `content` suits what is read down: rows, settings, a form.
+    // `wide` is for what is read across: a grid of cards, a table, a map. `full` is for a body that runs sideways (a
     // pipeline's stages), which spends the whole screen the way the agents board does.
-    width?: `wide` | `full`;
+    width?: `content` | `wide` | `full`;
 }>();
 
 const slots = useSlots();
@@ -161,12 +162,13 @@ const hasDescription = computed(() => description !== undefined && description !
             <!-- A block when the page scrolls, never a flex column: Chromium cannot reuse a layout it did through columns nested
                  like that, so one row changing laid the whole page out again (150 automations: 3.6ms each time, 0.1 as a
                  block; 2026-12-22). -->
-            <div class="min-w-0 flex-1" :class="[scroll === `panes` ? `flex min-h-0 flex-col` : ``, bleeds ? `` : `p-(--ui-page-padding)`]">
-                <!-- 60rem, the body's width when it sat beside the rail in the 80rem page, so no screen's rows reflow; centred in
-                     what the index leaves, so a wide pane keeps the body in its middle rather than against the index. -->
-                <div
-                    class="mx-auto flex w-full min-w-0 flex-col"
-                    :class="[width === `full` || bleeds ? `` : `max-w-240`, scroll === `panes` ? `min-h-0 flex-1` : ``]"
+            <div class="min-w-0 flex-1" :class="scroll === `panes` ? `flex min-h-0 flex-col` : ``">
+                <!-- The page an undocked view draws, cap and gutters alike, centred in what the index leaves: the same view is as
+                     wide with its index as without one, and a wide pane keeps the body in its middle. -->
+                <Page
+                    :width="width"
+                    class="flex min-w-0 flex-col"
+                    :class="[scroll === `panes` ? `min-h-0 flex-1` : ``, bleeds ? `!max-w-none !p-0` : ``]"
                 >
                     <!-- What the title row carries besides the title, whose name heads the index: a sentence about what is
                          shown, and the view's controls in the top-right corner every view keeps them in (PageHeader.vue), over
@@ -193,7 +195,7 @@ const hasDescription = computed(() => description !== undefined && description !
                         <slot v-else name="rail" />
                     </div>
                     <slot name="detail" :compact="false" />
-                </div>
+                </Page>
             </div>
         </template>
 

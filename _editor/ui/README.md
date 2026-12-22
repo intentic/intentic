@@ -62,6 +62,12 @@ flowchart LR
   its own index folds above the body. Narrow, it is headed by the area's name with the places folded to one control.
   A pane whose document is read down (adding a contact) is given whole to it with `detailBleeds`: the document pads and
   caps its own column, so its scrollbar runs at the pane's edge rather than beside the column, in the middle of the pane.
+- **A page's width.** One column per page, capped by what is on it (`<Page width>`, and `<SplitView width>`, which draws the
+  same page docked or folded): `content`, the default, 52rem, for what is read down (settings, a form, a list of rows);
+  `wide`, 60rem, for what is read across (a grid of cards, a table, a map); `full` for what runs sideways. A hub's section
+  asks for `wide` in its nav row (`sandboxNav.ts`). The caps are the content's alone (`--container-page`,
+  `max-w-page-wide`); the gutters are added outside them, and open from the page's padding to 4rem as the pane widens
+  (`--ui-page-gutter`; to 2.5rem on a `full` page). A page sets neither itself.
 - **Chips and tags.** A chip presses; its sizes are decided once, in `utilities.css`: `ui.chip({ size })` is `sm`
   20px (a list header's fold, a viewer toolbar's toggle, a token in a field), `md` 26px by default (the dense control's
   height, as `<Button size="small">` and the `sm` field are, so the three share a toolbar's line) or `lg` 32px (a phone

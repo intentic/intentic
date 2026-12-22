@@ -65,7 +65,7 @@ watch([picked, () => selectedWork.value?.state], ([id, state], [was, before]) =>
 </script>
 
 <template>
-    <SplitView :title="t(`sandbox.messages.view.title`)" mobile="swap" :detail-open="detailOpen" :detail-heads="detailHeads" :detail-bleeds="detailBleeds" scroll="panes">
+    <SplitView :title="t(`sandbox.messages.view.title`)" mobile="swap" :detail-open="detailOpen" :detail-heads="detailHeads" :detail-bleeds="detailBleeds" width="wide" scroll="panes">
         <template #info>
             <Button :label="t(`sandbox.messages.view.add`)" size="small" tier="boring" data-add-contact :as="RouterLink" :to="addLink">
                 <template #icon><Icon name="plus" /></template>

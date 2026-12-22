@@ -29,6 +29,8 @@ export interface SandboxSection {
     readonly embeds?: string;
     /** A daemon route the section is drawn from: a daemon that does not serve it leaves the section out of the index. */
     readonly route?: string;
+    /** Read across rather than down, as a drawing is: the page is given the wide column (<SplitView>'s `wide`). */
+    readonly wide?: boolean;
 }
 
 /**
@@ -103,7 +105,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
             // tab on Access: it draws areas, roles, secrets and everything the box reaches, which Access does not own,
             // and Access is a guest's one section while the map is a maintainer's. Maintainer, as most of what it draws
             // is a maintainer's read (connections, tokens, links).
-            { slug: `map`, label: t(`sandbox.sandboxNav.map`), icon: `sitemap`, maintainer: true },
+            { slug: `map`, label: t(`sandbox.sandboxNav.map`), icon: `sitemap`, maintainer: true, wide: true },
         ],
     },
     {

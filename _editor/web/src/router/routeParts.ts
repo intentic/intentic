@@ -11,12 +11,12 @@ import { SETTINGS_DEFAULT_SECTION, settingsGroups, settingsPartHosts, settingsSe
 // Words and the index's groups read when the outline draws, not when the routes are built, so a language switch reaches
 // them. `rail` is how many rows each of the index's groups holds, read from the hub's own nav table where it has one.
 // `head` says what heads the real index, so its rows land where the outline's bars were: the hubs' settings search
-// (HubLayout's `search`), and whether its groups stand under headings.
+// (HubLayout's `search`), whether its groups stand under headings, and whether its page takes the wide column.
 export const hubOutline = (
     title: () => string,
     description: () => string,
     rail: () => readonly number[],
-    head: { readonly search?: boolean; readonly labelled?: boolean } = {},
+    head: { readonly search?: boolean; readonly labelled?: boolean; readonly wide?: boolean } = {},
 ): FunctionalComponent => {
     return () => h(SplitViewOutline, { title: title(), description: description(), rail: rail(), ...head });
 };

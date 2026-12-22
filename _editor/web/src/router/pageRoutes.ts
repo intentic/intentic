@@ -131,7 +131,7 @@ const SANDBOX_VIEWS = {
                 () => t(`shared.capabilities`),
                 () => t(`capabilities.slices.catalogDescription`),
                 () => [9],
-                { labelled: false },
+                { labelled: false, wide: true },
             ),
         ),
     },

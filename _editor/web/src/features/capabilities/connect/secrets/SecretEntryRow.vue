@@ -141,8 +141,8 @@ const ACTION = ui.iconButton({ tone: `subtle` }, `disabled:opacity-40`);
             <span class="flex min-w-0 items-baseline gap-2.5">
                 <span
                     v-tooltip.top.overflow="row.title"
-                    class="min-w-0 flex-1 truncate @xl:w-56 @xl:flex-none"
-                    :class="row.mono ? `font-mono` : ``"
+                    class="min-w-0 flex-1 truncate"
+                    :class="[row.mono ? `font-mono` : ``, row.detail ? `@xl:w-56 @xl:flex-none` : ``]"
                     >{{ row.title }}</span
                 >
                 <!-- Dropped rather than wrapped at rail width: the name is what the row is for; the panel below repeats the detail. -->

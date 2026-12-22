@@ -26,6 +26,13 @@
     --container-read: 68ch;
     --container-read-lg: 80ch;
 
+/* THE PAGE'S COLUMN, by what is on it, the gutters not counted (`.ui-page`). `page` is for what is read down: settings, a
+   form, a list of rows, where past 52rem a row is a label and a switch with a hole between them; it still seats the kit's
+   two-column drawers (`@3xl`, 48rem of their own). `page-wide` is for what is read across: a grid of cards, a table, a
+   map. What runs sideways (a pipeline's stages) takes no cap (`data-width="full"`). */
+    --container-page: 52rem;
+    --container-page-wide: 60rem;
+
 /* THE FLOATING PANEL — a popover, a composer, a dropdown body. */
     --container-pop-sm: min(26rem, 90vw);
     --container-pop: min(28rem, 92vw);
@@ -97,7 +104,9 @@
     --bar-height: 2.25rem;
 
     --ui-page-padding: calc(var(--spacing) * 6);
-    --ui-page-max-width: 56rem;
+    /* The page's sides: the padding where a pane is tight, opening up to 4rem as it widens, so a page meets its cap with air
+       round it already. A share of the pane's own width (a padding's percentage is its container's), never the window's. */
+    --ui-page-gutter: clamp(var(--ui-page-padding), 10% - 2rem, 4rem);
 
     --ui-card-padding: calc(var(--spacing) * 5);
     --ui-card-gap: calc(var(--spacing) * 4);

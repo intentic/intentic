@@ -340,7 +340,7 @@ onBeforeUnmount(() => {
 <template>
     <!-- A phone scrolls the page, not the catalog inside it: clamped, the title, the scope and the filter held a third of the
          screen still while the tiles scrolled in what was left, under a second scrollbar. -->
-    <SplitView :title="t(`shared.capabilities`)" :description="description" :scroll="mobile ? `page` : `panes`">
+    <SplitView :title="t(`shared.capabilities`)" :description="description" width="wide" :scroll="mobile ? `page` : `panes`">
         <!-- The page's one Simple | Advanced switch, in the corner every view keeps its controls in. -->
         <template #actions>
             <DetailSwitch v-model="detail.level.value" page :label="t(`shared.capabilities`)" />

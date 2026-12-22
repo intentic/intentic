@@ -123,6 +123,7 @@ const indexLink = () => ({ name: route.name, params: { tab: undefined } });
 // A row with parts opens its first; it is current while any of them is open, whichever the reader went to.
 const rowLink = (row: HubTab) => linkTo(hubRowSections(row)[0]?.slug ?? row.slug);
 const activeRow = computed<HubTab | undefined>(() => hubRowOf(rows.value, activeSlug.value));
+const wide = computed(() => tabs.value.find((tab) => tab.slug === activeSlug.value)?.wide === true);
 
 // The tabs above a section whose row stands for several: the row's parts, in its order. A row down to one part (the
 // rest withheld from this reader) draws none, since a single tab switches to nothing.
@@ -215,6 +216,7 @@ watch(
     <SplitView
         :title="pageTitle"
         :description="pageDescription"
+        :width="wide ? `wide` : `content`"
         scroll="page"
         :mobile="drill ? `swap` : `collapse`"
         :detail-open="!onIndex"
