@@ -9,5 +9,6 @@ export const phonesSliceFake = () =>
         // None connected, asked by every planned turn.
         phoneReach: async () => undefined,
         phoneHub: unstubbed<PhonesSlice["phoneHub"]>("phoneHub", { connected: () => [] }),
-        phoneRules: unstubbed<PhoneRulesSlice["phoneRules"]>("phoneRules", {}),
+        // Nobody carries a managed phone, asked when a member leaves.
+        phoneRules: unstubbed<PhoneRulesSlice["phoneRules"]>("phoneRules", { list: async () => [] }),
     }) satisfies Partial<PhonesSlice & PhoneRulesSlice>;

@@ -32,7 +32,7 @@ import { adoptSandboxMode } from "../../../../app/useAudience";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
 import { releaseQuestion } from "../../drafts/questionAnswer";
 import { accountsLoaded, providerAccounts } from "../../../../models/providers/providerAccounts";
-import { endpointProviders, endpointsLoaded } from "../../../../models/providers/providerCatalog";
+import { endpointProviders, endpointsLoaded, providerModels } from "../../../../models/providers/providerCatalog";
 
 // `onSandbox`: the running turn's start was stamped on the sandbox's clock rather than this browser's.
 const clock = { turnStartedAt: undefined as number | undefined, onSandbox: false };
@@ -2155,12 +2155,13 @@ describe(`a low-memory hold`, () => {
     // while Opus 5.5 was ready on the owner's Claude sign-ins.
     it(`sends a turn its API key turned away on the sign-in the key is filed under, and says so`, () => {
         // The window's own readings (sameModelElsewhere.ts): the key filed under Claude, a Claude sign-in with room.
-        const before = { providers: providerAccounts.value, endpoints: endpointProviders.value, endpointsLoaded: endpointsLoaded.value, accountsLoaded: accountsLoaded.value };
+        const before = { providers: providerAccounts.value, endpoints: endpointProviders.value, models: providerModels.value, endpointsLoaded: endpointsLoaded.value, accountsLoaded: accountsLoaded.value };
         endpointProviders.value = [{ id: `endpoint/anthropic`, label: `Anthropic`, kind: `endpoint`, beside: `claude` }];
         endpointsLoaded.value = true;
         accountsLoaded.value = true;
         const room = { id: `plan`, gates: `all` as const, windows: [{ id: `plan:7d`, periodSeconds: 604_800, utilization: 40, resetsAt: Math.floor(Date.now() / 1_000) + 86_400, gates: `all` as const }] };
         providerAccounts.value = { ...before.providers, claude: [{ id: `max`, label: `Claude Max`, connectedAt: 0, usage: { measuredAt: Date.now(), groups: [room] } }] };
+        providerModels.value = { ...before.models, claude: [{ value: `claude-opus-5-5`, label: `Claude Opus 5.5` }] };
         pane.provider = `endpoint/anthropic`;
         const report: ChatMessage = { id: 30, role: `user`, text: `The subagent finished: 3 files changed.`, run: `run-3` };
         const row: ChatMessage = {
@@ -2183,6 +2184,7 @@ describe(`a low-memory hold`, () => {
         expect(resendKept).toHaveBeenCalledWith({ text: report.text, attachments: [] });
         providerAccounts.value = before.providers;
         endpointProviders.value = before.endpoints;
+        providerModels.value = before.models;
         endpointsLoaded.value = before.endpointsLoaded;
         accountsLoaded.value = before.accountsLoaded;
     });

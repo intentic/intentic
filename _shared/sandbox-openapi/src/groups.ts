@@ -439,6 +439,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "The daemon runs one batch at a time per computer and reports each sandbox's result as it goes. List running batches or follow a batch from its first result, including for a few minutes after it finishes.",
     },
     {
+        name: "phoneRules",
+        shelf: "daemon",
+        label: "Phone rules",
+        summary: "What a managed phone is held to, what it reports, and time asked for or given on it",
+        description:
+            "Each phone's rules and signals, readable by whoever manages the phone and whoever carries it. Asking for more time is open to both: it is given at once when it fits what the manager lets an agent give in a day, and otherwise waits for the manager's answer. Changing the rules, closing apps for a while and reading the recovery code that releases the phone from its own screen need a maintainer.",
+    },
+    {
         name: "browser",
         shelf: "daemon",
         label: "Browser tools",

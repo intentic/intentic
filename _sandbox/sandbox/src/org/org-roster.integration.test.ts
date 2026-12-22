@@ -104,7 +104,7 @@ test("a grant to someone the organisation does not list is refused, and one to a
         app.request("/members", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, tier: "viewer" }) });
     const outsider = await grant("outsider@example.com");
     expect(outsider.status).toBe(403);
-    expect(await outsider.json()).toMatchObject({ reason: "org-members-only", org: "Urząd Gminy" });
+    expect(await outsider.json()).toMatchObject({ data: { reason: "org-members-only", org: "Urząd Gminy" } });
     const member = await grant("new@gmina.test");
     expect(member.status).toBe(200);
     expect((await file.list()).map((row) => row.email)).toContain("new@gmina.test");
