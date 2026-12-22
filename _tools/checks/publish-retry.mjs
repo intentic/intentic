@@ -32,11 +32,13 @@ const SUBJECTS = [
                 "a cached lower snapshot disappeared (killed release images-amd64 in run 45077143861)",
                 "ERROR: failed to build: failed to solve: failed to compute cache key: failed to apply diffs: failed to stat lower snapshot hyj6mo6bqv67q9ewajxcr88x0: snapshot hyj6mo6bqv67q9ewajxcr88x0 does not exist: not found",
             ],
+            ["npm's download was cut off inside a pack's install (killed images in run 50940252332)", "#44 18.43 npm error code ECONNRESET"],
         ],
         failAtOnce: [
             ["an image that does not exist", "ERROR: failed to solve: failed to resolve source metadata for docker.io/library/nope:1: docker.io/library/nope:1: not found"],
             ["a broken Dockerfile", "ERROR: failed to solve: dockerfile parse error on line 3: unknown instruction: RUNN"],
             ["a compile failure", 'ERROR: process "/bin/sh -c cargo build --release" did not complete successfully: exit code: 101'],
+            ["an npm version that does not exist", "#44 1.20 npm error code ETARGET"],
             ["a registry refusal", "ERROR: failed to solve: unauthorized: authentication required"],
             ["an unreachable Docker daemon", "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"],
             ["an expired build deadline", "ERROR: failed to solve: DeadlineExceeded: context deadline exceeded"],
