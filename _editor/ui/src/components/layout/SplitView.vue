@@ -14,6 +14,7 @@ import { provideSplitArea, useSplitArea } from "./splitArea.js";
 const {
     mobile: mobileMode = `collapse`,
     detailOpen = false,
+    detailHeads = false,
     scroll = `panes`,
     scrollKey = undefined,
     width = `wide`,
@@ -25,6 +26,9 @@ const {
     mobile?: `collapse` | `swap`;
     /** `swap` only, whether a folded split is showing the document rather than the list. */
     detailOpen?: boolean;
+    /** `swap` only, the open document heads itself, with its own way back to the list: a folded split gives it the whole
+     *  pane, and the page's name (which would stand over that head as a second one) comes back with the list. */
+    detailHeads?: boolean;
     // What scrolls:
     // - `panes`: page is clamped, each pane scrolls itself; keeps your place in both (doc beside an index)
     // - `page`: the page scrolls and rail sticks; right for a long form, where clamping would nest a scrollbar
@@ -182,7 +186,7 @@ const hasDescription = computed(() => description !== undefined && description !
         <Page v-if="!docked" :width="width" class="flex flex-col" :class="scroll === `panes` ? `min-h-0 flex-1 overflow-hidden` : ``">
             <!-- In an area, a pane too narrow for its column is headed as a hub's is: the area's name, then its places folded
                  to the open one on a single control (the area's `compact`), which names the page. -->
-            <PageHeader :title="area?.title ?? title" :description="description">
+            <PageHeader v-if="!(detailHeads && detailOpen && mobileMode === `swap`)" :title="area?.title ?? title" :description="description">
                 <template v-if="$slots[`info`]" #info><slot name="info" /></template>
                 <template v-if="$slots[`actions`]" #actions><slot name="actions" /></template>
             </PageHeader>

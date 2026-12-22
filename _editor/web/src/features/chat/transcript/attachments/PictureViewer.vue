@@ -110,9 +110,9 @@ watch(at, async () => {
             <header class="flex items-center gap-2 border-b border-line px-3 py-2">
                 <div class="min-w-0 flex-1">
                     <h2 :id="titleId" class="truncate text-xs font-medium text-content">{{ name }}</h2>
-                    <p class="truncate text-2xs text-subtle">
-                        <span class="tabular-nums">{{ t(`chat.pictureViewer.position`, { index: index + 1, total: pictures.length }) }}</span>
-                        <template v-if="caption"> · {{ caption }}</template>
+                    <p v-if="pictures.length > 1 || caption" class="truncate text-2xs text-subtle">
+                        <span v-if="pictures.length > 1" class="tabular-nums">{{ t(`chat.pictureViewer.position`, { index: index + 1, total: pictures.length }) }}</span>
+                        <template v-if="pictures.length > 1 && caption"> · </template>{{ caption }}
                     </p>
                 </div>
                 <button

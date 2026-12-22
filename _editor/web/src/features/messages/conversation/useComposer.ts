@@ -58,6 +58,8 @@ interface Draft {
     readonly text: string;
     readonly subject: string;
     readonly files: readonly File[];
+    /** The message it answers, whose thread it goes into whatever the conversation's latest is. */
+    readonly answers?: S2sThreadMessage | undefined;
 }
 type DraftName = string | symbol;
 // allow(module-state): unsent words per contact, outliving the composer that holds them and emptied by the send that took them
@@ -65,18 +67,21 @@ const drafts = shallowReactive(new Map<DraftName, Draft>());
 const NO_FILES: readonly File[] = [];
 
 const sameDraft = (one: Draft, other: Draft): boolean =>
-    one.text === other.text && one.subject === other.subject && one.files.length === other.files.length && one.files.every((file, at) => file === other.files[at]);
+    one.text === other.text && one.subject === other.subject && one.answers?.id === other.answers?.id && one.files.length === other.files.length && one.files.every((file, at) => file === other.files[at]);
 
 /** The ledger key of the send to one contact: one at a time, its end kept for whichever composer opens on it next. */
 const sendKey = (to: string): string => `messages/${to}/send`;
 
-// The outbox's form of what was written: the words, each file as base64 under its own name, and the thread it continues,
-// or, starting one, its subject.
+// The outbox's form of what was written: the words, each file as base64 under its own name, and the thread it continues
+// (with the message it answers, when it answers one), or, starting one, its subject.
 const outgoing = async (to: string, thread: string | undefined, written: Draft): Promise<S2sMessageSendInput> => {
     const attachments: S2sAttachment[] = await Promise.all(written.files.map(async (file) => ({ name: file.name, data: await base64Of(file) })));
     const message: S2sMessageSendInput = { to, text: written.text, files: attachments };
     const titled = written.subject.trim();
-    if (thread !== undefined) {
+    if (written.answers !== undefined) {
+        message.thread = written.answers.thread;
+        message.replyTo = written.answers.id;
+    } else if (thread !== undefined) {
         message.thread = thread;
     } else if (titled !== ``) {
         message.subject = titled;
@@ -148,7 +153,7 @@ export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: st
     }
     const write = (patch: Partial<Draft>): void => {
         const next: Draft = { text: ``, subject: ``, files: NO_FILES, ...drafts.get(key), ...patch };
-        if (next.text === `` && next.subject === `` && next.files.length === 0) {
+        if (next.text === `` && next.subject === `` && next.files.length === 0 && next.answers === undefined) {
             drafts.delete(key);
         } else {
             drafts.set(key, next);
@@ -157,6 +162,7 @@ export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: st
     const text = computed({ get: () => drafts.get(key)?.text ?? ``, set: (words: string) => write({ text: words }) });
     const subject = computed({ get: () => drafts.get(key)?.subject ?? ``, set: (titled: string) => write({ subject: titled }) });
     const files = computed({ get: () => drafts.get(key)?.files ?? NO_FILES, set: (picked: readonly File[]) => write({ files: picked }) });
+    const answers = computed({ get: () => drafts.get(key)?.answers, set: (message: S2sThreadMessage | undefined) => write({ answers: message }) });
 
     // The send to this contact, whoever pressed it: going, or how it ended until read and left.
     const run = useOperation<SendResult>(() => sendKey(toValue(target).to ?? ``));
@@ -181,5 +187,5 @@ export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: st
         return sendDraft(api, to, thread, key);
     };
 
-    return { text, subject, files, sending: run.busy, result: run.value, failure: run.failure, problem, ready, addFiles, removeFile, send };
+    return { text, subject, files, answers, sending: run.busy, result: run.value, failure: run.failure, problem, ready, addFiles, removeFile, send };
 };

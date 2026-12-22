@@ -155,16 +155,12 @@ const cleanInput = (input: Element): void => {
     }
 };
 
-/** How wide the corner's time and ticks are, as the words' last line leaves room for them. */
-export const META_ROOM = `--message-meta-room`;
-
 /**
  * The pass over a message's sanitized words (the rules above), in place. `picture` draws the pictures the words name
- * among the message's own files; `room` leaves space at the end of a closing paragraph's last line, where the bubble
- * sets its time (as wide as the surface's `--message-meta-room`).
+ * among the message's own files.
  */
 export const messageDecorator =
-    (options: { readonly picture?: MessagePicture; readonly room?: () => boolean } = {}): MarkdownDecorator =>
+    (options: { readonly picture?: MessagePicture } = {}): MarkdownDecorator =>
     (fragment) => {
         for (const element of fragment.querySelectorAll(`*`)) {
             if (!fragment.contains(element)) {
@@ -182,13 +178,6 @@ export const messageDecorator =
         fragment.querySelectorAll(`img`).forEach((image) => cleanPicture(image, options.picture));
         fragment.querySelectorAll(`a:not([target])`).forEach(cleanLink);
         fragment.querySelectorAll(`input`).forEach(cleanInput);
-        const last = fragment.lastElementChild;
-        if (options.room?.() === true && last?.tagName === `P`) {
-            const spacer = last.ownerDocument.createElement(`span`);
-            spacer.setAttribute(`aria-hidden`, `true`);
-            spacer.setAttribute(`style`, `display:inline-block;width:var(${META_ROOM})`);
-            last.append(spacer);
-        }
     };
 
 // Every token under these, however a block nests them: a list's items, a table's cells, a paragraph's own.
@@ -204,16 +193,6 @@ const within = (tokens: readonly MarkdownToken[]): MarkdownToken[] =>
 export const picturesNamed = (text: string): string[] => {
     const names = within(lexBlocks(text) ?? []).flatMap((token) => (token.type === `image` && token.href !== undefined ? (fileNamed(token.href) ?? []) : []));
     return [...new Set(names)];
-};
-
-// Blocks that want the column's width rather than a chat bubble's: a table, code, a heading over sections.
-const WIDE = new Set([`table`, `code`, `heading`, `hr`]);
-
-/** What shape the words take: whether they hold a block a narrow bubble would cramp, and whether they end on a line of text. */
-export const shapeOf = (text: string): { readonly wide: boolean; readonly endsOnLine: boolean } => {
-    const blocks = (lexBlocks(text) ?? []).filter((token) => token.type !== `space`);
-    const last = blocks.at(-1)?.type;
-    return { wide: blocks.some((token) => WIDE.has(token.type)), endsOnLine: last === `paragraph` || last === `text` };
 };
 
 // One inline token's words: a code span's without its ticks, an escape's without its backslash, a picture's as nothing.
@@ -252,4 +231,13 @@ export const plainLine = (preview: string): string => {
     const tokens = lexInline(untabled);
     const words = tokens === undefined ? untabled : tokens.map(wordsOf).join(``);
     return words.replace(/\s+/gu, ` `).trim();
+};
+
+// How much of a message a one-line quote of it is made from: far past what any width shows.
+const QUOTED_CHARS = 240;
+
+/** A message in one line, for the quote over an answer to it: what it says, or, saying nothing, the files it carries. */
+export const quoteLine = (message: { readonly text: string; readonly attachments: readonly { readonly name: string }[] }): string => {
+    const said = plainLine(message.text.slice(0, QUOTED_CHARS).replace(/\s+/gu, ` `));
+    return said === `` ? message.attachments.map((file) => file.name).join(`, `) : said;
 };

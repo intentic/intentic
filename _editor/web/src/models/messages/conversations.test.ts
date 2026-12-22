@@ -6,7 +6,7 @@ import { inSetup, provided } from "../../testing/inSetup";
 import { receiveDesktopShown } from "../../workbench/window/onScreen";
 import { MESSAGES_API, type MessagesApi } from "./messagesApi";
 import { showTimeline, startMessageReads } from "./messageReads";
-import { chatList, findPartners, replyThread, timelineOf, unreadThreadsOf } from "./conversations";
+import { chatList, findPartners, firstUnreadOf, replyThread, timelineOf, unreadThreadsOf } from "./conversations";
 
 // The Messages page as a messenger: one row per contact, the most recent first, and one timeline per contact merging its
 // threads and the tasks it handed this sandbox.
@@ -171,6 +171,36 @@ describe(`timelineOf`, () => {
         expect(entries.flatMap((entry) => (entry.kind === `message` ? [entry.opens] : []))).toEqual([true, false, true, true, true]);
     });
 
+    it(`closes a run at its last message, where how it stands is said`, () => {
+        const entries = timelineOf([thread(`t1`, [message(`t1`, `out`, NOON), message(`t1`, `out`, NOON + MIN), message(`t1`, `in`, NOON + 2 * MIN)])], []);
+        expect(entries.flatMap((entry) => (entry.kind === `message` ? [entry.closes] : []))).toEqual([false, true, true]);
+    });
+
+    it(`names what a message answers, unless that is the one right above it`, () => {
+        const asked = message(`t1`, `out`, NOON);
+        const straight = message(`t1`, `in`, NOON + MIN, { replyTo: asked.id });
+        const later = message(`t1`, `in`, NOON + 2 * MIN, { replyTo: asked.id });
+        const gone = message(`t1`, `in`, NOON + 3 * MIN, { replyTo: `0190a5b2-0000-7000-8000-0000deadbeef` });
+        const entries = timelineOf([thread(`t1`, [asked, straight, later, gone])], []);
+        expect(entries.flatMap((entry) => (entry.kind === `message` ? [entry.answers?.id] : []))).toEqual([undefined, undefined, asked.id, undefined]);
+    });
+
+    it(`draws one line where the unread part begins, breaking the run, and none over the very first message`, () => {
+        const first = message(`t1`, `in`, NOON);
+        const second = message(`t1`, `in`, NOON + MIN, { read: false });
+        const threads = [thread(`t1`, [first, second])];
+        const kinds = (from: string | undefined) => timelineOf(threads, [], from).map((entry) => (entry.kind === `message` ? [entry.kind, entry.opens] : [entry.kind]));
+        expect(kinds(second.id)).toEqual([[`day`], [`message`, true], [`unread`], [`message`, true]]);
+        expect(kinds(first.id)).toEqual([[`day`], [`message`, true], [`message`, false]]);
+        expect(kinds(undefined)).toEqual([[`day`], [`message`, true], [`message`, false]]);
+    });
+
+    it(`parts a thread without a subject from one with by the day or the unread line already between them`, () => {
+        const plain = message(`t1`, `in`, NOON + 10 * MIN);
+        const threads = [thread(`t2`, [message(`t2`, `in`, NOON)], `Invoices`), thread(`t1`, [plain])];
+        expect(timelineOf(threads, [], plain.id).map((entry) => entry.kind)).toEqual([`day`, `topic`, `message`, `unread`, `message`]);
+    });
+
     it(`heads each day, and says which sent messages were read`, () => {
         const entries = timelineOf([thread(`t1`, [message(`t1`, `out`, NOON, { readAt: NOON + MIN }), message(`t1`, `out`, NOON + 24 * 60 * MIN)])], []);
         expect(entries.map((entry) => (entry.kind === `message` ? entry.read : entry.kind))).toEqual([`day`, true, `day`, false]);
@@ -181,6 +211,13 @@ describe(`replyThread and unreadThreadsOf`, () => {
     it(`replies into the most recently active thread`, () => {
         expect(replyThread([summary(`old`, `c1`, 1), summary(`new`, `c1`, 9)])).toBe(`new`);
         expect(replyThread([])).toBeUndefined();
+    });
+
+    it(`finds where the reader left off: the oldest received and unread, in whichever thread it came`, () => {
+        const older = message(`b`, `in`, 5, { read: false });
+        const threads = [thread(`a`, [message(`a`, `in`, 1), message(`a`, `in`, 9, { read: false })]), thread(`b`, [message(`b`, `out`, 2, { read: false }), older])];
+        expect(firstUnreadOf(threads)?.id).toBe(older.id);
+        expect(firstUnreadOf([thread(`a`, [message(`a`, `in`, 1)])])).toBeUndefined();
     });
 
     it(`names the threads with something received and unread`, () => {

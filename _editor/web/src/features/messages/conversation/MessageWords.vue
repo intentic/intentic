@@ -2,14 +2,14 @@
 import { Markdown } from "@intentic/ui";
 import { useTemplateRef } from "vue";
 import { messageDecorator } from "../../../models/messages/rich/messageMarkdown";
-import MessagePictureViewer from "./MessagePictureViewer.vue";
-import { useMessagePictures } from "./useMessagePictures";
+import MessagePictureViewer from "./files/MessagePictureViewer.vue";
+import { useMessageUrls, usePictureViewer } from "./files/useMessagePictures";
 
 // A MESSAGE'S WORDS, DRAWN AS MARKDOWN under the rules a contact's words are held to (messageMarkdown.ts): emphasis,
-// lists, tables, code and figures as the agent chat draws them; nothing fetched; no link into this app. A picture the
-// words name among the message's own files is drawn in its place, its bytes read once the message nears the screen, and
-// a press opens it the way the thumbnails over a message open (useMessagePictures). A line break typed in a paragraph
-// stays one, as chat is written, where a document would run the lines together.
+// lists, tables, code and figures in the agent chat's own type (`chat-markdown`); nothing fetched; no link into this app.
+// A picture the words name among the message's own files is drawn in its place, its bytes read once the message nears the
+// screen, and a press opens it the way the pictures under a message open (usePictureViewer). A line break typed in a
+// paragraph stays one, as chat is written, where a document would run the lines together.
 
 const props = defineProps<{
     /** The message they came with. */
@@ -17,24 +17,24 @@ const props = defineProps<{
     text: string;
     /** The message's pictures the words name, which are drawn where they are named. */
     pictures: readonly string[];
-    /** The bubble sets its time on the words' last line: room is left there for it. */
-    room: boolean;
 }>();
 const emit = defineEmits<{ unreadable: [name: string] }>();
 
 const root = useTemplateRef<HTMLElement>(`root`);
-const { urls, open, at, show, viewed, drawn, download } = useMessagePictures(
+const urls = useMessageUrls(
     () => props.message,
     () => props.pictures,
     root,
     (name) => emit(`unreadable`, name),
 );
+const { open, at, show, viewed, drawn, download } = usePictureViewer(
+    () => props.message,
+    () => props.pictures,
+    urls,
+);
 
 // Read inside the engine's parse, so the words are drawn again when a picture's bytes land.
-const decorate = messageDecorator({
-    picture: (name) => (props.pictures.includes(name) ? urls.value.get(name) : null),
-    room: () => props.room,
-});
+const decorate = messageDecorator({ picture: (name) => (props.pictures.includes(name) ? urls.value.get(name) : null) });
 
 const onClick = (event: MouseEvent): void => {
     const name = event.target instanceof HTMLImageElement ? event.target.dataset[`messagePicture`] : undefined;
@@ -56,7 +56,7 @@ const onError = (event: Event): void => {
         <Markdown
             :source="text"
             :decorate="decorate"
-            class="break-words [--prose-gap:0.6em] [--prose-lead:1.625] [&_img[data-message-picture]]:max-h-96 [&_img[data-message-picture]]:cursor-zoom-in [&_p]:whitespace-pre-wrap"
+            class="chat-markdown break-words [&_img[data-message-picture]]:max-h-96 [&_img[data-message-picture]]:cursor-zoom-in [&_p]:whitespace-pre-wrap"
         />
     </div>
     <MessagePictureViewer v-if="pictures.length > 0" v-model:open="open" v-model:at="at" :pictures="viewed" :drawn="drawn" @download="download" />

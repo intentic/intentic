@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import PictureViewer, { type ViewerPicture } from "../../chat/transcript/attachments/PictureViewer.vue";
+import PictureViewer, { type ViewerPicture } from "../../../chat/transcript/attachments/PictureViewer.vue";
 
 // A message's pictures one at a time over the whole window, each to download from there: the frame the agent chat's
 // pictures open in (PictureViewer), for the ones over a message's words and the ones in them alike.

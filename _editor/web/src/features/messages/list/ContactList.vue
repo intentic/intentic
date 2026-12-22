@@ -116,20 +116,29 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, "": `` } as cons
                     lead="face"
                     density="dense"
                     :title="item.older.name"
-                    :description="olderWaiting(item.older) > 0 ? t(`sandbox.messages.list.taskWaiting`, { count: olderWaiting(item.older) }, olderWaiting(item.older)) : item.older.kind === `card` ? t(`sandbox.messages.older.takes`) : t(`sandbox.messages.older.hands`)"
                     :selected="item.older.key === picked"
                     class="rounded-md"
                 >
                     <template #lead="{ mark }">
                         <Avatar :size="mark" :name="item.older.name" />
                     </template>
-                    <template v-if="olderWaiting(item.older) > 0" #meta>
-                        <span
-                            class="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums"
-                            :class="countBadgePlate()"
-                            :aria-label="t(`sandbox.messages.list.waitingCount`, { count: olderWaiting(item.older) }, olderWaiting(item.older))"
-                            >{{ countBadgeText(olderWaiting(item.older)) }}</span
-                        >
+                    <template #description>
+                        <span class="flex min-w-0 items-center gap-2">
+                            <span class="min-w-0 flex-1 truncate">{{
+                                olderWaiting(item.older) > 0
+                                    ? t(`sandbox.messages.list.taskWaiting`, { count: olderWaiting(item.older) }, olderWaiting(item.older))
+                                    : item.older.kind === `card`
+                                      ? t(`sandbox.messages.older.takes`)
+                                      : t(`sandbox.messages.older.hands`)
+                            }}</span>
+                            <span
+                                v-if="olderWaiting(item.older) > 0"
+                                class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums"
+                                :class="countBadgePlate()"
+                                :aria-label="t(`sandbox.messages.list.waitingCount`, { count: olderWaiting(item.older) }, olderWaiting(item.older))"
+                                >{{ countBadgeText(olderWaiting(item.older)) }}</span
+                            >
+                        </span>
                     </template>
                 </Row>
             </RouterLink>
@@ -138,30 +147,38 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, "": `` } as cons
                     interactive
                     lead="face"
                     density="dense"
-                    :title="item.partner.name"
                     :selected="item.partner.id === picked"
                     class="rounded-md"
                 >
                     <template #lead="{ mark }">
                         <Avatar :size="mark" :name="item.partner.name" v-bind="sandboxAvatar(item.partner.contact?.fingerprint, item.partner.id)" />
                     </template>
-                    <template v-if="partnerBadge(item.partner) > 0" #title>
-                        <span class="font-semibold">{{ item.partner.name }}</span>
+                    <!-- When it last moved stands on the name's line and what waits on the last words' own, so both lines
+                         run the row's whole width: a name and a sentence, cut only where the row ends. -->
+                    <template #title>
+                        <span class="flex min-w-0 items-baseline gap-2">
+                            <span class="min-w-0 flex-1 truncate" :class="partnerBadge(item.partner) > 0 ? `font-semibold` : ``">{{ item.partner.name }}</span>
+                            <span v-if="item.partner.lastAt > 0" class="shrink-0 text-2xs font-normal text-subtle tabular-nums">{{ timeAgo(item.partner.lastAt, { days: true }) }}</span>
+                        </span>
                     </template>
                     <template #description>
-                        <span class="block truncate" :class="TONES[lineOf(item.partner).tone]">{{ lineOf(item.partner).text }}</span>
-                    </template>
-                    <template #meta>
-                        <span class="flex shrink-0 flex-col items-end gap-0.5 text-2xs text-subtle">
-                            <span v-if="item.partner.lastAt > 0" class="tabular-nums">{{ timeAgo(item.partner.lastAt, { days: true }) }}</span>
+                        <span class="flex min-w-0 items-center gap-2">
+                            <span class="flex min-w-0 flex-1 items-baseline gap-2">
+                                <span class="min-w-0 flex-1 truncate" :class="TONES[lineOf(item.partner).tone]">{{ lineOf(item.partner).text }}</span>
+                                <Icon
+                                    v-if="item.partner.attention && partnerBadge(item.partner) === 0"
+                                    name="exclamation-circle"
+                                    class="shrink-0 text-xs text-warning"
+                                    :aria-label="t(`sandbox.messages.list.lookAtIt`)"
+                                />
+                            </span>
                             <span
                                 v-if="partnerBadge(item.partner) > 0"
-                                class="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums"
+                                class="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums"
                                 :class="countBadgePlate()"
                                 :aria-label="t(`sandbox.messages.list.waitingCount`, { count: partnerBadge(item.partner) }, partnerBadge(item.partner))"
                                 >{{ countBadgeText(partnerBadge(item.partner)) }}</span
                             >
-                            <Icon v-else-if="item.partner.attention" name="exclamation-circle" class="size-3 text-warning" :aria-label="t(`sandbox.messages.list.lookAtIt`)" />
                         </span>
                     </template>
                 </Row>

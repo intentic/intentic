@@ -13738,11 +13738,9 @@
                 "as": "as {person}",
                 "download": "Download {name}",
                 "downloadFailed": "Couldn't download {name}",
-                "openPicture": "Open {name}",
                 "pictures": "Pictures in this message"
             },
             "page": {
-                "open": "Open",
                 "close": "Close page",
                 "from": "from {name}",
                 "refused": "A contact's page cannot do that here."
@@ -13765,7 +13763,7 @@
             },
             "take": {
                 "folder": "Folder to take the files into",
-                "take": "Take into folder",
+                "take": "Save to folder",
                 "taken": "Copied into {folder}: {files}",
                 "failed": "Couldn't take the files"
             },
@@ -13773,7 +13771,8 @@
                 "label": "Act with agent",
                 "note": "Drafts the prompt, unsent.",
                 "prompt": "Act on this message from {name}. Read it with `messages show {thread}` (message {message}).",
-                "promptOn": "Act on this message from {name}: “{subject}”. Read it with `messages show {thread}` (message {message})."
+                "promptOn": "Act on this message from {name}: “{subject}”. Read it with `messages show {thread}` (message {message}).",
+                "reply": "Reply"
             },
             "composer": {
                 "subject": "Subject",
@@ -13787,7 +13786,8 @@
                 "tooManyFiles": "At most {max} files in one message",
                 "tooLarge": "At most {max} of files in one message",
                 "keys": "Enter to send · Shift+Enter for a new line",
-                "dropHere": "Drop files to send to {name}"
+                "dropHere": "Drop files to send to {name}",
+                "dropAnswer": "Cancel reply"
             },
             "grants": {
                 "message": "Send messages",
@@ -14132,7 +14132,8 @@
                 "yes": "Yes",
                 "no": "No",
                 "none": "No claims",
-                "notClaimed": "Not claimed"
+                "notClaimed": "Not claimed",
+                "until": "Valid until"
             },
             "attestations": {
                 "title": "Vouched for by",
@@ -14217,18 +14218,18 @@
                 "byAgent": "Sent by {name}",
                 "byPerson": "Sent by {person}",
                 "checkKey": "Check the key",
-                "topic": "Topic: {subject}",
                 "empty": "Nothing said yet. Write to {name} below.",
                 "nothing": "Nothing here yet.",
                 "notYet": "{name} hasn't accepted yet. You can write once it does.",
                 "resend": "Send again",
-                "taskForUs": "Task for this sandbox",
-                "openTask": "Open its conversation",
                 "topicPlaceholder": "What's the new topic?",
                 "noTopic": "No topic",
                 "newTopic": "New topic",
                 "writeTo": "Message {name}",
-                "toNewest": "Latest messages"
+                "toNewest": "Latest messages",
+                "unread": "New",
+                "missed": "{count} new message | {count} new messages",
+                "you": "You"
             },
             "info": {
                 "noContact": "Not a contact any more. Its messages stay here until you delete them.",
@@ -14290,6 +14291,13 @@
                 "reach": "Hand it tasks",
                 "makeToken": "Make a token",
                 "pasteToken": "Paste its token"
+            },
+            "files": {
+                "cantShow": "This file can't be shown here",
+                "next": "Next file",
+                "open": "Open {name}",
+                "previous": "Previous file",
+                "rows": "{count} row | {count} rows"
             }
         },
         "screenBrowser": {

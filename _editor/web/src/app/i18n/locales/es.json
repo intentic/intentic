@@ -13738,11 +13738,9 @@
                 "as": "como {person}",
                 "download": "Descargar {name}",
                 "downloadFailed": "No se pudo descargar {name}",
-                "openPicture": "Abrir {name}",
                 "pictures": "Imágenes de este mensaje"
             },
             "page": {
-                "open": "Abrir",
                 "close": "Cerrar página",
                 "from": "de {name}",
                 "refused": "La página de un contacto no puede hacer eso aquí."
@@ -13773,7 +13771,8 @@
                 "label": "Encargar al agente",
                 "note": "Prepara el prompt, sin enviarlo.",
                 "prompt": "Ocúpate de este mensaje de {name}. Léelo con `messages show {thread}` (mensaje {message}).",
-                "promptOn": "Ocúpate de este mensaje de {name}: «{subject}». Léelo con `messages show {thread}` (mensaje {message})."
+                "promptOn": "Ocúpate de este mensaje de {name}: «{subject}». Léelo con `messages show {thread}` (mensaje {message}).",
+                "reply": "Responder"
             },
             "composer": {
                 "subject": "Asunto",
@@ -13787,7 +13786,8 @@
                 "tooManyFiles": "Como máximo {max} archivos por mensaje",
                 "tooLarge": "Como máximo {max} de archivos por mensaje",
                 "keys": "Intro para enviar · Mayús+Intro para una línea nueva",
-                "dropHere": "Suelta archivos para enviarlos a {name}"
+                "dropHere": "Suelta archivos para enviarlos a {name}",
+                "dropAnswer": "Cancelar respuesta"
             },
             "grants": {
                 "message": "Enviar mensajes",
@@ -14132,7 +14132,8 @@
                 "yes": "Sí",
                 "no": "No",
                 "none": "Sin afirmaciones",
-                "notClaimed": "No se afirma"
+                "notClaimed": "No se afirma",
+                "until": "Válido hasta"
             },
             "attestations": {
                 "title": "Avalado por",
@@ -14217,18 +14218,18 @@
                 "byAgent": "Enviado por {name}",
                 "byPerson": "Enviado por {person}",
                 "checkKey": "Comprobar la clave",
-                "topic": "Tema: {subject}",
                 "empty": "Nada dicho aún. Escribe a {name} abajo.",
                 "nothing": "Aún no hay nada aquí.",
                 "notYet": "{name} aún no ha aceptado. Podrás escribir cuando lo haga.",
                 "resend": "Enviar de nuevo",
-                "taskForUs": "Tarea para este sandbox",
-                "openTask": "Abrir su conversación",
                 "topicPlaceholder": "¿Cuál es el nuevo tema?",
                 "noTopic": "Sin tema",
                 "newTopic": "Tema nuevo",
                 "writeTo": "Mensaje a {name}",
-                "toNewest": "Últimos mensajes"
+                "toNewest": "Últimos mensajes",
+                "unread": "Nuevo",
+                "missed": "{count} mensaje nuevo | {count} mensajes nuevos",
+                "you": "Tú"
             },
             "info": {
                 "noContact": "Ya no es un contacto. Sus mensajes se quedan aquí hasta que los borres.",
@@ -14290,6 +14291,13 @@
                 "reach": "Pasarle tareas",
                 "makeToken": "Crear un token",
                 "pasteToken": "Pegar su token"
+            },
+            "files": {
+                "cantShow": "Este archivo no se puede mostrar aquí",
+                "next": "Archivo siguiente",
+                "open": "Abrir {name}",
+                "previous": "Archivo anterior",
+                "rows": "{count} fila | {count} filas"
             }
         },
         "screenBrowser": {

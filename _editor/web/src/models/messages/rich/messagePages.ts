@@ -16,15 +16,6 @@ export const PAGE_FILE_MAX = 4 * 1024 * 1024;
 export const isPageFile = (file: { readonly name: string; readonly size: number }): boolean =>
     deliverableKindOf(file.name) === `html` && file.size <= PAGE_FILE_MAX;
 
-/**
- * The files of a message that open as pages here: those of one sent from here, and those of one received from a contact
- * this sandbox has accepted and whose key it trusts (`trusted`). From anyone else a page is a file to download.
- */
-export const pagesOf = <File extends { readonly name: string; readonly size: number }>(
-    message: { readonly direction: `in` | `out`; readonly attachments: readonly File[] },
-    trusted: boolean,
-): File[] => (message.direction === `out` || trusted ? message.attachments.filter(isPageFile) : []);
-
 // Room around the page inside its box, where the chat's own frame bleeds past its column instead (pageDocument.ts).
 const INSET = `<style id="intentic-inset">:root{padding:12px}</style>`;
 

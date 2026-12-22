@@ -75,5 +75,5 @@ export const s2sRoutes = {
     "POST /s2s/threads/{id}/read": ({ param }) => json(markRead(param(`id`))),
     "POST /s2s/messages": async ({ request }) => json(send(accepted(S2sMessageSendSchema.safeParse(await request.json())))),
     "GET /s2s/messages/{id}/files/{name}": ({ param }) => fileOf(param(`id`), param(`name`)),
-    "POST /s2s/messages/{id}/take": async ({ request, param }) => json(take(param(`id`), accepted(S2sTakeSchema.safeParse(await request.json())))),
+    "POST /s2s/messages/{id}/take": async ({ request, param }) => json(await take(param(`id`), accepted(S2sTakeSchema.safeParse(await request.json())))),
 } satisfies RawRoutes;

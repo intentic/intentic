@@ -89,35 +89,64 @@ export const partnerBadge = (partner: Pick<ChatPartner, `unread` | `waiting`>): 
 
 export type TimelineEntry =
     | { readonly kind: `day`; readonly key: string; readonly day: number }
+    /** Where what the reader had not seen begins, as it stood when the conversation was opened. */
+    | { readonly kind: `unread`; readonly key: string }
     /** Where another thread takes over: its subject, or none when one without a subject follows one with. */
     | { readonly kind: `topic`; readonly key: string; readonly subject: string | undefined }
     | {
           readonly kind: `message`;
           readonly key: string;
           readonly message: S2sThreadMessage;
-          /** It opens a run from its side: the run's by-line, when it has one, is said here. */
+          /** It opens a run from its side: who wrote it and when are said here. */
           readonly opens: boolean;
+          /** It ends its run: how a sent run stands is said here. */
+          readonly closes: boolean;
+          /** The message it answers, when that is not the one right before it. */
+          readonly answers: S2sThreadMessage | undefined;
           /** For one sent: the contact has read it, or a later one. */
           readonly read: boolean;
       }
     | { readonly kind: `task`; readonly key: string; readonly task: S2sContactTask };
 
 /** When a message happened, for the order it is read in: when it arrived here, or, for one sent, when it was sent. */
-const momentOf = (message: S2sThreadMessage): number => message.receivedAt ?? message.sentAt;
+export const momentOf = (message: S2sThreadMessage): number => message.receivedAt ?? message.sentAt;
 const midnight = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
 // Two messages from one side this close together, by the same sender, read as one run.
 const RUN_GAP_MS = 10 * 60_000;
 
+// A report, a vouch or a key change says what it is at its head, so none of them runs on from the message before.
 const sameSender = (a: S2sThreadMessage, b: S2sThreadMessage): boolean =>
-    a.direction === b.direction && a.as === b.as && JSON.stringify(a.by ?? null) === JSON.stringify(b.by ?? null);
+    a.direction === b.direction && a.kind === `message` && b.kind === `message` && a.as === b.as && JSON.stringify(a.by ?? null) === JSON.stringify(b.by ?? null);
+
+// Whether a thread taking over from another is headed. One with a subject is, by it; one without only when it follows one
+// with, so its messages are not read as that topic's, and only where no other line already stands between them.
+const headsThread = (subject: string | undefined, before: string | undefined, last: TimelineEntry[`kind`] | undefined): boolean =>
+    subject !== undefined || (before !== undefined && last !== `day` && last !== `unread`);
+
+// A run ends where the next entry is not its next message.
+const withRunsClosed = (entries: readonly TimelineEntry[]): TimelineEntry[] =>
+    entries.map((entry, at) => {
+        const next = entries[at + 1];
+        return entry.kind === `message` && next?.kind === `message` && !next.opens ? { ...entry, closes: false } : entry;
+    });
+
+// The message one answers, when it is here and is not the one right above it, which needs no quote.
+const answeredBy = (message: S2sThreadMessage, above: string | undefined, byId: ReadonlyMap<string, S2sThreadMessage>): S2sThreadMessage | undefined =>
+    message.replyTo === undefined || message.replyTo === above ? undefined : byId.get(message.replyTo);
+
+const opensRun = (previous: S2sThreadMessage | undefined, message: S2sThreadMessage): boolean =>
+    previous === undefined || !sameSender(previous, message) || momentOf(message) - momentOf(previous) >= RUN_GAP_MS;
 
 /**
  * Every thread with one contact and the tasks it handed this sandbox, as one timeline, oldest first: a day heading where
- * the day changes, a topic line where another thread takes over (its subject, or none after one with), and each message marked as opening
- * a run (its side, sender and thread changed, or ten minutes passed) and, for one sent, as read once the contact read it.
+ * the day changes, a topic line where another thread takes over (its subject, or none after one with), a line where what
+ * the reader had not seen begins (`unreadFrom`, a message's id; none over the timeline's first, which has nothing to
+ * stand apart from), and each message with where it stands in its run (its side, sender, kind or thread changed, or ten
+ * minutes passed), what it answers, and, for one sent, whether the contact read it.
  */
-export const timelineOf = (threads: readonly S2sThread[], tasks: readonly S2sContactTask[]): TimelineEntry[] => {
+export const timelineOf = (threads: readonly S2sThread[], tasks: readonly S2sContactTask[], unreadFrom?: string): TimelineEntry[] => {
     const subjects = new Map(threads.map((thread) => [thread.thread.id, thread.thread.subject]));
+    const byId = new Map(threads.flatMap((thread) => thread.messages.map((message) => [message.id, message])));
     type Moment = { readonly at: number; readonly message: S2sThreadMessage } | { readonly at: number; readonly task: S2sContactTask };
     const moments: Moment[] = [
         ...threads.flatMap((thread) => thread.messages.map((message) => ({ at: momentOf(message), message }))),
@@ -128,6 +157,8 @@ export const timelineOf = (threads: readonly S2sThread[], tasks: readonly S2sCon
     let day: number | undefined;
     let previous: S2sThreadMessage | undefined;
     let thread: string | undefined;
+    // The message just above, whatever run or thread it is of.
+    let above: string | undefined;
     for (const moment of moments) {
         const today = midnight(moment.at);
         if (today !== day) {
@@ -142,21 +173,38 @@ export const timelineOf = (threads: readonly S2sThread[], tasks: readonly S2sCon
         }
         const { message } = moment;
         const subject = subjects.get(message.thread);
+        if (message.id === unreadFrom && above !== undefined) {
+            previous = undefined;
+            entries.push({ kind: `unread`, key: `unread` });
+        }
         if (message.thread !== thread) {
-            // A thread with a subject is headed by it; one without is headed only when it follows one with, so its
-            // messages are not read as that topic's.
-            if (subject !== undefined || (thread !== undefined && subjects.get(thread) !== undefined)) {
+            if (headsThread(subject, subjects.get(thread ?? ``), entries.at(-1)?.kind)) {
                 entries.push({ kind: `topic`, key: `topic-${message.id}`, subject });
             }
             thread = message.thread;
             previous = undefined;
         }
-        const opens = previous === undefined || !sameSender(previous, message) || momentOf(message) - momentOf(previous) >= RUN_GAP_MS;
-        entries.push({ kind: `message`, key: message.id, message, opens, read: message.direction === `out` && message.readAt !== undefined });
+        entries.push({
+            kind: `message`,
+            key: message.id,
+            message,
+            opens: opensRun(previous, message),
+            closes: true,
+            answers: answeredBy(message, above, byId),
+            read: message.direction === `out` && message.readAt !== undefined,
+        });
         previous = message;
+        above = message.id;
     }
-    return entries;
+    return withRunsClosed(entries);
 };
+
+/** The first message received and not yet read, across a contact's threads: where the reader left off. */
+export const firstUnreadOf = (threads: readonly S2sThread[]): S2sThreadMessage | undefined =>
+    threads
+        .flatMap((thread) => thread.messages)
+        .filter((message) => message.direction === `in` && !message.read)
+        .toSorted((a, b) => momentOf(a) - momentOf(b))[0];
 
 /** Who here sent a run of messages, said over it: an agent (linked to its conversation) or another person. */
 export interface ByLine {

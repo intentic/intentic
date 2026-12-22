@@ -13738,11 +13738,9 @@
                 "as": "als {person}",
                 "download": "{name} herunterladen",
                 "downloadFailed": "{name} konnte nicht heruntergeladen werden",
-                "openPicture": "{name} öffnen",
                 "pictures": "Bilder in dieser Nachricht"
             },
             "page": {
-                "open": "Öffnen",
                 "close": "Seite schließen",
                 "from": "von {name}",
                 "refused": "Die Seite eines Kontakts kann das hier nicht."
@@ -13765,7 +13763,7 @@
             },
             "take": {
                 "folder": "Ordner für die Dateien",
-                "take": "In Ordner übernehmen",
+                "take": "In Ordner speichern",
                 "taken": "Kopiert nach {folder}: {files}",
                 "failed": "Dateien konnten nicht übernommen werden"
             },
@@ -13773,7 +13771,8 @@
                 "label": "Mit Agent bearbeiten",
                 "note": "Entwirft den Prompt, ohne ihn zu senden.",
                 "prompt": "Kümmere dich um diese Nachricht von {name}. Lies sie mit `messages show {thread}` (Nachricht {message}).",
-                "promptOn": "Kümmere dich um diese Nachricht von {name}: „{subject}“. Lies sie mit `messages show {thread}` (Nachricht {message})."
+                "promptOn": "Kümmere dich um diese Nachricht von {name}: „{subject}“. Lies sie mit `messages show {thread}` (Nachricht {message}).",
+                "reply": "Antworten"
             },
             "composer": {
                 "subject": "Betreff",
@@ -13787,7 +13786,8 @@
                 "tooManyFiles": "Höchstens {max} Dateien pro Nachricht",
                 "tooLarge": "Höchstens {max} an Dateien pro Nachricht",
                 "keys": "Enter zum Senden · Umschalt+Enter für eine neue Zeile",
-                "dropHere": "Dateien hier ablegen, um sie an {name} zu senden"
+                "dropHere": "Dateien hier ablegen, um sie an {name} zu senden",
+                "dropAnswer": "Antwort verwerfen"
             },
             "grants": {
                 "message": "Nachrichten senden",
@@ -14132,7 +14132,8 @@
                 "yes": "Ja",
                 "no": "Nein",
                 "none": "Keine Angaben",
-                "notClaimed": "Nicht angegeben"
+                "notClaimed": "Nicht angegeben",
+                "until": "Gültig bis"
             },
             "attestations": {
                 "title": "Verbürgt von",
@@ -14217,18 +14218,18 @@
                 "byAgent": "Gesendet von {name}",
                 "byPerson": "Gesendet von {person}",
                 "checkKey": "Schlüssel prüfen",
-                "topic": "Thema: {subject}",
                 "empty": "Noch nichts geschrieben. Schreib {name} unten.",
                 "nothing": "Hier ist noch nichts.",
                 "notYet": "{name} hat noch nicht angenommen. Du kannst schreiben, sobald es das tut.",
                 "resend": "Erneut senden",
-                "taskForUs": "Aufgabe für diese Sandbox",
-                "openTask": "Ihre Unterhaltung öffnen",
                 "topicPlaceholder": "Was ist das neue Thema?",
                 "noTopic": "Kein Thema",
                 "newTopic": "Neues Thema",
                 "writeTo": "Nachricht an {name}",
-                "toNewest": "Neueste Nachrichten"
+                "toNewest": "Neueste Nachrichten",
+                "unread": "Neu",
+                "missed": "{count} neue Nachricht | {count} neue Nachrichten",
+                "you": "Du"
             },
             "info": {
                 "noContact": "Kein Kontakt mehr. Seine Nachrichten bleiben hier, bis du sie löschst.",
@@ -14290,6 +14291,13 @@
                 "reach": "Ihr Aufgaben übergeben",
                 "makeToken": "Token erstellen",
                 "pasteToken": "Token einfügen"
+            },
+            "files": {
+                "cantShow": "Diese Datei lässt sich hier nicht anzeigen",
+                "next": "Nächste Datei",
+                "open": "{name} öffnen",
+                "previous": "Vorherige Datei",
+                "rows": "{count} Zeile | {count} Zeilen"
             }
         },
         "screenBrowser": {

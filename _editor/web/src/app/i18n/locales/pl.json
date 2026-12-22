@@ -13011,11 +13011,9 @@
                 "as": "jako {person}",
                 "download": "Pobierz {name}",
                 "downloadFailed": "Nie udało się pobrać {name}",
-                "openPicture": "Otwórz {name}",
                 "pictures": "Obrazy w tej wiadomości"
             },
             "page": {
-                "open": "Otwórz",
                 "close": "Zamknij stronę",
                 "from": "od {name}",
                 "refused": "Strona kontaktu nie może tego tutaj zrobić."
@@ -13046,7 +13044,8 @@
                 "label": "Zleć agentowi",
                 "note": "Tworzy szkic polecenia, bez wysyłania.",
                 "prompt": "Zajmij się tą wiadomością od {name}. Przeczytaj ją poleceniem `messages show {thread}` (wiadomość {message}).",
-                "promptOn": "Zajmij się tą wiadomością od {name}: „{subject}”. Przeczytaj ją poleceniem `messages show {thread}` (wiadomość {message})."
+                "promptOn": "Zajmij się tą wiadomością od {name}: „{subject}”. Przeczytaj ją poleceniem `messages show {thread}` (wiadomość {message}).",
+                "reply": "Odpowiedz"
             },
             "composer": {
                 "subject": "Temat",
@@ -13060,7 +13059,8 @@
                 "tooManyFiles": "Najwyżej {max} plików w jednej wiadomości",
                 "tooLarge": "Najwyżej {max} plików w jednej wiadomości",
                 "keys": "Enter, by wysłać · Shift+Enter, by zacząć nową linię",
-                "dropHere": "Upuść pliki, by wysłać je do {name}"
+                "dropHere": "Upuść pliki, by wysłać je do {name}",
+                "dropAnswer": "Anuluj odpowiedź"
             },
             "grants": {
                 "message": "Wysyłanie wiadomości",
@@ -13405,7 +13405,8 @@
                 "yes": "Tak",
                 "no": "Nie",
                 "none": "Brak twierdzeń",
-                "notClaimed": "Nie twierdzi"
+                "notClaimed": "Nie twierdzi",
+                "until": "Ważne do"
             },
             "attestations": {
                 "title": "Poręczone przez",
@@ -13490,18 +13491,18 @@
                 "byAgent": "Wysłane przez {name}",
                 "byPerson": "Wysłane przez {person}",
                 "checkKey": "Sprawdź klucz",
-                "topic": "Temat: {subject}",
                 "empty": "Nic jeszcze nie napisano. Napisz do {name} poniżej.",
                 "nothing": "Nic tu jeszcze nie ma.",
                 "notYet": "{name} jeszcze nie przyjął. Napiszesz, gdy to zrobi.",
                 "resend": "Wyślij ponownie",
-                "taskForUs": "Zadanie dla tego sandboxa",
-                "openTask": "Otwórz jego rozmowę",
                 "topicPlaceholder": "Jaki jest nowy temat?",
                 "noTopic": "Bez tematu",
                 "newTopic": "Nowy temat",
                 "writeTo": "Wiadomość do {name}",
-                "toNewest": "Najnowsze wiadomości"
+                "toNewest": "Najnowsze wiadomości",
+                "unread": "Nowe",
+                "missed": "{count} nowa wiadomość | {count} nowe wiadomości | {count} nowych wiadomości",
+                "you": "Ty"
             },
             "info": {
                 "noContact": "To już nie jest kontakt. Jego wiadomości zostają tutaj, dopóki ich nie usuniesz.",
@@ -13563,6 +13564,13 @@
                 "reach": "Przekazuj mu zadania",
                 "makeToken": "Utwórz token",
                 "pasteToken": "Wklej jego token"
+            },
+            "files": {
+                "cantShow": "Tego pliku nie można tu pokazać",
+                "next": "Następny plik",
+                "open": "Otwórz {name}",
+                "previous": "Poprzedni plik",
+                "rows": "{count} wiersz | {count} wiersze | {count} wierszy"
             }
         },
         "screenBrowser": {

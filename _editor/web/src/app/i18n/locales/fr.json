@@ -13738,11 +13738,9 @@
                 "as": "en tant que {person}",
                 "download": "Télécharger {name}",
                 "downloadFailed": "Impossible de télécharger {name}",
-                "openPicture": "Ouvrir {name}",
                 "pictures": "Images de ce message"
             },
             "page": {
-                "open": "Ouvrir",
                 "close": "Fermer la page",
                 "from": "de {name}",
                 "refused": "La page d'un contact ne peut pas faire cela ici."
@@ -13765,7 +13763,7 @@
             },
             "take": {
                 "folder": "Dossier où placer les fichiers",
-                "take": "Placer dans le dossier",
+                "take": "Enregistrer dans un dossier",
                 "taken": "Copié dans {folder} : {files}",
                 "failed": "Impossible de placer les fichiers"
             },
@@ -13773,7 +13771,8 @@
                 "label": "Confier à l’agent",
                 "note": "Prépare le prompt, sans l’envoyer.",
                 "prompt": "Occupe-toi de ce message de {name}. Lis-le avec `messages show {thread}` (message {message}).",
-                "promptOn": "Occupe-toi de ce message de {name} : « {subject} ». Lis-le avec `messages show {thread}` (message {message})."
+                "promptOn": "Occupe-toi de ce message de {name} : « {subject} ». Lis-le avec `messages show {thread}` (message {message}).",
+                "reply": "Répondre"
             },
             "composer": {
                 "subject": "Objet",
@@ -13787,7 +13786,8 @@
                 "tooManyFiles": "Au plus {max} fichiers par message",
                 "tooLarge": "Au plus {max} de fichiers par message",
                 "keys": "Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne",
-                "dropHere": "Déposez des fichiers pour les envoyer à {name}"
+                "dropHere": "Déposez des fichiers pour les envoyer à {name}",
+                "dropAnswer": "Annuler la réponse"
             },
             "grants": {
                 "message": "Envoyer des messages",
@@ -14132,7 +14132,8 @@
                 "yes": "Oui",
                 "no": "Non",
                 "none": "Aucune affirmation",
-                "notClaimed": "Non affirmé"
+                "notClaimed": "Non affirmé",
+                "until": "Valable jusqu’au"
             },
             "attestations": {
                 "title": "Garanti par",
@@ -14217,18 +14218,18 @@
                 "byAgent": "Envoyé par {name}",
                 "byPerson": "Envoyé par {person}",
                 "checkKey": "Vérifier la clé",
-                "topic": "Sujet : {subject}",
                 "empty": "Rien n'a encore été dit. Écrivez à {name} ci-dessous.",
                 "nothing": "Rien ici pour l'instant.",
                 "notYet": "{name} n'a pas encore accepté. Vous pourrez écrire dès que ce sera fait.",
                 "resend": "Renvoyer",
-                "taskForUs": "Tâche pour cette sandbox",
-                "openTask": "Ouvrir sa conversation",
                 "topicPlaceholder": "Quel est le nouveau sujet ?",
                 "noTopic": "Sans sujet",
                 "newTopic": "Nouveau sujet",
                 "writeTo": "Message à {name}",
-                "toNewest": "Derniers messages"
+                "toNewest": "Derniers messages",
+                "unread": "Nouveau",
+                "missed": "{count} nouveau message | {count} nouveaux messages",
+                "you": "Vous"
             },
             "info": {
                 "noContact": "Ce n'est plus un contact. Ses messages restent ici jusqu'à ce que vous les supprimiez.",
@@ -14290,6 +14291,13 @@
                 "reach": "Lui confier des tâches",
                 "makeToken": "Créer un jeton",
                 "pasteToken": "Coller son jeton"
+            },
+            "files": {
+                "cantShow": "Ce fichier ne peut pas s’afficher ici",
+                "next": "Fichier suivant",
+                "open": "Ouvrir {name}",
+                "previous": "Fichier précédent",
+                "rows": "{count} ligne | {count} lignes"
             }
         },
         "screenBrowser": {

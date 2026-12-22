@@ -1,7 +1,7 @@
 // Needs jsdom: a page is built by parsing its document.
 import "@intentic/testing/dom";
 import { PAGE_FALLBACK_THEMES, SEALED_PAGE_POLICY } from "@intentic/sandbox-contract/text/pages";
-import { buildMessagePage, isPageFile, PAGE_FILE_MAX, pagesOf } from "./messagePages";
+import { buildMessagePage, isPageFile, PAGE_FILE_MAX } from "./messagePages";
 
 const file = (name: string, size = 2_000) => ({ name, size });
 
@@ -10,13 +10,6 @@ describe(`a page a message carries`, () => {
         expect([`report.html`, `Dashboard.HTM`].map((name) => isPageFile(file(name)))).toEqual([true, true]);
         expect([`report.pdf`, `chart.svg`, `notes.md`, `.html`].map((name) => isPageFile(file(name)))).toEqual([false, false, false, false]);
         expect(isPageFile(file(`huge.html`, PAGE_FILE_MAX + 1))).toBe(false);
-    });
-
-    it(`opens from an accepted contact and from here, and is only a file from anyone else`, () => {
-        const attachments = [file(`report.html`), file(`data.csv`)];
-        expect(pagesOf({ direction: `in`, attachments }, true).map((page) => page.name)).toEqual([`report.html`]);
-        expect(pagesOf({ direction: `in`, attachments }, false)).toEqual([]);
-        expect(pagesOf({ direction: `out`, attachments }, false).map((page) => page.name)).toEqual([`report.html`]);
     });
 
     it(`is sealed, themed and carries only the message's own files`, async () => {

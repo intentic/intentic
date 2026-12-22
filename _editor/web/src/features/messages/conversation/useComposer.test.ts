@@ -1,4 +1,4 @@
-import type { S2sMessageSendOutcome } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sMessageSendOutcome, S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { S2S_MESSAGE_BYTES_MAX, S2S_MESSAGE_FILES_MAX } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
 import { nextTick } from "vue";
@@ -63,6 +63,33 @@ it(`sends a reply into its thread, with no subject of its own`, async () => {
     composer.subject.value = `ignored`;
     await composer.send();
     expect(sent).toEqual([{ to: `c-research`, text: `Thanks`, thread: THREAD, files: [] }]);
+});
+
+it(`sends an answer to one message into that message's own thread, and the next one is a message like any other`, async () => {
+    const { composer, sent } = composerWith(queued, { to: `c-research`, thread: THREAD }, `box/c-answers`);
+    const asked: S2sThreadMessage = {
+        id: `0190a5b2-0000-7000-8000-00000000000a`,
+        thread: `t-older`,
+        contact: `c-research`,
+        direction: `in`,
+        kind: `message`,
+        text: `Which two?`,
+        attachments: [],
+        sentAt: 1,
+        read: true,
+    };
+    composer.answers.value = asked;
+    // What is being answered is part of the draft, there again on coming back to the contact.
+    expect(composerWith(queued, undefined, `box/c-answers`).composer.answers.value?.id).toBe(asked.id);
+    composer.text.value = `Both of them`;
+    await composer.send();
+    expect(composer.answers.value).toBeUndefined();
+    composer.text.value = `And one more thing`;
+    await composer.send();
+    expect(sent).toEqual([
+        { to: `c-research`, text: `Both of them`, thread: `t-older`, replyTo: asked.id, files: [] },
+        { to: `c-research`, text: `And one more thing`, thread: THREAD, files: [] },
+    ]);
 });
 
 it(`keeps the draft when the send is refused, and says why`, async () => {

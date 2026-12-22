@@ -1,7 +1,7 @@
 // Needs jsdom: the pass works on the sanitized DOM, and DOMPurify needs a real document to build it.
 import "@intentic/testing/dom";
 import { renderMarkdown } from "@intentic/ui/markdown";
-import { fileNamed, messageDecorator, outwardLink, picturesNamed, plainLine, shapeOf, writesMarkdown } from "./messageMarkdown";
+import { fileNamed, messageDecorator, outwardLink, picturesNamed, plainLine, quoteLine, writesMarkdown } from "./messageMarkdown";
 
 const render = (source: string, options?: Parameters<typeof messageDecorator>[0]): HTMLElement => {
     const holder = document.createElement(`div`);
@@ -88,13 +88,6 @@ describe(`a contact's words as markdown`, () => {
         expect(drawn.textContent).toContain(`preview (http://localhost:5173/)`);
         expect(drawn.textContent).not.toContain(`(#top)`);
     });
-
-    it(`leaves room for the bubble's time at the end of a closing paragraph only`, () => {
-        const room = (): boolean => true;
-        expect(render(`one\n\ntwo`, { room }).querySelector(`p:last-child > span[aria-hidden]`)).not.toBeNull();
-        expect(render(`one\n\n- two`, { room }).querySelector(`span[aria-hidden]`)).toBeNull();
-        expect(render(`one`).querySelector(`span[aria-hidden]`)).toBeNull();
-    });
 });
 
 describe(`what a message's words are`, () => {
@@ -124,18 +117,17 @@ describe(`what a message's words are`, () => {
         expect(picturesNamed(`no pictures`)).toEqual([]);
     });
 
-    it(`tells words a bubble holds from ones that want the column`, () => {
-        expect(shapeOf(`Thanks. Can you split it by tier?\n\nAnd send the events.`)).toEqual({ wide: false, endsOnLine: true });
-        expect(shapeOf(`- one\n- two`)).toEqual({ wide: false, endsOnLine: false });
-        expect(shapeOf(`## Summary\n\ntext`).wide).toBe(true);
-        expect(shapeOf(`| a |\n|---|\n| b |`).wide).toBe(true);
-        expect(shapeOf("```sh\nls\n```").wide).toBe(true);
-    });
-
     it(`says a message in one plain line`, () => {
         expect(plainLine(`## Summary **Pro** jumped by \`3.7\` points, see [the sheet](https://x.example/s) ![chart](c.png)`)).toBe(`Summary Pro jumped by 3.7 points, see the sheet`);
         expect(plainLine(`- first thing - second thing`)).toBe(`first thing - second thing`);
         expect(plainLine(`| plan | rate | |---|---| | pro | 9.5% |`)).toBe(`plan rate pro 9.5%`);
         expect(plainLine(`Meet 10:00 - 11:00, a | b stays, 2 * 3 * 4 too`)).toBe(`Meet 10:00 - 11:00, a | b stays, 2 * 3 * 4 too`);
+    });
+
+    it(`quotes a message by its words on one line, or by its files' names when it had none`, () => {
+        const attachments = [{ name: `a.png` }, { name: `b.csv` }];
+        expect(quoteLine({ text: `Split by tier.\n\n**Pro** is the outlier`, attachments })).toBe(`Split by tier. Pro is the outlier`);
+        expect(quoteLine({ text: ``, attachments })).toBe(`a.png, b.csv`);
+        expect(quoteLine({ text: `word `.repeat(4_000), attachments: [] }).length).toBeLessThan(1_000);
     });
 });

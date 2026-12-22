@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { Button, Notice } from "@intentic/ui";
-import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -32,9 +31,8 @@ const { add, adding, notice } = useAcceptAttestation(() => props.message.id);
 </script>
 
 <template>
-    <div class="flex flex-col gap-2" :data-attestation-message="message.kind">
-        <ClaimsList :claims="claims" />
-        <p v-if="facts" class="text-2xs text-subtle">{{ t(`sandbox.messages.attestations.until`, { date: formatDate(facts.validUntil) }) }}</p>
+    <div class="flex flex-col gap-3" :data-attestation-message="message.kind">
+        <ClaimsList :claims="claims" :until="facts?.validUntil" />
 
         <template v-if="received && message.kind === `attestation.request`">
             <VouchForm v-if="vouching" :contact="message.contact" :contact-name="contactName" :claims="claims" :reply-to="message.id" @done="vouching = false" @cancel="vouching = false" />
@@ -46,8 +44,8 @@ const { add, adding, notice } = useAcceptAttestation(() => props.message.id);
         </template>
 
         <template v-if="received && message.kind === `attestation.issued` && facts">
-            <p v-if="carried" class="flex items-center gap-1 text-xs text-success" data-carried>
-                <Icon name="check" class="size-3.5" />
+            <p v-if="carried" class="flex items-baseline gap-1.5 text-xs text-success" data-carried>
+                <Icon name="check" />
                 {{ t(`sandbox.messages.attestations.added`) }}
             </p>
             <div v-else>

@@ -1,12 +1,13 @@
 import type { Directive } from "vue";
 
-/* `v-longpress="handler"`, the touch replacement for right-click ContextMenus: pointerdown starts a 500ms timer. */
+/* `v-longpress="handler"`, the touch replacement for right-click ContextMenus: pointerdown starts a 500ms timer. With no
+   handler (a layout that has a pointer, an element with nothing to offer) the element is left alone, its text selectable. */
 
 const DURATION_MS = 500;
 const SLOP_PX = 10;
 
 interface LongPressState {
-    handler: (event: PointerEvent) => void;
+    handler: ((event: PointerEvent) => void) | undefined;
     timer?: ReturnType<typeof setTimeout>;
     startX: number;
     startY: number;
@@ -47,7 +48,13 @@ const swallowRelease = (): void => {
     }
 };
 
-export const vLongpress: Directive<HTMLElement, (event: PointerEvent) => void> = {
+// The browser's own long press selects words, which would fight the handler's; only an element that has one gives it up.
+const claimSelection = (el: HTMLElement, claimed: boolean): void => {
+    el.style.webkitUserSelect = claimed ? `none` : ``;
+    el.style.userSelect = claimed ? `none` : ``;
+};
+
+export const vLongpress: Directive<HTMLElement, ((event: PointerEvent) => void) | undefined> = {
     mounted(el, binding) {
         const state: LongPressState = {
             handler: binding.value,
@@ -55,7 +62,7 @@ export const vLongpress: Directive<HTMLElement, (event: PointerEvent) => void> =
             startY: 0,
             fired: false,
             down: (event) => {
-                if (event.pointerType === `mouse`) {
+                if (event.pointerType === `mouse` || state.handler === undefined) {
                     return;
                 }
                 state.startX = event.clientX;
@@ -66,7 +73,7 @@ export const vLongpress: Directive<HTMLElement, (event: PointerEvent) => void> =
                     state.fired = true;
                     navigator.vibrate?.(10);
                     swallowRelease();
-                    state.handler(event);
+                    state.handler?.(event);
                 }, DURATION_MS);
             },
             move: (event) => {
@@ -97,8 +104,7 @@ export const vLongpress: Directive<HTMLElement, (event: PointerEvent) => void> =
         el.addEventListener(`pointerup`, state.cancel);
         el.addEventListener(`pointercancel`, state.cancel);
         el.addEventListener(`contextmenu`, state.contextmenu);
-        el.style.webkitUserSelect = `none`;
-        el.style.userSelect = `none`;
+        claimSelection(el, binding.value !== undefined);
     },
     updated(el, binding) {
         const state = states.get(el);
@@ -106,6 +112,7 @@ export const vLongpress: Directive<HTMLElement, (event: PointerEvent) => void> =
             return;
         }
         state.handler = binding.value;
+        claimSelection(el, binding.value !== undefined);
     },
     unmounted(el) {
         const state = states.get(el);

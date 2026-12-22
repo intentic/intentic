@@ -46,6 +46,8 @@ const request = computed(() => list.value.requests.find((contact) => contact.id 
 const partner = computed(() => list.value.partners.find((each) => each.id === picked.value));
 const olderPicked = find(picked);
 const detailOpen = computed(() => adding.value || picked.value !== undefined);
+// Every pane heads itself; only the note about a contact that is gone does not.
+const detailHeads = computed(() => adding.value || (request.value ?? partner.value ?? olderPicked.value) !== undefined);
 
 // Picking a contact and Add contact are links (the list's rows, the buttons below). A pane that is finished (added,
 // declined, blocked, closed) takes its own entry's place, so Back never returns to a pane that is done.
@@ -74,7 +76,7 @@ watch([picked, () => selectedWork.value?.state], ([id, state], [was, before]) =>
     <div v-if="!messagesServed() && older.length === 0" class="p-(--ui-page-padding)">
         <RowNote variant="empty">{{ t(`sandbox.messages.tooOld`) }}</RowNote>
     </div>
-    <SplitView v-else :title="t(`sandbox.messages.view.title`)" mobile="swap" :detail-open="detailOpen" scroll="panes">
+    <SplitView v-else :title="t(`sandbox.messages.view.title`)" mobile="swap" :detail-open="detailOpen" :detail-heads="detailHeads" scroll="panes">
         <template #info>
             <Button :label="t(`sandbox.messages.view.add`)" size="small" tier="boring" data-add-contact :as="RouterLink" :to="addLink">
                 <template #icon><Icon name="plus" /></template>

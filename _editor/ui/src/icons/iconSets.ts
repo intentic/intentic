@@ -137,6 +137,7 @@ export const ICONS = {
     "question-circle": STATUS_GLYPHS[`question-circle`],
     refresh: ACTION_GLYPHS[`refresh`],
     repeat: ACTION_GLYPHS[`repeat`],
+    reply: ACTION_GLYPHS[`reply`],
     robot: NAVIGATION_GLYPHS[`robot`],
     save: OBJECT_GLYPHS[`save`],
     screen: NAVIGATION_GLYPHS[`screen`],

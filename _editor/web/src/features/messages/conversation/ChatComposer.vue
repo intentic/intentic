@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { Button, explorerColorClass, iconForEntry, Notice, type NoticeModel, ui, useDevice } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -6,6 +7,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTem
 import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { isDrawnPicture } from "../../../models/messages/messagePictures";
 import ChatImageThumb from "../../chat/transcript/attachments/ChatImageThumb.vue";
+import MessageQuote from "./MessageQuote.vue";
 import { useComposer } from "./useComposer";
 
 // WRITING TO A CONTACT, at the foot of its conversation as a chat app has it, and drawn as the agent composer is (one
@@ -16,7 +18,9 @@ import { useComposer } from "./useComposer";
 // drop on the conversation (Conversation hands them here), and stand over the words as the agent composer draws them: a
 // picture as its thumbnail, which floats large on hover, anything else with its kind's glyph. What is written goes on in
 // the conversation's latest thread; New topic heads the box with a subject line and starts a thread of its own, which the
-// timeline then heads with a topic line. A draft is kept per contact while the page lives, so looking at another conversation does not throw it away.
+// timeline then heads with a topic line. An answer to one message says which over the words, and goes into that message's
+// own thread; Escape, or its press, makes it a message like any other. A draft is kept per contact while the page lives,
+// so looking at another conversation does not throw it away.
 // Sending files it in the outbox and answers at once, so the message appears marked as waiting until the far side takes it.
 // The send is the ledger's, not this composer's (useComposer.ts `sendDraft`): looking at another contact while it is out
 // does not stop it, the draft empties once the outbox took it, and a composer opened on the contact meanwhile shows it
@@ -36,7 +40,7 @@ const { mobile } = useDevice();
 const scope = useSandboxScope();
 const topical = ref(false);
 const target = computed(() => ({ to: props.to, thread: topical.value ? undefined : props.thread }));
-const { text, subject, files, sending, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(target, `${scope.id.value ?? ``}/${props.to}`);
+const { text, subject, files, answers, sending, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(target, `${scope.id.value ?? ``}/${props.to}`);
 // A kept draft that had a topic opens with its subject line.
 topical.value = subject.value !== ``;
 
@@ -111,8 +115,28 @@ onMounted(() => {
     }
 });
 
+// An answer to one message, asked for on it (ChatMessage); it goes into that message's thread, so it starts no topic.
+const answer = (message: S2sThreadMessage): void => {
+    topical.value = false;
+    subject.value = ``;
+    answers.value = message;
+    field.value?.focus();
+};
+const dropAnswer = (): void => {
+    answers.value = undefined;
+    field.value?.focus();
+};
+const onEscape = (event: KeyboardEvent): void => {
+    if (answers.value !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        dropAnswer();
+    }
+};
+
 const openTopic = async (): Promise<void> => {
     topical.value = true;
+    answers.value = undefined;
     await nextTick();
     subjectField.value?.focus();
 };
@@ -165,7 +189,7 @@ const notice = computed((): NoticeModel | undefined => {
         : { tone: `info`, title: t(`sandbox.messages.composer.asked`), detail: ended.reason };
 });
 
-defineExpose({ addFiles });
+defineExpose({ addFiles, answer });
 </script>
 
 <template>
@@ -198,20 +222,35 @@ defineExpose({ addFiles });
                     <Icon name="times" class="text-xs" />
                 </button>
             </div>
+            <!-- What is being answered stands right over the answer. -->
+            <div v-if="answers" class="flex items-center gap-2 pt-1.5 pr-1.5 pl-4" data-answering>
+                <MessageQuote :message="answers" :contact-name="contactName" class="flex-1" />
+                <button
+                    type="button"
+                    class="composer-ghost size-7 shrink-0"
+                    :aria-label="t(`sandbox.messages.composer.dropAnswer`)"
+                    v-tooltip.top="t(`sandbox.messages.composer.dropAnswer`)"
+                    @click="dropAnswer"
+                >
+                    <Icon name="times" class="text-xs" />
+                </button>
+            </div>
             <ul v-if="files.length > 0" class="flex flex-wrap gap-1.5 px-3 pt-3" data-composer-files>
                 <li
                     v-for="file in files"
                     :key="file.name"
-                    class="flex max-w-64 items-center gap-1.5 rounded-lg border border-line-subtle bg-card py-1 pr-0.5 text-xs text-content"
-                    :class="previewOf(file) ? `pl-1` : `pl-2`"
+                    class="flex h-9 max-w-64 items-center gap-2 rounded-lg border border-line-subtle bg-card pr-1 text-xs text-content"
+                    :class="previewOf(file) ? `pl-1` : `pl-2.5`"
                     data-composer-file
                 >
-                    <ChatImageThumb v-if="previewOf(file)" :src="previewOf(file)!" :alt="file.name" size="h-8 w-8" @error="onUndrawn(file)" />
-                    <Icon v-else :name="iconForEntry(file.name, `file`)" class="size-3.5 shrink-0" :class="explorerColorClass(file.name, `file`, false)" />
-                    <span class="truncate">{{ file.name }}</span>
-                    <span class="shrink-0 tabular-nums text-subtle">{{ formatBytes(file.size) }}</span>
+                    <ChatImageThumb v-if="previewOf(file)" :src="previewOf(file)!" :alt="file.name" size="h-7 w-7" @error="onUndrawn(file)" />
+                    <span class="flex min-w-0 flex-1 items-baseline gap-2">
+                        <Icon v-if="!previewOf(file)" :name="iconForEntry(file.name, `file`)" class="shrink-0" :class="explorerColorClass(file.name, `file`, false)" />
+                        <span class="truncate">{{ file.name }}</span>
+                        <span class="shrink-0 text-2xs text-subtle tabular-nums">{{ formatBytes(file.size) }}</span>
+                    </span>
                     <button type="button" :class="ui.iconButton({ size: `xs` })" :aria-label="t(`sandbox.messages.composer.removeFile`, { name: file.name })" @click="removeFile(file.name)">
-                        <Icon name="times" class="size-3" />
+                        <Icon name="times" class="text-2xs" />
                     </button>
                 </li>
             </ul>
@@ -221,8 +260,10 @@ defineExpose({ addFiles });
                 rows="1"
                 :placeholder="t(`sandbox.messages.chat.writeTo`, { name: contactName })"
                 :aria-label="t(`sandbox.messages.composer.message`)"
-                class="field-bare block max-h-[45vh] min-h-11 w-full resize-none px-4 pb-1 pt-3 leading-relaxed"
+                class="field-bare block max-h-[45vh] w-full resize-none px-4 pb-2 leading-relaxed md:text-xs"
+                :class="answers ? `pt-1` : `pt-3`"
                 @keydown.enter="onEnter"
+                @keydown.esc="onEscape"
                 @paste="paste"
                 @focus="focused = true"
                 @blur="focused = false"
@@ -240,8 +281,10 @@ defineExpose({ addFiles });
                     data-new-topic
                     @click="openTopic"
                 >
-                    <Icon name="comments" class="text-xs" />
-                    <span class="@max-sm:hidden">{{ t(`sandbox.messages.chat.newTopic`) }}</span>
+                    <span class="flex items-baseline gap-1.5">
+                        <Icon name="comments" />
+                        <span class="@max-sm:hidden">{{ t(`sandbox.messages.chat.newTopic`) }}</span>
+                    </span>
                 </button>
                 <span v-if="hinted" class="ml-auto truncate pl-2 text-2xs text-subtle @max-md:hidden" data-composer-hint>{{ t(`sandbox.messages.composer.keys`) }}</span>
                 <Button

@@ -48,6 +48,8 @@ export const ACTION_GLYPHS = {
     "picture-in-picture": { outline: `M3 4h18v6 M3 4v16h7 M13 13h8v7h-8Z` },
     repeat: { outline: `M3 11V6h17 M16 2l4 4-4 4 M21 13v5H4 M8 14l-4 4 4 4` },
     refresh: { outline: `M20 8 15 3H9L3 9v6l6 6h6l6-6 M20 3v5h-5` },
+    // An answer to one message: the arrow turns back to it.
+    reply: { outline: `M9 5 3 11l6 6 M3 11h11l6 6v2` },
     search: { outline: `M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z M15 15l6 6` },
     send: { outline: `M2 10 22 2l-8 20-4-8Z M10 14l7-7` },
     "sign-in": { outline: `M13 3h5v3h3v15h-8 M17 7v10 M3 12h10 M9 8l4 4-4 4` },
