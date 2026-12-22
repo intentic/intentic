@@ -23,7 +23,7 @@ import { refusalSummary } from "../workspace/push/refusalSummary";
 import { sendPush } from "../workspace/push/pushOperation";
 import { outgoingWork } from "../workspace/push/outgoingWork";
 import { landingAgents, landingLineOf, landingNow, type LandingAgent } from "./landing";
-import { landEnded } from "./landEnded";
+import { landsEnded } from "./landEnded";
 import { spliceRepoChanges } from "../workspace/changes/spliceRepoChanges";
 import { recordableTotal } from "../workspace/changes/scratchFolders";
 import { dropEditBuffers } from "../workspace/files/useEditBuffers";
@@ -462,14 +462,12 @@ export const syncAll = (targets: readonly SyncTarget[], view: ViewScope = SHARED
 // before that push (it pushes no `git-runs` either, which came with it) is asked every second while one runs.
 const COMMIT_WATCH_MS = 1000;
 
-// What is being carried into this tree as a view reads it: the roster's lands, then the last one to end until that view's
+// What is being carried into this tree as a view reads it: the roster's lands, and each that has ended until that view's
 // review has answered (or failed) since, the read that shows its files.
 const arrivingSince = (answeredAt: number): readonly LandingAgent[] => {
-    if (landingAgents.value.length > 0) {
-        return landingAgents.value;
-    }
-    const ended = landEnded.value;
-    return ended !== undefined && answeredAt < ended.at ? ended.agents : [];
+    const going = landingAgents.value;
+    const unread = landsEnded.value.filter(({ agent, at }) => answeredAt < at && !going.some((other) => other.id === agent.id));
+    return [...going, ...unread.map(({ agent }) => agent)];
 };
 
 export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {

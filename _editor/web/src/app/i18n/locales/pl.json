@@ -15851,6 +15851,8 @@
             "whatAcrossRepos": "{what} w {count} repozytorium | {what} w {count} repozytoriach | {what} w {count} repozytoriach",
             "unstageFrom": "Usuń z indeksu {count} plik od „{origin}” | Usuń z indeksu {count} pliki od „{origin}” | Usuń z indeksu {count} plików od „{origin}”",
             "stageFrom": "Dodaj do indeksu {count} plik od „{origin}” | Dodaj do indeksu {count} pliki od „{origin}” | Dodaj do indeksu {count} plików od „{origin}”",
+            "stageOnceLanded": "Dodaj do indeksu pliki od „{origin}” zaraz po scaleniu",
+            "stagesOnceLanded": "Pliki trafią do indeksu zaraz po scaleniu",
             "messageBeingWritten": "wiadomość commita jest w trakcie pisania",
             "queued": "W kolejce",
             "cancelQueued": "Anuluj",

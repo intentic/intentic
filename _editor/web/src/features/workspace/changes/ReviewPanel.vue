@@ -48,6 +48,7 @@ import {
     commitMessageOf,
     isFrom,
     landedMessage,
+    originChipWords,
     originHue,
     originsOf,
     summarizeOrigins,
@@ -88,6 +89,8 @@ import type { MenuItem } from "primevue/menuitem";
 import { changeRowMenuItems } from "./changeRowMenu";
 import { distinctPaths, type Row, rowKey, stopsTracking, workspacePath } from "./changeRows";
 import ChangeRowTags from "./ChangeRowTags.vue";
+import ArrivingChip from "./ArrivingChip.vue";
+import { scheduledChip, useScheduledChip } from "./scheduledChip";
 import { useHome } from "../../../models/workspace/home/useHome";
 import { useNotifications } from "../../../workbench/notifications/notifications";
 import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
@@ -169,10 +172,6 @@ watch(
 const chipRowShown = computed(
     () => legend.value.agents.length > 0 || changes.arriving.value.length > 0 || (originFilter.value === YOURS && legend.value.yours > 0),
 );
-// A session already holding a chip spins on it while more of its work lands; one with nothing here yet gets a chip of
-// its own, dashed, since none of its files can be staged or filtered until they arrive.
-const landingIds = computed(() => new Set(changes.arriving.value.map((agent) => agent.id)));
-const arriving = computed(() => changes.arriving.value.filter((agent) => !legend.value.agents.some((entry) => entry.id === agent.id)));
 
 // Resolves an id via the live fleet card first (repaints on a rename instantly), then the review's own
 // `originAgents`, which survives archiving. An id-shaped fallback still draws a chip rather than reattributing the file
@@ -282,21 +281,15 @@ const showOrigins = (event: MouseEvent, ids: readonly string[]): void => {
 // The name rides the row only once the panel is wide enough to hold it without evicting the path (or on mobile).
 const wide = computed(() => mobile.value || layout.sidebarWidth.value >= 320);
 
-// An origin chip's spoken name: what a press does, whose files and how many, whether the session is still going, and
-// what the chip says about the commit message. Whole clauses, joined by punctuation, so none is a fragment of another.
-const originChipLabel = (id: string, files: number): string => {
-    const values = { origin: originLabel(id), count: files };
-    const press =
-        originFilter.value === id ? t(`workspace.reviewPanel.unstageFrom`, values, files) : t(`workspace.reviewPanel.stageFrom`, values, files);
-    const mark = originMark(id)?.label.toLowerCase();
-    const note = originDrafting(id)
-        ? t(`workspace.reviewPanel.messageBeingWritten`)
-        : originTitle(id) === undefined
-          ? undefined
-          : t(`workspace.reviewPanel.namesTheCommit`);
-    const head = mark === undefined ? press : `${press}, ${mark}`;
-    return note === undefined ? head : `${head}; ${note}`;
-};
+// An origin chip's spoken name, from what this panel knows of the session.
+const originChipLabel = (id: string, files: number): string =>
+    originChipWords({
+        origin: originLabel(id),
+        files,
+        press: schedule.holds(id) ? `schedule` : originFilter.value === id ? `clear` : `light`,
+        mark: originMark(id)?.label.toLowerCase(),
+        message: originDrafting(id) ? `drafting` : originTitle(id) === undefined ? `none` : `names`,
+    });
 
 // The lit chip in words, for every sentence naming the filter's scope; undefined means no filter, not "nobody".
 const filterLabel = computed<string | undefined>(() =>
@@ -510,7 +503,9 @@ const stagedRepos = computed(() => scannable.value.filter((repo) => repo.staged.
 // "Commit all": fires only when nothing is staged anywhere, no chip is lit, and there's work to record (VSCode's
 // stage-all-and-commit, made explicit), so every file it takes is on screen. Under a lit chip Commit records the index
 // alone, which the chip itself filled: a stage-first there would take files the list still shows as unstaged.
-const stagesFirst = computed(() => stagedRepos.value.length === 0 && changes.count.value > 0 && originFilter.value === undefined);
+// A chip waiting for its files is a choice made too, which a press that takes everything would run over.
+const chosen = computed(() => originFilter.value ?? scheduledChip.value);
+const stagesFirst = computed(() => stagedRepos.value.length === 0 && changes.count.value > 0 && chosen.value === undefined);
 // A scope, not an enumerated list: the daemon resolves which files answer to a side/origin from the repo's own
 // status, so this isn't capped by what the review actually listed (RepoChanges.truncated). Staged is never filtered
 // (sidesByRepo), so its verb moves the whole side it shows.
@@ -624,7 +619,8 @@ const pressBlocker = computed<string | undefined>(() => {
     if (discardingNow.value.length > 0) {
         return t(`workspace.words.discarding`);
     }
-    return commitTarget.value.length === 0 ? t(`workspace.reviewPanel.nothingToCommit`) : undefined;
+    const nothing = scheduledChip.value === undefined ? t(`workspace.reviewPanel.nothingToCommit`) : t(`workspace.reviewPanel.stagesOnceLanded`);
+    return commitTarget.value.length === 0 ? nothing : undefined;
 });
 const commitBlocker = computed<string | undefined>(() => {
     if (pressBlocker.value !== undefined) {
@@ -652,6 +648,16 @@ const { queued, canQueue, press } = useQueuedCommit({
     targets: () => stagedTargets(changes.repos.value),
     // After the reset of `blockerNotice` above on the same change, so the reason is not cleared in that flush.
     refuse: (reason) => void nextTick(() => (blockerNotice.value = reason)),
+});
+// A press on a chip whose work is still landing is held until its files are here (scheduledChip.ts). It waits out the lit
+// chip's commit, queued or running to its end: that ending clears the box and the naming ask the next chip would have set.
+const schedule = useScheduledChip({
+    arriving: () => changes.arriving.value,
+    listed: () => legend.value.agents,
+    lit: () => originFilter.value,
+    answered: () => changes.loaded.value && !changes.error.value,
+    busy: () => changes.actionBusy.value || queued.value || changes.committing.value.length > 0,
+    toggle: (id) => void toggleOrigin(id),
 });
 const doCommit = async (): Promise<void> => {
     if (press()) {
@@ -1293,22 +1299,23 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                 type="button"
                 class="group/origin ui-chip min-w-0 max-w-full shrink"
                 :class="[
-                    originFilter === entry.id ? ['chip-blade border-current/30', originHue(entry.id).chip] : 'border-line bg-transparent',
-                    originFilter !== undefined && originFilter !== entry.id ? 'opacity-40' : '',
+                    originFilter === entry.id ? ['chip-blade border-current/30', originHue(entry.id).chip] : '',
+                    scheduledChip === entry.id ? ['border-dashed border-current/50', originHue(entry.id).chip] : '',
+                    originFilter !== entry.id && scheduledChip !== entry.id ? ['border-line bg-transparent', originFilter === undefined ? '' : 'opacity-40'] : '',
                 ]"
                 v-selection-blade="originFilter === entry.id"
-                :disabled="changes.actionBusy.value"
-                @click="toggleOrigin(entry.id)"
+                :disabled="changes.actionBusy.value && !schedule.holds(entry.id)"
+                @click="schedule.press(entry.id)"
                 @mouseenter="showOrigins($event, [entry.id])"
                 @mouseleave="hoverCard?.hide()"
                 :aria-label="originChipLabel(entry.id, entry.files)"
-                :aria-pressed="originFilter === entry.id"
+                :aria-pressed="originFilter === entry.id || scheduledChip === entry.id"
             >
                 <span
                     class="relative flex shrink-0 transition-opacity"
                     :class="[originHue(entry.id).text, originFilter === entry.id ? '' : 'opacity-60 group-hover/origin:opacity-100']"
                 >
-                    <Icon v-if="landingIds.has(entry.id)" name="spinner" spin class="text-2xs" />
+                    <Icon v-if="schedule.lands(entry.id)" name="spinner" spin class="text-2xs" />
                     <ProviderLogo v-else-if="originProvider(entry.id)" :provider="originProvider(entry.id)!" class="text-2xs" />
                     <Icon v-else name="sparkles" class="text-2xs" />
                     <!-- A dot on the logo's corner means the session hasn't finished — its count is an instalment, not a
@@ -1333,18 +1340,9 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     <span class="shrink-0 text-[0.625rem] tabular-nums opacity-70">{{ entry.files }}</span>
                 </span>
                 <!-- The way out, drawn only on the chip that's hiding rows: a cross means "clear this" without a word. -->
-                <Icon v-if="originFilter === entry.id" name="times" class="shrink-0 text-[0.6rem] opacity-70" />
+                <Icon v-if="originFilter === entry.id || scheduledChip === entry.id" name="times" class="shrink-0 text-[0.6rem] opacity-70" />
             </button>
-            <span
-                v-for="agent in arriving"
-                :key="agent.id"
-                role="status"
-                :class="ui.chip({}, `min-w-0 max-w-full shrink cursor-default border-dashed border-line bg-transparent hover:bg-transparent`)"
-                :aria-label="t(`workspace.reviewPanel.landingTitle`, { title: agent.title })"
-            >
-                <Icon name="spinner" spin class="shrink-0 text-2xs text-link" />
-                <span class="min-w-0 max-w-24 truncate" v-tooltip.right.overflow="agent.title">{{ agent.title }}</span>
-            </span>
+            <ArrivingChip v-for="agent in schedule.incoming.value" :key="agent.id" :agent="agent" :scheduled="scheduledChip === agent.id" @press="schedule.press(agent.id)" />
             <button
                 v-if="legend.yours > 0"
                 type="button"
@@ -1353,7 +1351,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                 v-selection-blade="originFilter === YOURS"
                 :disabled="changes.actionBusy.value"
                 :aria-pressed="originFilter === YOURS"
-                @click="toggleOrigin(YOURS)"
+                @click="schedule.press(YOURS)"
                 v-tooltip.right="{ title: t(`workspace.savePanel.ownEdits`), note: t(`workspace.reviewPanel.alsoTerminalChats`) }"
             >
                 <span class="flex items-baseline gap-1">

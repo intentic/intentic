@@ -16614,6 +16614,8 @@
             "whatAcrossRepos": "{what} across {count} repo | {what} across {count} repos",
             "unstageFrom": "Unstage {count} file from {origin} | Unstage {count} files from {origin}",
             "stageFrom": "Stage {count} file from {origin} | Stage {count} files from {origin}",
+            "stageOnceLanded": "Stage the files from {origin} once they land",
+            "stagesOnceLanded": "The files are staged once they land",
             "messageBeingWritten": "its commit message is being written",
             "queued": "Queued",
             "cancelQueued": "Cancel",

@@ -16614,6 +16614,8 @@
             "whatAcrossRepos": "{what} in {count} Repository | {what} in {count} Repositorys",
             "unstageFrom": "{count} Datei von {origin} unstagen | {count} Dateien von {origin} unstagen",
             "stageFrom": "{count} Datei von {origin} stagen | {count} Dateien von {origin} stagen",
+            "stageOnceLanded": "Dateien von {origin} stagen, sobald sie gelandet sind",
+            "stagesOnceLanded": "Die Dateien werden gestagt, sobald sie gelandet sind",
             "messageBeingWritten": "seine Commit-Nachricht wird geschrieben",
             "queued": "Vorgemerkt",
             "cancelQueued": "Abbrechen",

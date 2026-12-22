@@ -16614,6 +16614,8 @@
             "whatAcrossRepos": "{what} en {count} repo | {what} en {count} repos",
             "unstageFrom": "Quitar del stage {count} archivo de {origin} | Quitar del stage {count} archivos de {origin}",
             "stageFrom": "Añadir al stage {count} archivo de {origin} | Añadir al stage {count} archivos de {origin}",
+            "stageOnceLanded": "Añadir al stage los archivos de {origin} en cuanto se integren",
+            "stagesOnceLanded": "Los archivos se añaden al stage en cuanto se integren",
             "messageBeingWritten": "se está escribiendo su mensaje de commit",
             "queued": "En cola",
             "cancelQueued": "Cancelar",

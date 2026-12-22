@@ -22,7 +22,7 @@ import { registry } from "../../../models/fleet/useAgents-registry";
 import { changesKey, COMMIT_RUN, useChanges } from "../../../models/changes/useChanges";
 import { operationAt } from "../../../workbench/operations/operations";
 import { followedRuns } from "../../../models/changes/indexRuns";
-import { commitMessage, nameCommitAfter } from "./commit/commitMessage";
+import { commitMessage, nameCommitAfter, namedAfter } from "./commit/commitMessage";
 import { startQueuedCommits } from "./commit/queuedCommit";
 import * as actualSandboxRpc from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
@@ -408,6 +408,168 @@ it(`commits nothing when git refused to stage the chip's files, and shows them u
 const buttons = (): HTMLButtonElement[] => [...document.body.querySelectorAll<HTMLButtonElement>(`button`)];
 const chip = (text: string): HTMLButtonElement | undefined =>
     buttons().find((button) => button.getAttribute(`aria-pressed`) !== null && (button.textContent ?? ``).toLowerCase().includes(text.toLowerCase()));
+
+// The dashed chip of a land under way was a picture of a chip: the owner had already chosen it and could only wait for it
+// to become one (2026-12-22, asked for in those words: let a press on it schedule the staging).
+describe(`a chip pressed while its work is still landing`, () => {
+    const MINE = { path: `mine.ts`, status: `modified` } as const;
+    const mineOnly: GitChanges = { repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [MINE] }] };
+    const withMine = (tree: GitChanges): GitChanges => ({ ...tree, repos: tree.repos.map((repo) => ({ ...repo, unstaged: [...repo.unstaged, MINE] })) });
+    const lit = (title: string): string | null | undefined => chip(title)?.getAttribute(`aria-pressed`);
+
+    it(`stages its files once they are listed, and lights the chip`, async () => {
+        const el = await mount();
+        await answer(mineOnly);
+        registry.value = [landing(TITLE)];
+        await settle();
+        expect(lit(TITLE)).toBe(`false`);
+        // Everything in the tree is not what was chosen, so the press that takes everything steps aside.
+        expect(buttonNamed(el, `Commit all`)).toBeInstanceOf(HTMLButtonElement);
+        chip(TITLE)?.click();
+        await settle();
+        expect(lit(TITLE)).toBe(`true`);
+        expect(buttonNamed(el, `Commit all`)).toBeUndefined();
+        expect(el.textContent).toContain(`mine.ts`);
+
+        registry.value = [landed(TITLE)];
+        await settle();
+        expect(stage).not.toHaveBeenCalled();
+        await answer(withMine(agentTree(false)));
+        await settle();
+        expect(stage).toHaveBeenCalledTimes(1);
+        expect(stage).toHaveBeenCalledWith({ repo: `root`, chip: `a1` }, { context: { gitView: {} } });
+        expect(lit(TITLE)).toBe(`true`);
+        expect(el.textContent).not.toContain(`mine.ts`);
+        expect(buttonNamed(el, `Commit`)?.textContent?.replace(/\s+/g, ` `).trim()).toBe(`Commit 1`);
+    });
+
+    it(`waits with a chip that already has files, so what is still landing is staged with them`, async () => {
+        await mount();
+        await answer(agentTree(false));
+        registry.value = [landing(TITLE)];
+        await settle();
+        chip(TITLE)?.click();
+        await settle();
+        expect(lit(TITLE)).toBe(`true`);
+        expect(stage).not.toHaveBeenCalled();
+        registry.value = [landed(TITLE)];
+        await settle();
+        await answer(agentTree(false));
+        await settle();
+        expect(stage).toHaveBeenCalledTimes(1);
+    });
+
+    it(`is taken back by a second press, and lets go of a land that brought nothing`, async () => {
+        await mount();
+        await answer(mineOnly);
+        registry.value = [landing(TITLE)];
+        await settle();
+        chip(TITLE)?.click();
+        await settle();
+        chip(TITLE)?.click();
+        await settle();
+        expect(lit(TITLE)).toBe(`false`);
+        chip(TITLE)?.click();
+        registry.value = [landed(TITLE)];
+        await settle();
+        await answer(mineOnly);
+        expect(chip(TITLE)).toBeUndefined();
+        // Files of that session's turning up later are not the ones that were asked for.
+        void queryClient.invalidateQueries({ queryKey: changesKey() });
+        await settle();
+        await answer(agentTree(false));
+        await settle();
+        expect(stage).not.toHaveBeenCalled();
+    });
+
+    it(`gives way to another chip pressed meanwhile`, async () => {
+        await mount();
+        await answer(mineOnly);
+        registry.value = [landing(TITLE)];
+        await settle();
+        chip(TITLE)?.click();
+        await settle();
+        chip(`You`)?.click();
+        await settle();
+        expect(lit(TITLE)).toBe(`false`);
+        registry.value = [landed(TITLE)];
+        await settle();
+        await answer(withMine(agentTree(false)));
+        await settle();
+        expect(stage).toHaveBeenCalledTimes(1);
+        expect(stage).toHaveBeenCalledWith({ repo: `root`, chip: `yours` }, { context: { gitView: {} } });
+    });
+
+    it(`keeps waiting, chip and all, while another session's land holds back the read of its files`, async () => {
+        await mount();
+        await answer(mineOnly);
+        const other = { ...landing(`Rewrite the parser`), id: `a2` };
+        registry.value = [landing(TITLE), other];
+        await settle();
+        chip(TITLE)?.click();
+        registry.value = [landed(TITLE), other];
+        await settle();
+        expect(lit(TITLE)).toBe(`true`);
+        registry.value = [landed(TITLE), { ...other, status: `landed` }];
+        await settle();
+        await answer(agentTree(false));
+        await settle();
+        expect(stage).toHaveBeenCalledWith({ repo: `root`, chip: `a1` }, { context: { gitView: {} } });
+    });
+
+    it(`lights the chip in a panel opened again after its files came in`, async () => {
+        await mount();
+        await answer(mineOnly);
+        registry.value = [landing(TITLE)];
+        await settle();
+        chip(TITLE)?.click();
+        panelShown.value = false;
+        await settle();
+        registry.value = [landed(TITLE)];
+        await settle();
+        panelShown.value = true;
+        await settle();
+        await answer(agentTree(false));
+        await settle();
+        expect(stage).toHaveBeenCalledTimes(1);
+        expect(lit(TITLE)).toBe(`true`);
+    });
+
+    it(`takes over only once the lit chip's commit is done, so that ending clears none of it`, async () => {
+        const el = await mount();
+        const both = (staged: boolean): GitChanges => {
+            const [root] = agentTree(false).repos;
+            const theirs = { path: `parser.ts`, status: `modified` } as const;
+            return {
+                repos: [{ ...root!, staged: staged ? [theirs] : [], unstaged: [...root!.unstaged, ...(staged ? [] : [theirs])], origins: { ...root!.origins, "parser.ts": [`a2`] } }],
+                originAgents: { a1: { title: TITLE, provider: `claude` }, a2: { title: `Rewrite the parser`, provider: `claude` } },
+            };
+        };
+        await answer(both(false));
+        chip(`Rewrite the parser`)?.click();
+        await settle();
+        await answer(both(true));
+        commitMessage.value = `feat: parser`;
+        await settle();
+        let done!: () => void;
+        commit.mockImplementationOnce(() => new Promise((resolve) => (done = () => resolve({ committed: true, changes: agentTree(false).repos[0] }))));
+        buttonNamed(el, `Commit 1`)?.click();
+        await settle();
+        registry.value = [landing(TITLE)];
+        await settle();
+        chip(TITLE)?.click();
+        registry.value = [landed(TITLE)];
+        await settle();
+        await answer(both(true));
+        await settle();
+        expect(stage).toHaveBeenCalledTimes(1);
+        done();
+        await settle();
+        await settle();
+        expect(stage).toHaveBeenLastCalledWith({ repo: `root`, chip: `a1` }, { context: { gitView: {} } });
+        expect(namedAfter.value).toBe(`a1`);
+    });
+});
 
 // Switching chips swaps one for the other in one move per repo, the clear first, and each by the chip's own name.
 it(`moving from one chip to another clears the first by name before lighting the second`, async () => {

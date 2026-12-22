@@ -16614,6 +16614,8 @@
             "whatAcrossRepos": "{what} dans {count} dépôt | {what} dans {count} dépôts",
             "unstageFrom": "Désindexer {count} fichier de {origin} | Désindexer {count} fichiers de {origin}",
             "stageFrom": "Indexer {count} fichier de {origin} | Indexer {count} fichiers de {origin}",
+            "stageOnceLanded": "Indexer les fichiers de {origin} dès leur intégration",
+            "stagesOnceLanded": "Les fichiers sont indexés dès leur intégration",
             "messageBeingWritten": "son message de commit est en cours de rédaction",
             "queued": "En attente",
             "cancelQueued": "Annuler",

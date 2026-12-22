@@ -91,6 +91,35 @@ export const originHue = (id: string): OriginHue => {
     return ORIGIN_HUES[hash % ORIGIN_HUES.length]!;
 };
 
+/** What an origin's chip says of itself, read out. */
+export interface OriginChipFacts {
+    readonly origin: string;
+    readonly files: number;
+    /** What a press does: stages its files, once they have landed (scheduledChip.ts) or now, or takes them back out. */
+    readonly press: `schedule` | `light` | `clear`;
+    /** The session still going, in a word. */
+    readonly mark: string | undefined;
+    /** What the chip gives the commit: a message being written, its session's name, or nothing. */
+    readonly message: `drafting` | `names` | `none`;
+}
+
+// An origin chip's spoken name: what a press does, whose files and how many, whether the session is still going, and
+// what the chip says about the commit message. Whole clauses, joined by punctuation, so none is a fragment of another.
+export const originChipWords = ({ origin, files, press, mark, message }: OriginChipFacts): string => {
+    const values = { origin, count: files };
+    const does =
+        press === `schedule`
+            ? t(`workspace.reviewPanel.stageOnceLanded`, values)
+            : press === `clear`
+              ? t(`workspace.reviewPanel.unstageFrom`, values, files)
+              : t(`workspace.reviewPanel.stageFrom`, values, files);
+    const head = mark === undefined ? does : `${does}, ${mark}`;
+    if (message === `none`) {
+        return head;
+    }
+    return `${head}; ${message === `drafting` ? t(`workspace.reviewPanel.messageBeingWritten`) : t(`workspace.reviewPanel.namesTheCommit`)}`;
+};
+
 // Either carrier of a landing's message (the agent's card, or the review's origin record); same shape, one lookup.
 type MessageCarrier = { readonly landedMessage?: LandedMessage } | undefined;
 
