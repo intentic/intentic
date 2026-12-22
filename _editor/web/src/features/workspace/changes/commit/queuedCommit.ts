@@ -11,7 +11,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 import { commitMessageOf, landedMessage } from "../changeOrigins";
 import { boxIsYours, clearCommittedMessage, commitMessage, fillCommitMessage, nameCommitAfter, namedAfter } from "./commitMessage";
-import { dropHeldCommit, heldCommitsOffered, queueHeldCommit, useHeldCommits, waitingIn } from "./heldCommits";
+import { dropHeldCommit, heldCommitsOffered, landingCommitsOffered, queueHeldCommit, queueLandingCommit, useHeldCommits, waitingIn } from "./heldCommits";
 import { followHeldCommits } from "./heldCommitEndings";
 
 // A COMMIT PRESSED BEFORE ITS MESSAGE EXISTS. Under a lit chip the box waits for that session's message, which a model
@@ -25,6 +25,10 @@ import { followHeldCommits } from "./heldCommitEndings";
 // makes the message the reader's own, which they commit themselves; a draft that ends with nothing has nothing to commit
 // with, and says so. Kept at module scope, as the message and the chip's ask are (commitMessage.ts); a reload takes it
 // back, since it lives in this page alone.
+//
+// PRESSED ON A CHIP WHOSE WORK IS STILL LANDING (scheduledChip.ts), it queues the staging with it: the sandbox waits for
+// the land, stages what it brought and commits that, so Land, the chip and Commit are three presses in a row and no wait.
+// Only a sandbox that offers it can hold that one; it takes the reader's own message too, when the box has one.
 //
 // THE QUEUE GOES WHEREVER THE READER IS. Pressed, it is the reader walking away: to the board, to a chat, to another
 // view. The watch that fires it used to live in the Changes panel, so it died with the panel and the commit sat queued
@@ -260,6 +264,10 @@ export interface QueueInputs {
     readonly draft: () => LandedMessageDraft | undefined;
     /** Nothing but the message stands in Commit's way. */
     readonly onlyMessageMissing: () => boolean;
+    /** The chip waiting for its work to land. */
+    readonly scheduled: () => string | undefined;
+    /** Nothing but that land stands in Commit's way: nothing else is staged for it to take. */
+    readonly onlyLandMissing: () => boolean;
     /** The repositories the commit would record: those with something staged. */
     readonly targets: () => readonly string[];
     /** Resolves once the chip's staging is in the index, which a queued commit records; false when git refused it. */
@@ -274,7 +282,10 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
     // The sandbox's own, for the copy on screen; else this page's.
     const standing = computed(() => (heldCommitsOffered() ? waitingIn(held.value, workspaceView.value) : undefined));
     const queued = computed(() => (heldCommitsOffered() ? standing.value !== undefined : queuedCommit.value !== undefined));
-    const canQueue = computed(() => inputs.lit() !== undefined && draftRunning(inputs.draft()) && inputs.onlyMessageMissing());
+    // What it waits on, and whether that includes the work itself.
+    const queuedOrigin = computed(() => (heldCommitsOffered() ? standing.value?.origin : queuedCommit.value?.origin));
+    const onLand = computed(() => (queued.value ? standing.value?.landing === true : inputs.scheduled() !== undefined && landingCommitsOffered() && inputs.onlyLandMissing()));
+    const canQueue = computed(() => (inputs.lit() !== undefined && draftRunning(inputs.draft()) && inputs.onlyMessageMissing()) || (!queued.value && onLand.value));
     panelsOpen.value += 1;
     onScopeDispose(() => {
         panelsOpen.value -= 1;
@@ -289,39 +300,57 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
         },
         { immediate: true },
     );
+    const takeBack = (): void => {
+        const taken = standing.value;
+        if (taken === undefined) {
+            queuedCommit.value = undefined;
+        } else {
+            // Refused only once it is committing, which is past taking back: its ending says how that went.
+            void dropHeldCommit(taken.id);
+        }
+    };
+    const refused = (error: unknown): void => inputs.refuse(errorMessage(error));
+    const queueOnMessage = (lit: string): void => {
+        // The runner reads the chip's ask, which a commit made under the still-lit chip has already ended.
+        if (namedAfter.value !== lit) {
+            nameCommitAfter(lit);
+        }
+        if (!heldCommitsOffered()) {
+            queuedCommit.value = { origin: lit, view: workspaceView.value };
+            return;
+        }
+        const [view, targets] = [workspaceView.value, inputs.targets()];
+        const queue = async (): Promise<void> => {
+            // Refused, the repository's row says why, and there is nothing of the chip's to commit.
+            if (await inputs.staged()) {
+                await queueHeldCommit(lit, view, targets);
+            }
+        };
+        void queue().catch(refused);
+    };
     /** A press of Commit: takes a queue back, or queues one. False when it is the press's own to make. */
     const press = (): boolean => {
         const lit = inputs.lit();
         if (queued.value) {
-            const taken = standing.value;
-            if (taken === undefined) {
-                queuedCommit.value = undefined;
-            } else {
-                // Refused only once it is committing, which is past taking back: its ending says how that went.
-                void dropHeldCommit(taken.id);
-            }
+            takeBack();
+            return true;
+        }
+        const landing = inputs.scheduled();
+        if (onLand.value && landing !== undefined) {
+            void queueLandingCommit(landing, workspaceView.value, boxIsYours.value ? commitMessage.value : undefined).catch(refused);
             return true;
         }
         if (canQueue.value && lit !== undefined) {
-            // The runner reads the chip's ask, which a commit made under the still-lit chip has already ended.
-            if (namedAfter.value !== lit) {
-                nameCommitAfter(lit);
-            }
-            if (heldCommitsOffered()) {
-                const [view, targets] = [workspaceView.value, inputs.targets()];
-                const queue = async (): Promise<void> => {
-                    // Refused, the repository's row says why, and there is nothing of the chip's to commit.
-                    if (await inputs.staged()) {
-                        await queueHeldCommit(lit, view, targets);
-                    }
-                };
-                void queue().catch((error) => inputs.refuse(errorMessage(error)));
-            } else {
-                queuedCommit.value = { origin: lit, view: workspaceView.value };
-            }
+            queueOnMessage(lit);
             return true;
         }
         return false;
     };
-    return { queued, canQueue, press };
+    /** Its chip was let go of before its work landed: a commit queued on that goes with it. */
+    const release = (origin: string): void => {
+        if (standing.value?.landing === true && standing.value.origin === origin) {
+            void dropHeldCommit(standing.value.id);
+        }
+    };
+    return { queued, queuedOrigin, onLand, canQueue, press, release };
 };

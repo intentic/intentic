@@ -9,6 +9,8 @@ export interface CommitTipFacts {
     /** Queued on the lit chip's message (queuedCommit.ts), or able to be. */
     readonly queued: boolean;
     readonly canQueue: boolean;
+    /** What it waits on, or would, is the work itself landing. */
+    readonly onLand: boolean;
     /** Whose message a queued press waits on. */
     readonly origin: string | undefined;
     /** Unresolved conflicts across the listed repos; any stops the press. */
@@ -28,7 +30,12 @@ export const commitTip = (facts: CommitTipFacts): Tip | undefined => {
     }
     const files = { label: t(`shared.files`), value: facts.staged };
     if (facts.queued) {
-        return { title: t(`workspace.reviewPanel.queuedLine`), rows: [files], note: t(`workspace.reviewPanel.queuedNote`) };
+        return facts.onLand
+            ? { title: t(`workspace.reviewPanel.queuedLandingLine`), note: t(`workspace.reviewPanel.queuedNote`) }
+            : { title: t(`workspace.reviewPanel.queuedLine`), rows: [files], note: t(`workspace.reviewPanel.queuedNote`) };
+    }
+    if (facts.canQueue && facts.onLand) {
+        return { title: t(`workspace.reviewPanel.commitWhenLanded`), keys };
     }
     if (facts.canQueue) {
         return {

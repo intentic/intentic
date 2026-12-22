@@ -93,6 +93,8 @@ test("writes nothing and opens no report when no model is set for commit message
 
     expect(steps).toEqual([]);
     expect(ask).not.toHaveBeenCalled();
+    // Said all the same: a commit queued on this message would wait on it for good.
+    expect(described).toEqual(["withdrawn, after nothing"]);
 });
 
 test("opens the report at the land, writes the sentence, and only then says the draft ended", async () => {
@@ -203,8 +205,8 @@ test("an unset landing role or an absorbed claim never admits an independent hel
     modelSet.mockReturnValue(true);
     await describeLanding(servicesWith(undefined, service, {}), "c1");
     expect(steps).toEqual(["opened", "withdrawn"]);
-    // Nothing this conversation claimed, so no message is coming: a commit queued on one lets go.
-    expect(described).toEqual(["withdrawn, after withdrawn"]);
+    // No message is coming either way, no model being set or nothing being claimed: a commit queued on one lets go.
+    expect(described).toEqual(["withdrawn, after nothing", "withdrawn, after withdrawn"]);
     expect(admit).not.toHaveBeenCalled();
     expect(ask).not.toHaveBeenCalled();
 });

@@ -17,6 +17,10 @@ import { queryClient } from "../../../../lib/queryPersistence";
 // compat(daemon<1.454.0): the git.queueCommit route
 export const heldCommitsOffered = (): boolean => supportsRoute(`git.queueCommit`);
 
+/** Whether the sandbox takes a commit of work still landing, and stages it itself; without it the press waits for the land. */
+// compat(daemon<1.469.0): the git.queueLandingCommit route
+export const landingCommitsOffered = (): boolean => supportsRoute(`git.queueLandingCommit`);
+
 const heldKey = (): unknown[] => rpcKey(`git.queuedCommits`);
 
 /** Every queued commit the sandbox holds, in every copy, with how the recent ones ended; empty where none is offered. */
@@ -48,11 +52,17 @@ const amend = (change: (commits: readonly QueuedCommit[]) => readonly QueuedComm
     queryClient.setQueryData<readonly QueuedCommit[]>(heldKey(), (commits) => change(commits ?? []));
 };
 
-/** Queues a commit of `repos` in `view` on `origin`'s message; it replaces whatever waited in that copy. */
-export const queueHeldCommit = async (origin: string, view: ViewScope, repos: readonly string[]): Promise<void> => {
-    const queued = await sandboxRpc.git.queueCommit({ origin, repos: [...repos] }, { context: { gitView: view } });
+// One per copy: a queued one replaces whatever waited in the copy it was pressed in.
+const put = (queued: QueuedCommit, view: ViewScope): void =>
     amend((commits) => [...commits.filter((commit) => commit.state === `committing` || !pressedIn(commit, view)), queued]);
-};
+
+/** Queues a commit of `repos` in `view` on `origin`'s message. */
+export const queueHeldCommit = async (origin: string, view: ViewScope, repos: readonly string[]): Promise<void> =>
+    put(await sandboxRpc.git.queueCommit({ origin, repos: [...repos] }, { context: { gitView: view } }), view);
+
+/** Queues a commit in `view` of what `origin` is still landing, on `message`, or without one on `origin`'s own. */
+export const queueLandingCommit = async (origin: string, view: ViewScope, message: string | undefined): Promise<void> =>
+    put(await sandboxRpc.git.queueLandingCommit(message === undefined ? { origin } : { origin, message }, { context: { gitView: view } }), view);
 
 /**
  * Takes back one still waiting, or puts away how one ended. One the sandbox would not drop (committing already, or the

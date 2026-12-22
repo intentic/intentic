@@ -174,6 +174,8 @@ const draftUnlessHurried = async (services: Services, id: string, hurried: Promi
     const draft = describeLanding(services, id).then(
         () => true,
         (error: unknown) => {
+            // Said again where the draft said it itself; one that failed before it could would leave a queued commit waiting.
+            services.events.publish("landing.described", { conversationId: id, outcome: "failed" });
             if (error instanceof AgentDomainRefusedError) { throw error; }
             services.logger.debug({ err: error, agent: id }, "landed subject: draft failed");
             return true;
@@ -316,6 +318,8 @@ export const settleLandingInBackground = (services: Services, id: string, land?:
             { settled, hurry: () => hurry() },
         );
     }
+    // Before anything is awaited, so a commit queued on this land never reads the moment before the asking as "none".
+    services.events.publish("landing.describing", { conversationId: id });
     void settleQuietly(services, id, unhold, hurried, land);
 };
 
@@ -323,6 +327,8 @@ const settleQuietly = async (services: Services, id: string, unhold: () => void,
     try {
         await settleLanding(services, id, unhold, hurried, land);
     } catch (error) {
+        // Possibly before any draft was asked for, which is the end a commit queued on its message has to hear.
+        services.events.publish("landing.described", { conversationId: id, outcome: "failed" });
         services.logger.warn({ err: error, agent: id }, "landed: settling failed");
     }
 };

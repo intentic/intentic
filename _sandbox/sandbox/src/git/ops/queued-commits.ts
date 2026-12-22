@@ -18,6 +18,10 @@ import { gitViewKey } from "../review/git-view.js";
 // It holds while what it was pressed for holds. A drafting that ends with no message, or a conversation or copy that is
 // discarded, withdraws it; at the moment it would commit, a conflict or an index with nothing staged refuses it, and a
 // git refusal fails it with git's words. One per copy: a second press there replaces the first.
+//
+// PRESSED WHILE THE WORK IS STILL LANDING (`queueLanding`), it has a step before that one: it waits for the land to end
+// and lights the conversation's chip itself, in the index, so nobody has to be there to press either. Then it is a
+// commit waiting on its message like any other, or, pressed with the reader's own message, commits at once.
 
 // How long an ended one is kept for a window to hear, and how many at most.
 const KEPT_MS = 24 * 60 * 60 * 1000;
@@ -33,6 +37,8 @@ export interface DraftReading {
 
 /** How the queue commits in one copy: the panel's own commit there (index.routes.ts), signed for whoever pressed. */
 export interface CommitDoor {
+    /** Stages what `origin` has in the copy, as its chip does; answers the repositories where any of it is staged now. */
+    readonly stage: (origin: string) => Promise<readonly string[]>;
     /** Whether `repo` holds an unmerged path, which git refuses to commit over. */
     readonly conflicted: (repo: string) => Promise<boolean>;
     /** Commits what `repo`'s index holds; false when it held nothing. Throws with git's reason. */
@@ -43,6 +49,8 @@ export interface QueuedCommitDeps {
     readonly events: Pick<DomainEvents, "subscribe">;
     /** Undefined for a conversation the registry no longer holds. */
     readonly drafting: (origin: string) => DraftReading | undefined;
+    /** Resolves once no land of the conversation is under way; true when the last one was not refused. */
+    readonly landed: (origin: string) => Promise<boolean>;
     /** Whether the copy is still there: a conversation's private copy goes with the conversation. */
     readonly copyExists: (view: GitView | undefined) => boolean;
     readonly doorFor: (view: GitView | undefined) => CommitDoor;
@@ -62,6 +70,11 @@ export interface QueueCommitRequest {
     readonly member: string | undefined;
 }
 
+export interface QueueLandingRequest extends Omit<QueueCommitRequest, "repos"> {
+    /** The reader's own message; undefined to wait for the one being written. */
+    readonly message: string | undefined;
+}
+
 /** A take-back of one already committing, which is past taking back. */
 export class QueuedCommitFiring extends Error {
     constructor() {
@@ -72,6 +85,8 @@ export class QueuedCommitFiring extends Error {
 export interface QueuedCommits {
     /** Queues the commit, replacing whatever stood in the same copy; it commits at once when the message is written. */
     readonly queue: (request: QueueCommitRequest) => QueuedCommit;
+    /** The same for work still landing: once it has, stages it, then commits as a queued one does. */
+    readonly queueLanding: (request: QueueLandingRequest) => QueuedCommit;
     /** Oldest first. */
     readonly list: () => readonly QueuedCommit[];
     /** Takes back a waiting one, or puts away an ended one; false for none. Throws QueuedCommitFiring while it commits. */
@@ -82,6 +97,8 @@ export interface QueuedCommits {
 interface Held {
     record: QueuedCommit;
     readonly member: string | undefined;
+    /** The message it was pressed with, when it waits for none. */
+    readonly message: string | undefined;
 }
 
 const ENDED: ReadonlySet<QueuedCommit["state"]> = new Set(["committed", "withdrawn", "refused", "failed"]);
@@ -112,9 +129,33 @@ const keeperOf = (deps: QueuedCommitDeps) => {
         deps.changed();
     };
     const withdraw = (one: Held, why: QueuedCommitWhy): void => settle(one, { state: "withdrawn", why });
+    const add = (request: Omit<QueueCommitRequest, "member">, rest: Omit<Held, "record">, landing: boolean): Held => {
+        const key = gitViewKey(request.view);
+        for (const one of held.values()) {
+            if (one.record.state !== "committing" && gitViewKey(one.record.view) === key) {
+                held.delete(one.record.id);
+            }
+        }
+        const one: Held = {
+            record: {
+                id: randomUUID(),
+                ...opt("view", request.view),
+                origin: request.origin,
+                repos: [...request.repos],
+                ...(landing ? { landing } : {}),
+                queuedAt: now(),
+                ...opt("by", request.by),
+                state: "waiting",
+            },
+            ...rest,
+        };
+        held.set(one.record.id, one);
+        deps.logger.info({ queued: one.record.id, origin: request.origin, repos: request.repos, landing }, "queued commit: waiting");
+        return one;
+    };
     const waitingOn = (match: (record: QueuedCommit) => boolean): Held[] =>
         [...held.values()].filter((one) => one.record.state === "waiting" && match(one.record));
-    return { held, now, settle, withdraw, waitingOn };
+    return { held, add, settle, withdraw, waitingOn };
 };
 type Keeper = ReturnType<typeof keeperOf>;
 
@@ -144,10 +185,45 @@ const commitWith =
         }
     };
 
+// A press made while the work was landing: once it has landed, the work is staged and the commit waits as any other. One
+// taken back or replaced meanwhile stages nothing further and is left alone.
+const landWith =
+    (deps: QueuedCommitDeps, keep: Keeper, step: (one: Held) => void) =>
+    async (one: Held): Promise<void> => {
+        const { origin, view } = one.record;
+        const stands = (): boolean => keep.held.get(one.record.id) === one && one.record.state === "waiting";
+        try {
+            const landed = await deps.landed(origin);
+            if (!stands()) {
+                return;
+            }
+            if (!landed) {
+                keep.withdraw(one, "not-landed");
+                return;
+            }
+            const repos = await deps.doorFor(view).stage(origin);
+            if (!stands()) {
+                return;
+            }
+            const { landing: _in, ...record } = one.record;
+            one.record = { ...record, repos: [...repos] };
+            if (repos.length === 0) {
+                keep.settle(one, { state: "refused", why: "nothing-staged" });
+                return;
+            }
+            deps.changed();
+            step(one);
+        } catch (error) {
+            deps.logger.warn({ err: error, queued: one.record.id }, "queued commit: its landed work could not be staged");
+            keep.settle(one, { state: "failed", reason: errorMessage(error) });
+        }
+    };
+
 // What moves a waiting one: its message's drafting ending, and its conversation or its copy discarded.
 const followWith = (deps: QueuedCommitDeps, keep: Keeper, step: (one: Held) => void): (() => void)[] => [
     deps.events.subscribe("landing.described", ({ conversationId, outcome }) => {
-        for (const one of keep.waitingOn((record) => record.origin === conversationId)) {
+        // One still landing reads how its own land's drafting went once its work is staged.
+        for (const one of keep.waitingOn((record) => record.origin === conversationId && record.landing !== true)) {
             // A failed or withdrawn drafting may leave an older land's sentence on the card: that is not this message.
             if (outcome === "written") {
                 step(one);
@@ -166,12 +242,14 @@ const followWith = (deps: QueuedCommitDeps, keep: Keeper, step: (one: Held) => v
 
 export const createQueuedCommits = (deps: QueuedCommitDeps): QueuedCommits => {
     const keep = keeperOf(deps);
-    const { held, now, withdraw } = keep;
+    const { held, withdraw } = keep;
     const commit = commitWith(deps, keep);
+    // Conversations whose land has reached the tree and whose message is still to come, the asking not begun included.
+    const describing = new Set<string>();
 
     // What a waiting one does now: wait on a message still being written, commit with a written one, or let go.
     const step = (one: Held): void => {
-        if (one.record.state !== "waiting") {
+        if (one.record.state !== "waiting" || one.record.landing === true) {
             return;
         }
         const reading = deps.drafting(one.record.origin);
@@ -179,7 +257,11 @@ export const createQueuedCommits = (deps: QueuedCommitDeps): QueuedCommits => {
             withdraw(one, "gone");
             return;
         }
-        if (reading.writing) {
+        if (one.message !== undefined) {
+            void commit(one, one.message);
+            return;
+        }
+        if (reading.writing || describing.has(one.record.origin)) {
             return;
         }
         if (reading.message === undefined) {
@@ -188,32 +270,26 @@ export const createQueuedCommits = (deps: QueuedCommitDeps): QueuedCommits => {
         }
         void commit(one, reading.message);
     };
-    const unsubscribe = followWith(deps, keep, step);
+    const land = landWith(deps, keep, step);
+    const unsubscribe = [
+        deps.events.subscribe("landing.describing", ({ conversationId }) => void describing.add(conversationId)),
+        // Before the ones that act on it.
+        deps.events.subscribe("landing.described", ({ conversationId }) => void describing.delete(conversationId)),
+        deps.events.subscribe("conversations.forgotten", ({ ids }) => ids.forEach((id) => describing.delete(id))),
+        ...followWith(deps, keep, step),
+    ];
 
     return {
         queue: (request) => {
-            const key = gitViewKey(request.view);
-            for (const one of held.values()) {
-                if (one.record.state !== "committing" && gitViewKey(one.record.view) === key) {
-                    held.delete(one.record.id);
-                }
-            }
-            const one: Held = {
-                record: {
-                    id: randomUUID(),
-                    ...opt("view", request.view),
-                    origin: request.origin,
-                    repos: [...request.repos],
-                    queuedAt: now(),
-                    ...opt("by", request.by),
-                    state: "waiting",
-                },
-                member: request.member,
-            };
-            held.set(one.record.id, one);
-            deps.logger.info({ queued: one.record.id, origin: request.origin, repos: request.repos }, "queued commit: waiting on its message");
+            const one = keep.add(request, { member: request.member, message: undefined }, false);
             step(one);
             deps.changed();
+            return one.record;
+        },
+        queueLanding: ({ message, member, ...request }) => {
+            const one = keep.add({ ...request, repos: [] }, { member, message }, true);
+            deps.changed();
+            void land(one);
             return one.record;
         },
         list: () => [...held.values()].map((one) => one.record),

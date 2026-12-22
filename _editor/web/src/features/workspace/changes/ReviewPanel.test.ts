@@ -6,7 +6,7 @@ import "@intentic/testing/dom";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { CommitResult, GitChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { IndexRun, IndexRunHold, IndexRunStart } from "@intentic/sandbox-contract/schemas/git/index-run";
-import type { QueueCommit, QueuedCommit } from "@intentic/sandbox-contract/schemas/git/queued-commit";
+import type { QueueCommit, QueuedCommit, QueueLandingCommit } from "@intentic/sandbox-contract/schemas/git/queued-commit";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
@@ -55,6 +55,11 @@ const queueCommit = jest.fn(async ({ origin, repos }: QueueCommit): Promise<Queu
     heldCommits = [...heldCommits.filter((one) => one.state !== `waiting`), queued];
     return queued;
 });
+const queueLandingCommit = jest.fn(async ({ origin }: QueueLandingCommit): Promise<QueuedCommit> => {
+    const queued: QueuedCommit = { id: `queued-${heldCommits.length + 1}`, view: {}, origin, repos: [], landing: true, queuedAt: 1, state: `waiting` };
+    heldCommits = [...heldCommits.filter((one) => one.state !== `waiting`), queued];
+    return queued;
+});
 const queuedCommits = jest.fn(async () => ({ commits: [...heldCommits] }));
 const dropQueuedCommit = jest.fn(async ({ id }: { id: string }) => {
     heldCommits = heldCommits.filter((one) => one.id !== id);
@@ -65,7 +70,7 @@ const dropQueuedCommit = jest.fn(async ({ id }: { id: string }) => {
 const realSandboxRpc = { ...actualSandboxRpc };
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
-    sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, stage, unstage, discard, indexRunStart, indexRunState, queueCommit, queuedCommits, dropQueuedCommit } }),
+    sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, stage, unstage, discard, indexRunStart, indexRunState, queueCommit, queueLandingCommit, queuedCommits, dropQueuedCommit } }),
 }));
 
 const { default: ReviewPanel } = await import("./ReviewPanel.vue");
@@ -125,6 +130,7 @@ afterEach(() => {
     commit.mockClear();
     indexRunStart.mockClear();
     queueCommit.mockClear();
+    queueLandingCommit.mockClear();
     dropQueuedCommit.mockClear();
     heldCommits = [];
     holds.length = 0;
@@ -568,6 +574,86 @@ describe(`a chip pressed while its work is still landing`, () => {
         await settle();
         expect(stage).toHaveBeenLastCalledWith({ repo: `root`, chip: `a1` }, { context: { gitView: {} } });
         expect(namedAfter.value).toBe(`a1`);
+    });
+});
+
+// The other half of the same walk away: Land, the chip and Commit pressed one after another, the sandbox doing the rest.
+describe(`a Commit pressed while the chip's work is still landing`, () => {
+    const press = (el: HTMLElement): HTMLButtonElement | undefined => buttonNamed(el, `Commit`) ?? buttonNamed(el, `Queued`);
+    const scheduled = async (): Promise<HTMLElement> => {
+        const el = await mount();
+        await answer({ repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [{ path: `mine.ts`, status: `modified` }] }] });
+        registry.value = [landing(TITLE)];
+        await settle();
+        chip(TITLE)?.click();
+        await settle();
+        return el;
+    };
+
+    it(`is taken by the sandbox, and the chip lights once its files are here while the commit waits on`, async () => {
+        const el = await scheduled();
+        expect(press(el)?.disabled).toBe(false);
+        press(el)?.click();
+        await settle();
+        expect(queueLandingCommit).toHaveBeenCalledWith({ origin: `a1` }, { context: { gitView: {} } });
+        expect(buttonNamed(el, `Queued`)).toBeInstanceOf(HTMLButtonElement);
+        expect(el.textContent).toContain(`Commits as soon as the work lands`);
+
+        // Landed and staged by the sandbox, its message still being written: the chip is lit, and nothing is taken back.
+        heldCommits = heldCommits.map(({ landing: _in, ...one }) => ({ ...one, repos: [`root`] }));
+        queryClient.setQueryData(rpcKey(`git.queuedCommits`), heldCommits);
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: { startedAt: Date.now(), steps: [] } }];
+        await settle();
+        await answer(agentTree(true));
+        await settle();
+        expect(namedAfter.value).toBe(`a1`);
+        expect(buttonNamed(el, `Queued`)?.textContent).toContain(`1`);
+        expect(el.textContent).toContain(`Commits as soon as the message is written`);
+        expect(dropQueuedCommit).not.toHaveBeenCalled();
+        expect(indexRunStart).not.toHaveBeenCalled();
+    });
+
+    it(`goes with the reader's own message, and is taken back when that is edited`, async () => {
+        const el = await scheduled();
+        commitMessage.value = `feat: mine`;
+        await settle();
+        press(el)?.click();
+        await settle();
+        expect(queueLandingCommit).toHaveBeenCalledWith({ origin: `a1`, message: `feat: mine` }, { context: { gitView: {} } });
+        expect(dropQueuedCommit).not.toHaveBeenCalled();
+        commitMessage.value = `feat: mine, reworded`;
+        await settle();
+        expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` });
+    });
+
+    it(`goes with its chip when the chip is let go of`, async () => {
+        const el = await scheduled();
+        press(el)?.click();
+        await settle();
+        chip(TITLE)?.click();
+        await settle();
+        expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` });
+        expect(buttonNamed(el, `Queued`)).toBeUndefined();
+    });
+
+    it(`says so when the land was refused`, async () => {
+        const el = await scheduled();
+        press(el)?.click();
+        await settle();
+        queryClient.setQueryData(rpcKey(`git.queuedCommits`), [{ ...heldCommits[0]!, state: `withdrawn`, why: `not-landed`, settledAt: 2 }]);
+        await settle();
+        expect(el.textContent).toContain(`The work didn't land, so nothing was committed.`);
+    });
+
+    // compat(daemon<1.469.0): the git.queueLandingCommit route
+    it(`waits for the land in a sandbox that does not offer it`, async () => {
+        setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `git.queueLandingCommit`));
+        try {
+            const el = await scheduled();
+            expect(press(el)?.disabled).toBe(true);
+        } finally {
+            setDaemonRoutes(undefined);
+        }
     });
 });
 

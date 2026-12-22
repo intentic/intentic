@@ -19,14 +19,16 @@ export type QueuedCommitState = z.infer<typeof QueuedCommitStateSchema>;
 // gone: the conversation it waited on, or the copy it was pressed in, was discarded.
 // conflicts: a repository it would record holds an unmerged path.
 // nothing-staged: none of its repositories had anything staged by the time the message came.
-export const QueuedCommitWhySchema = z.enum(["unwritten", "gone", "conflicts", "nothing-staged"]);
+// not-landed: the land it was pressed during was refused, so the work it was to commit never reached the tree.
+export const QueuedCommitWhySchema = z.enum(["unwritten", "gone", "conflicts", "nothing-staged", "not-landed"]);
 export type QueuedCommitWhy = z.infer<typeof QueuedCommitWhySchema>;
 
 export const QueuedCommitSchema = z.object({
     id: z.string().describe("This queued commit, for taking it back or putting its outcome away."),
     view: GitViewSchema.optional().describe("The copy it commits in: a conversation's private copy or a branch. Absent for the shared workspace."),
     origin: ConversationIdSchema.describe("The conversation whose commit message it waits for: the one whose landed work is staged."),
-    repos: z.array(z.string()).describe("The repositories it records, as staged when it was pressed."),
+    repos: z.array(z.string()).describe("The repositories it records, as staged when it was pressed. Empty while `landing`: which ones is known once the work is in."),
+    landing: z.boolean().optional().describe("True while the conversation's work is still on its way into the copy, or being staged there. It waits for the message after that."),
     queuedAt: z.number().describe("When it was pressed, in milliseconds."),
     by: z.string().optional().describe("Who pressed it. Absent when the sandbox signs nobody in."),
     state: QueuedCommitStateSchema.describe("Waiting for the message, committing, or how it ended."),
@@ -42,6 +44,14 @@ export const QueueCommitSchema = GitViewQuerySchema.extend({
     repos: z.array(z.string()).min(1).describe("The repositories to record: those with something staged when it was pressed."),
 });
 export type QueueCommit = z.infer<typeof QueueCommitSchema>;
+
+// THE SAME PRESS, MADE WHILE THE WORK IS STILL LANDING (2026-12-22): "stage what this conversation brings in and commit
+// it". Which repositories that is, and what is in them, is known only once the land has ended.
+export const QueueLandingCommitSchema = GitViewQuerySchema.extend({
+    origin: ConversationIdSchema.describe("The conversation whose land is under way: its files are staged and committed."),
+    message: z.string().min(1).optional().describe("The message to commit with. Absent to use the one written for the landed work once it is ready."),
+});
+export type QueueLandingCommit = z.infer<typeof QueueLandingCommitSchema>;
 
 export const QueuedCommitsSchema = z.object({
     commits: z.array(QueuedCommitSchema).describe("Every queued commit still waiting, and how the recent ones ended, oldest first."),

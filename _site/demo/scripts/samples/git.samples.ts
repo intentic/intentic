@@ -10,7 +10,7 @@ import { seedSha } from "../../src/daemon/git/gitSha.ts";
 const web = (seed: string): string => seedSha(`web`, seed);
 const api = (seed: string): string => seedSha(`api`, seed);
 
-const GIT_SAMPLES: Omit<Samples[`git`], `queueCommit` | `queuedCommits` | `dropQueuedCommit`> = {
+const GIT_SAMPLES: Omit<Samples[`git`], `queueCommit` | `queueLandingCommit` | `queuedCommits` | `dropQueuedCommit`> = {
     repos: undefined,
     changes: undefined,
     viewChanges: { view: { repo: `api`, branch: `feature/rate-limits` } },
@@ -69,6 +69,7 @@ const GIT_SAMPLES: Omit<Samples[`git`], `queueCommit` | `queuedCommits` | `dropQ
 export const gitSamples: GroupSamples<`git`> = ({ fleet }) => ({
     ...GIT_SAMPLES,
     queueCommit: { origin: fleet.REVIEW_AGENT_ID, repos: [`web`] },
+    queueLandingCommit: { origin: fleet.REVIEW_AGENT_ID },
     queuedCommits: {},
     dropQueuedCommit: { id: `demo-queued-commit-1` },
 });

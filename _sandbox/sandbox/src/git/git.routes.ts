@@ -562,7 +562,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         }),
     };
     // How a commit queued on its message commits in this copy (queued-commits.routes.ts).
-    return { routes, door: commitDoor(indexDeps), pushes: { view, pushRuns } };
+    return { routes, door: commitDoor(indexDeps, view), pushes: { view, pushRuns } };
 };
 
 // The git routes in every copy, each built on its first request and kept, and the daemon's one queue of commits waiting

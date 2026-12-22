@@ -66,6 +66,8 @@ const servicesWith = (
     unstubbed<Services>("services", {
         // A sandbox people sign in to, whose per-person commit identities live in a history root of the test's own.
         config: unstubbed<Services["config"]>("config", { historyRoot: landed.historyRoot ?? mkdtempSync(join(tmpdir(), "version-landed-")) }),
+        // That a message is on its way: a queued commit's business, which no test here has.
+        events: unstubbed<Services["events"]>("events", { publish: () => undefined }),
         // SAFETY: attribution asks only whether `auth` is there, never what it holds.
         auth: {} as Services["auth"],
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {

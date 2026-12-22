@@ -11,7 +11,7 @@ import { cherryPick, drop, merge, rebase, reset, revert, undo } from "./gitRewri
 import { type Doors, okAfter } from "../doors";
 import { branchLandings } from "./branchLandings";
 import { backupNow, backupStatus } from "./backup";
-import { dropQueuedCommit, queueCommit, queuedCommits } from "./queuedCommits";
+import { dropQueuedCommit, queueCommit, queuedCommits, queueLandingCommit } from "./queuedCommits";
 
 // Every repo's git, simulated for the page load over one commit graph per repo (daemon/gitGraph.ts): the index moves and
 // commits of the Changes panel, the log, branches, tags, stash and undo of the history view, and fetch, pull and push
@@ -77,6 +77,7 @@ export const gitDoors = {
     pushes: () => everyPush(),
     // A Commit pressed while its message is still being written, kept here rather than in the page (queuedCommits.ts).
     queueCommit: ({ view, origin, repos }) => queueCommit(view, origin, repos),
+    queueLandingCommit: ({ view, origin, message }) => queueLandingCommit(view, origin, message),
     queuedCommits: () => queuedCommits(),
     dropQueuedCommit: ({ id }) => okAfter(() => dropQueuedCommit(id)),
     // Where each repo lives online, matched against the registry for the publish path picker.

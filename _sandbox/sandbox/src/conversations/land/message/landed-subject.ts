@@ -117,6 +117,7 @@ export const describeLanding = async (services: Services, id: string): Promise<v
     }
     // Checked here, before a 'writing...' chip goes up, so an owner who disabled the model gets silence, not a failure.
     if (!(await services.turnEngine.roleModelIsSet(services, `commit-message`))) {
+        services.events.publish("landing.described", { conversationId: id, outcome: "withdrawn" });
         return;
     }
     // Report opens with the diff itself as the started fact; later beats replace the whole report, never diff it.

@@ -554,6 +554,7 @@ const tip = computed(() =>
         running: commitRunning.value,
         queued: queued.value,
         canQueue: canQueue.value,
+        onLand: onLand.value,
         origin: filterLabel.value,
         conflicted: scannable.value.reduce((total, repo) => total + repo.conflicted.length, 0),
         stagesFirst: stagesFirst.value,
@@ -637,26 +638,25 @@ watch([commitMessage, commitBlocker], () => {
     blockerNotice.value = undefined;
 });
 
-// A commit pressed before its message exists (queuedCommit.ts): queued while the lit chip's message is still written.
-// The panel takes the press and shows the queue; the sandbox makes the commit (or, where it does not offer that, the
-// workspace runtime does), so leaving this view does not stall it.
-const { queued, canQueue, press } = useQueuedCommit({
+// A commit pressed before its message, or its work, is here (queuedCommit.ts). It is made elsewhere, so leaving this view does not stall it.
+const { queued, queuedOrigin, onLand, canQueue, press, release } = useQueuedCommit({
     lit: () => (originFilter.value === YOURS ? undefined : originFilter.value),
     draft: () => filterDraft.value,
     onlyMessageMissing: () => commitMessage.value.trim().length === 0 && pressBlocker.value === undefined,
+    scheduled: () => scheduledChip.value,
+    onlyLandMissing: () => commitTarget.value.length === 0 && !blockedByConflicts.value,
     staged: () => changes.indexMoved(),
     targets: () => stagedTargets(changes.repos.value),
-    // After the reset of `blockerNotice` above on the same change, so the reason is not cleared in that flush.
-    refuse: (reason) => void nextTick(() => (blockerNotice.value = reason)),
+    refuse: (reason) => void nextTick(() => (blockerNotice.value = reason)), // After its reset above on the same change.
 });
-// A press on a chip whose work is still landing is held until its files are here (scheduledChip.ts). It waits out the lit
-// chip's commit, queued or running to its end: that ending clears the box and the naming ask the next chip would have set.
+// A press on a chip still landing, held until its files are here (scheduledChip.ts) and another chip's commit has ended.
 const schedule = useScheduledChip({
     arriving: () => changes.arriving.value,
     listed: () => legend.value.agents,
     lit: () => originFilter.value,
     answered: () => changes.loaded.value && !changes.error.value,
-    busy: () => changes.actionBusy.value || queued.value || changes.committing.value.length > 0,
+    busy: () => changes.actionBusy.value || (queued.value && queuedOrigin.value !== scheduledChip.value) || changes.committing.value.length > 0,
+    released: release,
     toggle: (id) => void toggleOrigin(id),
 });
 const doCommit = async (): Promise<void> => {
@@ -1118,7 +1118,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                             <span v-else-if="bar.kind === `refused`" :class="BAR_LINE" class="text-warning" v-tooltip.right.overflow="bar.reason">
                                 {{ bar.reason }}
                             </span>
-                            <span v-else-if="bar.kind === `queued`" :class="BAR_LINE" class="text-muted">{{ t(`workspace.reviewPanel.queuedLine`) }}</span>
+                            <span v-else-if="bar.kind === `queued`" :class="BAR_LINE" class="text-muted">{{ onLand ? t(`workspace.reviewPanel.queuedLandingLine`) : t(`workspace.reviewPanel.queuedLine`) }}</span>
                             <!-- The push in flight, in the place its button left: the run's clock, or what just went out. -->
                             <span
                                 v-else-if="bar.kind === `push`"

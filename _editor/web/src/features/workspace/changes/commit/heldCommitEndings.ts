@@ -40,7 +40,9 @@ const tell = (commit: QueuedCommit, tools: EndingTools): void => {
             }
             return;
         case `withdrawn`:
-            if (commit.why === `unwritten` && tools.panelOpen()) {
+            if (commit.why === `not-landed`) {
+                tools.refuse(t(`workspace.reviewPanel.notLanded`));
+            } else if (commit.why === `unwritten` && tools.panelOpen()) {
                 tools.noMessage(t(`workspace.reviewPanel.noMessageWritten`));
             }
             break;
@@ -86,9 +88,10 @@ export const followHeldCommits = (tools: EndingTools): void => {
             void dropHeldCommit(commit.id);
         }
     };
-    // Typed over by this reader: the message is theirs now, which they commit themselves.
-    watch(boxIsYours, (yours, was) => {
-        if (yours && !was) {
+    // Typed over by this reader: the message is theirs now, which they commit themselves. Each edit, since a commit of work
+    // still landing may have been pressed with words of theirs already in the box.
+    watch(() => (boxIsYours.value ? commitMessage.value : undefined), (typed) => {
+        if (typed !== undefined) {
             takeBack((commit) => pressedIn(commit, workspaceView.value));
         }
     });

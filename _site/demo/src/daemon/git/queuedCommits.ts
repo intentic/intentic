@@ -5,7 +5,7 @@ import { refuse } from "@intentic/contract-serve";
 import { listeners, OWNER, roster } from "../board/roster";
 import { pushRuntime } from "../runtimePush";
 import { graphOf } from "./gitGraph";
-import { commit, gitChanges } from "./gitIndex";
+import { commit, gitChanges, stage } from "./gitIndex";
 import { inGitView, viewKey } from "./gitView";
 
 // A COMMIT PRESSED BEFORE ITS MESSAGE EXISTS, as the daemon keeps it (git/ops/queued-commits.ts), held for this page's
@@ -65,7 +65,7 @@ listeners.add((event) => {
     });
 });
 
-export const queueCommit = (view: GitView | undefined, origin: string, repos: readonly string[]): QueuedCommit => {
+export const queueCommit = (view: GitView | undefined, origin: string, repos: readonly string[], message?: string): QueuedCommit => {
     for (const repo of repos) {
         inGitView(view, () => graphOf(repo));
     }
@@ -91,9 +91,25 @@ export const queueCommit = (view: GitView | undefined, origin: string, repos: re
         record.view = view;
     }
     held.set(record.id, record);
-    step(record);
+    if (message === undefined) {
+        step(record);
+    } else {
+        end(record, commitIn(record, message));
+    }
     pushRuntime(`intents`);
     return held.get(record.id) ?? record;
+};
+
+// The demo's lands are over as they are pressed, so work "still landing" is here already: its files are staged as its chip
+// stages them, and the commit waits on its message as any other, or goes at once with the reader's own.
+export const queueLandingCommit = (view: GitView | undefined, origin: string, message: string | undefined): QueuedCommit => {
+    const repos = inGitView(view, () => {
+        for (const { repo } of gitChanges().repos) {
+            stage(repo, { chip: origin });
+        }
+        return gitChanges().repos.flatMap(({ repo, staged, origins }) => (staged.some((row) => origins?.[row.path]?.includes(origin) === true) ? [repo] : []));
+    });
+    return queueCommit(view, origin, repos, message);
 };
 
 export const queuedCommits = (): QueuedCommits => ({ commits: [...held.values()] });

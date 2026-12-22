@@ -74,6 +74,9 @@ export interface DomainEventMap {
     // A land wrote into the main tree, its books not kept yet and nothing announced: what reads the tree for the owner can
     // start on it now (git/review/coalesced-scan.ts). The land itself is announced as `agent.landed` once it is recorded.
     readonly "tree.written": { readonly conversationId: string };
+    // A land reached the main tree and its commit message is about to be asked for: `landing.described` follows, whatever
+    // becomes of it. Until the asking shows on the card, this is the only sign that a message is coming.
+    readonly "landing.describing": { readonly conversationId: string };
     // A land's commit message stopped being written (conversations/land/message/landed-subject.ts): `written`, on the card by
     // now; `failed`; or `withdrawn`, with nothing left to describe. What a commit queued on the message waits for.
     readonly "landing.described": { readonly conversationId: string; readonly outcome: "written" | "failed" | "withdrawn" };
@@ -107,6 +110,7 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         "turn.finished": new Set(),
         "tree.changed": new Set(),
         "tree.written": new Set(),
+        "landing.describing": new Set(),
         "landing.described": new Set(),
         "conversations.forgotten": new Set(),
     };

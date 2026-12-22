@@ -5,11 +5,14 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { DISCARDABLE_SIDES, discardOutcome, scopedPaths } from "@intentic/sandbox-contract/schemas/git/git-scope";
 import { UNATTRIBUTED_ORIGIN } from "@intentic/sandbox-contract/schemas/git/git";
+import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 
 import { createApp } from "../../app.js";
 import { clientFor } from "../../harness/route-client.testing.js";
 import { tempWorkspace } from "../../harness/route-fakes.testing.js";
 import { services } from "../../harness/route-services.testing.js";
+import { isolatedAgent } from "../../conversations/registry/agents-store.testing.js";
 import { changedFiles } from "./changes.js";
 import { commitIndex, discardPaths, stagePaths, unstagePaths } from "./changes-index.js";
 import { indexEntries, writeIndexEntries } from "./chip-staging.js";
@@ -22,7 +25,7 @@ const sh = async (cwd: string, ...args: string[]): Promise<string> =>
     (await exec("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args])).stdout;
 
 // A workspace whose root is a real repo with one commit of `files`, and a client whose git verbs are the real ones.
-const realRoot = async (files: Record<string, string>, origins: Record<string, readonly string[]>) => {
+const realRoot = async (files: Record<string, string>, origins: Record<string, readonly string[]>, over: Parameters<typeof services>[0] = {}) => {
     const workspace = tempWorkspace([]);
     const dir = workspace.root;
     await sh(dir, "init", "-q");
@@ -47,6 +50,7 @@ const realRoot = async (files: Record<string, string>, origins: Record<string, r
                         writeIndexEntries,
                     },
                     agentOrigins: { forRepo: async () => origins, identify: () => ({}), metrics: () => ({}) },
+                    ...over,
                 }),
             ),
         );
@@ -169,4 +173,34 @@ test("a discard under an origin deletes exactly the files the question built fro
     expect(existsSync(join(dir, "helpers.ts"))).toBe(false);
     expect(existsSync(join(dir, "util.ts"))).toBe(true);
     expect(existsSync(join(dir, "mine.ts"))).toBe(true);
+});
+
+// Land, the chip and Commit pressed in a row, with nobody there for the last two by the time they can be done.
+test("a commit queued while the work lands waits for the land, then stages and commits that conversation's files alone", async () => {
+    const { agents, conversations } = services();
+    const entry = isolatedAgent([{ repo: "root", base: "a".repeat(40) }], { id: "a1" });
+    const { dir, client } = await realRoot({ "agent.ts": "x\n", "mine.ts": "m\n" }, { "agent.ts": ["a1"] }, {
+        conversations,
+        // SAFETY: of the card the queue reads its message, and it has none.
+        agents: { ...agents, entry: (id) => (id === "a1" ? entry : undefined), get: (id) => (id === "a1" ? ({ id } as AgentSummary) : undefined) },
+    });
+    const land = Promise.withResolvers<void>();
+    const landing = conversations.withLandLease("a1", async () => {
+        await land.promise;
+        await writeFile(join(dir, "agent.ts"), "landed\n");
+    });
+    await writeFile(join(dir, "mine.ts"), "not ready\n");
+
+    const queued = await client.git.queueLandingCommit({ origin: "a1", message: "feat: landed" });
+    expect(queued).toMatchObject({ state: "waiting", landing: true, repos: [] });
+    expect(await stagedPaths(dir)).toEqual([]);
+
+    land.resolve();
+    await landing;
+    await waitFor(async () => {
+        const [commit] = (await client.git.queuedCommits({})).commits;
+        expect(commit).toMatchObject({ state: "committed", repos: ["root"], message: "feat: landed" });
+    }, SETTLES);
+    expect((await sh(dir, "show", "--name-only", "--format=%s", "HEAD")).split("\n").filter(Boolean)).toEqual(["feat: landed", "agent.ts"]);
+    expect((await changedFiles(dir)).unstaged.map((change) => change.path)).toEqual(["mine.ts"]);
 });

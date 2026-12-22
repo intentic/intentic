@@ -76,7 +76,8 @@ Subsystems that react to each other never import each other:
   Publishers name the event; `wireReactions` sends them to chore automations, push notifications, history snapshots
   and the conversation queue. `landing.described` (a land's commit message stopped being written) and
   `conversations.forgotten` (conversations discarded or purged) are what a step a person promised for later waits on:
-  a commit queued on its message (`git/ops/queued-commits.ts`) and a conflict fix queued on a turn
+  a commit queued on its message, or on the land itself (`git/ops/queued-commits.ts`; `landing.describing` tells it a
+  message is about to be written), and a conflict fix queued on a turn
   (`conversations/land/settle/queued-fixes.ts`), which the sandbox keeps and fires itself, whoever is looking.
   `tree.written` says a land's patches are in the main tree before its records are kept, and a Changes list somebody
   read in the last minute starts its scan on it (`git/review/coalesced-scan.ts`), so the read that follows the land's

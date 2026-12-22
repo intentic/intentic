@@ -67,6 +67,7 @@ const boot = async ({ worktrees, store }: Tree): Promise<Services> => {
     await fleet.agents.init();
     return unstubbed<Services>("services", {
         agents: fleet.agents,
+        events: unstubbed<Services["events"]>("events", { publish: () => undefined }),
         agentWorktrees: worktrees,
         agentOrigins: createAgentOrigins({ agents: fleet.agents, logger, expiry: createExpiryTracker() }),
         // SAFETY: the version commit reads `rules` alone off the settings; the rest of the document is never touched here.

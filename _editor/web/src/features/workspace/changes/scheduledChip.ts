@@ -33,7 +33,10 @@ interface ScheduleFacts {
     readonly listed: boolean;
     /** The review has an answer that can say its files are not there: none yet, or a failed read, says nothing. */
     readonly answered: boolean;
-    /** Something runs that a staging would be turned away by, or would pull the lit chip out from under. */
+    /**
+     * Something runs that a staging would be turned away by, or would pull the lit chip out from under: another chip's
+     * commit clears the box and the naming ask as it ends, which this chip would have set by then.
+     */
     readonly busy: boolean;
 }
 
@@ -59,6 +62,8 @@ export interface ScheduleInputs {
     readonly lit: () => string | undefined;
     readonly answered: () => boolean;
     readonly busy: () => boolean;
+    /** The reader let go of a scheduled chip, by pressing it again or choosing another. */
+    readonly released: (origin: string) => void;
     /** Lights a chip that is not lit, or clears the one that is. */
     readonly toggle: (origin: string) => void;
 }
@@ -102,14 +107,21 @@ export const useScheduledChip = (inputs: ScheduleInputs): ChipSchedule => {
         },
         { immediate: true },
     );
+    const schedule = (origin: string | undefined): void => {
+        const before = scheduledChip.value;
+        standing.value = origin === undefined ? undefined : { origin, view: workspaceView.value };
+        if (before !== undefined && before !== origin) {
+            inputs.released(before);
+        }
+    };
     const press = (origin: string): void => {
         if (holds(origin)) {
-            standing.value = scheduledChip.value === origin ? undefined : { origin, view: workspaceView.value };
+            schedule(scheduledChip.value === origin ? undefined : origin);
             return;
         }
         // Lighting another chip is the newer choice; clearing the lit one leaves what comes next standing.
         if (inputs.lit() !== origin) {
-            standing.value = undefined;
+            schedule(undefined);
         }
         inputs.toggle(origin);
     };
