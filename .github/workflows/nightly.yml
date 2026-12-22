@@ -882,8 +882,9 @@ jobs:
     if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'verify-clocks' }}
     runs-on: [self-hosted, intentic]
     # Four packages twice over, on six slots: 9 to 15 minutes on a radarsu worker, 28 to 31 on a z440 one, where 30 cut
-    # the last zone's web suite off mid-run (2026-11-05, and 2026-11-03 before it).
-    timeout-minutes: 60
+    # the last zone's web suite off mid-run (2026-11-05, and 2026-11-03 before it). By December it took 47 to 51, and 60
+    # cut it off the same way on a box where every suite waited out its 90 s and got one worker (2026-12-22).
+    timeout-minutes: 90
     container:
       image: ghcr.io/intentic/ci-base:latest
       volumes:
