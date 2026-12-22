@@ -34,82 +34,88 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
 </script>
 
 <template>
-    <!-- Frosted glass, so the card's corner it lies over reads as blurred light, not as a slab (2026-12-21, the owner).
-         Hidden at rest, and taking no pointer then, so a press on the card's corner never lands on an invisible button. Shown
-         while the card is hovered or anything in it has focus, so a keyboard reaches every press too. -->
-    <div
-        role="toolbar"
-        :aria-label="t(`ui.action.moreActions`)"
-        data-card-bar
-        class="pointer-events-none absolute z-10 flex items-center gap-0.5 rounded-lg border border-line bg-card/70 p-0.5 opacity-0 shadow-md backdrop-blur-xl backdrop-saturate-150 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
-        :class="row ? `right-0.5 top-1/2 -translate-y-1/2` : `-top-3.5 right-3`"
-        @click.stop
-        @dblclick.stop
-        @pointerdown.stop
-    >
-        <!-- Work first (what a card is opened for: its changes, a review, a test), then the verdict marks, then filing and the
-             menu at the far edge, so the destructive presses sit apart from the ones pressed most. -->
-        <button
-            v-for="action in tools"
-            :key="action.id"
-            type="button"
-            :class="[PRESS, action.danger === true ? 'hover:text-danger' : '']"
-            :aria-label="action.label"
-            :disabled="action.disabled"
-            v-tooltip.top="action.hint ?? action.label"
-            @click="action.run($event.currentTarget as HTMLElement)"
+    <!-- The track the bar rides, the card's height: a card scrolled part way out of its lane keeps its whole bar in sight,
+         pinned where the lane's cards are cut (`--card-bar-pin`, which boardGrid.ts and cornerFit.ts state). -->
+    <div class="pointer-events-none absolute z-10" :class="row ? `right-0.5 top-1/2 -translate-y-1/2` : `-top-3.5 right-3 bottom-0`">
+        <!-- Frosted glass, so the card's corner it lies over reads as blurred light, not as a slab (2026-12-21, the owner).
+             Hidden at rest, and taking no pointer then, so a press on the card's corner never lands on an invisible button. Shown
+             while the card is hovered or anything in it has focus, so a keyboard reaches every press too.
+             THE GLASS AND THE PIN ARE THE SHOWN BAR'S ALONE. Either one gives an element a compositor layer of its own, seen or
+             not, and every card drawn after it another: at rest on every card, 90 cards were 277 layers, 407 while they unfolded,
+             and Chromium, out of tile memory, left bands of the page black (2026-12-22). -->
+        <div
+            role="toolbar"
+            :aria-label="t(`ui.action.moreActions`)"
+            data-card-bar
+            class="top-(--card-bar-pin) flex items-center gap-0.5 rounded-lg border border-line bg-card/70 p-0.5 opacity-0 shadow-md transition-[opacity,backdrop-filter] group-focus-within:pointer-events-auto group-focus-within:sticky group-focus-within:opacity-100 group-focus-within:backdrop-blur-xl group-focus-within:backdrop-saturate-150 group-hover:pointer-events-auto group-hover:sticky group-hover:opacity-100 group-hover:backdrop-blur-xl group-hover:backdrop-saturate-150"
+            @click.stop
+            @dblclick.stop
+            @pointerdown.stop
         >
-            <Icon :name="action.icon" class="text-sm" />
-        </button>
-        <span v-if="tools.length > 0 && reactions !== undefined" aria-hidden="true" class="mx-0.5 h-4 w-px bg-line" />
-        <template v-if="reactions !== undefined">
+            <!-- Work first (what a card is opened for: its changes, a review, a test), then the verdict marks, then filing and the
+                 menu at the far edge, so the destructive presses sit apart from the ones pressed most. -->
             <button
-                v-for="emoji in reactions.quick"
-                :key="emoji"
+                v-for="action in tools"
+                :key="action.id"
                 type="button"
-                :class="[PRESS, 'text-sm', reactions.worn.has(emoji) ? 'bg-primary-600/20' : '']"
-                :aria-label="t(`agents.agentReactions.markWith`, { emoji })"
-                :aria-pressed="reactions.worn.has(emoji)"
-                :disabled="reactions.busy"
-                v-tooltip.top="t(`agents.agentReactions.react`)"
-                @click="emit(`react`, emoji)"
+                :class="[PRESS, action.danger === true ? 'hover:text-danger' : '']"
+                :aria-label="action.label"
+                :disabled="action.disabled"
+                v-tooltip.top="action.hint ?? action.label"
+                @click="action.run($event.currentTarget as HTMLElement)"
             >
-                <span aria-hidden="true">{{ emoji }}</span>
+                <Icon :name="action.icon" class="text-sm" />
+            </button>
+            <span v-if="tools.length > 0 && reactions !== undefined" aria-hidden="true" class="mx-0.5 h-4 w-px bg-line" />
+            <template v-if="reactions !== undefined">
+                <button
+                    v-for="emoji in reactions.quick"
+                    :key="emoji"
+                    type="button"
+                    :class="[PRESS, 'text-sm', reactions.worn.has(emoji) ? 'bg-primary-600/20' : '']"
+                    :aria-label="t(`agents.agentReactions.markWith`, { emoji })"
+                    :aria-pressed="reactions.worn.has(emoji)"
+                    :disabled="reactions.busy"
+                    v-tooltip.top="t(`agents.agentReactions.react`)"
+                    @click="emit(`react`, emoji)"
+                >
+                    <span aria-hidden="true">{{ emoji }}</span>
+                </button>
+                <button
+                    type="button"
+                    :class="PRESS"
+                    :aria-label="t(`agents.agentReactions.addReaction`)"
+                    :disabled="reactions.busy"
+                    v-tooltip.top="t(`agents.agentReactions.addReaction`)"
+                    @click="emit(`pick`, $event.currentTarget as HTMLElement)"
+                >
+                    <Icon name="face-smile" class="text-sm" />
+                </button>
+            </template>
+            <span v-if="(tools.length > 0 || reactions !== undefined) && (filing.length > 0 || menu)" aria-hidden="true" class="mx-0.5 h-4 w-px bg-line" />
+            <button
+                v-for="action in filing"
+                :key="action.id"
+                type="button"
+                :class="[PRESS, action.danger === true ? 'hover:text-danger' : '']"
+                :aria-label="action.label"
+                :disabled="action.disabled"
+                v-tooltip.top="action.hint ?? action.label"
+                @click="action.run($event.currentTarget as HTMLElement)"
+            >
+                <Icon :name="action.icon" class="text-sm" />
             </button>
             <button
+                v-if="menu"
                 type="button"
                 :class="PRESS"
-                :aria-label="t(`agents.agentReactions.addReaction`)"
-                :disabled="reactions.busy"
-                v-tooltip.top="t(`agents.agentReactions.addReaction`)"
-                @click="emit(`pick`, $event.currentTarget as HTMLElement)"
+                :aria-label="t(`ui.action.moreActions`)"
+                aria-haspopup="menu"
+                v-tooltip.top="t(`ui.action.moreActions`)"
+                @click="emit(`menu`, $event)"
             >
-                <Icon name="face-smile" class="text-sm" />
+                <Icon name="ellipsis" class="text-sm" />
             </button>
-        </template>
-        <span v-if="(tools.length > 0 || reactions !== undefined) && (filing.length > 0 || menu)" aria-hidden="true" class="mx-0.5 h-4 w-px bg-line" />
-        <button
-            v-for="action in filing"
-            :key="action.id"
-            type="button"
-            :class="[PRESS, action.danger === true ? 'hover:text-danger' : '']"
-            :aria-label="action.label"
-            :disabled="action.disabled"
-            v-tooltip.top="action.hint ?? action.label"
-            @click="action.run($event.currentTarget as HTMLElement)"
-        >
-            <Icon :name="action.icon" class="text-sm" />
-        </button>
-        <button
-            v-if="menu"
-            type="button"
-            :class="PRESS"
-            :aria-label="t(`ui.action.moreActions`)"
-            aria-haspopup="menu"
-            v-tooltip.top="t(`ui.action.moreActions`)"
-            @click="emit(`menu`, $event)"
-        >
-            <Icon name="ellipsis" class="text-sm" />
-        </button>
+        </div>
     </div>
 </template>

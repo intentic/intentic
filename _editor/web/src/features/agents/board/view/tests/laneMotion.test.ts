@@ -5,7 +5,7 @@ import type { FleetLane } from "../../../../../models/agent-status/agentStatus-l
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { FOLD_MS } from "@intentic/ui/motion";
-import { cardMove, laneHolding, useLaneMotion } from "../laneMotion";
+import { cardMove, laneHolding, slidesInSight, useLaneMotion } from "../laneMotion";
 
 // Pins how cards move across a render: one that changes lanes flies from where it stood while its old copy is hidden,
 // the cards it left close ranks unless a filter is on, as do the cards below a tray that opened or shut, each carrying
@@ -161,6 +161,25 @@ describe(`cards moving across a render`, () => {
         await nextTick();
 
         expect(animations).toEqual([]);
+    });
+
+    // jsdom's window is 768px tall, so the eighth card is the last one with an edge in it.
+    it(`slides only the cards in sight, however long the lane behind them`, async () => {
+        const rest = Array.from({ length: 40 }, (_, at) => `b${at}`);
+        const { host } = drawn(lanesOf([`a1`, ...rest], []));
+
+        host.lanes.value = lanesOf(rest, [`a1`]);
+        await nextTick();
+
+        const slid = moved().filter(({ id }) => id !== `a1`);
+        expect(slid.map(({ id }) => id)).toEqual(rest.slice(0, 8));
+    });
+
+    it(`counts a card as in sight when its slide crosses the screen, not only when it starts or ends there`, () => {
+        expect(slidesInSight(900, 1_000, 100, 768)).toBe(false);
+        expect(slidesInSight(-300, -200, 100, 768)).toBe(false);
+        expect(slidesInSight(-300, 900, 100, 768)).toBe(true);
+        expect(slidesInSight(-150, -50, 100, 768)).toBe(true);
     });
 
     it(`moves nothing for a reader who asked for less motion`, async () => {

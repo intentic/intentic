@@ -404,8 +404,18 @@ it(`reveals that press in the floating bar, by fading rather than by appearing`,
     const bar = press.closest(`[data-card-bar]`)!;
     expect(bar.className).toContain(`opacity-0`);
     expect(bar.className).toContain(`group-hover:opacity-100`);
-    expect(bar.className).toContain(`absolute`);
+    expect(bar.parentElement?.className).toContain(`absolute`);
     expect(bar.className).not.toContain(`hidden`);
+});
+
+// Either one gives an element a compositor layer whether or not it is seen, and so does every card drawn after it: on
+// every card of an unfolded lane that ran Chromium out of tile memory, and it left bands of the page black.
+it(`frosts and pins the floating bar only while it is shown`, () => {
+    const bar = buttonLabelled(mount(ready(`landed`)), `Add reaction`)!.closest(`[data-card-bar]`)!;
+    const layered = [...bar.classList].filter((name) => /(?:^|:)(?:backdrop-(?:blur|saturate).*|sticky|will-change.*)$/.test(name));
+    expect(layered).toContain(`group-hover:backdrop-blur-xl`);
+    expect(layered).toContain(`group-focus-within:sticky`);
+    expect(layered.filter((name) => !name.startsWith(`group-hover:`) && !name.startsWith(`group-focus-within:`))).toEqual([]);
 });
 
 // The bar's quick reactions sit beside the picker, so the common ones need no panel.
@@ -1105,7 +1115,7 @@ it(`draws a routine as its title row, with its bar over the row's own end`, () =
     // Nothing under the title row: no footer, no facts line.
     expect(el.querySelector(`[data-card-footer]`)).toBeNull();
     expect(el.querySelectorAll(`[data-card-diff]`).length).toBe(1);
-    expect(el.querySelector(`[data-card-bar]`)?.className).toContain(`top-1/2`);
+    expect(el.querySelector(`[data-card-bar]`)?.parentElement?.className).toContain(`top-1/2`);
 });
 
 // A stack's card is its title row at rest: its diff rides that row, ahead of the geek metrics, rather than opening a

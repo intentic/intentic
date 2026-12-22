@@ -71,7 +71,7 @@ import { useBoardPresses } from "./view/boardPresses";
 import { useBoardScope } from "../../../models/fleet/board/boardScope";
 import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
-import { GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
+import { barPin, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
 import { useCornerFit } from "./view/cornerFit";
 import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
@@ -403,7 +403,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
         <div ref="scrollerEl" class="scrollbar-stable relative min-h-0 flex-1 overflow-auto">
             <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the floating New agent. -->
             <!-- NEVER SIDEWAYS (`overflow-x-clip`): wider than its fraction is a card spilling, which handed the board a horizontal scrollbar; a clip, so sticky headers still pin. -->
-            <div ref="gridEl" class="grid overflow-x-clip" :class="[GRID_PAD[fit], laneGrid, noMatches ? '' : placed || cornered ? 'min-h-full' : 'h-full', mobile ? 'pb-24' : '']">
+            <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), GRID_PAD[fit], laneGrid, noMatches ? '' : placed || cornered ? 'min-h-full' : 'h-full', mobile ? 'pb-24' : '']">
                 <section
                     v-for="lane in drawnLanes"
                     :key="lane.key"

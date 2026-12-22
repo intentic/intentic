@@ -101,7 +101,7 @@ const { save } = useSaveFile(() => props.message);
             <button
                 v-else
                 type="button"
-                class="absolute top-2 left-2 flex size-8 cursor-pointer items-center justify-center rounded-lg bg-card/85 text-muted opacity-0 shadow-sm backdrop-blur-sm transition-[opacity,color] group-hover/video:opacity-100 hover:text-content focus-visible:opacity-100"
+                class="absolute top-2 left-2 flex size-8 cursor-pointer items-center justify-center rounded-lg bg-card/85 text-muted opacity-0 shadow-sm transition-[opacity,color] group-hover/video:opacity-100 group-hover/video:backdrop-blur-sm hover:text-content focus-visible:opacity-100 focus-visible:backdrop-blur-sm"
                 :aria-label="t(`sandbox.messages.thread.download`, { name })"
                 v-tooltip.right="t(`chat.pictureViewer.download`)"
                 data-video-download

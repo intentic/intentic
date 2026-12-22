@@ -45,7 +45,11 @@ const BLEED = `-mx-2 -mt-4 px-2 pt-4 pb-6`;
 // so the cards end at the header's foot; at the top it stays open, for the first card's hover bar. A clip, not a mask: a
 // mask only hides the band, and as a stacking context the masked box then sat over the unraised header and took every
 // press on the fold and Clear that fell in it, invisibly. A clipped-out band takes no pointer.
-const SCROLLED_CLIP = `[clip-path:inset(1rem_0_0_0)]`;
+// The clip cuts a hover bar as it cuts a card, so the bars are pinned to it: a bar may float its 14px over the first card
+// while the band is open (as far as the header leaves it: boardGrid.ts `barPin`), and stops at the header's foot
+// once it is shut (CardHoverBar's `--card-bar-pin`, measured from inside the box's top padding).
+const OPEN_BAND = `[--card-bar-pin:var(--card-bar-band)]`;
+const SCROLLED_CLIP = `[clip-path:inset(1rem_0_0_0)] [--card-bar-pin:0px]`;
 
 // How far the cut box lets its cards paint past its edge. A wallpaper's card drop reaches 2rem and more below the card
 // (skins/wallpapers.css, 14px down with a 30px blur), and this was 0.75rem, which sliced that drop into a hard-edged
@@ -306,7 +310,7 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
         if (!active.value) {
             return `contents`;
         }
-        return scrolls.value ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${BLEED}${scrolled.value ? ` ${SCROLLED_CLIP}` : ``}` : `flex min-h-0 flex-1 flex-col overflow-clip ${CLIP_MARGIN}`;
+        return scrolls.value ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${BLEED} ${scrolled.value ? SCROLLED_CLIP : OPEN_BAND}` : `flex min-h-0 flex-1 flex-col overflow-clip ${CLIP_MARGIN}`;
     });
     // Finished's fold counts the cards its window leaves out and the ones the corner left no room for; expanded, it
     // always offers the fold back, since the corner's cut is not counted while the lane scrolls.

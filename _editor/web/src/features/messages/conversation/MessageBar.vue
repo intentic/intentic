@@ -23,13 +23,14 @@ const t = useT();
 </script>
 
 <template>
+    <!-- Glass and pinned only while it is shown: at rest on every message, either one costs a compositor layer apiece (CardHoverBar). -->
     <div class="pointer-events-none absolute -top-7 right-0 bottom-0 z-10 select-none">
         <div
             role="toolbar"
             :aria-label="t(`ui.action.moreActions`)"
             data-message-bar
-            class="sticky top-1 flex items-center gap-0.5 rounded-lg border border-line bg-card/80 p-0.5 shadow-md backdrop-blur-xl backdrop-saturate-150 transition-opacity"
-            :class="held ? `pointer-events-auto` : `pointer-events-none opacity-0 group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-has-[[data-message-page]:hover]/message:pointer-events-none group-has-[[data-message-page]:hover]/message:opacity-0 focus-within:pointer-events-auto focus-within:opacity-100`"
+            class="top-1 flex items-center gap-0.5 rounded-lg border border-line bg-card/80 p-0.5 shadow-md transition-[opacity,backdrop-filter]"
+            :class="held ? `pointer-events-auto sticky backdrop-blur-xl backdrop-saturate-150` : `pointer-events-none opacity-0 group-hover/message:pointer-events-auto group-hover/message:sticky group-hover/message:opacity-100 group-hover/message:backdrop-blur-xl group-hover/message:backdrop-saturate-150 group-has-[[data-message-page]:hover]/message:pointer-events-none group-has-[[data-message-page]:hover]/message:opacity-0 focus-within:pointer-events-auto focus-within:sticky focus-within:opacity-100 focus-within:backdrop-blur-xl focus-within:backdrop-saturate-150`"
         >
             <template v-if="reactions">
                 <button

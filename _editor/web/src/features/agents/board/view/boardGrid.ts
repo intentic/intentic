@@ -50,6 +50,13 @@ export const cardFit = (underCompact: boolean, underMini: boolean, underTile: bo
 // A tile board's lane headers, which have no room for a name: the lane's glyph, its name in the hover (AgentsView).
 export const LANE_GLYPH = { attention: `exclamation-circle`, active: `bolt`, finished: `check-circle` } satisfies Record<FleetLane, IconName>;
 
+// HOW FAR UP A HOVERED CARD'S BAR MAY RIDE (CardHoverBar) before it stops, so a card scrolled part way out keeps it whole.
+// `--card-bar-pin` is the board's top edge, or the foot of a pinned lane header, whose ground would paint over the bar.
+// `--card-bar-band` is the same for the first card of a lane that scrolls by itself, at its top (cornerFit.ts): 14px over
+// a header that paints nothing (`papered`, a wallpaper behind the board), none over one that does.
+export const barPin = (papered: boolean): string =>
+    papered ? `[--card-bar-band:-0.875rem] [--card-bar-pin:0.125rem]` : `[--card-bar-band:0px] [--card-bar-pin:2rem]`;
+
 // The lane grid's padding by fit: a mini or tile board spends its few pixels on the cards rather than on the gutter.
 export const GRID_PAD = {
     full: `gap-3.5 p-3.5 sm:gap-4 sm:p-4`,

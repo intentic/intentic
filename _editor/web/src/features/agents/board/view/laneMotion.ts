@@ -30,6 +30,11 @@ export const cardMove = (before: CardPlace, after: CardPlace, filtering: boolean
     return filtering ? undefined : { kind: `reflow`, dy };
 };
 
+// Whether a card `height` tall is on the screen anywhere on its way between two tops. A running slide holds a compositor
+// layer per card, and a landing at the head of an unfolded Finished lane moves every card in it, nearly all out of sight.
+export const slidesInSight = (from: number, to: number, height: number, screen: number): boolean =>
+    Math.min(from, to) < screen && Math.max(from, to) + height > 0;
+
 export const laneHolding = (lanes: Record<FleetLane, readonly FleetAgent[]>, id: string): FleetLane | undefined => {
     if (lanes.attention.some((agent) => agent.id === id)) {
         return `attention`;
@@ -81,6 +86,20 @@ const flyCard = (el: HTMLElement, dx: number, dy: number): void => {
 // touch screen swipes it aside with), so it is the unit's first child or inside it; a row is in the tray after it.
 const unitOf = (el: HTMLElement): HTMLElement | undefined => el.closest<HTMLElement>(`[data-fold-unit]`) ?? undefined;
 const heads = (el: HTMLElement, unit: HTMLElement | undefined): unit is HTMLElement => unit?.firstElementChild?.contains(el) === true;
+
+// How a drawn card moved from where it stood, less a reflow nobody can see. A card moves its whole unit, whose tray can be
+// in sight under a card that is not.
+const moveInSight = (el: HTMLElement, was: CardPlace, filtering: boolean): CardMove | undefined => {
+    const lane = laneOfEl(el);
+    const rect = el.getBoundingClientRect();
+    const move = lane === undefined ? undefined : cardMove(was, { rect, lane }, filtering);
+    if (move?.kind !== `reflow`) {
+        return move;
+    }
+    const unit = unitOf(el);
+    const height = heads(el, unit) ? unit.getBoundingClientRect().height : rect.height;
+    return slidesInSight(was.rect.top, rect.top, height, globalThis.innerHeight) ? move : undefined;
+};
 
 export interface MotionHost {
     // The board's lanes, where each card is about to stand.
@@ -170,13 +189,7 @@ export const useLaneMotion = (host: MotionHost) => {
                     stopSlide(unit);
                 }
             }
-            const moves = moving.map(([id, el]) => {
-                const lane = laneOfEl(el);
-                return [
-                    el,
-                    lane === undefined ? undefined : cardMove(before.get(id)!, { rect: el.getBoundingClientRect(), lane }, host.filtering.value),
-                ] as const;
-            });
+            const moves = moving.map(([id, el]) => [el, moveInSight(el, before.get(id)!, host.filtering.value)] as const);
             // What each unit's card slides it by, which every row inside it is carried by already.
             const carried = new Map<HTMLElement, number>();
             for (const [el, move] of moves) {
