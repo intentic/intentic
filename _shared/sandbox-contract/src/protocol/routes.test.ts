@@ -332,6 +332,30 @@ describe(`routeSurfaceOf`, () => {
 });
 
 describe(`the real sandbox contract`, () => {
+    // A GET's input arrives in the address, where `true` and `20` are text. (2026-12-22) `needs.list` took a bare boolean,
+    // so every read of it was refused and each need's card kept the buttons it was raised with after it was answered.
+    it(`reads a flag or a number in a GET's input from the text the address carries`, () => {
+        const refused = contractRoutes(sandboxContract)
+            .filter((route) => route.method === `GET`)
+            .flatMap(({ name }) => {
+                const [group = ``, procedureName = ``] = name.split(`.`);
+                const input = (sandboxContract as unknown as Record<string, Record<string, { "~orpc": { inputSchema?: z.ZodType } }>>)[group]?.[procedureName]?.["~orpc"].inputSchema;
+                if (input === undefined) {
+                    return [];
+                }
+                const { properties = {} } = z.toJSONSchema(input, { io: `input`, unrepresentable: `any` });
+                return Object.entries(properties).flatMap(([field, spec]) => {
+                    const type = typeof spec === `object` ? spec.type : undefined;
+                    if (type !== `boolean` && type !== `number` && type !== `integer`) {
+                        return [];
+                    }
+                    const issues = input.safeParse({ [field]: type === `boolean` ? `true` : `1` }).error?.issues ?? [];
+                    return issues.some((issue) => issue.path[0] === field && issue.code === `invalid_type`) ? [`${name}: ${field}`] : [];
+                });
+            });
+        expect(refused).toEqual([]);
+    });
+
     it(`fingerprints every route, streams included`, () => {
         // Nothing may opt out: a route with no fingerprint is a route the browser can never tell has drifted, and the
         // streaming ones (system.events, agent.attach, the exit dials) carry the frames a stale daemon breaks first.

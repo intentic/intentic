@@ -102,7 +102,7 @@ test("needs.list leaves out what a gate asks on a card, unless the reader asks f
         maintains: async () => false,
     });
     expect(await call(routes.list, {}, { context: as("owner@example.com", "owner") })).toEqual({ needs: [RELEASE] });
-    expect(await call(routes.list, { asks: true }, { context: as("owner@example.com", "owner") })).toEqual({ needs: [RELEASE, onCard] });
+    expect(await call(routes.list, { asks: "true" }, { context: as("owner@example.com", "owner") })).toEqual({ needs: [RELEASE, onCard] });
 });
 
 // Every turn presents the same agent token: the conversation an agent's shell names is believed only with its turn's

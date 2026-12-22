@@ -433,8 +433,8 @@ export const NeedSecretInputSchema = NeedIdParamSchema.extend({
 });
 export const NeedsQuerySchema = z.object({
     conversationId: z.string().optional().describe("One conversation's needs. Absent is every conversation's."),
-    open: z.boolean().optional().describe("Only the ones still waiting."),
-    asks: z.boolean().optional().describe("Also the calls a gate asks about on a card of their own (a permission, a payment, a release). Left out unless asked for: an older editor draws only the card."),
+    open: z.stringbool().optional().describe("Only the ones still waiting."),
+    asks: z.stringbool().optional().describe("Also the calls a gate asks about on a card of their own (a permission, a payment, a release). Left out unless asked for: an older editor draws only the card."),
 });
 export const NeedsListSchema = z.object({ needs: z.array(NeedSchema).describe("Newest first.") });
 
