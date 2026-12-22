@@ -23,6 +23,7 @@ export const cursorSliceFake = () =>
             register: () => () => {},
             ready: () => false,
             covers: async () => false,
+            reclaim: async () => {},
             paths: () => ({ socket: "", script: "", hooks: "" }),
             close: async () => {},
         },

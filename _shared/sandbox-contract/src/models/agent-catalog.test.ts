@@ -23,6 +23,9 @@ import {
     loopDoor,
     loopDoors,
     accountServesLoop,
+    loopsSignInApart,
+    loopSignedIn,
+    signedInHarness,
 } from "./agent-catalog.js";
 import type { AgentCapabilities } from "./agent-runtimes.js";
 import { type AgentHarness, type AgentProvider, PermissionModeSchema, withRuntimeDefaults } from "../schemas/agent.js";
@@ -596,4 +599,47 @@ test("an account serves the loop whose door its variant names", () => {
     expect(accountServesLoop("grok", "vendor", {})).toBe(false);
     // Z.ai's variants are estates, not doors: every account serves its one loop.
     expect(accountServesLoop("zai", "native", { variant: "bigmodel" })).toBe(true);
+});
+
+describe("a provider with a sign-in per loop runs on the one signed in", () => {
+    const OPENCODE = {};
+    const GROK_BUILD = { variant: "grok-build" };
+    const held = (accounts: readonly { readonly variant?: string; readonly needsReauth?: boolean }[], subscriptions = 0) => ({ accounts, subscriptions });
+
+    it("only Grok and Kimi Code sign in per loop", () => {
+        expect(PROVIDERS.filter((provider) => loopsSignInApart(provider.value)).map((provider) => provider.value)).toEqual(["grok", "kimi"]);
+    });
+
+    it("each sign-in serves its own loops alone", () => {
+        const served = (signIns: ReturnType<typeof held>) => loopsOf("grok").filter((loop) => loopSignedIn("grok", loop, signIns));
+        expect(served(held([OPENCODE]))).toEqual(["opencode"]);
+        expect(served(held([GROK_BUILD]))).toEqual(["vendor"]);
+        expect(served(held([], 1))).toEqual(["claude-code", "codex"]);
+    });
+
+    it("a loop with no sign-in gives way to one that has, the vendor's own program first", () => {
+        expect(signedInHarness("grok", "native", held([GROK_BUILD]))).toBe("vendor");
+        expect(signedInHarness("grok", "native", held([], 1))).toBe("claude-code");
+        expect(signedInHarness("grok", "native", held([GROK_BUILD], 1))).toBe("vendor");
+        expect(signedInHarness("grok", "vendor", held([OPENCODE]))).toBe("native");
+        expect(signedInHarness("kimi", "native", held([{ variant: "kimi-cli" }]))).toBe("vendor");
+    });
+
+    it("a loop that can run is kept, and so is any where nothing is signed in", () => {
+        expect(signedInHarness("grok", "native", held([OPENCODE, GROK_BUILD], 1))).toBe("native");
+        expect(signedInHarness("grok", "codex", held([OPENCODE, GROK_BUILD], 1))).toBe("codex");
+        expect(signedInHarness("grok", "claude-code", held([]))).toBe("claude-code");
+        expect(signedInHarness("codex", "claude-code", held([]))).toBe("claude-code");
+    });
+
+    it("never onto a loop the daemon does not offer", () => {
+        expect(signedInHarness("grok", "native", held([GROK_BUILD], 1), ["opencode", "claude-code"])).toBe("claude-code");
+        expect(signedInHarness("grok", "native", held([GROK_BUILD]), ["opencode", "claude-code"])).toBe("native");
+    });
+
+    it("a sign-in that has to be made again gives way to one that works, and stays where none does", () => {
+        const spent = { ...GROK_BUILD, needsReauth: true };
+        expect(signedInHarness("grok", "vendor", held([spent], 1))).toBe("claude-code");
+        expect(signedInHarness("grok", "vendor", held([spent]))).toBe("vendor");
+    });
 });

@@ -10,6 +10,7 @@ import { usePickerAccounts } from "../../../chat/accounts/pickerAccounts";
 import type { TurnPick } from "../../../../models/conversations/run/turnDefaults";
 import { loopRowShown, offeredLoops } from "../../../../models/providers/offeredLoops";
 import type { PickerEntry } from "../../../../models/conversations/accounts/modelPickerState";
+import { runningHarness } from "../../../../models/providers/access";
 import { carryPinKnobs, defaultPinRunSettings, honoredPinKnobs, usePickerRunSettings } from "../../../../models/providers/pickerRunSettings";
 import { useChat } from "../../../../models/conversations/run/useChat";
 
@@ -49,7 +50,7 @@ const chat = useChat();
 const shown = computed<ModelPin | undefined>(() => pin ?? current);
 const provider = computed<AgentProvider>(() => shown.value?.provider ?? chat.provider.value);
 const model = computed(() => shown.value?.model ?? ``);
-const harness = computed<AgentHarness>(() => pin?.harness ?? `native`);
+const harness = computed<AgentHarness>(() => runningHarness(provider.value, pin?.harness ?? `native`));
 
 /* THE THREE CONTROLS FOR HOW THIS ENTRY IS RUN — effort, extended thinking, speed — are the shell picker's own (pickerRunSettings.ts). */
 const { hasContent: runSettingsShown } = usePickerRunSettings(

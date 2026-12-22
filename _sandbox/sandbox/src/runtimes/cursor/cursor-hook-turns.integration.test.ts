@@ -24,6 +24,7 @@ const logger = createLogger({ logLevel: "silent", logPretty: false, historyRoot:
 
 let service: CursorHookService | undefined;
 let hooksFile = "";
+const fenced = process.env["INTENTIC_CURSOR_HOOKS_FILE"] ?? "";
 beforeEach(() => {
     hooksFile = join(mkdtempSync(join(tmpdir(), "cursor-etc-")), "hooks.json");
     process.env["INTENTIC_CURSOR_HOOKS_FILE"] = hooksFile;
@@ -31,7 +32,8 @@ beforeEach(() => {
 afterEach(async () => {
     await service?.close();
     service = undefined;
-    delete process.env["INTENTIC_CURSOR_HOOKS_FILE"];
+    // Back to the package's fence (fences/cursor-hooks-fence.ts), never to the machine's own file.
+    process.env["INTENTIC_CURSOR_HOOKS_FILE"] = fenced;
 });
 
 const started = async (): Promise<{ hooks: CursorHookService; dir: string }> => {

@@ -1,5 +1,6 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import { STATE_DIR } from "@intentic/constants";
+import { loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import { sandboxRouteName } from "@intentic/sandbox-contract";
 import { nextTick, ref, toRaw, watch } from "vue";
@@ -118,11 +119,13 @@ const { queryClient } = await import("../../../lib/queryPersistence");
 
 // Both connection reads, as a reachable daemon answers them; a real failure throws rather than resolving empty (see
 // refreshAccounts). `accounts` is keyed by provider.
-type Subscriptions = { codex: unknown[]; grok: unknown[]; kimi: unknown[]; gemini: unknown[] };
+type Subscriptions = Readonly<Record<`codex` | `grok` | `kimi` | `gemini`, readonly unknown[]>>;
 const NO_SUBSCRIPTIONS: Subscriptions = { codex: [], grok: [], kimi: [], gemini: [] };
 interface Connections {
     readonly subscriptions?: Subscriptions;
     readonly accounts?: (provider: string) => unknown[];
+    // The loops the daemon says each provider runs on; left out as an older daemon leaves it.
+    readonly loops?: Record<string, readonly string[]>;
 }
 // What a reachable daemon says to the reads a chat makes on arrival, around the connections a test names; it refuses
 // anything else as unknown.
@@ -142,7 +145,7 @@ const connectionsOf =
                 return { commands: [] };
             // Every supported daemon serves the runnable list; nothing beyond the fixed native list runs here.
             case `providers.list`:
-                return { native: [], agents: [], endpoints: [] };
+                return { native: [], agents: [], endpoints: [], ...(connections.loops === undefined ? {} : { loops: connections.loops }) };
             default:
                 throw daemonRefusal(404);
         }
@@ -530,25 +533,23 @@ describe(`useChat provider reconciliation`, () => {
         expect(chat.connected.value).toBe(true);
     });
 
-    it(`gates a routed (claude-code harness) chat on the translator subscription, not the native account`, async () => {
+    it(`runs a Grok chat on Claude Code only once the translator holds a subscription, and on the signed-in loop until then`, async () => {
         storage.clear();
         resetSandboxScope();
         const chat = useChat();
-        mockConnections({ accounts: (provider) => (provider === `grok` ? [{ id: `xai`, label: `Grok`, connectedAt: 0 }] : []) });
+        const accounts = (provider: string): unknown[] => (provider === `grok` ? [{ id: `xai`, label: `Grok`, connectedAt: 0 }] : []);
+        mockConnections({ accounts });
         await loadAccountStatus();
         await nextTick();
 
         chat.selectProvider(`grok`);
-        expect(chat.connected.value).toBe(true);
+        expect([chat.harness.value, chat.connected.value]).toEqual([`native`, true]);
         chat.active.value.selection.apply({ kind: `selectHarness`, harness: `claude-code` });
-        expect(chat.connected.value).toBe(false);
+        expect([chat.harness.value, chat.connected.value]).toEqual([`native`, true]);
 
-        mockConnections({
-            accounts: (provider) => (provider === `grok` ? [{ id: `xai`, label: `Grok`, connectedAt: 0 }] : []),
-            subscriptions: { codex: [], grok: [{ name: `xai-user.json`, label: `user@x.ai` }], kimi: [], gemini: [] },
-        });
+        mockConnections({ accounts, subscriptions: { codex: [], grok: [{ name: `xai-user.json`, label: `user@x.ai` }], kimi: [], gemini: [] } });
         await loadAccountStatus();
-        expect(chat.connected.value).toBe(true);
+        expect([chat.harness.value, chat.connected.value]).toEqual([`claude-code`, true]);
     });
 
     it(`keeps a Claude user on Claude when the ChatGPT subscription answers first`, async () => {
@@ -608,6 +609,32 @@ describe(`useChat provider reconciliation`, () => {
 
         expect(chat.provider.value).toBe(`gemini`);
         expect(new Conversation().selection.provider.value).toBe(`gemini`);
+    });
+
+    // 2026-12-22: Grok was signed in through Grok Build, then under Claude Code, and each read of the accounts moved the
+    // chat back to Claude, since Grok's own loop is OpenCode and held neither sign-in.
+    it.each([
+        [`Grok Build`, { accounts: (provider: string) => (provider === `grok` ? [{ id: `g1`, label: `Grok Build`, connectedAt: 0, variant: `grok-build` }] : []) }, `vendor`],
+        [`Claude Code`, { subscriptions: { codex: [], grok: [{ name: `xai.json`, label: `user@example.com` }], kimi: [], gemini: [] } }, `claude-code`],
+    ] as const)(`keeps a Grok chat on Grok when only its %s sign-in is connected, beside a Claude account`, async (_name, signIn, loop) => {
+        storage.clear();
+        turnDefaults.provider.value = `grok`;
+        resetSandboxScope();
+        const chat = useChat();
+        const grokAccounts = `accounts` in signIn ? signIn.accounts : () => [];
+        mockConnections({
+            ...signIn,
+            loops: { grok: loopsOf(`grok`) },
+            accounts: (provider) => (provider === `claude` ? [{ id: `a1`, label: `Personal`, connectedAt: 0 }] : [...grokAccounts(provider)]),
+        });
+
+        await refreshConnections(true);
+        endpointsLoaded.value = true;
+        await nextTick();
+        await refreshConnections(true);
+        await nextTick();
+
+        expect([chat.provider.value, chat.harness.value, chat.connected.value]).toEqual([`grok`, loop, true]);
     });
 });
 

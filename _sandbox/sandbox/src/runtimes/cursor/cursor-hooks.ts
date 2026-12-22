@@ -1,18 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { isRecord } from "@intentic/base/escape";
 import type { JsonValue } from "@intentic/base/fetch-json";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { Logger } from "pino";
-import { z } from "zod";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import { opt } from "../../opt.js";
 import { createHookSocket, type HookAnswer, type HookEndpoint } from "../daemon-tools/hook-socket.js";
 import { consultPolicy, createPolicyGate, guardFailed, type PolicyGate, type PolicyTurn } from "../daemon-tools/policy-gate.js";
 import { AskFieldsSchema, builtInAsk, type CursorOwner, mcpAsk } from "./turn/cursor-approvals.js";
-import { GATE_SCRIPT_NAME, gateScript, hooksJson, LIVE_TURNS_NAME, shieldedCommand, unshieldedCommand, wrappedCommand } from "./cursor-hook-script.js";
+import { GATE_SCRIPT_NAME, gateScript, LIVE_TURNS_NAME, shieldedCommand, unshieldedCommand, wrappedCommand } from "./cursor-hook-script.js";
+import { enterpriseHooksPath, hooksCover, installHooks, reclaimHooks, SOCKET_NAME } from "./cursor-hooks-file.js";
 import { type CursorSecrets, secretReadRefusal, secretWriteRefusal } from "./turn/cursor-secrets.js";
 import { type CursorTerminal, paneCommand } from "./turn/cursor-terminal.js";
 import { CUSTOM_TOOLS_SERVER, hookRoleRefusal, hookToolRefusal, mcpToolRefusal } from "./turn/cursor-tool-list.js";
@@ -27,10 +27,6 @@ import { writeFileAtomic } from "@intentic/base/fs";
 // every file read, tool call and edited file (preToolUse, beforeReadFile, afterFileEdit): the hook is a process this
 // daemon wrote, so it can hold the answer while a card waits on a person, unlike a clocked vendor approval channel.
 // Lives at /etc/cursor/hooks.json, the enterprise layer, not ~/.cursor or the workspace's own.
-
-// Fixed by Cursor, not configurable; the one location no workspace or user can move. The env override is test-only: it
-// points the suite at a temp dir instead of writing a real machine-global file.
-const enterpriseHooksPath = (): string => process.env["INTENTIC_CURSOR_HOOKS_FILE"] ?? "/etc/cursor/hooks.json";
 
 export interface CursorRead {
     readonly path: string;
@@ -112,6 +108,11 @@ export interface CursorHookService {
     // privacy shield reads a turn through). Read from disk each time: another daemon, or an older build, can rewrite the
     // file after boot, and a turn the shield reads, or one held to a tool list, must not start on hooks that let calls past.
     readonly covers: (hooks?: readonly CursorHookName[]) => Promise<boolean>;
+    // Puts this daemon's hooks back where the file names a daemon that is gone. Asked as each turn starts: a daemon's test
+    // run left the file naming a script in its deleted temp folder (three times on 2026-12-22), and since the gates fail
+    // closed, every tool call of every Cursor turn was then refused until the next boot. A daemon that still answers keeps
+    // the file; invariant.ts reports that one.
+    readonly reclaim: () => Promise<void>;
     // The socket, the script naming it, and the hooks file naming the script: the three links invariant.ts re-reads,
     // since another daemon can overwrite any of them after ready.
     readonly paths: () => { readonly socket: string; readonly script: string; readonly hooks: string };
@@ -640,24 +641,8 @@ const handlersOf = (registry: TurnRegistry): CursorHandlers => ({
     editedFor: editedHandler(registry),
 });
 
-// The hooks file as far as coverage reads it: each hook's commands; an entry of another shape names no script.
-const HooksFileSchema = z.object({
-    hooks: z.record(z.string(), z.array(z.object({ command: z.string().optional().catch(undefined) }).catch({}))).catch({}),
-});
-
-// Whether the hooks file in force names `scriptPath` for every one of `hooks`.
-const hooksCover = async (scriptPath: string, hooks: readonly CursorHookName[]): Promise<boolean> => {
-    try {
-        const installed = HooksFileSchema.parse(JSON.parse(await readFile(enterpriseHooksPath(), "utf8")));
-        return hooks.every((hook) => (installed.hooks[hook] ?? []).some((entry) => entry.command?.includes(scriptPath) === true));
-    } catch {
-        // allow(silent-catch): an absent or unreadable hooks file installs none of the hooks, which is the answer.
-        return false;
-    }
-};
-
 export const createCursorHookService = (socketDir: string, logger: Logger): CursorHookService => {
-    const socketPath = join(socketDir, "command-guard.sock");
+    const socketPath = join(socketDir, SOCKET_NAME);
     const scriptPath = join(socketDir, GATE_SCRIPT_NAME);
     const livePath = join(socketDir, LIVE_TURNS_NAME);
     const registry: TurnRegistry = {
@@ -695,14 +680,7 @@ export const createCursorHookService = (socketDir: string, logger: Logger): Curs
             await socket.listen();
             publishLive();
             await writeFile(scriptPath, gateScript(socketPath, livePath), { mode: 0o755 });
-            // Best-effort: a container without /etc access is real; answer is unenforced rules, not refusing to boot.
-            const hooksPath = enterpriseHooksPath();
-            try {
-                await mkdir(dirname(hooksPath), { recursive: true });
-                await writeFile(hooksPath, hooksJson(scriptPath), { mode: 0o644 });
-            } catch (error) {
-                logger.warn({ err: error, path: hooksPath }, "cursor: could not install the command-guard hook, rules will not apply");
-            }
+            await installHooks(scriptPath, logger);
         },
         register: (turn) => {
             turns.set(turn.conversationId, turn);
@@ -726,6 +704,7 @@ export const createCursorHookService = (socketDir: string, logger: Logger): Curs
         },
         ready: () => socket.listening(),
         covers: async (hooks = SHIELD_HOOKS) => socket.listening() && (await hooksCover(scriptPath, hooks)),
+        reclaim: async () => (socket.listening() ? reclaimHooks(scriptPath, logger) : undefined),
         paths: () => ({ socket: socketPath, script: scriptPath, hooks: enterpriseHooksPath() }),
         close: async () => {
             turns.clear();

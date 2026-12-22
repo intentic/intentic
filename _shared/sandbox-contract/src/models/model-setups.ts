@@ -144,7 +144,7 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
         { provider: "kimi", line: "kimi-pro", effort: "low" },
         { provider: "meta", line: "muse-wonder", effort: "high" },
         { provider: "zai", line: "glm", effort: "high" },
-        // Named, since xAI still lists grok-4.20-multi-agent, whose number reads as newer than 4.7's.
+        // Named, since xAI also lists Grok 4.20 Multi-Agent and Grok Build, lines of their own.
         { provider: "grok", line: "grok", effort: "high" },
     ],
     high: [

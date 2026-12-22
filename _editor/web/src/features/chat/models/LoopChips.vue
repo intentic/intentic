@@ -8,6 +8,7 @@ import { capabilitiesOf, loopLabel, providerLoops, termsOf } from "@intentic/san
 import { type IconName, SegmentedControl, type TooltipValue } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { providerDisplayLabel } from "../../../models/providers/providerCatalog";
+import { loopSignedOut, runningHarness } from "../../../models/providers/access";
 import { harnessOfLoop, offeredLoops, selectedLoop } from "../../../models/providers/offeredLoops";
 import LoopHint from "./LoopHint.vue";
 import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
@@ -30,7 +31,9 @@ const {
 }>();
 
 const offered = computed(() => offeredLoops(provider));
-const selected = computed(() => selectedLoop(offered.value, harness));
+// Lit is the loop a turn takes, so a pin or a chat still naming one nobody signed in for shows the one that serves it.
+// Another box's chat (not choosable) runs on that box's sign-ins and is named as it stands.
+const selected = computed(() => selectedLoop(offered.value, choosable ? runningHarness(provider, harness) : harness));
 
 // An installed agent's own loop goes by the name it was installed under, which only the shell knows; a provider's own CLI
 // loop (Grok Build, Kimi CLI) by the program's name, which the contract carries.
@@ -45,6 +48,7 @@ interface Segment {
     value: AgentLoop;
     label: string;
     title: TooltipValue;
+    disabled?: boolean;
     mark?: IconName;
     markTitle?: TooltipValue;
 }
@@ -60,7 +64,11 @@ const options = computed(() =>
             title: terms === undefined ? undefined : { title: t(`chat.words.vendorTerms`), quote: terms.note },
         };
         const issue = pairIssue(capabilitiesOf(provider, loop).runtime, provider);
-        if (issue !== undefined) {
+        // A loop nobody signed in for, beside one somebody did: a pick of it could only come back to the other.
+        if (loopSignedOut(provider, loop)) {
+            option.disabled = true;
+            option.title = issue ?? t(`chat.modelPicker.connectNamed`, { provider: option.label });
+        } else if (issue !== undefined) {
             option.mark = `exclamation-triangle`;
             option.markTitle = issue;
         }

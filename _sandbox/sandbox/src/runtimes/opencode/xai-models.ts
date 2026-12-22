@@ -17,7 +17,7 @@ const PROBE_MODEL = "intentic-model-probe";
 
 // Never-empty floor for xaiModels(), served only when live discovery and the persisted catalog are both empty; a stale
 // seed self-heals via the first turn's "Did you mean" rejection.
-export const SEED_XAI_MODELS: readonly string[] = ["grok-4", "grok-3"];
+export const SEED_XAI_MODELS: readonly string[] = ["grok-4.7", "grok-4.6"];
 
 // The reasoning tiers xAI takes per model, in the shared vocabulary (EFFORT_TIERS): only the Grok 3 Mini line accepts a
 // reasoning effort, and every other model refuses the parameter outright (xAI's reasoning guide, matched by OpenCode's

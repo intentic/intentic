@@ -26,9 +26,10 @@ const onCodex = async () => {
     return fleet;
 };
 
-const doorsOver = (fleet: Awaited<ReturnType<typeof onCodex>>) => {
+const doorsOver = (fleet: Awaited<ReturnType<typeof onCodex>>, signIns: Partial<Pick<Services, "providerAccounts" | "cliProxy">> = {}) => {
     const seen: TurnInput[] = [];
     const services = unstubbed<Services>("services", {
+        ...signIns,
         agents: fleet.agents,
         conversations: fleet.conversations,
         events: createDomainEvents(() => {}),
@@ -108,4 +109,37 @@ test("messages that wait and go as one turn start fresh where any of them asked"
     await turns.drain("c1");
     await sent("c1");
     expect(seen.map((ran) => [ran.prompt, ran.sessionId, ran.startFresh])).toEqual([["m1\n\nm2", undefined, true]]);
+});
+
+// Grok signs in per loop (signed-in-loop.ts): with Grok Build alone signed in, its turns run there though every window and
+// wake says `native`, and the session they continue is Grok Build's.
+const GROK_BUILD_ONLY: Partial<Pick<Services, "providerAccounts" | "cliProxy">> = {
+    providerAccounts: async () => [{ id: "g1", label: "Grok Build", connectedAt: 0, variant: "grok-build" }],
+    cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", { accounts: async () => ({ codex: [], gemini: [], grok: [], kimi: [] }) }),
+};
+const grokSays = (id: string) =>
+    ({ voice: "person", turn: { conversationId: "c1", prompt: id, agent: "grok", harness: "native", model: "grok-4.7", messageId: id } }) as const;
+
+test("a chat whose provider is signed in for another of its loops runs there, and goes on in that loop's session", async () => {
+    const fleet = memoryFleet();
+    await fleet.agents.init();
+    await beginTurn(fleet.conversations, { conversationId: "c1", isolated: false, prompt: "earlier", profile: { agent: "grok", harness: "vendor", model: "grok-4.7", account: "g1" } }, 1);
+    fleet.conversations.send("c1", { kind: "frame", frame: { kind: "session", sessionId: "sess-grok-build", account: "g1" } });
+    await fleet.conversations.send("c1", { kind: "settle" }, 2).settled;
+    const { turns, seen, sent } = doorsOver(fleet, GROK_BUILD_ONLY);
+    await turns.say(grokSays("m1"));
+    await sent("c1");
+    expect(seen.map((turn) => [turn.agent, turn.harness, turn.sessionId])).toEqual([["grok", "vendor", "sess-grok-build"]]);
+});
+
+test("a session minted on a loop since signed out is not carried onto the one signed in", async () => {
+    const fleet = memoryFleet();
+    await fleet.agents.init();
+    await beginTurn(fleet.conversations, { conversationId: "c1", isolated: false, prompt: "earlier", profile: { agent: "grok", harness: "native", model: "grok-4.7" } }, 1);
+    fleet.conversations.send("c1", { kind: "frame", frame: { kind: "session", sessionId: "sess-opencode" } });
+    await fleet.conversations.send("c1", { kind: "settle" }, 2).settled;
+    const { turns, seen, sent } = doorsOver(fleet, GROK_BUILD_ONLY);
+    await turns.say(grokSays("m1"));
+    await sent("c1");
+    expect(seen.map((turn) => [turn.agent, turn.harness, turn.sessionId])).toEqual([["grok", "vendor", undefined]]);
 });

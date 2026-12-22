@@ -74,6 +74,9 @@ test("reads each vendor's tier vocabulary, not just Claude's", () => {
         "grok-4-fast",
         "grok-code-fast-1",
     ]);
+    // xAI's 4.20 is 4.2, so it heads nothing newer; another vendor's .20 is its twentieth minor.
+    expect(["grok-4.20-0309-reasoning", "grok-4.3", "grok-4.7"].toSorted(compareModelIds)).toEqual(["grok-4.7", "grok-4.3", "grok-4.20-0309-reasoning"]);
+    expect(["gpt-5.6", "gpt-5.20"].toSorted(compareModelIds)).toEqual(["gpt-5.20", "gpt-5.6"]);
     expect(["kimi-k2-turbo-preview", "kimi-k2-0711-preview", "kimi-k2-mini"].toSorted(compareModelIds)).toEqual([
         "kimi-k2-0711-preview",
         "kimi-k2-turbo-preview",

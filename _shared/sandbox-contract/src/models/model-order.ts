@@ -56,10 +56,15 @@ export interface ModelRelease {
     readonly date: number;
 }
 
+// xAI numbers its releases as decimals: Grok 4.20 is 4.2, which came out before 4.3, not a twentieth minor after 4.7.
+const GROK = /(?:^|\/)grok-/i;
+const DECIMAL_MINOR = /^(\d+\.\d)0$/;
+
 export const releaseOf = (id: string): ModelRelease => {
     const numeric = segmentsOf(id)
         .filter((segment) => VERSION_SEGMENT.test(segment))
-        .map((segment) => segment.replace(/^[vk]/i, ""));
+        .map((segment) => segment.replace(/^[vk]/i, ""))
+        .map((segment) => (GROK.test(id) ? segment.replace(DECIMAL_MINOR, "$1") : segment));
     const stamps = numeric.filter((segment) => DATE_SEGMENT.test(segment)).map(Number);
     const version = numeric
         .filter((segment) => !DATE_SEGMENT.test(segment))

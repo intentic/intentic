@@ -1,10 +1,19 @@
+import { loopsSignInApart } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
-import type { ConversationTurn, DetachedRunOptions } from "../../../seams/turn-starter.js";
+import { worktreeOf } from "../../../conversations/registry/agents-store.js";
+import type { ConversationTurn, DetachedRunOptions, RoutedTurn } from "../../../seams/turn-starter.js";
 import { openingRows, openTurnTranscript, recordTurnTranscript, recordUnrecordedRuns, runLogFor } from "../../../sessions/turn-transcript.js";
+import { withSignedInLoop } from "../decide/signed-in-loop.js";
 import { offRefusedKey } from "./holds/key-move.js";
 import { onItsSession, routeTurn } from "./turn-routing.js";
 import type { RunOptions } from "./turn-runs.js";
+
+// Whether the turn runs on another machine: its conversation's own, or, for a first turn, the one it asks for.
+const boundForRunner = (services: Services, turn: RoutedTurn): boolean => {
+    const entry = services.agents.entry(turn.conversationId);
+    return entry === undefined ? turn.placement?.kind === "runner" : worktreeOf(entry)?.runner !== undefined;
+};
 
 /**
  * What a run of a conversation's turn is made with, whichever door starts it (turn-resume.ts `startConversationTurn`,
@@ -20,12 +29,16 @@ export const conversationRun = (
     // The record is copied now; the pump waits for it before invoking the provider.
     before: openTurnTranscript(services, sent),
     // Named by its role or run role, since a pin fills only what the turn left unnamed; then off an API key its
-    // conversation's last turn was refused on, onto the sign-in the key is filed under (key-move.ts). A parked run carried
-    // across a restart goes on as itself.
+    // conversation's last turn was refused on, onto the sign-in the key is filed under (key-move.ts), then onto a loop its
+    // provider is signed in for (signed-in-loop.ts), whose own session it continues rather than the one its sender's loop
+    // was asked for. A runner's turn spends the runner's sign-ins, so the runner settles its loop (turn-doors.ts
+    // `stream`). A parked run carried across a restart goes on as itself.
     route: async (claimed) => {
         const routed = await routeTurn(services, claimed);
         const placed = continues === undefined ? await offRefusedKey(services, routed) : routed;
-        return continuing ? onItsSession(services, placed) : placed;
+        const settles = continues === undefined && loopsSignInApart(placed.agent) && !boundForRunner(services, placed);
+        const looped = settles ? await withSignedInLoop(services, placed) : placed;
+        return continuing || looped !== placed ? onItsSession(services, looped) : looped;
     },
     opening: (startedAt) => openingRows(sent, services.workspace.root, startedAt),
     ...opt("continues", continues),

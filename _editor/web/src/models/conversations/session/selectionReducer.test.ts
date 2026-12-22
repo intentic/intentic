@@ -13,6 +13,8 @@ const WORLD: PickWorld = {
     rememberedModel: (provider) => `${provider}-model`,
     // Codex was last picked on the Claude Code loop; every other provider on its own.
     rememberedHarness: (provider) => (provider === `codex` ? `claude-code` : `native`),
+    // Every loop here is signed in, so a turn runs on the loop it was asked for on.
+    runningHarness: (_provider, harness) => harness,
     defaults: () => ({ provider: `claude`, picked: undefined, harness: `native`, effort: `high`, thinking: true, auto: false }),
     // An Anthropic key is filed under Claude, whose catalog spells Opus 5.5 with its date.
     modelOnKeySignIn: (from, to, model) => (from === `endpoint/anthropic` && to === `claude` && model === `claude-opus-5-5` ? `claude-opus-5-5-20261201` : undefined),
@@ -485,6 +487,11 @@ describe(`a turn's own moments`, () => {
     it(`spends Auto's mark on the one turn that takes its settings`, () => {
         expect(reduceSelection({ ...SEEDED, autoPicked: true }, { kind: `settingsTaken` }, WORLD).selection).toEqual(SEEDED);
         expect(reduceSelection(SEEDED, { kind: `settingsTaken` }, WORLD).selection).toBe(SEEDED);
+        // The loop the turn goes out on is the chat's from then on, and picking that same loop is no switch.
+        const signedIn: PickWorld = { ...WORLD, runningHarness: () => `vendor` };
+        const grok: Selection = { ...SEEDED, provider: `grok` };
+        expect(reduceSelection(grok, { kind: `settingsTaken` }, signedIn).selection).toEqual({ ...grok, harness: `vendor` });
+        expect(reduceSelection(grok, { kind: `selectHarness`, harness: `vendor` }, signedIn).selection).toBe(grok);
     });
 
     // Picking the account the conversation already runs on changes nothing the selection shows, but the next turn names

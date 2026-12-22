@@ -215,6 +215,8 @@ const withProviders = (services: Services, connected: readonly string[]): Servic
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [] }),
         // Present with nobody signed in: the sweep iterates every provider module, so a missing slice throws.
         minted: testMintedSlices(),
+        // OpenCode's own xAI sign-in, absent: it runs a Grok turn by itself, so Grok's readiness asks for it.
+        openCode: unstubbed<Services["openCode"]>("openCode", { connected: async () => false }),
         // The CLI loops' account stores, empty: Kimi's and Grok's readiness reads them beside the translator's.
         kimiCli: cliPartsFake("Kimi CLI's default"),
         grokBuild: cliPartsFake("Grok Build's default"),

@@ -398,6 +398,7 @@ const STATE_FILES = [
     },
     // Nested under the artifacts above for the opposite reason: people's own uploads (150 MB of those 77 GB), still backed up.
     { path: ".intentic/records/artifacts/attachments/", invalidates: [], why: "Files people attached to their messages: uploaded before the message is sent, read back by the turn it starts.", portability: "carry" },
+    { path: ".intentic/local/.gitignore", invalidates: [], why: "Hides this machine-local folder from search tools (the sandbox daemon's local-state-ignore.ts); each daemon writes its own.", portability: "derived" },
     {
         path: ".intentic/local/cache/",
         invalidates: [],

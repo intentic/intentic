@@ -37,7 +37,9 @@ let ticked: { readonly provider?: string; readonly model?: string } | undefined;
 jest.doMock(`../../../../models/conversations/run/useChat`, () => ({ useChat: () => ({ provider: ref(`claude`), model: ref(`claude-haiku-4-5`) }) }));
 // Empty: puts every model on the static effort scale with no `fast` badge; the badge case sets its own catalog below.
 const catalog = ref<Record<string, readonly { value: string; label: string; badges?: readonly string[]; efforts?: readonly string[] }[]>>({});
+const providerCatalogOriginal = { ...(await import("../../../../models/providers/providerCatalog")) };
 jest.doMock(`../../../../models/providers/providerCatalog`, () => ({
+    ...providerCatalogOriginal,
     providerModels: catalog,
     providerDisplayLabel: (provider: string) => provider.toUpperCase(),
     // <ProviderLogo> names it; bun links an ESM import against exactly what this factory returns.

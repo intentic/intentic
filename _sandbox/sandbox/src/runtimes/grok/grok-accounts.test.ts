@@ -10,6 +10,7 @@ type ConnectCall = Integration["oauth"]["connect"];
 type StatusCall = Integration["oauth"]["status"];
 type CancelCall = Integration["oauth"]["cancel"];
 type GetCall = Integration["get"];
+type GetReply = Awaited<ReturnType<GetCall>>;
 type ConnectReply = Awaited<ReturnType<ConnectCall>>;
 type StatusReply = Awaited<ReturnType<StatusCall>>;
 const DEVICE_URL = "https://accounts.x.ai/oauth2/device?user_code=FRESH-CODE";
@@ -21,6 +22,11 @@ const attempt = (expires = Date.now() + 30 * 60_000): ConnectReply =>
     });
 const statusOf = (status: "pending" | "complete" | "failed" | "expired"): StatusReply =>
     unstubbed<StatusReply>("status reply", { data: { status, time: { created: 0, expires: 0 } } } as never);
+// xAI as OpenCode lists it: its API-key method from the start, the device sign-in once its own xAI plugin has loaded.
+const integration = (signIn: boolean): GetReply =>
+    unstubbed<GetReply>("integration", {
+        data: { methods: [{ type: "key" }, ...(signIn ? [{ type: "oauth", id: "device" }] : [])] },
+    } as never);
 const cancelDoors: (() => void)[] = [];
 // What OpenCode says on its stream once a sign-in stored an integration's credential.
 const credentialStored = (integrationID: string): OpenCodeEvent => ({
@@ -32,7 +38,7 @@ const credentialStored = (integrationID: string): OpenCodeEvent => ({
 
 // One client seam for these lifecycle tests: pauses and responses are controlled, without a real sign-in or network.
 const fakeDoor = () => {
-    const get = jest.fn<GetCall>().mockResolvedValue(unstubbed<Awaited<ReturnType<GetCall>>>("integration", {}));
+    const get = jest.fn<GetCall>().mockResolvedValue(integration(true));
     const connect = jest.fn<ConnectCall>().mockImplementation(async () => attempt());
     const status = jest.fn<StatusCall>().mockResolvedValue(statusOf("pending"));
     const cancel = jest.fn<CancelCall>().mockResolvedValue(undefined);
@@ -162,6 +168,30 @@ test("a sign-in started while OpenCode is still loading its catalog waits for xA
     const login = await starting;
     expect(login.code).toBe("FRESH-CODE");
     expect(fake.get).toHaveBeenCalledTimes(2);
+});
+
+// A connect sent while xAI is listed without its device method is a bare HTTP 500 (OpenCode 2.6.7, 2026-12-22).
+test("a sign-in started before OpenCode has added xAI's device method waits for the method", async () => {
+    jest.useFakeTimers();
+    const fake = fakeDoor();
+    fake.get.mockResolvedValueOnce(integration(false));
+    const starting = fake.start();
+    await realYield();
+    expect(fake.connect).not.toHaveBeenCalled();
+    await advanceTimersByTimeAsync(250);
+    expect((await starting).code).toBe("FRESH-CODE");
+    expect(fake.get).toHaveBeenCalledTimes(2);
+});
+
+test("an OpenCode that never offers the device method says so, asks it for nothing and releases its lease", async () => {
+    jest.useFakeTimers();
+    const fake = fakeDoor();
+    fake.get.mockResolvedValue(integration(false));
+    const refusal = fake.start().catch((error: unknown) => error);
+    await advanceTimersByTimeAsync(11_000);
+    expect(String(await refusal)).toContain("OpenCode isn't offering the SuperGrok sign-in");
+    expect(fake.connect).not.toHaveBeenCalled();
+    expect(await fake.released(0)).toBe(1);
 });
 
 test.each(["catalog failed", "connect failed", "invalid URL"])("failed device setup releases its lease: %s", async (failure) => {

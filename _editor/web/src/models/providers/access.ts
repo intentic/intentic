@@ -1,14 +1,14 @@
 import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
-import { accessFor, accountServesLoop, loopDoor } from "@intentic/sandbox-contract/models/agent-catalog";
+import { accessFor, accountServesLoop, loopOnSubscription, loopsSignInApart, loopSignedIn, type ProviderSignIns, signedInHarness } from "@intentic/sandbox-contract/models/agent-catalog";
 import { type AccessKind, NATIVE_PROVIDERS, type ProviderAccess, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentHarness, AgentLoop, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "./providerAccounts";
 import { requirementWords, runsWords } from "./providerWords";
 import { acpProviders, endpointProviders, endpointsLoaded, isLocalModelProvider, nativeReady } from "./providerCatalog";
-import { offeredLoops, selectedLoop } from "./offeredLoops";
+import { offeredHarness, offeredLoops, selectedLoop } from "./offeredLoops";
 import { providerWithheld } from "./aiReach";
 
 // Whether a provider can actually run, and what unlocks it: one rule, read by every surface that offers a
@@ -49,12 +49,30 @@ export const providerReady = (provider: AgentProvider): boolean => {
 // The credential a loop actually spends. CLI doors have their own native login; Grok's OpenCode entry
 // holds xAI OAuth. The other translator loops (including Gemini on OpenCode) share a subscription pool.
 export const subscriptionProviderOn = (provider: AgentProvider, harness: AgentHarness): KeyedProvider | undefined => {
-    const loop = selectedLoop(offeredLoops(provider), harness);
-    if (providerSpec(provider)?.auth.kind !== `translator` || loopDoor(provider, loop) !== undefined || providerTraits(provider)?.ownSignInLoop === loop) {
+    if (!loopOnSubscription(provider, selectedLoop(offeredLoops(provider), harness))) {
         return undefined;
     }
     const keyed = KeyedProviderSchema.safeParse(provider);
     return keyed.success ? keyed.data : undefined;
+};
+
+const signInsHeld = (provider: AgentProvider): ProviderSignIns => {
+    const keyed = KeyedProviderSchema.safeParse(provider);
+    return { accounts: accountsOf(provider), subscriptions: keyed.success ? translatorAccounts.value[keyed.data].length : 0 };
+};
+
+/** The loop a turn asked for on `harness` runs on here: that one, or, where only another of the provider's loops is signed
+ *  in (Grok Build for a chat on Grok's own loop), the one that is. The daemon settles a turn by the same rule
+ *  (agent-catalog.ts signedInHarness), so a chat is drawn on the loop its next turn takes. */
+export const runningHarness = (provider: AgentProvider, harness: AgentHarness): AgentHarness => {
+    const offered = offeredLoops(provider);
+    return offeredHarness(offered, signedInHarness(provider, harness, signInsHeld(provider), offered));
+};
+
+/** Whether this loop is the one thing missing: its provider is signed in for another of its loops and not for this one. */
+export const loopSignedOut = (provider: AgentProvider, loop: AgentLoop): boolean => {
+    const held = signInsHeld(provider);
+    return loopsSignInApart(provider) && !loopSignedIn(provider, loop, held) && offeredLoops(provider).some((other) => loopSignedIn(provider, other, held));
 };
 
 // Whether a turn on this provider can be sent by the signed-in person: connected here, and theirs to spend. The question
@@ -63,6 +81,7 @@ export const subscriptionProviderOn = (provider: AgentProvider, harness: AgentHa
 export const providerRunnable = (provider: AgentProvider): boolean => providerReady(provider) && !providerWithheld(provider);
 
 // Whether this conversation's selection can send: the loop's credential is connected, and the provider is the person's.
+// Asked of the loop a turn runs on (runningHarness), which a conversation's selection already answers with.
 export const providerReadyOn = (provider: AgentProvider, harness: AgentHarness): boolean => {
     if (providerWithheld(provider)) {
         return false;

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import type { AgentHarness } from "@intentic/sandbox-contract/schemas/agent";
 import { Button, type IconName, type Tip, useNow } from "@intentic/ui";
 import { computed } from "vue";
 import { commitModelPick, dismissModelPick, modelRequest, stageModelPick } from "../../../../models/conversations/accounts/hostModelPicker";
+import { runningHarness } from "../../../../models/providers/access";
 import { effortLabelOf } from "../../../../models/providers/effortScale";
 import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import type { PickerEntry } from "../../../../models/conversations/accounts/modelPickerState";
@@ -25,11 +27,13 @@ const t = useT();
 /* The shell picker contains choices, run settings, and its commit action. */
 
 const request = computed(() => modelRequest.value);
+// The loop a run of this pick takes (access.ts runningHarness), whichever the pick names.
+const harness = computed<AgentHarness>(() => (request.value === undefined ? `native` : runningHarness(request.value.provider, request.value.harness ?? `native`)));
 
 // Mounted only when the block has something to say; border and padding are drawn here, not by it.
 const { hasContent, unplacedRefusal } = usePickerAccounts(
     computed(() => request.value?.provider ?? `claude`),
-    computed(() => request.value?.harness ?? `native`),
+    harness,
     computed(() => request.value?.model),
 );
 
@@ -38,7 +42,7 @@ const { hasContent, unplacedRefusal } = usePickerAccounts(
 const { hasContent: runSettingsShown } = usePickerRunSettings(
     computed(() => request.value?.provider ?? `claude`),
     computed(() => request.value?.model),
-    computed(() => request.value?.harness ?? `native`),
+    harness,
     computed(() => request.value?.thinking),
     computed(() => request.value?.effort),
 );
@@ -47,7 +51,7 @@ const runSettings = computed(() => request.value?.chooseRun === true && runSetti
 // The harness row: a choice where the provider has several loops, and the loop's limits and vendor terms either way.
 const loopShown = computed(
     () =>
-        request.value !== undefined && loopRowShown(request.value.provider, offeredLoops(request.value.provider), request.value.harness ?? `native`),
+        request.value !== undefined && loopRowShown(request.value.provider, offeredLoops(request.value.provider), harness.value),
 );
 const runShown = computed(() => loopShown.value || runSettings.value);
 
@@ -134,11 +138,11 @@ const choose = (entry: PickerEntry): void => {
             <ComputerPickerFooter v-if="computerAgents" :provider="request.provider" />
             <!-- The composer picker's own footer and its three parts: the status line, the account rows, the toolbar under a rule. -->
             <PickerFooter v-else-if="footerVisible">
-                <PickerStatus :provider="request.provider" :harness="request.harness ?? `native`" :model="request.model" />
+                <PickerStatus :provider="request.provider" :harness="harness" :model="request.model" />
                 <PickerAccounts
                     v-if="hasContent"
                     :provider="request.provider"
-                    :harness="request.harness ?? `native`"
+                    :harness="harness"
                     :model="request.model"
                     :account="request.account"
                     @select-account="stageModelPick({ account: $event })"
@@ -149,7 +153,7 @@ const choose = (entry: PickerEntry): void => {
                     v-if="runShown"
                     :provider="request.provider"
                     :model="request.model"
-                    :harness="request.harness ?? `native`"
+                    :harness="harness"
                     :effort="request.effort"
                     :thinking="request.thinking"
                     :fast="request.fast"

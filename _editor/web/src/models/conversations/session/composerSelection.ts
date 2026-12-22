@@ -1,5 +1,5 @@
 import { capabilitiesOf, clampMode, fastAllowed, loopLabel, loopOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import type { AgentProvider, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentHarness, AgentProvider, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import type { AccountState, ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
 import { t } from "@intentic/ui/i18n";
@@ -11,6 +11,7 @@ import { daemonRecordsSwitches } from "../../../client/sandbox/daemon/recordedSw
 import { followPick } from "./queueCalls";
 import { runServing } from "../accounts/runServing";
 import { modelOnKeySignIn } from "../endings/sameModelElsewhere";
+import { runningHarness } from "../../providers/access";
 import { clampEffort, ownsReasoning } from "../../providers/effortScale";
 import { capabilitiesHere } from "../run/computerRuntime";
 import { rememberedHarnessFor, rememberedModelFor, rememberedProviderFor, rememberHarness, rememberPick, turnDefaults } from "../run/turnDefaults";
@@ -143,7 +144,8 @@ export class ComposerSelection {
 
     // One read per pick, so a surface drawing one of them redraws only when that one moves.
     readonly provider = computed(() => this.state.value.provider);
-    readonly harness = computed(() => this.state.value.harness);
+    // The loop the next turn runs on, which is the pick unless only another of the provider's loops is signed in here.
+    readonly harness = computed(() => this.runs(this.state.value.provider, this.state.value.harness));
     readonly account = computed(() => this.state.value.account);
     readonly model = computed(() => this.state.value.model);
     readonly modelSeeded = computed(() => this.state.value.modelSeeded);
@@ -229,10 +231,10 @@ export class ComposerSelection {
     // Who the next turn goes on, as a move of words already waiting names it (agent.queueReroute): the runtime, model and
     // effort the composer holds, and the account only where a send would name one (accountIntent), else the daemon's.
     readonly followRouting = computed((): ResumeRouting => {
-        const { provider, harness, model, account, accountPicked } = this.state.value;
+        const { provider, model, account, accountPicked } = this.state.value;
         const named = accountIntent({ agent: provider, account, accountPicked }, { registered: true, session: this.host.session.value });
         const effort = this.effort.value;
-        const routing: ResumeRouting = { agent: provider, harness };
+        const routing: ResumeRouting = { agent: provider, harness: this.harness.value };
         if (model !== ``) {
             routing.model = model;
         }
@@ -257,6 +259,11 @@ export class ComposerSelection {
     // What an untouched chat starts on: the last deliberate pick, resolved against what this sandbox can run.
     constructor(private readonly host: SelectionHost) {
         this.apply({ kind: `seed` });
+    }
+
+    // Another sandbox's sign-ins are not this window's to read, so its chat keeps the loop it names.
+    private runs(provider: AgentProvider, harness: AgentHarness): AgentHarness {
+        return this.host.box.value === undefined ? runningHarness(provider, harness) : harness;
     }
 
     // The one way the selection changes: the reducer decides, and what the pick asks of the world beyond it happens here.
@@ -309,7 +316,7 @@ export class ComposerSelection {
         const { state } = this;
         const settings: TurnSettings = {
             agent: state.value.provider,
-            harness: state.value.harness,
+            harness: this.harness.value,
             account: this.sentAccount(),
             actsAs: state.value.actsAs,
             startIn: state.value.startIn,
@@ -355,6 +362,7 @@ export class ComposerSelection {
             local: this.host.box.value === undefined,
             rememberedModel: rememberedModelFor,
             rememberedHarness: rememberedHarnessFor,
+            runningHarness: (provider, harness) => this.runs(provider, harness),
             modelOnKeySignIn,
             defaults: () => {
                 const provider = rememberedProviderFor();

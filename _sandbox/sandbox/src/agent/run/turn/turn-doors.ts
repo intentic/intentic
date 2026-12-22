@@ -4,11 +4,13 @@ import { expectTurn, type LiveRun, liveRunOf } from "../../../conversations/acto
 import { holdOf, waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
+import { credentialsTravel } from "../../../runners/runner-scheduler.js";
 import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { createAdmission } from "./turn-admission.js";
 import { applyReply, steerComposed } from "./turn-interactions.js";
 import { conversationRun } from "./conversation-run.js";
 import { fireHeldResume, startConversationTurn } from "./turn-resume.js";
+import { withSignedInLoop } from "../decide/signed-in-loop.js";
 import { routeTurn } from "./turn-routing.js";
 import { startTurnRun } from "./turn-runs.js";
 import { turnPulseOf } from "./turn-pulse.js";
@@ -89,7 +91,9 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
             return run;
         },
         async *stream (turn, signal) {
-            yield* body(await routeTurn(services(), turn), signal);
+            const routed = await routeTurn(services(), turn);
+            // A runner's turn whose credential came with it needs no sign-in here; any other runs on one of this machine's.
+            yield* body(credentialsTravel(routed.agent, routed.harness) ? routed : await withSignedInLoop(services(), routed), signal);
         },
         steer: (conversationId, steer) => steerComposed(services(), conversationId, steer),
         // A person's answer to a gate's ask comes through their own door (agent.routes.ts), never from a runner or a link.

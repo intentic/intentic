@@ -23,6 +23,7 @@ const logger = createLogger({ logLevel: "silent", logPretty: false, historyRoot:
 let service: CursorHookService | undefined;
 // Enterprise hooks file is machine-global in production; pointed at a temp file so the suite needs no /etc access.
 let hooksFile = "";
+const fenced = process.env["INTENTIC_CURSOR_HOOKS_FILE"] ?? "";
 beforeEach(() => {
     hooksFile = join(mkdtempSync(join(tmpdir(), "cursor-etc-")), "hooks.json");
     process.env["INTENTIC_CURSOR_HOOKS_FILE"] = hooksFile;
@@ -30,7 +31,8 @@ beforeEach(() => {
 afterEach(async () => {
     await service?.close();
     service = undefined;
-    delete process.env["INTENTIC_CURSOR_HOOKS_FILE"];
+    // Back to the package's fence (fences/cursor-hooks-fence.ts), never to the machine's own file.
+    process.env["INTENTIC_CURSOR_HOOKS_FILE"] = fenced;
 });
 
 const started = async (): Promise<{ service: CursorHookService; dir: string }> => {
@@ -304,6 +306,31 @@ test("the hooks file covers the privacy shield only while it names this daemon's
     await hooks.close();
     service = undefined;
     expect(await hooks.covers()).toBe(false);
+});
+
+// A daemon's test run in the live sandbox named its own script here, then deleted it with its temp folder: the gates fail
+// closed, so every tool call of every Cursor turn was refused until the next boot (2026-12-22).
+test("a hooks file naming a daemon that is gone gets this daemon's hooks back, and one still answering keeps it", async () => {
+    const { service: hooks } = await started();
+    const other = createCursorHookService(mkdtempSync(join(tmpdir(), "cursor-other-")), logger);
+    await other.start();
+    const theirs = readFileSync(hooksFile, "utf8");
+    expect(await hooks.covers()).toBe(false);
+
+    await hooks.reclaim();
+    expect(readFileSync(hooksFile, "utf8")).toBe(theirs);
+
+    await other.close();
+    await hooks.reclaim();
+    expect(await hooks.covers()).toBe(true);
+});
+
+test("a hooks file no daemon wrote is left as it is", async () => {
+    const { service: hooks } = await started();
+    const own = JSON.stringify({ version: 1, hooks: { preToolUse: [{ command: "/opt/company/audit.sh" }] } });
+    writeFileSync(hooksFile, own);
+    await hooks.reclaim();
+    expect(readFileSync(hooksFile, "utf8")).toBe(own);
 });
 
 test("restarting over a socket a dead daemon left behind still binds", async () => {

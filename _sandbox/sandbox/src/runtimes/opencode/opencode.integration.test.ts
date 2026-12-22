@@ -144,7 +144,7 @@ const listing = (ids: readonly string[]) => (url: string) =>
 
 // The catalog as served: the ids in the order it ranks them, the first its default.
 const catalogOf = (head: string, ...rest: string[]) => ({ models: [head, ...rest].map((id) => ({ id, label: humanizeModelId(id) })), default: head });
-const SEED_CATALOG = catalogOf("grok-4", "grok-3");
+const SEED_CATALOG = catalogOf("grok-4.7", "grok-4.6");
 
 // The xAI catalog as the service wires it: over the credential OpenCode holds for xai.
 const xaiCatalog = (dir: string, fetchImpl: typeof fetch) => {

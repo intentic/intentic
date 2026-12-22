@@ -1,7 +1,7 @@
 // Pins that access.ts treats an endpoint as ready by existing, and accessKnown as gating both reads landing before either
 // is trusted.
 import { loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { accessKnown, firstReadyProvider, providerReady, providerReadyOn } from "./access";
+import { accessKnown, firstReadyProvider, loopSignedOut, providerReady, providerReadyOn, runningHarness } from "./access";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "./providerAccounts";
 import { acpProviders, endpointProviders, endpointsLoaded, perProvider } from "./providerCatalog";
 import { advertisedLoops } from "./offeredLoops";
@@ -85,6 +85,46 @@ describe(`a provider with a CLI loop of its own`, () => {
         providerAccounts.value = { ...perProvider(() => []), grok: [{ id: `g1`, label: `Grok Build`, connectedAt: 1, variant: `grok-build` }] };
         expect(providerReadyOn(`grok`, `vendor`)).toBe(true);
         expect(providerReadyOn(`grok`, `native`)).toBe(false);
+    });
+});
+
+describe(`the loop a provider with a sign-in per loop runs on`, () => {
+    const signedIn = (state: { readonly door?: string | undefined; readonly subscribed?: boolean }): void => {
+        providerAccounts.value = { ...perProvider(() => []), grok: `door` in state ? [{ id: `g1`, label: `Grok`, connectedAt: 1, ...(state.door === undefined ? {} : { variant: state.door }) }] : [] };
+        translatorAccounts.value = { codex: [], kimi: [], gemini: [], grok: state.subscribed === true ? [{ name: `x`, label: `SuperGrok` }] : [] };
+    };
+    beforeEach(() => {
+        advertisedLoops.value = { grok: loopsOf(`grok`), codex: loopsOf(`codex`) };
+    });
+    afterEach(() => {
+        advertisedLoops.value = undefined;
+    });
+
+    it(`is the one signed in, whichever of Grok's three sign-ins that is, and can be sent on`, () => {
+        signedIn({ door: `grok-build` });
+        expect(runningHarness(`grok`, `native`)).toBe(`vendor`);
+        signedIn({ subscribed: true });
+        expect(runningHarness(`grok`, `native`)).toBe(`claude-code`);
+        // Signed out of Grok Build and in under Claude Code: the chat that ran on Grok Build goes on.
+        expect(runningHarness(`grok`, `vendor`)).toBe(`claude-code`);
+        signedIn({ door: undefined });
+        expect(runningHarness(`grok`, `native`)).toBe(`native`);
+        expect(providerReadyOn(`grok`, runningHarness(`grok`, `vendor`))).toBe(true);
+    });
+
+    it(`stays the one picked with nothing signed in, and for a provider whose one sign-in serves them all`, () => {
+        signedIn({});
+        expect(runningHarness(`grok`, `codex`)).toBe(`codex`);
+        expect(providerReadyOn(`grok`, runningHarness(`grok`, `native`))).toBe(false);
+        expect(runningHarness(`codex`, `claude-code`)).toBe(`claude-code`);
+    });
+
+    it(`names a loop as signed out only beside one that is signed in`, () => {
+        signedIn({ door: `grok-build` });
+        expect(loopsOf(`grok`).filter((loop) => loopSignedOut(`grok`, loop))).toEqual([`opencode`, `claude-code`, `codex`]);
+        signedIn({});
+        expect(loopsOf(`grok`).some((loop) => loopSignedOut(`grok`, loop))).toBe(false);
+        expect(loopsOf(`codex`).some((loop) => loopSignedOut(`codex`, loop))).toBe(false);
     });
 });
 

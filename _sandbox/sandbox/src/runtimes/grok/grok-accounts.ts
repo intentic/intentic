@@ -20,15 +20,23 @@ const DEVICE_WINDOW_MS = 15 * 60_000;
 type PollPause = (signal: AbortSignal) => Promise<void>;
 const pollPause: PollPause = (signal) => sleep(5_000, { signal });
 
-// OpenCode loads its integration catalog just after it starts listening; until then it answers that xAI is unknown.
+// OpenCode fills its integration catalog just after it starts listening: until then it answers that xAI is unknown, and
+// then, for a moment, lists xAI with its API-key methods alone, before its own xAI plugin adds the sign-in. A connect sent
+// in that moment is a bare HTTP 500 ("OAuth method not found: xai/device" in its log, 2.6.7), so the method is what is
+// waited for, not the integration.
 const CATALOG_WAIT_MS = 10_000;
-const awaitIntegration = async (client: OpenCodeClient): Promise<void> => {
+const awaitDeviceMethod = async (client: OpenCodeClient): Promise<void> => {
     const deadline = Date.now() + CATALOG_WAIT_MS;
     // allow(product-polling): OpenCode says nothing when its integration catalog has loaded (2.4.5), so a just-booted server is asked again every 250 ms for at most ten seconds
     for (;;) {
         try {
-            await client.integration.get({ integrationID: OPENCODE_XAI_PROVIDER });
-            return;
+            const { data } = await client.integration.get({ integrationID: OPENCODE_XAI_PROVIDER });
+            if (data.methods.some((method) => method.type === "oauth" && method.id === DEVICE_METHOD)) {
+                return;
+            }
+            if (Date.now() > deadline) {
+                throw new Error("OpenCode isn't offering the SuperGrok sign-in. Try again in a moment, or connect Grok Build instead.");
+            }
         } catch (error) {
             if ((error as { readonly name?: unknown }).name !== "IntegrationNotFoundError" || Date.now() > deadline) {
                 throw error;
@@ -39,7 +47,7 @@ const awaitIntegration = async (client: OpenCodeClient): Promise<void> => {
 };
 
 const startDevice = async (client: OpenCodeClient): Promise<{ attempt: string; url: string; code: string; expiresAt: number }> => {
-    await awaitIntegration(client);
+    await awaitDeviceMethod(client);
     const { data } = await client.integration.oauth.connect({ integrationID: OPENCODE_XAI_PROVIDER, methodID: DEVICE_METHOD });
     // The URL's user_code is authoritative; the instructions say the same code in a sentence, the fallback.
     const code = new URL(data.url).searchParams.get("user_code") ?? data.instructions;

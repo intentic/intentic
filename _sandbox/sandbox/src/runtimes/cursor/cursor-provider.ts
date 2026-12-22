@@ -55,7 +55,7 @@ export const createCursorSlice = (input: { readonly authRoot: string; readonly l
 
 // What a Cursor turn is planned from: the account store and catalog, and the verdicts that place an unnamed account
 // (cursor-usage.ts).
-export type CursorPlanDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "cursorAgent" | "cursorModels" | "cursorStore" | "privacyShield" | "guardrails">;
+export type CursorPlanDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "cursorAgent" | "cursorHooks" | "cursorModels" | "cursorStore" | "privacyShield" | "guardrails">;
 
 // The project's own hooks (.cursor/hooks.json and the Claude settings Cursor reads beside it) that the owner has not
 // approved in this form keep the project's settings off the turn, as an unapproved set switches a Claude Code turn's hooks
@@ -76,6 +76,8 @@ export const planCursorTurn = doorServed<CursorPlanDeps, CursorCredential, Agent
     if (!readiness.ok) {
         return { ok: false, ...opt("code", readiness.code), message: readiness.detail };
     }
+    // Ahead of the run, which asks whether the hooks are in place and whose agent reads them.
+    await services.cursorHooks.reclaim();
     // Never empty, so this always resolves: keeps the pinned model while offered, else the catalog default.
     const catalog = await services.cursorModels.models();
     const model = input.model !== undefined && catalog.models.some((entry) => entry.id === input.model) ? input.model : catalog.default;
@@ -153,7 +155,7 @@ const CURSOR_ADAPTER: AgentAdapter<"cursor", CursorAdapterDeps> = {
 
 // What the Cursor module reads beyond its adapter: the account door's seams, the hook service its boot starts, and the
 // auth root its pack wish is read from.
-export type CursorProviderDeps = CursorAdapterDeps & CursorAccountDeps & Pick<Services, "authRoot" | "cursorHooks">;
+export type CursorProviderDeps = CursorAdapterDeps & CursorAccountDeps & Pick<Services, "authRoot">;
 
 export const cursorProvider: ProviderModule<CursorProviderDeps> = {
     id: "cursor",

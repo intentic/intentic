@@ -10,4 +10,5 @@ export const grokSliceFake = () =>
         },
         // Nothing signed in to Grok Build: nothing guards on it, so the honest default is unset up.
         grokBuild: cliPartsFake("Grok Build's default"),
+        grokRouted: { models: async () => ({ models: [{ id: "grok-4", label: "Grok 4" }], default: "grok-4" }) },
     }) satisfies GrokSlice;

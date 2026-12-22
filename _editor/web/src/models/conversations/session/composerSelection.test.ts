@@ -1,11 +1,12 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { ContextUsage } from "@intentic/sandbox-contract/events/requests";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { loopsOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import type { TurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import { unstubbed } from "@intentic/testing";
 import { computed, reactive, ref, shallowRef } from "vue";
+import { advertisedLoops } from "../../providers/offeredLoops";
 import { providerAccounts } from "../../providers/providerAccounts";
 import { placementKey } from "../../providers/capacity/daemonPlacement";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
@@ -311,6 +312,23 @@ describe(`ComposerSelection`, () => {
         providerAccounts.value = { ...providerAccounts.value, claude: accounts.toReversed() };
         expect(selection.turnSettings().account).toBe(`roomy`);
         expect(selection.accountNamed.value).toBe(false);
+    });
+
+    it(`sends on the loop signed in, and stays on it when another of the provider's is signed in after`, () => {
+        const grokBuild: OauthAccount = { id: `g1`, label: `Grok Build`, connectedAt: 0, variant: `grok-build` };
+        const xai: OauthAccount = { id: `xai`, label: `Grok`, connectedAt: 0 };
+        providerAccounts.value = { ...providerAccounts.value, grok: [grokBuild] };
+        advertisedLoops.value = { grok: loopsOf(`grok`) };
+        const sent = selectionOf().selection;
+        const waiting = selectionOf().selection;
+        for (const selection of [sent, waiting]) {
+            selection.apply({ kind: `selectProvider`, provider: `grok` });
+            expect([selection.harness.value, selection.servingAccount.value?.id]).toEqual([`vendor`, `g1`]);
+        }
+        expect(sent.turnSettings()).toMatchObject({ agent: `grok`, harness: `vendor`, account: `g1` });
+
+        providerAccounts.value = { ...providerAccounts.value, grok: [xai, grokBuild] };
+        expect([sent.harness.value, waiting.harness.value]).toEqual([`vendor`, `native`]);
     });
 
     it(`drops the last speed answer when the fast pick changes`, () => {

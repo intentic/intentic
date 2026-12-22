@@ -17,6 +17,7 @@ import { startTerminalPathSync } from "../capabilities/extension-inventory/termi
 import { previousRun, previousRunDied } from "../system/boot/restarts/boot-marker.js";
 import { endedUncleanly } from "../system/boot/restarts/restart-record.js";
 import { DAY_MS } from "../system/chore-clock.js";
+import { ignoreLocalState } from "../workspace/layout/local-state-ignore.js";
 import { sweepStateAtBoot } from "../workspace/watch/state-janitor.js";
 import { backfillWhenBehind } from "../sessions/session-records-watch.js";
 import type { BootPhase } from "./boot-phase.js";
@@ -73,6 +74,9 @@ const startRootSweeps = (phase: BootPhase): void => {
     if (!role.roots) {
         return;
     }
+    void ignoreLocalState(services.workspace.root).catch((error: unknown) =>
+        logger.warn({ err: error }, "workspace: could not hide the local state folder from search tools, so a Cursor turn may scan all of it"),
+    );
     void sweepVanishedWorktrees(phase).catch((error: unknown) => logger.warn({ err: error }, "agents: boot worktree sweep failed"));
     void sweepOrphanUnits(phase).catch((error: unknown) => logger.warn({ err: error }, "conversations: boot directory sweep failed"));
     void sweepStateAtBoot(services.workspace.root, logger).catch((error: unknown) => logger.warn({ err: error }, "state janitor: boot sweep failed"));

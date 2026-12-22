@@ -50,11 +50,9 @@ import { type CodexSlice, createCodexSlice } from "./runtimes/codex/codex-provid
 import { createCursorSlice, type CursorSlice } from "./runtimes/cursor/cursor-provider.js";
 import { createDevinSlice, type DevinSlice } from "./runtimes/devin/devin-provider.js";
 import { createGeminiSlice, type GeminiSlice } from "./runtimes/gemini/gemini-provider.js";
-import type { GrokSlice } from "./runtimes/grok/grok-provider.js";
+import { createGrokSlice, type GrokSlice } from "./runtimes/grok/grok-provider.js";
 import { createMintedSlice, type MintedSlice } from "./runtimes/minted/minted-provider.js";
 import { createKimiSlice, type KimiSlice } from "./runtimes/kimi/kimi-provider.js";
-import { GROK_BUILD } from "./runtimes/grok-build/grok-build-cli.js";
-import { createCliParts } from "./runtimes/vendor-cli/vendor-cli-slice.js";
 import { codexRolloutRemover } from "./runtimes/codex/codex-sessions.js";
 import { createPanelUpstreamResolver, type PanelUpstreamResolver } from "./panels/panel-upstream.js";
 import { discoverRepos } from "./workspace/layout/repo-discovery.js";
@@ -311,11 +309,6 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
         ],
         logger,
     });
-    const grok: GrokSlice = {
-        grokAgent: createOpenCodeAgent(createOpenCodeRunner(openCode)),
-        // The ACP pool serves Grok Build's turns and its model list, read when first asked as Devin's is.
-        grokBuild: createCliParts(GROK_BUILD, { authRoot, logger, acpConnections: () => whole().acpConnections }),
-    };
     return {
         shared: { accountUsage, cliProxy, openCode, authRoot, headroom },
         // Spread whole into Services; their members' docs live on the area interfaces, beside the code.
@@ -325,7 +318,8 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
             ...cursor,
             // The ACP pool serves Devin's turns and its model list; built after these slices, so read when first asked.
             ...createDevinSlice({ authRoot, logger, acpConnections: () => whole().acpConnections }),
-            ...grok,
+            // The ACP pool serves Grok Build's turns and its model list, read when first asked as Devin's is.
+            ...createGrokSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections, grokAgent: createOpenCodeAgent(createOpenCodeRunner(openCode)) }),
             ...gemini,
             ...createKimiSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections }),
             // One area for every minted provider, built from a spec table so adding one is a contract row, not code here.

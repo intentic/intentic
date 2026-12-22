@@ -168,6 +168,48 @@ export const accountServesLoop = (provider: AgentProvider, harness: AgentHarness
     return own === loopDoor(provider, harness);
 };
 
+// The sign-ins one provider holds, as the rule below reads them: its own accounts (each naming the door it came through,
+// where a loop has one, and whether it has to be signed in again) and how many subscriptions the translator holds for it.
+export interface ProviderSignIns {
+    readonly accounts: readonly { readonly variant?: string | undefined; readonly needsReauth?: boolean | undefined }[];
+    readonly subscriptions: number;
+}
+
+// Whether a loop of this provider's spends the translator's subscription: every loop of a translator provider but one
+// that signs in through a door of its own (Grok Build, Kimi CLI) and the one whose program holds the sign-in itself
+// (Grok on OpenCode).
+export const loopOnSubscription = (provider: AgentProvider, loop: AgentLoop): boolean =>
+    providerSpec(provider)?.auth.kind === "translator" && loopDoor(provider, loop) === undefined && providerTraits(provider)?.ownSignInLoop !== loop;
+
+// Whether the credential a loop spends is among the sign-ins held.
+export const loopSignedIn = (provider: AgentProvider, loop: AgentLoop, held: ProviderSignIns): boolean =>
+    loopOnSubscription(provider, loop) ? held.subscriptions > 0 : held.accounts.some((account) => accountServesLoop(provider, loop, account));
+
+// Whether one sign-in of this provider's can leave another of its loops without one, so that which loop a turn runs on
+// decides whether it can run at all (Grok: OpenCode, Grok Build and the translator each hold a sign-in of their own).
+export const loopsSignInApart = (provider: AgentProvider): boolean =>
+    providerSpec(provider)?.auth.kind === "translator" && (loopDoors(provider).length > 0 || providerTraits(provider)?.ownSignInLoop !== undefined);
+
+/* A SIGN-IN RUNS ON THE LOOP IT WAS MADE FOR (2026-12-22). Grok was connected through Grok Build and again under Claude
+   Code, and every chat on it stayed on OpenCode, its default loop, which held neither: the composer said xAI wasn't
+   connected beside a card saying it was, and fresh chats were moved to Claude. So where the loop asked for has no sign-in
+   and another of the provider's has, that one serves: a loop the vendor sanctions first, then the provider's own order.
+   A sign-in that has to be made again counts as none here. Unchanged where the loop asked for can run, and where none can. */
+export const signedInHarness = (
+    provider: AgentProvider,
+    harness: AgentHarness,
+    held: ProviderSignIns,
+    offered: readonly AgentLoop[] = loopsOf(provider),
+): AgentHarness => {
+    const working = { ...held, accounts: held.accounts.filter((account) => account.needsReauth !== true) };
+    if (!loopsSignInApart(provider) || loopSignedIn(provider, loopOf(provider, harness), working)) {
+        return harness;
+    }
+    const able = offered.filter((loop) => loopSignedIn(provider, loop, working));
+    const loop = able.find((entry) => termsOf(provider, entry) === undefined) ?? able[0];
+    return loop === undefined ? harness : canonicalHarness(provider, loop);
+};
+
 // What (provider, harness) can do, resolved as the turn is (loopOf).
 export const capabilitiesOf = (provider: AgentProvider, harness: AgentHarness): AgentCapabilities => {
     const loops = providerLoops(provider);

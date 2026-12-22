@@ -122,6 +122,9 @@ export interface PickWorld {
     // The loop a pick of a provider lands on: that provider's own last pick, so Codex's Claude Code loop never follows the
     // chat onto Grok, whose Claude Code loop needs a login of its own.
     readonly rememberedHarness: (provider: AgentProvider) => AgentHarness;
+    // The loop a turn asked for on this one runs on, where the provider is signed in for another of its loops alone
+    // (access.ts runningHarness).
+    readonly runningHarness: (provider: AgentProvider, harness: AgentHarness) => AgentHarness;
     readonly defaults: () => SeedDefaults;
     // The model a chat on the API key `from` runs as on `to`, where `to` is the sign-in the key is filed under; undefined
     // for any other pair (sameModelElsewhere.ts modelOnKeySignIn).
@@ -435,7 +438,7 @@ const REDUCERS: Reducers = {
     // Meaningful only where the provider offers a choice of loop (harnessChoosable). A retired session takes its prompt
     // cache with it, as a provider switch does.
     selectHarness: (selection, { harness }, world) =>
-        world.streaming || harness === selection.harness
+        world.streaming || harness === selection.harness || harness === world.runningHarness(selection.provider, selection.harness)
             ? unchanged(selection)
             : {
                   selection: { ...selection, harness, sentModel: undefined },
@@ -544,7 +547,12 @@ const REDUCERS: Reducers = {
     settled: (selection) => ({ selection: { ...selection, switchedMidTurn: false }, effects: { divider: { settle: selection.switchedMidTurn } } }),
     // Spends Auto's one-turn mark. Not the account pick: settings taken are not a turn run (words queued behind a card go
     // into the parked turn, on its account), so the pick waits for `accountTaken`.
-    settingsTaken: (selection) => (selection.autoPicked ? { selection: { ...selection, autoPicked: false }, effects: {} } : unchanged(selection)),
+    // The loop the turn goes out on is the chat's from here: a sign-in made later for another of its loops moves chats
+    // that have not started, never one whose session is on this one.
+    settingsTaken: (selection, _action, world) => {
+        const harness = world.runningHarness(selection.provider, selection.harness);
+        return selection.autoPicked || harness !== selection.harness ? { selection: { ...selection, autoPicked: false, harness }, effects: {} } : unchanged(selection);
+    },
 };
 
 // The table is keyed by the action's own kind, so the entry read always takes the action it is handed.

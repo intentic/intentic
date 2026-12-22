@@ -20,8 +20,8 @@ import {
     translatorAccounts,
 } from "../../providers/providerAccounts";
 import { endpointProviders } from "../../providers/providerCatalog";
-import { rememberedProviderFor, turnDefaults } from "../run/turnDefaults";
-import { accessKnown, firstReadyProvider, hasSignIn, providerReadyOn } from "../../providers/access";
+import { rememberedHarnessFor, rememberedProviderFor, turnDefaults } from "../run/turnDefaults";
+import { accessKnown, firstReadyProvider, hasSignIn, providerReadyOn, runningHarness } from "../../providers/access";
 import { myAiAccounts } from "../../providers/aiReach";
 import { conversations } from "../tabs/useChat-tabs";
 import { loadActiveProviderModels, loadRunnableProviders, loadProviderCommands, readOrKeep } from "./useChat-catalog";
@@ -112,8 +112,10 @@ watch([providerAccounts, translatorAccounts, accessKnown, endpointProviders, () 
         if (conversation.session.value !== undefined || conversation.transcript.messages.value.length > 0) {
             continue;
         }
-        // Returns from an app-chosen fallback once its provider is ready again; only chats this pass moved qualify.
-        if (conversation.selection.movedFrom.value !== undefined && providerReadyOn(conversation.selection.movedFrom.value.provider, conversation.selection.harness.value)) {
+        // Returns from an app-chosen fallback once its provider is ready again, on the loop it comes back to; only chats
+        // this pass moved qualify.
+        const from = conversation.selection.movedFrom.value?.provider;
+        if (from !== undefined && providerReadyOn(from, runningHarness(from, rememberedHarnessFor(from)))) {
             conversation.selection.apply({ kind: `restoreProvider` });
             continue;
         }

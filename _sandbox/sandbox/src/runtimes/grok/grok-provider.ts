@@ -19,17 +19,17 @@ import {
 } from "../../agent/providers/provider-module.js";
 import type { Services } from "../../composition.js";
 import { type GrokAccountDeps, grokAccountDoor } from "./grok-accounts.js";
+import { createRoutedGrokCatalog, type GrokCatalog, type GrokCatalogDeps, grokModels } from "./grok-catalog.js";
 import { OPENCODE_XAI_PROVIDER } from "../opencode/xai-models.js";
 import { withOpenCodeToolNames } from "../opencode/opencode-mcp.js";
 import { type OpenCodeHostedDeps, openCodeRouteHealth, planOpenCodeRouteTurn } from "../opencode/hosted/opencode-hosted.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { sharedServerRefusal } from "../../privacy/harness-route.js";
-import { opt } from "../../opt.js";
 import { requireRootAgentExecution } from "../../workload/agent-execution.js";
 import { GROK_BUILD } from "../grok-build/grok-build-cli.js";
 import { grokDoors } from "../grok-build/grok-build-door.js";
 import { type CliDoorDeps, cliAccountDoor } from "../vendor-cli/vendor-cli-door.js";
-import { type CliParts, cliPacks, cliReady, cliSecretEntries } from "../vendor-cli/vendor-cli-slice.js";
+import { type CliParts, createCliParts, cliPacks, cliReady, cliSecretEntries } from "../vendor-cli/vendor-cli-slice.js";
 import { cliAdapter, type CliTurnDeps } from "../vendor-cli/vendor-cli-turn.js";
 
 // Everything Grok contributes, listed in runtimes/runtime-table.ts. Its default loop and credential are OpenCode's
@@ -41,7 +41,17 @@ export interface GrokSlice {
     readonly grokAgent: (request: AgentRequest<OpenCodeCredential>) => AsyncGenerator<AgentEvent>;
     // Grok Build's accounts and the models the first one offers, for the `vendor` loop (runtimes/grok-build).
     readonly grokBuild: CliParts;
+    // The models the translator's xAI subscription serves, for the loops that spend it.
+    readonly grokRouted: GrokCatalog;
 }
+
+export const createGrokSlice = (
+    input: Pick<GrokSlice, "grokAgent"> & Parameters<typeof createCliParts>[1] & { readonly cliProxy: Parameters<typeof createRoutedGrokCatalog>[0] },
+): GrokSlice => ({
+    grokAgent: input.grokAgent,
+    grokBuild: createCliParts(GROK_BUILD, input),
+    grokRouted: createRoutedGrokCatalog(input.cliProxy),
+});
 
 // Grok rides OpenCode with xAI subscription OAuth; gated on OpenCode's own connection view. The turn's remote MCP servers
 // and the daemon's own servers ride along over the MCP door (daemon-tools/door-tools.ts), with no gate server, since
@@ -114,7 +124,7 @@ const GROK_BUILD_ADAPTER = cliAdapter<"grok-build", GrokBuildAdapterDeps>({ ...G
 
 // What the Grok module reads beyond its adapters: the translator's answer for the routed pickers, what the hosted routes
 // on its OpenCode runtime are planned from, and both sign-in doors' seams.
-export type GrokProviderDeps = GrokAdapterDeps & OpenCodeHostedDeps & GrokBuildAdapterDeps & GrokAccountDeps & CliDoorDeps & Pick<Services, "config">;
+export type GrokProviderDeps = GrokAdapterDeps & OpenCodeHostedDeps & GrokBuildAdapterDeps & GrokAccountDeps & GrokCatalogDeps & CliDoorDeps & Pick<Services, "config">;
 
 export const grokProvider: ProviderModule<GrokProviderDeps> = {
     id: "grok",
@@ -127,10 +137,10 @@ export const grokProvider: ProviderModule<GrokProviderDeps> = {
             async (id) => (await services.grokBuild.store.read(id)) !== undefined,
         ),
     adapters: [OPENCODE_ADAPTER, GROK_BUILD_ADAPTER],
-    catalog: (services) => services.openCode.xaiModels(),
-    // Feeds the routed pickers (Grok under the Claude Code harness); the translator's question, not OpenCode's (native
-    // account health is above).
-    ready: async (services, shared) => (await translatorReady("grok")(services, shared)) || (await cliReady(services.grokBuild)),
+    catalog: grokModels,
+    // Any of its three sign-ins runs a turn: one that names no loop goes on the loop signed in (signed-in-loop.ts).
+    ready: async (services, shared) =>
+        (await services.openCode.connected(OPENCODE_XAI_PROVIDER)) || (await translatorReady("grok")(services, shared)) || (await cliReady(services.grokBuild)),
     // Warms the OpenCode server at boot: a cold spawn can stall the /events heartbeat past the browser's watchdog. Runs
     // only if xAI is already connected; ensure() is idempotent, so the first interactive call reuses this client.
     boot: (services, _role, logger) => {

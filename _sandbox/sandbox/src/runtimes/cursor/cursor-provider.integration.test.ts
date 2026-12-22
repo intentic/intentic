@@ -41,6 +41,9 @@ const { planCursorTurn } = await import("./cursor-provider.js");
 
 const ROOT = "/nowhere/cursor-plan";
 
+// Each time a plan had the hooks file checked for a daemon that is gone.
+const reclaims: string[] = [];
+
 const services = (overrides: Partial<Services> = {}): Services =>
     unstubbed<Services>("services", {
         tools: [],
@@ -57,6 +60,7 @@ const services = (overrides: Partial<Services> = {}): Services =>
             models: async () => ({ models: [{ id: "composer-2.5", label: "Composer 2.5" }], default: "composer-2.5" }),
         }),
         async *cursorAgent() {},
+        cursorHooks: unstubbed<Services["cursorHooks"]>("cursorHooks", { reclaim: async () => void reclaims.push("asked") }),
         // Off, as on a fresh sandbox: a turn carries no shield.
         privacyShield: privacySliceFake().privacyShield,
         // A fresh sandbox's settings: no rule declares an edit or turn check.
@@ -295,4 +299,10 @@ test("a project whose hooks the owner has not approved is planned without its pr
 
     expect(plan.request.policy.settingsHooks).toEqual({ held: true });
     expect(plan.request.spec.notes).toEqual([CURSOR_HOOKS_HELD_NOTE]);
+});
+
+test("a turn's plan puts the hooks back first where a daemon that is gone holds them", async () => {
+    reclaims.length = 0;
+    await planned([]);
+    expect(reclaims).toEqual(["asked"]);
 });
