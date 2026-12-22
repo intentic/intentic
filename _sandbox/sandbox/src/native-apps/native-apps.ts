@@ -1,5 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import {
+    type AppFit,
     type AppKeyInput,
     type AppListing,
     type AppPlaceInfo,
@@ -17,8 +18,10 @@ import { createExtensionSources } from "./sources/extension-sources.js";
 
 // THE APPS VIEW'S ONE READ (GET /apps) AND WHERE EACH PRESS GOES (2026-12-21): every source is asked at once for what it
 // offers and has, each with a deadline, and the answers are merged into one AppsState. A source that fails or is slow is
-// named in `sources[].problem` and the rest still draw. A press goes to the source its input names: a fit's `source`, an
-// installed app's key prefix (`<source>:<id>`), a job's `source`, or for a file, the source that takes its type.
+// named in `sources[].problem`, stands on its last answer, and the rest still draw: an open view reads again every moment
+// while a job runs, so one read that failed must not take the catalog, the dock and the job itself off it. A press goes
+// to the source its input names: a fit's `source`, an installed app's key prefix (`<source>:<id>`), a job's `source`, or
+// for a file, the source that takes its type.
 
 // How long one source may take to answer a state read before the view goes on without it.
 const STATE_DEADLINE_MS = 8000;
@@ -67,6 +70,8 @@ const ownedBy = (source: AppSource, answer: AppSourceAnswer, places: ReadonlySet
     installed: answer.installed.filter((app) => app.source === source.id && app.key.startsWith(`${source.id}:`) && places.has(app.place)),
     jobs: answer.jobs.filter((job) => job.source === source.id && places.has(job.place)),
 });
+
+const NOTHING: AppSourceAnswer = { listings: [], fits: [], installed: [], jobs: [] };
 
 export interface NativeApps {
     state(): Promise<AppsState>;
@@ -123,6 +128,10 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
         return [THIS_SANDBOX, ...more.flat().filter((place) => place.place !== SANDBOX_PLACE)];
     };
 
+    // Each source's last good answer and second-pass fits, by its id: what stands when a later read fails.
+    const lastAnswers = new Map<string, AppSourceAnswer>();
+    const lastFits = new Map<string, readonly AppFit[]>();
+
     return {
         state: async () => {
             const list = await all();
@@ -131,14 +140,16 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
             const answers = await Promise.all(
                 list.map(async (source): Promise<{ answer: AppSourceAnswer; status: AppSourceStatus }> => {
                     const status: AppSourceStatus = { source: source.id, label: source.label, files: [...source.files] };
+                    const failed = (problem: string) => ({ answer: ownedBy(source, lastAnswers.get(source.id) ?? NOTHING, known), status: { ...status, problem } });
                     try {
                         const parsed = AppSourceAnswerSchema.safeParse(await within(source.state(places), STATE_DEADLINE_MS, source.label));
                         if (!parsed.success) {
-                            return { answer: { listings: [], fits: [], installed: [], jobs: [] }, status: { ...status, problem: `${source.label} answered something unreadable.` } };
+                            return failed(`${source.label} answered something unreadable.`);
                         }
+                        lastAnswers.set(source.id, parsed.data);
                         return { answer: ownedBy(source, parsed.data, known), status };
                     } catch (error) {
-                        return { answer: { listings: [], fits: [], installed: [], jobs: [] }, status: { ...status, problem: errorMessage(error) } };
+                        return failed(errorMessage(error));
                     }
                 }),
             );
@@ -146,16 +157,17 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
             const listed = new Set(listings.map((listing) => listing.id));
             const second = await Promise.all(
                 list.map(async (source, index) => {
-                    if (source.fitsFor === undefined || answers[index]?.status.problem !== undefined) {
+                    if (source.fitsFor === undefined) {
                         return [];
                     }
-                    try {
-                        const fits = await within(source.fitsFor(listings, places), STATE_DEADLINE_MS, source.label);
-                        return fits.filter((fit) => fit.source === source.id && known.has(fit.place));
-                    } catch {
-                        // allow(silent-catch): its first answer stands; a computer whose catalog read failed offers nothing new
-                        return [];
+                    if (answers[index]?.status.problem === undefined) {
+                        try {
+                            lastFits.set(source.id, await within(source.fitsFor(listings, places), STATE_DEADLINE_MS, source.label));
+                        } catch {
+                            // allow(silent-catch): its first answer stands, with the fits it last made
+                        }
                     }
+                    return (lastFits.get(source.id) ?? []).filter((fit) => fit.source === source.id && known.has(fit.place));
                 }),
             );
             return {

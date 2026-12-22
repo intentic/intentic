@@ -1,4 +1,4 @@
-import type { AppFit, AppListing, AppSourceAnswer } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { AppFit, AppJob, AppListing, AppSourceAnswer } from "@intentic/sandbox-contract/schemas/native-apps";
 import { createNativeApps, mergeListings } from "./native-apps.js";
 import { AppRefusal, type AppSource } from "./source.js";
 
@@ -74,6 +74,47 @@ describe("createNativeApps", () => {
         expect(state.fits).toHaveLength(1);
         expect(state.sources.find((status) => status.source === "device")?.problem).toBe("The machine agent is not answering.");
         expect(state.places.map((place) => place.place)).toEqual(["sandbox"]);
+    });
+
+    test("stands on a source's last answer when a later read fails, so the catalog and a job under way stay", async () => {
+        const job: AppJob = {
+            id: "1",
+            op: "install",
+            listing: "filezilla",
+            name: "FileZilla",
+            place: "sandbox",
+            source: "debian",
+            mark: { color: "#123456" },
+            phase: "install",
+            fixable: false,
+            startedAt: "2026-12-22T00:00:00.000Z",
+            updatedAt: "2026-12-22T00:00:00.000Z",
+        };
+        let failing = false;
+        const failsLater = <T>(answer: T) => async (): Promise<T> => {
+            if (failing) {
+                throw new Error("ESRCH: no such process, read");
+            }
+            return answer;
+        };
+        const answer = { ...empty, listings: [listing("filezilla")], fits: [fit("filezilla", "debian")], jobs: [job] };
+        const apps = createNativeApps({
+            debian: source("debian", empty, { state: failsLater(answer) }),
+            device: source("device", empty, {
+                places: async () => [{ place: "device:ada-pc", label: "ada-pc", os: "linux", online: true }],
+                state: failsLater(empty),
+                fitsFor: async () => [fit("filezilla", "device", "device:ada-pc")],
+            }),
+            extensions: async () => [],
+        });
+        const before = await apps.state();
+        expect(before.fits).toHaveLength(2);
+        failing = true;
+        const after = await apps.state();
+        expect({ ...after, sources: [] }).toEqual({ ...before, sources: [] });
+        expect(after.sources.map((status) => status.problem)).toEqual(["ESRCH: no such process, read", "ESRCH: no such process, read"]);
+        failing = false;
+        expect((await apps.state()).sources.some((status) => status.problem !== undefined)).toBe(false);
     });
 
     test("drops what a source says on another source's behalf, or for a place that does not exist", async () => {

@@ -1,13 +1,14 @@
 import type { ChildProcess } from "node:child_process";
-import { mkdir, open, readFile } from "node:fs/promises";
+import { mkdir, open } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { WindowInfo } from "@intentic/desktop-automation";
-import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
+import { errorMessage } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
 import { type AgentDesktop, agentDesktop, desktopAvailable, onDesktopWindows } from "../../desktop/agent-desktop.js";
 import { programEnv } from "../../desktop/desktop-bus.js";
 import { GPU_RUN_BIN, gpuHere } from "../../hosts/gpu/gpu-state.js";
+import { procFile } from "../../seams/session-processes.js";
 import { runCheck } from "../../workload/run-check.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { AppRefusal } from "../source.js";
@@ -56,9 +57,9 @@ const lastWords = (log: string): string =>
 
 const groupOf = async (pid: number): Promise<number | undefined> => {
     // A window whose process ended since is no window of this app's.
-    const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(undefinedIfMissing);
-    const group = stat === undefined ? undefined : Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
-    return group !== undefined && Number.isInteger(group) ? group : undefined;
+    const stat = await procFile(`/proc/${pid}/stat`);
+    const group = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
+    return Number.isInteger(group) ? group : undefined;
 };
 
 /** What a window is to its app, from its type and whether it belongs to another window: its main window, a dialog, or

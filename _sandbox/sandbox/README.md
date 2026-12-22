@@ -1139,7 +1139,7 @@ flowchart LR
   each held to a deadline: the sandbox's own Linux apps (`sources/debian-source.ts`), the owner's computers through their
   machine agents (`sources/device-source.ts`), and each enabled extension declaring `contributes.appSources`, asked
   through the backend host's `POST /apps/<id>` door (`sources/extension-sources.ts`, `api.apps.serve`). A source that
-  fails or is slow is named in `sources[].problem` and the rest still draw; what a source says on another's behalf, or
+  fails or is slow is named in `sources[].problem` with its last good answer standing, and the rest still draw; what a source says on another's behalf, or
   for a place that is not there, is dropped. A press (install, install from a file, open, remove, cancel, lift, fix)
   goes to the source that offered what it names, and publishes the `apps` runtime domain; while any job has not ended,
   a read publishes it again 1.5 seconds later, so an open view follows the job.

@@ -1,7 +1,8 @@
-import { access, constants, readdir, readFile, readlink, realpath } from "node:fs/promises";
+import { access, constants, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { containerBornAtMs, dpkgInstallsSince } from "../../environment/drift.js";
+import { procFile, procLink } from "../../seams/session-processes.js";
 import { runCheck } from "../../workload/run-check.js";
 
 /* WHAT THIS CONTAINER SAYS ABOUT ITS PACKAGES AND PROCESSES, for the Linux apps source: dpkg's answers (which package
@@ -104,15 +105,14 @@ export const processTable = async (procRoot = "/proc"): Promise<readonly Process
     const pids = (await readdir(procRoot)).filter((name) => /^\d+$/.test(name));
     const read = await Promise.all(
         pids.map(async (pid): Promise<ProcessInfo | undefined> => {
-            // A process that ended since the listing is simply not in the table.
-            const stat = await readFile(join(procRoot, pid, "stat"), "utf8").catch(undefinedIfMissing);
-            const group = stat === undefined ? undefined : groupOf(stat);
+            // A process that ended since the listing, or while it is read, is simply not in the table: installs start and
+            // end hundreds, so a table that failed over one would fail over and over while apt runs.
+            const group = groupOf(await procFile(join(procRoot, pid, "stat")));
             if (group === undefined) {
                 return undefined;
             }
-            const cmdline = (await readFile(join(procRoot, pid, "cmdline"), "utf8").catch(undefinedIfMissing)) ?? "";
-            // A kernel thread has no program to link to, and one that ended since has none any more.
-            const exe = await readlink(join(procRoot, pid, "exe")).catch(undefinedIfMissing);
+            const cmdline = await procFile(join(procRoot, pid, "cmdline"));
+            const exe = await procLink(join(procRoot, pid, "exe"));
             return { pid: Number(pid), group, exe, argv: cmdline.split("\0").filter((arg) => arg !== "") };
         }),
     );

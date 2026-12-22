@@ -238,7 +238,7 @@ export const AppSourceStatusSchema = z.object({
     label: z.string().min(1),
     // The file types `POST /apps/install-file` hands it, lowercase with the dot: [".deb"], [".exe", ".msi", ".zip"].
     files: z.array(z.string().regex(/^\.[a-z0-9]{1,8}$/)).default([]),
-    // Why it answered nothing this time (it failed, timed out, or an extension's backend is not running); absent when
+    // Why it did not answer this time, its last answer standing (it failed, timed out, or an extension's backend is not running); absent when
     // it answered. The view keeps the rest and says this one line.
     problem: z.string().max(300).optional(),
 });

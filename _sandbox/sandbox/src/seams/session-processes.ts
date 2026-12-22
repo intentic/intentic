@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { sleep } from "@intentic/base/async";
 import { errnoCode, isMissing } from "@intentic/base/errors";
@@ -22,6 +22,16 @@ export const procFile = (path: string): Promise<string> =>
     readFile(path, "utf8").catch((error: unknown) => {
         if (isMissing(error) || errnoCode(error) === "ESRCH") {
             return "";
+        }
+        throw error;
+    });
+
+// What one of a process's /proc links (`exe`, `cwd`) names; undefined once the process is gone, for a kernel thread, which
+// has no program, and for a process this one may not look into (EACCES: another user's, without CAP_SYS_PTRACE).
+export const procLink = (path: string): Promise<string | undefined> =>
+    readlink(path).catch((error: unknown) => {
+        if (isMissing(error) || errnoCode(error) === "ESRCH" || errnoCode(error) === "EACCES") {
+            return undefined;
         }
         throw error;
     });
