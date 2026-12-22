@@ -365,7 +365,7 @@ agent starts in plan mode). Over 90 days they drew 15 to 75 views each and opene
   itself.
 - **Each machine has a page of its own** (2026-12-22): `/cloud/`, `/download/`, `/server/` and `/os/`. Until then
   the cloud and the server opened their rows of the `/where-it-runs/` table, which named a price and a button and
-  answered nothing else. `/where-it-runs/` compares the four and is reached by "Compare all four" in the menu.
+  answered nothing else. `/where-it-runs/` compares the four and is reached by "Compare all four" in the footer.
 - **What the workspace does** is the home page's `#verbs` tour, one line and one screen per subject, each
   linking the docs page that explains it (Parallel agents, Connections, Automations, Review & land) and
   named as that page is.

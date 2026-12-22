@@ -5,6 +5,7 @@ import { compareFamilies, compareHref, familyPages } from "@intentic/site-conten
 import { guidesHref } from "@intentic/site-content/guides";
 import { docsDestinations, docsHref, docsSections } from "@intentic/site-content/docs";
 import { navEntries, type MenuItem } from "@intentic/site-content/nav";
+import { WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
 import { APP_URL, discordUrl, githubIssuesUrl, githubUrl, ORG_NAME, ORG_TAGLINE } from "@intentic/site-content/site";
 import { formatStars, starsPhrase } from "../lib/stars";
 import DiscordIcon from "./DiscordIcon.astro";
@@ -19,9 +20,9 @@ type FooterLink = { href: string; label: string; external?: boolean };
 
 /* THE COLUMNS ARE THE BAR'S MENUS, read from the same data (nav.ts), so a page is called one thing at the top of the
    site and at its foot. Product's two sections are two columns here, as they are two columns in its menu. The foot is
-   the site map, so it also lists what the bar leaves out: the docs' shelves (the bar's Docs is one link to their map),
-   the blog by name, the facts page and Discord. The bar's plain links (Pricing, About) join the
-   column they belong to, and Company holds what is about the people rather than the product. */
+   the site map, so it also lists what the bar leaves out: the table comparing the four machines,
+   the docs' shelves (the bar's Docs is one link to their map), the blog by name, the facts page and Discord. The bar's
+   plain links (Pricing, About) join the column they belong to, and Company holds what is about the people rather than the product. */
 const menu = (label: string) => {
     const entry = navEntries.find((candidate) => candidate.label === label);
     return entry?.type === "menu" ? entry : undefined;
@@ -33,7 +34,7 @@ const menuLinks = (label: string, section?: string): FooterLink[] => {
         return [];
     }
     const sections = section === undefined ? entry.sections : entry.sections.filter((candidate) => candidate.label === section);
-    return sections.flatMap((candidate) => [...asLinks(candidate.items), ...(candidate.compare === undefined ? [] : [candidate.compare])]);
+    return asLinks(sections.flatMap((candidate) => candidate.items));
 };
 const menuAction = (label: string): FooterLink[] => {
     const action = menu(label)?.action;
@@ -47,7 +48,15 @@ const buildLinks: FooterLink[] = (buildShelf?.groups ?? []).flatMap((group) => [
 ]);
 
 const columns: { label: string; links: FooterLink[] }[] = [
-    { label: "Product", links: [...menuLinks("Product", "Run it on"), ...menuAction("Product"), { href: "/pricing/", label: "Pricing" }] },
+    {
+        label: "Product",
+        links: [
+            ...menuLinks("Product", "Run it on"),
+            { href: WHERE_IT_RUNS_PATH, label: "Compare all four" },
+            ...menuAction("Product"),
+            { href: "/pricing/", label: "Pricing" },
+        ],
+    },
     { label: "Add to it", links: menuLinks("Product", "Add to it") },
     // The docs' shelves but Build, which gets its own column of pages: a builder scanning the foot finds the references by
     // name, and the tier keeps its six columns.

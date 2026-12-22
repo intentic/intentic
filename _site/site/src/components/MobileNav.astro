@@ -38,12 +38,7 @@ const stars = await githubStars();
                                     <ul class="mobile-subnav-inner">
                                     {entry.sections.map((section) => (
                                         <>
-                                            {section.label && (
-                                                <li class="mobile-subnav-label">
-                                                    {section.label}
-                                                    {section.compare && <a href={section.compare.href}>{section.compare.label}</a>}
-                                                </li>
-                                            )}
+                                            {section.label && <li class="mobile-subnav-label">{section.label}</li>}
                                             {section.items.map((item) => (
                                                 <li>
                                                     <a
@@ -267,23 +262,10 @@ const stars = await githubStars();
     }
 
     .mobile-subnav-label {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 1rem;
         padding: 0.75rem 0.5rem 0.25rem;
         font-size: 0.8125rem;
         font-weight: var(--font-weight-semibold);
         color: var(--color-subtle);
-    }
-    /* The padding is the press target: a thumb needs more than the words' own height. */
-    .mobile-subnav-label > a {
-        margin-block: -0.6rem;
-        padding-block: 0.6rem;
-        font-size: var(--text-sm);
-        font-weight: var(--font-weight-normal);
-        color: var(--color-link);
-        text-decoration: none;
     }
 
     /* ── Rows: the bar panel's row, a step smaller ─────── */

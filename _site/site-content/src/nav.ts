@@ -28,8 +28,6 @@ export interface MenuItem {
 export interface MenuSection {
     /** Absent for a single-shelf menu, where the rows are the grouping and a header would just repeat the trigger. */
     label?: string;
-    /** The page that sets this section's rows side by side, linked from beside its label. */
-    compare?: { label: string; href: string };
     items: MenuItem[];
 }
 
@@ -63,8 +61,7 @@ export const navEntries: NavEntry[] = [
         sections: [
             {
                 label: "Run it on",
-                // Each row has a page of its own, so the table of all four needs a way in for a reader still choosing.
-                compare: { label: "Compare all four", href: WHERE_IT_RUNS_PATH },
+                // Only the four machines: the page that compares them is linked from the footer, not from here.
                 items: runOptions.map((option) => ({ label: option.label, href: option.href, description: option.blurb, icon: option.icon })),
             },
             {
