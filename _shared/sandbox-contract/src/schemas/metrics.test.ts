@@ -48,6 +48,7 @@ describe("the metrics memory accounting contract", () => {
         for (const memoryBreakdown of [
             {},
             { anonymousBytes: 0 },
+            { sharedMemoryBytes: 0 },
             { countedFileCacheBytes: 0 },
             { kernelBytes: 0 },
             { inactiveFileCacheBytes: 0 },
@@ -78,7 +79,7 @@ describe("the metrics memory accounting contract", () => {
     });
 
     test("present categories must be byte numbers, not numeric strings or non-finite values", () => {
-        for (const field of ["anonymousBytes", "countedFileCacheBytes", "kernelBytes", "inactiveFileCacheBytes"]) {
+        for (const field of ["anonymousBytes", "sharedMemoryBytes", "countedFileCacheBytes", "kernelBytes", "inactiveFileCacheBytes"]) {
             for (const invalid of ["0", null, Number.NaN, Number.POSITIVE_INFINITY]) {
                 const payload = { ...legacyMetrics, sandbox: { ...legacyMetrics.sandbox, memoryBreakdown: { [field]: invalid } } };
                 expect(SandboxMetricsSchema.safeParse(payload).success).toBe(false);

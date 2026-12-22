@@ -90,6 +90,19 @@ describe("the cgroup reading", () => {
         expect(paths.filter((path) => path === "/sys/fs/cgroup/memory.stat")).toEqual(["/sys/fs/cgroup/memory.stat"]);
     });
 
+    // The kernel counts shared memory in `file`, active or not: 8 GB of dead X servers' screens read as reclaimable cache.
+    test("shared memory is its own category, not file cache", async () => {
+        const reading = await readCgroup(
+            files({ "/sys/fs/cgroup/memory.stat": `anon ${2 ** 30}\nfile ${15 * 2 ** 30}\nshmem ${8 * 2 ** 30}\ninactive_file ${2 ** 30}\n` }),
+        );
+        expect(reading.memoryBreakdown).toEqual({
+            anonymousBytes: 2 ** 30,
+            sharedMemoryBytes: 8 * 2 ** 30,
+            countedFileCacheBytes: 6 * 2 ** 30,
+            inactiveFileCacheBytes: 2 ** 30,
+        });
+    });
+
     test("measured zero counters are retained, including a zero file-minus-inactive difference", async () => {
         const reading = await readCgroup(
             files({

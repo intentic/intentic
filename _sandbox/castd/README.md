@@ -248,7 +248,9 @@ window draws on the GPU where the sandbox has one, and without GLX it had no Web
 [build.Dockerfile](build.Dockerfile) runs both on the image's Debian release and exports `/opt/castd` (`bin/castd`,
 `bin/castd-bench`, `bin/Xvfb`, `lib/libx264.so.164`); its header has the `docker buildx` line. Start the display's
 Xvfb with `-shmem` (castd then reads its framebuffer in place, no copy at all) at the largest size a viewer may ask
-for, since RandR can only shrink it.
+for, since RandR can only shrink it. Xvfb never removes that segment, so mark it for removal once the server is up
+(`ipcrm -m`, as the daemon's `browser/cast/screen-memory.ts` does): it is then freed with the last process attached, and
+castd can still attach it.
 
 ## Tests and the bench
 

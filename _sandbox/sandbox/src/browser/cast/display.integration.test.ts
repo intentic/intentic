@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
+import { waitFor } from "@intentic/testing/bun";
 import { CAST_SCREEN_HEIGHT, CAST_SCREEN_WIDTH, displayAnswers, ensureDisplay, holdDisplay, presenceOf, releaseDisplay, screenNow } from "./display.js";
+import { segmentsNow } from "./screen-memory.js";
 
 // Which display numbers the allocator may claim. Getting this wrong is silent: claiming a number a live server still
 // owns unlinks that server's socket, and every respawn then dies on "server already running" with the number gone for
@@ -143,5 +145,27 @@ describe("screenNow", () => {
         expect(await screenNow({ ...shrunk, width: 2560, height: 1600 })).toEqual({ width: 2560, height: 1600 });
         // A cast screen whose server cannot be asked is taken at the size it started at.
         expect(await screenNow({ name: `:${NOBODY}`, width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT })).toEqual({ width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT });
+    });
+});
+
+// Xvfb leaves its screen's shared memory behind however it ends, a clean stop included: 35 MB a browser until the
+// container went (2026-12-21).
+describe("a display's memory", () => {
+    const KEY = `display-memory-test-${process.pid}`;
+    // A size nothing else starts a screen at, which is how its segment is told from the others here.
+    const SIZE = { width: 1234, height: 566 };
+    const screens = async () => (await segmentsNow()).filter(({ bytes }) => bytes >= SIZE.width * SIZE.height * 4 && bytes < SIZE.width * (SIZE.height + 2) * 4);
+
+    afterEach(() => releaseDisplay(KEY));
+
+    test("is freed when the display is released", async () => {
+        if (!existsSync("/usr/bin/Xvfb")) {
+            return;
+        }
+        const display = await ensureDisplay(KEY, SIZE);
+        expect((await screens()).map(({ attached }) => attached)).toEqual([1]);
+        expect(await displayAnswers(display)).toBe(true);
+        releaseDisplay(KEY);
+        await waitFor(async () => expect(await screens()).toEqual([]), { timeout: 3_000 });
     });
 });

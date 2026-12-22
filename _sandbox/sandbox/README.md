@@ -1142,7 +1142,8 @@ flowchart LR
   headed on an X display of its own (`browser/cast/display.ts`) and holds it for its whole life, not its Chromium's: a
   `browser_close` ends Chromium, and the backend launches the next one on that same display, so the release the closed
   session sets off waits until the backend exits (`holdDisplay`); a backend whose display died anyway is replaced on its
-  next call. Every one renders in software, on purpose: the GPU-selecting environment a `--gpus` sandbox carries
+  next call. A display's screen is shared memory, 35 MB of it, that Xvfb leaves behind when it ends, so the kernel is told
+  to free it with the server (`browser/cast/screen-memory.ts`). Every one renders in software, on purpose: the GPU-selecting environment a `--gpus` sandbox carries
   (`LD_LIBRARY_PATH`, `MESA_*`, `VK_*`, …) is dropped, WebGL runs on ANGLE/SwiftShader and Vulkan may open only
   Chromium's own SwiftShader driver (`browser/sessions/rendering/software-rendering.ts`). `web` also offers WebGPU, on a SwiftShader
   fallback adapter, and carries no stealth script: it reports the SwiftShader it renders on. The signed-in profiles keep

@@ -69,7 +69,8 @@ export const demoMetrics = (now: number, roster: readonly AgentSummary[]): Sandb
             // Sample cache-heavy cgroup accounting, separate from the process RSS groups below.
             memoryBreakdown: {
                 anonymousBytes: Math.round(4.6 * GIB),
-                countedFileCacheBytes: Math.round((4.2 + swing(now, 1) * 0.5) * GIB),
+                sharedMemoryBytes: Math.round(0.2 * GIB),
+                countedFileCacheBytes: Math.round((4 + swing(now, 1) * 0.5) * GIB),
                 kernelBytes: Math.round(0.6 * GIB),
                 inactiveFileCacheBytes: Math.round(0.7 * GIB),
             },

@@ -12,7 +12,7 @@ import { lineLog } from "../../store/open-document.js";
 import { flatKeyed, readCgroup, readText } from "./cgroup.js";
 import { type KnownProcess, knownOf, type OomDetector, startDaemonOomDetector } from "./cgroup-oom.js";
 import { MEMORY_KILLS_FILE } from "./memory-records.js";
-import { scanProcesses, type ScannedProcess } from "./process-scan.js";
+import { countedAs, scanProcesses, type ScannedProcess } from "./process-scan.js";
 import { parseProcStatus } from "./proc-stat.js";
 import { type OwnerSummary, ownerSums, type TopProcess, topProcesses, unstampedNews } from "./process-summaries.js";
 import type { DetachedKind } from "../../seams/workload-stamp.js";
@@ -58,7 +58,9 @@ export interface ProcessRow {
 
 
 // Swap is only in status, so each scanned process is read once more; one gone since the scan is not a row.
-const rowOf = async ({ pid, ppid, pgrp, comm, program, role, cpuTicks, owner, stamps, jobId, argv, startTimeTicks, queued }: ScannedProcess): Promise<ProcessRow | undefined> => {
+const rowOf = async (scanned: ScannedProcess): Promise<ProcessRow | undefined> => {
+    const { pid, ppid, pgrp, comm, program, role, cpuTicks, jobId, argv, startTimeTicks, queued } = scanned;
+    const { owner, detached } = countedAs(scanned);
     const status = await readText(`/proc/${pid}/status`);
     if (status === undefined || cpuTicks === undefined) {
         return undefined;
@@ -76,7 +78,7 @@ const rowOf = async ({ pid, ppid, pgrp, comm, program, role, cpuTicks, owner, st
         cpuTicks,
         owner,
         jobId,
-        detached: stamps?.detached,
+        detached,
         pgrp,
         argv,
         rssHighWaterBytes,

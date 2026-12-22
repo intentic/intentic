@@ -281,7 +281,8 @@ describe("the sandbox panel", () => {
                     memoryLimitBytes: 18 * GIB,
                     memoryBreakdown: {
                         anonymousBytes: 3_298_127_872,
-                        countedFileCacheBytes: 4_514_959_360,
+                        sharedMemoryBytes: 2 ** 30,
+                        countedFileCacheBytes: 3_441_217_536,
                         kernelBytes: 668_442_624,
                         inactiveFileCacheBytes: 722_030_592,
                     },
@@ -291,7 +292,8 @@ describe("the sandbox panel", () => {
         expect(figuresOf(el, `gauges`)[1]).toBe(`Memory 7.9 GiB / 18 GiB`);
         expect(termsOf(el, `memory-accounting`)).toEqual([
             `Anonymous memory: 3.1 GiB`,
-            `Cached file reads (reclaimable): 4.2 GiB`,
+            `Shared memory: 1.0 GiB`,
+            `Cached file reads (reclaimable): 3.2 GiB`,
             `Kernel memory: 637 MiB`,
             `Idle cached reads (not counted): 689 MiB`,
         ]);
@@ -301,7 +303,7 @@ describe("the sandbox panel", () => {
             `Memory accounting · Measured separately; sum may differ.`,
         );
         expect(el.querySelectorAll<HTMLElement>(`[data-section="gauges"] [data-figure]`)[1]!.dataset[`tip`]).toContain(
-            `Counts the daemon, file cache and kernel memory. Inactive file cache is excluded; swap counts only when nearly full.`,
+            `Counts the daemon, shared memory, file cache and kernel memory. Inactive file cache is excluded; swap counts only when nearly full.`,
         );
         expect(wordsOf(el.querySelector(`[data-section="roles"] h4`)!)).toBe(`Memory by kind`);
         expect(el.querySelector(`[data-section="roles"] h4`)!.closest<HTMLElement>(`[data-tip]`)!.dataset[`tip`]).toBe(
@@ -324,7 +326,7 @@ describe("the sandbox panel", () => {
         expect(el.querySelector(`[data-section="memory-accounting"]`)).toBeNull();
         expect(el.querySelector(`p`)).toBeNull();
         expect(el.querySelectorAll<HTMLElement>(`[data-section="gauges"] [data-figure]`)[1]!.dataset[`tip`]).toContain(
-            `Counts the daemon, file cache and kernel memory. Inactive file cache is excluded; swap counts only when nearly full.`,
+            `Counts the daemon, shared memory, file cache and kernel memory. Inactive file cache is excluded; swap counts only when nearly full.`,
         );
         expect(wordsOf(el.querySelector(`[data-section="roles"] h4`)!)).toBe(`Memory by kind`);
         expect(wordsOf(el.querySelector(`[data-section="sessions"] h4`)!)).toBe(`Memory by session`);
@@ -480,7 +482,7 @@ describe("the sandbox panel", () => {
             `Everything else · Daemon 412 MiB · Shared services 600 MiB · Unstamped 1.0 GiB · tsgo · Others' sessions 512 MiB`,
         );
         expect(el.querySelector<HTMLElement>(`[data-total] [data-tip]`)!.dataset[`tip`]).toBe(
-            `All processes · Memory (resident + swap) 3.8 GiB · Processes 18 · Sessions plus everything else. Sandbox memory also counts file cache and the kernel.`,
+            `All processes · Memory (resident + swap) 3.8 GiB · Processes 18 · Sessions plus everything else. Sandbox memory also counts shared memory, file cache and the kernel.`,
         );
     });
 

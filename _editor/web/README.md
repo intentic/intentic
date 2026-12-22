@@ -826,7 +826,7 @@ flowchart LR
   their figures beside them on a three-lane board and in the hover otherwise, so the header keeps one row and the
   board its height; a press opens the full readout as a popover off them. Resource sizes use binary units (MiB/GiB). The panel separates
   the sandbox's counted working set
-  (daemon, counted file cache and kernel memory included) from process RSS grouped by kind or session: those groups
+  (daemon, shared memory, counted file cache and kernel memory included) from process RSS grouped by kind or session: those groups
   overlap and are not an additive breakdown. Optional cgroup accounting shows measured categories and the inactive
   file cache excluded from the total; scope explanations stay in tooltips, including for older daemons without invented readings.
   _2026-10-08: the terminal, Browsers and the live app left the rail for a status bar at the foot of the window. As

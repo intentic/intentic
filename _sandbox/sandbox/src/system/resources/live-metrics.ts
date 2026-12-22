@@ -18,7 +18,7 @@ import type { DetachedKind } from "../../seams/workload-stamp.js";
 import { opt } from "../../opt.js";
 import { type CgroupReading, readCgroup, readText } from "./cgroup.js";
 import { parseProcStatus } from "./proc-stat.js";
-import { createProcessScanner, listPids, type ProcSource, type ProcUnits, procUnits, scanProcesses, type ScannedProcess } from "./process-scan.js";
+import { countedAs, createProcessScanner, listPids, type ProcSource, type ProcUnits, procUnits, scanProcesses, type ScannedProcess } from "./process-scan.js";
 import { attributionOf } from "./process-summaries.js";
 import type { BudgetSnapshot, ResourceBudget } from "../../workload/resource-budget.js";
 
@@ -379,13 +379,13 @@ export const createLiveMetrics = ({
             sourceOf.readText(`/proc/${daemon.pid}/status`),
         ]);
         const samples: ProcessSample[] = scanned.map((entry) => ({
-            owner: entry.owner,
+            owner: countedAs(entry).owner,
             role: entry.role,
             rssBytes: held.get(entry.pid)?.rssBytes ?? 0,
             swapBytes: held.get(entry.pid)?.swapBytes ?? 0,
             ticks: (entry.cpuTicks ?? 0) + (entry.childCpuTicks ?? 0),
             program: entry.program ?? entry.comm,
-            detached: entry.stamps?.detached,
+            detached: countedAs(entry).detached,
         }));
         const totals = totalsOf(samples);
         const now: Baseline = {

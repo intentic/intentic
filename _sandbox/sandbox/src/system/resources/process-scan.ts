@@ -275,11 +275,20 @@ const argvOf = (cmdline: string | undefined): string | undefined => {
     return said === "" ? undefined : said.slice(0, ARGV_CHARS);
 };
 
+/* A PROCESS THAT LOST ITS STAMPS (2026-12-21). Chromium writes its children's titles over their own environment, so every
+   renderer, GPU and network process of an agent's browser read as nobody's: 4 GB of three conversations' browsers sat in
+   "Everything else" while their cards said 0.5 GB. Everything the daemon starts carries its generation, so a process with
+   no stamp at all under one that has some lost them, and is counted as the nearest such ancestor's work. */
+type CountedAs = { readonly owner?: string; readonly detached?: DetachedKind };
+
 export interface ScannedProcess extends ParsedProcStat {
     readonly pid: number;
     // The conversation its stamp names; undefined for unstamped work.
     readonly owner: string | undefined;
     readonly stamps?: ProcessStamps | undefined;
+    // Whose work it is where its own stamps are gone, for counting alone (countedAs): what ends processes goes by the
+    // stamp a process carries itself.
+    readonly inherited?: CountedAs | undefined;
     readonly role: ProcessRole;
     readonly program: string | undefined;
     // Its command line, cut to 300 characters: for the record of a kill, never for the minute log, where a prompt or a
@@ -329,6 +338,26 @@ const remember = (into: Map<number, SeenJob>, seen: ReadonlyMap<number, JobOf>, 
             into.delete(pid);
         }
     }
+};
+
+/** Whose work a process counts as: its own stamps, else those of the ancestor it lost them from. */
+export const countedAs = ({ owner, stamps, inherited }: Pick<ScannedProcess, "owner" | "stamps" | "inherited">): CountedAs =>
+    inherited ?? { ...opt("owner", owner), ...opt("detached", stamps?.detached) };
+
+const stamped = ({ owner, stamps }: ScannedProcess): boolean => owner !== undefined || stamps?.generation !== undefined || stamps?.detached !== undefined;
+
+// The nearest ancestor `matches` finds, in one scan's processes; a chain broken by an exit, or looping, finds none.
+const ancestorOf = (entry: ScannedProcess, byPid: ReadonlyMap<number, ScannedProcess>, matches: (ancestor: ScannedProcess) => boolean): ScannedProcess | undefined => {
+    const seen = new Set([entry.pid]);
+    let parent = byPid.get(entry.ppid);
+    while (parent !== undefined && !seen.has(parent.pid)) {
+        if (matches(parent)) {
+            return parent;
+        }
+        seen.add(parent.pid);
+        parent = byPid.get(parent.ppid);
+    }
+    return undefined;
 };
 
 export interface ProcSource {
@@ -419,20 +448,18 @@ export const createProcessScanner = (
             (entry.session === undefined ? undefined : runnerDirs.get(entry.session)) ?? runnerDirs.get(entry.pgrp);
         return scanned.map((scannedEntry) => {
             const jobId = jobProcesses.get(scannedEntry.pid)?.jobId;
-            const entry = { ...scannedEntry, ...opt("jobId", jobId), ...opt("runDir", runDirOf(scannedEntry)) };
+            const lostFrom = stamped(scannedEntry) ? undefined : ancestorOf(scannedEntry, byPid, stamped);
+            const entry = {
+                ...scannedEntry,
+                ...opt("inherited", lostFrom === undefined ? undefined : countedAs(lostFrom)),
+                ...opt("jobId", jobId),
+                ...opt("runDir", runDirOf(scannedEntry)),
+            };
             if (entry.role !== "other" || !NATIVE_BUILD_STEP.test(entry.comm)) {
                 return entry;
             }
-            const seen = new Set([entry.pid]);
-            let parent = byPid.get(entry.ppid);
-            while (parent !== undefined && !seen.has(parent.pid)) {
-                if (RUST_PROGRAMS.some((program) => parent?.program === program)) {
-                    return { ...entry, role: "toolchain" };
-                }
-                seen.add(parent.pid);
-                parent = byPid.get(parent.ppid);
-            }
-            return entry;
+            const ofRust = ancestorOf(entry, byPid, (ancestor) => RUST_PROGRAMS.some((program) => ancestor.program === program));
+            return ofRust === undefined ? entry : { ...entry, role: "toolchain" };
         });
     };
 };

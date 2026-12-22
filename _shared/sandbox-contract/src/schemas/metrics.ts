@@ -102,11 +102,17 @@ export const SandboxUsageSchema = z.object({
     memoryBreakdown: z
         .object({
             anonymousBytes: z.number().optional().describe("Anonymous resident memory charged to the cgroup (memory.stat anon), in bytes."),
+            sharedMemoryBytes: z
+                .number()
+                .optional()
+                .describe(
+                    "Resident shared memory (memory.stat shmem): segments between processes, tmpfs files and an X server's screen, in bytes. Kept until it is removed, whether or not a process has it mapped, so it can be in no process's figure. A daemon that predates it counts it in `countedFileCacheBytes`.",
+                ),
             countedFileCacheBytes: z
                 .number()
                 .optional()
                 .describe(
-                    "File cache counted in resident usage (memory.stat file less inactive_file), in bytes. Absent unless both counters are valid.",
+                    "File cache counted in resident usage (memory.stat file less inactive_file and shmem), in bytes. Absent unless both file counters are valid.",
                 ),
             kernelBytes: z
                 .number()

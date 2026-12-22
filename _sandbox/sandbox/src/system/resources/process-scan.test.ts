@@ -1,5 +1,5 @@
-import { ATTRIBUTION_ENV, ownerOf, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
-import { classifyProcess, createProcessScanner, parseAuxv, programOf, recentJobProcess, recentJobRunner, runnerDirOf } from "./process-scan.js";
+import { ATTRIBUTION_ENV, DAEMON_GEN_ENV, DETACHED_ENV, ownerOf, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
+import { classifyProcess, countedAs, createProcessScanner, parseAuxv, programOf, recentJobProcess, recentJobRunner, runnerDirOf } from "./process-scan.js";
 
 describe("what a process is", () => {
     test("the owner is read out of a NUL-separated environ and ignores every other variable", () => {
@@ -154,6 +154,48 @@ test("native compilers and linkers count as toolchain only beneath a Rust proces
     // Cached identities do not retain a role inherited from a parent that has since disappeared.
     delete texts["/proc/1/stat"];
     expect((await roles()).slice(0, 3)).toEqual([[2, "other"], [3, "other"], [4, "other"]]);
+});
+
+// Chromium writes its children's titles over their environment, so the stamp they inherited is gone: 4 GB of agents'
+// browsers read as nobody's (2026-12-21).
+test("a process that lost its stamps counts as the work of the ancestor that has them, and is still not owned by it", async () => {
+    const gen = `${DAEMON_GEN_ENV}=g1`;
+    const rows = [
+        // An agent's browser: its main process stamped, its zygote and renderer wiped.
+        [10, 1, "chrome", `${gen}\0${WORKLOAD_ENV}=conv-1\0`], [11, 10, "chrome", "\0\0\0"], [12, 11, "chrome", "=1 --lang=en-US\0\0"],
+        // A person's login window: the sandbox's own work, and so is what it lost the stamp of.
+        [20, 1, "chrome", `${gen}\0${DETACHED_ENV}=login-browser\0`], [21, 20, "chrome", "\0\0"],
+        // The tmux server a conversation's shell started: a terminal in it kept the daemon's stamp and names no owner.
+        [30, 1, "tmux: server", `${gen}\0${WORKLOAD_ENV}=conv-1\0`], [31, 30, "bash", `${gen}\0`], [32, 31, "vim", "\0"],
+        // Nothing the daemon started.
+        [40, 1, "sshd", "\0"], [41, 40, "bash", "HOME=/root\0"],
+    ] as const;
+    const texts: Record<string, string> = {};
+    for (const [pid, ppid, comm, environ] of rows) {
+        const fields = Array.from({ length: 22 }, () => "0");
+        fields[0] = "S";
+        fields[1] = String(ppid);
+        fields[2] = String(pid);
+        fields[19] = String(pid);
+        texts[`/proc/${pid}/stat`] = `${pid} (${comm}) ${fields.join(" ")}`;
+        texts[`/proc/${pid}/cmdline`] = `${comm}\0`;
+        texts[`/proc/${pid}/environ`] = environ;
+    }
+    const scanned = await createProcessScanner({ listPids: async () => rows.map(([pid]) => pid), readText: async (path) => texts[path] })();
+    expect(Object.fromEntries(scanned.map((entry) => [entry.pid, countedAs(entry)]))).toEqual({
+        10: { owner: "conv-1" },
+        11: { owner: "conv-1" },
+        12: { owner: "conv-1" },
+        20: { detached: "login-browser" },
+        21: { detached: "login-browser" },
+        30: { owner: "conv-1" },
+        31: {},
+        32: {},
+        40: {},
+        41: {},
+    });
+    // What ends processes reads the stamp each one carries, so these stay unowned to it.
+    expect(scanned.filter((entry) => entry.owner !== undefined).map((entry) => entry.pid).sort((a, b) => a - b)).toEqual([10, 30]);
 });
 
 /* WHICH JOB A PROCESS IS PART OF (2026-11-05): a game client a background job started grew to 17.6 GB, and the minute

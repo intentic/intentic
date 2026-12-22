@@ -5,6 +5,7 @@ import { SingleFlight } from "@intentic/base/async";
 import { spawnAs } from "../../workload/workload-class.js";
 import { castdAvailable } from "../media/castd.js";
 import { probe } from "../media/display-command.js";
+import { freeScreensLeft, freeWithServer } from "./screen-memory.js";
 
 // A virtual X display per browser, not shared, since the picture now comes from the display itself (videocast.ts,
 // xinput.ts): sharing would overlap windows and share one cursor across browsers. Cheap (Xvfb, ~16 MB), bounded by
@@ -243,6 +244,7 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
         running.set(key, { display, child: undefined });
         return display;
     }
+    await freeScreensLeft();
     // Socket/lock of a server not actually there; Xvfb treats either as taken, so remove them only here.
     rmSync(socketPath(number), { force: true });
     rmSync(lockPath(number), { force: true });
@@ -263,6 +265,9 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
     // Unref'd so an idle display never keeps the daemon alive.
     child.unref();
     await waitForDisplay(number, child);
+    if (child.pid !== undefined) {
+        await freeWithServer(child.pid);
+    }
     const display = displayAt(number, size);
     running.set(key, { display, child });
     return display;

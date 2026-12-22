@@ -93,10 +93,15 @@ const memoryBreakdownOf = (memory: Readonly<Record<string, number>>): SandboxUsa
     const fileBytes = memoryCounter(memory["file"]);
     const inactiveFileCacheBytes = memoryCounter(memory["inactive_file"]);
     const kernelBytes = memoryCounter(memory["kernel"]);
+    // Counted in `file`, though no cache: it has no file behind it to be read again from, so the kernel can only swap it.
+    const sharedMemoryBytes = memoryCounter(memory["shmem"]);
     const countedFileCacheBytes =
-        fileBytes === undefined || inactiveFileCacheBytes === undefined ? undefined : memoryCounter(fileBytes - inactiveFileCacheBytes);
+        fileBytes === undefined || inactiveFileCacheBytes === undefined
+            ? undefined
+            : memoryCounter(fileBytes - inactiveFileCacheBytes - (sharedMemoryBytes ?? 0));
     const breakdown = {
         ...(anonymousBytes === undefined ? {} : { anonymousBytes }),
+        ...(sharedMemoryBytes === undefined ? {} : { sharedMemoryBytes }),
         ...(countedFileCacheBytes === undefined ? {} : { countedFileCacheBytes }),
         ...(kernelBytes === undefined ? {} : { kernelBytes }),
         ...(inactiveFileCacheBytes === undefined ? {} : { inactiveFileCacheBytes }),

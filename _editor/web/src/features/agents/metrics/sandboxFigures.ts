@@ -261,6 +261,7 @@ export const memoryRowsOf = (t: TypedT, sandbox: SandboxMetrics[`sandbox`]): Mem
     const breakdown = sandbox.memoryBreakdown;
     const fields = [
         { key: `anonymousBytes`, label: t(`agents.liveMetrics.anonymousLabel`), excluded: false },
+        { key: `sharedMemoryBytes`, label: t(`agents.liveMetrics.sharedMemoryLabel`), excluded: false },
         { key: `countedFileCacheBytes`, label: t(`agents.liveMetrics.fileCacheLabel`), excluded: false },
         { key: `kernelBytes`, label: t(`agents.liveMetrics.kernelLabel`), excluded: false },
         { key: `inactiveFileCacheBytes`, label: t(`agents.liveMetrics.inactiveCacheLabel`), excluded: true },
