@@ -4,6 +4,7 @@ import vue from "@vitejs/plugin-vue";
 import { repoRoot } from "@intentic/constants/node";
 import { defaultClientConditions, defineConfig } from "vite";
 import { sharePageEnvironment } from "../share-view/vite.app-environment.ts";
+import { fileSelectors } from "../web/vite.selectors.ts";
 
 // Builds the page a shared link opens on the share host: index.html, the viewer, which holds the link's key, at the
 // host's root with `base: "/"`. frame.html, the opaque frame a shared HTML page runs in, is built after it into the
@@ -14,7 +15,7 @@ const fromRoot = (path: string): string => join(repoRoot(import.meta.url), path)
 
 export default defineConfig({
     base: `/`,
-    plugins: [sharePageEnvironment(), vue(), tailwindcss()],
+    plugins: [sharePageEnvironment(), vue(), tailwindcss(), fileSelectors()],
     resolve: {
         alias: {
             "@intentic/share-view/mount": fromRoot("_editor/share-view/src/mount.ts"),

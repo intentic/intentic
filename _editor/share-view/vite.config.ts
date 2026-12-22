@@ -4,6 +4,7 @@ import vue from "@vitejs/plugin-vue";
 import { repoRoot } from "@intentic/constants/node";
 import { defaultClientConditions, defineConfig } from "vite";
 import { SHARE_VIEWER_BASE } from "../../_shared/sandbox-contract/src/ids/share-paths.ts";
+import { fileSelectors } from "../web/vite.selectors.ts";
 import { sharePageEnvironment } from "./vite.app-environment.ts";
 
 // Builds the page a shared conversation renders as, compiling the app's own chat components directly so a
@@ -14,7 +15,7 @@ const fromRoot = (path: string): string => join(repoRoot(import.meta.url), path)
 
 export default defineConfig({
     base: SHARE_VIEWER_BASE,
-    plugins: [sharePageEnvironment(), vue(), tailwindcss()],
+    plugins: [sharePageEnvironment(), vue(), tailwindcss(), fileSelectors()],
     resolve: {
         alias: {
             "@intentic/web": fromRoot("_editor/web/src"),
