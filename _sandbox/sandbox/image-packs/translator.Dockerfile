@@ -13,10 +13,10 @@
 # each Codex executor separately and misses the compaction call, which is the one request a long turn makes at
 # its very end. Upstream moved the strip into the shared request converter, so no Codex path can forward a
 # parameter this sandbox never sets. Never pin below it.
-RUN version=8.1.31 \
+RUN version=8.1.33 \
     && case "$(dpkg --print-architecture)" in \
-        amd64) arch=amd64; sha=bda7e6a0c1f706afeef2034e4493972c2422a53748c3d843543ec4ea4aca3bb6 ;; \
-        arm64) arch=aarch64; sha=a7c829d109a723defd29961f2a5f372c625cacadb30eb68658f4656770993b23 ;; \
+        amd64) arch=amd64; sha=a996a1489b2feeab76556dc4c18e9dfc138db37e54298fb4e67b726d23c57e2a ;; \
+        arm64) arch=aarch64; sha=09468b9fc69985a8beebfcfc3954b891c93c1de52093b3f99b4cd4da0fb70171 ;; \
         *) echo "translator: CLIProxyAPI publishes no Linux build for $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac \
     && mkdir -p /tmp/cliproxy \

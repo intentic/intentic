@@ -171,21 +171,21 @@ minimumReleaseAgeStrict: false
 minimumReleaseAgeExcludePrune: true
 
 minimumReleaseAgeExclude:
-  - '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.352'
-  - '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.352'
-  - '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.352'
-  - '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.352'
-  - '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.352'
-  - '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.352'
-  - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.352'
-  - '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.352'
-  - '@anthropic-ai/claude-agent-sdk@0.3.352'
+  - '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.353'
+  - '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.353'
+  - '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.353'
+  - '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.353'
+  - '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.353'
+  - '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.353'
+  - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.353'
+  - '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.353'
+  - '@anthropic-ai/claude-agent-sdk@0.3.353'
   - image-size@2.0.4
-  - "@opencode/client@2.6.3"
-  - "@opencode/protocol@2.6.3"
-  - "@opencode/schema@2.6.3"
+  - "@opencode/client@2.6.6"
+  - "@opencode/protocol@2.6.6"
+  - "@opencode/schema@2.6.6"
   - monaco-editor-core@0.57.0
-  - "@muse-code/sdk@1.5.0"
+  - "@muse-code/sdk@1.5.1"
   - marked@18.1.0
   - "@oven/bun-darwin-aarch64@1.5.0"
   - "@oven/bun-darwin-x64@1.5.0"
@@ -258,7 +258,7 @@ catalog:
   # what lets the overrides above dedupe rather than add.
   entries:
     "@agentclientprotocol/sdk": 2.0.2
-    "@anthropic-ai/claude-agent-sdk": 0.3.352
+    "@anthropic-ai/claude-agent-sdk": 0.3.353
     "@astrojs/check": 0.9.12
     "@astrojs/sitemap": 3.7.4
     # Cursor's own agent runtime (cursor/ in the daemon), and the ONE entry in this catalog that is not
@@ -279,7 +279,7 @@ catalog:
     # Meta's MSP client for Muse Code (runtimes/muse in the daemon). MIT, zero runtime deps, and versioned in lockstep
     # with the Muse Code release it speaks to: engines.json blesses the matching CLI build (1.4.6-R…), and
     # _tools/scripts/engines/engine-pins.mjs reads this line as the version it tracks.
-    "@muse-code/sdk": 1.5.0
+    "@muse-code/sdk": 1.5.1
     # The sandbox-to-sandbox protocol's hybrid primitives (sandbox-contract protocol/s2s/): pure JS, the same under
     # Node, Bun and a browser, where node:crypto under Bun has no ML-KEM encapsulate. post-quantum is the one
     # @puristic/env already pulled in.
@@ -291,7 +291,7 @@ catalog:
     htmlparser2: 10.1.0
     safe-stable-stringify: 2.5.0
     "@openai/codex-sdk": 0.179.0
-    "@opencode/client": 2.6.3
+    "@opencode/client": 2.6.6
     "@opentelemetry/api": 1.10.0
     "@opentelemetry/context-async-hooks": 3.0.0
     "@opentelemetry/core": 3.0.0
