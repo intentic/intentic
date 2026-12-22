@@ -105,11 +105,6 @@ const server = await createServer({
     root: previewDir,
     plugins: [vue(), tailwindcss()],
     resolve: {
-        alias: {
-            "@intentic/ui/device-agent": join(repoRoot, "_editor/ui/src/components/sandbox/deviceAgent.ts"),
-            "@intentic/ui/i18n": join(repoRoot, "_editor/ui/src/i18n/index.ts"),
-            "@intentic/ui": join(repoRoot, "_editor/ui/src/index.ts"),
-        },
         dedupe: ["vue"],
     },
     optimizeDeps: {
