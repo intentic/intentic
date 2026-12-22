@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONVERSATION_ID } from "../ids/conversation-ids.js";
+import { RepoBranchSchema } from "./shared.js";
 
 // HOW ONE CONVERSATION RELATES TO ANOTHER at its birth, latched on its registry entry and carried on its card: the
 // conversation a fork was cut from, and the work a fresh session was opened on. Re-exported by agent.ts, whose turn
@@ -45,7 +46,7 @@ export const FreshSessionSchema = z.object({
 });
 export type FreshSession = z.infer<typeof FreshSessionSchema>;
 
-export const FRESH_OF_DESCRIPTION =
+const FRESH_OF_DESCRIPTION =
     "Open this conversation on another conversation's work as it stands now, with none of that conversation's messages: for a review or a test that should judge the work, not the reasoning behind it. Its edits go back into that work. First turn only, and only on a private copy.";
 
 // The turn's own rules for `freshOf`: a new private copy of its own, never beside a fork's copy of a chat, never on itself.
@@ -72,6 +73,13 @@ export const freshOfIssues = (
 // the opening turn as the placement's `branches`.
 export const FROM_BRANCH_DESCRIPTION =
     "Start this conversation from a branch of one repository instead of the main line: its copy of that repository is cut from the branch's tip, kept on it, and its finished work is committed onto that branch rather than landed in the shared workspace. First turn only, only on a private copy here, and never together with `freshOf` or `forkOf`.";
+
+/** What work a new conversation starts from, where that is not the main line: named on its first turn only (agent.ts). */
+export const workStartFields = {
+    // A fresh session's origin; requires an isolated conversationId the registry has never seen.
+    freshOf: FreshOfSchema.optional().describe(FRESH_OF_DESCRIPTION),
+    fromBranch: RepoBranchSchema.optional().describe(FROM_BRANCH_DESCRIPTION),
+};
 
 // The turn's own rules for `fromBranch`: a new private copy of its own here, one start at a time.
 export const fromBranchIssues = (

@@ -214,18 +214,18 @@ const resumedTurn = (
     failure: { readonly input: ConversationTurn; readonly sessionId?: string | undefined },
     { reason, fresh, restate, tail }: RerunNote,
 ): ConversationTurn => {
-    // Drop the carried session for `fresh`, and the old cut, which named the session before the work since.
-    const { sessionId: carried, resumeAt: _cut, ...rest } = failure.input;
+    // Dropped: the carried session for `fresh`, the old cut (before the work since), and an asked `startFresh` once a session opened.
+    const { sessionId: carried, resumeAt: _cut, startFresh, ...rest } = failure.input;
     const sessionId = fresh === true ? undefined : (failure.sessionId ?? carried);
     const resume = restate === true ? reason : (failure.input.resume ?? reason);
     // The tail belongs to this re-run's own note; a note the prompt already carries keeps its own words.
     const losses = resume === "restart" || resume === "answered" ? RESTART_LOSSES : undefined;
-    const detail = [losses, resume === reason ? tail : undefined].filter(Boolean).join(" ");
-    const note = resumeNoteWith(RESUME_NOTES[resume], detail);
+    const note = resumeNoteWith(RESUME_NOTES[resume], [losses, resume === reason ? tail : undefined].filter(Boolean).join(" "));
     return {
         ...rest,
         prompt: withResumeNote(restate === true ? withoutResumeNote(failure.input.prompt) : failure.input.prompt, note),
         resume,
+        ...opt("startFresh", failure.sessionId === undefined ? startFresh : undefined),
         ...(sessionId === undefined ? {} : { sessionId }),
     };
 };

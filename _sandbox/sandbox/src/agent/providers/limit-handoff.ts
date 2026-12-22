@@ -148,7 +148,7 @@ export const trimmedTurn = async <T extends AgentTurn & { readonly sessionId?: s
 
 export const SUMMARY_NOTE_TITLE = "Summary of the conversation so far";
 
-const SUMMARY_INSTRUCTIONS = `You are writing the hand-off for a coding session that ran out of usage allowance. A new session, with none of this conversation in its context, will continue the work from your summary, the last part of the conversation and a note of what the sandbox measured (files changed, checks, the checklist). It can read the repository, so file contents need not be copied; what it cannot recover is what was said, decided, tried and learned.
+const summaryInstructions = (why: string): string => `You are writing the hand-off for a coding session ${why}. A new session, with none of this conversation in its context, will continue the work from your summary, the last part of the conversation and a note of what the sandbox measured (files changed, checks, the checklist). It can read the repository, so file contents need not be copied; what it cannot recover is what was said, decided, tried and learned.
 
 Write these sections, dense and specific (exact paths, commands, names, numbers, error messages):
 1. The user's requests and intent: every explicit ask and constraint, in the user's own words where they matter, including corrections and preferences.
@@ -159,6 +159,10 @@ Write these sections, dense and specific (exact paths, commands, names, numbers,
 6. Current work: precisely what was being done right before the cut, and the next step, quoting the latest instruction verbatim.
 
 Output only the summary.`;
+
+const SUMMARY_INSTRUCTIONS = summaryInstructions("that ran out of usage allowance");
+/** The same, for a conversation whose person asked it to start fresh (turn-continuation.ts). */
+export const FRESH_SUMMARY_INSTRUCTIONS = summaryInstructions("whose context has grown too large to keep re-reading");
 
 const RESULT_CAP = 1_500;
 // Of a transcript too long for the summarising model, the share kept from its start: the first requests set the task.
@@ -217,8 +221,8 @@ export const summaryNote = async (
         readonly rows: readonly TranscriptRow[];
         readonly contextTokens: number | undefined;
         readonly signal: AbortSignal | undefined;
-        // What the model is asked to write; a held turn's hand-off by default, a home's own fresh start its own
-        // (home/home-rollover.ts HOME_SUMMARY_INSTRUCTIONS).
+        // What the model is asked to write; a held turn's hand-off by default, a fresh start its own
+        // (FRESH_SUMMARY_INSTRUCTIONS, or a home's home-rollover.ts HOME_SUMMARY_INSTRUCTIONS).
         readonly instructions?: string;
         readonly spentProvider?: AgentProvider;
     },

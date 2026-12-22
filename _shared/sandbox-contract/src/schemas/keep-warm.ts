@@ -10,6 +10,25 @@ export interface CacheClock {
     readonly ttlMs: number;
 }
 
+// That clock on a conversation's card, with how far it can be held: when the date in the prompt ends it whatever is done,
+// and when a hold stops paying.
+export const PromptCacheSchema = z.object({
+    at: z.number().describe("When its last request touched the provider's prompt cache, in milliseconds."),
+    ttlMs: z.number().describe("How long that entry lives from `at`, in milliseconds."),
+    rollsAt: z
+        .number()
+        .optional()
+        .describe(
+            "When the date written into the agent's prompt next changes, in milliseconds (midnight where the agent runs). Past it the next turn sends a different prompt, so nothing kept before it is read again.",
+        ),
+    keepableUntil: z
+        .number()
+        .optional()
+        .describe(
+            "Present when this sandbox can keep this cache warm (its provider can replay the last turn's prefix): the furthest instant a hold can reach, in milliseconds, where refreshing would cost more than the cold resume it saves or the date in the prompt changes, whichever comes first.",
+        ),
+});
+
 /** How long before expiry a refresh starts: a fifth of the entry's life, never under a minute or over ten. */
 export const keepWarmLeadMs = (ttlMs: number): number => Math.min(10 * 60_000, Math.max(60_000, Math.round(ttlMs / 5)));
 

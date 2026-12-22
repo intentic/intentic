@@ -5683,6 +5683,11 @@
             "spentOf": "{spent} $ von {cap} $",
             "savedAs": "Gespeichert als"
         },
+        "composerFreshPill": {
+            "label": "Neu beginnen",
+            "leaves": "Lässt zurück",
+            "note": "Der Chat bleibt; der Agent beginnt mit den letzten Nachrichten"
+        },
         "composerLandPill": {
             "landsCommits": "Landet & committet",
             "asksMaintainer": "Fragt einen Maintainer",

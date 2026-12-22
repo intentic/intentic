@@ -132,7 +132,7 @@ export const heldRouting = (settings: TurnSettings, session: SessionRef | undefi
 export const chipOf = (file: ChatAttachment): PendingAttachment => ({ id: uuid(), name: file.name, path: file.path, status: `done`, progress: 100 });
 
 // A person's message taken back goes back where it was written, the inverse of the press that sent it: its words ahead of
-// anything typed since, a blank line between (as words the daemon never took come back, giveBack), its files staged
+// anything typed since, a blank line between (as words the daemon never took come back, leavingWords.ts), its files staged
 // again as finished chips, and, into a box that held nothing of its own, the booking it waited by, so pressing again
 // books it as it was rather than sending it now. Nothing typed is lost to a take-back: clearing the box is how words are
 // thrown away. Never the sandbox's or an agent's words, which were nobody's here to write.

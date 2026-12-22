@@ -3,40 +3,56 @@ import type { FreshStart, HandedOff, HandoffMode } from "@intentic/sandbox-contr
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../../../../composition.js";
-import { HOME_SUMMARY_INSTRUCTIONS, type HomeRollover, homeRolloverFor, homeWorkNote } from "../../../../conversations/home/home-rollover.js";
+import { HOME_SUMMARY_INSTRUCTIONS, type Rollover, homeRolloverFor, startedWorkNote } from "../../../../conversations/home/home-rollover.js";
 import { roleModelIsSet } from "../../../models/role-model.js";
 import type { RoutedTurn } from "../../../../seams/turn-starter.js";
 import type { AgentExecutionContext } from "../../../../workload/agent-execution.js";
 import { opt } from "../../../../opt.js";
 import { continuationHelperNote } from "../../../subagents/recovery/lost-helpers.js";
-import { summaryNote } from "../../../providers/limit-handoff.js";
+import { FRESH_SUMMARY_INSTRUCTIONS, summaryNote } from "../../../providers/limit-handoff.js";
 import { type ColdTrimBasis, resumeTrimTurn } from "../cold-trim.js";
 import type { TurnExperimentStamps } from "../turn-plan.js";
 import { carriedHandoff, withoutSession } from "./handoff-way.js";
 import type { HeldTurn } from "./held-turn.js";
 
 // HOW A TURN GOES ON FROM WHAT CAME BEFORE IT, where that is more than resuming its session: a spent allowance's held
-// turn carried, trimmed or summarised (holds/handoff-way.ts), a large cold session trimmed (cold-trim.ts), or a home
-// conversation starting fresh (conversations/home/home-rollover.ts). Each is decided before the turn reaches the
-// runtime's store; this is where the turn the store is asked about is cut, and what the fresh session it opens is told.
+// turn carried, trimmed or summarised (holds/handoff-way.ts), a large cold session trimmed (cold-trim.ts), or a
+// conversation starting fresh: a home by its own rules (conversations/home/home-rollover.ts), any other where the message
+// asks (`startFresh`). Each is decided before the turn reaches the runtime's store; this is where the turn the store is
+// asked about is cut, and what the fresh session it opens is told.
 
 type Trimmed = Awaited<ReturnType<typeof resumeTrimTurn<RoutedTurn>>>;
 
-/** A home's fresh start as this turn carries it out: why, and whether a model is set to write its summary. */
-export type HomeContinuation = HomeRollover & { readonly summarize: boolean };
+/** A fresh start as this turn carries it out: why, whose chat it is, and whether a model is set to write its summary. */
+export type FreshContinuation = Rollover & { readonly home: boolean; readonly summarize: boolean };
 
-/** Whether this turn of a home starts fresh (home-rollover.ts), and whether a summary can be written for it. */
-export const homeContinuationOf = async (
+// The fresh session a message asked for (`startFresh`), on any conversation. The turn already names no session for it
+// (registry/routing.ts sessionFor): one that names one is a re-run going on in the fresh session it had opened. A
+// conversation no turn has run in yet has nothing to leave.
+const askedRollover = (services: Pick<Services, "agents">, input: RoutedTurn, handedOff: boolean): Rollover | undefined => {
+    if (handedOff || input.startFresh !== true || input.sessionId !== undefined) {
+        return undefined;
+    }
+    const turns = services.agents.entry(input.conversationId)?.totals.turns ?? 0;
+    return turns === 0 ? undefined : { why: "asked", from: undefined };
+};
+
+/** Whether this turn starts its conversation fresh (above), and whether a summary can be written for it. */
+export const freshContinuationOf = async (
     services: Services,
     input: RoutedTurn,
     basis: ColdTrimBasis | undefined,
     handedOff: boolean,
-): Promise<HomeContinuation | undefined> => {
-    const rollover = await homeRolloverFor(services, input, basis, handedOff);
-    return rollover === undefined ? undefined : { ...rollover, summarize: await roleModelIsSet(services, "handoff-summary") };
+): Promise<FreshContinuation | undefined> => {
+    const rollover = (await homeRolloverFor(services, input, basis, handedOff)) ?? askedRollover(services, input, handedOff);
+    if (rollover === undefined) {
+        return undefined;
+    }
+    const home = services.agents.entry(input.conversationId)?.identity.home === true;
+    return { ...rollover, home, summarize: await roleModelIsSet(services, "handoff-summary") };
 };
 
-/** The copy of the session a turn resumes, written before the store is asked; a home starting fresh trims nothing. */
+/** The copy of the session a turn resumes, written before the store is asked; a turn starting fresh trims nothing. */
 export const continuationTrim = (
     services: Services,
     input: RoutedTurn,
@@ -44,16 +60,16 @@ export const continuationTrim = (
     held: HeldTurn | undefined,
     basis: ColdTrimBasis | undefined,
     way: HandoffMode | undefined,
-    rollover: HomeContinuation | undefined,
+    rollover: FreshContinuation | undefined,
 ): Promise<Trimmed> =>
     rollover === undefined ? resumeTrimTurn(services, input, settings, held, basis, way) : Promise.resolve({ turn: input, event: undefined, stamps: {}, cold: false });
 
-/** The turn as the store is asked about it: a summary opens a fresh session, and so does a home starting fresh. */
-export const continuationInput = (turn: RoutedTurn, way: HandoffMode | undefined, rollover: HomeContinuation | undefined): RoutedTurn =>
+/** The turn as the store is asked about it: a summary opens a fresh session, and so does a fresh start. */
+export const continuationInput = (turn: RoutedTurn, way: HandoffMode | undefined, rollover: FreshContinuation | undefined): RoutedTurn =>
     way === "summary" || rollover !== undefined ? withoutSession(turn) : turn;
 
 export interface Continuation {
-    // What a fresh session opens with beside the record: the summary, then a home's subagents.
+    // What a fresh session opens with beside the record: the summary, then the subagents it started.
     readonly notes: readonly TurnNote[];
     readonly handedOff: HandedOff | undefined;
     readonly freshStart: FreshStart | undefined;
@@ -66,7 +82,7 @@ interface ContinuationParams {
     readonly localCwd?: string;
     readonly held: HeldTurn | undefined;
     readonly way: HandoffMode | undefined;
-    readonly rollover: HomeContinuation | undefined;
+    readonly rollover: FreshContinuation | undefined;
     readonly resumed: string | undefined;
     readonly delivery: Pick<Trimmed, "event" | "stamps">;
     readonly signal: AbortSignal | undefined;
@@ -81,7 +97,7 @@ const summaryForContinuation = (services: Services, execution: AgentExecutionCon
                   contextTokens: rollover?.from ?? held?.contextTokens,
                   signal: params.signal,
                   ...opt("spentProvider", held?.reason === "limit" ? withRuntimeDefaults(held.input).agent : undefined),
-                  ...opt("instructions", rollover === undefined ? undefined : HOME_SUMMARY_INSTRUCTIONS),
+                  ...opt("instructions", rollover === undefined ? undefined : rollover.home ? HOME_SUMMARY_INSTRUCTIONS : FRESH_SUMMARY_INSTRUCTIONS),
               })
             : undefined;
 };
@@ -103,8 +119,8 @@ export const continuationOf = async (
             stamps: delivery.stamps,
         };
     }
-    // A home's fresh session cannot remember the subagents it started, which it goes on supervising by id.
-    const work = homeWorkNote(services, input.conversationId);
+    // A fresh session cannot remember the subagents it started, which it goes on supervising by id.
+    const work = startedWorkNote(services, input.conversationId);
     const written = summarized?.note;
     return {
         notes: [written, work, helpers].filter((note): note is TurnNote => note !== undefined),

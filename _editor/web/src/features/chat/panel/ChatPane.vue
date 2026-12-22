@@ -75,6 +75,9 @@ import { agentTabOf } from "../../../models/conversations/panel/useChat-reveal";
 import { parentCardOf, writesTo, writeTo } from "../../../models/conversations/panel/subagentView";
 import ChatRunThroughMenu from "../models/run-settings/ChatRunThroughMenu.vue";
 import ComposerEffort from "../composer/ComposerEffort.vue";
+import { widensRow } from "../composer/composerMore";
+import ComposerFreshPill from "../composer/fresh/ComposerFreshPill.vue";
+import { useComposerFresh } from "../composer/fresh/composerFresh";
 import ComposerLandPill from "../composer/ComposerLandPill.vue";
 import ComposerStartPill from "../composer/ComposerStartPill.vue";
 import ComposerSealPill from "./seal/ComposerSealPill.vue";
@@ -215,6 +218,8 @@ const {
 } = runThrough;
 const steered = computed(() => pickedWorkflow.value !== undefined);
 const startFrom = useStartFrom(() => props.conversation);
+// Whether the next message starts this chat fresh: offered where that pays, and never on the scratch pad or to a guest.
+const fresh = useComposerFresh(paneView, card, () => props.strip === true || isGuest.value || runThroughState.value !== `idle`);
 
 const {
     modelOpen,
@@ -375,14 +380,7 @@ const scheduledWays = useScheduledWays({
 
 // The row's density cutoffs assume the round send press. A labelled schedule press, role, run-through or landing pill
 // adds width to the right group, so the model's name drops at a wider container before the row breaks in two.
-const wideActions = computed(
-    () =>
-        (sendShown.value && scheduledLabel.value !== undefined && scheduledLabel.value !== ``) ||
-        inRow.value.role ||
-        inRow.value.runThrough ||
-        inRow.value.land ||
-        landing.home.value !== undefined,
-);
+const wideActions = computed(() => widensRow(inRow.value, landing) || fresh.shown.value || (sendShown.value && (scheduledLabel.value ?? ``) !== ``));
 // The model pill whose words are its meaning, kept at every width: the press to choose one (see the pill's own note in the
 // template).
 const pillNamed = computed(() => modelReading.value.unset);
@@ -844,6 +842,8 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                                 <Icon name="robot" class="text-2xs text-link" />
                                                 <span class="@max-md:hidden">{{ t(`chat.chatPane.agent`) }}</span>
                                             </button>
+
+                                            <ComposerFreshPill :fresh="fresh" :steered="steered" :plain="plainWords" />
 
                                             <!-- Whether its finished work lands by itself: this chat's own answer, or a home's, which is said and not pressed. -->
                                             <ComposerLandPill

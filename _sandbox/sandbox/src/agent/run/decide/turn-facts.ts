@@ -149,9 +149,9 @@ const manifests = (
     runtime: TurnRuntime,
 ) => {
     const { capabilities, conversationTurns } = runtime;
-    // A home's session opened fresh (home-rollover.ts), seeded from the record rather than resumed: the notes its old
-    // session carried are not in this one, so they ride again.
-    const homeFresh = entry?.identity.home === true && context.base.spec.sessionId === undefined;
+    // A session opened fresh, a home's (home-rollover.ts) or one the message asked for (`startFresh`), seeded from the
+    // record rather than resumed: the notes its old session carried are not in this one, so they ride again.
+    const openedFresh = context.base.spec.sessionId === undefined && (entry?.identity.home === true || input.startFresh === true);
     return Promise.all([
         // What the owner installed, not the role-filtered record, which answers what a runtime can do instead.
         services.perf.track("turn.plan.capabilities", {}, () => services.capabilities.list()),
@@ -174,15 +174,15 @@ const manifests = (
                   ),
               )
             : Promise.resolve(undefined),
-        services.perf.track("turn.plan.context", {}, () => contextNoteIfDue(services, input, entry, conversationTurns, homeFresh)),
+        services.perf.track("turn.plan.context", {}, () => contextNoteIfDue(services, input, entry, conversationTurns, openedFresh)),
         // Every turn, never cached: a check the owner switched off this morning must not keep running.
         services.perf.track("turn.plan.repo-checks", {}, () => repoCheckRules(services)),
         // After the checkout is composed, which is what says whether a fresh session was cut from its origin's work.
         entry?.identity.fresh === undefined
             ? Promise.resolve(undefined)
-            : services.perf.track("turn.plan.fresh", {}, () => freshFactsIfAny(services, input.conversationId, entry, conversationTurns)),
+            : services.perf.track("turn.plan.fresh", {}, () => freshFactsIfAny(services, input.conversationId, entry, conversationTurns, openedFresh)),
         entry?.identity.home === true
-            ? services.perf.track("turn.plan.home", {}, () => homeNoteIfDue(services, entry, conversationTurns, homeFresh))
+            ? services.perf.track("turn.plan.home", {}, () => homeNoteIfDue(services, entry, conversationTurns, openedFresh))
             : Promise.resolve(undefined),
     ]);
 };

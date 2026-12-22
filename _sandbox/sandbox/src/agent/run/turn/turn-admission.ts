@@ -196,9 +196,12 @@ const turnOf = (services: Services, batch: readonly QueuedItem[]): Turn => {
     const attachments = batch.flatMap((item) => item.turn.attachments ?? []);
     const mentions = [...new Set(batch.flatMap((item) => item.turn.mentions ?? []))].filter((path) => !attachments.includes(path));
     const editorContext = batch.find((item) => item.turn.editorContext !== undefined)?.turn.editorContext;
-    const session = sessionFor(services, { ...routing, sessionId: asked });
+    // Asked of any of them, the turn that answers them all starts fresh: a later message left the switch as it was found.
+    const fresh = batch.some((item) => item.turn.startFresh === true) ? ({ startFresh: true } as const) : {};
+    const session = sessionFor(services, { ...routing, ...fresh, sessionId: asked });
     return {
         ...routing,
+        ...fresh,
         prompt: batch
             .map((item) => item.turn.prompt)
             .filter((text) => text.length > 0)

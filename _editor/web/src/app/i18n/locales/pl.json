@@ -5683,6 +5683,11 @@
             "spentOf": "{spent} $ z {cap} $",
             "savedAs": "Zapisane jako"
         },
+        "composerFreshPill": {
+            "label": "Zacznij od nowa",
+            "leaves": "Zostawia",
+            "note": "Czat zostaje; agent zaczyna od ostatnich wiadomości"
+        },
         "composerLandPill": {
             "landsCommits": "Scala i commituje",
             "asksMaintainer": "Prosi opiekuna",

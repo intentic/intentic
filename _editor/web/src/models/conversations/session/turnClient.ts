@@ -18,8 +18,9 @@ import { TurnOutbox, unsentOf } from "./turnOutbox";
 import { SendingList } from "./sendingWords";
 import { messageRequestBody } from "../run/messageRequest";
 import type { AgentStatusEntry, FileDraftView, PageDraftView } from "./turnLiveState";
-import { bookContinue, chipOf, heldRouting, newerQueue, queueRefusal, repeatsNudge, takeBackInto, withBooked } from "./queueCalls";
+import { bookContinue, heldRouting, newerQueue, queueRefusal, repeatsNudge, takeBackInto, withBooked } from "./queueCalls";
 import { accountIntent, type SessionRef, type TurnSettings, turnRequestBody } from "../run/turnRequest";
+import { LeavingWords } from "../drafts/leavingWords";
 import type { TurnBooking } from "../drafts/sendLater";
 import { bookingOfMessage, holdOfQueue, perMessage, unbookedOf } from "../drafts/bookings";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
@@ -120,9 +121,8 @@ export class TurnClient {
     // Whoever waits for the live turn to settle (afterEnding), told by endTurn.
     private settleWaiters: (() => void)[] = [];
 
-    // Words handed back to the composer after a send nobody answered, with the id they went out under: sent again
-    // unchanged they keep it, so a daemon that took them after all answers the resend rather than delivering it twice.
-    private unanswered: { readonly id: string; readonly text: string } | undefined;
+    // The composer's words as they leave, and as they come back where the daemon never took them (leavingWords.ts).
+    private readonly words: LeavingWords;
 
     // In-flight reattach probes (see reattach), every one aborted by a send so none races the same run. A set, not one
     // slot: two probes can be in flight at once (a hydration and a failure's re-probe), and a single slot overwritten by
@@ -154,6 +154,7 @@ export class TurnClient {
     private unmoved: string | undefined;
 
     constructor(private readonly host: TurnHost) {
+        this.words = new LeavingWords(host);
         this.outbox = new TurnOutbox({
             // Read when used: the conversation makes its transcript after its turn client.
             get transcript() {
@@ -161,7 +162,7 @@ export class TurnClient {
             },
             post: (body) => this.post(body, new AbortController().signal),
             answered: (entry, receipt, bubble) => this.answered(entry, receipt, bubble),
-            giveBack: (sent, messageId) => this.giveBack(sent, messageId),
+            giveBack: (sent, messageId) => this.words.giveBack(sent, messageId),
         });
         this.sending = new SendingList({
             queue: host.queue,
@@ -234,8 +235,8 @@ export class TurnClient {
         if (this.outbox.entries.value.length > 0) {
             this.sending.end(sending);
             this.nameAfter(trimmed, attachments);
-            const sent = { text: trimmed, attachments };
-            this.outbox.keep(unsentOf(messageRequestBody(this.host, { ...sent, messageId: this.messageIdFor(trimmed), editorContext }), sent), undefined);
+            const sent = { text: trimmed, attachments, startFresh: this.words.takeFresh() };
+            this.outbox.keep(unsentOf(messageRequestBody(this.host, { ...sent, messageId: this.words.idFor(trimmed), editorContext }), sent), undefined);
             await this.outbox.flush();
             return;
         }
@@ -382,22 +383,6 @@ export class TurnClient {
         }
     }
 
-    // The id a message goes out under: the one it was sent with before, when these are the same words handed back unanswered.
-    private messageIdFor(text: string): string {
-        const earlier = this.unanswered?.text === text ? this.unanswered.id : undefined;
-        this.unanswered = undefined;
-        return earlier ?? uuid();
-    }
-
-    // Words the daemon never took go back where they were typed, ahead of anything typed since, under the id they went
-    // out with (see `unanswered`).
-    private giveBack(sent: SentMessage, messageId: string): void {
-        const { draft, attachments } = this.host;
-        draft.value = draft.value.trim() === `` ? sent.text : `${sent.text}\n\n${draft.value}`;
-        attachments.value = [...sent.attachments.map(chipOf), ...attachments.value];
-        this.unanswered = { id: messageId, text: draft.value.trim() };
-    }
-
     // One message to the daemon, sent again under the same id while no answer comes back. A refusal is an answer; a
     // Stop or a closed tab ends the tries.
     private post(body: ProcedureInput<`agent.run`>, signal: AbortSignal): Promise<MessageReceipt | SandboxHttpError> {
@@ -409,7 +394,7 @@ export class TurnClient {
         if (bubble !== undefined) {
             this.host.transcript.dropLocal(bubble);
         }
-        this.giveBack(sent, messageId);
+        this.words.giveBack(sent, messageId);
         // In the reader's language where the refusal is one this build knows (a turn already running), else as said.
         this.host.error.value = t(`chat.sandboxNotice.refusedBack`, { reason: refusalWords(refusal.message) });
         // Once per refused turn, so a repeating door refusal is visible in analytics. `via` tells it from a refusal that
@@ -434,14 +419,16 @@ export class TurnClient {
         // A fork names its origin on its first turn; consumed on the daemon's ack, so a refused send can retry cleanly.
         const forkOf = host.pendingForkOf.value;
         this.nameAfter(text, attachments);
-        // This window's own copy of the words, for a refusal to hand back.
-        const sent: SentMessage = { text, attachments };
+        // This window's own copy of the words, for a refusal to hand back. The reader's Start fresh is for words of their own,
+        // so an errand this window composed leaves it for the next one.
+        const startFresh = errand === undefined ? this.words.takeFresh() : undefined;
+        const sent: SentMessage = { text, attachments, startFresh };
         // Everything but the run, which the daemon only names in the ack below.
         const turn: Omit<TurnContext, "run"> = { sent, provider: settings.agent, account: settings.account, harness: settings.harness };
-        const messageId = host.transcript.nameSent(userMessageId, this.messageIdFor(text));
+        const messageId = host.transcript.nameSent(userMessageId, this.words.idFor(text));
         this.message = messageId;
         let elsewhere: LeftTo | undefined;
-        const body = messageRequestBody(this.host, { text, attachments, messageId, editorContext }, { opened: { settings, session }, forkOf, errand });
+        const body = messageRequestBody(this.host, { ...sent, messageId, editorContext }, { opened: { settings, session }, forkOf, errand });
         try {
             const receipt = await this.post(body, controller.signal);
             if (receipt instanceof SandboxHttpError) {
@@ -515,12 +502,12 @@ export class TurnClient {
         const { host } = this;
         const settings = host.selection.turnSettings();
         const attachmentPaths = attachments.map((file) => file.path);
-        const messageId = this.messageIdFor(text);
+        const messageId = this.words.idFor(text);
         this.sending.named(sending, messageId);
-        const sent: SentMessage = { text, attachments };
+        const sent: SentMessage = { text, attachments, startFresh: this.words.takeFresh() };
         // A booked fork names its origin, copied when it runs (turn-transcript.ts, once); kept, so a send meanwhile carries it.
         const forkOf = booking === undefined ? undefined : host.pendingForkOf.value;
-        const body = messageRequestBody(this.host, { text, attachments, messageId, editorContext }, { booking, forkOf });
+        const body = messageRequestBody(this.host, { ...sent, messageId, editorContext }, { booking, forkOf });
         try {
             const receipt = await this.post(body, new AbortController().signal);
             if (receipt instanceof SandboxHttpError) {
@@ -558,7 +545,7 @@ export class TurnClient {
                 return;
             }
             this.host.transcript.dropLocal(bubble);
-            this.giveBack(sent, unsent.messageId);
+            this.words.giveBack(sent, unsent.messageId);
             this.host.error.value = null;
             return;
         }

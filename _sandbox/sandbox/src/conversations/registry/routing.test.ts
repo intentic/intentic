@@ -71,6 +71,11 @@ describe("the session a turn continues", () => {
         expect(sessionFor(recorded(profile, undefined), { conversationId: "c1", sessionId: "sess-sent" })).toBeUndefined();
     });
 
+    it("is none for a message that asks for a fresh one, though the runtime could resume it", () => {
+        expect(sessionFor(held, { conversationId: "c1", startFresh: true })).toBeUndefined();
+        expect(sessionFor(held, { conversationId: "c1", startFresh: true, sessionId: "sess-held" })).toBeUndefined();
+    });
+
     it("is the one a sender names only for a conversation not on record yet, such as a past session resumed from the history menu", () => {
         expect(sessionFor(held, { conversationId: "c2", sessionId: "sess-past" })).toBe("sess-past");
         expect(sessionFor(held, { conversationId: "c2" })).toBeUndefined();

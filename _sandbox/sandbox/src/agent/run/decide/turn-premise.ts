@@ -121,9 +121,12 @@ export const notesDue = (turns: number, sessionId: string | undefined, entry: Co
     sessionId === undefined || compactedSinceLastTurn(entry, turns);
 
 // Said once on the opening message, and again after a compaction summarizes away the history that held it. `>=`
-// inside compactedSinceLastTurn, since the turn after the one a compaction is filed under is the one that owes it.
+// inside compactedSinceLastTurn, since the turn after the one a compaction is filed under is the one that owes it. A
+// message that starts its conversation fresh (`startFresh`) leaves that history behind the same way.
 const landingChecksDue = (input: AgentTurn, entry: ConversationEntry | undefined, turns: number): boolean =>
-    (turns === 0 && input.forkOf === undefined) || compactedSinceLastTurn(entry, turns);
+    (turns === 0 && input.forkOf === undefined) ||
+    (input.startFresh === true && input.sessionId === undefined) ||
+    compactedSinceLastTurn(entry, turns);
 
 // Native Claude on the Claude Code loop: the one serving that both runs the CLI's tool search and is known to answer its
 // beta. A translator or minted endpoint wears Anthropic's wire over a vendor that may not.

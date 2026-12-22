@@ -68,7 +68,7 @@ import { sessionToResume, handoffOf, attachmentsOf } from "./turn/turn-preflight
 import { trimDelivery, type ColdTrimBasis } from "./turn/cold-trim.js";
 import { carriedOffOf, keptHandoffOf, type Replaced, replaceHeld, withUnsentWords } from "./turn/holds/handoff-way.js";
 import { withProfileLoop } from "./decide/turn-loop.js";
-import { continuationInput, continuationOf, continuationTrim, type HomeContinuation, homeContinuationOf } from "./turn/holds/turn-continuation.js";
+import { continuationInput, continuationOf, continuationTrim, type FreshContinuation, freshContinuationOf } from "./turn/holds/turn-continuation.js";
 import { planTurn, type TurnPlan, type TurnExperimentStamps } from "./turn/turn-plan.js";
 import { classifyFailure, type ErrorFrame, type FailureContext, type FailureQueries, remintFor } from "./frames/classify-failure.js";
 import { codedFailure, refusalFrame } from "./frames/error-frames.js";
@@ -496,7 +496,7 @@ interface Preflight {
     readonly handoffNotes: readonly TurnNote[];
     // How a spent allowance's held turn continued, where a person had a choice of ways (agent/providers/limit-handoff.ts).
     readonly handedOff: HandedOff | undefined;
-    // How a home conversation went on in a fresh session instead of its old one (conversations/home/home-rollover.ts).
+    // How the conversation went on in a fresh session instead of its old one (holds/turn-continuation.ts).
     readonly freshStart: FreshStart | undefined;
     // How many of the conversation's layers its placement set aside to come up (layer-repair.ts), for the chat's notice.
     readonly repaired: number | undefined;
@@ -515,7 +515,7 @@ const preflight = async (
     clock: PreflightClock,
     coldTrimBasis: ColdTrimBasis | undefined,
     replaced: Replaced,
-    rollover: HomeContinuation | undefined,
+    rollover: FreshContinuation | undefined,
 ): Promise<Preflight | { readonly refused: string } | SetupRefusal> => {
     const { held, way } = replaced;
     // The apps' state as the turn found it, snapshotted while the rest of the setup runs (app-state/app-state.ts).
@@ -556,7 +556,7 @@ const preflight = async (
                   return [];
               });
     const settings = await services.perf.track("turn.plan.settings", {}, () => services.sandboxSettings.get());
-    // A trimmed hand-off resumes a copy of the session; a summary or a home starting fresh opens a fresh one instead.
+    // A trimmed hand-off resumes a copy of the session; a summary or a fresh start opens a fresh one instead.
     const trim = await continuationTrim(services, input, settings, held, coldTrimBasis, way, rollover);
     const turnInput = continuationInput(trim.turn, way, rollover);
     // Asks the runtime's store whether it still holds the named session: a session id is a claim, not a fact.
@@ -697,8 +697,8 @@ async function* prepareTurn(
 ): AsyncGenerator<AgentEvent, PreparedTurn | undefined> {
     const clock = preflightClock();
     const replaced = replaceHeld(services, input);
-    // A home grown past its budget starts fresh rather than re-reading its whole session (home/home-rollover.ts).
-    const rollover = await homeContinuationOf(services, input, coldTrimBasis, replaced.way !== undefined);
+    // A home grown past its budget, or a message that asks, starts fresh rather than re-reading its whole session.
+    const rollover = await freshContinuationOf(services, input, coldTrimBasis, replaced.way !== undefined);
     // A summary hand-off asks a model before the turn's own does, which takes a while on a long conversation: said.
     const summarizing = replaced.way === "summary" || rollover?.summarize === true;
     if (summarizing) {

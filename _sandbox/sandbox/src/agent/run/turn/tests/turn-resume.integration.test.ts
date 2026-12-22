@@ -1068,6 +1068,22 @@ test("an interrupted chat turn is re-run under the restart note, on the session 
     expect(inputs[0]?.sessionId).toBe("s-partial");
 });
 
+// The composer's Start fresh is spent once its turn has a session of its own: asked again by the re-run, it would leave
+// that session, and the work in it, for another. A turn cut before any session opened still owes it.
+test("a re-run asks for a fresh session again only where the cut turn never opened one", async () => {
+    const services = await journalServices(mkdtempSync(join(tmpdir(), "restart-")));
+    const asked = (id: string) => ({ ...journalled(id).turn, startFresh: true as const });
+    await services.turnJournal.recordTurn(journalled("rs-fresh-open", { sessionId: "s-partial", turn: asked("rs-fresh-open") }));
+    await services.turnJournal.recordTurn(journalled("rs-fresh-owed", { turn: asked("rs-fresh-owed") }));
+    const inputs: AgentTurn[] = [];
+    await resumeInterruptedTurns(drivenBy(services, heldWake(inputs)), BOOT_AT);
+
+    await waitFor(() => expect(inputs).toHaveLength(2), SETTLES);
+    const by = new Map(inputs.map((input) => [input.conversationId, [input.sessionId, input.startFresh]]));
+    expect(by.get("rs-fresh-open")).toEqual(["s-partial", undefined]);
+    expect(by.get("rs-fresh-owed")).toEqual([undefined, true]);
+});
+
 // The re-run used to learn only that the sandbox restarted, and went looking for dev servers and /tmp files the restart
 // had taken: it is now told what the restart cost it, after the note every reader recognises.
 test("a cut turn's re-run is told what the restart cost it, and its words still come back out whole", async () => {

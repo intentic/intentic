@@ -1,4 +1,4 @@
-import { freshStartLine, freshStartNotice, type HandoffMode, handedOffLine, handedOffNotice, suggestHandoff } from "./handoff.js";
+import { freshPaysAt, freshStartLine, freshStartNotice, type HandoffMode, handedOffLine, handedOffNotice, suggestHandoff } from "./handoff.js";
 
 const THRESHOLDS = { carryUnder: 150_000, summaryOver: 700_000 };
 const all = (): boolean => true;
@@ -38,6 +38,16 @@ describe("handedOffLine", () => {
     it("says plainly when the way picked could not be built", () => {
         expect(handedOffLine({ mode: "trim", fellBack: true })).toBe("Couldn't trim the session, so it was carried whole.");
         expect(handedOffNotice({ mode: "summary", fellBack: true })).toStrictEqual({ code: "handedOff", params: { mode: "summary", fellBack: true } });
+    });
+});
+
+describe("when a fresh session pays", () => {
+    it("is at once past 150k tokens, only once the cache is gone past 100k, and not under that", () => {
+        expect([99_999, 100_000, 149_999, 150_000, 480_000].map(freshPaysAt)).toEqual([undefined, "cold", "cold", "now", "now"]);
+    });
+
+    it("is not said of a context nothing measured", () => {
+        expect(freshPaysAt(undefined)).toBeUndefined();
     });
 });
 

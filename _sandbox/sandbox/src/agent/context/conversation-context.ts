@@ -160,7 +160,7 @@ export const ensureComposedWorktree = async (
 };
 
 // Builds the note only for turns that owe it: the opening turn and the one after a compaction, when history can't carry
-// it, and a home's fresh session (`fresh`, home-rollover.ts), which opens with none of it. Reads the just-recorded
+// it, and a conversation started fresh (`fresh`, turn-continuation.ts), which opens with none of it. Reads the just-recorded
 // composition, so the note matches the tree the turn opens on.
 export const contextNoteIfDue = (
     services: Pick<Services, "agents" | "workspace" | "roles" | "areas">,

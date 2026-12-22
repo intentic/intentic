@@ -26,6 +26,7 @@ export type TurnHost = Pick<
     | "attachments"
     | "queue"
     | "sendLater"
+    | "startFresh"
     | "autoLandDraft"
     | "privateDraft"
 >;

@@ -18,8 +18,9 @@ import type { RoutedTurn } from "../../seams/turn-starter.js";
 // The fresh session opens with a summary a smaller model wrote, where one is set for hand-off summaries (the turn's
 // agent/run/turn/holds/turn-continuation.ts asks, and limit-handoff.ts summaryNote writes it with the instructions below), the newest part of the conversation word for word
 // (runtime-history.ts), where the work stands (the hand-off's own state note), the subagents it started and what each
-// holds (homeWorkNote), and its home policy again (home-policy.ts homeNoteIfDue reads the session being fresh). Its
-// transcript keeps every row; a `fresh_start` row says where the model's memory starts over.
+// holds (startedWorkNote), and its home policy again (home-policy.ts homeNoteIfDue reads the session being fresh). Its
+// transcript keeps every row; a `fresh_start` row says where the model's memory starts over. Any other conversation goes on
+// the same way, only never by itself: where its person's message asks (`startFresh`, turn-continuation.ts).
 
 // The cache clock's own margin, as the cold trim reads it (cold-trim.ts): an expiry edge kept whole.
 const COLD_MARGIN_MS = 30_000;
@@ -59,8 +60,8 @@ export const homeRolloverOf = (basis: RolloverBasis): FreshStartWhy | undefined 
     return basis.contextTokens >= basis.budget / 2 && cold(basis.promptCache, basis.now) ? "cold" : undefined;
 };
 
-/** A home turn's fresh start, as the turn's preflight carries it out. */
-export interface HomeRollover {
+/** A turn's fresh start, as its preflight carries it out: a home's, or the one a message to any conversation asked for. */
+export interface Rollover {
     readonly why: FreshStartWhy;
     // The context the old session had grown to, where a turn measured it.
     readonly from: number | undefined;
@@ -75,7 +76,7 @@ export const homeRolloverFor = async (
     input: RoutedTurn,
     basis: { readonly contextTokens: number | undefined; readonly promptCache: RolloverBasis["promptCache"] } | undefined,
     handedOff: boolean,
-): Promise<HomeRollover | undefined> => {
+): Promise<Rollover | undefined> => {
     if (handedOff) {
         return undefined;
     }
@@ -119,9 +120,9 @@ Write these sections, dense and specific (exact paths, names, ids, numbers, and 
 
 Output only the summary.`;
 
-export const HOME_WORK_NOTE_TITLE = "Your subagents and where their work stands";
+export const STARTED_WORK_NOTE_TITLE = "Your subagents and where their work stands";
 
-// How many of a home's subagents the note names, newest first: the work in hand, not its history.
+// How many of its subagents the note names, newest first: the work in hand, not its history.
 const WORK_NOTE_KEPT = 30;
 
 const stageWords = (status: AgentSummary["status"]): string => {
@@ -149,13 +150,13 @@ const stageWords = (status: AgentSummary["status"]): string => {
 const kindWords = (agent: AgentSummary): string => (agent.fresh === undefined ? "" : agent.fresh.kind === "review" ? " (review)" : agent.fresh.kind === "test" ? " (test)" : "");
 
 /**
- * The subagents a home started, and where each one's work stands: what a fresh session cannot remember starting, and
+ * The subagents a conversation started, and where each one's work stands: what a fresh session cannot remember starting, and
  * acts on by id. Undefined when it started none, or none is still on the board.
  */
-export const homeWorkNote = (services: Pick<Services, "agents">, homeId: string): TurnNote | undefined => {
+export const startedWorkNote = (services: Pick<Services, "agents">, conversationId: string): TurnNote | undefined => {
     const started = services.agents
         .list()
-        .filter((agent) => agent.archivedAt === undefined && (parentOfActor(agent.startedBy) === homeId || agent.fresh?.by === homeId))
+        .filter((agent) => agent.archivedAt === undefined && (parentOfActor(agent.startedBy) === conversationId || agent.fresh?.by === conversationId))
         .toSorted((left, right) => right.updatedAt - left.updatedAt)
         .slice(0, WORK_NOTE_KEPT);
     if (started.length === 0) {
@@ -163,7 +164,7 @@ export const homeWorkNote = (services: Pick<Services, "agents">, homeId: string)
     }
     const lines = started.map((agent) => `- ${agent.id}${kindWords(agent)} · ${agent.title ?? "untitled"} · ${stageWords(agent.status)}`);
     return {
-        title: HOME_WORK_NOTE_TITLE,
+        title: STARTED_WORK_NOTE_TITLE,
         text: `This session opened fresh, so the subagents you started earlier are listed here rather than remembered, newest first. Act on them by id as before (wait, send, answer, merge).\n${lines.join("\n")}`,
     };
 };

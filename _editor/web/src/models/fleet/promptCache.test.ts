@@ -1,4 +1,14 @@
-import { cacheCooling, cacheWarm, type CacheStanding, warmBandAt, warmChoices, warmMark, warmOffer, warmRefreshTimes } from "./promptCache";
+import {
+    cacheCooling,
+    cacheWarm,
+    type CacheStanding,
+    freshPaysNow,
+    warmBandAt,
+    warmChoices,
+    warmMark,
+    warmOffer,
+    warmRefreshTimes,
+} from "./promptCache";
 
 // No mocks: promptCache is a pure-function leaf over agentStatus, like the projections it sits beside.
 const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
@@ -94,6 +104,36 @@ describe("cacheWarm", () => {
 });
 
 // A press is only offered where the daemon said it can keep the conversation, and only while there is a cache to keep.
+describe("freshPaysNow", () => {
+    const card = (over: Partial<Parameters<typeof freshPaysNow>[0] & object> = {}) => ({
+        ...agent({ status: `ready`, attention: none }),
+        updatedAt: NOW - 5 * MINUTE,
+        ...over,
+    });
+    const COLD = { at: NOW - 2 * HOUR, ttlMs: HOUR };
+
+    it("holds at once for a large conversation, warm or cold", () => {
+        expect(freshPaysNow(card({ freshPays: `now` }), NOW)).toBe(true);
+        expect(freshPaysNow(card({ freshPays: `now`, promptCache: COLD }), NOW)).toBe(true);
+    });
+
+    it("holds for a middling one only once its cache is gone", () => {
+        expect(freshPaysNow(card({ freshPays: `cold` }), NOW)).toBe(false);
+        expect(freshPaysNow(card({ freshPays: `cold`, promptCache: COLD }), NOW)).toBe(true);
+    });
+
+    it("reads a cache nobody kept a clock for as cold only after the longest one lives", () => {
+        expect(freshPaysNow(card({ freshPays: `cold`, promptCache: undefined }), NOW)).toBe(false);
+        expect(freshPaysNow(card({ freshPays: `cold`, promptCache: undefined, updatedAt: NOW - 2 * HOUR }), NOW)).toBe(true);
+    });
+
+    it("never holds for a small one, an older sandbox's card, one mid-turn, or no card at all", () => {
+        expect(freshPaysNow(card(), NOW)).toBe(false);
+        expect(freshPaysNow(card({ freshPays: `now`, status: `running` }), NOW)).toBe(false);
+        expect(freshPaysNow(undefined, NOW)).toBe(false);
+    });
+});
+
 describe("warmOffer", () => {
     it("needs a keepable cache that is still alive, with somewhere left to reach", () => {
         const keepable = { at: NOW - 5 * MINUTE, ttlMs: HOUR, rollsAt: NOW + 10 * HOUR, keepableUntil: NOW + 8 * HOUR };

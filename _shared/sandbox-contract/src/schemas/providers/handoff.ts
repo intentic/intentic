@@ -71,6 +71,43 @@ export const HANDOFF_SUMMARY_OVER = 700_000;
 // ending at 100-150k cost about $1 on average there against about $9 for one ending at 300-500k.
 export const HOME_FRESH_OVER = 150_000;
 
+// How large an ordinary conversation's context must be before going on in a fresh session of it pays, which its composer
+// then offers (agent.ts `startFresh`). A fresh session forgets what the old one learned and spends calls finding it again,
+// about 19 at the median across 74 follow-up conversations opened here for exactly this (2026-12, 45 days), and wins that
+// back on every later call, which re-reads less. Counted in calls: with the cache warm, 150k tokens are won back in about
+// 28, a turn's worth, and 100k only in about 70; with it cold, where resuming writes the whole context again anyway, 100k
+// in about 14 and 150k in about 3.
+const FRESH_PAYS_OVER = 150_000;
+const FRESH_PAYS_COLD_OVER = 100_000;
+const FRESH_PAYS = ["now", "cold"] as const;
+// The daemon's word, on a conversation's card, that a message there may ask for a fresh session (StartFreshSchema below),
+// and when that is worth offering. Judged there rather than in the browser off `contextTokens`, so an older sandbox, which
+// would ignore the ask, is never offered it, and neither is one the ask does not reach (a home, which starts fresh by
+// itself, or one running on another machine).
+export const FreshPaysSchema = z
+    .enum(FRESH_PAYS)
+    .describe(
+        "Whether its next message would be cheaper in a fresh session of the same conversation (`startFresh` on the turn): `now` when its context is large enough that re-reading it on every call costs more than starting over, `cold` when that is only true once its prompt cache has expired (`promptCache`). Absent where starting fresh would not pay, for a home conversation (it starts fresh by itself) and for one running on another machine.",
+    );
+export type FreshPays = z.infer<typeof FreshPaysSchema>;
+
+/** When a session holding `tokens` of context is worth leaving for a fresh one: at once, only with its cache gone, or not. */
+export const freshPaysAt = (tokens: number | undefined): FreshPays | undefined => {
+    if (tokens === undefined || tokens < FRESH_PAYS_COLD_OVER) {
+        return undefined;
+    }
+    return tokens >= FRESH_PAYS_OVER ? "now" : "cold";
+};
+
+// The composer's Start fresh, on one message (agent.ts `startFresh`): the chat, its card and its branch stay, only the
+// model's memory of it starts over. Said rather than left to a missing `sessionId`, which the daemon does not read
+// (registry/routing.ts sessionFor). A daemon that never sends `freshPays` ignores this.
+export const StartFreshSchema = z
+    .literal(true)
+    .describe(
+        "Answer this message in a fresh session of the same conversation: every message stays in the chat, but the model starts from a summary or the latest messages and where the work stands instead of re-reading all of it. Worth it on a conversation whose `freshPays` says so. Ignored by a conversation with no session to leave, and by a message said into a turn already running.",
+    );
+
 // The sandbox's suggestion for a session of `tokens` context: carry a small one (trimming saves little), trim the
 // middle band (keeps almost everything at a fraction of the read), summarise a very large one (a trimmed copy still
 // holds every message and tool call, which past ~700k is itself large). Falls to whatever is available.
@@ -144,7 +181,8 @@ export const handedOffLine = (event: HandedOff): string => {
 // prompt cache already cold, its next turn opens a fresh session: a summary where a model is set for hand-off summaries,
 // the newest part of the conversation word for word, its subagents and what they hold, and its home policy again. Its
 // person may also start one fresh by hand, or clear its history. The chat itself keeps every row; only what the model
-// re-reads starts over.
+// re-reads starts over. Any other conversation starts fresh only where a message asks it to (`startFresh`), and is told
+// the same way: why `asked`.
 export const FRESH_START_WHYS = ["budget", "cold", "asked", "cleared"] as const;
 export const FreshStartWhySchema = z.enum(FRESH_START_WHYS);
 export type FreshStartWhy = z.infer<typeof FreshStartWhySchema>;

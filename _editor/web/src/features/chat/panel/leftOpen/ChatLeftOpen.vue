@@ -17,20 +17,20 @@ import { focusComposer } from "../../../../models/conversations/tabs/useChat-tab
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import ChatDockRow from "../dock/ChatDockRow.vue";
+import { carryInto } from "./carryOn";
 import { type LeftOpenGroup, leftOpenLine } from "./leftOpenLine";
 import { useRolloutsOnLanded } from "./rolloutHome";
 
 // A CLOSING'S "STILL OPEN" PART, KEPT WHERE THE NEXT MESSAGE IS WRITTEN. The sandbox reads it off the turn's own reply
 // and sorts it (the daemon's conversations/left-open/), so it stays here after the reply has scrolled away, and the
-// card stays out of Finished, until each item is carried on or set aside. Carrying one on puts it in the composer
-// rather than sending it: the reader's own words go with it, and the send keeps every rule a send has.
+// card stays out of Finished, until each item is carried on (into the composer, carryOn.ts) or set aside.
 //
 // ONE LINE, NOT A LIST. Drawn whole it stood 220px over the composer at five items and 330 at eight, right under the
 // reply that had just said the same things. So it folds to its count by kind ("3 for you · 2 to roll out") and opens on
 // a press; one item is the line itself. Rollouts are said by the Landed line while it is up (rolloutHome.ts).
 
 const t = useT();
-const { conversation, streaming, draft } = usePaneView();
+const { conversation, streaming } = usePaneView();
 const { agentById, setAsideLeftOpen } = useAgents();
 const { reachable } = useSandbox();
 const rolloutsOnLanded = useRolloutsOnLanded();
@@ -59,8 +59,7 @@ const toggle = (): void => {
 };
 
 const carryOn = (items: readonly LeftOpenItem[]): void => {
-    const listed = items.length === 1 ? (items[0]?.text ?? ``) : items.map((item) => `- ${item.text}`).join(`\n`);
-    draft.value = draft.value.trim() === `` ? t(`chat.chatLeftOpen.carryOnWith`, { items: listed }) : `${draft.value}\n\n${listed}`;
+    carryInto(conversation.value, items, agent.value, Date.now());
     focusComposer();
 };
 

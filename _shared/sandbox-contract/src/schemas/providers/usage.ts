@@ -206,8 +206,9 @@ export const UsageTurnSchema = z.object({
     // Assigned on cold-eligible follow-ups only, including controls; cleared results only when a copy was resumed.
     coldTrimArm: z.boolean().optional(),
     coldTrimmed: z.number().int().min(0).optional(),
-    // A home conversation's turn that opened a fresh session rather than resuming its old one, and why (handoff.ts
-    // FreshStartSchema). Absent on every other turn, a home's included. What `bench:home` reads the rollover's cost off.
+    // A turn that opened a fresh session of its conversation rather than resuming its old one, and why (handoff.ts
+    // FreshStartSchema): a home's by any of the reasons, any other conversation's only `asked` (2026-12-22), under the name
+    // it had when only a home could. Absent on every other turn. What `bench:home` reads the rollover's cost off.
     homeFresh: FreshStartWhySchema.optional(),
     // Zero-based turn count in its conversation; 0 marks the opening turn. Absent means unmeasured.
     turnIndex: z.number().optional(),

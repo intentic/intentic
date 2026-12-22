@@ -22,6 +22,8 @@ export const ATTACH_SILENCE_MS = 30_000;
 export interface SentMessage {
     readonly text: string;
     readonly attachments: readonly ChatAttachment[];
+    // They asked for a fresh session (Conversation.startFresh), which handed back they ask for again.
+    readonly startFresh?: true | undefined;
 }
 
 // One in-flight turn's streaming context: which run's rows render under which attribution, captured onto the

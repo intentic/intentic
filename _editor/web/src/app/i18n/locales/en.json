@@ -5683,6 +5683,11 @@
             "spentOf": "${spent} of ${cap}",
             "savedAs": "Saved as"
         },
+        "composerFreshPill": {
+            "label": "Start fresh",
+            "leaves": "Leaves behind",
+            "note": "The chat stays; the agent starts from its latest messages"
+        },
         "composerLandPill": {
             "landsCommits": "Lands & commits",
             "asksMaintainer": "Asks a maintainer",

@@ -124,5 +124,7 @@ describe("a fresh session's turn facts", () => {
         expect(await freshFactsIfAny(deps(ORIGIN, fresh), "review-1", fresh, 0)).toEqual({ note: expect.objectContaining({ title: "The work this session started from" }) });
         expect(await freshFactsIfAny(deps(ORIGIN, fresh), "review-1", fresh, 2)).toEqual({});
         expect(await freshFactsIfAny(deps(ORIGIN, fresh), "review-1", { ...fresh, compactedTurn: 1 }, 2)).toHaveProperty("note");
+        // Started fresh by its person, its new session holds none of what the first one was told.
+        expect(await freshFactsIfAny(deps(ORIGIN, fresh), "review-1", fresh, 2, true)).toHaveProperty("note");
     });
 });

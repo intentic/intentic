@@ -10,7 +10,8 @@ import { FROM_BRANCHES_DESCRIPTION } from "./conversation-links.js";
 import { RepoBranchSchema } from "./shared.js";
 import { LoopStateSchema } from "./loops.js";
 import { LimitPolicySchema, MemoryKillPolicySchema, RetryPolicySchema, RoomPolicySchema, TurnBreakPolicySchema, TurnBreakSchema } from "./turn-break.js";
-import { KeepWarmSchema } from "./keep-warm.js";
+import { KeepWarmSchema, PromptCacheSchema } from "./keep-warm.js";
+import { FreshPaysSchema } from "./providers/handoff.js";
 import { proceedOverride } from "./proceed-without-asking.js";
 import { autoApproveMark } from "./auto-approve.js";
 import { AgentNeedSchema } from "./needs.js";
@@ -508,30 +509,13 @@ export const AgentSummarySchema = z.object({
     outputTokens: z.number().optional().describe("Tokens received."),
     contextTokens: z.number().optional().describe("How much of the window the conversation currently fills."),
     contextWindow: z.number().optional().describe("How large that window is."),
+    freshPays: FreshPaysSchema.optional(),
     // The pair travels whole or not at all: an instant with no lifetime, or a lifetime with no instant, names no
     // deadline. Absent for every provider whose prompt-cache TTL the daemon cannot ground in a measurement or a
     // documented rule (prompt-cache.ts), which is most of them.
-    promptCache: z
-        .object({
-            at: z.number().describe("When its last request touched the provider's prompt cache, in milliseconds."),
-            ttlMs: z.number().describe("How long that entry lives from `at`, in milliseconds."),
-            rollsAt: z
-                .number()
-                .optional()
-                .describe(
-                    "When the date written into the agent's prompt next changes, in milliseconds (midnight where the agent runs). Past it the next turn sends a different prompt, so nothing kept before it is read again.",
-                ),
-            keepableUntil: z
-                .number()
-                .optional()
-                .describe(
-                    "Present when this sandbox can keep this cache warm (its provider can replay the last turn's prefix): the furthest instant a hold can reach, in milliseconds, where refreshing would cost more than the cold resume it saves or the date in the prompt changes, whichever comes first.",
-                ),
-        })
-        .optional()
-        .describe(
-            "When this conversation's prompt cache was last kept alive and how long it lasts, which together say when picking the conversation up stops being cheap. Absent when the provider publishes nothing to ground it on.",
-        ),
+    promptCache: PromptCacheSchema.optional().describe(
+        "When this conversation's prompt cache was last kept alive and how long it lasts, which together say when picking the conversation up stops being cheap. Absent when the provider publishes nothing to ground it on.",
+    ),
     keepWarm: KeepWarmSchema.optional().describe(
         "Whether the sandbox is keeping this conversation's prompt cache warm while it sits idle, how that is going, or why it stopped. Absent when nobody asked for it.",
     ),

@@ -253,6 +253,15 @@ test.each([
     expect(facts.landingChecksNote?.title).toBe(sent ? LANDING_CHECKS_NOTE_TITLE : undefined);
 });
 
+// The composer's Start fresh leaves the session that held the note behind, as a compaction does.
+test("the checks-after-landing note is sent again on a follow-up that starts its conversation fresh", async () => {
+    const services = checkedWorkspace([TURN_CHECK], true, { agents: unstubbed<Services["agents"]>("agents", { entry: () => conversationAfter(3) }) });
+
+    const facts = admitted(await gatherTurnFacts(services, turn({ conversationId: "c-asked", startFresh: true }), context));
+
+    expect(facts.landingChecksNote?.title).toBe(LANDING_CHECKS_NOTE_TITLE);
+});
+
 // Only an isolated turn of the Claude Code loop meets a repository's end-of-turn checks, and the note says they "may" run,
 // so every runtime is read the same one.
 test.each(["claude", "codex", "grok"] as const)("%s is read the note on its opening message like every other runtime", async (agent) => {

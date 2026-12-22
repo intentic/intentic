@@ -5683,6 +5683,11 @@
             "spentOf": "{spent} $ sur {cap} $",
             "savedAs": "Enregistré sous"
         },
+        "composerFreshPill": {
+            "label": "Repartir de zéro",
+            "leaves": "Laisse derrière",
+            "note": "Le chat reste ; l'agent repart des derniers messages"
+        },
         "composerLandPill": {
             "landsCommits": "Intègre et committe",
             "asksMaintainer": "Demande à un mainteneur",

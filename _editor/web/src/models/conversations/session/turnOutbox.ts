@@ -121,7 +121,7 @@ export class TurnOutbox {
             this.host.transcript.dropLocal(bubble.id);
         }
         // Under the id they waited with: sent again unchanged, a sandbox that took them after all answers the resend.
-        this.host.giveBack({ text: entry.text, attachments: entry.attachments }, messageId);
+        this.host.giveBack({ text: entry.text, attachments: entry.attachments, startFresh: entry.body.startFresh }, messageId);
         this.host.transcript.persist();
         if (this.entries.value.length === 0) {
             clearTimeout(this.timer);

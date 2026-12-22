@@ -67,17 +67,22 @@ export const sameLoop = (profile: RoutingProfile, harness: AgentHarness): boolea
  * worked out itself, which this ignores. Only a conversation not on record yet takes the one it names, since a past
  * session resumed from the history menu has no record.
  *
+ * A message that asks for a fresh session (`startFresh`) is the one way to leave a session the runtime could still resume:
+ * said on the turn, since a missing `sessionId` says nothing here.
+ *
  * Asked of the routing the turn will RUN on, so a turn whose provider is chosen after the caller builds it (a role's
  * or a run role's pin, turn-routing.ts) is judged on that one, not on the default it would have had. A caller that cannot
  * wait for the pin asks the door to decide (`continuing`, turn-doors.ts).
  */
 export const sessionFor = (
     services: Pick<Services, "agents" | "conversations">,
-    routing: RoutingIntent & { readonly conversationId: string; readonly sessionId?: string | undefined },
+    routing: RoutingIntent & { readonly conversationId: string; readonly sessionId?: string | undefined; readonly startFresh?: true | undefined },
 ): string | undefined => {
     const entry = services.agents.entry(routing.conversationId);
     if (entry === undefined) {
         return routing.sessionId;
     }
-    return routingFor(entry.profile, routing).continues ? services.conversations.sessionIdOf(routing.conversationId) : undefined;
+    return routing.startFresh !== true && routingFor(entry.profile, routing).continues
+        ? services.conversations.sessionIdOf(routing.conversationId)
+        : undefined;
 };

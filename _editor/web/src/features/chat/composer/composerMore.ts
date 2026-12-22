@@ -153,6 +153,12 @@ export const ridesRow = (situation: ComposerControlSituation): Record<ComposerCo
     };
 };
 
+/** Whether a labelled role, run-through or landing pill (a home's included) rides the row, taking the room the model's name had. */
+export const widensRow = (
+    inRow: Readonly<Record<"role" | "runThrough" | "land", boolean>>,
+    landing: { readonly home: { readonly value: unknown } },
+): boolean => inRow.role || inRow.runThrough || inRow.land || landing.home.value !== undefined;
+
 const rowFor = (control: ComposerControl, situation: ComposerControlSituation): ComposerMoreRow => {
     switch (control) {
         case `mode`: {

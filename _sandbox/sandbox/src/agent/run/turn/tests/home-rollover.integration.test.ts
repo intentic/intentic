@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { Services } from "../../../../composition.js";
-import { HOME_WORK_NOTE_TITLE } from "../../../../conversations/home/home-rollover.js";
+import { STARTED_WORK_NOTE_TITLE } from "../../../../conversations/home/home-rollover.js";
 import { services as routeServices, recordingTurnStores } from "../../../../harness/route-services.testing.js";
 import { collect } from "../../../../harness/route-client.testing.js";
 import { streamAgent } from "../../stream-agent.js";
@@ -55,7 +55,7 @@ test("a home past its budget opens a fresh session, says so, and carries its pol
     expect(prompt).toContain("How Your assistant works");
     expect(prompt).toContain("Make the parser faster");
     // It started no subagents, so no list of them rides.
-    expect(prompt).not.toContain(HOME_WORK_NOTE_TITLE);
+    expect(prompt).not.toContain(STARTED_WORK_NOTE_TITLE);
 });
 
 test("a home under its budget resumes its session as any chat does", async () => {

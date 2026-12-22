@@ -14,6 +14,8 @@ export interface OutgoingMessage {
     readonly attachments: readonly ChatAttachment[];
     readonly messageId: string;
     readonly editorContext: EditorContext | undefined;
+    // Whether they start the conversation fresh (Conversation.startFresh), taken off it as they leave.
+    readonly startFresh?: true | undefined;
 }
 
 // What the message goes out for, beyond its words.
@@ -45,6 +47,7 @@ export const messageRequestBody = (host: TurnHost, message: OutgoingMessage, occ
         attachmentPaths,
         mentionedPaths: mentionPaths(message.text).filter((path) => !attachmentPaths.includes(path)),
         editorContext: message.editorContext,
+        startFresh: message.startFresh,
         errand: occasion.errand,
         booking: occasion.booking,
         ...openingAnswers(host),

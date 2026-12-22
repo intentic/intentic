@@ -74,9 +74,10 @@ export const handoffWayOf = (input: RoutedTurn, held: HeldTurn | undefined): Han
         case "limit":
         case "carried":
             return held?.handoff === undefined ? undefined : "carry";
-        // New words: the hold's pick, where a spent allowance left one, as a press onto this routing would take it.
+        // New words: the hold's pick, where a spent allowance left one, as a press onto this routing would take it. Words that
+        // ask for a fresh session have picked already, and go as any that do (turn-continuation.ts).
         case undefined:
-            return held?.reason !== "limit" || held.handoff === undefined
+            return input.startFresh === true || held?.reason !== "limit" || held.handoff === undefined
                 ? undefined
                 : handoffFor(held, { agent: input.agent, harness: input.harness, ...opt("account", input.account), ...opt("model", input.model) });
         default:

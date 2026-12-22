@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
-import { HOME_WORK_NOTE_TITLE, homeRolloverOf, homeWorkNote, type RolloverBasis } from "./home-rollover.js";
+import { STARTED_WORK_NOTE_TITLE, homeRolloverOf, startedWorkNote, type RolloverBasis } from "./home-rollover.js";
 
 // When a home conversation's next turn opens a fresh session instead of re-reading its old one: the rule, apart from
 // the turn that carries it out.
@@ -52,7 +52,7 @@ test("nothing for another conversation, a turn already opening fresh, a re-run, 
     expect(homeRolloverOf(basis({ contextTokens: undefined }))).toBeUndefined();
 });
 
-// SAFETY: homeWorkNote reads only id, status, updatedAt, startedBy, fresh, title and archivedAt, which each card sets.
+// SAFETY: startedWorkNote reads only id, status, updatedAt, startedBy, fresh, title and archivedAt, which each card sets.
 const card = (over: Partial<AgentSummary> & Pick<AgentSummary, "id" | "status" | "updatedAt">): AgentSummary => over as AgentSummary;
 // The note reads the registry's list alone; anything else it asked would throw.
 const roster = (cards: readonly AgentSummary[]): Pick<Services, "agents"> => ({ agents: unstubbed<Services["agents"]>("agents", { list: () => [...cards] }) });
@@ -65,8 +65,8 @@ test("the fresh session is told which subagents it started and where each one's 
                 card({ id: "sub-old", status: "landed", updatedAt: 4, startedBy: "agent:home-x", archivedAt: 5 }),
                 card({ id: "elsewhere", status: "running", updatedAt: 9, startedBy: "agent:home-y" }),
     ]);
-    const note = homeWorkNote(agents, "home-x");
-    expect(note?.title).toBe(HOME_WORK_NOTE_TITLE);
+    const note = startedWorkNote(agents, "home-x");
+    expect(note?.title).toBe(STARTED_WORK_NOTE_TITLE);
     const lines = note?.text.split("\n").filter((line) => line.startsWith("- "));
     expect(lines).toEqual([
         "- sub-b · Add tests · working",
@@ -76,5 +76,5 @@ test("the fresh session is told which subagents it started and where each one's 
 });
 
 test("a home that started nothing still on the board is told nothing", () => {
-    expect(homeWorkNote(roster([]), "home-x")).toBeUndefined();
+    expect(startedWorkNote(roster([]), "home-x")).toBeUndefined();
 });

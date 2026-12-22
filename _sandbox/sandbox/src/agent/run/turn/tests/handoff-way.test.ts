@@ -65,6 +65,12 @@ describe("which way a turn goes on from the held turn it takes the place of", ()
         expect(handoffWayOf(turn(), undefined)).toBeUndefined();
     });
 
+    // The composer's Start fresh is a pick too, and the later one: neither the carry nor the trim the card offers.
+    test("new words that ask for a fresh session go on no way of the card's", () => {
+        expect(handoffWayOf(turn({ startFresh: true }), held())).toBeUndefined();
+        expect(handoffWayOf(turn({ startFresh: true }), held({ handoff: { ...OFFER, chosen: "carry" } }))).toBeUndefined();
+    });
+
     test("a re-run goes the way its press already named", () => {
         expect(handoffWayOf(turn({ resume: "summarized" }), held())).toBe("summary");
         expect(handoffWayOf(turn({ resume: "trimmed" }), held())).toBe("trim");

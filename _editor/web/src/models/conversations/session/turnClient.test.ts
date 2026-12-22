@@ -162,6 +162,7 @@ const clientOf = (settings: TurnSettings = SETTINGS, selection: Partial<Composer
         attachments,
         queue: shallowRef<ConversationQueue | undefined>(),
         sendLater: shallowRef<SendLater | undefined>(),
+        startFresh: ref(false),
         autoLandDraft: ref<boolean | undefined>(),
         privateDraft: ref<boolean | undefined>(),
     };
@@ -264,6 +265,35 @@ describe(`a run's lifecycle`, () => {
         expect(host.attachments.value).toEqual([{ id: expect.any(String), name: FILE.name, path: FILE.path, status: `done`, progress: 100 }]);
         expect(host.transcript.messages.value).toEqual([]);
         expect(host.error.value).toBe(`${REFUSAL} Your message is back in the composer.`);
+    });
+
+    // The composer's Start fresh belongs to one message: it leaves with the words and comes back with them, so the next
+    // message does not leave the session this one opened.
+    it(`carries the composer's Start fresh on the one message it was pressed for`, async () => {
+        const { client, host } = parked();
+        answers({ delivered: `queued` }, { delivered: `queued` });
+        host.startFresh.value = true;
+
+        const first = client.say(`carry on with the lexer`);
+        const second = client.say(`and its tests`);
+        await Promise.all([first, second]);
+
+        expect(run.mock.calls.map(([sent]) => [sent.prompt, sent.startFresh])).toEqual([
+            [`carry on with the lexer`, true],
+            [`and its tests`, undefined],
+        ]);
+        expect(host.startFresh.value).toBe(false);
+    });
+
+    it(`hands the ask for a fresh session back with the words the door refused`, async () => {
+        const { client, host } = clientOf();
+        host.startFresh.value = true;
+
+        await client.send(`carry on with the lexer`, SETTINGS);
+
+        expect(run.mock.calls[0]?.[0].startFresh).toBe(true);
+        expect(host.draft.value).toBe(`carry on with the lexer`);
+        expect(host.startFresh.value).toBe(true);
     });
 
     // An older sandbox refused a message to a busy conversation in English; the reader gets it in their own language.

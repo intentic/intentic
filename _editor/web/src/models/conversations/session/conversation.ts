@@ -90,6 +90,10 @@ export class Conversation {
     // sticky: the booking it turns Send into spends it, and the message then waits in the daemon's queue.
     readonly sendLater = shallowRef<SendLater | undefined>();
 
+    // Whether the next message starts this conversation in a fresh session, the model opening on its latest messages rather
+    // than re-reading all of it (composer/fresh/composerFresh.ts). Not sticky: the message that carries it spends it.
+    readonly startFresh = ref(false);
+
     // This conversation's own answer to whether its finished work lands by itself, while the daemon has no record of it
     // to hold one: the message that opens it carries it (`conversationAutoLand`). Once registered, the card's is the answer.
     readonly autoLandDraft = ref<boolean | undefined>();

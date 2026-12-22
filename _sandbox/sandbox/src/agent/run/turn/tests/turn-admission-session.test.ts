@@ -35,7 +35,12 @@ const doorsOver = (fleet: Awaited<ReturnType<typeof onCodex>>) => {
         // Not a runner: a sandbox's own words start its own turns, never a parent's (runners/ownership/wake.ts).
         runnerParent: {},
         workspace: unstubbed<Services["workspace"]>("workspace", { root: "/nowhere/admission-sessions" }),
-        transcripts: unstubbed<Services["transcripts"]>("transcripts", { append: async () => {}, count: async () => 0 }),
+        transcripts: unstubbed<Services["transcripts"]>("transcripts", {
+            append: async () => {},
+            count: async () => 0,
+            // Read for a message that names itself, to see whether it was taken before (message-receipts.ts).
+            page: async () => ({ rows: [], from: 0, more: false }),
+        }),
         logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {} }),
     });
     const turns = turnDoors(
@@ -75,4 +80,32 @@ test("a wake into a conversation not on record keeps the session it names", asyn
     await turns.say({ voice: "sandbox", turn: { ...STALE, conversationId: "c2" } });
     await sent("c2");
     expect(seen.map((turn) => [turn.conversationId, turn.agent, turn.sessionId])).toEqual([["c2", "claude", "sess-stale"]]);
+});
+
+// The composer's Start fresh (`startFresh`): said by the person on one message, and the only thing that leaves a session
+// the conversation could still resume.
+const words = (id: string, over: { readonly startFresh?: true } = {}): QueuedItem => ({
+    id,
+    voice: "person",
+    queuedAt: 0,
+    revision: 1,
+    turn: { conversationId: "c1", prompt: id, agent: "codex", harness: "native", model: "gpt-5.6", messageId: id, ...over },
+});
+
+test("a person's message that asks for a fresh session starts without the one its conversation holds", async () => {
+    const { turns, seen, sent } = doorsOver(await onCodex());
+    const { turn } = words("m1", { startFresh: true });
+    expect(await turns.say({ voice: "person", turn })).toMatchObject({ delivered: "started" });
+    await sent("c1");
+    expect(seen.map((ran) => [ran.sessionId, ran.startFresh])).toEqual([[undefined, true]]);
+});
+
+test("messages that wait and go as one turn start fresh where any of them asked", async () => {
+    const fleet = await onCodex();
+    const { turns, seen, sent } = doorsOver(fleet);
+    await fleet.conversations.send("c1", { kind: "queue-joined", item: words("m1", { startFresh: true }) }).settled;
+    await fleet.conversations.send("c1", { kind: "queue-joined", item: words("m2") }).settled;
+    await turns.drain("c1");
+    await sent("c1");
+    expect(seen.map((ran) => [ran.prompt, ran.sessionId, ran.startFresh])).toEqual([["m1\n\nm2", undefined, true]]);
 });

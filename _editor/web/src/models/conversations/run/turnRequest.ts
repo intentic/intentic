@@ -199,6 +199,8 @@ export const turnRequestBody = (input: {
     readonly conversationAutoLand?: boolean | undefined;
     // Whether the conversation starts private (schemas/seal.ts), for the message that opens it; read there only.
     readonly conversationPrivate?: boolean | undefined;
+    // The conversation goes on in a fresh session from this message on (composer/fresh/composerFresh.ts).
+    readonly startFresh?: true | undefined;
     // A Continue: the daemon carries the conversation on without the words, which only a daemon from before reads.
     readonly continues?: boolean | undefined;
     // The revision of this conversation's draft the words were sent from (composerDrafts.sentFrom), which the daemon
@@ -258,18 +260,23 @@ export const turnRequestBody = (input: {
     return body;
 };
 
-// What only some sends say beside the words: when they go, if not now (a booking), and, on the message that opens a
-// conversation here, its own answer to whether its finished work lands by itself. Written onto the body in place.
+// What only some sends say beside the words: when they go, if not now (a booking), that they start the conversation fresh,
+// and, on the message that opens a conversation here, its own answer to whether its finished work lands by itself. Written
+// onto the body in place.
 const stateOccasions = (
     body: ProcedureInput<`agent.run`>,
     input: {
         readonly booking?: TurnBooking | undefined;
         readonly conversationAutoLand?: boolean | undefined;
         readonly conversationPrivate?: boolean | undefined;
+        readonly startFresh?: true | undefined;
         readonly registered: boolean;
     },
     here: boolean,
 ): void => {
+    if (input.startFresh === true) {
+        body.startFresh = true;
+    }
     const { sendAt, sendAfter, sendAtReopen, sendAfterTurn } = input.booking ?? {};
     if (sendAt !== undefined) {
         body.sendAt = sendAt;

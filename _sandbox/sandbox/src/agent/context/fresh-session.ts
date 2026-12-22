@@ -187,7 +187,8 @@ export interface FreshFacts {
 
 /**
  * Read for a fresh session's every turn, after its checkout is composed (which is what says whether it was cut): the
- * note only on the opening turn and the one after a compaction, like the context note, since history carries it between;
+ * note only on the opening turn, the one after a compaction and one that starts it fresh (`startedFresh`), like the
+ * context note, since history carries it between;
  * the review scope on all of them, since a `/review` typed later still means the same work. Undefined for any other
  * conversation.
  */
@@ -196,6 +197,7 @@ export const freshFactsIfAny = async (
     conversationId: string | undefined,
     entry: Pick<PersistedAgent, "identity" | "compactedTurn"> | undefined,
     conversationTurns: number,
+    startedFresh = false,
 ): Promise<FreshFacts | undefined> => {
     if (conversationId === undefined || entry?.identity.fresh === undefined) {
         return undefined;
@@ -204,6 +206,6 @@ export const freshFactsIfAny = async (
     if (scope === undefined) {
         return undefined;
     }
-    const due = conversationTurns === 0 || compactedSinceLastTurn(entry, conversationTurns);
+    const due = conversationTurns === 0 || startedFresh || compactedSinceLastTurn(entry, conversationTurns);
     return { ...opt("note", due ? freshNote(scope) : undefined), ...opt("review", freshReviewInstructions(scope)) };
 };

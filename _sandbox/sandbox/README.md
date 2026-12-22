@@ -951,6 +951,14 @@ flowchart LR
   (`HOME_REPORT_BOUND`, with the retrieval handle). Each of its lands is named on its `landed` row, and the commit it
   became is filed on its card (`AgentSummary.commits`), so the chat can say what was committed. `pnpm --filter
   @intentic/sandbox bench:home` compares a home's turns with everyone else's off the spend ledger.
+- Any other conversation starts fresh only where a message asks (2026-12-22, `startFresh` on the turn, the composer's
+  Start fresh): the same chat, card and branch, answered in a new session that opens as a home's does, on a summary where
+  a model is set for one, the latest messages, where the work stands and the subagents it started
+  (`agent/run/turn/holds/turn-continuation.ts`). `sessionFor` (`conversations/registry/routing.ts`) leaves the session out;
+  a re-run of a turn that had opened its new session goes on in that one. A card says when it is worth offering
+  (`AgentSummary.freshPays`, from its context's size): `now` from 150k tokens, `cold` from 100k, which pays only once the
+  prompt cache has expired. The thresholds are where the calls spent finding things again are won back (`FRESH_PAYS_OVER`
+  in the contract's `schemas/providers/handoff.ts`). The spend ledger stamps such a turn `homeFresh: "asked"`.
 - Home-only members (2026-10-22): a grant of `agents: "home"` (tier `guest`, areas optional) makes a person's home
   conversation their only way in. Every write that names a conversation refuses any other
   (`conversations/home/home-conversation.ts refuseUnlessHome`), so they start nothing of their own. They see their

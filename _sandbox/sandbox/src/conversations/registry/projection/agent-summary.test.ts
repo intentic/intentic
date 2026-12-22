@@ -59,6 +59,26 @@ describe("a card's context fill", () => {
     });
 });
 
+describe("a card's word that starting fresh pays", () => {
+    const filled = (tokens: number, over: Parameters<typeof conversationEntry>[0] = {}): PersistedAgent =>
+        conversationEntry({ ...over, sessionId: "s-1", context: { tokens, window: 1_000_000, session: "s-1" } });
+
+    test("follows how large the conversation's context is", () => {
+        expect([80_000, 120_000, 210_000].map((tokens) => liveReadings(filled(tokens), undefined).freshPays)).toEqual([undefined, "cold", "now"]);
+    });
+
+    test("is never said of a home, which starts fresh by itself, nor of a conversation on a runner, which may not know the ask", () => {
+        const home = filled(210_000);
+        expect(liveReadings({ ...home, identity: { ...home.identity, home: true } }, undefined).freshPays).toBeUndefined();
+        const placed = filled(210_000);
+        const onRunner: PersistedAgent = {
+            ...placed,
+            placement: { kind: "worktree", branch: "agent/c1", repos: [], runner: "runner-1" },
+        };
+        expect(liveReadings(onRunner, undefined).freshPays).toBeUndefined();
+    });
+});
+
 describe("a card's projection is memoized", () => {
     test("the live readings are projected once per actor state and entry, and again for a new one of either", () => {
         const state = { ...idleConversation(), jobs: [job("here")] };

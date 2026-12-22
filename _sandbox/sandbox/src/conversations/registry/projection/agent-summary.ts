@@ -1,22 +1,33 @@
 import { type AgentAttention, type AgentChecklist, type AgentReaction, type AgentSummary, leftOpenCalls } from "@intentic/sandbox-contract/schemas/agents";
 import { keepWarmCap } from "@intentic/sandbox-contract/schemas/keep-warm";
+import { freshPaysAt } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { opt } from "../../../opt.js";
 import { sealHeld } from "../../../auth/seal-scope.js";
 import { queueView } from "../../actor/conversation-queue.js";
 import { awaitingWake, type ConversationState, type TurnUsage, nextPromptDayAt } from "../../actor/conversation-state.js";
 import type { PersistedAgent, Postures, Social, Totals } from "../agents-store.js";
 
-// Live context readings: how full the window is, how large it is, and how long what is already cached stays cheap to
-// re-send. One clause on the summary, since no reader wants one without the others.
-const contextFill = (entry: PersistedAgent, state: ConversationState | undefined): Pick<AgentSummary, "contextTokens" | "contextWindow" | "promptCache" | "keepWarm"> => {
+// Live context readings: how full the window is, how large it is, whether that is worth starting over from, and how long
+// what is already cached stays cheap to re-send. One clause on the summary, since no reader wants one without the others.
+const contextFill = (
+    entry: PersistedAgent,
+    state: ConversationState | undefined,
+): Pick<AgentSummary, "contextTokens" | "contextWindow" | "freshPays" | "promptCache" | "keepWarm"> => {
     const fill = windowFill(entry, state);
+    const pays = freshPaysAt(fill?.tokens);
     return {
         ...opt("contextTokens", fill?.tokens),
         ...opt("contextWindow", fill?.window),
+        ...opt("freshPays", pays !== undefined && takesFreshStart(entry) ? pays : undefined),
         ...opt("promptCache", cacheClock(state)),
         ...opt("keepWarm", state?.keepWarm),
     };
 };
+
+// Whether a message here may ask for a fresh session (`startFresh`): not a home's, which starts fresh by itself
+// (home/home-rollover.ts), nor one on a runner, whose own daemon may be from before the ask and would resume as ever.
+const takesFreshStart = ({ identity, placement }: PersistedAgent): boolean =>
+    identity.home !== true && !(placement.kind === "worktree" && placement.runner !== undefined);
 
 // The live turn's reading, else the one the entry kept from its last settled turn (agents-store.ts `context`) while
 // the session is still the one it measured. Without that fallback the card's hover lost its context row after every
