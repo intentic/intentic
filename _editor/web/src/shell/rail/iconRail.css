@@ -37,12 +37,16 @@
 :is(.shell-os, .local-shell-os) > :is(.icon-rail, .os-bar) {
     background-attachment: fixed;
 }
-:is(.shell-os, .local-shell-os) .icon-rail-page {
+/* The side panel's hairline is a border like the page's, never an inset shadow: the chat's own paper covered the shadow,
+   and with no border to sit under it the chat stood a pixel above the page. */
+:is(.shell-os, .local-shell-os) :is(.icon-rail-page, .side-panel) {
     border-top: 1px solid var(--ui-edge-line);
+}
+:is(.shell-os, .local-shell-os) .icon-rail-page {
     box-shadow: var(--ui-rail-cast), var(--ui-bar-cast);
 }
 :is(.shell-os, .local-shell-os) .side-panel:not(.side-fills) {
-    box-shadow: inset 0 1px 0 var(--ui-edge-line), var(--ui-bar-cast);
+    box-shadow: var(--ui-bar-cast);
 }
 .shell-os-desktop .icon-rail-page {
     border-inline-start: 0;
