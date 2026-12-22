@@ -9,6 +9,7 @@ import EditPicker from "../EditPicker.vue";
 import ReachPicker from "../ReachPicker.vue";
 import AiAccountsPicker from "../ai-accounts/AiAccountsPicker.vue";
 import FoldersField from "../folders/FoldersField.vue";
+import AssistantRoleField from "../person/AssistantRoleField.vue";
 import MultiPick from "../../../../components/pick/MultiPick.vue";
 import { useRoleReach } from "../useRoleReach";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
@@ -36,9 +37,11 @@ const agents = computed(() =>
     ([`off`, `chat`, `run`, `home`] as const).map((value) => ({ value, label: t(`sandbox.accessProfiles.agents_${value}`) })),
 );
 const chat = computed(() => forPeople.value && profile.agents === `chat`);
+// The list of assistants names the roles a chat may talk to, and the one role an assistant wears, so it goes with the choice.
 const pickAgents = (value: AgentAccess): void =>
     set({
         agents: value,
+        ...(value === profile.agents ? {} : { assistants: undefined }),
         ...(value === `chat` || value === `home` ? { edit: undefined } : {}),
         ...(value === `chat` ? { areas: profile.areas ?? [] } : {}),
     });
@@ -47,7 +50,7 @@ const pickAreas = (areas: string[] | undefined): void => {
     set({
         areas,
         edit: areas === undefined || edit === undefined ? edit : edit === `all` ? areas : edit.filter((id) => areas.includes(id)),
-        assistants: profile.assistants?.filter((id) => reach(areas).some((role) => role.id === id)),
+        ...(chat.value ? { assistants: profile.assistants?.filter((id) => reach(areas).some((role) => role.id === id)) } : {}),
     });
 };
 // Which of the roles a chat's folders hand over it may talk to: every one, or the ones ticked.
@@ -77,6 +80,12 @@ const drives = computed(() => !forPeople.value || profile.agents !== `off`);
                 t(`sandbox.sandboxAccess.homeLands`)
             }}</label
         >
+        <AssistantRoleField
+            v-if="forPeople && profile.agents === `home`"
+            :assistants="profile.assistants"
+            :disabled="disabled"
+            @change="set({ assistants: $event })"
+        />
         <Section :label="t(`sandbox.sandboxAccess.seeSection`)"
             ><FoldersField :picked="profile.areas" :chat="chat" :disabled="disabled" @change="pickAreas"
         /></Section>

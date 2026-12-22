@@ -115,7 +115,8 @@ export interface GuidanceFacts {
     // The daemon's own servers a turn may lack: the `ui` server's question card, the `watch` server, the `subagents`
     // server's `wait`/`keep`. Absent reads as mounted, which every Claude Code turn is.
     readonly uiAsk?: boolean;
-    readonly watch?: boolean;
+    // `later`: only its time to wake at, for a turn that runs no commands and so has no check to give.
+    readonly watch?: boolean | "later";
     readonly subagents?: boolean;
     readonly hostDevices: HostDeviceReach | undefined;
     readonly ownBrowsers: OwnBrowserReach | undefined;

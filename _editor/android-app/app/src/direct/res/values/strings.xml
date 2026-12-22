@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android's own settings call the services `:control` brings, in this app's name (`:control` itself speaks for
+     Intentic Device). English only, as every screen of the phone's side is. -->
+<resources>
+    <string name="touch_service_label">intentic</string>
+    <string name="listen_service_label">intentic rules</string>
+    <string name="listen_service_description">For the rules this phone is held to, such as a daily limit for an app. It hears which app is in front, and that you scrolled, tapped or typed, to count minutes. It cannot see your screen, and it never takes in what is on it or what you type. Every rule, and everything reported, is listed in intentic.</string>
+    <string name="owner_label">intentic</string>
+    <string name="owner_description">Lets intentic keep apps closed by the rules this phone\'s user accepted, and nothing until they accept.</string>
+</resources>

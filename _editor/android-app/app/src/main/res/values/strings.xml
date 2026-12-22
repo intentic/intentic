@@ -615,4 +615,6 @@
     <string name="chat_chat_pane_plain_start_conversation">Start a conversation with your assistant.</string>
     <string name="home_loading">Opening your assistant…</string>
     <string name="phone_rules_page_yours">Your phone</string>
+    <string name="phone_rules_signed_in_title">This phone stays signed in</string>
+    <string name="phone_rules_signed_in_note">%1$s manages it and reaches it through this app. They can release it from their sandbox, and anyone with its recovery code can release it here.</string>
 </resources>

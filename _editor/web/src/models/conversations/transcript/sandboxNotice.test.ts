@@ -5,7 +5,7 @@ import { asSandboxWords, sandboxFollowUpPrompt, sandboxTaskPrompt } from "@inten
 import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { RESUME_NOTES, type ResumeReason, resumeDisclosure, resumeNoticeRow, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
-import { watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
+import { timeUpPrompt, watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
 import { contextTrimNotice, contextTrimWords } from "@intentic/sandbox-contract/schemas/context-trim";
 import { foldTurn, userRow } from "@intentic/sandbox-contract/transcript-fold";
 import { type TurnTime, turnTimeSentence } from "@intentic/sandbox-contract/time/turn-time";
@@ -168,6 +168,7 @@ const UNSPOKEN: readonly TranscriptRow[] = [
     watchWakePrompt({ outcome: `timeout`, id: `w2`, note: `CI run 316`, elapsed: `2h`, command: `gh run view`, exitCode: 1, output: `` }),
     watchWakePrompt({ outcome: `broken`, id: `w3`, note: `CI run 316`, elapsed: `5m`, command: `gh run view`, exitCode: 127, output: `` }),
     watchWakePrompt({ outcome: `restart-expired`, id: `w4`, note: `CI run 316`, elapsed: `1h`, command: `gh run view`, exitCode: undefined, output: `` }),
+    timeUpPrompt({ note: `Ask how it went`, elapsed: `20m`, assistant: true }),
     needWakePrompt({ outcome: `met`, id: `n1`, title: `Connect GitHub`, why: undefined, result: `Connected.`, use: [] }),
     needWakePrompt({ outcome: `declined`, id: `n2`, title: `Connect GitHub`, why: undefined, result: `Declined.`, use: [] }),
     peerMessagePrompt({ from: `sharp-shale-htw8`, title: `Bun migration`, message: `done` }),

@@ -1,11 +1,11 @@
 # phones
 
-A data-only extension that adds the "Android phone" and "Wear OS watch" connection cards, which let the agent work on the owner's own phone or watch through the Intentic Device app.
+A data-only extension that adds the "Android phone" and "Wear OS watch" connection cards, which let the agent work on a person's own phone or watch through an Intentic app on it.
 
 ```mermaid
 flowchart LR
     card(["phones<br/>phone and watch cards"]) --> daemon["Daemon phone handler<br/>QR pairing · switches · wake"]
-    app["Intentic Device<br/>on the owner's phone or watch"] -->|"outbound WebSocket, JSON-RPC"| daemon
+    app["The Intentic app<br/>on the phone or watch"] -->|"outbound WebSocket, JSON-RPC"| daemon
     daemon --> skill["android or wearos SKILL.md<br/>per connected device"]
     skill --> agent["Agent turn"]
 ```
@@ -17,11 +17,15 @@ flowchart LR
 - A watch has no camera, so the Wear OS card's QR code is an `intentic.dev/watch/pair` link: the phone beside the watch
   scans it, and Intentic Device on that phone sends the code on to the watch, which asks its wearer before it pairs.
   The same app runs on both; on a watch it answers no folder or notification tools.
-- The far end is the app in [_devices/android](../../_devices/android), which connects out to the sandbox, enforces the
-  card's switches and its own per-app allow-list, and can be paused from the phone's Quick Settings.
+- The far end is the library in [_devices/android](../../_devices/android), which connects out to the sandbox, enforces the
+  card's switches and its own per-app allow-list, and can be paused from the phone's Quick Settings. The chat app from
+  intentic.dev carries all of it. Intentic Device is the same without the chat: for a watch, and for a phone whose chat
+  app came from Google Play.
+- Signed in to the chat app, nobody scans anything: "Agent on this phone" in its menu makes the card and pairs the phone in
+  one step. The QR code is for a phone that is not signed in.
 - A phone can also be held to [rules](../../docs/architecture/phone-rules.md): apps closed at night, minutes a day, a break
   from scrolling. The phone's page in Devices sets them. For most rules the app needs only the accessibility access it
-  asks for. A **managed** phone, whose rules its user cannot switch off, needs Intentic Device to own the device, below.
+  asks for. A **managed** phone, whose rules and agent its user cannot switch off, needs the app to own the device, below.
 - [skills/android/SKILL.md](skills/android/SKILL.md) is templated per connected phone; the tool table and the rules
   every phone shares come from the daemon (`PHONE_TOOLS_NOTE`).
 
@@ -31,20 +35,45 @@ Android gives an app ownership of a device only while the device has no accounts
 factory reset. It is done once, with a cable and a computer that has `adb`:
 
 1. Reset the phone, and set it up without adding a Google account or a second user.
-2. Install Intentic Device from the card's download link.
-3. Switch on USB debugging (Settings ▸ About phone, tap the build number seven times; then Developer options).
-4. On the computer: `adb shell dpm set-device-owner dev.intentic.device/.rules.OwnerReceiver`. It answers "Success", or
-   says which account or user is in the way.
-5. Switch on "Intentic Device rules" under Settings ▸ Accessibility. It hears which app is in front, which every rule that
-   counts minutes needs. Android does not let an owner switch it on. Where it is greyed out, open App info for Intentic
-   Device first and choose "Allow restricted settings" in its menu: Android asks for that of an app not from a store.
-6. Switch USB debugging off, add the Google account, and pair the phone with its card.
-7. Switch **Managed** on, on the phone's page, and accept it on the phone. Keep the recovery code somewhere other than
-   the phone.
-8. Before relying on it, try the recovery code once with the phone in airplane mode, and set the phone up again.
+2. Switch on USB debugging (Settings ▸ About phone, tap the build number seven times; then Developer options).
+3. Download the app from intentic.dev/phone on the computer, and run:
+
+   ```sh
+   app=dev.intentic.app   # dev.intentic.device for Intentic Device
+   adb install intentic.apk
+   adb shell dpm set-device-owner $app/dev.intentic.device.rules.OwnerReceiver
+   adb shell pm grant $app android.permission.WRITE_SECURE_SETTINGS
+   adb shell cmd notification allow_listener $app/dev.intentic.device.platform.NoticeListener
+   ```
+
+   The second answers "Success", or says which account or user is in the way. The third lets the app switch its own
+   accessibility services on and keep them on, which Android otherwise leaves to the phone's user. The last lets the
+   agent read notifications; leave it out if it should not.
+4. Switch USB debugging off and add the Google account.
+5. Sign in to the app as the person who will use the phone, and open "Agent on this phone" in its menu to connect it.
+6. In the sandbox, switch **Managed** on, on the phone's page, and accept it on the phone. Keep the recovery code
+   somewhere other than the phone.
+7. Before relying on it, try the recovery code once with the phone in airplane mode, and set the phone up again.
+
+Without the third command the two services are switched on by hand under Settings ▸ Accessibility, and the phone's user can
+switch them off again. Where they are greyed out, open App info for the app first and choose "Allow restricted settings" in
+its menu: Android asks for that of an app not from a store.
 
 Switching **Managed** off, or typing the recovery code on the phone, gives everything back: ownership ends, apps open
-and the app can be removed. So does removing its pairing, or pairing it anew. Managing it again needs steps 1 to 4 again.
+and the app can be removed. So does removing its pairing, or pairing it anew. Managing it again needs steps 1 to 3 again.
+
+## Letting somebody else's assistant look after the phone
+
+On a phone that is managed for its user, whoever manages it usually also writes how their assistant behaves:
+
+1. Invite the person to the sandbox with access to their assistant only, and name them as the phone's user on its page.
+2. Under People & access, open the person and press **New guide** by **Their assistant**. It makes a role that reaches the
+   phones they carry and runs no commands, and gives it to their assistant.
+3. Press **Edit role**, or tell the assistant in its chat, what the plan is: what is expected, what to encourage, how to
+   speak.
+4. In Automations, add one with the source **Phones** that sends the phone's signals to that person's assistant.
+
+What follows from it is in [phone rules](../../docs/architecture/phone-rules.md#whose-assistant-it-is).
 
 ## Key files
 

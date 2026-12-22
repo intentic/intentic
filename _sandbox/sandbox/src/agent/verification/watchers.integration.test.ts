@@ -6,7 +6,8 @@ import { waitFor } from "@intentic/testing/bun";
 import { type FakeTurns, fakeTurns } from "../../seams/turn-starter.testing.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { memoryWatchJournal } from "../../store/journals/watch-journal.js";
-import { armWatcher, armedWatcherCount, type CheckResult, startWatcherRuntime, type WatcherSpec } from "./watchers.js";
+import type { WatcherSpec } from "./watch-record.js";
+import { armWatcher, armedWatcherCount, type CheckResult, startWatcherRuntime } from "./watchers.js";
 
 // Real timers and a real directory: the signal is a filesystem event, and the floor is set far enough out that only the
 // event can pass.

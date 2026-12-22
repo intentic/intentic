@@ -335,7 +335,8 @@ export interface Caller extends VerifiedIdentity {
     // of the area manifest per request answers it freshly: editing an area narrows its holders on their very next
     // call, like a re-grade does.
     readonly areas?: readonly string[];
-    // A chatting guest's assistants by role id, inside what their areas hold; absent is every one they hold.
+    // A chatting guest's assistants by role id, inside what their areas hold; absent is every one they hold. For a
+    // home-only member, the one role their assistant wears (sandbox-contract `assistantRoleOf`).
     readonly assistants?: readonly string[];
     // The parts of the sandbox they were given (sandbox-contract `holdsRight`); the owner and a maintainer run every one.
     readonly manages?: readonly ManageRight[];

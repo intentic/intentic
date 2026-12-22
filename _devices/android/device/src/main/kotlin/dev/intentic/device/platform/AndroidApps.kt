@@ -13,11 +13,16 @@ import dev.intentic.device.tools.InstalledApp
 import dev.intentic.device.tools.Links
 import dev.intentic.device.tools.ToolFailed
 
-/** The phone's launchable apps, and the notifications that open them or ask for them. Needs the `<queries>` launcher intent in the manifest. */
+/**
+ * The phone's launchable apps, and the notifications that open them or ask for them. Needs the `<queries>` launcher intent in
+ * the manifest. [direct] is whether the agent opens things itself: a managed phone whose touch service runs, which is what
+ * Android wants of an app that starts another from the background.
+ */
 class AndroidApps(
     private val context: Context,
     private val requests: AccessRequests,
     private val notifier: Notifier,
+    private val direct: () -> Boolean = { false },
 ) : AppsPort {
     private val packages: PackageManager = context.packageManager
 
@@ -37,15 +42,29 @@ class AndroidApps(
 
     override fun find(pkg: String): InstalledApp? = launchable().firstOrNull { it.pkg == pkg }
 
-    override fun askToOpen(app: InstalledApp) {
-        val launch = packages.getLaunchIntentForPackage(app.pkg) ?: throw ToolFailed("${app.label} has nothing to launch.")
-        notifier.askToOpen(app.label, launch)
+    override fun openNow(app: InstalledApp?, url: String?): Boolean {
+        if (!direct()) {
+            return false
+        }
+        return try {
+            context.startActivity((if (app != null) launching(app) else viewing(url.orEmpty())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (refused: RuntimeException) {
+            // Nothing opens it, or Android wants a tap after all: the notification says so or gets one.
+            false
+        }
     }
+
+    override fun askToOpen(app: InstalledApp) = notifier.askToOpen(app.label, launching(app))
 
     override fun askToOpenLink(url: String) {
         val host = Links.hostOf(url) ?: throw ToolFailed("Only http and https links can be opened.")
-        notifier.askToOpen(host, Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+        notifier.askToOpen(host, viewing(url))
     }
+
+    private fun launching(app: InstalledApp): Intent = packages.getLaunchIntentForPackage(app.pkg) ?: throw ToolFailed("${app.label} has nothing to launch.")
+
+    private fun viewing(url: String): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
 
     override fun askAccess(app: InstalledApp, mode: AppMode, reason: String): AccessAsk {
         if (requests.deniedRecently(app.pkg, mode)) {

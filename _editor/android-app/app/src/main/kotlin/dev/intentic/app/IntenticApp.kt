@@ -20,6 +20,7 @@ import dev.intentic.app.secret.CoreSecret
 import dev.intentic.app.secret.KeyWrap
 import dev.intentic.app.secret.KeystoreKey
 import dev.intentic.app.core.SessionState
+import dev.intentic.app.device.Distribution
 import dev.intentic.app.device.IntenticPhone
 import dev.intentic.device.IntenticDevice
 import dev.intentic.app.state.AppState
@@ -42,6 +43,7 @@ class IntenticApp : Application() {
         forgetTheWebOnSignOut()
         // This phone as a sandbox's tool: hands the library the app and builds nothing until the phone is paired and used.
         IntenticDevice.install(this, IntenticPhone(this))
+        Distribution.control.start(this)
         dev.intentic.app.push.PushSupport.init(this)
         // Off the main thread: loading the core's native library and unwrapping its secret through the Keystore are
         // what a cold start's first frame would otherwise wait on (the times are logged below). The first screen holds

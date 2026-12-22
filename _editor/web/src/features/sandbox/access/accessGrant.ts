@@ -1,6 +1,7 @@
 import {
     accessRefusal,
     type AgentAccess,
+    assistantRoleOf,
     type CredentialReach,
     MANAGE_RIGHTS,
     type ManageRight,
@@ -104,7 +105,12 @@ export const draftGrant = (email: string, draft: AccessDraft): MemberGrant => {
         return body;
     }
     if (draft.tools !== undefined) { body.tools = draft.tools; }
-    if (draft.assistants !== undefined) { body.assistants = [...draft.assistants]; }
+    // The role their assistant wears, always said for a home-only person: silence would keep the one the row holds.
+    if (draft.agents === `home`) {
+        body.assistants = draft.assistants === undefined ? `all` : [...draft.assistants];
+    } else if (draft.assistants !== undefined) {
+        body.assistants = [...draft.assistants];
+    }
     body.agents = draft.agents;
     if (draft.see !== undefined) {
         body.areas = [...draft.see];
@@ -142,7 +148,8 @@ export const draftProblem = (draft: AccessDraft, reaches: number): DraftProblem 
     if (draft.edit !== `none` && draft.edit !== `all` && draft.edit.length === 0) {
         return `pickEditArea`;
     }
-    if (drivesAgents(draft.agents) && noAiAccount(draft)) {
+    // An assistant wearing a role it was given runs on what that role's access allows, not on these.
+    if (drivesAgents(draft.agents) && assistantRoleOf(draft) === undefined && noAiAccount(draft)) {
         return `pickAiAccount`;
     }
     return accessRefusal(draft) === undefined ? undefined : `editOutsideSee`;

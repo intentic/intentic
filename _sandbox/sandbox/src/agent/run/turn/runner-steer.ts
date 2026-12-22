@@ -37,7 +37,8 @@ export const steerOnRunner = async (
     try {
         delivered = await client.steer({
             conversationId,
-            text: steer.text,
+            // Whose words they are goes in front of them here: a runner knows nobody of this sandbox's roster.
+            text: steer.by === undefined ? steer.text : `${steer.by}\n\n${steer.text}`,
             attachments: steer.attachments?.slice(),
             mentions: steer.mentions?.slice(),
             editorContext: steer.editorContext,

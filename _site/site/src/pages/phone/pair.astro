@@ -2,17 +2,17 @@
 import DevicePairing from "../../components/devices/DevicePairing.astro";
 
 /* WHERE A PHONE PAIRING CODE LANDS WHEN THE APP DID NOT OPEN IT. The QR code in the sandbox is a link to this page with
-   the code in its fragment, which no server ever receives: Android opens Intentic Device for it when the app is
-   installed and its link verified. Otherwise the phone's browser shows this page, which hands the code to the app by
+   the code in its fragment, which no server ever receives: Android opens the intentic app for it (the one from /phone/, or
+   Intentic Device) when it is installed and its link verified. Otherwise the phone's browser shows this page, which hands the code to the app by
    its own scheme, or says where to get the app. The code never leaves the browser. */
 ---
 
 <DevicePairing
-    product={{ name: "Intentic Device", path: "/phone/" }}
+    product={{ name: "intentic for Android", path: "/phone/" }}
     heading="Connect this phone"
-    hasCode="Open this one-time code in Intentic Device to connect the phone."
+    hasCode="Open this one-time code in the intentic app to connect the phone."
     noCode="Scan the QR code on your phone's card in the sandbox to get a code."
-    openLabel="Open in Intentic Device"
+    openLabel="Open in the app"
     downloadLabel="Download the Android app (.apk)"
     scheme="pair"
 >

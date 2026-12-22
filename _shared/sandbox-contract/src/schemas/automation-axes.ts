@@ -59,13 +59,12 @@ export const automationAxes = (automation: Pick<Automation, "trigger" | "guard" 
     return automation.expiresAt === undefined ? axes : { ...axes, endsAt: automation.expiresAt };
 };
 
-/** A condition watch an agent armed on its own conversation (`mcp__watch__start`): it wakes that conversation once, by its deadline at the latest. */
-export const conditionWatchAxes = (watch: { readonly deadlineAt: number }): AutomationAxes => ({
-    when: "condition",
-    runs: "conversation",
-    lasts: "until-fires",
-    endsAt: watch.deadlineAt,
-});
+/** A condition watch an agent armed on its own conversation (`mcp__watch__start`): it wakes that conversation once, by its
+ *  deadline at the latest. `once`: a time it set itself (`mcp__watch__later`), which is a clock and no check. */
+export const conditionWatchAxes = (watch: { readonly deadlineAt: number; readonly once?: true | undefined }): AutomationAxes =>
+    watch.once === true
+        ? { when: "schedule", runs: "conversation", lasts: "once", endsAt: watch.deadlineAt }
+        : { when: "condition", runs: "conversation", lasts: "until-fires", endsAt: watch.deadlineAt };
 
 /** A loop (`agents loop`, a composer's loop badge): its conversation again, round after round, until its goal is met or a ceiling stops it. */
 export const LOOP_AXES: AutomationAxes = { when: "until-done", runs: "conversation", lasts: "until-fires" };

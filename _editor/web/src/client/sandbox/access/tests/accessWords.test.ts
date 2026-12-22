@@ -31,6 +31,12 @@ describe(`accessWords`, () => {
         expect(accessWords({ kind: `area` }).short).toBe(`Not shared with you`);
     });
 
+    it(`sends a person whose assistant was set up for them to whoever did it`, () => {
+        const words = accessWords({ kind: `guided` });
+        expect(words.short).toBe(`Set up for you`);
+        expect(words.line).toBe(`Ask whoever manages this sandbox.`);
+    });
+
     it(`says a private conversation read for a while is read-only until then, and whose readers write in it`, () => {
         const until = new Date(2026, 10, 5, 14, 2).getTime();
         expect(accessWords({ kind: `sealed` }).note).toBe(`This conversation is private. Only its readers can read or write in it.`);

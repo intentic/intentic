@@ -50,6 +50,7 @@ const daemonServers = (loading: ToolLoading, delegates = true) => ({
         loading,
     ),
     watch: watchServer({
+        checks: true,
         conversations: unstubbed("conversations", {}),
         conversationId: "parent",
         cwd: WORKSPACE_ROOT,
@@ -128,7 +129,7 @@ test("the control arm keeps every tool of the daemon's servers in every request"
         ],
         ui: ["show_page", "ask_page", "ask"],
         code: ["run"],
-        watch: ["start", "stop"],
+        watch: ["start", "later", "stop"],
     });
 });
 
@@ -136,7 +137,7 @@ test("the hot arm keeps spawn, merge, settle, wait, the question card and code.r
     const servers = await listed("hot");
     expect(alwaysLoaded(servers)).toEqual({ subagents: ["spawn", "merge", "settle", "wait"], ui: ["ask"], code: ["run"], watch: [] });
     // Deferred, not withheld: every tool is still listed, for ToolSearch to load.
-    expect(Object.values(servers).flat()).toHaveLength(20);
+    expect(Object.values(servers).flat()).toHaveLength(21);
 });
 
 // A turn that may not delegate is offered no spawn, and still collects its background commands with wait.

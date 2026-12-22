@@ -57,7 +57,7 @@ export const pageMeta: Record<string, PageMeta> = {
     },
     // Answers the quickstart's objection; description leads with what the app removes, not what it's built with.
     "/phone/": {
-        title: "Intentic Device: let your agent work on your Android phone",
+        title: "intentic for Android: let your agent work on your phone",
         description:
             "Connect your own Android phone to your intentic sandbox. The agent sees the screen and works in the apps and folders you allow, and you can pause it from Quick Settings.",
         datePublished: "2026-10-05",

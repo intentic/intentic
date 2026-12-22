@@ -18,6 +18,8 @@ android {
         minSdk = 29
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Measured on the store's build; the direct one starts and scrolls the same code.
+        missingDimensionStrategy("distribution", "play")
     }
 
     buildTypes {

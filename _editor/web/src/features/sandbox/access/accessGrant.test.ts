@@ -110,6 +110,19 @@ describe(`draftGrant with rights`, () => {
 });
 
 describe(`draftGrant for a home-only person`, () => {
+    // Silence would keep the role the row holds, so taking it back has to be said.
+    it(`always says which role their assistant wears`, () => {
+        expect(draftGrant(`h@x.example`, draft({ agents: `home`, assistants: [`guide`] })).assistants).toEqual([`guide`]);
+        expect(draftGrant(`h@x.example`, draft({ agents: `home` })).assistants).toBe(`all`);
+        expect(draftGrant(`h@x.example`, draft({ agents: `run` }))).not.toHaveProperty(`assistants`);
+    });
+
+    // What it runs on is that role's access to say, so an empty list of the person's own holds nothing back.
+    it(`asks for no AI account of a person whose assistant wears a role`, () => {
+        expect(draftProblem(draft({ agents: `home`, aiAccounts: [] }), 0)).toBe(`pickAiAccount`);
+        expect(draftProblem(draft({ agents: `home`, assistants: [`guide`], aiAccounts: [] }), 0)).toBeUndefined();
+    });
+
     // A guest's tier with no area needed, and `lands` only when on: silence is what takes it back.
     it(`sends lands only when their home lands by itself`, () => {
         expect(draftGrant(`h@x.example`, draft({ agents: `home`, lands: true }))).toMatchObject({ tier: `guest`, agents: `home`, lands: true });

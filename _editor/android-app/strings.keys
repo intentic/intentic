@@ -585,3 +585,7 @@ agents.sessionKind.home
 chat.chatPane.plain.startConversation
 home.loading
 phoneRules.page.yours
+
+# Signing out on a phone somebody else manages (shell/SignOut.kt).
+phoneRules.signedIn.title
+phoneRules.signedIn.note

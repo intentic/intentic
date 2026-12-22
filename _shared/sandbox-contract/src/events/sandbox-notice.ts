@@ -111,6 +111,8 @@ export const SandboxNoticeSchema = z.discriminatedUnion("code", [
     z.object({ code: z.literal("keptPlanning") }),
     // `note` is the agent's own words; `every` the interval, already worded ("5m").
     z.object({ code: z.literal("watching"), params: z.object({ note: z.string(), every: z.string() }) }),
+    // The same for a time the agent set itself, which checks nothing: `after` is the wait, worded alike.
+    z.object({ code: z.literal("timeSet"), params: z.object({ note: z.string(), after: z.string() }) }),
     z.object({ code: z.literal("restartInterrupted") }),
     // A turn that picked up a conversation the sandbox kept warm: `tokens` read from the cache ("305k"), or for
     // keptCold sent again, after `span` ("2h 5m") and `refreshes` refreshes.

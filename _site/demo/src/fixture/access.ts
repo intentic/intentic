@@ -165,6 +165,7 @@ export const grantAccess = (
         readonly emailSignIn?: boolean | undefined;
         readonly aiAccounts?: readonly string[] | `all` | undefined;
         readonly manages?: readonly ManageRight[] | undefined;
+        readonly assistants?: readonly string[] | `all` | undefined;
     } = {},
 ): void => {
     const address = email.toLowerCase();
@@ -187,6 +188,11 @@ export const grantAccess = (
     if (aiAccounts !== undefined) {
         row.aiAccounts = [...aiAccounts];
     }
+    // The role an assistant wears, kept by a grant that says nothing of it while they go on working through one.
+    const assistants = answers.assistants ?? (answers.agents === held?.agents ? held?.assistants : undefined);
+    if (assistants !== undefined && assistants !== `all`) {
+        row.assistants = [...assistants];
+    }
     Object.assign(row, answersOf(tier, answers, held));
     Object.assign(row, rightsOf(tier, answers.manages, held));
     if (at === -1) {
@@ -204,7 +210,7 @@ export const revokeAccess = (email: string): void => {
 };
 
 // Sample access for the editor demo; shared by the typed routes and roster writes.
-const demoProfiles: AccessProfileEntry[] = [
+export const demoProfiles: AccessProfileEntry[] = [
     { id: `engineering`, label: `Engineering`, brief: `Build and review with the team’s code tools`, origin: `sandbox`, agents: `run`, credentials: { capabilities: [`github`, `sentry`], secrets: [`SENTRY_DSN`] }, aiAccounts: [`claude:acc_claude_demo_2`], tools: { sandbox: false } },
     { id: `support-chat`, label: `Support chat`, brief: `Ask the roles that start in support`, origin: `sandbox`, agents: `chat`, areas: [`support`], credentials: { capabilities: [], secrets: [] } },
     { id: `org-reader`, label: `Organisation reader`, brief: `Read and search without commands`, origin: `org`, agents: `run`, tools: { files: `read`, shell: false, code: false } },

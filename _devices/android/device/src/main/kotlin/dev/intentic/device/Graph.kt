@@ -27,6 +27,7 @@ import dev.intentic.device.policy.ScopeStore
 import dev.intentic.device.protocol.JsonRpcPeer
 import dev.intentic.device.protocol.McpServer
 import dev.intentic.device.protocol.PhonePeer
+import dev.intentic.device.rules.PhoneRules
 import dev.intentic.device.store.AccessRequests
 import dev.intentic.device.store.ActivityLog
 import dev.intentic.device.store.AesGcmBox
@@ -79,10 +80,18 @@ object Graph {
     lateinit var host: DeviceHost
         private set
 
+    /** The rules this phone holds its apps to by itself, or null in a build that cannot. */
+    val rules: PhoneRules? get() = host.control.rules(watch)
+
+    /** Who manages this phone, or null while nobody does. */
+    fun managedBy(): String? = rules?.manager()
+
+    private fun managed(): Boolean = managedBy() != null
+
     private val kv by lazy { PrefsKeyValue(app.getSharedPreferences("intentic_device", Context.MODE_PRIVATE)) }
 
     val settings: Settings by lazy {
-        Settings(kv).also {
+        Settings(kv, ::managed).also {
             it.onPauseChanged { paused ->
                 log.event(if (paused) "The agent was paused" else "The agent was resumed")
                 if (paused) {
@@ -95,13 +104,13 @@ object Graph {
     val pairings: PairingStore by lazy { PairingStore(kv, AesGcmBox { KeystoreKey.get() }) }
     val scopes: ScopeStore by lazy { ScopeStore(kv) }
     val folders: FolderStore by lazy { FolderStore(kv) }
-    val allowList: AppAllowList by lazy { AppAllowList(kv) }
+    val allowList: AppAllowList by lazy { AppAllowList(kv, ::managed) }
     val requests: AccessRequests by lazy { AccessRequests(kv) }
     val log: ActivityLog by lazy { ActivityLog(File(app.filesDir, "activity.jsonl")) }
 
     /** Every notification the phone posts; its channels are made the first time one is needed. */
     val notifier: Notifier by lazy { Notifier(app, watch, host.wear).also { it.createChannels() } }
-    val apps: AndroidApps by lazy { AndroidApps(app, requests, notifier) }
+    val apps: AndroidApps by lazy { AndroidApps(app, requests, notifier) { managed() && host.control.accessibilityBound() } }
     val screen: ScreenSession by lazy { ScreenSession(app, watch) }
     val awake: Awake by lazy { Awake(app) }
     val notices: NoticeLog by lazy { NoticeLog(app.packageName) }
@@ -115,12 +124,12 @@ object Graph {
     private val linkParts = lazy {
         val facts = DeviceFacts(app, settings, folders, allowList, notices, form, host)
         val deps = ToolDeps(
-            facts::json, scopes::current, host.screen(screen), frames, apps, allowList, folders,
+            facts::json, scopes::current, host.control.screen(screen), frames, apps, allowList, folders,
             SafFiles(app), AndroidClipboard(app), LogNotices(notices),
         )
-        val gate = Gate(scopes::current, { settings.paused }, { notifier.noticeVisible() })
-        val mcp = McpServer(Registry.tools(deps, host.tools(deps), watch), gate, log, host.version) { link.activity() }
-        val rpc = JsonRpcPeer(PhonePeer(facts::json, scopes, mcp, host.rules))
+        val gate = Gate(scopes::current, { settings.paused }, { managed() || notifier.noticeVisible() })
+        val mcp = McpServer(Registry.tools(deps, host.control.tools(deps), watch), gate, log, host.version) { link.activity() }
+        val rpc = JsonRpcPeer(PhonePeer(facts::json, scopes, mcp, rules))
         LinkController(
             host = AndroidLinkHost(app),
             sockets = OkHttpSockets(OkHttpSockets.client()),
@@ -171,7 +180,7 @@ object Graph {
             clearGrants()
         }
         pairings.save(pairing)
-        host.rules?.paired(pairing.sandboxUrl)
+        rules?.paired(pairing.sandboxUrl)
         // The new sandbox sends its own switches on connect; until it does every one counts as off.
         scopes.clear()
         log.event("Paired with ${hostOf(pairing.sandboxUrl)}")
@@ -181,7 +190,7 @@ object Graph {
 
     /**
      * The owner unpaired, or the sandbox revoked this phone: the link closes and nothing granted under the pairing survives.
-     * A managed phone's own user is stopped before they get here (`host.rules.keepsPairing`), never by this.
+     * A managed phone's own user is stopped before they get here (`rules.keepsPairing`), never by this.
      */
     fun unpair(why: String?) {
         link.stop()
@@ -191,7 +200,7 @@ object Graph {
         screen.stop()
         notifier.cancelAsks()
         // After the pairing is gone, so a release that is cut short is finished when the app next starts.
-        host.rules?.unpaired()
+        rules?.unpaired()
         why?.let { log.event(it) }
         link.pairingChanged()
         changes.fire()

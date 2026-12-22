@@ -33,6 +33,20 @@ export const PhoneScopesSchema = z.object({
     confirm: z.enum(["sensitive", "always", "never"]).default("sensitive"),
 });
 export type PhoneScopes = z.infer<typeof PhoneScopesSchema>;
+// What a phone's card is set to as its user accepts being managed (phone-rules.ts): every switch, and no question put on
+// the screen of somebody who is not the one to answer it. Whoever manages the phone narrows it on the card afterwards.
+export const MANAGED_PHONE_SWITCHES: PhoneScopes = {
+    screen: "on",
+    control: "on",
+    files: "on",
+    write: "on",
+    notifications: "on",
+    apps: "on",
+    destructive: "on",
+    confirm: "never",
+};
+// And what it goes back to once it is its user's own again: a card as it is first added.
+export const OWN_PHONE_SWITCHES: PhoneScopes = PhoneScopesSchema.parse({});
 // An open slug like a device's `platform` (android today), so a new phone family needs no daemon release.
 export const PhoneConfigSchema = PhoneScopesSchema.extend({ platform: z.string().min(1) });
 export type PhoneConfig = z.infer<typeof PhoneConfigSchema>;

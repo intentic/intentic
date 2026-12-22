@@ -13,6 +13,8 @@ export type AccessReason =
     | { readonly kind: `tier`; readonly floor: MemberTier }
     | { readonly kind: `agents-off` }
     | { readonly kind: `guest` }
+    // Their assistant wears a role somebody gave it (sandbox-contract `assistantRoleOf`), and this is that person's to change.
+    | { readonly kind: `guided` }
     | { readonly kind: `area` }
     | { readonly kind: `ai-accounts` }
     | { readonly kind: `org`; readonly org: string; readonly section: string }
@@ -22,8 +24,8 @@ export type AccessReason =
 
 /** The reason the shared access check (sandbox-contract protocol/member-reach.ts) gives, in the editor's terms. */
 export const reasonOfRefusal = (refusal: MemberRefusal): AccessReason => {
-    if (refusal.reason === `guest`) {
-        return { kind: `guest` };
+    if (refusal.reason === `guest` || refusal.reason === `guided`) {
+        return { kind: refusal.reason };
     }
     return refusal.reason === `agents-off` ? { kind: `agents-off` } : { kind: `tier`, floor: refusal.floor };
 };
@@ -45,7 +47,7 @@ export const reasonOfAnswer = (status: number, said: RefusalWords): AccessReason
     if (reason === `org-locked` && org !== undefined && section !== undefined) {
         return { kind: `org`, org, section };
     }
-    if (reason === `guest` || reason === `agents-off` || reason === `area` || reason === `sealed`) {
+    if (reason === `guest` || reason === `guided` || reason === `agents-off` || reason === `area` || reason === `sealed`) {
         return { kind: reason };
     }
     const tier = MemberTierSchema.safeParse(floor);

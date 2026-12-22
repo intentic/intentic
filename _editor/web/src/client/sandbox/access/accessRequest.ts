@@ -29,6 +29,8 @@ export const wantOf = (reason: AccessReason): AccessWant | undefined => {
             return `areas`;
         case `ai-accounts`:
             return `aiAccounts`;
+        // An assistant somebody else set up is changed by them, not by the owner's grant.
+        case `guided`:
         case `org`:
         // A seal is lifted by the conversation's author (seal.ask), never by the owner's grant.
         case `sealed`:

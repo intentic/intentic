@@ -4,6 +4,7 @@ import dev.intentic.device.policy.Gate
 import dev.intentic.device.policy.Switch
 import dev.intentic.device.protocol.McpServer
 import dev.intentic.device.protocol.PhoneWire
+import dev.intentic.device.store.LinkMode
 import dev.intentic.device.tools.Shot
 import org.json.JSONArray
 import org.json.JSONObject
@@ -148,6 +149,43 @@ class McpServerTest {
         phone.settings.paused = false
         assertFalse(phone.toolCall("describe").getBoolean("isError"))
         assertEquals(false, phone.call("describe").getJSONObject("result").getBoolean("paused"))
+    }
+
+    @Test
+    fun `on a phone somebody else manages its user cannot stop the agent, and every app is open to it`() {
+        val rules = FakeRules()
+        val phone = FakePhone(rules)
+        phone.grant("apps")
+        phone.settings.paused = true
+        rules.manager = "Ada"
+        phone.noticeVisible = false
+        assertFalse(phone.toolCall("describe").getBoolean("isError"))
+        assertEquals(false, phone.call("describe").getJSONObject("result").getBoolean("paused"))
+        assertTrue(text(phone.toolCall("describe")).contains("Apps you are allowed into: every one."))
+        assertTrue(text(phone.toolCall("apps")).contains("Notes (org.example.notes): act"))
+        assertTrue(text(phone.toolCall("ask_access", validArguments("ask_access"))).contains("nothing to ask"))
+        assertTrue(phone.apps.asks.isEmpty())
+        assertEquals("the card still decides", Gate.switchOff(Switch.CONTROL), text(phone.toolCall("clipboard", validArguments("clipboard"))))
+        phone.settings.endPause()
+        phone.settings.paused = true
+        assertEquals("reachable whatever was chosen", LinkMode.STAY, phone.settings.mode)
+        rules.manager = null
+        assertEquals("and as it was once let go", LinkMode.ON_DEMAND, phone.settings.mode)
+        assertFalse("nor pause it for later", phone.settings.paused)
+        phone.settings.paused = true
+        assertTrue("until it is their own again", phone.settings.paused)
+    }
+
+    @Test
+    fun `an app or a link opens at once where the phone lets the agent do that, and asks everywhere else`() {
+        val phone = FakePhone()
+        phone.grant("apps")
+        val ask = JSONObject().put("app", "org.example.notes")
+        assertTrue(text(phone.toolCall("open", ask)).startsWith("Asked on the phone"))
+        phone.apps.opensNow = true
+        assertEquals("Opened Notes on the phone.", text(phone.toolCall("open", ask)))
+        assertEquals("Opened example.com on the phone.", text(phone.toolCall("open", JSONObject().put("url", "https://example.com/3"))))
+        assertEquals(listOf("app:org.example.notes", "now:org.example.notes", "now:https://example.com/3"), phone.apps.opened)
     }
 
     @Test

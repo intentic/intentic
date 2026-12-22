@@ -96,7 +96,8 @@ export const AgentWatchesSchema = z
         z.object({
             id: z.string().describe("The daemon's handle for this watch, the same one the agent was given when it armed it."),
             note: z.string().describe("The agent's own line on what it is waiting for."),
-            intervalSeconds: z.number().int().min(1).describe("How often the check runs."),
+            intervalSeconds: z.number().int().min(1).describe("How often the check runs; the whole wait where there is none."),
+            once: z.literal(true).optional().describe("It checks nothing: the agent set itself a time, which comes at `deadlineAt`."),
             deadlineAt: z.number().describe("When it gives up and wakes the conversation anyway, in milliseconds. Every watch has one."),
         }),
     )

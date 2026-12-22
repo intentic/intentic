@@ -20,7 +20,10 @@ interface PhoneRulesList {
 }
 
 /** The daemon's procedures that change one phone, as its page reaches them. */
-export type PhoneRulesApi = Pick<SandboxRpc[`phoneRules`], `save` | `answer` | `endTime` | `time` | `recovery`>;
+export type PhoneRulesApi = Pick<SandboxRpc[`phoneRules`], `save` | `answer` | `endTime` | `time` | `close` | `open` | `recovery`>;
+
+/** Apps to close for a while, as the page asks for it. */
+export type NewClosure = Omit<Parameters<PhoneRulesApi[`close`]>[0], `id`>;
 
 /** Where a phone's page sends its changes: the daemon's own procedures, unless a suite provides its own. */
 export const PHONE_RULES_API: InjectionKey<PhoneRulesApi> = Symbol(`phone-rules-api`);
@@ -166,6 +169,8 @@ export function usePhoneWrites(phone: Phone) {
             ),
         endTime: (exception: string): Promise<boolean> =>
             act((id) => api.endTime({ id, exception }), t(`phoneRules.page.endTimeFailed`)),
+        close: (closure: NewClosure): Promise<boolean> => act((id) => api.close({ ...closure, id }), t(`phoneRules.page.closeFailed`)),
+        open: (closure: string): Promise<boolean> => act((id) => api.open({ id, closure }), t(`phoneRules.page.openFailed`)),
         /** More time on one rule: given at once to whoever manages the phone, asked for by anyone else. */
         time: async (rule: string, minutes: number, why: string): Promise<PhoneTimeAnswer | undefined> => {
             let answer: PhoneTimeAnswer | undefined;

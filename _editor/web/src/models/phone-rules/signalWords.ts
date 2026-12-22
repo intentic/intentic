@@ -1,14 +1,14 @@
 import {
     PHONE_SIGNAL_KINDS,
     type PhoneAppUse,
-    type PhoneRule,
     type PhoneSignal,
     type PhoneSignalKind,
 } from "@intentic/sandbox-contract/schemas/phone-rules";
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
+import type { HeldTitle } from "./closureWords";
 import type { AppName } from "./phoneApps";
-import { minutesWords, ruleOf, ruleTitle } from "./phoneRuleWords";
+import { minutesWords } from "./phoneRuleWords";
 
 // ONE THING A PHONE REPORTED, as a line of its history: what happened in a few words, and under it what it was about. A
 // kind this build does not know is kept and named by its own word, since a newer phone may report more than this knows.
@@ -68,6 +68,10 @@ const accessWords = (what: string | undefined): string | undefined => {
             return t(`phoneRules.signal.access.closing`);
         case `notices`:
             return t(`phoneRules.signal.access.notices`);
+        case `touching`:
+            return t(`phoneRules.signal.access.touching`);
+        case `notifying`:
+            return t(`phoneRules.signal.access.notifying`);
         default:
             return undefined;
     }
@@ -100,13 +104,12 @@ const LINES: Readonly<Record<PhoneSignalKind, (told: Told) => SignalLine>> = {
     phone_back: () => ({ icon: `mobile`, tone: `success`, title: t(`phoneRules.signal.back`) }),
 };
 
-export const signalLine = (signal: PhoneSignal, rules: readonly PhoneRule[], nameOf: AppName): SignalLine => {
+export const signalLine = (signal: PhoneSignal, titleOf: HeldTitle, nameOf: AppName): SignalLine => {
     if (!isKnown(signal.kind)) {
         return { icon: `mobile`, tone: `default`, title: signal.kind.replaceAll(`_`, ` `), detail: joined(signal.label, signal.title, signal.text) };
     }
     const app = signal.label ?? (signal.package === undefined ? t(`phoneRules.signal.anApp`) : nameOf(signal.package));
-    const named = signal.rule === undefined ? undefined : ruleOf(rules, signal.rule);
-    const rule = named === undefined ? undefined : ruleTitle(named, nameOf);
+    const rule = signal.rule === undefined ? undefined : titleOf(signal.rule);
     // A rule named after its one app would only repeat the title; one removed since has no name left to say.
     return LINES[signal.kind]({ signal, app, rule, about: rule === app ? undefined : rule });
 };

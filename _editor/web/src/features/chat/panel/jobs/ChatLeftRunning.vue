@@ -84,6 +84,14 @@ const jobDetail = (job: AgentJob): string => {
         : t(`chat.chatLeftRunning.wakesOnExit`, { elapsed, left: formatElapsed((watch.deadlineAt - now.value) / 1000) });
 };
 
+// A time the agent set itself checks nothing, so it is only how long is left.
+const watchDetail = (watch: AgentWatch): string => {
+    const left = formatElapsed((watch.deadlineAt - now.value) / 1000);
+    return watch.once === true
+        ? t(`chat.chatLeftRunning.timeLine`, { left })
+        : t(`chat.chatLeftRunning.watchLine`, { interval: formatElapsed(watch.intervalSeconds), left });
+};
+
 const rows = computed((): readonly Row[] => [
     ...jobs.value.map((job) => ({
         key: `job:${job.id}`,
@@ -96,10 +104,10 @@ const rows = computed((): readonly Row[] => [
     })),
     ...watches.value.map((watch) => ({
         key: `watch:${watch.id}`,
-        icon: `eye` as IconName,
+        icon: (watch.once === true ? `clock` : `eye`) as IconName,
         spin: false,
         label: watch.note,
-        detail: t(`chat.chatLeftRunning.watchLine`, { interval: formatElapsed(watch.intervalSeconds), left: formatElapsed((watch.deadlineAt - now.value) / 1000) }),
+        detail: watchDetail(watch),
         warn: false,
         watch,
     })),
@@ -216,7 +224,7 @@ const preview = (job: AgentJob): void => {
                     }"
                     @click="stop(row)"
                 >
-                    {{ row.watch !== undefined ? t(`agents.words.stopWatching`) : t(`ui.action.stop`) }}
+                    {{ row.watch === undefined ? t(`ui.action.stop`) : row.watch.once === true ? t(`chat.noticeWatchStop.callOff`) : t(`agents.words.stopWatching`) }}
                 </button>
             </div>
         </div>

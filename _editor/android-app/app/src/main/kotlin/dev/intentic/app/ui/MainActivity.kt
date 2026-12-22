@@ -35,6 +35,7 @@ import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.newagent.NewAgentSheet
 import dev.intentic.app.shell.AssistantShell
 import dev.intentic.app.shell.Shell
+import dev.intentic.app.shell.SignOut
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Face
 import dev.intentic.app.state.Snapshot
@@ -407,7 +408,7 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
 
     override fun cardTop(): Int? = shell?.cardTop()
 
-    private fun signOut() = Calls.send(Request.SignOut)
+    private fun signOut() = SignOut.ask(this)
 
     private companion object {
         const val TAG = "MainActivity"

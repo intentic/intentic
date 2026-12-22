@@ -204,11 +204,14 @@ const pagesPlan = (deps: HarnessPlanDeps, granted: readonly Capability[]) => ({
 const onDemandReach = (reach: HostDeviceReach | undefined): HostDeviceReach | undefined => (reach === undefined ? undefined : { ...reach, onDemand: true });
 
 // The servers the prompt names, each only where its tools can actually be called.
-const mountedFlags = (sdkServers: ReturnType<typeof harnessServers>): Pick<TurnTools, "diagnostics" | "audio" | "camera" | "watch"> => ({
+const mountedFlags = (
+    sdkServers: ReturnType<typeof harnessServers>,
+    role: TurnRole,
+): Pick<TurnTools, "diagnostics" | "audio" | "camera" | "watch"> => ({
     ...opt("diagnostics", sdkServers["diagnostics"] === undefined ? undefined : true),
     ...opt("audio", sdkServers["audio"] === undefined ? undefined : true),
     ...opt("camera", sdkServers["camera"] === undefined ? undefined : true),
-    ...opt("watch", sdkServers["watch"] === undefined ? false : undefined),
+    ...opt("watch", sdkServers["watch"] === undefined ? false : role.powers.shell ? undefined : "later"),
 });
 
 // A `run_in_background` job outlives this turn, so its completion is delivered to a conversation rather than to the process
@@ -274,7 +277,7 @@ export const planHarnessTurn = async (
         ...(remote.length > 0 ? { remote } : {}),
         sdkServers,
         ...browserFields(deps.workspace.root, mounted),
-        ...mountedFlags(sdkServers),
+        ...mountedFlags(sdkServers, role),
         ...opt("contextPrune", context.contextPrune === true ? true : undefined),
         hostDevices,
         ...opt("devicesNote", devicesNoteOf(deps.config.historyRoot, input.conversationId)),

@@ -48,6 +48,8 @@ export const AUDITED_CHANGES = new Map<string, string>([
     ["phoneRules.time", "phone.time.ask"],
     ["phoneRules.answer", "phone.time.answer"],
     ["phoneRules.endTime", "phone.time.end"],
+    ["phoneRules.close", "phone.apps.close"],
+    ["phoneRules.open", "phone.apps.open"],
     ["phoneRules.recovery", "phone.recovery.read"],
     ["capabilities.add", "capability.add"],
     ["capabilities.remove", "capability.remove"],

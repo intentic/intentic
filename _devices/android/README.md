@@ -2,15 +2,18 @@
 
 Intentic Device (`dev.intentic.device`), the Android app that connects a person's own phone or Wear OS watch to their sandbox, so the agent can work on it within the switches they set on the card and on the device, and that can hold a phone to rules the sandbox sends it.
 
-- **Two modules, two apps.** [device/](device) is an Android library holding everything the phone does for the sandbox:
-  the wire, the gate, the tools, the link, pairing, Passwords and the phone's own screens. [app/](app) is Intentic Device
-  built on it: the launcher, Wear OS, its own push service, and per flavor the touch service, the phone's rules and the updater. The
-  editor's store app ([`_editor/android-app`](../../_editor/android-app)) includes the same `device/` directory as its
-  `:device` module, so a person can give their agent the phone from the app they install from Google Play, with no
-  second app. Each app tells the library about itself through `DeviceHost`: its name, version and `build`, extra
-  tools, the push token the sandbox wakes it with, whoever holds the phone's rules, and Wear OS if it has it. It calls `IntenticDevice.install` as its
+- **Three modules, two apps.** [device/](device) is an Android library holding everything a phone does for the sandbox that
+  Google Play allows: the wire, the gate, the tools, the link, pairing, Passwords and the phone's own screens.
+  [control/](control) is a second one with what Play does not: the touch service, the phone's rules and the updater.
+  [app/](app) is Intentic Device built on both: the launcher, Wear OS and its own push service.
+- **The chat app carries the same phone.** [`_editor/android-app`](../../_editor/android-app) includes both directories as
+  its `:device` and `:control` modules. The one people download from intentic.dev has them both, so a person chats with
+  their agent and lends it the phone from one app. The one on Google Play has `:device` alone. Intentic Device is for a
+  watch, and for a phone that keeps the Play app.
+- Each app tells the library about itself through `DeviceHost`: its name, version and `build`, its
+  `DeviceControl` (`PhoneControl` from `:control`, or none), the push token the sandbox wakes it with, and Wear OS if it has it. It calls `IntenticDevice.install` as its
   process starts. That builds nothing: each part (the stores, the notifier and its channels, OkHttp, the tool
-  registry) is made the first time something reaches for it, so the editor's app pays nothing for a person who never
+  registry) is made the first time something reaches for it, so the chat app pays nothing for a person who never
   pairs. The library's resources are named `device_…` so they never shadow the carrying app's own.
 
 ```mermaid
@@ -26,9 +29,10 @@ flowchart LR
 
 - **Pairing.** The card's QR code is the App Link `https://intentic.dev/phone/pair#ixp1_…`. The app also answers
   `intentic-device://pair#ixp1_…`, which the intentic.dev fallback page hands off to before the App Link is verified, and
-  a pasted code. The custom scheme is the library's, so the editor's app answers it too. The App Link and the watch's
-  links are declared by Intentic Device alone (`app/src/main/AndroidManifest.xml`): intentic.dev's `assetlinks.json`
-  names only this app, and on Android 11 and older one failed host would void every App Link an app verifies. It shows which sandbox it will join and waits for the person to confirm. Only then does it redeem the
+  a pasted code. The custom scheme is the library's, so every app carrying it answers it. The App Link is declared by the
+  two apps signed with the release key below, this one and the chat app's `direct` build, which are the ones intentic.dev's
+  `assetlinks.json` names. The Play build of the chat app leaves it out, since on Android 11 and older one failed host would
+  void every App Link an app verifies. The watch's links are Intentic Device's alone. It shows which sandbox it will join and waits for the person to confirm. Only then does it redeem the
   one-time pairing at `/system/phones/enroll`. The durable token is sealed with an AES-GCM key held in the Android
   Keystore (`SecretBox`, `KeystoreKey`). One pairing at a time.
 - **The wire** is the contract's phone door (`_shared/sandbox-contract/src/protocol/doors/phone-protocol.ts`): a hello frame,
@@ -43,11 +47,13 @@ flowchart LR
   link up and comes back after a reboot. Backoff and close codes follow the shared peer rules (`peer-dial.ts`): 1008
   forgets the pairing for good, and with it every rule. FCM is optional. Without the four `intentic.fcm.*` Gradle properties the build never
   starts Firebase and reports no wake token, so the phone answers only while open or staying connected. The push
-  service is each app's own (one app has one): here `WakeMessagingService`, in the editor's app its notification
+  service is each app's own (one app has one): here `WakeMessagingService`, in the chat app its notification
   service, which hands a `kind: "wake"` message to `IntenticDevice.woken`.
+  A managed phone stays connected whatever was chosen, and the choice is back once it is let go.
 - **The person sees and can stop it.** While connected, a foreground service (type `specialUse`) shows "Your agent is
   connected" with a Pause button. A Quick Settings tile pauses and resumes too. While paused, every tool call is refused
   with "The person paused the agent on this phone." It pauses the agent, never the phone's rules.
+  A managed phone's user has no pause: see [the agent on a managed phone](#the-agent-on-a-managed-phone).
 - **Enforcement happens here** (`policy/Gate.kt`). Calls are refused while paused, and before the first `setScopes`
   every switch counts as off. A switch the app does not know reads as off.
   - Each tool's switch is checked as it was last received; the last grant is persisted, so a restart enforces it.
@@ -67,8 +73,7 @@ flowchart LR
   `ui_act` and `device` (touch and type), the [phone's rules](#rules-on-this-phone), and its own updater. `play` carries
   none of them: Google Play forbids an AI agent acting through the accessibility service, so there it reads the screen
   through MediaProjection (the person approves sharing once per session), offers no touch tools, and has no permission,
-  service or receiver for rules. Facts report the flavor as `build`. The editor's app carries
-  what `play` carries and reports `play`.
+  service or receiver for rules. Facts report the flavor as `build`. The chat app has the same two flavors.
 - **Wear OS.** The same APK runs on a watch (`Form`, from `FEATURE_WATCH`), the Wear OS watch card's far end. There:
   - `WatchActivity` replaces `MainActivity`: a round, crown-scrolled screen with pairing, pause, access, apps and unpair.
   - The folder and notification tools are not listed and `facts.form` is `"watch"`: Wear OS has no document picker and
@@ -100,7 +105,8 @@ flowchart LR
   over the presence key, the seal key and its post-quantum half) or, paired before, in the next signed fill request;
   once it has answered a fill hybrid, a classical answer from it is refused.
 - **Updater** (direct only, `update/`). On launch and once a day it reads
-  `releases/latest/download/intentic-device.json` (`{version, url, sha256}`) from the GitHub releases. A newer build is
+  `releases/latest/download/intentic-device.json` (`{version, url, sha256}`; the chat app reads `intentic.json`) from the
+  GitHub releases. A newer build is
   downloaded and checked against its digest, then handed to PackageInstaller for the person to confirm.
   `.github/workflows/device-android.yml` writes that manifest beside the release's builds, and release.yml attaches it
   once the Release is cut.
@@ -117,17 +123,17 @@ flowchart LR
   intentic.dev serves and which names that fingerprint. Until a deploy serves it, the link opens the intentic.dev page,
   which hands the code to the app's own scheme.
 - **Outside the pnpm workspace.** It is a Gradle project with no node toolchain; there is no Gradle wrapper jar in the
-  repository. Each Gradle build that includes `device/` writes its output under its own `build/device`, so this build
-  and the editor's never read each other's classes. The app module's namespace is `dev.intentic.device.app`, because
+  repository. Each Gradle build that includes `device/` and `control/` writes their output under its own `build/`, so this build
+  and the chat app's never read each other's classes. The app module's namespace is `dev.intentic.device.app`, because
   the library already uses `dev.intentic.device`, so its manifests name classes in full. [scripts/gradle.sh](scripts/gradle.sh) downloads the pinned Gradle (9.6.0) once and checks its digest.
   AGP 9.4.1 (it compiles Kotlin itself), compileSdk 37, minSdk 26, targetSdk 36, JDK 17.
 
 ## Rules on this phone
 
 The direct build can be held to rules: an app closed always or between two times, so many minutes a day, or a break after
-so many minutes of scrolling. What rules are, who writes them and what an agent makes of them is
+so many minutes of scrolling. It can also be told to close apps once, for a while. What rules are, who writes them and what an agent makes of them is
 [phone rules](../../docs/architecture/phone-rules.md); this is the phone's half. It keeps them alone, with no network and
-no model, in [`rules/`](app/src/direct/kotlin/dev/intentic/device/rules/). A phone that was never sent a rule starts none
+no model, in [`rules/`](control/src/main/kotlin/dev/intentic/device/rules/). A phone that was never sent a rule starts none
 of it.
 
 ```mermaid
@@ -143,7 +149,8 @@ flowchart LR
 ```
 
 - **Two accessibility services, kept apart on purpose.** The touch service reads the screen for the agent and listens to
-  nothing. The listening service (`ListenService`, "Intentic Device rules" in Android's settings) hears which app is in
+  nothing. The listening service (`ListenService`, "Intentic Device rules" in Android's settings, "intentic rules" for the
+  chat app) hears which app is in
   front and that something was scrolled, tapped or typed, and cannot read the screen: `canRetrieveWindowContent` is off,
   and the text Android puts in some events is never looked at. Either works without the other.
 - **A scrolling streak is only a rhythm.** It breaks after 45 seconds without a scroll, and when somebody types or taps a
@@ -151,15 +158,21 @@ flowchart LR
   pages do. An app that draws its own screen may say nothing, like AOSP's Calendar, and there a streak never fills: use a
   limit instead. Sideways scrolls are ignored, so a carousel that turns by itself is not a person scrolling.
 - **How a closed app is kept closed** depends on whether Android made this app the phone's *device owner*
-  (`adb shell dpm set-device-owner dev.intentic.device/.rules.OwnerReceiver`, possible only while the phone has no
-  accounts). An owner has Android suspend the app: it does not open at all, and stays so through a restart. Without that the
+  (`adb shell dpm set-device-owner <app>/dev.intentic.device.rules.OwnerReceiver`, possible only while the phone has no
+  accounts; `<app>` is `dev.intentic.app` or `dev.intentic.device`). An owner has Android suspend the app: it does not open at all, and stays so through a restart. Without that the
   person is sent to the home screen and shown which rule, until when, and "Ask for more time", which works only while the
   listening service is on.
+- **A closure is a rule with a one-time term** (`Term.Once`), so what a rule can do it can: exceptions, signals, asking for
+  more time. The phone announces it with its reason and what is offered instead, a link or another app, closes the apps at
+  the minute it was given and opens them at the other, with no connection. Once it has begun it lasts as long as it was
+  meant to by the phone's running time, so a moved clock neither ends nor stretches it.
 - **Nothing managed starts by itself.** A policy with `managed: true` waits until somebody reads it on this phone and
   accepts. What they accept is the policy on their screen; one that arrives meanwhile is asked about afresh. Until then what
   held before still holds. An unmanaged phone's rules can be switched off by its user.
-- **What management locks, on a device-owner phone, and nothing else:** this app cannot be uninstalled or force-stopped, the
-  clock and time zone stay automatic, and safe mode, another user and the factory reset in Settings are refused. Android
+- **What management locks, on a device-owner phone, and nothing else:** this app and the other Intentic app, where it is
+  installed, cannot be uninstalled or force-stopped (Android 11 and later) nor have their notifications switched off (Android
+  13 and later), the clock and time zone stay automatic, and safe mode, another user and the factory reset in Settings are
+  refused. Android
   adds one thing of its own to every phone with an owner: no work, cloned or private profile. Unpairing is refused with a
   sentence saying who can release the phone.
 - **Letting go is whole, whichever way it comes:** the sandbox sends `managed: false`, the pairing is revoked, or the recovery
@@ -169,8 +182,13 @@ flowchart LR
   still works on a phone that can no longer read its policy. `managed: false` counts even in a policy this version cannot
   read otherwise. Accepting and letting go are each decided by one write to storage, and a phone that loses power after it
   finishes the rest at the next start. A phone that loses power before it is where it was.
-- **It fails closed only where it must.** An owner cannot switch an accessibility service on or keep one on; Android refuses
-  it ("Device owners cannot update enabled_accessibility_services"). So while the listening service is off on a managed
+- **Keeping the services on** (`KeptServices`). An owner may not switch an accessibility service on; Android refuses it
+  ("Device owners cannot update enabled_accessibility_services"). An app holding `WRITE_SECURE_SETTINGS` may, and only a
+  computer can give it that (`adb shell pm grant <app> android.permission.WRITE_SECURE_SETTINGS`). With it, a managed phone
+  switches the touch and listening services on when management is accepted, and back on whenever they were switched off.
+  Android keeps the list of notification listeners elsewhere, so that access is given once
+  (`adb shell cmd notification allow_listener`) and can be taken back in Settings, which the sandbox is told.
+- **It fails closed only where it must.** Without that permission, while the listening service is off on a managed
   device-owner phone, apps under a limit or a streak stay closed, the screen says how to switch it back on, and the sandbox is
   told. Rules told by the clock alone go on as they were.
 - **Never closed, whatever a rule says:** the dialler and emergency screens, the home screen, the keyboard in use, Android's
@@ -181,10 +199,22 @@ flowchart LR
 - **Phrases are matched here.** With notification access on, a notification is compared with the watched phrases on the phone.
   One that holds none never leaves it. One that does sends the app, the title and up to 200 characters around the phrase.
 
+### The agent on a managed phone
+
+On a managed phone the agent works for whoever manages it, so nothing on the phone holds it back from their side:
+
+- Every app counts as allowed to act in, `open` opens at once instead of asking, and no act waits for a yes on the phone.
+  The switches on the card still decide, and accepting management switches them all on.
+- There is no pause. The switch, the tile and the notice's button are gone, and accepting ends a pause made before.
+- The agent never acts in Intentic's own apps, on the home screen, in Settings or on Android's permission and install
+  screens, managed or not. The user's consent and the way out are there.
+- The user is told all of this on the screen they accept on, before the rules.
+
 **What a managed phone's user can still do.** None of it is hidden from them or from us:
 
 - Reset the phone from its recovery menu. It then goes silent, and the sandbox says so.
-- Switch the listening service or notification access off in Settings. The sandbox is told at once. When Android lets go
+- Switch notification access off in Settings, one kind of this app's notifications, and, on a phone set up without the
+  permission above, the listening and touch services. The sandbox is told at once. When Android lets go
   of the listening service by itself, the sandbox is told only if it has not come back within a minute.
 - Put an app under a limit in half of a split screen, or in a floating picture, and touch the other app. Only the app last
   touched is counted. An app closed always or by the clock stays closed there too.
@@ -206,14 +236,15 @@ What still needs a physical phone to be sure of is in [the device checklist](../
 - [device/src/main/kotlin/dev/intentic/device/policy/Gate.kt](device/src/main/kotlin/dev/intentic/device/policy/Gate.kt) — the one place a tool call is allowed or refused.
 - [device/src/main/kotlin/dev/intentic/device/tools/](device/src/main/kotlin/dev/intentic/device/tools/) — the tools every build shares, and their registry.
 - [device/src/main/AndroidManifest.xml](device/src/main/AndroidManifest.xml) — the services, receivers, screens and permissions both apps get; [app/src/main/AndroidManifest.xml](app/src/main/AndroidManifest.xml) adds the launcher, App Links, Wear OS and the push service.
-- [app/src/direct/kotlin/dev/intentic/device/touch/](app/src/direct/kotlin/dev/intentic/device/touch/) — the accessibility service, `ui_elements`, `ui_act`, `device`, the confirm rules.
-- [app/src/direct/kotlin/dev/intentic/device/rules/RuleEngine.kt](app/src/direct/kotlin/dev/intentic/device/rules/RuleEngine.kt) — what is closed now and until when; [RulesKeeper.kt](app/src/direct/kotlin/dev/intentic/device/rules/RulesKeeper.kt) is who agreed to it and how it is let go; [DeviceOwner.kt](app/src/direct/kotlin/dev/intentic/device/rules/DeviceOwner.kt) is everything this app does as the device's owner.
+- [control/src/main/kotlin/dev/intentic/device/touch/](control/src/main/kotlin/dev/intentic/device/touch/) — the accessibility service, `ui_elements`, `ui_act`, `device`, the confirm rules.
+- [control/src/main/kotlin/dev/intentic/device/PhoneControl.kt](control/src/main/kotlin/dev/intentic/device/PhoneControl.kt) — what an app carrying `:control` hands to its `DeviceHost`.
+- [control/src/main/kotlin/dev/intentic/device/rules/RuleEngine.kt](control/src/main/kotlin/dev/intentic/device/rules/RuleEngine.kt) — what is closed now and until when; [RulesKeeper.kt](control/src/main/kotlin/dev/intentic/device/rules/RulesKeeper.kt) is who agreed to it and how it is let go; [DeviceOwner.kt](control/src/main/kotlin/dev/intentic/device/rules/DeviceOwner.kt) is everything this app does as the device's owner.
 - [app/src/main/kotlin/dev/intentic/device/wear/](app/src/main/kotlin/dev/intentic/device/wear/) — the watch's pause tile and the phone's hand-off of a watch's pairing code.
 
 ## Commands
 
 ```sh
-bash _devices/android/scripts/gradle.sh :device:testDebugUnitTest :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
+bash _devices/android/scripts/gradle.sh :device:testDebugUnitTest :control:testDebugUnitTest :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
 bash _devices/android/scripts/gradle.sh :app:assembleDirectDebug :app:assemblePlayDebug
 bash _devices/android/scripts/gradle.sh :app:assembleDirectRelease   # unsigned unless the release job's signing properties are passed
 ```

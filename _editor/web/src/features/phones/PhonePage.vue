@@ -5,8 +5,9 @@ import { Button, Notice, Page, PageHeader } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { phoneSystem } from "../../models/capabilities/connections";
+import { closuresNow, heldTitles } from "../../models/phone-rules/closureWords";
 import { appNames, toldApps } from "../../models/phone-rules/phoneApps";
 import { withoutRule, withRule } from "../../models/phone-rules/ruleDraft";
 import { minutesWords } from "../../models/phone-rules/phoneRuleWords";
@@ -16,6 +17,7 @@ import PhoneRuleList from "../../parts/phone-rules/PhoneRuleList.vue";
 import ExposedReason from "./ExposedReason.vue";
 import PhoneAgent from "./PhoneAgent.vue";
 import PhoneAsks from "./PhoneAsks.vue";
+import PhoneClosures from "./PhoneClosures.vue";
 import PhoneManagement from "./PhoneManagement.vue";
 import PhoneReports from "./PhoneReports.vue";
 import PhoneStatus from "./PhoneStatus.vue";
@@ -45,6 +47,9 @@ const now = useNow(true, 30_000);
 const standing = computed<ReadonlyMap<string, PhoneException>>(
     () => new Map(phone.exceptions.filter((given) => given.until > now.value).map((given) => [given.rule, given])),
 );
+const closures = computed(() => closuresNow(phone.closures, now.value));
+const titleOf = computed(() => heldTitles(allRules.value, phone.closures, nameOf.value));
+const closing = ref(false);
 const waiting = computed(() => new Map(phone.asks.map((ask) => [ask.rule, ask])));
 const leftWords = (given: PhoneException): string =>
     t(`phoneRules.time.lifted`, { until: formatClock(given.until), left: minutesWords(Math.ceil((given.until - now.value) / 60_000)) });
@@ -58,7 +63,11 @@ const removeRule = (id: string): void => void writes.save((current) => ({ ...cur
         <PageHeader
             :title="phone.manages ? phone.phone : t(`phoneRules.page.yours`)"
             :description="facts === undefined ? undefined : phoneSystem(facts)"
-        />
+        >
+            <template v-if="phone.manages && !cannot && !closing" #actions>
+                <Button size="small" tier="boring" :label="t(`phoneRules.closures.start`)" @click="closing = true" />
+            </template>
+        </PageHeader>
 
         <!-- Two columns by the room the page has, which a docked chat takes from it, not by the window. -->
         <div class="@container">
@@ -73,10 +82,26 @@ const removeRule = (id: string): void => void writes.save((current) => ({ ...cur
                     <PhoneAsks
                         v-if="phone.manages && phone.asks.length > 0"
                         :asks="phone.asks"
-                        :rules="allRules"
-                        :name-of="nameOf"
+                        :title-of="titleOf"
                         :now="now"
                         :answer="writes.answer"
+                    />
+
+                    <PhoneClosures
+                        v-model:writing="closing"
+                        :closures="closures"
+                        :manages="phone.manages"
+                        :managed="config.managed"
+                        :manager="phone.manager"
+                        :now="now"
+                        :told="told"
+                        :name-of="nameOf"
+                        :lifted="standing"
+                        :left-words="leftWords"
+                        :waiting="waiting"
+                        :close="writes.close"
+                        :open="writes.open"
+                        :time="writes.time"
                     />
 
                     <PhoneRuleList
@@ -134,6 +159,7 @@ const removeRule = (id: string): void => void writes.save((current) => ({ ...cur
                         @write="(agent) => writes.save((current) => ({ ...current, agent }))"
                     />
                     <PhoneManagement
+                        :phone="phone.phone"
                         :config="config"
                         :held="phone.held"
                         :manager="phone.manager"
@@ -144,7 +170,7 @@ const removeRule = (id: string): void => void writes.save((current) => ({ ...cur
                     />
                 </div>
 
-                <PhoneTimeline v-if="!cannot" :reported="reported" :rules="allRules" :name-of="nameOf" />
+                <PhoneTimeline v-if="!cannot" :reported="reported" :title-of="titleOf" :name-of="nameOf" />
             </div>
         </div>
 

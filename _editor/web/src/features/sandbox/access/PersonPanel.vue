@@ -2,12 +2,13 @@
 import { profileAccess } from "@intentic/sandbox-contract/schemas/access-profiles";
 import ProfileAnswers from "./profiles/ProfileAnswers.vue";
 import { useAccessProfiles } from "../../../models/sandbox/access/useAccessProfiles";
-import type { AgentAccess } from "@intentic/sandbox-contract/schemas/members";
+import { type AgentAccess, assistantRoleOf } from "@intentic/sandbox-contract/schemas/members";
 import { Button, Notice, type NoticeModel, Picker, Section, SegmentedControl } from "@intentic/ui";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { type AccessDraft, draftGrant, draftProblem, drivesAgents, rightsFor } from "./accessGrant";
 import { OPEN_BOUNDS, type PanelBounds } from "./person/accessBounds";
+import AssistantRoleField from "./person/AssistantRoleField.vue";
 import PersonRights from "./person/PersonRights.vue";
 import AiAccountsPicker from "./ai-accounts/AiAccountsPicker.vue";
 import EditPicker from "./EditPicker.vue";
@@ -17,6 +18,7 @@ import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 import PersonCard from "./PersonCard.vue";
 import ReachPicker from "./ReachPicker.vue";
 import { useRoleReach } from "./useRoleReach";
+import { profilesHolding } from "../../../models/sandbox/roles/roleBounds";
 import { personWriteKey } from "./parts/useRosterWrites";
 import { autosaveOf, flushAutosave } from "../../../workbench/autosave/autosave";
 import { clashNotice } from "../../../workbench/autosave/autosaveNotice";
@@ -98,7 +100,7 @@ const ACCESS_FIELDS = new Map([
     [`manage`, () => t(`sandbox.sandboxAccess.accessSection`)],
     [`profile`, () => t(`sandbox.accessProfiles.title`)],
     [`tools`, () => t(`sandbox.accessProfiles.title`)],
-    [`assistants`, () => t(`sandbox.accessProfiles.title`)],
+    [`assistants`, () => t(`sandbox.assistantRole.title`)],
     [`agents`, () => t(`sandbox.sandboxAccess.agentsSection`)],
     [`lands`, () => t(`sandbox.sandboxAccess.homeLands`)],
     [`see`, () => t(`sandbox.sandboxAccess.seeSection`)],
@@ -192,14 +194,23 @@ const AGENTS = computed(() => [
 ]);
 // The rights a way of working cannot carry go with the move: none for chatting or home only, no AI accounts of their
 // own with agents off.
+// So does the list of assistants, which names the roles a chat may talk to and the one role an assistant of theirs wears.
 const pickAgents = (agents: AgentAccess): void => {
     const manages = rightsFor(agents, draft.value.manages);
+    const assistants = agents === draft.value.agents ? draft.value.assistants : undefined;
     if (agents === `chat`) {
-        set({ agents, see: draft.value.see ?? [], edit: `none`, manages });
+        set({ agents, see: draft.value.see ?? [], edit: `none`, manages, assistants });
         return;
     }
-    set(agents === `home` ? { agents, edit: `none`, manages } : { agents, manages });
+    set(agents === `home` ? { agents, edit: `none`, manages, assistants } : { agents, manages, assistants });
 };
+
+// An assistant wearing a role that has an access spends what that access allows, in place of these answers of theirs
+// (sandbox-contract `assistantRoleOf`), so what they would spend is asked on the role instead.
+const spends = computed(() => {
+    const role = assistantRoleOf(draft.value);
+    return drivesAgents(draft.value.agents) && (role === undefined || profilesHolding(profiles.value, role).length === 0);
+});
 
 // SEE: editing never reaches past it, so narrowing what they see narrows what they edit with it.
 const pickSee = (see: string[] | undefined): void => {
@@ -384,6 +395,14 @@ const signInId = useId();
                     </div>
                 </Section>
 
+                <AssistantRoleField
+                    v-if="draft.agents === `home`"
+                    :assistants="draft.assistants"
+                    :person="email"
+                    :disabled="locked"
+                    @change="(assistants) => set({ assistants })"
+                />
+
                 <Section :label="t(`sandbox.sandboxAccess.seeSection`)">
                     <FoldersField :picked="draft.see" :chat="draft.agents === `chat`" :disabled="locked" @change="pickSee" />
                 </Section>
@@ -393,16 +412,16 @@ const signInId = useId();
                         <EditPicker :edit="draft.edit" :see="draft.see" :disabled="locked" @change="(edit) => set({ edit })" />
                     </Section>
 
-                    <Section v-if="drivesAgents(draft.agents)" data-setting="access-person-ai-accounts" :label="t(`sandbox.sandboxAccess.aiAccountsSection`)">
+                    <Section v-if="spends" data-setting="access-person-ai-accounts" :label="t(`sandbox.sandboxAccess.aiAccountsSection`)">
                         <AiAccountsPicker :accounts="draft.aiAccounts" :disabled="locked" @change="(aiAccounts) => set({ aiAccounts })" />
                     </Section>
 
-                    <Section v-if="drivesAgents(draft.agents)" :label="t(`sandbox.sandboxAccess.reachSection`)">
+                    <Section v-if="spends" :label="t(`sandbox.sandboxAccess.reachSection`)">
                         <ReachPicker :reach="draft.credentials" :disabled="locked" @change="(credentials) => set({ credentials })" />
                     </Section>
                 </template>
                 <AccessSpends
-                    v-else-if="drivesAgents(draft.agents)"
+                    v-else-if="spends"
                     :credentials="draft.credentials"
                     :ai-accounts="draft.aiAccounts"
                     :tools-shown="false"

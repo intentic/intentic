@@ -1,19 +1,20 @@
 <!-- What the phone reported, newest first and by day; a day's use opens onto its apps, and older days come on asking. -->
 <script setup lang="ts">
-import type { PhoneRule, PhoneSignalRow } from "@intentic/sandbox-contract/schemas/phone-rules";
+import type { PhoneSignalRow } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { Await, BarChart, DisclosureRow, Notice, Row, RowGroup, RowNote, SkeletonRows } from "@intentic/ui";
 import { formatClock, formatDayHeading } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import type { HeldTitle } from "../../models/phone-rules/closureWords";
 import type { AppName } from "../../models/phone-rules/phoneApps";
 import { minutesWords } from "../../models/phone-rules/phoneRuleWords";
 import { signalLine } from "../../models/phone-rules/signalWords";
 import type { usePhoneSignals } from "../../models/phone-rules/usePhoneRules";
 
 const t = useT();
-const { reported, rules, nameOf } = defineProps<{
+const { reported, titleOf, nameOf } = defineProps<{
     reported: ReturnType<typeof usePhoneSignals>;
-    rules: readonly PhoneRule[];
+    titleOf: HeldTitle;
     nameOf: AppName;
 }>();
 
@@ -21,7 +22,7 @@ const { reported, rules, nameOf } = defineProps<{
 const APPS_SHOWN = 8;
 
 const lineOf = (signal: PhoneSignalRow) => {
-    const line = signalLine(signal, rules, nameOf);
+    const line = signalLine(signal, titleOf, nameOf);
     return {
         ...line,
         key: signal.key,

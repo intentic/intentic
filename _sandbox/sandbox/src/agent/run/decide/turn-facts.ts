@@ -33,7 +33,7 @@ import { type DeclaredWindow, servedEndpointModel, windowOf } from "../../prompt
 import { workspaceMapNote } from "@intentic/agent-context/workspace-map";
 import { workspaceMemoryFiles, workspaceMemoryNote } from "../../prompt/workspace-memory.js";
 import { pinnedAccount } from "../../../conversations/registry/agents-store.js";
-import type { RoutedTurn, TurnInput } from "../../../seams/turn-starter.js";
+import type { ConversationTurn, RoutedTurn } from "../../../seams/turn-starter.js";
 import type { TurnContext } from "../../providers/adapter.js";
 import type { PrivacyRefusal } from "@intentic/sandbox-contract/schemas/privacy-egress";
 import { opt } from "../../../opt.js";
@@ -46,6 +46,7 @@ import { proceedsWithoutAsking } from "./proceed.js";
 import { resolveGuardrail } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import type { GuardrailPosture, GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import { childNoteFor } from "../../subagents/starting/child-preamble.js";
+import { speakerNoteIfDue } from "../../context/speaker-note.js";
 
 // Every read a turn is planned on, each timed under the `turn.plan.*` span diagnostics read and run beside the others
 // wherever nothing orders them, so the decision after it is pure. A read that hinges on a decision waits for the premise.
@@ -99,6 +100,8 @@ export interface AdmittedTurnFacts {
     readonly fresh?: FreshFacts;
     // A home conversation's policy (conversations/home/home-policy.ts), on the turns that owe it; absent for any other.
     readonly homeNote?: TurnNote;
+    // Whose words this is, in a sandbox several people write in (context/speaker-note.ts); absent everywhere else.
+    readonly speakerNote?: TurnNote;
     // The other live conversations changing files this one changed and has not landed, those it was not told of yet
     // (conversations/files-in-flight.ts); absent when there are none.
     readonly inFlightNote?: TurnNote;
@@ -143,11 +146,12 @@ export type TurnFacts = HeldTurnFacts | AdmittedTurnFacts;
 // the turn already carries.
 const manifests = (
     services: TurnFactsDeps,
-    input: TurnInput,
+    input: ConversationTurn,
     context: TurnContext,
     entry: ConversationEntry | undefined,
     runtime: TurnRuntime,
 ) => {
+    const { conversationId } = input;
     const { capabilities, conversationTurns } = runtime;
     // A session opened fresh, a home's (home-rollover.ts) or one the message asked for (`startFresh`), seeded from the
     // record rather than resumed: the notes its old session carried are not in this one, so they ride again.
@@ -182,7 +186,12 @@ const manifests = (
             ? Promise.resolve(undefined)
             : services.perf.track("turn.plan.fresh", {}, () => freshFactsIfAny(services, input.conversationId, entry, conversationTurns, openedFresh)),
         entry?.identity.home === true
-            ? services.perf.track("turn.plan.home", {}, () => homeNoteIfDue(services, entry, conversationTurns, openedFresh))
+            ? services.perf.track("turn.plan.home", {}, () => homeNoteIfDue(services, entry, conversationTurns, openedFresh, input.actsAs))
+            : Promise.resolve(undefined),
+        input.speaker?.kind === "person"
+            ? services.perf.track("turn.plan.speaker", {}, () =>
+                  speakerNoteIfDue(services, { conversationId, speaker: input.speaker }, notesDue(conversationTurns, context.base.spec.sessionId, entry)),
+              )
             : Promise.resolve(undefined),
     ]);
 };
@@ -369,6 +378,8 @@ export type TurnFactsDeps = ServiceabilityDeps &
     | "dependencies"
     | "endpointModels"
     | "logger"
+    | "members"
+    | "ownerEmail"
     | "resources"
     | "perf"
     | "roles"
@@ -454,7 +465,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
     ]);
     const declared = windowOf(served);
     const helperOnly = served?.row.helperOnly;
-    const [installed, setup, roles, areas, skillCatalog, contextNote, repoChecks, fresh, homeNote] = await manifests(
+    const [installed, setup, roles, areas, skillCatalog, contextNote, repoChecks, fresh, homeNote, speakerNote] = await manifests(
         services,
         input,
         context,
@@ -509,6 +520,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         contextNote,
         ...opt("fresh", fresh),
         ...opt("homeNote", homeNote),
+        ...opt("speakerNote", speakerNote),
         // Read off the index in memory, no git: who else is changing what this conversation already changed.
         ...opt("inFlightNote", services.inFlight?.turnNote(input.conversationId)),
         ...opt("childNote", childNote),

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { procedure } from "../protocol/route-meta.js";
 import {
     PhoneAskAnswerSchema,
+    PhoneCloseInputSchema,
     PhoneRecoveryCodeSchema,
     PhoneRulesListSchema,
     PhoneRulesSaveSchema,
@@ -54,7 +55,7 @@ export const phoneRulesContract = {
             path: "/phone-rules/{id}/time",
             summary: "Ask for more time, or give it",
             description:
-                "Lifts one rule for some minutes. Given at once when the caller manages the phone, or when it fits what the manager lets an agent give in a day; otherwise it waits for the manager.",
+                "Lifts one rule, or apps closed for a while, for some minutes. Given at once when the caller manages the phone, or when it fits what the manager lets an agent give in a day; otherwise it waits for the manager.",
         })
         .input(PhoneTimeInputSchema)
         .output(PhoneTimeAnswerSchema),
@@ -75,6 +76,25 @@ export const phoneRulesContract = {
             description: "The rule holds again as soon as the phone hears of it.",
         })
         .input(PhoneIdSchema.extend({ exception: z.string() }))
+        .output(PhoneRulesStateSchema),
+    close: managing
+        .route({
+            method: "POST",
+            path: "/phone-rules/{id}/closures",
+            summary: "Close apps for a while",
+            description:
+                "Once, from now or in some minutes, until they open again by themselves. The phone tells its user when it hears of it, with the reason and what to do instead, and holds it with no connection.",
+        })
+        .input(PhoneCloseInputSchema)
+        .output(PhoneRulesStateSchema),
+    open: managing
+        .route({
+            method: "DELETE",
+            path: "/phone-rules/{id}/closures/{closure}",
+            summary: "Open apps closed for a while",
+            description: "Ends it early, as soon as the phone hears of it.",
+        })
+        .input(PhoneIdSchema.extend({ closure: z.string() }))
         .output(PhoneRulesStateSchema),
     recovery: managing
         .route({

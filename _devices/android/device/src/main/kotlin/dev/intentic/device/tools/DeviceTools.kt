@@ -44,8 +44,14 @@ class DescribeTool(private val facts: () -> JSONObject, private val scopes: () -
                     "${folder.optString("name")} (${if (folder.optBoolean("writable")) "read and change" else "read only"})"
                 } + "."
             }
+            val managed = facts.optJSONObject("rules")?.optString("management") == "accepted"
+            if (managed) {
+                lines += "Managed: yes. Somebody other than the person holding it manages this phone, so nobody is asked on it before you act and nobody pauses you there: its card's switches decide."
+            }
             val apps = facts.optJSONArray("apps")
-            lines += if (apps == null || apps.length() == 0) {
+            lines += if (managed) {
+                "Apps you are allowed into: every one."
+            } else if (apps == null || apps.length() == 0) {
                 "Apps you are allowed into: none. Use ask_access to ask the person."
             } else {
                 "Apps you are allowed into: " + (0 until apps.length()).joinToString("; ") {
@@ -99,7 +105,7 @@ class OpenTool(private val apps: AppsPort) : Tool {
     override val description =
         "Open a link (http or https) or an app (by package name; `apps` lists them) on the phone. Android does not let a background " +
             "service start an app, so this shows a notification, \"Your agent wants to open ...\", and it opens when the person taps it. " +
-            "Give either `url` or `app`."
+            "On a managed phone it opens at once. Give either `url` or `app`."
     override val inputSchema = Schemas.obj(
         "url" to Schemas.string("An http or https link."),
         "app" to Schemas.string("An app's package name, for example com.android.chrome."),
@@ -115,10 +121,16 @@ class OpenTool(private val apps: AppsPort) : Tool {
         }
         if (url.isNotEmpty()) {
             val host = Links.hostOf(url) ?: throw ToolFailed("Only http and https links can be opened, and \"${url.take(80)}\" is not one.")
+            if (apps.openNow(null, url)) {
+                return ToolResult.text("Opened $host on the phone.")
+            }
             apps.askToOpenLink(url)
             return ToolResult.asked("Asked on the phone to open $host: it opens when the person taps the notification, and not before.")
         }
         val app = apps.find(pkg) ?: throw ToolFailed("There is no launchable app \"$pkg\" on this phone. `apps` lists the ones there are.")
+        if (apps.openNow(app, null)) {
+            return ToolResult.text("Opened ${app.label} on the phone.")
+        }
         apps.askToOpen(app)
         return ToolResult.asked("Asked on the phone to open ${app.label}: it opens when the person taps the notification, and not before.")
     }
@@ -147,10 +159,11 @@ class AppsTool(private val apps: AppsPort, private val allowList: AppAllowList) 
     override val needs = Switch.APPS
 
     override fun call(args: JSONObject): ToolResult {
+        val everything = allowList.everything()
         val allowed = allowList.all().associateBy { it.pkg }
         val installed = apps.launchable().sortedBy { it.label.lowercase() }
         val shown = installed.take(MAX_APPS)
-        val lines = shown.map { app -> "${app.label} (${app.pkg}): ${modeOf(allowed[app.pkg])}" }
+        val lines = shown.map { app -> "${app.label} (${app.pkg}): ${if (everything) AppMode.ACT.key else modeOf(allowed[app.pkg])}" }
         val more = if (installed.size > shown.size) "\n... and ${installed.size - shown.size} more." else ""
         return ToolResult.text("${installed.size} apps. What you may do in each: none, read or act.\n${lines.joinToString("\n")}$more")
     }
@@ -183,6 +196,9 @@ class AskAccessTool(private val apps: AppsPort, private val allowList: AppAllowL
         val mode = AppMode.of(args.getString("mode")) ?: throw ToolFailed("`mode` is read or act.")
         val reason = args.getString("reason").trim().take(MAX_REASON)
         val app = apps.find(pkg) ?: throw ToolFailed("There is no launchable app \"$pkg\" on this phone. `apps` lists the ones there are.")
+        if (allowList.everything()) {
+            return ToolResult.text("This phone is managed, so you may already act in ${app.label} and every other app; there is nothing to ask.")
+        }
         val held = allowList.find(pkg)
         if (held != null && (held.mode == AppMode.ACT || mode == AppMode.READ)) {
             return ToolResult.text("The person already allowed you to ${held.mode.key} in ${app.label}; there is nothing to ask.")

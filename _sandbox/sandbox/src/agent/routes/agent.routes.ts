@@ -23,7 +23,7 @@ import { recordIfExtensionOpens } from "../../extensions/runtime/extension-conve
 import { type AgentDoorCaller, callerAtAgentDoor } from "../../extensions/backend/caller-assertion.js";
 import { extensionRunRouting } from "../../extensions/runtime/extension-run-routing.js";
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
-import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
+import { liveRunOf, turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { runToAttach } from "./next-run.js";
 import { provenanceOf, refuseUnlessVisible } from "../../auth/fleet-scope.js";
 import { assistantsOf, refuseUnlessReachable } from "../../roles/role-reach.js";
@@ -37,6 +37,8 @@ import { questionDrafts } from "../../conversations/drafts/question-drafts.js";
 import { answeredAfterDraft, draftOwnerOf } from "../../conversations/drafts/composer-drafts.js";
 import { takePart } from "../../conversations/people/take-part.js";
 import { type HomeOpening, homeOpening, refuseUnlessHome } from "../../conversations/home/home-conversation.js";
+import { refuseUnlessTheirsToStop, stopRefusal } from "../../conversations/home/home-role.js";
+import { steeredBy } from "../context/speaker-note.js";
 
 // What the audit trail keeps of an answer to a card: which card, what kind, and for a permission the decision itself.
 const replyNote = (input: AgentReply): AuditNote => ({
@@ -88,6 +90,31 @@ const ownedBy = (services: Services, context: OrpcContext, conversationId: strin
 const drivenBy = (services: Services, context: OrpcContext, conversationId: string): void => {
     ownedBy(services, context, conversationId);
     refuseUnlessHome(services, context, conversationId);
+};
+
+// A change to waiting words asks as well that they are the caller's to stop once said (home-role.ts); no ids names every one.
+const queueDrivenBy = (services: Services, context: OrpcContext, conversationId: string, ids: readonly string[] | undefined): void => {
+    drivenBy(services, context, conversationId);
+    for (const item of services.conversations.queued(conversationId).items) {
+        if (ids === undefined || ids.includes(item.id)) {
+            refuseUnlessTheirsToStop(context, item.speaker);
+        }
+    }
+};
+
+// Stops the turn where it is the caller's to stop. A stop holds what waits behind the turn for a press; what a guest could
+// not have stopped goes on by itself.
+const stopTheirs = async (services: Services, context: OrpcContext, input: Parameters<Services["turns"]["stop"]>[0]): ReturnType<Services["turns"]["stop"]> => {
+    const live = liveRunOf(services.conversations, input.conversationId);
+    if (live !== undefined) {
+        refuseUnlessTheirsToStop(context, live.speaker);
+    }
+    const stopped = await services.turns.stop(input);
+    const others = services.conversations.queued(input.conversationId).items.filter((item) => stopRefusal(context.identity, item.speaker) !== undefined);
+    if (stopped.stopped && others.length > 0) {
+        void services.turns.release({ conversationId: input.conversationId, ids: others.map((item) => item.id) });
+    }
+    return stopped;
 };
 
 // What a move of who pays answers: the run it started, or why nothing moved.
@@ -340,7 +367,7 @@ export const createAgentRoutes = (services: Services) => {
         steer: i.steer.handler(async ({ input, context }) => {
             drive(context, input.conversationId);
             const { conversationId, ...steer } = input;
-            const steered = await services.turns.steerIn(conversationId, steer);
+            const steered = await services.turns.steerIn(conversationId, { ...steer, by: await steeredBy(services, conversationId, speakerOf(context.identity, context.principal)) });
             if ("invalid" in steered) {
                 throw new ORPCError("BAD_REQUEST", { message: steered.invalid });
             }
@@ -354,10 +381,10 @@ export const createAgentRoutes = (services: Services) => {
         // than refuses, a stop that found its run already over: the press raced the turn's own end.
         stop: i.stop.handler(async ({ input, context }) => {
             drive(context, input.conversationId);
-            return services.turns.stop(input);
+            return stopTheirs(services, context, input);
         }),
         queueEdit: i.queueEdit.handler(async ({ input, context }) => {
-            drive(context, input.conversationId);
+            queueDrivenBy(services, context, input.conversationId, [input.id]);
             // Taking words back is what removal is for; an edit to nothing would send a message with nothing in it.
             if (input.text.trim().length === 0) {
                 throw new ORPCError("BAD_REQUEST", { message: "A waiting message needs words: take it back instead of emptying it." });
@@ -365,7 +392,7 @@ export const createAgentRoutes = (services: Services) => {
             return queueAnswer(input.conversationId, await services.turns.reword(input));
         }),
         queueRemove: i.queueRemove.handler(async ({ input, context }) => {
-            drive(context, input.conversationId);
+            queueDrivenBy(services, context, input.conversationId, [input.id]);
             const change = await services.turns.unqueue(input);
             // The message took the conversation it opened with it: answered with the queue the removal left, since nothing
             // reads one back from a conversation that is gone, and said so, for the window to make it a draft again.
@@ -383,7 +410,7 @@ export const createAgentRoutes = (services: Services) => {
         // Books what waits for another instant or for after another conversation's work lands. Answered with the queue it
         // left, which is empty of these words when what they would wait for has already come and they went out.
         queueSchedule: i.queueSchedule.handler(async ({ input, context }) => {
-            drive(context, input.conversationId);
+            queueDrivenBy(services, context, input.conversationId, input.ids);
             const outcome = await services.turns.reschedule(input);
             if (outcome === "missing") {
                 throw new ORPCError("NOT_FOUND", {

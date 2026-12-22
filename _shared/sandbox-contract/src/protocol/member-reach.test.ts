@@ -324,3 +324,24 @@ describe("scopeRefusal", () => {
         expect(scopeRefusal({ tier: "owner" }, "task")).toBeUndefined();
     });
 });
+
+// A home-only person whose assistant wears a role they were given talks with it; undoing, muting or putting it away is
+// for whoever gave it (schemas/members.ts assistantRoleOf).
+describe("a person whose assistant was set up for them", () => {
+    const guided = { tier: "guest", agents: "home", assistants: ["guide"] } as const;
+
+    test("is refused what undoes, mutes or puts away the conversation, and keeps talking in it", () => {
+        for (const path of ["/agents/home/clear", "/agent/rewind", "/agents/archive", "/agents/abc/notify"]) {
+            expect(memberRefusal(guided, "POST", path)).toMatchObject({ reason: "guided", floor: "maintainer" });
+        }
+        for (const path of ["/agent", "/agent/stop", "/agent/reply", "/agent/steer", "/seal/abc"]) {
+            expect(memberRefusal(guided, "POST", path)).toBeUndefined();
+        }
+        expect(memberRefusal(guided, "GET", "/agents/home")).toBeUndefined();
+    });
+
+    test("nobody else is held to it: an assistant of one's own, and a person who only chats", () => {
+        expect(memberRefusal({ tier: "guest", agents: "home" }, "POST", "/agents/home/clear")).toBeUndefined();
+        expect(memberRefusal({ tier: "guest", agents: "chat", assistants: ["guide"] }, "POST", "/agent/rewind")).toBeUndefined();
+    });
+});

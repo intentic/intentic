@@ -23,6 +23,8 @@ export interface StandingWatch extends Of {
     readonly note: string;
     readonly intervalSeconds: number;
     readonly deadlineAt: number;
+    // A time the agent set itself (`mcp__watch__later`): a clock, with nothing it checks on the way there.
+    readonly once: boolean;
 }
 
 export interface StandingLoop extends Of {
@@ -63,6 +65,7 @@ const watchesOf = (agent: AgentSummary): StandingWatch[] =>
         note: watch.note,
         intervalSeconds: watch.intervalSeconds,
         deadlineAt: watch.deadlineAt,
+        once: watch.once === true,
     }));
 
 /** Every loop running and watch armed on a live conversation: loops first, then watches by the deadline nearest. */

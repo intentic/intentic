@@ -6,8 +6,7 @@ plugins {
 // the build never starts Firebase (see FirebaseSupport.kt).
 fun fcm(name: String): String = providers.gradleProperty("intentic.fcm.$name").orElse("").get().trim()
 
-// Intentic Device itself: the launcher, the Wear OS parts, the wake-up push, and per flavor the touch service and the
-// self-updater. Everything the phone does for the sandbox is the `:device` library (../device), which the editor's app
+// Intentic Device itself: the launcher, the Wear OS parts, the wake-up push, and in one flavor `:control`. Everything the phone does for the sandbox is the `:device` library (../device), which the editor's app
 // carries too.
 android {
     // Not the application id: `dev.intentic.device` is the library's namespace, and two modules cannot share one. This one
@@ -28,8 +27,8 @@ android {
         buildConfigField("String", "FCM_SENDER_ID", "\"${fcm("senderId")}\"")
     }
 
-    // `direct` is the build downloaded from intentic.dev: it updates itself and is where the accessibility service will
-    // live. `play` is the store build, which never carries either. The flavor name is what the phone reports as `build`.
+    // `direct` is the build downloaded from intentic.dev, with the `:control` module (../control): touch and type, rules and
+    // its own updates. `play` is the store build, which never carries it. The flavor name is what the phone reports as `build`.
     flavorDimensions += "distribution"
     productFlavors {
         create("direct") {
@@ -74,20 +73,16 @@ android {
     }
 }
 
-// The flavors' registry tests assemble a phone from the library's fakes.
+// The store flavor's registry test assembles a phone from the library's fakes.
 androidComponents {
     onVariants { variant ->
         variant.hostTests.values.forEach { it.sources.kotlin?.addStaticSourceDirectory("../device/src/sharedTest/kotlin") }
     }
 }
 
-// The rules' tests hold a phone to the same wire examples the sandbox is tested against, as the library's own tests do.
-tasks.withType<Test>().configureEach {
-    systemProperty("intentic.golden.phoneWire", projectDir.resolve("../../../_shared/sandbox-contract/golden/phone-wire.json").canonicalPath)
-}
-
 dependencies {
     implementation(project(":device"))
+    "directImplementation"(project(":control"))
     implementation("androidx.core:core:1.19.1")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.activity:activity:1.13.0")

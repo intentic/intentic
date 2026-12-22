@@ -1,3 +1,4 @@
+import { NOTHING_TO_SAY } from "../schemas/automation-target.js";
 import type { TranscriptRow, TranscriptWatchWake, WatchOutcome } from "./transcript.js";
 
 // What a condition watch says when it wakes a conversation, and how that reads to a person. The wake is delivered as an
@@ -11,6 +12,8 @@ const OPENINGS: Record<WatchOutcome, string> = {
     timeout: "Watch timed out: the deadline passed and the check never exited 0. Decide whether to re-arm it, investigate the check, or report back.",
     "restart-expired":
         "Watch stopped: its deadline passed while the daemon was restarting, so it went unchecked for part of that window. It has just been re-checked once and the condition still does not hold. Decide whether to re-arm it, investigate the check, or report back.",
+    // A time the agent set itself (`watch later`), which checked nothing.
+    due: "The time you set is up.",
     broken: "Watch stopped: its check can no longer run at all, so it was disarmed rather than left waiting on a condition it could never see. The reason is in the output below. Decide whether to re-arm it with a check that can run, or report back.",
 };
 
@@ -24,10 +27,12 @@ const ASSISTANT_OPENINGS: Record<AssistantWakeFields["outcome"], string> = {
 // Labels the prompt writes and the parser reads back. `Watching` and `Elapsed` are load-bearing on both sides; the rest
 // are for the model and the reader only.
 const WATCHING = "Watching: ";
+// What a time set for later was for, where a watch says what it watched.
+const FOR = "For: ";
 const ELAPSED = "Elapsed: ";
 
 export interface WatchWakeFields {
-    readonly outcome: WatchOutcome;
+    readonly outcome: Exclude<WatchOutcome, "due">;
     readonly id: string;
     readonly note: string;
     readonly elapsed: string;
@@ -57,6 +62,20 @@ export const watchWakePrompt = (fields: WatchWakeFields): string =>
         "Continue the task this watch was armed for.",
     ].join("\n");
 
+/**
+ * The wake of a time the agent set itself: what it was for and how long it was, with nothing checked to report. A
+ * person's own assistant (`assistant`) sends them whatever it answers, so it is told the one answer that sends nothing.
+ */
+export const timeUpPrompt = ({ note, elapsed, assistant = false }: Pick<WatchWakeFields, "note" | "elapsed"> & { readonly assistant?: boolean }): string =>
+    [
+        OPENINGS.due,
+        `${FOR}${note}`,
+        `${ELAPSED}${elapsed}`,
+        assistant
+            ? `Do what you set it for. Nobody wrote this. What you answer reaches the devices of the person you talk with here: answer exactly \`${NOTHING_TO_SAY}\` to send nothing.`
+            : "Do what you set it for. Nobody wrote this: if there is nothing to do or say now, end your turn without writing to anyone.",
+    ].join("\n");
+
 /** The wake as a person's assistant reads it: what happened and what was seen, without a watch it could stop or re-arm.
  *  Drawn as the same row, off the same two labelled lines. */
 export const assistantWakePrompt = (fields: AssistantWakeFields): string =>
@@ -69,6 +88,9 @@ const headline = (outcome: WatchOutcome, note: string, elapsed: string): string 
     }
     if (outcome === "timeout") {
         return `${note} — the watch gave up after ${elapsed}.`;
+    }
+    if (outcome === "due") {
+        return `${note} — the time was up after ${elapsed}.`;
     }
     if (outcome === "broken") {
         return `${note} — the watch stopped after ${elapsed}: its check can no longer run.`;
@@ -90,7 +112,7 @@ export const watchWakeOf = (prompt: string): TranscriptWatchWake | undefined => 
         return undefined;
     }
     const lines = prompt.split("\n");
-    const note = valueOn(lines, WATCHING);
+    const note = valueOn(lines, outcome === "due" ? FOR : WATCHING);
     const elapsed = valueOn(lines, ELAPSED);
     return note === undefined || elapsed === undefined ? undefined : { outcome, note, elapsed, sent: prompt };
 };

@@ -39,6 +39,7 @@ const FIELDS = {
     right: "reach",
     guest: "reach",
     home: "reach",
+    guided: "reach",
     attachmentFloor: "reach",
     enrolment: "reach",
     agent: "reach",
@@ -59,6 +60,7 @@ const FIELDS = {
 const PINNED = {
     "GET /health": "door early timed viewer panel extension read drive land",
     "POST /agent": "bearer waits timed collaborator guest panel extension editor drive land",
+    "POST /agent/rewind": "bearer waits timed collaborator guest not-guided panel extension drive land",
     "POST /agent/attach": "bearer waits stream viewer guest panel extension editor read drive land",
     "POST /agents/{id}/land": "bearer waits timed maintainer home-land panel extension land",
     "POST /agents/{id}/place": "bearer waits timed maintainer panel extension",
@@ -123,6 +125,7 @@ const declaredRowOf = (route: ContractRoute, intoAttachments: boolean): string =
         ...(meta.right !== undefined && !attachment && !tierAtLeast("viewer", floor) ? [`right:${meta.right}`] : []),
         ...(meta.guest === true || attachment ? ["guest"] : []),
         ...(meta.home === "land" ? ["home-land"] : []),
+        ...(meta.guided === false ? ["not-guided"] : []),
         ...(meta.embedded === true ? ["embedded"] : []),
         ...(meta.enrolment === true ? ["enrolment"] : []),
         ...(meta.panel === false ? [] : ["panel"]),
@@ -153,6 +156,11 @@ const sessionGatesOf = (method: string, path: string, target: string | undefined
         ...rightsClearing(method, path, target),
         ...(guestReach(method, path, target) ? ["guest"] : []),
         ...(homeLandReach(method, path) ? ["home-land"] : []),
+        // A person whose assistant wears a role they were given (members.ts assistantRoleOf), against one with their own.
+        ...(memberRefusal({ tier: "guest", agents: "home" }, method, path, target) === undefined &&
+        memberRefusal({ tier: "guest", agents: "home", assistants: ["guide"] }, method, path, target) !== undefined
+            ? ["not-guided"]
+            : []),
         ...(meta.embedded === true ? ["embedded"] : []),
         ...(meta.enrolment === true ? ["enrolment"] : []),
     ];

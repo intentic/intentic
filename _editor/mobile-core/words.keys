@@ -80,6 +80,7 @@ chat.sandboxNotice.planApproved
 chat.sandboxNotice.keptPlanning
 chat.sandboxNotice.restartInterrupted
 chat.sandboxNotice.watching
+chat.sandboxNotice.timeSet
 chat.sandboxNotice.scheduledContinue
 chat.sandboxNotice.keptWarm
 chat.sandboxNotice.keptCold
@@ -145,6 +146,7 @@ chat.sandboxNotice.watchWake.met
 chat.sandboxNotice.watchWake.timeout
 chat.sandboxNotice.watchWake.broken
 chat.sandboxNotice.watchWake.restartExpired
+chat.sandboxNotice.watchWake.due
 chat.sandboxNotice.needWake.met
 chat.sandboxNotice.needWake.declined
 
@@ -186,6 +188,7 @@ chat.noticeParts.failed
 chat.noticeParts.sentMessage
 chat.noticeParts.fired
 chat.noticeParts.gaveUp
+chat.noticeParts.timeUp
 chat.noticeParts.stopped
 chat.noticeParts.after
 chat.noticeParts.given

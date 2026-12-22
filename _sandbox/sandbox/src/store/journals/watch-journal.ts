@@ -8,8 +8,9 @@ import type { ConversationsDb } from "../conversations-db.js";
 const JournalledWatchSchema = z.object({
     id: z.string(),
     conversationId: z.string(),
-    // The check, verbatim, gated against the owner's rulebook when it armed; restore re-runs what was admitted.
-    command: z.string(),
+    // The check, verbatim, gated against the owner's rulebook when it armed; restore re-runs what was admitted. Absent for
+    // a time the agent set itself, which wakes at `deadlineAt` and checks nothing.
+    command: z.string().optional(),
     note: z.string(),
     intervalMs: z.number(),
     // The original arm time, kept across a restart so the wake reports real wait time, not time since reboot.

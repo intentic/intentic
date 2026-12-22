@@ -24,10 +24,16 @@ data class RulesFacts(
 /**
  * Phone rules, as this library sees them: the wire asks through it, the notification listener tells it what was posted,
  * and the pairing screens ask whether the pairing may go. The library holds no rule itself. Only an app whose
- * [dev.intentic.device.DeviceHost.rules] answers one does (Intentic Device's `direct` build), because holding a rule takes
- * an accessibility service, which the store builds must not carry; the code, services and receivers live there.
+ * [dev.intentic.device.DeviceControl.rules] answers one does (a `direct` build, with the `:control` module), because holding
+ * a rule takes an accessibility service, which the store builds must not carry; the code, services and receivers live there.
  */
 interface PhoneRules {
+    /**
+     * Who manages this phone, as its user is told, or null while nobody does. Only an accepted management counts. Somebody
+     * else answers for a managed phone: what its agent may do is theirs to say, and its user cannot stop it.
+     */
+    fun manager(): String?
+
     fun facts(): RulesFacts
 
     /**

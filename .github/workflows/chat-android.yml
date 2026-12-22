@@ -1,0 +1,137 @@
+# The intentic chat app for Android with Intentic Device inside it: the `direct` flavor of _editor/android-app, which can
+# let an agent use the phone it is on and hold that phone to its rules. Google Play allows neither, so Play carries the
+# `play` flavor (mobile-release.yml) and this one goes out with each GitHub release; mobile.yml tests and compiles both.
+#
+# Called by release.yml beside the release's other builds, with the tag it is about to cut. Built at the commit that tag
+# will name, signed with the key Intentic Device is signed with, and kept as the intentic-android-release artifact:
+# intentic-<version>.apk with intentic.json beside it (version, url, sha256), which the app's own updater and
+# intentic.dev/phone/apk read. release.yml's chat-android-attach puts both on the Release once publish has cut it. A call
+# rather than a `release: published` trigger, for the reason device-android.yml gives.
+name: Intentic chat (Android, direct)
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag (v1.2.3) the release is about to cut at this commit; the app is built at its version.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TAG: ${{ inputs.tag }}
+      # The NDK _editor/android-app/app/build.gradle.kts names as ndkVersion.
+      NDK_VERSION: "29.0.14206865"
+    steps:
+      # The caller's commit: the tag does not exist yet, and when it does it names this commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      # The licences are fed from a process substitution, not `yes |`, which dies 141 under pipefail.
+      - name: Rust, the Android targets, cargo-ndk and the NDK
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          rustup default stable
+          cargo install --locked cargo-ndk --version 4.1.2
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" < <(yes) > /dev/null
+      # Its own key, as release lint resolves what no debug build does, falling back to what mobile.yml keeps.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.cache/intentic-gradle
+          key: chat-android-release-gradle-${{ runner.os }}-${{ hashFiles('_editor/android-app/**/*.gradle.kts', '_devices/android/device/*.gradle.kts', '_devices/android/control/*.gradle.kts', '_editor/android-app/gradle.properties', '_editor/android-app/scripts/gradle.sh') }}
+          restore-keys: |
+            chat-android-release-gradle-${{ runner.os }}-
+            mobile-android-gradle-${{ runner.os }}-
+      # The version code must only ever grow: major, minor and patch packed into one integer (1.324.2 → 1324002).
+      - name: Read the version
+        id: version
+        run: |
+          version="${TAG#v}"
+          IFS=. read -r major minor patch <<<"$version"
+          echo "name=$version" >>"$GITHUB_OUTPUT"
+          echo "code=$(( major * 1000000 + minor * 1000 + patch ))" >>"$GITHUB_OUTPUT"
+      # Checked here, by keytool, rather than left to AGP's packaging step: a key that cannot be read surfaced there as
+      # "Tag number over 30 is not supported" with a blank alias, naming none of the secrets it came from.
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.INTENTIC_DEVICE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.INTENTIC_DEVICE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.INTENTIC_DEVICE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.INTENTIC_DEVICE_KEY_PASSWORD }}
+        run: |
+          missing=()
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!name}" ] || missing+=("INTENTIC_DEVICE_${name/STORE_PASSWORD/KEYSTORE_PASSWORD}")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::signing secrets are empty or unset: ${missing[*]}"
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/intentic-device.keystore"
+          if ! printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$keystore"; then
+            echo "::error::INTENTIC_DEVICE_KEYSTORE_BASE64 is not base64 (it should be the output of \`base64 -w0 <keystore>\`)"
+            exit 1
+          fi
+          if ! keytool -list -keystore "$keystore" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >"$RUNNER_TEMP/keytool.err" 2>&1; then
+            echo "::error::the keystore in INTENTIC_DEVICE_KEYSTORE_BASE64 cannot be opened with INTENTIC_DEVICE_KEYSTORE_PASSWORD, or holds no key named INTENTIC_DEVICE_KEY_ALIAS: $(tr '\n' ' ' <"$RUNNER_TEMP/keytool.err")"
+            exit 1
+          fi
+      # AGP's injected signing properties win over the build's own debug signing, so no key path is ever committed. The
+      # retry is for Maven Central, which rate-limits the hosted runners' shared addresses.
+      - name: Build and sign the direct flavor
+        shell: bash
+        env:
+          STORE_PASSWORD: ${{ secrets.INTENTIC_DEVICE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.INTENTIC_DEVICE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.INTENTIC_DEVICE_KEY_PASSWORD }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          log=$(mktemp "$RUNNER_TEMP/gradle-release.XXXXXX")
+          trap 'rm -f -- "$log"' EXIT
+          for delay in 30 60 0; do
+            if bash _editor/android-app/scripts/gradle.sh --no-daemon :app:assembleDirectRelease \
+              -Pintentic.versionName="$VERSION_NAME" \
+              -Pintentic.versionCode="$VERSION_CODE" \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/intentic-device.keystore" \
+              -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD" 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            if [ "$delay" -eq 0 ] || ! grep -Eq 'Could not (GET|HEAD).*https://repo\.maven\.apache\.org/maven2/.*Received status code 429 from server' "$log"; then
+              exit "$status"
+            fi
+            echo "::warning::Maven Central rate-limited the Android build. Retrying in ${delay}s."
+            sleep "$delay"
+          done
+      - name: Stage the APK and its manifest
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          mkdir -p chat-release
+          apk="intentic-$VERSION.apk"
+          cp _editor/android-app/app/build/outputs/apk/direct/release/*.apk "chat-release/$apk"
+          sha="$(sha256sum "chat-release/$apk" | cut -d' ' -f1)"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${apk}"
+          printf '{"version":"%s","url":"%s","sha256":"%s"}\n' "$VERSION" "$url" "$sha" >chat-release/intentic.json
+      - uses: ./.github/actions/upload-artifact-retry
+        with:
+          name: intentic-android-release
+          path: chat-release
+          if-no-files-found: error
+          retention-days: 7

@@ -23,7 +23,7 @@
                     "guide": {
                         "steps": [
                             "Add the phone here: a QR code appears straight away, and `Connect` on its card brings it back later.",
-                            "Install Intentic Device on the phone from intentic.dev/phone, then scan the code with the phone's camera.",
+                            "Install the intentic app on the phone from intentic.dev/phone. Sign in there and open `Agent on this phone`, or scan the code with the phone's camera.",
                             "Nothing is opened on your network: the phone connects out to this sandbox, and only while the agent needs it.",
                             "Choose on the phone which apps and folders the agent may use. Pause it from Quick Settings, or revoke it from this card, at any time."
                         ]

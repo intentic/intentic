@@ -237,8 +237,9 @@ export interface TurnTools {
     // Whether the `camera` server is mounted: a computer this turn may reach can lend its cameras (harness-servers.ts cameraServerFor).
     readonly camera?: boolean;
     // False where the Claude Code loop withheld the `watch` server (harness-servers.ts watchServerFor); absent reads as
-    // mounted, so the guidance names it only where it can be called.
-    readonly watch?: boolean;
+    // mounted, so the guidance names it only where it can be called. `later`: mounted for a turn that runs no commands,
+    // with the time it wakes itself at and no check.
+    readonly watch?: boolean | "later";
     // The context prune tool (run/harness/prune/context-prune.ts): the Claude Code loop mounts it beside its own servers, since
     // applying a prune restarts the CLI mid-turn; absent or false offers no such tool.
     readonly contextPrune?: boolean;

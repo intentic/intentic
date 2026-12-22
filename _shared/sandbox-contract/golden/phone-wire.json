@@ -412,6 +412,39 @@
               "why": "finishing the film"
             }
           ],
+          "closures": [
+            {
+              "id": "c1",
+              "apps": {
+                "only": [
+                  "com.example.feed"
+                ]
+              },
+              "from": 1760000300000,
+              "until": 1760003900000,
+              "by": "agent",
+              "why": "That is ninety minutes of feeds today.",
+              "instead": {
+                "label": "Pick up the guitar lesson",
+                "url": "https://example.com/lessons/3"
+              }
+            },
+            {
+              "id": "c2",
+              "apps": {
+                "except": [
+                  "com.example.music"
+                ]
+              },
+              "from": 1760010000000,
+              "until": 1760013600000,
+              "by": "manager",
+              "instead": {
+                "label": "Open Music",
+                "app": "com.example.music"
+              }
+            }
+          ],
           "report": {
             "usage": true,
             "apps": true,
@@ -509,6 +542,39 @@
               "why": "finishing the film"
             }
           ],
+          "closures": [
+            {
+              "id": "c1",
+              "apps": {
+                "only": [
+                  "com.example.feed"
+                ]
+              },
+              "from": 1760000300000,
+              "until": 1760003900000,
+              "by": "agent",
+              "why": "That is ninety minutes of feeds today.",
+              "instead": {
+                "label": "Pick up the guitar lesson",
+                "url": "https://example.com/lessons/3"
+              }
+            },
+            {
+              "id": "c2",
+              "apps": {
+                "except": [
+                  "com.example.music"
+                ]
+              },
+              "from": 1760010000000,
+              "until": 1760013600000,
+              "by": "manager",
+              "instead": {
+                "label": "Open Music",
+                "app": "com.example.music"
+              }
+            }
+          ],
           "report": {
             "usage": true,
             "apps": true,
@@ -595,6 +661,22 @@
                   "minutes": 41.5
                 }
               ]
+            },
+            {
+              "seq": 15,
+              "at": 1760000310000,
+              "kind": "rule_met",
+              "package": "com.example.feed",
+              "label": "Feed",
+              "rule": "c1",
+              "ruleKind": "closure",
+              "act": "stop"
+            },
+            {
+              "seq": 16,
+              "at": 1760000320000,
+              "kind": "access_lost",
+              "what": "touching"
             }
           ],
           "more": false
@@ -633,6 +715,22 @@
                 "minutes": 41.5
               }
             ]
+          },
+          {
+            "seq": 15,
+            "at": 1760000310000,
+            "kind": "rule_met",
+            "package": "com.example.feed",
+            "label": "Feed",
+            "rule": "c1",
+            "ruleKind": "closure",
+            "act": "stop"
+          },
+          {
+            "seq": 16,
+            "at": 1760000320000,
+            "kind": "access_lost",
+            "what": "touching"
           }
         ],
         "more": false

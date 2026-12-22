@@ -29,6 +29,7 @@ import dev.intentic.app.ui.Plate
 import dev.intentic.app.ui.Shadow
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
+import dev.intentic.app.device.PhoneDoor
 import dev.intentic.device.IntenticDevice
 
 /**
@@ -206,15 +207,10 @@ class MoreView(
         phoneRow?.contentDescription = "${activity.getString(R.string.shell_mobile_menu_agent_on_phone)}, $word"
     }
 
-    // Paired, the phone's own screen: its pause switch, the folders and apps it lets the agent reach, what it did. Not
-    // paired yet, the open sandbox's Capabilities, where a phone card's Connect pairs this phone right here (WebClient).
+    // Without an open sandbox there is nobody to connect to, and the phone's own screen takes a pairing code.
     private fun phonePressed() {
-        val open = sandbox
-        if (IntenticDevice.status() == IntenticDevice.Status.UNPAIRED && open != null && SandboxSheet.atLeast(open.role, CAPABILITIES_FLOOR)) {
-            place(CAPABILITIES, activity.getString(R.string.shared_capabilities))
-        } else {
-            activity.startActivity(IntenticDevice.settings(activity))
-        }
+        val connect = PhoneDoor.page()
+        if (connect != null && sandbox != null) place(connect, activity.getString(R.string.shell_mobile_menu_agent_on_phone)) else PhoneDoor.settings(activity)
     }
 
     // Redesign area 7: on, off (a press asks), or blocked (only Android's settings can turn them on).
@@ -400,10 +396,6 @@ class MoreView(
         const val SETTINGS = "/sandbox"
         const val DEVICES = "/devices"
         const val CAPABILITIES = "/capabilities"
-
-        // Who may connect a phone: the sandbox's owner or a maintainer, as the web's Connect says
-        // (sandbox.usePeerConnect.ownerOnlyPhone).
-        const val CAPABILITIES_FLOOR = "maintainer"
 
         // The legacy routes the web reads (sandbox-contract app-routes/legacy.ts), `?sandbox=` added by the shell.
         val PLACES = listOf(

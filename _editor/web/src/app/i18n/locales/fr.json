@@ -574,7 +574,9 @@
             "warned": "Avertissement",
             "yourDeletion": "Votre suppression",
             "movedTo": "Déplacé vers {account}",
-            "settingsRefused": "Réglages refusés"
+            "settingsRefused": "Réglages refusés",
+            "timeSet": "Heure fixée",
+            "wakesIn": "Reprend dans"
         },
         "agentsView": {
             "agentResolveConflict": "Laisser l'agent résoudre le conflit ?",
@@ -3894,7 +3896,8 @@
                 "met": "{note} — la surveillance s'est déclenchée après {elapsed}.",
                 "timeout": "{note} — la surveillance a abandonné après {elapsed}.",
                 "broken": "{note} — la surveillance s'est arrêtée après {elapsed} : sa vérification ne peut pas tourner.",
-                "restartExpired": "{note} — la surveillance a pris fin au redémarrage du sandbox, après {elapsed}."
+                "restartExpired": "{note} — la surveillance a pris fin au redémarrage du sandbox, après {elapsed}.",
+                "due": "{note} — le temps était écoulé après {elapsed}."
             },
             "needWake": {
                 "met": "{title} : fait, et l'agent continue.",
@@ -4028,7 +4031,8 @@
                     "tools": "outils",
                     "sandbox": "sandbox"
                 }
-            }
+            },
+            "timeSet": "Prévu dans {after} : {note}"
         },
         "failure": {
             "trialSpent": "L'essai gratuit est terminé. Connectez votre propre forfait pour continuer.",
@@ -4113,7 +4117,8 @@
             "title": "Toujours en marche après le tour",
             "wakes": "Ce chat se réveille tout seul quand ceci se termine.",
             "wakesOnExit": "Réveille ce chat à sa fin · {elapsed}, abandonne dans {left}",
-            "watchLine": "Vérifie toutes les {interval} · abandonne dans {left}"
+            "watchLine": "Vérifie toutes les {interval} · abandonne dans {left}",
+            "timeLine": "Reprend ce chat dans {left}"
         },
         "chatMentionPopover": {
             "changeSetting": "Changer un réglage",
@@ -5345,7 +5350,8 @@
         },
         "noticeWatchStop": {
             "couldNotStop": "Impossible d'arrêter la surveillance.",
-            "staysPut": "Ne reprendra pas seul"
+            "staysPut": "Ne reprendra pas seul",
+            "callOff": "Annuler"
         },
         "chatCapacityLane": {
             "inDayHours": "dans 1 j {hours} h",
@@ -5756,7 +5762,8 @@
             "given": "fourni",
             "declined": "refusé",
             "showDetails": "Afficher les détails",
-            "hideDetails": "Masquer les détails"
+            "hideDetails": "Masquer les détails",
+            "timeUp": "temps écoulé"
         },
         "noticeArrival": {
             "reported": "{count} sous-agent a rendu compte | {count} sous-agents ont rendu compte",
@@ -5956,7 +5963,8 @@
                 "openWithout": "Ouvrir sans demander…",
                 "waitingSecond": "En attente d’une deuxième personne avec un accès complet",
                 "approveAsk": "{name} demande à ouvrir la conversation de {author} sans demander."
-            }
+            },
+            "guided": "La personne qui gère cette sandbox lit aussi ceci"
         },
         "wayOut": {
             "workspace": "Cette copie de l'espace de travail ne peut pas être mise en place : réessayer ici échoue de la même façon.",
@@ -6183,7 +6191,8 @@
                 "agentsOff": "Agents désactivés",
                 "notShared": "Non partagé avec vous",
                 "org": "Géré par {org}",
-                "sealed": "Privée"
+                "sealed": "Privée",
+                "guided": "Configuré pour vous"
             },
             "title": {
                 "owner": "Seul le propriétaire peut ouvrir {place}",
@@ -6195,7 +6204,8 @@
                 "area": "Ce dossier n'est pas partagé avec vous",
                 "org": "{org} gère {place}",
                 "aiAccounts": "Aucun compte d'IA n'est partagé avec vous",
-                "sealed": "{place} est privé"
+                "sealed": "{place} est privé",
+                "guided": "Seule la personne qui a configuré votre assistant change cela"
             },
             "note": {
                 "owner": "Vous pouvez regarder. Seul le propriétaire peut modifier les choses ici.",
@@ -6209,13 +6219,15 @@
                 "aiAccounts": "Vous pouvez suivre la conversation. Lancer un modèle demande un compte d'IA partagé avec vous.",
                 "sealed": "Cette conversation est privée. Seuls ses lecteurs peuvent y lire ou écrire.",
                 "sealedUntil": "Vous pouvez la lire jusqu’à {until}. Seuls ses lecteurs peuvent y écrire.",
-                "sealedUntilBy": "Vous pouvez la lire jusqu’à {until}. Seuls les lecteurs choisis par {author} peuvent y écrire."
+                "sealedUntilBy": "Vous pouvez la lire jusqu’à {until}. Seuls les lecteurs choisis par {author} peuvent y écrire.",
+                "guided": "Votre assistant a été configuré pour vous. La personne qui l’a fait change cela."
             },
             "line": {
                 "ask": "Demandez l'accès au propriétaire. Il s'ouvrira ici dès qu'il l'accordera.",
                 "asked": "Vous avez demandé l'accès au propriétaire. Il s'ouvrira ici dès qu'il l'accordera.",
                 "org": "Les modifications ici passent par l'administrateur de votre organisation.",
-                "sealed": "Demandez à son auteur de vous la montrer."
+                "sealed": "Demandez à son auteur de vous la montrer.",
+                "guided": "Demandez à qui gère cette sandbox."
             },
             "ask": "Demander l'accès",
             "asked": "Demandé",
@@ -14474,6 +14486,15 @@
             "down": "hors service",
             "machineOff": "en veille, sa machine est éteinte",
             "heard": "vu {ago}"
+        },
+        "assistantRole": {
+            "title": "Son assistant",
+            "own": "Le sien",
+            "create": "Nouveau guide",
+            "edit": "Modifier le rôle",
+            "guide": "Guide",
+            "guideBrief": "Veille sur une personne, au nom de qui gère cette sandbox.",
+            "createFailed": "Impossible de créer le guide"
         }
     },
     "settings": {
@@ -18080,7 +18101,9 @@
             "answerFailed": "La demande n’a pas reçu de réponse",
             "endTimeFailed": "Le temps n’a pas été repris",
             "timeFailed": "Le temps n’a pas été transmis",
-            "recoveryFailed": "Le code de récupération n’a pas pu être lu"
+            "recoveryFailed": "Le code de récupération n’a pas pu être lu",
+            "closeFailed": "Les applis n’ont pas été fermées",
+            "openFailed": "Les applis n’ont pas été rouvertes"
         },
         "holding": {
             "held": "Applique ses règles",
@@ -18088,9 +18111,9 @@
             "basicDetail": "Peut être désactivé dans les paramètres d’Android",
             "idle": "Rien à appliquer",
             "off": "N’applique pas ses règles",
-            "offDetail": "Intentic Device est désactivé dans Accessibilité, dans les paramètres du téléphone",
+            "offDetail": "L’appli Intentic est désactivée dans Accessibilité, dans les paramètres du téléphone",
             "pending": "En attente d’un oui sur le téléphone",
-            "pendingDetail": "À accepter dans Intentic Device. D’ici là, ses règles peuvent y être désactivées.",
+            "pendingDetail": "À accepter sur le téléphone. D’ici là, ses règles peuvent y être désactivées.",
             "declined": "La gestion a été refusée sur le téléphone",
             "declinedDetail": "Ses règles peuvent y être désactivées",
             "silent": "Aucune nouvelle depuis plus d’un jour",
@@ -18101,7 +18124,7 @@
             "unheardDetail": "Ses règles sont envoyées à sa connexion",
             "unsupported": "L’app de ce téléphone ne peut pas appliquer de règles",
             "unsupportedStore": "Elle vient de Google Play. Celle d’intentic.dev le peut.",
-            "unsupportedOld": "Mettez à jour Intentic Device sur le téléphone, ou installez-le depuis intentic.dev",
+            "unsupportedOld": "Mettez à jour l’appli Intentic sur le téléphone, ou installez-la depuis intentic.dev",
             "unsent": "La dernière modification n’est pas encore arrivée au téléphone",
             "heard": "Vu {ago}"
         },
@@ -18231,20 +18254,22 @@
             "managed": "Géré",
             "notManaged": "Non géré",
             "managedBy": "Géré par {manager}",
-            "managedUser": "Les règles tiennent jusqu’à ce que la personne qui le gère le libère",
-            "notManagedUser": "Vous pouvez désactiver les règles dans Intentic Device",
+            "managedUser": "Les règles tiennent et les agents peuvent utiliser toutes les applis, jusqu’à ce que la personne qui le gère le libère",
+            "notManagedUser": "Vous pouvez désactiver les règles sur le téléphone",
             "accepted": "Accepté sur le téléphone",
             "pending": "En attente d’un oui sur le téléphone",
             "declined": "Refusé sur le téléphone",
             "start": "Gérer ce téléphone ?",
-            "startMeans": "Le téléphone demande un oui à son utilisateur. Dès lors, les règles tiennent jusqu’à ce que vous le libériez ou que le code de récupération y soit saisi.",
+            "startMeans": "Le téléphone demande un oui à son utilisateur. Dès lors, les règles tiennent et les agents peuvent utiliser toutes les applis ; rien de cela ne s’y met en pause jusqu’à ce que vous le libériez ou que le code de récupération y soit saisi.",
             "startConfirm": "Demander sur le téléphone",
             "letGo": "Libérer ce téléphone ?",
             "letGoMeans": "Ses règles restent, et son utilisateur peut les désactiver.",
             "letGoConfirm": "Libérer",
             "code": "Code de récupération",
             "codeUse": "Libère le téléphone quand il y est saisi",
-            "show": "Afficher"
+            "show": "Afficher",
+            "kept": "Les agents de {person} ne peuvent pas utiliser ce téléphone.",
+            "letReach": "Autoriser"
         },
         "timeline": {
             "title": "Signalé",
@@ -18266,7 +18291,9 @@
             "access": {
                 "watching": "Savoir quelle application est au premier plan",
                 "closing": "Fermer les applications",
-                "notices": "Lire les notifications"
+                "notices": "Lire les notifications",
+                "touching": "Toucher et saisir",
+                "notifying": "Afficher les notifications"
             },
             "timeAsked": "{time} de plus demandées",
             "managementAccepted": "Gestion acceptée",
@@ -18296,6 +18323,38 @@
             "asks": "{count} demande en attente | {count} demandes en attente",
             "yours": "Votre téléphone",
             "yoursUntil": "Votre téléphone, plus de temps jusqu’à {until}"
+        },
+        "closures": {
+            "title": "Fermées pour un temps",
+            "start": "Fermer des applis",
+            "new": "Fermer des applis pour un temps",
+            "begins": "Fermeture",
+            "now": "Maintenant",
+            "in": "Dans {time}",
+            "lasts": "Pendant",
+            "why": "Pourquoi",
+            "close": "Fermer",
+            "open": "Rouvrir",
+            "until": "Jusqu’à {until}, encore {left}",
+            "soon": "{from}–{until}, dans {wait}",
+            "by": "Par {manager}",
+            "byAgent": "Par un agent",
+            "byManager": "Par son gestionnaire"
+        },
+        "connect": {
+            "title": "Connecter ce téléphone",
+            "name": "Nom",
+            "defaultName": "Téléphone",
+            "press": "Connecter",
+            "open": "Répondre dans l’app",
+            "getApp": "Obtenir l’app",
+            "failed": "Impossible de connecter ce téléphone",
+            "elsewhere": "Ajouter un téléphone Android",
+            "notYours": "Les téléphones sont connectés par quelqu’un qui a un accès complet à {sandbox}. Cette personne ouvre Connexions et ajoute un téléphone Android, puis vous scannez son code avec l’appareil photo de ce téléphone."
+        },
+        "signedIn": {
+            "title": "Ce téléphone reste connecté",
+            "note": "{manager} le gère et le joint par cette application. Il peut être libéré depuis sa sandbox, ou ici par toute personne qui a son code de récupération."
         }
     }
 }

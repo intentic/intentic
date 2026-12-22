@@ -638,4 +638,6 @@
     <string name="chat_chat_pane_plain_start_conversation">Empieza una conversación con tu asistente.</string>
     <string name="home_loading">Abriendo tu asistente…</string>
     <string name="phone_rules_page_yours">Tu teléfono</string>
+    <string name="phone_rules_signed_in_title">Este teléfono sigue con la sesión iniciada</string>
+    <string name="phone_rules_signed_in_note">%1$s lo gestiona y llega a él mediante esta aplicación. Puede liberarlo desde su sandbox, y aquí cualquiera que tenga su código de recuperación.</string>
 </resources>

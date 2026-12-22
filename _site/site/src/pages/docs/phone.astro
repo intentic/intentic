@@ -10,7 +10,7 @@ import FigureWire from "../../components/figures/FigureWire.astro";
 /* STEERING FROM A PHONE. The phone runs the web editor (an installable web app, `_editor/web/public/manifest.webmanifest`),
    push is web push from the sandbox (`_sandbox/sandbox/src/push/`), and every notification's words are in
    `push/notifications.ts`. A watch has no steering app: Intentic Device on Wear OS gives the agent the watch instead,
-   and the Android app gives it the phone (a Connection, documented on /phone/ and /watch/). */
+   and the app from /phone/ gives it the phone (a Connection, documented on /phone/ and /watch/). */
 
 const board: ProductShot = {
     name: "mobile-fleet",
@@ -219,9 +219,9 @@ const flowText =
 
     <h2 id="device">Your phone or watch as a tool</h2>
     <p>
-        There is no watch app for steering agents. Intentic Device works the other way round: it lets an agent use your Android phone or Wear OS
-        watch (its screen, its apps, its tiles) within the switches you set. It is a connection, not a way to follow your agents.{" "}
-        <a href="/phone/">Intentic Device for Android</a> and <a href="/watch/">for Wear OS</a> say how to install and connect it.
+        An agent can also use your Android phone or Wear OS watch (its screen, its apps, its tiles) within the switches you set.{" "}
+        <a href="/phone/">intentic for Android</a> chats with your agents and lends them the phone, and{" "}
+        <a href="/watch/">Intentic Device</a> lends them a watch. There is no watch app for steering agents.
     </p>
 
     <DocsRelated

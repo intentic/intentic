@@ -1,4 +1,5 @@
 import {
+    PhoneClosureSchema,
     PhoneExceptionSchema,
     PhoneRecoverySchema,
     PhoneRulesConfigSchema,
@@ -25,6 +26,8 @@ export const PhoneRecordSchema = z.object({
     manager: z.string().max(200).optional(),
     // Kept two days past their end: the agent's daily bound counts what it gave today, ended or not.
     exceptions: z.array(PhoneExceptionSchema),
+    // Kept as long as those: what the phone says of one that is over still has its name.
+    closures: z.array(PhoneClosureSchema).default([]),
     asks: z.array(PhoneTimeAskSchema),
     // The digits that release a managed phone, with the hash of them the phone holds.
     recovery: PhoneRecoverySchema.extend({ code: z.string() }).optional(),
@@ -38,7 +41,14 @@ export const phoneRulesDocument = defineDocument({
     schema: PhoneRecordSchema,
 });
 
-export const freshRecord = (): PhoneRecord => ({ config: PhoneRulesConfigSchema.parse({}), revision: 0, configAt: 0, exceptions: [], asks: [] });
+export const freshRecord = (): PhoneRecord => ({
+    config: PhoneRulesConfigSchema.parse({}),
+    revision: 0,
+    configAt: 0,
+    exceptions: [],
+    closures: [],
+    asks: [],
+});
 
 export interface PhoneRulesStore {
     // Every phone's record by its card. Throws over a file that cannot be read: read as empty, it would let go of every

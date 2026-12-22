@@ -1,4 +1,5 @@
 import { fenceHoldsRole } from "@intentic/sandbox-contract/policy/role-home";
+import { assistantRoleRefusal } from "@intentic/sandbox-contract/schemas/members";
 import { isBuiltInRole, type Role } from "@intentic/sandbox-contract/schemas/roles";
 import { ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
@@ -57,6 +58,19 @@ export const assistantsRefusal = async (
     return outside.length === 0
         ? undefined
         : `${outside.join(", ")} ${outside.length === 1 ? "does" : "do"} not work in those areas: a guest's chat works inside the guest's own areas, so an assistant has to start in one of them`;
+};
+
+/**
+ * Why this list cannot be the role a home-only person's assistant wears, or undefined when it can: one card this sandbox
+ * has. Not asked about the person's areas, which still bound the assistant's files: what a role reaches is its own
+ * access's to say, and one that works in no folder at all is the usual one to give.
+ */
+export const givenRoleRefusal = async (services: Pick<Services, "roles">, assistants: readonly string[] | undefined): Promise<string | undefined> => {
+    const id = assistants?.[0];
+    if (assistants === undefined || id === undefined || assistants.length > 1) {
+        return assistantRoleRefusal(assistants);
+    }
+    return (await services.roles.get(id)) === undefined ? `no such role: ${id}` : undefined;
 };
 
 /** The assistants a caller's own list narrows them to: a chatting guest's, never anyone else's (a list on any other row says nothing). */

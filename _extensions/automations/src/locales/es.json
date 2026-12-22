@@ -649,6 +649,7 @@
         "stopWatch": "Dejar de vigilar",
         "stopLoop": "Que esta ronda sea la última",
         "lastRound": "Última ronda",
-        "couldntStop": "No se pudo detener."
+        "couldntStop": "No se pudo detener.",
+        "callOff": "Cancelarlo"
     }
 }

@@ -7,6 +7,7 @@ import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
 import dev.intentic.app.newagent.NewAgent
+import dev.intentic.app.shell.SignOut
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.MainActivity
@@ -95,7 +96,9 @@ internal object Bridge {
             is PageMessage.Open -> open(message.path)
             PageMessage.SignOut -> {
                 // After the web's own sign-out; the core may already be signed out, and asking again changes nothing.
-                Calls.send(Request.SignOut)
+                // On a managed phone the app stays signed in, and gives the page its session again when it next opens.
+                val kept = WebHost.screen?.activity?.let(SignOut::kept) == true
+                if (!kept) Calls.send(Request.SignOut)
                 WebHost.forget()
                 home()
             }

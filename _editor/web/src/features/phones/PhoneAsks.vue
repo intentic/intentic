@@ -1,19 +1,18 @@
 <!-- What waits for whoever manages the phone: each request for more time, given as asked or for other minutes, or refused. -->
 <script setup lang="ts">
-import type { PhoneRule, PhoneTimeAsk } from "@intentic/sandbox-contract/schemas/phone-rules";
+import type { PhoneTimeAsk } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { Button, Picker, Row, RowGroup } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import type { AppName } from "../../models/phone-rules/phoneApps";
+import type { HeldTitle } from "../../models/phone-rules/closureWords";
 import { minuteChoices } from "../../models/phone-rules/minuteChoices";
-import { minutesWords, ruleOf, ruleTitle } from "../../models/phone-rules/phoneRuleWords";
+import { minutesWords } from "../../models/phone-rules/phoneRuleWords";
 
 const t = useT();
-const { asks, rules, nameOf, now, answer } = defineProps<{
+const { asks, titleOf, now, answer } = defineProps<{
     asks: readonly PhoneTimeAsk[];
-    rules: readonly PhoneRule[];
-    nameOf: AppName;
+    titleOf: HeldTitle;
     now: number;
     answer: (ask: string, answer: `give` | `refuse`, minutes?: number) => Promise<boolean>;
 }>();
@@ -25,13 +24,13 @@ const byWords = (by: string): string => (by === `phone` ? t(`phoneRules.asks.byP
 
 const rows = computed(() =>
     asks.map((ask) => {
-        const rule = ruleOf(rules, ask.rule);
+        const rule = titleOf(ask.rule);
         return {
             ask,
             title:
                 rule === undefined
                     ? t(`phoneRules.asks.more`, { time: minutesWords(ask.minutes) })
-                    : t(`phoneRules.asks.moreOn`, { time: minutesWords(ask.minutes), rule: ruleTitle(rule, nameOf) }),
+                    : t(`phoneRules.asks.moreOn`, { time: minutesWords(ask.minutes), rule }),
             from: `${byWords(ask.by)} · ${timeAgo(ask.at, { now })}`,
             minutes: picked.value[ask.id] ?? String(ask.minutes),
             choices: minuteChoices(ask.minutes).map((minutes) => ({ value: String(minutes), label: minutesWords(minutes) })),

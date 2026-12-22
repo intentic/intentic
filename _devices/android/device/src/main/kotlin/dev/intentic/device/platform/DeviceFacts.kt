@@ -31,39 +31,28 @@ class DeviceFacts(
 
     fun snapshot(): PhoneSnapshot =
         PhoneSnapshot(
-            device = deviceName(),
+            device = name(form),
             androidRelease = Build.VERSION.RELEASE,
             sdk = Build.VERSION.SDK_INT,
             build = host.build,
             paused = settings.paused,
             // True only while the person has the touch service switched on and Android has bound it; a store build has none.
-            accessibility = host.accessibilityBound(),
+            accessibility = host.control.accessibilityBound(),
             // True only while notification access is switched on and Android has connected the listener.
             notifications = notices.connected,
-            screenCapture = ScreenCapture.mode(host.accessibilityBound(), Build.VERSION.SDK_INT, form == Form.WATCH),
+            screenCapture = ScreenCapture.mode(host.control.accessibilityBound(), Build.VERSION.SDK_INT, form == Form.WATCH),
             folders = folders.all(),
             apps = allowList.all(),
             battery = battery(),
             fcmToken = host.wakeToken(),
-            features = commonFeatures(form) + host.features,
+            features = commonFeatures(form) + host.control.features,
             form = if (form == Form.WATCH) form.key else null,
-            rules = host.rules?.facts(),
+            rules = host.control.rules(form == Form.WATCH)?.facts(),
         )
 
     /** The tool families every build answers here: a watch has no folders and no notification access to read with. */
     private fun commonFeatures(form: Form): List<String> =
         if (form == Form.WATCH) listOf("screenshot", "apps", "clipboard") else listOf("screenshot", "files", "apps", "clipboard", "notifications")
-
-    /** "Google Pixel 8": the maker and the model, without saying the maker twice. */
-    private fun deviceName(): String {
-        val maker = Build.MANUFACTURER.orEmpty().trim()
-        val model = Build.MODEL.orEmpty().trim()
-        return when {
-            model.isEmpty() -> maker.ifEmpty { if (form == Form.WATCH) "Wear OS watch" else "Android phone" }
-            maker.isEmpty() || model.startsWith(maker, ignoreCase = true) -> model
-            else -> maker.replaceFirstChar { it.titlecase(Locale.ROOT) } + " " + model
-        }
-    }
 
     private fun battery(): Battery? {
         val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
@@ -74,5 +63,18 @@ class DeviceFacts(
         }
         val status = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         return Battery(level * 100 / scale, status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)
+    }
+
+    companion object {
+        /** "Google Pixel 8": the maker and the model, without saying the maker twice. */
+        fun name(form: Form): String {
+            val maker = Build.MANUFACTURER.orEmpty().trim()
+            val model = Build.MODEL.orEmpty().trim()
+            return when {
+                model.isEmpty() -> maker.ifEmpty { if (form == Form.WATCH) "Wear OS watch" else "Android phone" }
+                maker.isEmpty() || model.startsWith(maker, ignoreCase = true) -> model
+                else -> maker.replaceFirstChar { it.titlecase(Locale.ROOT) } + " " + model
+            }
+        }
     }
 }

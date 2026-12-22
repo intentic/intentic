@@ -1,4 +1,5 @@
 import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { CredentialGateKind } from "@intentic/sandbox-contract/schemas/secrets";
 import { aiAccountAllowed, REACHABLE_CREDENTIAL_KINDS } from "@intentic/sandbox-contract/schemas/members";
 import { intersectCeilings, type ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
@@ -11,6 +12,7 @@ import {
     type PrincipalChain,
     type PrincipalChainDeps,
     personLimit,
+    personLimits,
     principalsOf,
 } from "../access/principal-chain.js";
 
@@ -57,8 +59,12 @@ const reachOfLimits = (limits: readonly ChainLimit[]): ConversationReach => {
 };
 
 /** What a conversation acting for these people alone may spend: the intersection of each one's reach. */
-export const reachOfPeople = (people: readonly string[], roster: readonly Member[], owner: string | undefined): ConversationReach =>
-    reachOfLimits([...new Set(people.map((email) => email.toLowerCase()))].map((email) => personLimit(email, roster, owner)));
+export const reachOfPeople = (
+    people: readonly string[],
+    roster: readonly Member[],
+    owner: string | undefined,
+    profiles: readonly AccessProfile[] = [],
+): ConversationReach => reachOfLimits([...new Set(people.map((email) => email.toLowerCase()))].flatMap((email) => personLimits(email, roster, owner, [], profiles)));
 
 /** A chain's reach: open reaches everything, unreadable nothing. */
 const reachOfChain = (chain: PrincipalChain): ConversationReach => {

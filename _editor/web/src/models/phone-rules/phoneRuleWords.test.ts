@@ -3,6 +3,7 @@
 import type { PhoneRule, PhoneSignal } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { appNames, toldApps, typedPackage } from "./phoneApps";
 import { appsWords, daysWords, minutesWords, noticesWords, ruleLine, ruleSentence, ruleTitle } from "./phoneRuleWords";
+import { heldTitles } from "./closureWords";
 import { signalLine } from "./signalWords";
 
 const YOUTUBE = `com.google.android.youtube`;
@@ -92,18 +93,21 @@ test(`only what can be a package name is taken as one typed by hand`, () => {
 });
 
 test(`a signal says what happened, and which rule it was where the app alone does not`, () => {
-    const rules = [limit(), limit({ id: `pair`, apps: { only: [YOUTUBE, TIKTOK] } })];
-    expect(signalLine(signal({ kind: `rule_met`, act: `stop`, rule: `r`, package: YOUTUBE }), rules, nameOf)).toMatchObject({
+    const closed = { id: `c1`, apps: { only: [TIKTOK] }, from: 0, until: 1, by: `agent` as const };
+    const titleOf = heldTitles([limit(), limit({ id: `pair`, apps: { only: [YOUTUBE, TIKTOK] } })], [closed], nameOf);
+    // Apps closed for a while are named by their apps, as a rule nobody named is.
+    expect(signalLine(signal({ kind: `rule_met`, ruleKind: `closure`, act: `stop`, rule: `c1`, package: YOUTUBE }), titleOf, nameOf).detail).toBe(`TikTok`);
+    expect(signalLine(signal({ kind: `rule_met`, act: `stop`, rule: `r`, package: YOUTUBE }), titleOf, nameOf)).toMatchObject({
         title: `YouTube closed`,
         detail: undefined,
     });
-    expect(signalLine(signal({ kind: `rule_met`, act: `stop`, rule: `pair`, package: YOUTUBE }), rules, nameOf)).toMatchObject({
+    expect(signalLine(signal({ kind: `rule_met`, act: `stop`, rule: `pair`, package: YOUTUBE }), titleOf, nameOf)).toMatchObject({
         detail: `YouTube and TikTok`,
     });
     // A rule removed since has no name left to say; a request for time names its rule even where the title names no app.
-    expect(signalLine(signal({ kind: `rule_met`, act: `stop`, rule: `gone`, package: YOUTUBE }), rules, nameOf).detail).toBeUndefined();
-    expect(signalLine(signal({ kind: `time_asked`, rule: `r`, minutes: 40, text: `The final` }), rules, nameOf).detail).toBe(`YouTube · The final`);
-    expect(signalLine(signal({ kind: `management`, what: `released` }), rules, nameOf)).toMatchObject({ title: `Management ended`, tone: `warning` });
+    expect(signalLine(signal({ kind: `rule_met`, act: `stop`, rule: `gone`, package: YOUTUBE }), titleOf, nameOf).detail).toBeUndefined();
+    expect(signalLine(signal({ kind: `time_asked`, rule: `r`, minutes: 40, text: `The final` }), titleOf, nameOf).detail).toBe(`YouTube · The final`);
+    expect(signalLine(signal({ kind: `management`, what: `released` }), titleOf, nameOf)).toMatchObject({ title: `Management ended`, tone: `warning` });
 });
 
 test(`a day's use is one line, its apps the longest first`, () => {
@@ -115,7 +119,7 @@ test(`a day's use is one line, its apps the longest first`, () => {
                 { package: `b`, label: `B`, minutes: 70 },
             ],
         }),
-        [],
+        () => undefined,
         nameOf,
     );
     expect(line.title).toBe(`1\u00a0h\u00a015\u00a0min on the phone`);
@@ -123,14 +127,14 @@ test(`a day's use is one line, its apps the longest first`, () => {
 });
 
 test(`a kind this build does not know is kept and called by its own word`, () => {
-    expect(signalLine(signal({ kind: `screen_shared`, text: `with a laptop` }), [], nameOf)).toMatchObject({
+    expect(signalLine(signal({ kind: `screen_shared`, text: `with a laptop` }), () => undefined, nameOf)).toMatchObject({
         title: `screen shared`,
         detail: `with a laptop`,
     });
 });
 
 test(`a phone that lost two things at once says which, on lines that would otherwise read the same`, () => {
-    const lost = (what: string) => signalLine({ seq: 1, at: 0, kind: `access_lost`, what }, [], nameOf);
+    const lost = (what: string) => signalLine({ seq: 1, at: 0, kind: `access_lost`, what }, () => undefined, nameOf);
     expect([lost(`watching`), lost(`closing`)].map(({ title, detail }) => [title, detail])).toEqual([
         [`Stopped holding its rules`, `Hearing which app is in front`],
         [`Stopped holding its rules`, `Closing apps`],

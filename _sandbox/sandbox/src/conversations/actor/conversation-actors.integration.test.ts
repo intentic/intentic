@@ -35,8 +35,8 @@ import {
     restoreWatchers,
     startWatcherRuntime,
     type WatcherRuntime,
-    type WatcherSpec,
 } from "../../agent/verification/watchers.js";
+import type { WatcherSpec } from "../../agent/verification/watch-record.js";
 import type { Services } from "../../composition.js";
 import { spawnServices } from "../../harness/spawn-services.testing.js";
 import type { TurnStarter } from "../../seams/turn-starter.js";

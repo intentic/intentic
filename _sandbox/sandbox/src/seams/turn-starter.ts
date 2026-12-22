@@ -104,6 +104,8 @@ export type SteerVoice = "person" | "sandbox" | "agent";
 export interface Steer {
     readonly text: string;
     readonly voice: SteerVoice;
+    // A line for the model alone, ahead of the words: whose they are, where more than one person writes (the row says it).
+    readonly by?: string | undefined;
     // The source of outside content in these words; the live turn is tainted by it as they land.
     readonly outside?: string;
     // What composed words are for (schemas/speaker.ts), which the row they become carries.

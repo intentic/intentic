@@ -1293,3 +1293,14 @@ test("a turn whose guidance cannot be composed gives back the tools its arm moun
     expect(lease).toHaveBeenCalledTimes(1);
     expect(services.turnMounts.mountedIn("conv-lost").size).toBe(0);
 });
+
+// The daemon knows who wrote; the model is told, in a sandbox somebody else was invited to (agent/context/speaker-note.ts).
+test("a turn in a sandbox several people use says whose words it carries, right above them", async () => {
+    const services = harnessServices({
+        members: unstubbed<Services["members"]>("members", { list: async () => [{ email: "bo@example.com", tier: "collaborator" as const }] }),
+        ownerEmail: async () => "ada@example.com",
+    });
+    const told = wire(await planTurn(services, turn({ speaker: { kind: "person", email: "bo@example.com", name: "Bo" } }), context));
+    expect(told).toContain("## Who is speaking\n\nThe message below is from Bo (bo@example.com), who was given limited access to this sandbox");
+    expect(wire(await planTurn(services, turn({ speaker: { kind: "sandbox", source: "watch" } }), context))).not.toContain("Who is speaking");
+});

@@ -229,17 +229,26 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
 - **This phone, as a sandbox's tool** (`device/IntenticPhone.kt`). The app carries the phone's side of a sandbox, the
   `:device` library Intentic Device is built on ([`_devices/android/device`](../../_devices/android/device), included
   by `settings.gradle.kts`): pairing, the gate, the tools, the pause switch and tile, the "connected" notice, and
-  Passwords' autofill. A person gives their agent this phone without installing a second app. It carries what Intentic
-  Device's `play` flavor carries: no accessibility service, so the agent reads the screen only through screen sharing
-  the person approves and touches nothing, and no updater. It reports `build: play`.
+  Passwords' autofill. A person gives their agent this phone without installing a second app.
+  - **Two flavors** (`distribution` in `app/build.gradle.kts`), as Intentic Device has. `play`, the default, is the one on
+    Google Play: no accessibility service, so the agent reads the screen only through screen sharing the person approves
+    and touches nothing, no phone rules and no updater. `direct`, downloaded from intentic.dev/phone, adds
+    [`_devices/android/control`](../../_devices/android/control) as `:control`: touch and type, the phone's rules and being
+    its device owner, and an updater reading `intentic.json` off the latest release. All that differs between them in this
+    app's own code is `device/Distribution.kt`, once per flavor. `PlayDistributionTest` and the manifest keep what Play
+    forbids out of `play`.
+  - A managed phone keeps its session. `shell/SignOut.kt` refuses signing out while somebody manages the phone, natively and
+    for the web's own button, and says who can release it; the app is where that person and their agent talk.
   - Pairing happens in the app. A phone card's Connect on the web, opened here, says "Connect this phone": the page
     reads `&phone=pair` off its address and drops "Get the app". Its link to `intentic.dev/phone/pair#…` comes back
     to `WebClient`, which opens the library's pairing screen instead of a Custom Tab. The app also answers
     `intentic-device://pair`, which the intentic.dev page hands a scanned code to. A watch's code is not this app's:
-    Intentic Device on the phone sends it on to the watch.
+    Intentic Device on the phone sends it on to the watch. The `direct` flavor also declares the App Link
+    `intentic.dev/phone/pair`, so a scanned code opens it.
   - More's This phone gains "Agent on this phone", saying where the phone stands (not connected, connecting,
-    connected, asleep, paused). Paired, it opens the library's own screen. Not paired, it opens the open sandbox's
-    Capabilities, where the phone card's Connect pairs it.
+    connected, asleep, paused), and the assistant-only shell's menu has the same row (`device/PhoneDoor.kt`). Paired, it
+    opens the library's own screen. Not paired, it opens the web's `/phones/connect` on the open sandbox, which makes this
+    phone's card and pairs it in one press.
   - The sandbox wakes it through this app's own Firebase Messaging. `NotifyService` hands a `kind: "wake"` message to
     the library, and the phone's facts report `PushSupport`'s token, which the web registers on the relay as the
     Device lane's. The editor's `notify` rows for the same token stay separate, since the relay keys a row by token
@@ -368,11 +377,15 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
 - **Signing.** A local release build signs with the debug key. `mobile-release.yml` injects the upload key with
   `-Pandroid.injected.signing.*` and stamps the version code with its run number plus one. Play's API cannot upload to
   an app that has never had a build, so the first bundle (versionCode 1) went up by hand in Play Console, and the
-  offset keeps the workflow's first run above it.
+  offset keeps the workflow's first run above it. That is the `play` flavor. The `direct` one is built with every release
+  (`.github/workflows/chat-android.yml`) as `intentic-<version>.apk` with `intentic.json` beside it, signed with
+  [Intentic Device's key](../../_devices/android/README.md). Android takes no update under another key, so the two flavors
+  never replace each other: a phone with the Play one uninstalls it first, or adds Intentic Device beside it.
 - **Passkeys and App Links rest on the web's asset links.** `app.intentic.dev/.well-known/assetlinks.json` is rendered
   by the web container from `ANDROID_APP_FINGERPRINTS`; the repository keeps no template of it. Release note: that
   variable needs the SHA-256 of every certificate that signs a build people install. That means Play's app-signing key,
-  plus the upload key for builds sideloaded from CI. The app hands the core its passkey origin,
+  Intentic Device's release key for the `direct` flavor, and the upload key for builds sideloaded from CI. Google sign-in
+  asks the same of its project: an Android OAuth client for `dev.intentic.app` per signing certificate. The app hands the core its passkey origin,
   `android:apk-key-hash:` and the base64url SHA-256 of its own signing certificate (`auth/PasskeyOrigin.kt`). A sandbox
   that asks for a passkey shows "Use passkey" (or "Add a passkey") over the board. Tapping it runs the ceremony through
   Credential Manager with the options the core fetched (`auth/Passkeys.kt`), and the core reconnects once it went
@@ -433,7 +446,8 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
 ## Commands
 
 ```sh
-bash _editor/android-app/scripts/gradle.sh :app:testDebugUnitTest :app:assembleRelease   # pinned Gradle, no wrapper
+bash _editor/android-app/scripts/gradle.sh :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest   # pinned Gradle, no wrapper
+bash _editor/android-app/scripts/gradle.sh :app:assemblePlayRelease :app:assembleDirectRelease
 node _editor/android-app/scripts/theme.mjs      # colors.xml from the web's CSS; --check fails when stale
 node _editor/android-app/scripts/strings.mjs    # strings.xml (and the core's catalog.rs) from the web's catalogs; --check
 node _editor/android-app/scripts/glyphs.mjs     # the rows' glyphs from the web's icon pack; --check fails when stale

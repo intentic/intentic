@@ -20,6 +20,7 @@ import { claimInText, openClaimed, openClaimedLinkFromEvent } from "../../../wor
 import { openLoopbackPreview } from "../../../models/terminal/portPreview";
 import { runnerOf } from "../../../models/placement/runnerPlacement";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
+import { useAccess } from "../../../client/sandbox/access/useAccess";
 import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatReadAloud from "../voice/ChatReadAloud.vue";
 import ChatViewingChip from "./attachments/ChatViewingChip.vue";
@@ -171,10 +172,12 @@ const showTyping = computed(() => props.streaming && !props.statusBelow && (!awa
 const live = computed(() => props.streaming && ending.value === undefined);
 
 // Edit pencil shows only for a user prompt with a rewindIndex, never mid-turn (agent/rewind.ts), and never while this
-// message's own edit is open.
+// message's own edit is open. Nor for a person whose assistant somebody else set up, who takes nothing back (`guided`).
+const access = useAccess();
 const editable = computed(
     () =>
         props.message.role === `user` &&
+        access.refusal(`agent.rewind`)?.kind !== `guided` &&
         props.message.rewindIndex !== undefined &&
         !conversationStreaming.value &&
         editing.value?.id !== props.message.id,

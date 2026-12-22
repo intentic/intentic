@@ -945,6 +945,17 @@ jobs:
       tag: v${{ needs.plan.outputs.version }}
     secrets: inherit
 
+  # The chat app with Intentic Device inside it (chat-android.yml), on the same terms.
+  chat-android:
+    needs: plan
+    if: ${{ needs.plan.outputs.version != '' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/chat-android.yml
+    with:
+      tag: v${{ needs.plan.outputs.version }}
+    secrets: inherit
+
   # `!cancelled()` for the reason publish has it: without a status function the `if` is read as `success() && …`, and
   # success() is false while any job up the chain was skipped. With WINDOWS_UNIT_LANE=off windows-verify is skipped
   # behind publish, so from v1.437.0 to v1.449.0 this job was skipped on every release: no APK and no
@@ -968,3 +979,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" device-release/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  # A job of its own, so one app that fails to build does not keep the other off the Release.
+  chat-android-attach:
+    needs: [plan, publish, chat-android]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.released == 'true' && needs.chat-android.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: v${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: intentic-android-release
+          path: chat-release
+      - name: Attach the APK and its manifest to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" chat-release/* --clobber --repo "$GITHUB_REPOSITORY"

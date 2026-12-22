@@ -17,6 +17,7 @@ const { conversation } = usePaneView();
 const { agentById, stopWatching } = useAgents();
 const watch = computed(() => agentById(conversation.value.conversationId)?.watches?.find((armed) => armed.id === props.message.noticeWaitId));
 const armed = computed(() => watch.value !== undefined);
+const label = computed(() => (watch.value?.once === true ? t(`chat.noticeWatchStop.callOff`) : t(`agents.words.stopWatching`)));
 
 // The same stop the card of what is left running presses (ChatLeftRunning), filed under the same key, so a press on
 // either holds both and a row scrolled away and drawn again still knows. Why the last press didn't take is said too: the
@@ -27,11 +28,11 @@ const refused = computed(() => stopping.failure.value && (stopping.failure.value
 const stop = async (): Promise<void> => {
     const id = conversation.value.conversationId;
     const watchId = props.message.noticeWaitId;
-    const label = watch.value?.note ?? props.message.text;
+    const said = watch.value?.note ?? props.message.text;
     await stopping.run({
-        what: t(`chat.chatLeftRunning.stoppingRow`, { label }),
+        what: t(`chat.chatLeftRunning.stoppingRow`, { label: said }),
         failed: t(`chat.noticeWatchStop.couldNotStop`),
-        done: () => t(`chat.chatLeftRunning.stoppedRow`, { label }),
+        done: () => t(`chat.chatLeftRunning.stoppedRow`, { label: said }),
         task: async () => stoppedOrSay(await stopWatching(id, watchId), (reason) => t(`chat.chatLeftRunning.nothingStopped`, { reason })),
     });
 };
@@ -44,10 +45,10 @@ const stop = async (): Promise<void> => {
             :tier="props.tier"
             class="shrink-0"
             :disabled="busy"
-            v-tooltip.top="{ title: t(`agents.words.stopWatching`), note: t(`chat.noticeWatchStop.staysPut`) }"
+            v-tooltip.top="{ title: label, note: t(`chat.noticeWatchStop.staysPut`) }"
             @click="stop"
         >
-            {{ t(`agents.words.stopWatching`) }}
+            {{ label }}
         </Button>
         <span v-if="refused !== undefined" role="alert" class="shrink-0 text-danger">{{ refused }}</span>
     </template>

@@ -55,6 +55,18 @@ export const createPhoneRulesRoutes = (services: Pick<Services, "auth" | "ownerE
             }),
         ),
         endTime: i.endTime.handler(({ input: { id, exception } }) => answered(() => phoneRules.endTime(id, exception))),
+        close: i.close.handler(({ input: { id, ...ask } }) =>
+            answered(async () => {
+                noteAudit({ target: id, details: { minutes: ask.minutes, after: ask.after } });
+                return (await phoneRules.close(id, ask, { manages: true })).state;
+            }),
+        ),
+        open: i.open.handler(({ input: { id, closure } }) =>
+            answered(() => {
+                noteAudit({ target: id });
+                return phoneRules.open(id, closure, { manages: true });
+            }),
+        ),
         recovery: i.recovery.handler(({ input: { id } }) =>
             answered(async () => {
                 noteAudit({ target: id });

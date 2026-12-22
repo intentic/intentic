@@ -32,7 +32,7 @@ const stateOf = (wake: ChatMessage): WakeState => {
         return wake.agentWords.failed === true ? `failed` : `finished`;
     }
     if (wake.watchWake !== undefined) {
-        return wake.watchWake.outcome === `met` ? `fired` : `gaveUp`;
+        return wake.watchWake.outcome === `met` || wake.watchWake.outcome === `due` ? `fired` : `gaveUp`;
     }
     return wake.needWake?.outcome === `met` ? `given` : `declined`;
 };

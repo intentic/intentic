@@ -120,7 +120,7 @@ class PairActivity : AppCompatActivity() {
             content.addView(ui.heading("Pair with this sandbox?"))
             // An address has no spaces to wrap at; on a round watch it may break after its dots instead of running off the edge.
             content.addView(ui.body(if (Graph.watch) found.url.replace(".", ".\u200B") else found.url))
-            val kept = Graph.host.rules?.keepsPairing(found.url)
+            val kept = Graph.rules?.keepsPairing(found.url)
             if (kept != null) {
                 content.addView(ui.body(kept))
             } else if (!found.url.startsWith("https://")) {
@@ -195,7 +195,7 @@ class PairActivity : AppCompatActivity() {
     }
 
     private fun enroll(found: PhoneWire.Pairing) {
-        if (enrolling || !found.url.startsWith("https://") || Graph.host.rules?.keepsPairing(found.url) != null) {
+        if (enrolling || !found.url.startsWith("https://") || Graph.rules?.keepsPairing(found.url) != null) {
             return
         }
         enrolling = true

@@ -1,6 +1,7 @@
 import { unstubbed } from "@intentic/testing";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { pino } from "pino";
@@ -107,4 +108,19 @@ test("a role card's own list follows its line too", async () => {
     });
 
     expect(await roleRunModel(deps, `reviewer`)).toEqual({ provider: `claude`, model: `claude-opus-5-6` });
+});
+
+// A home conversation whose person was given a role wears it whatever the turn names (conversations/home/home-role.ts).
+test("a turn into a guided assistant wears the role it was given, whatever it asked to wear", async () => {
+    const members = unstubbed<Services[`members`]>(`members`, {
+        list: async () => [
+            { email: `bo@acme.dev`, tier: `guest` as const, agents: `home` as const, assistants: [`guide`] },
+            { email: `cy@acme.dev`, tier: `guest` as const, agents: `home` as const },
+        ],
+    });
+    const deps = { ...services([], []), members };
+    const into = (email: string) => routeTurn(deps, { prompt: `hi`, conversationId: homeConversationId(email), agent: `claude`, actsAs: `full-access` });
+
+    expect((await into(`bo@acme.dev`)).actsAs).toBe(`guide`);
+    expect((await into(`cy@acme.dev`)).actsAs).toBe(`full-access`);
 });

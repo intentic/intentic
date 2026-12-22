@@ -89,6 +89,8 @@ export const applyReply = async (
 
 export interface SteerInput {
     readonly text: string;
+    // Whose words these are, a line ahead of them where more than one person writes (context/speaker-note.ts steeredBy).
+    readonly by?: string | undefined;
     readonly attachments?: readonly string[] | undefined;
     readonly mentions?: readonly string[] | undefined;
     readonly editorContext?: EditorContext | undefined;
@@ -113,8 +115,8 @@ export const composeSteerText = async (root: string, input: SteerInput): Promise
     if (input.editorContext !== undefined && resolveWithin(root, input.editorContext.file) === undefined) {
         return { invalid: `invalid editor context path: ${input.editorContext.file}` };
     }
-    const withEditor = [input.text, ...(input.editorContext !== undefined ? [editorContextNote(input.editorContext)] : [])]
-        .filter((part) => part !== "")
+    const withEditor = [input.by, input.text, ...(input.editorContext !== undefined ? [editorContextNote(input.editorContext)] : [])]
+        .filter((part) => part !== undefined && part !== "")
         .join("\n\n");
     return { text: paths.length > 0 ? withAttachmentNote(withEditor, paths) : withEditor };
 };

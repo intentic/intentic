@@ -31,3 +31,7 @@ include(":app", ":baselineprofile", ":benchmark")
 // built on: one source, two apps. It lives with Intentic Device; this build compiles it from there.
 include(":device")
 project(":device").projectDir = file("../../_devices/android/device")
+// What only the build downloaded from intentic.dev adds to it: touch and type, rules, its own updates. Google Play allows
+// none of it, so the `play` flavor never depends on this one.
+include(":control")
+project(":control").projectDir = file("../../_devices/android/control")

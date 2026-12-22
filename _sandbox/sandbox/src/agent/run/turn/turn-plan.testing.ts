@@ -140,6 +140,9 @@ export const servicesWith = (overrides: Partial<Services> = {}): Services =>
         roles: unstubbed<Services["roles"]>("roles", { list: async () => [] }),
         // No areas: the unfenced workspace, which is what a turn started by an owner carries.
         areas: unstubbed<Services["areas"]>("areas", { list: async () => [] }),
+        // Nobody but the owner here, so no turn is told who is speaking (agent/context/speaker-note.ts).
+        members: unstubbed<Services["members"]>("members", { list: async () => [] }),
+        ownerEmail: async () => undefined,
         // No access profiles: no role is held to anything beyond what its turn's ceiling and reach say.
         accessProfiles: unstubbed<Services["accessProfiles"]>("accessProfiles", { list: async () => [] }),
         // Where this turn's checklist is read back from; the shared store, matching the unfenced `areas` above.

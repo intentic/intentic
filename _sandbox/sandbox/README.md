@@ -172,7 +172,9 @@ flowchart LR
   only grows (`phone-policy.ts`). What the phone reports is drained as it connects and as it says it has something, kept
   in `phone-signals/<card>/`, and sent to automations as the `phone` source. An agent holds the `phones` tools
   (`phone-rules-tools.ts`) for a phone it is granted: it gives time and tightens rules as far as the manager's bounds
-  say, counted here (`phone-time.ts`), and asks for the rest as a time request or a `phone-rules` need.
+  say, counted here (`phone-time.ts`), and asks for the rest as a time request or a `phone-rules` need. `close_apps`
+  closes apps once, from a minute until another, sent with both times so the phone holds it with nobody awake
+  (`phone-closures.ts`). Accepting management opens the phone's whole card to the agent (`MANAGED_PHONE_SWITCHES`).
 - Phone passwords (`phones/phone-passwords.routes.ts`, `/system/phones/passwords/*`): the Intentic Device app, as
   Android's autofill service, lists the owner's keyrings (online, locked, inbox key, whether remembering from the phone
   is on there, whether this phone is paired), pairs with one, sends what the person signed in with already sealed to
@@ -941,13 +943,19 @@ flowchart LR
   master view opens (`GET /agents/home`; the id is `homeConversationId(email)`). It is an orchestrator: its subagents'
   work is held on their branches until it merges what it accepts (`conversations/land/land-target.ts holdsChildren`),
   it judges that work with review and test sessions, and it lands and commits by itself when its owner may land,
-  else it asks a maintainer (`turn-landing.ts askToLandHome`). Only its owner speaks into it; only they and the
-  sandbox's owner see it; it never ages out; its family's pushes go to its owner alone (`push/push-audience.ts`). It
+  else it asks a maintainer (`turn-landing.ts askToLandHome`). Only its owner speaks into it, unless whoever sets their
+  access gave it a role: then the sandbox's owner speaks in it too, it works by the role's prompt and reaches what the
+  role's access holds, and its person stops only what they asked for (`conversations/home/home-role.ts`,
+  [guided assistants](../../docs/architecture/access.md#guided-assistants)). Only they and the sandbox's owner see it; it never ages out; its family's pushes go to its owner alone (`push/push-audience.ts`). It
   works by `.intentic/config/home.md`, or the default policy, carried as a note (`conversations/home/`).
   Its title is derived as `Home · <owner name>` (email when no name is available, `Home` for the loopback owner),
   without a naming-model call. Older automatic titles follow the same rule when loaded; a person's rename stands,
   and neither a model nor a plan heading replaces it (`withHomeTitle` in `conversations/registry/agents-registry.ts`).
   `GET /agents/attention/mine` is every member's own attention count, which each sandbox's icon wears there.
+- Who is speaking (2026-12-22, `agent/context/speaker-note.ts`): in a sandbox with more than one person, a turn a person
+  asked for carries a note naming them as they signed in, what they are to the sandbox and who else writes there; words
+  said into a running turn are headed the same way. `later` in the watch tools wakes a conversation once, up to a day on,
+  with nothing to check, for agents with and without a shell (`agent/verification/watchers.ts`).
 - A home stays as cheap as an ordinary chat (2026-10-27, `conversations/home/home-rollover.ts`): once its context
   reaches `HOME_FRESH_OVER` (150k tokens), or half of it with the prompt cache already cold, its
   next turn opens a fresh session instead of resuming the old one. That session gets a summary (where a model is set for

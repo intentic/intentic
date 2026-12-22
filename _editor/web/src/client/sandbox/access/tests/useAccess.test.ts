@@ -58,6 +58,17 @@ describe(`useAccess`, () => {
         expect(access.can(`agent.reply`)).toBe(true);
     });
 
+    // The daemon's own check, foreseen: what undoes, mutes or clears an assistant is not its person's where somebody gave it a role.
+    it(`keeps the presses over an assistant from the person it was set up for, and leaves them talking to it`, () => {
+        platformTier.value = `guest`;
+        daemonSays.value = { tier: `guest`, agents: `home`, edit: `none`, assistants: [`guide`] };
+        expect(access.refusal(`agents.clearHomeHistory`)).toEqual({ kind: `guided` });
+        expect(access.refusal(`agent.rewind`)).toEqual({ kind: `guided` });
+        expect(access.can(`agent.reply`)).toBe(true);
+        daemonSays.value = { tier: `guest`, agents: `home`, edit: `none` };
+        expect(access.can(`agents.clearHomeHistory`)).toBe(true);
+    });
+
     it(`takes the daemon's own answer over the platform's record, agents included`, () => {
         platformTier.value = `collaborator`;
         daemonSays.value = { tier: `writer`, agents: `off`, edit: `all` };

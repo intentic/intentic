@@ -55,6 +55,25 @@ const policy = PhonePolicySchema.parse({
         { kind: "streak", id: "feeds", enabled: true, apps: { only: ["com.example.feed", "com.example.video"] }, act: "remind", minutes: 20, rest: 15 },
     ],
     exceptions: [{ id: "x1", rule: "video", from: 1_760_000_000_000, until: 1_760_000_900_000, by: "manager", why: "finishing the film" }],
+    closures: [
+        {
+            id: "c1",
+            apps: { only: ["com.example.feed"] },
+            from: 1_760_000_300_000,
+            until: 1_760_003_900_000,
+            by: "agent",
+            why: "That is ninety minutes of feeds today.",
+            instead: { label: "Pick up the guitar lesson", url: "https://example.com/lessons/3" },
+        },
+        {
+            id: "c2",
+            apps: { except: ["com.example.music"] },
+            from: 1_760_010_000_000,
+            until: 1_760_013_600_000,
+            by: "manager",
+            instead: { label: "Open Music", app: "com.example.music" },
+        },
+    ],
     report: { usage: true, apps: true, notices: { apps: { except: [] }, phrases: ["send me a photo"] } },
     recovery: { salt: "c2FsdHNhbHRzYWx0c2FsdA==", iterations: 210_000, hash: "GBmH89HtxROXzIeoFHMEK114taCO/fnuVhAwg0e0H3s=" },
 });
@@ -65,6 +84,17 @@ const batch = PhoneSignalsBatchSchema.parse({
         { seq: 12, at: 1_760_000_100_000, kind: "rule_met", rule: "feeds", ruleKind: "streak", act: "remind", package: "com.example.feed", label: "Feed", minutes: 20 },
         { seq: 13, at: 1_760_000_200_000, kind: "time_asked", rule: "video", minutes: 15, text: "Two minutes left of the episode" },
         { seq: 14, at: 1_760_000_300_000, kind: "day_usage", usage: [{ package: "com.example.feed", label: "Feed", minutes: 41.5 }] },
+        {
+            seq: 15,
+            at: 1_760_000_310_000,
+            kind: "rule_met",
+            rule: "c1",
+            ruleKind: "closure",
+            act: "stop",
+            package: "com.example.feed",
+            label: "Feed",
+        },
+        { seq: 16, at: 1_760_000_320_000, kind: "access_lost", what: "touching" },
     ],
     more: false,
 });

@@ -18,6 +18,7 @@ import { conversationIdentity, unpairedRunner } from "../placement/turn-placemen
 import { recordConversationPrompt, recordPrompt } from "../../../sessions/search/transcript-search.js";
 import { checkpointSteeredMessage } from "../../checkpoints/steer-checkpoints.js";
 import { keepReceipt, receiptOf } from "./message-receipts.js";
+import { steeredBy } from "../../context/speaker-note.js";
 import { steerComposed } from "./turn-interactions.js";
 import { runnerOfConversation, steerOnRunner } from "./runner-steer.js";
 import { bookingFor, bookingOfAsk, unbookable } from "./booking-ask.js";
@@ -170,7 +171,7 @@ const steerItem = async (services: Services, item: Omit<QueuedItem, "revision">)
     const { conversationId, prompt, attachments, mentions, editorContext } = item.turn;
     const words: PersonSteer = { text: prompt, messageId: item.id, attachments, mentions, editorContext };
     if (item.voice === "person") {
-        return steerPerson(services, conversationId, words);
+        return steerPerson(services, conversationId, { ...words, by: await steeredBy(services, conversationId, item.speaker) });
     }
     const steer = { ...words, voice: item.voice, ...opt("outside", item.outside), ...opt("errand", item.turn.errand) };
     return steeredOr(await steerComposed(services, conversationId, steer));

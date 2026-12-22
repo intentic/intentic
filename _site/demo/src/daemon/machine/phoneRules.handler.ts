@@ -1,8 +1,8 @@
 import { refuse } from "@intentic/contract-serve";
 import { withinBounds } from "@intentic/sandbox-contract/policy/devices/phone-bounds";
-import { memberAccess } from "@intentic/sandbox-contract/schemas/members";
+import { agentsRunCommands } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { PhoneRulesConfig, PhoneRulesState } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { grants } from "../../fixture/access";
+import { demoProfiles, grants } from "../../fixture/access";
 import { blankPhoneRules, phoneRulesAtStart, phoneSignals } from "../../fixture/phones/phoneRules";
 import { demoSelf } from "../../floors";
 import { DEMO_USER } from "../../world/account";
@@ -21,12 +21,7 @@ const ANSWERED_AFTER_MS = 9_000;
 // Whether the phone's user has agents here that run commands, over which no phone is managed: the daemon's own reading.
 const runsCommands = (user: PhoneRulesConfig[`user`]): boolean => {
     const member = grants().find((each) => each.email === user);
-    return (
-        member !== undefined &&
-        member.tier !== `maintainer` &&
-        memberAccess(member).agents !== `off` &&
-        !(member.tools?.shell === false && member.tools.code === false)
-    );
+    return member !== undefined && agentsRunCommands(member, demoProfiles);
 };
 
 const answered = ({ exposed: _was, ...state }: PhoneRulesState): PhoneRulesState =>
@@ -40,7 +35,7 @@ const phones = (): PhoneRulesState[] => {
         }
     }
     const now = Date.now();
-    return [...held.values()].map((state) => answered({ ...state, exceptions: state.exceptions.filter((given) => given.until > now) }));
+    return [...held.values()].map((state) => answered({ ...state, exceptions: state.exceptions.filter((given) => given.until > now), closures: state.closures.filter((each) => each.until > now) }));
 };
 
 const phone = (id: string): PhoneRulesState => phones().find((state) => state.phone === id) ?? refuse(`no phone by that id is yours`, 404);
@@ -97,7 +92,7 @@ export const phoneRulesDoors = {
         }
         if (config.managed && runsCommands(config.user)) {
             return refuse(
-                `${config.user}'s agents here run commands, and an agent that does can rewrite any rule. Take commands and scripts away on their access first.`,
+                `${config.user}'s agents here run commands, and an agent that does can rewrite any rule. Take commands and scripts away first: on their access, or on that of the role their assistant wears.`,
                 400,
             );
         }
@@ -126,7 +121,7 @@ export const phoneRulesDoors = {
                 ANSWERED_AFTER_MS,
             );
         }
-        return put({ ...state, config, revision: next, asks: state.asks.filter((ask) => config.rules.some((rule) => rule.id === ask.rule)) });
+        return put({ ...state, config, revision: next, asks: state.asks.filter((ask) => [...config.rules, ...state.closures].some((each) => each.id === ask.rule)) });
     },
     signals: ({ id, before, limit = 50 }) => {
         phone(id);
@@ -159,6 +154,20 @@ export const phoneRulesDoors = {
     endTime: ({ id, exception }) => {
         const state = phone(id);
         return put({ ...state, exceptions: state.exceptions.filter((each) => each.id !== exception) });
+    },
+    close: ({ id, after = 0, minutes, ...closure }) => {
+        const state = phone(id);
+        const from = Date.now() + after * 60_000;
+        return put({ ...state, revision: state.revision + 1, closures: [...state.closures, { ...closure, id: crypto.randomUUID(), from, until: from + minutes * 60_000, by: `manager` }] });
+    },
+    open: ({ id, closure }) => {
+        const state = phone(id);
+        return put({
+            ...state,
+            revision: state.revision + 1,
+            closures: state.closures.filter((each) => each.id !== closure),
+            asks: state.asks.filter((ask) => ask.rule !== closure),
+        });
     },
     recovery: ({ id }) => {
         const state = phone(id);

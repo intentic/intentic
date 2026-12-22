@@ -1,9 +1,11 @@
 import { join } from "node:path";
-import { memberRunsCommands } from "@intentic/sandbox-contract/schemas/members";
+import { errorMessage } from "@intentic/base/errors";
+import { agentsRunCommands } from "@intentic/sandbox-contract/schemas/access-profiles";
+import { CapabilitySchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { asZone, civilDayIn, UTC, wallClockInstant } from "@intentic/sandbox-contract/time/zone";
 import { rosterReader } from "../../auth/members/member-caller.js";
 import type { CompositionCore } from "../../composition.js";
-import { publishRuntimeMilestone } from "../../seams/runtime-feed.js";
+import { publishRuntimeChange, publishRuntimeMilestone } from "../../seams/runtime-feed.js";
 import { defineSlice } from "../../seams/slice.js";
 import { createPhoneRules, type PhoneRules } from "./phone-rules.js";
 import { filePhoneRules, phoneRulesDocument } from "./phone-rules-store.js";
@@ -28,8 +30,27 @@ export const phoneRulesSlice = defineSlice<PhoneRulesSlice>({
             // A loopback daemon signs nobody in, so any address is as good as its owner's.
             hasAccess: async (email) => whole().auth === undefined || (await rosterReader(whole)()).callerOf(email) !== undefined,
             runsCommands: async (email) => {
-                const member = whole().auth === undefined ? undefined : (await whole().members.list()).find((row) => row.email.toLowerCase() === email.toLowerCase());
-                return member !== undefined && memberRunsCommands(member);
+                if (whole().auth === undefined) {
+                    return false;
+                }
+                const [roster, profiles] = await Promise.all([whole().members.list(), whole().accessProfiles.list()]);
+                const member = roster.find((row) => row.email.toLowerCase() === email.toLowerCase());
+                return member !== undefined && agentsRunCommands(member, profiles);
+            },
+            switches: async (id, to) => {
+                try {
+                    const card = await whole().capabilities.get(id);
+                    if (card?.kind !== "phone") {
+                        return;
+                    }
+                    const config = { ...card.config, ...to };
+                    await whole().capabilities.upsert(CapabilitySchema.parse({ ...card, config }));
+                    // A phone that is away is told as it next connects.
+                    await whole().phoneHub.pushScopes(id, config);
+                    publishRuntimeChange("capabilities");
+                } catch (error) {
+                    logger.warn({ id, reason: errorMessage(error) }, "phone rules: the switches on a phone's card could not be set");
+                }
             },
             dayStart: async (at) => {
                 const zone = asZone((await whole().sandboxSettings.get()).timezone) ?? UTC;

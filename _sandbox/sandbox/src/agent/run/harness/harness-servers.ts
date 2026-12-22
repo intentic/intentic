@@ -15,6 +15,7 @@ import type { Services } from "../../../composition.js";
 import { createDiagnosticsServer } from "../../../logs/diagnostics-tools.js";
 import { audioDevicesOf, createAudioServer } from "../../../hosts/audio/audio-tools.js";
 import { cameraDevicesOf, createCameraServer } from "../../../hosts/camera/camera-tools.js";
+import { principalsOf } from "../../../access/principal-chain.js";
 import { phoneReadersOf } from "../../../phones/rules/phone-reach.js";
 import { createPhonesServer } from "../../../phones/rules/phone-rules-tools.js";
 import { mayDelegate, type TurnRole } from "../../../roles/roles.js";
@@ -256,8 +257,10 @@ const conditionWatchServer = (
     conversationId: string,
     input: AgentTurn,
     context: TurnContext,
+    checks: boolean,
 ): McpSdkServerConfigWithInstance =>
     watchServer({
+        checks,
         conversations: deps.conversations,
         conversationId,
         cwd: context.localCwd,
@@ -361,12 +364,19 @@ export const pagesOffered = (chatPages: boolean, context: Pick<TurnContext, "bas
 
 // Withheld without shell power, a conversation to wake, or anybody to watch it wake; and from a profile without
 // orchestration, whose turn ends when its work does.
-export const watchServerFor = (
-    deps: HarnessServersDeps,
-    { input, context, role }: DaemonServerTurn,
-): McpSdkServerConfigWithInstance | undefined =>
-    role.powers.shell && input.conversationId !== undefined && !spawnedTurn(context) && orchestrates(context)
-        ? conditionWatchServer(deps, input.conversationId, input, context)
+// Whether a conversation may set itself a time with no commands to its name: not one that works only as a bot, whose words
+// are whoever writes to it from outside, and who would be setting turns going on the owner's allowance.
+const wakesItself = (deps: Pick<HarnessServersDeps, "agents">, conversationId: string): boolean => {
+    const { people, services } = principalsOf((id) => deps.agents.entry(id), conversationId);
+    return people.length > 0 || services.length === 0;
+};
+
+export const watchServerFor = (deps: HarnessServersDeps, { input, context, role }: DaemonServerTurn): McpSdkServerConfigWithInstance | undefined =>
+    input.conversationId !== undefined &&
+    !spawnedTurn(context) &&
+    orchestrates(context) &&
+    (role.powers.shell || wakesItself(deps, input.conversationId))
+        ? conditionWatchServer(deps, input.conversationId, input, context, role.powers.shell)
         : undefined;
 
 // Withheld from a core-tools turn, which installs from its shell like any other command.

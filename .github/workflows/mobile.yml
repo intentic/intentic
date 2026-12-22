@@ -10,8 +10,9 @@ on:
       - "_editor/ios-app/**"
       - "_editor/android-app/**"
       - "_editor/mobile-core/**"
-      # The phone's side of a sandbox, which the Android app carries as its :device module.
+      # The phone's side of a sandbox, which the Android app carries as its :device module, and :control in `direct`.
       - "_devices/android/device/**"
+      - "_devices/android/control/**"
       - "_editor/ui/src/styles/primitive-colors.css"
       - "_editor/ui/src/styles/semantic-colors.css"
       # The faces' colours (android-app scripts/lib/faces.mjs) and the dark look, Sanctum.
@@ -26,8 +27,9 @@ on:
       - "_editor/ios-app/**"
       - "_editor/android-app/**"
       - "_editor/mobile-core/**"
-      # The phone's side of a sandbox, which the Android app carries as its :device module.
+      # The phone's side of a sandbox, which the Android app carries as its :device module, and :control in `direct`.
       - "_devices/android/device/**"
+      - "_devices/android/control/**"
       - "_editor/ui/src/styles/primitive-colors.css"
       - "_editor/ui/src/styles/semantic-colors.css"
       # The faces' colours (android-app scripts/lib/faces.mjs) and the dark look, Sanctum.
@@ -124,19 +126,20 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.cache/intentic-gradle
-          key: mobile-android-gradle-${{ runner.os }}-${{ hashFiles('_editor/android-app/**/*.gradle.kts', '_devices/android/device/*.gradle.kts', '_editor/android-app/gradle.properties', '_editor/android-app/scripts/gradle.sh') }}
+          key: mobile-android-gradle-${{ runner.os }}-${{ hashFiles('_editor/android-app/**/*.gradle.kts', '_devices/android/device/*.gradle.kts', '_devices/android/control/*.gradle.kts', '_editor/android-app/gradle.properties', '_editor/android-app/scripts/gradle.sh') }}
           restore-keys: mobile-android-gradle-${{ runner.os }}-
       # Gradle is the version scripts/gradle.sh pins and digest-checks; there is no wrapper jar in the repository.
       # The instrumented tests, the Baseline Profile's recorder and the benchmarks need a device, so CI only compiles
       # them, which keeps them from drifting away from the app.
       - name: App unit tests and release build
         run: >-
-          bash _editor/android-app/scripts/gradle.sh --no-daemon :app:testDebugUnitTest :app:assembleRelease
-          :app:assembleDebugAndroidTest :baselineprofile:assembleNonMinifiedRelease :benchmark:assembleBench
+          bash _editor/android-app/scripts/gradle.sh --no-daemon :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest
+          :app:assemblePlayRelease :app:assembleDirectRelease :app:assemblePlayDebugAndroidTest
+          :baselineprofile:assembleNonMinifiedRelease :benchmark:assembleBench
       - uses: ./.github/actions/upload-artifact-retry
         with:
           name: android-validation-apk
-          path: _editor/android-app/app/build/outputs/apk/release/app-release.apk
+          path: _editor/android-app/app/build/outputs/apk/*/release/*.apk
           retention-days: 7
 
   ios:

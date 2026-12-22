@@ -1,9 +1,6 @@
 import { randomInt } from "node:crypto";
-import { briefDuration, clamp } from "@intentic/base/format";
-import { wrapOutsideContent } from "@intentic/base/outside-text";
-import { profileOf, type TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
+import { clamp } from "@intentic/base/format";
 import type { WatchOutcome } from "@intentic/sandbox-contract/events/transcript";
-import { watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
 import type { Logger } from "pino";
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
 import { expectTurn, type Holding } from "../../conversations/actor/conversation-holdings.js";
@@ -14,12 +11,14 @@ import { whenFileAppears } from "../tools/file-appears.js";
 import { deliverWake, type WakeDoors } from "../../seams/wake-delivery.js";
 import { defineInFlight } from "../../seams/restart/in-flight.js";
 import { isCiWatchCommand, onCiDeliveries } from "./ci-rechecks.js";
-import { type CheckOptions, type CheckResult, type RunCheck, watchCheck, type WatchPlacement } from "./watch-check.js";
+import { type CheckResult, type RunCheck, watchCheck } from "./watch-check.js";
+import { checkOf, checkOptions, entryOf, NOTHING_CHECKED, report, specOf, verdictOf, wakeIdOf, type WatcherRecord, type WatcherSpec } from "./watch-record.js";
 import { jailReasonOf } from "../run/placement/jail-placement.js";
 import { gitsRoot } from "../../workspace/layout/git-dir-owners.js";
 import type { JournalledWatch, WatchJournal } from "../../store/journals/watch-journal.js";
 
-// A daemon-owned condition watch wakes its conversation when it fires, times out or can no longer run, never silently.
+// A daemon-owned condition watch wakes its conversation when it fires, times out or can no longer run, never silently. A
+// time an agent set itself (`armTime`) is the same record with no command: nothing to check, one wake when it comes.
 
 export type { CheckResult, RunCheck, WatchPlacement } from "./watch-check.js";
 
@@ -36,49 +35,13 @@ export const MAX_PER_CONVERSATION = 8;
 // Short, since the agent types ids back; random, so a restart never reissues an id an old chat row still names.
 const ID_ALPHABET_SPAN = 36 ** 4;
 
-export interface WatcherSpec {
-    readonly conversationId: string;
-    // Exits 0 when the condition is met, non-zero while still waiting. The agent authors it; the daemon runs it.
-    readonly command: string;
-    // The agent's one line on what it is waiting for, shown in the wake and in logs.
-    readonly note: string;
-    readonly intervalSeconds?: number;
-    readonly timeoutSeconds?: number;
-    // Where and with what the check runs: the turn's effective tree and its capability credentials.
-    readonly cwd: string;
-    readonly env: Readonly<Record<string, string>>;
-    // An isolated conversation's world, rebuilt for every check; absent for the workspace root.
-    readonly placement?: WatchPlacement;
-    // The source a fetching check's output is outside content from.
-    readonly outside?: string;
-    // A local file whose appearance is the condition moving: checked at once, the interval only the floor.
-    readonly signalPath?: string;
-    // The arming turn's profile, snapshotted at arm time: the wake continues that turn rather than starting a new one.
-    readonly profile: TurnProfile;
-}
-
-interface WatcherRecord {
-    readonly id: string;
-    readonly spec: WatcherSpec;
-    readonly intervalMs: number;
-    readonly armedAt: number;
-    readonly deadlineAt: number;
-    checks: number;
-    last: CheckResult;
-    timer: NodeJS.Timeout | undefined;
-    // A record leaves the map the moment it stops checking; this flag only guards the in-flight check.
-    cancelled: boolean;
-    // The signal file arrived while a check was already running, so the next one goes at once.
-    recheck: boolean;
-    unsignal: (() => void) | undefined;
-}
-
 export interface WatcherSummary {
     readonly id: string;
     readonly note: string;
-    readonly command: string;
-    readonly intervalSeconds: number;
-    readonly checks: number;
+    // Absent, with the pace and the count beside it, for a time the agent set itself.
+    readonly command?: string;
+    readonly intervalSeconds?: number;
+    readonly checks?: number;
     readonly secondsLeft: number;
 }
 
@@ -136,9 +99,9 @@ export const listWatchers = (conversationId: string): WatcherSummary[] =>
     watchesOf(conversationId).map((record) => ({
         id: record.id,
         note: record.spec.note,
-        command: record.spec.command,
-        intervalSeconds: Math.round(record.intervalMs / 1000),
-        checks: record.checks,
+        ...(record.spec.command === undefined
+            ? {}
+            : { command: record.spec.command, intervalSeconds: Math.round(record.intervalMs / 1000), checks: record.checks }),
         secondsLeft: Math.max(0, Math.round((record.deadlineAt - Date.now()) / 1000)),
     }));
 
@@ -224,37 +187,11 @@ const publish = (live: WatcherRuntime, conversationId: string): void => {
                 id: record.id,
                 note: record.spec.note,
                 intervalSeconds: Math.round(record.intervalMs / 1000),
+                ...(record.spec.command === undefined ? { once: true as const } : {}),
                 deadlineAt: record.deadlineAt,
             })),
     });
 };
-
-const elapsed = (record: WatcherRecord): string => briefDuration(Math.round((Date.now() - record.armedAt) / 1000));
-
-// A broken check's reason leads, and a fetching check's words are wrapped as outside content.
-const checkSays = (check: CheckResult, outside: string | undefined): string => {
-    const said = outside === undefined || check.output === "" ? check.output : wrapOutsideContent(check.output, { source: outside });
-    return check.broken === undefined ? said : [`The check cannot run: ${check.broken}.`, said].filter((part) => part !== "").join("\n");
-};
-
-// Composed through the contract, never spelled here: the same wording is what three readers turn back into the notice
-// row a person sees, so a wake worded locally would reach the model fine and reach the reader as their own typing.
-const report = (record: WatcherRecord, outcome: WatchOutcome): string =>
-    watchWakePrompt({
-        outcome,
-        id: record.id,
-        note: record.spec.note,
-        elapsed: elapsed(record),
-        command: record.spec.command,
-        exitCode: record.last.exitCode,
-        output: checkSays(record.last, record.spec.outside),
-    });
-
-// The id a firing's wake is said under, the same on the daemon that fired it and on one that restored the firing from
-// the journal: a daemon that dies after the wake landed but before its entry dropped delivers it again at boot, and
-// admission meets the second delivery with the first one's receipt. The arm time is in it because a watch's id is short
-// and minted afresh by every daemon, so a later watch can carry an earlier one's.
-const wakeIdOf = (record: WatcherRecord, outcome: WatchOutcome): string => `${record.id}-${record.armedAt}-${outcome}`;
 
 // A wake continues the arming turn on its own routing, not a new one; a conversation busy with a turn that cannot take
 // it queues it, where every window sees it until it goes.
@@ -286,23 +223,6 @@ const deliver = async (live: WatcherRuntime, record: WatcherRecord, outcome: Wat
     );
 };
 
-const entryOf = (record: WatcherRecord): JournalledWatch => ({
-    id: record.id,
-    conversationId: record.spec.conversationId,
-    command: record.spec.command,
-    note: record.spec.note,
-    intervalMs: record.intervalMs,
-    armedAt: record.armedAt,
-    deadlineAt: record.deadlineAt,
-    cwd: record.spec.cwd,
-    ...(record.spec.placement === undefined ? {} : { placement: record.spec.placement }),
-    ...(record.spec.outside === undefined ? {} : { outside: record.spec.outside }),
-    ...(record.spec.signalPath === undefined ? {} : { signalPath: record.spec.signalPath }),
-    // Names, never values: the environment's shape restores, its substance is asked of the capability store again.
-    envKeys: Object.keys(record.spec.env),
-    turn: record.spec.profile,
-});
-
 // At least once: the entry stays journalled, marked firing, until its wake has landed. The wake is on its way from the
 // moment the watch comes off the card (conversation-holdings.ts), or the card reads at rest with nothing armed until it lands.
 const fire = (live: WatcherRuntime, record: WatcherRecord, outcome: WatchOutcome): void => {
@@ -319,27 +239,13 @@ const fire = (live: WatcherRuntime, record: WatcherRecord, outcome: WatchOutcome
         .catch((error: unknown) => live.logger.error({ err: error, watch: record.id }, "watch: delivery crashed"));
 };
 
-// Every check, a CI delivery's recheck included, is its conversation's work (CheckOptions.owner).
-const checkOptions = (spec: WatcherSpec): CheckOptions => ({
-    cwd: spec.cwd,
-    env: spec.env,
-    owner: spec.conversationId,
-    ...(spec.placement === undefined ? {} : { placement: spec.placement }),
-});
-
-// Undefined keeps waiting.
-const verdictOf = (check: CheckResult, deadlineAt: number): WatchOutcome | undefined => {
-    if (check.broken !== undefined) {
-        return "broken";
-    }
-    if (check.exitCode === 0) {
-        return "met";
-    }
-    return Date.now() >= deadlineAt ? "timeout" : undefined;
-};
-
-// The next check is scheduled only once this one finishes.
+// The next check is scheduled only once this one finishes. With nothing to check, the timer that brought it here was the
+// whole wait.
 const tick = async (live: WatcherRuntime, record: WatcherRecord): Promise<void> => {
+    if (record.spec.command === undefined) {
+        fire(live, record, "due");
+        return;
+    }
     record.checks += 1;
     record.last = await live.runCheck(record.spec.command, checkOptions(record.spec));
     if (record.cancelled) {
@@ -398,7 +304,7 @@ const follow = (live: WatcherRuntime, record: WatcherRecord): void => {
 const recheckOnCi = (live: WatcherRuntime): (() => void) =>
     onCiDeliveries(() => {
         for (const [, record] of live.conversations.holdings(WATCHES).entries()) {
-            if (isCiWatchCommand(record.spec.command)) {
+            if (record.spec.command !== undefined && isCiWatchCommand(record.spec.command)) {
                 recheck(live, record);
             }
         }
@@ -416,12 +322,33 @@ export type ArmOutcome =
           readonly timeoutSeconds: number;
           readonly firstCheck: CheckResult;
       }
-    | { readonly kind: "refused"; readonly reason: string };
+    | ArmRefused;
+
+export interface ArmRefused {
+    readonly kind: "refused";
+    readonly reason: string;
+}
 
 export interface ArmOptions {
     // Wake even when the first check already passes, for news the conversation has not seen yet.
     readonly reportIfMet?: boolean;
 }
+
+const budgetRefusal = (conversationId: string): ArmRefused | undefined =>
+    listWatchers(conversationId).length < MAX_PER_CONVERSATION
+        ? undefined
+        : { kind: "refused", reason: `This conversation already has ${MAX_PER_CONVERSATION} armed watches, stop one first.` };
+
+const hold = async (live: WatcherRuntime, record: WatcherRecord): Promise<void> => {
+    const { conversationId } = record.spec;
+    live.conversations.holdings(WATCHES).hold(conversationId, record.id, record);
+    // Written before the first timer, so a crash leaves an armed watch restorable, never an orphan timer.
+    await live.journal.record(entryOf(record));
+    schedule(live, record);
+    follow(live, record);
+    // The card learns in the same breath the holding does: this is the moment the conversation stops looking finished.
+    publish(live, conversationId);
+};
 
 // Arms a watch; the first check runs now, inside this call, so a broken command fails to the agent's face instead of
 // reading as still-waiting for hours. Exit 0 on the first check arms nothing.
@@ -430,8 +357,9 @@ export const armWatcher = async (spec: WatcherSpec, options: ArmOptions = {}): P
     if (live === undefined) {
         return { kind: "refused", reason: "Watching is not available in this runtime." };
     }
-    if (listWatchers(spec.conversationId).length >= MAX_PER_CONVERSATION) {
-        return { kind: "refused", reason: `This conversation already has ${MAX_PER_CONVERSATION} armed watches, stop one first.` };
+    const full = budgetRefusal(spec.conversationId);
+    if (full !== undefined) {
+        return full;
     }
     const firstCheck = await live.runCheck(spec.command, checkOptions(spec));
     if (firstCheck.broken !== undefined) {
@@ -460,15 +388,46 @@ export const armWatcher = async (spec: WatcherSpec, options: ArmOptions = {}): P
         fire(live, record, "met");
         return { kind: "reported", id: record.id, firstCheck };
     }
-    live.conversations.holdings(WATCHES).hold(spec.conversationId, record.id, record);
-    // Written before the first timer, so a crash leaves an armed watch restorable, never an orphan timer.
-    await live.journal.record(entryOf(record));
-    schedule(live, record);
-    follow(live, record);
-    // The card learns in the same breath the holding does: this is the moment the conversation stops looking finished.
-    publish(live, spec.conversationId);
+    await hold(live, record);
     live.logger.info({ watch: record.id, conversationId: spec.conversationId, intervalSeconds, timeoutSeconds, note: spec.note }, "watch: armed");
     return { kind: "armed", id: record.id, intervalSeconds, timeoutSeconds, firstCheck };
+};
+
+export interface TimeSpec extends Pick<WatcherSpec, "conversationId" | "note" | "cwd" | "profile"> {
+    readonly seconds: number;
+}
+
+// Sets a time the conversation wakes itself at, with nothing checked until then or as it comes.
+export const armTime = async ({
+    seconds,
+    ...spec
+}: TimeSpec): Promise<{ readonly kind: "armed"; readonly id: string; readonly seconds: number } | ArmRefused> => {
+    const live = runtime;
+    if (live === undefined) {
+        return { kind: "refused", reason: "Waking later is not available in this runtime." };
+    }
+    const full = budgetRefusal(spec.conversationId);
+    if (full !== undefined) {
+        return full;
+    }
+    const wait = clamp(Math.round(seconds), MIN_TIMEOUT_S, MAX_TIMEOUT_S);
+    const now = Date.now();
+    const record: WatcherRecord = {
+        id: nextId(live, spec.conversationId),
+        spec: { ...spec, env: {} },
+        intervalMs: wait * 1000,
+        armedAt: now,
+        deadlineAt: now + wait * 1000,
+        checks: 0,
+        last: NOTHING_CHECKED,
+        timer: undefined,
+        cancelled: false,
+        recheck: false,
+        unsignal: undefined,
+    };
+    await hold(live, record);
+    live.logger.info({ watch: record.id, conversationId: spec.conversationId, seconds: wait, note: spec.note }, "watch: time set");
+    return { kind: "armed", id: record.id, seconds: wait };
 };
 
 // Every watch armed or firing when the gate opened, armed again by boot (bootstrap/restart/in-flight-kinds.ts) after the agent commands
@@ -502,26 +461,6 @@ export const restoreWatchers = async (entries: readonly JournalledWatch[]): Prom
     }
 };
 
-// Absent stays absent: spreading `account: undefined` would name an account rather than leave it unset.
-const specOf = (entry: JournalledWatch, env: Record<string, string>): WatcherSpec => ({
-    conversationId: entry.conversationId,
-    command: entry.command,
-    note: entry.note,
-    cwd: entry.cwd,
-    // Fresh store values narrowed to the arming keys, so withholding and rotation apply.
-    env: Object.fromEntries(entry.envKeys.filter((key) => env[key] !== undefined).map((key) => [key, env[key] as string])),
-    ...(entry.placement === undefined ? {} : { placement: entry.placement }),
-    ...(entry.outside === undefined ? {} : { outside: entry.outside }),
-    ...(entry.signalPath === undefined ? {} : { signalPath: entry.signalPath }),
-    profile: profileOf(entry.turn),
-});
-
-const checkOf = (check: NonNullable<JournalledWatch["firing"]>["check"]): CheckResult => ({
-    exitCode: check.exitCode,
-    output: check.output,
-    ...(check.broken === undefined ? {} : { broken: check.broken }),
-});
-
 const restoreOne = async (live: WatcherRuntime, entry: JournalledWatch, env: Record<string, string>): Promise<void> => {
     const context = { watch: entry.id, conversationId: entry.conversationId, note: entry.note };
     if (!live.conversationLive(entry.conversationId)) {
@@ -539,7 +478,12 @@ const restoreOne = async (live: WatcherRuntime, entry: JournalledWatch, env: Rec
         armedAt: entry.armedAt,
         deadlineAt: entry.deadlineAt,
         checks: 1,
-        last: firing === undefined ? await live.runCheck(entry.command, checkOptions(spec)) : checkOf(firing.check),
+        last:
+            firing !== undefined
+                ? checkOf(firing.check)
+                : entry.command === undefined
+                  ? NOTHING_CHECKED
+                  : await live.runCheck(entry.command, checkOptions(spec)),
         timer: undefined,
         cancelled: false,
         recheck: false,
@@ -551,7 +495,8 @@ const restoreOne = async (live: WatcherRuntime, entry: JournalledWatch, env: Rec
         return;
     }
     live.conversations.holdings(WATCHES).hold(entry.conversationId, record.id, record);
-    const outcome = verdictOf(record.last, entry.deadlineAt);
+    // A time that came while the daemon was down is schedule()'s: it has nothing left to wait, so it goes at once.
+    const outcome = entry.command === undefined ? undefined : verdictOf(record.last, entry.deadlineAt);
     if (outcome !== undefined) {
         live.logger.info({ ...context, outcome }, "watch: it ended while the daemon was down, waking now");
         // A deadline that passed unchecked is the restart's ending, not a timeout.

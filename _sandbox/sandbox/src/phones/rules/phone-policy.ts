@@ -4,6 +4,7 @@ import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation"
 import { ORG_PHONE_RULE_PREFIX, PHONE_RULES_MAX, type PhonePolicy, type PhoneRule } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { opt } from "../../opt.js";
+import { standingClosures } from "./phone-closures.js";
 import type { PhoneRecord } from "./phone-rules-store.js";
 
 // What a phone is sent, from what is kept of it: pure, but for the code that is made once.
@@ -28,6 +29,7 @@ const policyBody = (record: PhoneRecord, organisation: readonly PhoneRule[], now
         ...opt("manager", managed ? record.manager : undefined),
         rules: [...organisation, ...rules].slice(0, PHONE_RULES_MAX),
         exceptions: record.exceptions.filter((exception) => exception.until > now),
+        closures: standingClosures(record, now),
         report,
         ...opt("recovery", managed && recovery !== undefined ? { salt: recovery.salt, iterations: recovery.iterations, hash: recovery.hash } : undefined),
     };

@@ -95,6 +95,7 @@ const WATCH_WAKE = {
     met: (note, elapsed) => t(`chat.sandboxNotice.watchWake.met`, { note, elapsed }),
     timeout: (note, elapsed) => t(`chat.sandboxNotice.watchWake.timeout`, { note, elapsed }),
     broken: (note, elapsed) => t(`chat.sandboxNotice.watchWake.broken`, { note, elapsed }),
+    due: (note, elapsed) => t(`chat.sandboxNotice.watchWake.due`, { note, elapsed }),
     "restart-expired": (note, elapsed) => t(`chat.sandboxNotice.watchWake.restartExpired`, { note, elapsed }),
 } as const satisfies Readonly<Record<WatchOutcome, (note: string, elapsed: string) => string>>;
 
@@ -255,6 +256,8 @@ const codedLine = (notice: SandboxNotice, audience: Audience, place: NoticePlace
     switch (notice.code) {
         case `watching`:
             return t(`chat.sandboxNotice.watching`, { note: notice.params.note, every: notice.params.every });
+        case `timeSet`:
+            return t(`chat.sandboxNotice.timeSet`, { note: notice.params.note, after: notice.params.after });
         case `resumed`:
             return RESUMED[notice.params.reason]();
         case `scheduledContinue`:

@@ -232,7 +232,7 @@ export const agentContract = {
             description:
                 "Puts the files back as they stood at that point, drops every message after it, and forgets what the model remembered, so the next thing you say starts from there cleanly. Refused while a turn is running, because a restore cannot overwrite files an agent is editing; refused for a message with no saved state to return to; and refused when that position no longer holds the message you named, because the conversation moved since you read it.",
         })
-        .meta({ floor: "collaborator", guest: true })
+        .meta({ floor: "collaborator", guest: true, guided: false })
         .input(RewindTurnSchema)
         .output(RewindResultSchema),
     commands: procedure

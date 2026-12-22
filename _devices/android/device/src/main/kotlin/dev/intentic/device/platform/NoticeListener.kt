@@ -34,7 +34,7 @@ class NoticeListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val record = record(sbn)
         Graph.notices.posted(record)
-        Graph.host.rules?.noticed(record)
+        Graph.rules?.noticed(record)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {

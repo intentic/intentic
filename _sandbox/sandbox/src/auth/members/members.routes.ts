@@ -15,7 +15,7 @@ import { orgMembersOnlyRefusal } from "@intentic/sandbox-contract/policy/org-loc
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
 import type { OrpcContext } from "../../app-env.js";
-import { assistantsRefusal, type RoleReachDeps, reachableRoles } from "../../roles/role-reach.js";
+import { assistantsRefusal, givenRoleRefusal, type RoleReachDeps, reachableRoles } from "../../roles/role-reach.js";
 import { profileGrant } from "../../access/profile-grant.js";
 import type { MemberGrant } from "../auth.js";
 import { ensureRight, orUnavailable } from "../owner-gates.js";
@@ -31,7 +31,7 @@ import { revised, StaleRevision, staleCurrent } from "../../store/record-revisio
 // below Full access but their own and hands out only the rights they hold (sandbox-contract `peopleChangeRefusal`).
 
 export type MembersRoutesDeps = Pick<Services, "auth" | "members" | "ownerEmail" | "wsTickets" | "mediaTickets" | "events" | "roles" | "areas"> &
-    Partial<Pick<Services, "orgPolicy" | "accessProfiles" | "accessRequests" | "accountConnectors">>;
+    Partial<Pick<Services, "orgPolicy" | "accessProfiles" | "accessRequests" | "accountConnectors" | "phoneRules">>;
 
 // A person's request for more access was answered or withdrawn: by a grant, a removal, or the owner dismissing it. The
 // owner's list and the asker's "asked" move with it.
@@ -147,6 +147,9 @@ const resolvedGrant = async (
 // business in a workspace with no card homed in its folders.
 const guestReachRefusal = async (services: RoleReachDeps, grant: MemberGrantRequest): Promise<string | undefined> => {
     const listed = grant.assistants === "all" ? undefined : grant.assistants;
+    if (grant.agents === "home") {
+        return givenRoleRefusal(services, listed);
+    }
     const assistants = await assistantsRefusal(services, grant.areas, listed);
     if (assistants !== undefined) {
         return assistants;
@@ -254,6 +257,19 @@ const ownRow = ({ identity }: Pick<OrpcContext, "identity">, owners: string): st
     return identity.email;
 };
 
+// Who is leaving. The agent that looks after a managed phone works here for whoever carries it, and would stop with their
+// access while the phone stayed locked: they agreed to being managed, and are let go of it the same way.
+const leaver = async (services: Pick<MembersRoutesDeps, "phoneRules">, context: Pick<OrpcContext, "identity">): Promise<string> => {
+    const email = ownRow(context, "the owner must retire the sandbox instead");
+    const managed = (await services.phoneRules?.list({ manages: false, email }))?.find((phone) => phone.config.managed && phone.held?.management === "accepted");
+    if (managed !== undefined) {
+        throw new ORPCError("CONFLICT", {
+            message: `Your phone is managed from this sandbox${managed.manager === undefined ? "" : ` by ${managed.manager}`}, so you cannot leave it yet. Ask them to let the phone go, or release it on the phone with its recovery code.`,
+        });
+    }
+    return email;
+};
+
 // Shared-access roster, gated by the People & access right (held by the owner and Full access too). A roster this build
 // cannot read is refused rather than replaced (auth.ts `fileMembersStore`), so a grant or a removal over it answers 503
 // (`orUnavailable`) and leaves every socket and ticket as it was.
@@ -325,7 +341,7 @@ export const createMembersRoutes = (services: MembersRoutesDeps) => {
         }),
         self: i.self.handler(({ context }) => selfAccess(services, context)),
         leave: i.leave.handler(async ({ context }) => {
-            const email = ownRow(context, "the owner must retire the sandbox instead");
+            const email = await leaver(services, context);
             return orUnavailable(async () => {
                 // Normalized: the roster holds lowercase, but identity carries Google's claim as sent; raw form hits no row.
                 await services.members.remove(email.toLowerCase());

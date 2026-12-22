@@ -60,7 +60,8 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
         return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    fun link(state: LinkState, paused: Boolean, sandbox: String?): Notification {
+    /** [managedBy] is who manages the phone: then stopping the agent is theirs, and no Pause is offered. */
+    fun link(state: LinkState, paused: Boolean, sandbox: String?, managedBy: String?): Notification {
         val title = when {
             paused -> "Your agent is paused"
             state == LinkState.CONNECTED -> "Your agent is connected"
@@ -69,6 +70,7 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
         }
         val text = when {
             paused -> "Every request is refused until you resume."
+            managedBy != null -> "Managed by $managedBy, who decides what it may do. Tap to see what it did."
             sandbox != null -> "Sandbox: $sandbox. Tap to see what it did."
             else -> "Tap to open ${Graph.appName}."
         }
@@ -82,7 +84,9 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp())
-        if (paused) {
+        if (managedBy != null) {
+            // Nothing to pause: see above.
+        } else if (paused) {
             // Resuming hands the agent the phone again, so it takes an unlocked phone; pausing never does.
             builder.addAction(NotificationCompat.Action.Builder(0, "Resume", control(ControlReceiver.ACTION_RESUME)).setAuthenticationRequired(true).build())
         } else {

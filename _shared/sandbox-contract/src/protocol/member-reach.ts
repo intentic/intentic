@@ -1,4 +1,4 @@
-import type { AgentAccess, ManageRight } from "../schemas/members.js";
+import { type AgentAccess, assistantRoleOf, type ManageRight } from "../schemas/members.js";
 import { type MemberTier, tierAtLeast } from "../schemas/shared.js";
 import { defaultFloor } from "./route-meta.js";
 import { isAttachmentPath } from "../state/workspace-state.js";
@@ -17,8 +17,9 @@ import type { PassScope } from "./doors/pass-scopes.js";
 const attachment = (target: string | undefined): boolean => target !== undefined && isAttachmentPath(target);
 
 // Why a member was refused, in a word the editor can act on without reading the sentence: below the route's tier,
-// running agents is off for them, or a guest asking for a door not on its list.
-export type MemberRefusalReason = "floor" | "agents-off" | "guest";
+// running agents is off for them, a guest asking for a door not on its list, or a person whose assistant somebody else
+// set up asking to change what only they may.
+export type MemberRefusalReason = "floor" | "agents-off" | "guest" | "guided";
 
 // The body of that refusal, as the daemon sends it and as the editor predicts it before sending.
 export interface MemberRefusal {
@@ -36,6 +37,7 @@ export const memberRefusal = (
         readonly areas?: readonly string[] | undefined;
         readonly agents?: AgentAccess | undefined;
         readonly lands?: true | undefined;
+        readonly assistants?: readonly string[] | undefined;
         readonly manages?: readonly ManageRight[] | undefined;
     },
     method: string,
@@ -43,6 +45,9 @@ export const memberRefusal = (
     target?: string,
 ): MemberRefusal | undefined => {
     if (caller.tier === "guest") {
+        if (assistantRoleOf(caller) !== undefined && sandboxRouteFor(method, path)?.meta.guided === false) {
+            return { error: "your assistant was set up by whoever manages this sandbox, and only they change this", floor: "maintainer", reason: "guided" };
+        }
         return guestReach(method, path, target) || homeReach(caller, method, path)
             ? undefined
             : { error: "not open to a guest member", floor: "viewer", reason: "guest" };

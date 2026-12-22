@@ -1,17 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { minutesGiven, withinBounds } from "@intentic/sandbox-contract/policy/devices/phone-bounds";
-import type { PhoneException, PhoneRule, PhoneTimeAnswer, PhoneTimeAsk } from "@intentic/sandbox-contract/schemas/phone-rules";
+import type { PhoneException, PhoneTimeAnswer, PhoneTimeAsk } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { opt } from "../../opt.js";
 import { phoneTimeAnswered, phoneTimeAsked, phoneTimeSettled } from "../../push/notifications.js";
 import { type Audience, OPERATORS, peopleAudience } from "../../push/push-audience.js";
+import { standingClosures } from "./phone-closures.js";
 import { isOrgRule } from "./phone-policy.js";
 import type { PhoneRecords } from "./phone-records.js";
 import { PhoneRulesRefused } from "./phone-refusal.js";
 import type { PhoneRulesDeps } from "./phone-rules-deps.js";
 import { freshRecord, type PhoneRecord } from "./phone-rules-store.js";
-import { ruleTitle } from "./phone-words.js";
+import { titleOf } from "./phone-words.js";
 
-/* More time on a rule: given within the manager's bounds, else asked of them, and taken back. */
+/* More time on a rule, or on apps closed for a while: given within the manager's bounds, else asked of them, and taken
+ * back. */
 
 const MINUTE_MS = 60_000;
 // How long time that ran out stays on record: past any day it could still count towards.
@@ -20,6 +22,7 @@ const EXCEPTIONS_KEPT = 200;
 const ASKS_KEPT = 50;
 
 export interface TimeAsk {
+    // A rule's id, or that of apps closed for a while.
     readonly rule: string;
     readonly minutes: number;
     readonly why?: string | undefined;
@@ -33,22 +36,20 @@ export interface PhoneTime {
     readonly endTime: (id: string, exception: string) => Promise<PhoneRecord>;
 }
 
-const ruleOf = (record: PhoneRecord, id: string): PhoneRule => {
+/** Whether a phone is held to this now: one of its own rules, or apps closed for a while. */
+export const holds = (record: Pick<PhoneRecord, "config" | "closures">, id: string, now: number): boolean =>
+    record.config.rules.some((rule) => rule.id === id) || standingClosures(record, now).some((closure) => closure.id === id);
+
+const refuseUnheld = (record: PhoneRecord, id: string, now: number): void => {
     if (isOrgRule(id)) {
         throw new PhoneRulesRefused("forbidden", "That rule is the organisation's: nobody here lifts it.");
     }
-    const rule = record.config.rules.find((one) => one.id === id);
-    if (rule === undefined) {
+    if (!holds(record, id, now)) {
         throw new PhoneRulesRefused("missing", "That rule is no longer on this phone.");
     }
-    return rule;
 };
 
-// A rule in words, or its id once it is gone.
-const titleIn = (record: PhoneRecord, id: string): string => {
-    const rule = record.config.rules.find((one) => one.id === id);
-    return rule === undefined ? id : ruleTitle(rule);
-};
+const titleIn = ({ config, closures }: PhoneRecord, id: string): string => titleOf(id, { rules: config.rules, closures });
 
 // The rule lifted from `at`, or from the end of the time already given on it.
 const lifted = (
@@ -78,7 +79,7 @@ export const createPhoneTime = (deps: PhoneRulesDeps, { known, change }: Pick<Ph
 
     const time: PhoneTime["time"] = async (id, { rule, minutes, why }, { manages, who }) => {
         const current = (await known(id)) ?? freshRecord();
-        ruleOf(current, rule);
+        refuseUnheld(current, rule, deps.now());
         // An unmanaged phone's rules are its user's own, so asking for time on one is giving it.
         const manager = manages || !current.config.managed;
         const midnight = await deps.dayStart(deps.now());
@@ -115,9 +116,11 @@ export const createPhoneTime = (deps: PhoneRulesDeps, { known, change }: Pick<Ph
             if (!before.asks.some((one) => one.id === askId)) {
                 throw answered();
             }
-            return give
-                ? lifted(before, { rule: ruleOf(before, ask.rule).id, minutes: given, by: "manager", ...opt("why", ask.why) }, deps.now()).record
-                : { ...before, asks: before.asks.filter((one) => one.id !== askId) };
+            if (!give) {
+                return { ...before, asks: before.asks.filter((one) => one.id !== askId) };
+            }
+            refuseUnheld(before, ask.rule, deps.now());
+            return lifted(before, { rule: ask.rule, minutes: given, by: "manager", ...opt("why", ask.why) }, deps.now()).record;
         });
         settleAsks(id, [ask]);
         deps.notify(phoneTimeAnswered(id, ask, titleIn(current, ask.rule), give ? given : undefined), await userAudience(current));

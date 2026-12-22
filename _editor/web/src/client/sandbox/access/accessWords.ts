@@ -20,7 +20,7 @@ export interface AccessWords {
 }
 
 // The key each reason reads its words under: a tier by its name, the rest by what they are.
-type ReasonKey = `owner` | `maintainer` | `writer` | `collaborator` | `agentsOff` | `guest` | `area` | `aiAccounts` | `org` | `sealed`;
+type ReasonKey = `owner` | `maintainer` | `writer` | `collaborator` | `agentsOff` | `guest` | `guided` | `area` | `aiAccounts` | `org` | `sealed`;
 
 const keyOf = (reason: AccessReason): ReasonKey => {
     switch (reason.kind) {
@@ -33,6 +33,7 @@ const keyOf = (reason: AccessReason): ReasonKey => {
         case `ai-accounts`:
             return `aiAccounts`;
         case `guest`:
+        case `guided`:
         case `area`:
         case `org`:
         case `sealed`:
@@ -66,6 +67,9 @@ const lineOf = (reason: AccessReason, asked: boolean): string => {
     }
     if (reason.kind === `sealed`) {
         return t(`common.access.line.sealed`);
+    }
+    if (reason.kind === `guided`) {
+        return t(`common.access.line.guided`);
     }
     return asked ? t(`common.access.line.asked`) : t(`common.access.line.ask`);
 };

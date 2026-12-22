@@ -45,6 +45,8 @@ interface Caller {
     readonly areas?: readonly string[] | undefined;
     readonly agents?: MemberSelf[`agents`] | undefined;
     readonly lands?: true | undefined;
+    // For a home-only person, the role their assistant was given, which keeps some of its presses from them (`guided`).
+    readonly assistants?: readonly string[] | undefined;
     // The parts of the sandbox they were given besides their own work, which open a route's floor to them (`right`).
     readonly manages?: MemberSelf[`manages`] | undefined;
 }
@@ -65,7 +67,14 @@ const build = (): AccessState => {
             return undefined;
         }
         const answer = self.value;
-        return { tier: held, areas: answer?.areas, agents: answer?.agents, lands: answer?.lands === true ? true : undefined, manages: answer?.manages };
+        return {
+            tier: held,
+            areas: answer?.areas,
+            agents: answer?.agents,
+            lands: answer?.lands === true ? true : undefined,
+            assistants: answer?.assistants,
+            manages: answer?.manages,
+        };
     });
     const known = computed(() => caller.value !== undefined && accessPolicy.value !== undefined && contractModule.value !== undefined);
     return { active: sandbox.active, refresh: () => void sandbox.refresh(), tier, caller, known };

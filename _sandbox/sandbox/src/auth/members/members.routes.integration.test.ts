@@ -57,6 +57,24 @@ test("a guest fenced to areas no assistant works in is refused; another tier the
     expect((await postJson(app, "/members", { email: "fay@example.com", tier: "viewer", areas: ["finance"] })).status).toBe(200);
 });
 
+// The role a home-only person's assistant wears: one card of the sandbox's, whatever areas it works in.
+test("a home-only person's assistant is given one role this sandbox has", async () => {
+    const { app, members } = await ownerApp();
+    const grant = (assistants: string[] | "all") => postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance"], assistants });
+    expect((await grant(["support"])).status).toBe(200);
+    expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance"], assistants: ["support"] }]);
+    const unknown = await grant(["gone"]);
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toMatchObject({ message: "no such role: gone" });
+    expect((await grant(["support", "other"])).status).toBe(400);
+
+    // A re-grade that does not mention it keeps it; one to another way of working does not carry it over.
+    expect((await postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "home" })).status).toBe(200);
+    expect((await members.list())[0]?.assistants).toEqual(["support"]);
+    expect((await postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "chat", areas: ["support"] })).status).toBe(200);
+    expect((await members.list())[0]?.assistants).toBeUndefined();
+});
+
 // Home only: a guest whose one conversation is its own home, which needs no area or card to talk to; and the one tier
 // whose answer to landing is its own, refused anywhere else so no agent ever holds more than its person.
 test("a home-only grant needs no area, carries its answer to landing, and that answer is refused on anyone else", async () => {
@@ -339,4 +357,30 @@ describe("a grant made from the revision the roster gave", () => {
         expect((await postJson(app, "/members", { email: "bo@example.org", tier: "viewer" })).status).toBe(200);
         expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "viewer" }]);
     });
+});
+
+// The agent that looks after a managed phone works here for whoever carries it, so their access does not go while the
+// phone is still held.
+test("somebody whose phone is managed from here cannot give up their access until it is let go", async () => {
+    const members = fileMembersStore(join(await mkdtemp(join(tmpdir(), "members-")), "members.json"));
+    await members.add("sam@example.com", { tier: "guest", agents: "home" });
+    const held = { management: "accepted" };
+    const phone = { phone: "pixel", manager: "Pat", config: { managed: true, user: "sam@example.com" }, held };
+    const app = createApp(
+        services({
+            auth: { authorize: async () => proven("sam@example.com", "guest"), authorizeOwner: async () => undefined },
+            ownerEmail: async () => "ada@example.com",
+            members,
+            phoneRules: { list: async ({ email }: { readonly email?: string }) => (email === "sam@example.com" ? [phone] : []) } as never,
+        }),
+    );
+    const leave = () => app.request("/members/self", { method: "DELETE", headers: { authorization: "Bearer sam" } });
+    const refused = await leave();
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ message: expect.stringContaining("managed from this sandbox by Pat") });
+    expect(await members.list()).toHaveLength(1);
+
+    held.management = "none";
+    expect((await leave()).status).toBe(200);
+    expect(await members.list()).toEqual([]);
 });

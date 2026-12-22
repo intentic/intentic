@@ -1,5 +1,5 @@
 import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
-import type { CredentialReach } from "@intentic/sandbox-contract/schemas/members";
+import { assistantRoleOf, type CredentialReach } from "@intentic/sandbox-contract/schemas/members";
 import type { OrgCeiling } from "@intentic/sandbox-contract/schemas/organisation";
 import type { Service } from "@intentic/sandbox-contract/schemas/services";
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
@@ -15,7 +15,9 @@ import { parentOfActor } from "../auth/principal.js";
  *   - a person: their roster row. The owner holds every answer; anyone on the roster what their row says, absent
  *     answers being no limit (a maintainer runs every tool, but may be held to some AI accounts, connections and
  *     secrets); someone the roster no longer names nothing at all, since a conversation must not keep spending for
- *     somebody whose access was taken back;
+ *     somebody whose access was taken back. A person whose assistant wears a role they were given (`assistantRoleOf`)
+ *     drives nothing else, so that role's access stands in place of their row's, and may be more than it: what the
+ *     assistant reaches is whoever manages the sandbox's to say, not its person's;
  *   - a service: its steward, as a person above, and its access profile. A service, steward or profile that no longer
  *     exists reaches nothing, never everything;
  *   - the role the conversation wears: every access profile whose `roles` lists it, so a Reviewer card held to a
@@ -134,6 +136,26 @@ export const roleLimits = (
         ? []
         : profiles.filter((profile) => profile.roles?.includes(id) === true).map((profile) => ({ ...profileLimit(roleWho(id, label), profile), role: id }));
 
+/**
+ * What one person's part in a conversation holds it to: their own limit, or, for somebody whose assistant wears a role
+ * they were given, what the profiles listing that role allow in its place. A role no profile lists says nothing of what
+ * it may reach, so the person's own limit stands rather than none.
+ */
+export const personLimits = (
+    email: string,
+    roster: readonly Member[],
+    owner: string | undefined,
+    connected: readonly string[],
+    profiles: readonly AccessProfile[],
+    labelOf: (role: string) => string | undefined = () => undefined,
+): ChainLimit[] => {
+    const own = personLimit(email, roster, owner, connected);
+    const role = owner !== undefined && lower(owner) === lower(email) ? undefined : assistantRoleOf(roster.find((row) => lower(row.email) === lower(email)));
+    // Not named as a role the conversation wears (`role`): switching to another is what this person may not do.
+    const given = role === undefined ? [] : roleLimits(role, labelOf(role), profiles).map(({ role: _worn, ...limit }) => limit);
+    return given.length === 0 ? [own] : given;
+};
+
 /** The words a refusal names a service with. */
 const serviceWho = (id: string, service: Pick<Service, "label"> | undefined): string => `the service "${service?.label ?? id}"`;
 
@@ -221,15 +243,18 @@ const resolveLimits = async (
     if (serviceIds.length === 0 && people.every((email) => email === ownerAddress)) {
         return "open";
     }
-    const [roster, services, profiles] = await Promise.all([
-        deps.members.list(),
+    const roster = await deps.members.list();
+    const guided = roster.some((row) => assistantRoleOf(row) !== undefined && people.includes(lower(row.email)));
+    const [services, profiles, cards] = await Promise.all([
         serviceIds.length === 0 ? [] : (deps.services?.list() ?? []),
-        serviceIds.length === 0 ? [] : (deps.profiles?.list() ?? []),
+        serviceIds.length === 0 && !guided ? [] : (deps.profiles?.list() ?? []),
+        guided ? (deps.roles?.list() ?? []) : [],
     ]);
+    const labelOf = (role: string): string | undefined => cards.find((card) => card.id === role)?.label;
     // A person's own connections widen only their own row: a service's steward stays at their row, as its profile does.
     const connected = await connectedOf(deps, people, roster);
     return [
-        ...people.map((email) => personLimit(email, roster, owner, connected(email))),
+        ...people.flatMap((email) => personLimits(email, roster, owner, connected(email), profiles, labelOf)),
         ...serviceIds.flatMap((id) => serviceLimits(id, services.find((service) => service.id === id), profiles, roster, owner)),
     ];
 };

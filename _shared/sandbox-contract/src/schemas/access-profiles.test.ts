@@ -1,4 +1,4 @@
-import { AccessProfileSchema, profileAccess } from "./access-profiles.js";
+import { AccessProfileSchema, agentsRunCommands, profileAccess } from "./access-profiles.js";
 import { accessRefusal, tierOf } from "./members.js";
 
 // A profile reads like a roster row that never manages: `run` when it does not say, no hand edits for a chat or a home,
@@ -46,5 +46,23 @@ describe(`AccessProfileSchema`, () => {
             assistants: [`copywriter`],
         };
         expect(AccessProfileSchema.parse(profile)).toEqual(profile);
+    });
+});
+
+describe(`agentsRunCommands`, () => {
+    const none = { shell: false, code: false };
+    const home = { tier: `guest`, agents: `home` } as const;
+
+    it(`reads their own access while their assistant is their own`, () => {
+        expect(agentsRunCommands(home, [])).toBe(true);
+        expect(agentsRunCommands({ ...home, tools: none }, [])).toBe(false);
+    });
+
+    it(`reads the access of the role their assistant was given in place of theirs`, () => {
+        const worn = { ...home, tools: none, assistants: [`guide`] };
+        expect(agentsRunCommands(worn, [{ roles: [`guide`], tools: { shell: false } }])).toBe(true);
+        // Held to both, so what either takes away is gone.
+        expect(agentsRunCommands(worn, [{ roles: [`guide`], tools: { shell: false } }, { roles: [`guide`], tools: { code: false } }])).toBe(false);
+        expect(agentsRunCommands(worn, [{ roles: [`other`], tools: {} }])).toBe(false);
     });
 });

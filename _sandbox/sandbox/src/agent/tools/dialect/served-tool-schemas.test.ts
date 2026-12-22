@@ -13,6 +13,7 @@ import { jsExecutionServer } from "../../../execution/js-tool.js";
 import { createAudioServer } from "../../../hosts/audio/audio-tools.js";
 import { createCameraServer } from "../../../hosts/camera/camera-tools.js";
 import { createDiagnosticsServer } from "../../../logs/diagnostics-tools.js";
+import { createPhonesServer } from "../../../phones/rules/phone-rules-tools.js";
 import { gateServer } from "../../../runtimes/daemon-tools/policy-gate-server.js";
 import { sdkServerDoor } from "../../../runtimes/daemon-tools/sdk-door.js";
 import { contactMountsOf } from "../../../s2s/contacts/contact-mounts.js";
@@ -128,6 +129,7 @@ const BUILT = {
     "agent/verification/watch-server.ts": () =>
         sdkListed(
             watchServer({
+                checks: true,
                 conversations: unread("conversations"),
                 conversationId: "c",
                 cwd: WORKSPACE_ROOT,
@@ -158,6 +160,8 @@ const BUILT = {
     "hosts/audio/audio-tools.ts": () => sdkListed(createAudioServer(unread("audio", { devices: ["laptop"], conversationId: "c" }))),
     "hosts/camera/camera-tools.ts": () => sdkListed(createCameraServer(unread("camera", { workspaceRoot: WORKSPACE_ROOT }))),
     "logs/diagnostics-tools.ts": () => sdkListed(createDiagnosticsServer(unread("diagnostics"))),
+    "phones/rules/phone-rules-tools.ts": () =>
+        sdkListed(createPhonesServer({ phoneRules: unread("phoneRules"), readers: unread("readers"), raise: unread("raise") })),
     "runtimes/daemon-tools/policy-gate-server.ts": () => sdkListed(gateServer(unread("gate"))),
     "s2s/contacts/contact-mounts.ts": () =>
         mounted((lease) =>

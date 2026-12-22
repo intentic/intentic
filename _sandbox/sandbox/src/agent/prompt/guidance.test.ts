@@ -109,6 +109,10 @@ test("waiting describes only mechanisms this turn has", () => {
     expect(waiting({ ...OTHER_MOUNTED, runtime: otherRuntime("shell", undefined, true) })).toContain("background job");
     const without = waiting({ ...OTHER_MOUNTED, watch: false, subagents: false });
     expect(without).not.toContain("mcp__watch__");
+    // A role without the shell has no check to give, and still a time to wake at.
+    const timed = waiting({ ...OTHER_MOUNTED, watch: "later" });
+    expect(timed).toContain("mcp__watch__later");
+    expect(timed).not.toContain("mcp__watch__start");
     expect(without).not.toContain("mcp__subagents__");
 });
 

@@ -14,6 +14,7 @@ const stateOf = (phone: string, user: string): PhoneRulesState => ({
     config: PhoneRulesConfigSchema.parse({ user, managed: true, rules: [FEED], agent: { minutesPerDay: 30, tighten: false } }),
     organisation: [],
     exceptions: [],
+    closures: [],
     asks: [],
     revision: 2,
     givenToday: 10,
@@ -29,6 +30,7 @@ const reads = (state: PhoneRulesState, reader: PhoneReader): boolean => reader.m
 const connected = async (readers: readonly PhoneReader[]) => {
     const asked: { readonly ask: NeedAsk; readonly why: string }[] = [];
     const given: unknown[] = [];
+    const closed: unknown[] = [];
     const deps: PhoneToolDeps = {
         phoneRules: {
             list: async (reader) => PHONES.filter((state) => reads(state, reader)),
@@ -47,6 +49,18 @@ const connected = async (readers: readonly PhoneReader[]) => {
                 given.push({ id, ask, by });
                 return ask.minutes > 20 ? { outcome: "asked" } : { outcome: "given", until: Date.UTC(2026, 11, 22, 12) };
             },
+            close: async (id, { after, minutes, ...ask }, by) => {
+                closed.push({ id, by });
+                const from = Date.UTC(2026, 11, 22, 12, after);
+                return {
+                    state: stateOf(id, "sam@example.com"),
+                    closure: { ...ask, id: "closed-1", from, until: from + minutes * 60_000, by: by.manages ? "manager" : "agent" },
+                };
+            },
+            open: async (id, closure, by) => {
+                closed.push({ id, closure, by });
+                return stateOf(id, "sam@example.com");
+            },
         },
         readers: async () => readers,
         raise: async (ask, why) => {
@@ -61,7 +75,7 @@ const connected = async (readers: readonly PhoneReader[]) => {
         };
         return { text: answer.result.content[0]?.text ?? "", failed: answer.result.isError === true };
     };
-    return { call, asked, given };
+    return { call, asked, given, closed };
 };
 
 test("lists the phones every person here may see, and no other is a phone at all", async () => {
@@ -101,4 +115,44 @@ test("asks for a change to the rules with why, for whoever manages the phone", a
     const { call, asked } = await connected([SAM]);
     expect((await call("set_rules", { phone: "sams", rules: [{ ...FEED, minutes: 40 }], why: "Longer on weekends" })).text).toBe("Asked: whoever manages the phone answers.");
     expect(asked).toEqual([{ ask: { kind: "phone-rules", phone: "sams", rules: [{ ...FEED, minutes: 40 } as PhoneRule] }, why: "Longer on weekends" }]);
+});
+
+const CLOSE = {
+    phone: "sams",
+    apps: { only: ["com.whatsapp"] },
+    after: 5,
+    minutes: 30,
+    why: "Homework first",
+    instead: { label: "Read a chapter", url: "https://example.com/book" },
+};
+
+test("closes apps for a while, as the manager's only in a conversation that works for nobody else", async () => {
+    const sams = await connected([SAM, PAT]);
+    expect((await sams.call("close_apps", CLOSE)).text).toBe(
+        "Closed: closed-1: whatsapp: closed for a while, 2026-12-22T12:05:00.000Z until 2026-12-22T12:35:00.000Z, by an agent (Homework first; instead: Read a chapter). The phone has not connected yet, so nothing is closed until it does.",
+    );
+    const pats = await connected([PAT]);
+    await pats.call("close_apps", CLOSE);
+    const automation = await connected([{ manages: true }]);
+    await automation.call("close_apps", CLOSE);
+    expect([...sams.closed, ...pats.closed, ...automation.closed]).toEqual([
+        { id: "sams", by: { manages: false } },
+        { id: "sams", by: { manages: true } },
+        { id: "sams", by: { manages: true } },
+    ]);
+    expect((await (await connected([LEE])).call("close_apps", CLOSE)).failed).toBe(true);
+});
+
+test("opens them early as a manager only where one is in the conversation, not in work of theirs that reads what the phone was sent", async () => {
+    const pats = await connected([PAT]);
+    await pats.call("open_apps", { phone: "sams", closure: "closed-1" });
+    const automation = await connected([{ manages: true }]);
+    await automation.call("open_apps", { phone: "sams", closure: "closed-1" });
+    expect([...pats.closed, ...automation.closed]).toMatchObject([{ by: { manages: true } }, { by: { manages: false } }]);
+});
+
+test("what to do instead is a web address or an app, never another scheme", async () => {
+    const { call, closed } = await connected([PAT]);
+    await call("close_apps", { ...CLOSE, instead: { label: "Go", url: "intent://evil" } }).catch(() => undefined);
+    expect(closed).toEqual([]);
 });

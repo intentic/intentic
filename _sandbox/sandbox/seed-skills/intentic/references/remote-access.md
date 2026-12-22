@@ -19,13 +19,19 @@ answers only while that computer and its container run.
 - Setting up a new sandbox needs a terminal and Docker on the target machine. On a phone, setup offers to email the
   link to that screen.
 - Android and iOS shells of the same app exist in the repository. Do not promise a store listing.
-- Letting the agent WORK on a phone (its screen, apps, files) is different: the Intentic Device app from
-  intentic.dev/phone, paired by scanning the QR code on an Android phone card in Connections. Android only.
+- Letting the agent WORK on a phone (its screen, apps, files) takes the Android app from intentic.dev/phone, which chats
+  too: signed in, **Agent on this phone** in its menu connects it, or scan the QR code on an Android phone card in
+  Connections. The app on Google Play may not tap or type; Intentic Device, from the same page, adds that beside it.
+  Android only.
 - A paired phone can be held to rules, which it keeps by itself with no network: apps closed at some hours, minutes a
   day, a break after so many minutes of scrolling. They are on the phone's page under Phones. `mcp__phones__*` (only
   with a phone granted) reads them and what the phone reported, gives more time and proposes changes, as far as whoever
-  manages the phone allows; past that it asks them. `automations propose <id> --on phone --event rule_met --target
+  manages the phone allows; past that it asks them. `close_apps` closes apps once, now or in some minutes, for a while. `automations propose <id> --on phone --event rule_met --target
   assistant:<address>` tells the person's own assistant when a rule is met.
+- A **managed** phone answers to whoever manages it: its user cannot switch off its rules or its agent, or remove the app.
+  Setting one up needs a reset phone and a computer once (the phones extension's README has the commands).
+- Somebody whose access is their assistant only can have that assistant guided by whoever manages the sandbox: **Access**,
+  the person, **Their assistant**, **New guide**. It then works by that role and reaches what the role may.
 
 ## The desktop app
 

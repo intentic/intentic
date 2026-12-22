@@ -1,17 +1,22 @@
 <!-- Who carries the phone and who answers for it: whose it is, whether it is managed (asked before either way), and the code that lets it go. -->
 <script setup lang="ts">
-import { memberRunsCommands } from "@intentic/sandbox-contract/schemas/members";
+import { agentsRunCommands } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { PhoneRulesConfig, PhoneRulesFacts } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Button, ConfirmDialog, CopyButton, Picker, Row, RowGroup } from "@intentic/ui";
+import { Button, ConfirmDialog, CopyButton, Notice, type NoticeModel, Picker, Row, RowGroup, ui } from "@intentic/ui";
+import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { useMembers } from "../../client/sandbox/useMembers";
+import { useAccessProfiles } from "../../models/sandbox/access/useAccessProfiles";
+import { phoneKeptFrom, withPhone } from "../../models/phone-rules/assistantReach";
 import { releasing } from "../../models/phone-rules/holding";
+import { here, page } from "../../lib/routes/links";
 import ExposedReason from "./ExposedReason.vue";
 
 const t = useT();
-const { config, held, manager, manages, readCode } = defineProps<{
+const { phone, config, held, manager, manages, readCode } = defineProps<{
+    phone: string;
     config: PhoneRulesConfig;
     held: PhoneRulesFacts | undefined;
     /** Who manages it, by name, while it is managed. */
@@ -22,6 +27,7 @@ const { config, held, manager, manages, readCode } = defineProps<{
 const emit = defineEmits<{ user: [user: string | undefined]; managed: [managed: boolean] }>();
 
 const { members, owner } = useMembers({ enabled: () => manages });
+const { profiles, save } = useAccessProfiles();
 
 // The owner's phone is the one that names nobody.
 const OWNER = ``;
@@ -53,11 +59,27 @@ const answered = computed((): string | undefined => {
           : t(`phoneRules.manage.pending`);
 });
 
+const carrier = computed(() => members.value.find((each) => each.email.toLowerCase() === config.user?.toLowerCase()));
 // Whose agents would make switching it on a refusal; one already managed says so above, over the whole page.
-const exposes = computed(() => {
-    const member = config.managed ? undefined : members.value.find((each) => each.email.toLowerCase() === config.user?.toLowerCase());
-    return member !== undefined && memberRunsCommands(member) ? member.email : undefined;
-});
+const exposes = computed(() =>
+    !config.managed && carrier.value !== undefined && agentsRunCommands(carrier.value, profiles.value) ? carrier.value.email : undefined,
+);
+
+// The phone's card is kept from their agents by an access: one press where it is the access of the role their assistant wears.
+const kept = computed(() => (carrier.value === undefined ? undefined : phoneKeptFrom(carrier.value, profiles.value, phone)));
+const reachFailure = ref<NoticeModel>();
+const letReach = async (): Promise<void> => {
+    if (kept.value?.by !== `role`) {
+        return;
+    }
+    const { origin: _origin, ...profile } = kept.value.profile;
+    reachFailure.value = undefined;
+    try {
+        await save.mutateAsync(withPhone(profile, phone));
+    } catch (error) {
+        reachFailure.value = noticeFrom(error, t(`sandbox.accessProfiles.saveFailed`));
+    }
+};
 
 // The person who carries it is told by whom.
 const title = computed(() =>
@@ -86,6 +108,21 @@ const reveal = async (): Promise<void> => {
     <RowGroup :label="manages ? t(`phoneRules.manage.title`) : t(`phoneRules.manage.titleUser`)">
         <template v-if="manages">
             <Row icon="user" :title="t(`phoneRules.manage.user`)">
+                <template v-if="kept !== undefined && carrier !== undefined" #description>
+                    <span data-phone-kept>{{ t(`phoneRules.manage.kept`, { person: carrier.email }) }}&#32;</span>
+                    <button
+                        v-if="kept.by === `role` && kept.profile.origin !== `org`"
+                        type="button"
+                        :class="ui.textButton()"
+                        :disabled="save.isPending.value"
+                        @click="letReach"
+                    >
+                        {{ t(`phoneRules.manage.letReach`) }}
+                    </button>
+                    <RouterLink v-else :to="here(page.sandboxSettings(`access`, { query: { open: carrier.email } }))" class="whitespace-nowrap text-link hover:underline">{{
+                        t(`phoneRules.manage.openAccess`)
+                    }}</RouterLink>
+                </template>
                 <template #control>
                     <Picker
                         variant="ghost"

@@ -7,7 +7,9 @@ import { memoryFleet } from "../../conversations/registry/agents-registry.testin
 import { memoryWatchJournal, type WatchJournal } from "../../store/journals/watch-journal.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { CI_RECHECK_GAP_MS, isCiWatchCommand } from "./ci-rechecks.js";
+import type { WatcherSpec } from "./watch-record.js";
 import {
+    armTime,
     armWatcher,
     armedWatcherCount,
     cancelWatcher,
@@ -18,7 +20,6 @@ import {
     restoreWatchers,
     startWatcherRuntime,
     type WatcherRuntime,
-    type WatcherSpec,
     type WatchPlacement,
 } from "./watchers.js";
 
@@ -161,6 +162,37 @@ describe("watchers", () => {
         await advanceTimersByTimeAsync(120_000);
         expect(harness.doors.started).toHaveLength(0);
         expect(harness.doors.steers).toHaveLength(0);
+    });
+
+    describe("a time the agent sets itself", () => {
+        const LATER = { conversationId: "conv-1", note: "Ask Sam how the reading went", seconds: 20 * 60, cwd: WORKTREE, profile: {} };
+
+        it("wakes the conversation then and once, with what it was for and nothing checked", async () => {
+            expect(await armTime(LATER)).toMatchObject({ kind: "armed", seconds: 1_200 });
+            expect(card("conv-1")).toMatchObject([{ note: LATER.note, once: true, intervalSeconds: 1_200 }]);
+            expect(listWatchers("conv-1")).toEqual([{ id: expect.any(String), note: LATER.note, secondsLeft: 1_200 }]);
+            await advanceTimersByTimeAsync(20 * 60_000 - 1);
+            expect(harness.doors.started).toHaveLength(0);
+            await advanceTimersByTimeAsync(1);
+            expect(harness.doors.started).toHaveLength(1);
+            expect((harness.doors.started[0] as AgentTurn).prompt).toMatch(/^The time you set is up\.\nFor: Ask Sam how the reading went\nElapsed: 20m\n/);
+            expect(harness.checks).toEqual([]);
+            expect(armedWatcherCount()).toBe(0);
+            expect(await harness.journal.list()).toEqual([]);
+        });
+
+        it("is called off like a watch, counts against the same few, and stays within a day", async () => {
+            const set = await armTime({ ...LATER, seconds: 9 * 24 * 3_600 });
+            expect(set).toMatchObject({ kind: "armed", seconds: 24 * 3_600 });
+            expect(await cancelWatcher("conv-1", set.kind === "armed" ? set.id : "")).toBe(true);
+            await advanceTimersByTimeAsync(25 * 3_600_000);
+            expect(harness.doors.started).toHaveLength(0);
+            for (let i = 0; i < MAX_PER_CONVERSATION; i += 1) {
+                expect((await armTime(LATER)).kind).toBe("armed");
+            }
+            expect((await armTime(LATER)).kind).toBe("refused");
+            expect((await armWatcher(specOf())).kind).toBe("refused");
+        });
     });
 
     // What lets the land a turn's close skipped for this wake run after all: told for a stop, never for a firing, whose
@@ -479,6 +511,19 @@ describe("watchers", () => {
             await restart({ check: { exitCode: 0, output: "done" } });
             expect(armedWatcherCount()).toBe(0);
             expect(harness.doors.started).toHaveLength(0);
+        });
+
+        it("keeps a time the agent set, and one that came while the daemon was down goes as it is back", async () => {
+            const later = { conversationId: "conv-1", note: "Look again", seconds: 600, cwd: WORKTREE, profile: {} };
+            await armTime(later);
+            await restart({ downSeconds: 60 });
+            expect(armedWatcherCount()).toBe(1);
+            await advanceTimersByTimeAsync(540_000);
+            expect(harness.doors.started).toHaveLength(1);
+            await armTime(later);
+            await restart({ downSeconds: 1_200 });
+            expect((harness.doors.started[0] as AgentTurn).prompt).toContain("Elapsed: 20m");
+            expect(harness.checks).toEqual([]);
         });
 
         // A watch outliving its conversation is a timer that will try to start a turn nobody answers to; this is the

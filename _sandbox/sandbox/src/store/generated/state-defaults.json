@@ -73,6 +73,14 @@
       }
     ]
   },
+  "auth:phone-rules.json": {
+    "closures": [
+      {
+        "value": [],
+        "since": "unreleased"
+      }
+    ]
+  },
   "auth:preview-guard.json": {
     "scope": [
       {

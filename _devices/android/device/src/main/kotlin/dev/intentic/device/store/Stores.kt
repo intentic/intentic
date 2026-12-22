@@ -14,23 +14,35 @@ enum class LinkMode(val key: String) {
     STAY("stay"),
 }
 
-/** The owner's choices that are not a list: how the link behaves, and whether the agent is paused. */
-class Settings(private val kv: KeyValue) {
+/**
+ * The owner's choices that are not a list: how the link behaves, and whether the agent is paused. While somebody else
+ * manages the phone ([managed]) the agent is theirs to stop: nothing pauses it here, whichever switch asks, and the link
+ * stays up whatever was chosen before. That choice is kept, and holds again once the phone is let go.
+ */
+class Settings(private val kv: KeyValue, private val managed: () -> Boolean = { false }) {
     private val pauseListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
 
     var mode: LinkMode
-        get() = LinkMode.entries.firstOrNull { it.key == kv.getString("mode") } ?: LinkMode.ON_DEMAND
+        get() = if (managed()) LinkMode.STAY else LinkMode.entries.firstOrNull { it.key == kv.getString("mode") } ?: LinkMode.ON_DEMAND
         set(value) = kv.putString("mode", value.key)
 
     /** Kept across restarts: a reboot must not quietly end the owner's pause. */
     var paused: Boolean
-        get() = kv.getBoolean("paused", false)
+        get() = kv.getBoolean("paused", false) && !managed()
         set(value) {
-            if (value != paused) {
+            if (value != paused && !managed()) {
                 kv.putBoolean("paused", value)
                 pauseListeners.forEach { it(value) }
             }
         }
+
+    /** The phone's user accepted being managed, which ends a pause made before. */
+    fun endPause() {
+        if (kv.getBoolean("paused", false)) {
+            kv.putBoolean("paused", false)
+            pauseListeners.forEach { it(false) }
+        }
+    }
 
     /** The Firebase token this phone can be woken with, when Firebase is configured and Google Play services gave one. */
     var fcmToken: String?
@@ -177,8 +189,11 @@ enum class AppMode(val key: String) {
 /** An app the owner allowed the agent into. [sensitive] marks one that always asks first, and "Destructive actions" must be on to act in. */
 data class AllowedApp(val pkg: String, val label: String, val mode: AppMode, val sensitive: Boolean)
 
-/** The phone's own allow-list. The agent asks (ask_access), only the owner grants. */
-class AppAllowList(kv: KeyValue) {
+/**
+ * The phone's own allow-list. The agent asks (ask_access), only the owner grants. While somebody else manages the phone
+ * ([everything]) the list is not what decides: every app may be looked at and acted in. It is kept, and holds again after.
+ */
+class AppAllowList(kv: KeyValue, val everything: () -> Boolean = { false }) {
     private val list = JsonList(kv, "apps")
 
     @Synchronized
@@ -188,7 +203,11 @@ class AppAllowList(kv: KeyValue) {
             AllowedApp(it.optString("package"), it.optString("label"), mode, it.optBoolean("sensitive"))
         }
 
-    fun find(pkg: String): AllowedApp? = all().firstOrNull { it.pkg == pkg }
+    /** What the agent may do in [pkg] now, or null when it may do nothing. */
+    fun find(pkg: String): AllowedApp? {
+        val listed = all().firstOrNull { it.pkg == pkg }
+        return if (everything()) AllowedApp(pkg, listed?.label ?: pkg, AppMode.ACT, sensitive = false) else listed
+    }
 
     /** Adds the app or replaces its entry. */
     @Synchronized

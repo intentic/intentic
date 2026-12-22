@@ -133,7 +133,8 @@ const runsOnOf = (services: Services): ReachFacts["runsOn"] => {
 };
 
 const gather = async (services: Services, caller: ReachCaller, owner: string | undefined): Promise<ReachFacts> => {
-    const [roster, cards, contacts, waiting, roles, serviceRows, org, sandboxId, hosts] = await Promise.all([
+    const [profiles, roster, cards, contacts, waiting, roles, serviceRows, org, sandboxId, hosts] = await Promise.all([
+        services.accessProfiles.list(),
         services.members.list(),
         services.capabilities.list(),
         services.s2s.contacts.list(),
@@ -151,6 +152,7 @@ const gather = async (services: Services, caller: ReachCaller, owner: string | u
         caller,
         owner,
         roster,
+        profiles,
         sandboxId,
         runsOn: runsOnOf(services),
         ...opt("org", org === undefined ? undefined : { id: org.orgId, name: org.orgName }),

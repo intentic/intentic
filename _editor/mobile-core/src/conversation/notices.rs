@@ -149,6 +149,10 @@ pub fn said(builder: &mut Builder, row: &TranscriptRow) -> bool {
             &w::CHAT_SANDBOX_NOTICE_WATCHING,
             &[("note", s("note")), ("every", s("every"))],
         ),
+        "timeSet" => builder.say(
+            &w::CHAT_SANDBOX_NOTICE_TIME_SET,
+            &[("note", s("note")), ("after", s("after"))],
+        ),
         "resumed" => {
             let word = match text(params, "reason").unwrap_or("") {
                 "auth" => &w::CHAT_SANDBOX_NOTICE_RESUMED_AUTH,
@@ -632,13 +636,16 @@ fn parts(row: &TranscriptRow) -> Parts<'_> {
         };
     }
     let watch = row.watch_wake.as_ref();
-    let met = watch.is_some_and(|watch| watch.outcome == "met");
+    // A time the agent set itself came, which is as good an ending as a watch that fired.
+    let due = watch.is_some_and(|watch| watch.outcome == "due");
+    let met = due || watch.is_some_and(|watch| watch.outcome == "met");
     Parts {
         subject: watch.map_or("", |watch| watch.note.as_str()),
-        icon: glyph::EYE,
+        icon: if due { glyph::CLOCK } else { glyph::EYE },
         tone: if met { TONE_LINK } else { TONE_WARNING },
         outcome: Some(match watch.map(|watch| watch.outcome.as_str()) {
             Some("met") => &w::CHAT_NOTICE_PARTS_FIRED,
+            Some("due") => &w::CHAT_NOTICE_PARTS_TIME_UP,
             Some("timeout") => &w::CHAT_NOTICE_PARTS_GAVE_UP,
             _ => &w::CHAT_NOTICE_PARTS_STOPPED,
         }),

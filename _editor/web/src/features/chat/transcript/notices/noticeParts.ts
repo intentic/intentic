@@ -52,6 +52,9 @@ const arrivalParts = (row: ChatMessage): NoticeParts | undefined => {
         if (watch.outcome === `met`) {
             return parts(watch.note, `info`, `eye`, t(`chat.noticeParts.fired`), after);
         }
+        if (watch.outcome === `due`) {
+            return parts(watch.note, `info`, `clock`, t(`chat.noticeParts.timeUp`), after);
+        }
         return parts(watch.note, `warning`, `eye`, watch.outcome === `timeout` ? t(`chat.noticeParts.gaveUp`) : t(`chat.noticeParts.stopped`), after);
     }
     return undefined;

@@ -1,6 +1,6 @@
 ---
 name: android
-description: The user's OWN Android phone "${id}", via the Intentic Device app. Use when they say "my phone", name it, or need what only the phone has (an app with no web version, a texted code).
+description: The user's OWN Android phone "${id}", via the Intentic app on it. Use when they say "my phone", name it, or need what only the phone has (an app with no web version, a texted code).
 ---
 
 ${tools}
@@ -19,5 +19,8 @@ ${tools}
   on the list's ref) and list again, rather than concluding it is not there.
 - **Some screens are protected.** Banking apps and password fields show black in a screenshot by Android's own rule.
   `ui_elements` still names their buttons; their contents are the person's to read out, not yours to work around.
+- **A managed phone asks its user nothing.** Where a tool says who manages the phone, every app is open to you: `open` opens
+  at once and there is no access to ask for. Intentic's own apps, the home screen, Settings and Android's permission screens
+  stay the person's there too.
 - **Permission dialogs belong to the person.** A system dialog asking to allow a permission, install something or
   change a setting is theirs to answer: tell them it is there and wait.

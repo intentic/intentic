@@ -2,7 +2,7 @@ import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-pr
 import type { Service } from "@intentic/sandbox-contract/schemas/services";
 import type { Member } from "../auth/auth.js";
 import { FULL_ACCESS_ROLE } from "@intentic/sandbox-contract/schemas/roles";
-import { type ChainEntry, createPrincipalChain, orgLimit, roleLimits, personLimit, principalsOf, serviceLimits } from "./principal-chain.js";
+import { type ChainEntry, createPrincipalChain, orgLimit, personLimit, personLimits, principalsOf, roleLimits, serviceLimits } from "./principal-chain.js";
 
 // Who a conversation acts for, turned into limits: a person's row, a service's steward and profile, the access profiles
 // listing the role it wears, an organisation's ceiling. Anything that cannot be named limits to nothing, never to
@@ -52,6 +52,27 @@ describe("personLimit", () => {
 
     test("someone the roster no longer names reaches nothing", () => {
         expect(personLimit("gone@example.com", roster, OWNER)).toEqual({ who: "gone@example.com", ...NOTHING });
+    });
+});
+
+// A person whose assistant wears a role they were given drives nothing else, so what it reaches is that role's to say.
+describe("personLimits", () => {
+    const given: Member[] = [
+        ...roster,
+        { email: "kim@example.com", tier: "guest", agents: "home", assistants: ["reviewer"], credentials: { capabilities: [], secrets: [] }, aiAccounts: ["claude:none"] },
+        { email: "lou@example.com", tier: "guest", agents: "home", assistants: ["unlisted"], credentials: { capabilities: [], secrets: [] } },
+    ];
+    const of = (email: string) => personLimits(email, given, OWNER, [], profiles);
+
+    test("the access of the role their assistant was given stands in place of their own, wider included", () => {
+        const { role: _worn, ...held } = REVIEWER;
+        expect(of("Kim@example.com")).toEqual([{ ...held, who: `the role "reviewer"` }]);
+    });
+
+    test("a role no profile lists says nothing, so their own row stands; anyone else is their row", () => {
+        expect(of("lou@example.com")).toEqual([personLimit("lou@example.com", given, OWNER)]);
+        expect(of("bob@example.com")).toEqual([personLimit("bob@example.com", given, OWNER)]);
+        expect(of(OWNER)).toEqual([personLimit(OWNER, given, OWNER)]);
     });
 });
 

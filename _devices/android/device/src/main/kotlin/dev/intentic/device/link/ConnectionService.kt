@@ -50,7 +50,7 @@ class ConnectionService : Service() {
 
     private fun showNotice(first: Boolean) {
         val sandbox = Graph.pairings.get()?.sandboxUrl?.let { runCatching { URI(it).host }.getOrNull() }
-        val notification = Graph.notifier.link(Graph.link.state, Graph.settings.paused, sandbox)
+        val notification = Graph.notifier.link(Graph.link.state, Graph.settings.paused, sandbox, Graph.managedBy())
         if (first) {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(Notifier.ID_LINK, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

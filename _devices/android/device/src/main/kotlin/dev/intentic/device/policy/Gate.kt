@@ -7,7 +7,8 @@ import dev.intentic.device.tools.Tool
  * initialize, ping and tools/list) is answered whatever the owner has switched off or paused.
  *
  * In this order: the owner paused the agent; the sandbox has never sent its switches (so every one counts as off);
- * Android is hiding the "agent is connected" notice, which the owner is promised; the tool's own switch is off.
+ * Android is hiding the "agent is connected" notice, which the owner is promised; the tool's own switch is off. On a phone
+ * somebody else manages, its user can neither pause the agent nor stop it by hiding the notice, so only the switches hold.
  */
 class Gate(
     private val scopes: () -> Scopes?,

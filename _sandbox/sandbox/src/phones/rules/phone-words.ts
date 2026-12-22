@@ -1,4 +1,4 @@
-import type { PhoneApps, PhoneRule, PhoneSignal, PhoneSignalKind } from "@intentic/sandbox-contract/schemas/phone-rules";
+import type { PhoneApps, PhoneClosure, PhoneRule, PhoneSignal, PhoneSignalKind } from "@intentic/sandbox-contract/schemas/phone-rules";
 
 // A rule and a signal as one line of plain words: what an agent reads, and what a push says.
 
@@ -36,7 +36,25 @@ export const ruleWords = (rule: PhoneRule, labels?: ReadonlyMap<string, string>)
     }
 };
 
-export const ruleTitle = (rule: PhoneRule, labels?: ReadonlyMap<string, string>): string => rule.name ?? ruleWords(rule, labels);
+const ruleTitle = (rule: PhoneRule): string => rule.name ?? ruleWords(rule);
+
+export const closureWords = (closure: Pick<PhoneClosure, "apps">): string => `${appsWords(closure.apps)}: closed for a while`;
+
+// What a phone is held to, for the words a signal or a request about one of them is said in.
+export interface PhoneHeldTo {
+    readonly rules?: readonly PhoneRule[];
+    readonly closures?: readonly PhoneClosure[];
+}
+
+/** A rule, or apps closed for a while, in words; its id once it is gone. */
+export const titleOf = (id: string, { rules = [], closures = [] }: PhoneHeldTo): string => {
+    const rule = rules.find((one) => one.id === id);
+    if (rule !== undefined) {
+        return ruleTitle(rule);
+    }
+    const closure = closures.find((one) => one.id === id);
+    return closure === undefined ? id : closureWords(closure);
+};
 
 const ACTED: Readonly<Record<string, string>> = { stop: "closed it", remind: "said so on the phone", report: "did nothing but report it" };
 
@@ -54,6 +72,8 @@ const ACCESS: Readonly<Record<string, string>> = {
     watching: "hearing which app is in front",
     closing: "closing apps",
     notices: "reading notifications",
+    touching: "letting an agent work the screen",
+    notifying: "showing notifications",
 };
 const accessWords = (what: string | undefined, now: string): string => (what === undefined ? "" : `: ${ACCESS[what] ?? what} ${now}`);
 
@@ -65,14 +85,15 @@ interface Said {
 const SAID = new Map<string, (said: Said) => string>(
     Object.entries({
         rule_met: ({ signal, app, rule }) =>
-            `${app} met ${rule}${signal.minutes === undefined ? "" : ` after ${minutesWords(signal.minutes)}`}; the phone ${ACTED[signal.act ?? ""] ?? "acted on it"}`,
+            `${app} ${signal.ruleKind === "closure" ? "was opened while closed for a while" : `met ${rule}${signal.minutes === undefined ? "" : ` after ${minutesWords(signal.minutes)}`}`}; the phone ${ACTED[signal.act ?? ""] ?? "acted on it"}`,
         day_usage: ({ signal }) => usageWords(signal),
         app_installed: ({ app }) => `${app} was installed`,
         app_removed: ({ app }) => `${app} was removed`,
         notice_matched: ({ signal, app }) => `A notification from ${app} holds "${signal.phrase ?? "a watched phrase"}"`,
-        access_lost: ({ signal }) => `The phone can no longer hold its rules in full${accessWords(signal.what, "stopped working")}`,
-        access_restored: ({ signal }) => `The phone holds its rules again${accessWords(signal.what, "works again")}`,
-        time_asked: ({ signal, rule }) => `${minutesWords(signal.minutes ?? 0)} more asked for on ${rule}${signal.text === undefined ? "" : `: ${signal.text}`}`,
+        access_lost: ({ signal }) => `The phone lost an access it works with${accessWords(signal.what, "stopped working")}`,
+        access_restored: ({ signal }) => `The phone has an access back${accessWords(signal.what, "works again")}`,
+        time_asked: ({ signal, rule }) =>
+            `${minutesWords(signal.minutes ?? 0)} more asked for on ${rule}${signal.text === undefined ? "" : `: ${signal.text}`}`,
         management: ({ signal }) => `Management was ${signal.what ?? "changed"} on the phone`,
         phone_silent: () => "The phone has not been heard from",
         phone_back: () => "The phone is back",
@@ -81,8 +102,8 @@ const SAID = new Map<string, (said: Said) => string>(
 
 /** One signal in one line; a kind only a newer app knows is said by its name. A notification's words are left out: they
  *  go beside it, marked as somebody else's. */
-export const signalWords = (signal: PhoneSignal, rules: readonly PhoneRule[] = []): string => {
-    const held = rules.find((one) => one.id === signal.rule);
-    const rule = held === undefined ? (signal.rule ?? "a rule") : `"${ruleTitle(held)}"`;
+export const signalWords = (signal: PhoneSignal, heldTo: PhoneHeldTo = {}): string => {
+    const title = titleOf(signal.rule ?? "a rule", heldTo);
+    const rule = title === signal.rule || signal.rule === undefined ? title : `"${title}"`;
     return SAID.get(signal.kind)?.({ signal, app: signal.label ?? signal.package ?? "an app", rule }) ?? signal.kind;
 };

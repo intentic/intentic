@@ -1,6 +1,8 @@
 import { minutesGiven, sameRules, tightensRules } from "@intentic/sandbox-contract/policy/devices/phone-bounds";
-import type { PhoneRule, PhoneRulesConfig, PhoneRulesState, PhoneSignalRow } from "@intentic/sandbox-contract/schemas/phone-rules";
+import { OWN_PHONE_SWITCHES } from "@intentic/sandbox-contract/schemas/phone";
+import type { PhoneClosure, PhoneRule, PhoneRulesConfig, PhoneRulesState, PhoneSignalRow } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { opt } from "../../opt.js";
+import { createPhoneClosing, type PhoneClosing, standingClosures } from "./phone-closures.js";
 import { createPhoneHearing, createSilenceWatch, type PhoneHearing } from "./phone-hearing.js";
 import { createPhoneHeeding } from "./phone-heeding.js";
 import { createPhoneLine } from "./phone-line.js";
@@ -10,12 +12,13 @@ import { PhoneRulesRefused } from "./phone-refusal.js";
 import type { PhoneRulesDeps } from "./phone-rules-deps.js";
 import { freshRecord, type PhoneRecord } from "./phone-rules-store.js";
 import type { PhoneHeard } from "./phone-signals-store.js";
-import { createPhoneTime, type PhoneTime } from "./phone-time.js";
+import { createPhoneTime, holds, type PhoneTime } from "./phone-time.js";
 
 /* PHONE RULES (docs/architecture/phone-rules.md): what each paired phone is held to, kept here and held by the phone
- * itself; what it reports back, handed to the automations that listen; and more time, given or asked for.
+ * itself; what it reports back, handed to the automations that listen; apps closed for a while; and more time, given or
+ * asked for.
  *
- * Whose word counts is decided here and in phone-time.ts, and nowhere else. A person who manages the sandbox changes
+ * Whose word counts is decided here, in phone-time.ts and in phone-closures.ts, and nowhere else. A person who manages the sandbox changes
  * anything. The person who carries a managed phone, their agent and the phone's own "ask for more time" get what the
  * manager's bounds allow in a day (`config.agent`) and otherwise leave a request. An unmanaged phone's rules are its
  * user's own. The organisation's rules are nobody's here: not changed, and not lifted for a while either. */
@@ -34,6 +37,8 @@ export interface PhoneRules extends PhoneHearing, Pick<PhoneTime, "time"> {
     readonly save: (id: string, config: PhoneRulesConfig, by: string, from?: number) => Promise<PhoneRulesState>;
     readonly answer: (...asked: Parameters<PhoneTime["answer"]>) => Promise<PhoneRulesState>;
     readonly endTime: (...ended: Parameters<PhoneTime["endTime"]>) => Promise<PhoneRulesState>;
+    readonly close: (...asked: Parameters<PhoneClosing["close"]>) => Promise<{ readonly state: PhoneRulesState; readonly closure: PhoneClosure }>;
+    readonly open: (...asked: Parameters<PhoneClosing["open"]>) => Promise<PhoneRulesState>;
     readonly recovery: (id: string) => Promise<string>;
     // An agent's change of the phone's own rules: made when the manager lets it tighten and this only tightens, else
     // `ask` with the rules it would replace.
@@ -70,6 +75,7 @@ const stateOf = async (deps: PhoneRulesDeps, id: string, record: PhoneRecord, re
         config: record.config,
         organisation,
         exceptions: record.exceptions.filter((exception) => exception.until > at),
+        closures: standingClosures(record, at),
         asks: record.asks,
         revision: record.revision,
         ...opt("manager", managed ? record.manager : undefined),
@@ -88,7 +94,7 @@ const refuseSave = async (deps: PhoneRulesDeps, config: PhoneRulesConfig, record
         throw new PhoneRulesRefused("invalid", `${config.user} has no access to this sandbox yet: give it on Access first.`);
     }
     if (config.managed && config.user !== undefined && (await deps.runsCommands(config.user))) {
-        throw new PhoneRulesRefused("invalid", `${config.user}'s agents here run commands, and an agent that does can rewrite any rule. Take commands and scripts away on their access first.`);
+        throw new PhoneRulesRefused("invalid", `${config.user}'s agents here run commands, and an agent that does can rewrite any rule. Take commands and scripts away first: on their access, or on that of the role their assistant wears.`);
     }
     if (config.managed && record?.config.managed !== true && heard.supported === false) {
         throw new PhoneRulesRefused("invalid", "The Intentic Device app on that phone cannot hold rules: install the one from intentic.dev on it.");
@@ -99,9 +105,13 @@ const refuseSave = async (deps: PhoneRulesDeps, config: PhoneRulesConfig, record
 const saved = (
     { recovery, manager, ...rest }: PhoneRecord,
     config: PhoneRulesConfig,
-    { by, starting, held }: { readonly by: string; readonly starting: PhoneRecord["recovery"]; readonly held: boolean },
+    { by, starting, held, now }: { readonly by: string; readonly starting: PhoneRecord["recovery"]; readonly held: boolean; readonly now: number },
 ): PhoneRecord => {
-    const next = { ...rest, config: { ...config, ...opt("user", config.user?.toLowerCase()) }, asks: rest.asks.filter((ask) => config.rules.some((rule) => rule.id === ask.rule)) };
+    const next = {
+        ...rest,
+        config: { ...config, ...opt("user", config.user?.toLowerCase()) },
+        asks: rest.asks.filter((ask) => holds({ config, closures: rest.closures }, ask.rule, now)),
+    };
     if (!config.managed) {
         // A phone that is away is still managed until it hears of this: the code that frees it by hand is kept until then.
         // One that never took a policy holds nothing to be freed of.
@@ -122,9 +132,14 @@ const createPhoneEdits = (deps: PhoneRulesDeps, { known, change, refuseRules, re
             if (from !== undefined && from < before.configAt) {
                 throw new PhoneRulesRefused("stale", "Somebody changed this phone's rules since you opened them. Look at what they are now, then save again.");
             }
-            return saved(before, config, { by, starting, held: heard.held !== undefined });
+            return saved(before, config, { by, starting, held: heard.held !== undefined, now: deps.now() });
         };
-        return stateOf(deps, id, await change(id, over, true), MANAGER);
+        const after = await change(id, over, true);
+        // Its user's own again, so its card is what a phone's card starts as: nobody agreed to more than that.
+        if (heard.held?.management === "accepted" && record?.config.managed === true && !after.config.managed) {
+            await deps.switches(id, OWN_PHONE_SWITCHES);
+        }
+        return stateOf(deps, id, after, MANAGER);
     },
     propose: async (id, rules) => {
         const record = (await known(id)) ?? freshRecord();
@@ -151,6 +166,7 @@ export const createPhoneRules = (deps: PhoneRulesDeps): PhoneRules => {
     const line = createPhoneLine(deps);
     const records = createPhoneRecords(deps, line);
     const time = createPhoneTime(deps, records);
+    const closing = createPhoneClosing(deps, records);
     const heeding = createPhoneHeeding(deps, records, time);
     const managed = (id: string, record: PhoneRecord): Promise<PhoneRulesState> => stateOf(deps, id, record, MANAGER);
 
@@ -170,6 +186,11 @@ export const createPhoneRules = (deps: PhoneRulesDeps): PhoneRules => {
         time: time.time,
         answer: async (id, ask, answer) => managed(id, await time.answer(id, ask, answer)),
         endTime: async (id, exception) => managed(id, await time.endTime(id, exception)),
+        close: async (...asked) => {
+            const { record, closure } = await closing.close(...asked);
+            return { state: await managed(asked[0], record), closure };
+        },
+        open: async (...asked) => managed(asked[0], await closing.open(...asked)),
         list: async (reader) => {
             const [phones, kept] = await Promise.all([deps.phones(), deps.store.all()]);
             const ids = [...new Set([...phones, ...Object.keys(kept)])].filter((id) => reader.manages || carries(kept[id], reader));

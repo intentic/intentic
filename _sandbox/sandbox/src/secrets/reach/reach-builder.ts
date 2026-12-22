@@ -1,3 +1,4 @@
+import type { AccessProfile } from "@intentic/sandbox-contract/schemas/access-profiles";
 import type { AgentAccess, ManageRight } from "@intentic/sandbox-contract/schemas/members";
 import { holdsRight, memberAccess } from "@intentic/sandbox-contract/schemas/members";
 import type { ReachDevice, ReachLinkIn, ReachLinkOut, ReachServer, SandboxReach } from "@intentic/sandbox-contract/schemas/sandbox-reach";
@@ -30,6 +31,8 @@ export interface ReachFacts {
     readonly caller: ReachCaller;
     readonly owner?: string | undefined;
     readonly roster: readonly Member[];
+    // The access profiles, for a person whose assistant reaches what its role's access allows (access/principal-chain.ts).
+    readonly profiles?: readonly AccessProfile[] | undefined;
     readonly sandboxId?: string | undefined;
     readonly runsOn?: { readonly host?: string; readonly os?: string } | undefined;
     readonly org?: { readonly id: string; readonly name: string } | undefined;
@@ -52,7 +55,7 @@ export const buildSandboxReach = (facts: ReachFacts): SandboxReach => {
     const isOwner = caller.tier === "owner" || same(caller.email, owner);
     const full = isOwner || caller.tier === "maintainer";
     const readerAgents = isOwner || runsAgents(caller.agents ?? memberAccess({ tier: caller.tier }).agents);
-    const allows = (email: string, card: string): boolean => reachAllows(reachOfPeople([email], roster, owner), "capability", card);
+    const allows = (email: string, card: string): boolean => reachAllows(reachOfPeople([email], roster, owner, facts.profiles), "capability", card);
 
     // Everyone else who may sign in here, and of them those whose own conversations run agents.
     const others = [

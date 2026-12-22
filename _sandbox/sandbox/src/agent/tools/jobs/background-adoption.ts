@@ -1,7 +1,8 @@
 import { classifyCommand } from "@intentic/sandbox-contract/policy/command-classes";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import type { Logger } from "pino";
-import { armWatcher, cancelWatcher, type WatcherSpec } from "../../verification/watchers.js";
+import type { WatcherSpec } from "../../verification/watch-record.js";
+import { armWatcher, cancelWatcher } from "../../verification/watchers.js";
 import { type BackgroundJob, JOB_MAX_MS, jobOutputPath, jobStatusPath, noteJobWatch, OUTPUT_TAIL_BYTES, settledBackgroundJobs } from "./background-jobs.js";
 import { MEMORY_KILL_FILE, STOP_REASON_FILE } from "./job-files.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";

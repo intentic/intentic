@@ -649,6 +649,7 @@
         "stopWatch": "Arrêter de surveiller",
         "stopLoop": "Faire de ce tour le dernier",
         "lastRound": "Dernier tour",
-        "couldntStop": "Impossible de l’arrêter."
+        "couldntStop": "Impossible de l’arrêter.",
+        "callOff": "Annuler"
     }
 }

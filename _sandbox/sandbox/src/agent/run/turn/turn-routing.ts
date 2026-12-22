@@ -5,6 +5,7 @@ import { opt } from "../../../opt.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import { roleRunModel, runRoleModel, unpinnedRunProvider } from "../../models/run-role-model.js";
 import { sessionFor } from "../../../conversations/registry/routing.js";
+import { givenRole } from "../../../conversations/home/home-role.js";
 
 // Which provider, model and loop a turn runs on, decided once for every turn the daemon starts, whichever door it comes
 // through (turn-doors.ts: `start`, `run`, `stream`). A run journals its turn again once it is resolved, so a restart keeps
@@ -52,10 +53,17 @@ const withRoleModel = async <T extends AgentTurn>(services: Services, turn: T): 
     return { ...turn, agent: pinned.provider, model: pinned.model, ...pinnedKnobs(turn, pinned), ...pinnedAccountOf(turn, pinned) };
 };
 
-// The one preamble every door applies as a turn comes in: the role or run role has the chance to name the provider,
-// model and knobs, then whatever is still unnamed takes the wire's defaults (withRuntimeDefaults). Idempotent, so a door
-// downstream of another may route again.
-export const routeTurn = async <T extends AgentTurn>(services: Services, sent: T) => withRuntimeDefaults(await withRoleModel(services, sent));
+// The role a person's assistant was given stands whatever the turn names, and before the role names a model: which one it
+// wears is not the turn's to say (conversations/home/home-role.ts).
+const withGivenRole = async <T extends AgentTurn>(services: Services, turn: T): Promise<T> => {
+    const given = await givenRole(services, turn.conversationId);
+    return given === undefined || given === turn.actsAs ? turn : { ...turn, actsAs: given };
+};
+
+// The one preamble every door applies as a turn comes in: the role its conversation was given is put on it, the role or
+// run role has the chance to name the provider, model and knobs, then whatever is still unnamed takes the wire's defaults
+// (withRuntimeDefaults). Idempotent, so a door downstream of another may route again.
+export const routeTurn = async <T extends AgentTurn>(services: Services, sent: T) => withRuntimeDefaults(await withRoleModel(services, await withGivenRole(services, sent)));
 
 // The turn on the session its conversation continues, judged on the routing it was just given (sessionFor): a pinned model
 // can move a turn to another provider than the one its caller built it for, and the session minted elsewhere is no use there.

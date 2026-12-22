@@ -1,6 +1,6 @@
-<!-- The phones a reader manages or carries: one phone's rules, or the list to pick it from when there are several. -->
+<!-- The phones a reader manages or carries: one phone's rules, the list to pick it from when there are several, or the way in for the phone the page is open on (`/phones/connect`). -->
 <script setup lang="ts">
-import { Await, Notice, Page, PageHeader, Row, RowGroup, RowNote, SkeletonRows, StatusBadge } from "@intentic/ui";
+import { Await, Notice, Page, PageHeader, Row, RowGroup, RowNote, SkeletonRows, StatusBadge, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -8,6 +8,8 @@ import { useRoute } from "vue-router";
 import { here, page } from "../../lib/routes/links";
 import { holdingOf, holdingWords } from "../../models/phone-rules/holding";
 import { usePhones } from "../../models/phone-rules/usePhoneRules";
+import { useAccess } from "../../client/sandbox/access/useAccess";
+import ConnectThisPhone from "./ConnectThisPhone.vue";
 import PhonePage from "./PhonePage.vue";
 
 const t = useT();
@@ -19,6 +21,13 @@ const named = computed(() => {
     const phone = route.params[`phone`];
     return typeof phone === `string` && phone !== `` ? phone : undefined;
 });
+// Not a phone's card, unless somebody called one that.
+const CONNECT = `connect`;
+const connecting = computed(() => named.value === CONNECT && !phones.value.some((phone) => phone.phone === CONNECT));
+const { mobile } = useDevice();
+const { can } = useAccess();
+const mayConnect = computed(() => mobile.value && can(`capabilities.add`) && can(`peers.pairPhone`));
+
 // The one the address names, or the only one there is: a person with one phone never picks it from a list of one.
 const shown = computed(
     () =>
@@ -41,7 +50,8 @@ const rows = computed(() =>
 </script>
 
 <template>
-    <Await :of="loaded" :imprint="`phones.${named ?? ``}`">
+    <ConnectThisPhone v-if="connecting" />
+    <Await v-else :of="loaded" :imprint="`phones.${named ?? ``}`">
         <template #fallback>
             <Page>
                 <PageHeader title="" />
@@ -72,6 +82,9 @@ const rows = computed(() =>
                             <StatusBadge v-else size="xs" :variant="row.tone" :label="row.words" />
                         </template>
                     </Row>
+                </RouterLink>
+                <RouterLink v-if="mayConnect" :to="here(page.phones(CONNECT))" class="block">
+                    <Row interactive chevron icon="plus" :title="t(`phoneRules.connect.title`)" />
                 </RouterLink>
             </RowGroup>
         </Page>

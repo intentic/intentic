@@ -28,7 +28,7 @@ const { product, heading, hasCode, noCode, openLabel, downloadLabel, scheme } = 
                 <a id="pair-open" href={product.path} data-pair-scheme={scheme} class="btn btn-primary hidden">{openLabel}</a>
                 <!-- A button of its own, not a footnote link: most phones that land here have no app yet, and the label says what
                      it hands over (an Android .apk), since the file comes from a GitHub release page that does not. -->
-                <a href="/phone/apk" data-download-cta class="btn btn-secondary">{downloadLabel}</a>
+                <a href={scheme === "watch" ? "/watch/apk" : "/phone/apk"} data-download-cta class="btn btn-secondary">{downloadLabel}</a>
             </div>
             <p class="mt-6 max-w-copy text-sm text-muted"><slot /></p>
             </div>

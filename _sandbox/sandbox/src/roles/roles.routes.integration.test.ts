@@ -10,6 +10,7 @@ import { tempWorkspace } from "../harness/route-fakes.testing.js";
 import { services } from "../harness/route-services.testing.js";
 import { memoryRolesStore } from "../harness/route-stores.testing.js";
 import { memoryAutomationsStore } from "../automations/automations-slice.testing.js";
+import type { Member } from "../auth/auth.js";
 import type { AutomationRecord } from "../automations/automations-store.js";
 
 // Role kit routes over the real HTTP surface and a real temp workspace: files a loader we don't own reads, so what
@@ -17,9 +18,10 @@ import type { AutomationRecord } from "../automations/automations-store.js";
 
 const studio: Role = { id: "studio", label: "Studio", capabilities: [] };
 
-const withStore = (roles: Role[] = [studio], automations: AutomationRecord[] = []) => {
+const withStore = (roles: Role[] = [studio], automations: AutomationRecord[] = [], people: Member[] = []) => {
     const workspace = tempWorkspace([]);
-    const app = createApp(services({ workspace, roles: memoryRolesStore(roles), automations: memoryAutomationsStore(automations) }));
+    const members = { ...services().members, list: async () => people };
+    const app = createApp(services({ workspace, roles: memoryRolesStore(roles), automations: memoryAutomationsStore(automations), members }));
     return { client: clientFor(app), root: workspace.root };
 };
 
@@ -113,6 +115,12 @@ test("a sender rule wearing a role keeps it too", async () => {
     const { client } = withStore([studio], [nightly({ senders })]);
 
     expect(await errorCode(client.roles.remove({ id: "studio" }))).toBe("CONFLICT");
+});
+
+test("a role a person's assistant was given is not removed, and the refusal names the person", async () => {
+    const { client } = withStore([studio], [], [{ email: "bo@example.com", tier: "guest", agents: "home", assistants: ["studio"] }]);
+
+    await expect(client.roles.remove({ id: "studio" })).rejects.toThrow(/still worn by the assistant of bo@example.com/);
 });
 
 test("the built-ins can be neither removed nor taken by a card", async () => {

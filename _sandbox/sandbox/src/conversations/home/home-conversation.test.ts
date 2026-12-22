@@ -37,8 +37,12 @@ test("a later turn latches nothing again", () => {
     expect(homeOpening(opened, as("ada@example.com", "maintainer"), { conversationId: ADA, isolated: true })).toEqual({});
 });
 
-test("nobody speaks into somebody else's home, the sandbox's owner included", () => {
-    expect(() => homeOpening(services(), as("own@example.com", "owner"), { conversationId: ADA, isolated: true })).toThrow(/not your assistant/);
+test("nobody opens somebody else's home; once its person has, whoever manages the sandbox may speak in it", () => {
+    expect(() => homeOpening(services(), as("own@example.com", "owner"), { conversationId: ADA, isolated: true })).toThrow(/only they can open it/);
+    expect(() => homeOpening(services(), as("bob@example.com", "collaborator"), { conversationId: ADA, isolated: true })).toThrow(/not your assistant/);
+    const opened = services({ [ADA]: unstubbed<PersistedAgent>("entry", {}) });
+    expect(homeOpening(opened, as("own@example.com", "owner"), { conversationId: ADA })).toEqual({});
+    expect(() => homeOpening(opened, as("bob@example.com", "collaborator"), { conversationId: ADA })).toThrow(/not your assistant/);
 });
 
 test("it opens on a copy of its own, never the shared tree", () => {

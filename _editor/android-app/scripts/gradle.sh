@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the pinned Gradle for this project, downloading it once into a cache and checking its digest first.
 #
-#   bash _editor/android-app/scripts/gradle.sh :app:testDebugUnitTest :app:assembleRelease
+#   bash _editor/android-app/scripts/gradle.sh :app:testPlayDebugUnitTest :app:assemblePlayRelease
 #
 # Same pin as _devices/android/scripts/gradle.sh, so one cached Gradle serves both. There is no Gradle wrapper in the
 # repository: its jar is a binary nobody reviews. The version and digest below are the wrapper's whole job, written

@@ -361,7 +361,7 @@ pub struct AgentNotice {
 /// `sent` on each of these is the whole prompt the model received, disclosed under the row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WatchWake {
-    /// met, timeout, restart-expired, broken.
+    /// met, timeout, restart-expired, broken, due.
     pub outcome: String,
     pub note: String,
     /// Already worded (`43m`).

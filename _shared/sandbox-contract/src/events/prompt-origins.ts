@@ -4,13 +4,15 @@ import { z } from "zod";
 // agent that woke it, and the file a person was looking at when they wrote it. Re-exported by transcript.ts.
 
 // Every ending that wakes a conversation off a condition watch; composing and parsing the wake is watch-wake.ts.
-export const WatchOutcomeSchema = z.enum(["met", "timeout", "restart-expired", "broken"]);
+export const WatchOutcomeSchema = z.enum(["met", "timeout", "restart-expired", "broken", "due"]);
 export type WatchOutcome = z.infer<typeof WatchOutcomeSchema>;
 
 // A condition watch waking the conversation, as the row carries it. The wake arrives as an ordinary turn prompt that
 // nobody typed, so the row keeps that prompt verbatim rather than a summary of it.
 export const TranscriptWatchWakeSchema = z.object({
-    outcome: WatchOutcomeSchema.describe("How the watch ended: the condition held, the deadline passed, or a restart cut it short."),
+    outcome: WatchOutcomeSchema.describe(
+        "How the watch ended: the condition held, the deadline passed, a restart cut it short, its check could not run any more, or a time the agent set itself came (`due`).",
+    ),
     note: z.string().describe("The agent's own line on what it was waiting for."),
     elapsed: z
         .string()

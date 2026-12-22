@@ -3,7 +3,7 @@ import type { HomeConversation } from "@intentic/sandbox-contract/schemas/agents
 import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import { framedSummary } from "../../auth/fleet-scope.js";
-import { landsHereFor } from "../../auth/operator.js";
+import { landsHereFor, operatorHere } from "../../auth/operator.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { boardCard } from "../registry/board-card.js";
@@ -14,8 +14,10 @@ import { boardCard } from "../registry/board-card.js";
 // and commits by itself when its turn ends, so its owner never reviews anything. What that rests on, kept here:
 //
 // - Whose it is comes from the verified caller, never from a body. The id is derived from the email, so a client may
-//   compute it, but only its owner may speak into it; the sandbox's owner may read it unless it is private
-//   (auth/fleet-scope.ts visibleTo, conversations/seal/).
+//   compute it, but only its owner opens it; the sandbox's owner may read it unless it is private
+//   (auth/fleet-scope.ts visibleTo, conversations/seal/), and speak in one they may read. The agent is told whose words
+//   each message is (agent/context/speaker-note.ts).
+// - One whose role whoever manages the sandbox gave it is theirs to set up rather than its person's (home-role.ts).
 // - Its opening latches `home` (agents-store.ts Identity). Whether its work lands by itself is its owner's own authority to
 //   land (sandbox-contract `landsHere`), read again at every land (`homeOwnerLands`), so a re-grade moves the next land
 //   rather than the one after a new home: the authority it gets is its owner's, never more and never staler. A
@@ -28,7 +30,8 @@ import { boardCard } from "../registry/board-card.js";
 export const LOOPBACK_OWNER = "owner@loopback";
 
 const NOT_A_PERSON = "Your assistant is a person's own: sign in as a member to open yours.";
-const NOT_YOURS = "That is not your assistant: every member has their own, and only its owner speaks into it.";
+const NOT_YOURS = "That is not your assistant: every member has their own.";
+const NOT_OPENED = "They have not written to their assistant yet, and only they can open it: you can write here once they have.";
 const ONLY_HOME = "Your access here is your assistant: speak to it, and it starts and lands the rest.";
 const NOT_ISOLATED =
     "A home conversation works in a copy of its own, where the work its subagents finish gathers before it lands: open it with `isolated`.";
@@ -51,8 +54,8 @@ export interface HomeOpening {
 }
 
 /**
- * Refuses a turn into somebody else's home conversation, or one opening it on the shared tree, and says what the turn
- * that opens the caller's own latches: that it is a home, and, for an owner who may merge here, that its work lands.
+ * Refuses a turn into somebody else's home conversation, except from whoever manages the sandbox into one its person has
+ * opened, or one opening it on the shared tree, and says what the turn that opens the caller's own latches: that it is a home, and, for an owner who may merge here, that its work lands.
  */
 export const homeOpening = (
     services: Pick<Services, "auth" | "agents">,
@@ -62,10 +65,15 @@ export const homeOpening = (
     if (!isHomeConversationId(turn.conversationId)) {
         return {};
     }
+    const opened = services.agents.entry(turn.conversationId) !== undefined;
     if (turn.conversationId !== homeIdOf(services, context)) {
-        throw new ORPCError("FORBIDDEN", { message: NOT_YOURS });
+        // Whether they are shown it at all, and it is not private, is the door's to have asked (fleet-scope.ts).
+        if (operatorHere(services, context) && opened) {
+            return {};
+        }
+        throw new ORPCError("FORBIDDEN", { message: operatorHere(services, context) ? NOT_OPENED : NOT_YOURS });
     }
-    if (services.agents.entry(turn.conversationId) !== undefined) {
+    if (opened) {
         return {};
     }
     if (turn.isolated !== true) {

@@ -3,18 +3,11 @@ package dev.intentic.device
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
-import android.widget.LinearLayout
 import androidx.core.app.NotificationCompat
-import dev.intentic.device.rules.PhoneRules
-import dev.intentic.device.tools.ScreenPort
-import dev.intentic.device.tools.Tool
-import dev.intentic.device.tools.ToolDeps
-import dev.intentic.device.ui.Ui
 
 /**
- * What the app carrying this library tells it about itself. Two apps carry it: Intentic Device (`_devices/android/app`,
- * downloaded from intentic.dev or from the store) and the editor's own app (`_editor/android-app`, from the store). The
- * phone's side of the sandbox (the wire, the gate, the tools, pairing, the screens) is the same code in both; what differs
+ * What the app carrying this library tells it about itself. Two apps carry it: Intentic Device (`_devices/android/app`)
+ * and the editor's own app (`_editor/android-app`), each downloaded from intentic.dev or from the store. The phone's side of the sandbox (the wire, the gate, the tools, pairing, the screens) is the same code in both; what differs
  * is said here.
  */
 interface DeviceHost {
@@ -30,29 +23,11 @@ interface DeviceHost {
     /** `facts.build`: "direct" (downloaded from intentic.dev, can touch and type) or "play" (from the store, cannot). */
     val build: String
 
-    /** Tool families this build answers beyond the common ones (`facts.features`). */
-    val features: List<String> get() = emptyList()
+    /** Touch, rules and the updater, in a build that carries them; [DeviceControl.None] in one that does not. */
+    val control: DeviceControl get() = DeviceControl.None
 
-    /**
-     * The rules this phone holds its apps to by itself, or null in a build that cannot: the store builds carry no
-     * accessibility service, so they list no `rules` feature and answer neither `setRules` nor `signals`.
-     */
-    val rules: PhoneRules? get() = null
-
-    /** The self-updater the About row shows, or null when a store updates the app. */
-    val updates: Updates? get() = null
-
-    /** Tools added to the common ones (the direct build's touch tools). */
-    fun tools(deps: ToolDeps): List<Tool> = emptyList()
-
-    /** Whether an accessibility service of this app is bound now (`facts.access.accessibility`). */
-    fun accessibilityBound(): Boolean = false
-
-    /** How screenshots are taken, given the screen-sharing session the person approves. */
-    fun screen(projection: ScreenPort): ScreenPort = projection
-
-    /** Rows this app adds to "Access on this phone". */
-    fun accessRows(activity: Activity, ui: Ui, content: LinearLayout) = Unit
+    /** Where a build that updates itself asks for a newer one: the address of its release manifest. Null when a store updates it. */
+    val updateManifest: String? get() = null
 
     /**
      * The token the sandbox wakes this phone with through the platform's push relay (`facts.wake.fcm`), or null when this

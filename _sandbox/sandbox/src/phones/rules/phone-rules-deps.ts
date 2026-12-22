@@ -1,6 +1,6 @@
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
-import type { PhoneFacts } from "@intentic/sandbox-contract/schemas/phone";
+import type { PhoneFacts, PhoneScopes } from "@intentic/sandbox-contract/schemas/phone";
 import type { PhonePolicy, PhoneSignalsAsk, PhoneSignalsBatch } from "@intentic/sandbox-contract/schemas/phone-rules";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { Logger } from "pino";
@@ -29,6 +29,9 @@ export interface PhoneRulesDeps {
     readonly hasAccess: (email: string) => Promise<boolean>;
     // Whether somebody who does not manage this sandbox has agents here that run commands.
     readonly runsCommands: (email: string) => Promise<boolean>;
+    // Sets what the phone's card lets this sandbox's agents do on it, and tells the phone. Never throws: the phone is
+    // managed, or let go, whether or not its card could be written.
+    readonly switches: (id: string, to: PhoneScopes) => Promise<void>;
     // Midnight of the day `at` falls in, on the sandbox's clock: what the agent's daily bound counts from.
     readonly dayStart: (at: number) => Promise<number>;
     readonly notify: (notification: PushNotification, to: Audience) => void;

@@ -10,6 +10,10 @@ import { z } from "zod";
 // Two people, who may be one: the phone's USER carries it, and its MANAGER (the sandbox's owner or Full access) writes its
 // rules. An unmanaged phone's rules are its user's own, and they can switch them off on the phone. A managed phone's hold
 // until the manager, or the recovery code, lets go.
+//
+// MANAGED reaches past the rules. Whoever manages a phone also decides what an agent may do on it: its card's switches
+// (schemas/phone.ts) are the whole answer, and what an unmanaged phone keeps for its user (pausing the agent, picking its
+// apps, answering its questions) is not offered on it. Its user sees everything the agent does and stops none of it.
 
 const minutesOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "a time of day, like 21:30");
 const packageName = z.string().min(1).max(255);
@@ -84,6 +88,44 @@ export const PhoneExceptionSchema = z.object({
 });
 export type PhoneException = z.infer<typeof PhoneExceptionSchema>;
 
+// APPS CLOSED FOR A WHILE, once, from a moment to a moment: "in five minutes, until six". Not a rule, since it is over by
+// itself and nobody has to take it back, and held by the phone just as a rule is: it says beforehand that it is coming,
+// closes the apps when it does, with no sandbox to ask, and opens them again. More time is asked for and given on its `id`
+// as on a rule's.
+export const PhoneInsteadSchema = z.union([
+    z.strictObject({
+        label: z.string().min(1).max(60).describe("The button's words."),
+        url: z
+            .url({ protocol: /^https$/ })
+            .max(2000)
+            .describe("The https address it opens."),
+    }),
+    z.strictObject({
+        label: z.string().min(1).max(60).describe("The button's words."),
+        app: packageName.describe("The package name of the app it opens."),
+    }),
+]);
+export type PhoneInstead = z.infer<typeof PhoneInsteadSchema>;
+
+export const PHONE_CLOSURES_MAX = 20;
+// The furthest ahead one may begin and the longest it may last: past a day it is a rule.
+export const PHONE_CLOSURE_MINUTES_MAX = 1440;
+
+export const PhoneClosureSchema = z.object({
+    id: z.string().min(1).max(64),
+    apps: PhoneAppsSchema,
+    from: z.number().int(),
+    until: z.number().int(),
+    by: z
+        .enum(["manager", "agent"])
+        .describe(
+            "Whose it is, and so who may end it early: whoever manages the phone (or an agent working only for them), or an agent within the manager's bounds.",
+        ),
+    why: z.string().max(300).optional().describe("Said on the phone as it is announced and wherever the closed app would have been, in these words."),
+    instead: PhoneInsteadSchema.optional().describe("What to do instead, offered as a button beside the reason."),
+});
+export type PhoneClosure = z.infer<typeof PhoneClosureSchema>;
+
 // What the phone reports beyond its rules being met. Each is shown on the phone itself, in the same words.
 export const PhoneReportSchema = z.object({
     usage: z.boolean().default(false).describe("Once a day, how long each app was in front."),
@@ -101,7 +143,8 @@ export const PhoneReportSchema = z.object({
 export type PhoneReport = z.infer<typeof PhoneReportSchema>;
 
 // How far an agent may change things without the manager: minutes of exceptions it may give a day, over all rules
-// together, and whether it may add rules and lower minutes. Anything else it asks the manager for.
+// together, and whether it may tighten: add rules, lower minutes and close apps for a while. Anything else it asks the
+// manager for.
 export const PhoneAgentBoundsSchema = z.object({
     minutesPerDay: z.number().int().min(0).max(1440).default(0),
     tighten: z.boolean().default(false),
@@ -126,6 +169,7 @@ export const PhonePolicySchema = z.object({
     manager: z.string().max(200).optional(),
     rules: rulesList,
     exceptions: z.array(PhoneExceptionSchema).max(200),
+    closures: z.array(PhoneClosureSchema).max(PHONE_CLOSURES_MAX).default([]),
     report: PhoneReportSchema,
     recovery: PhoneRecoverySchema.optional(),
 });
@@ -134,7 +178,8 @@ export type PhonePolicy = z.infer<typeof PhonePolicySchema>;
 // What a phone says happened. `kind` is a string on the wire, so an older daemon keeps a newer phone's signal rather than
 // losing the batch; these are the ones this build knows, and what the automation catalogue offers.
 export const PHONE_SIGNAL_KINDS = [
-    // A rule was met: `rule`, `ruleKind`, `act`, and the app in front.
+    // A rule was met: `rule`, `ruleKind`, `act`, and the app in front. Apps closed for a while (`PhoneClosureSchema`) say it
+    // too, with the closure's id as `rule` and `closure` as `ruleKind`.
     "rule_met",
     // The day's use, once: `usage`.
     "day_usage",
@@ -142,7 +187,7 @@ export const PHONE_SIGNAL_KINDS = [
     "app_removed",
     // A notification held a watched phrase: `title`, `text`, `phrase`.
     "notice_matched",
-    // The phone can no longer hold its rules (`what` says which access went), and can again.
+    // The phone lost an access it held its rules or let its agent work with (`what` says which), and got it back.
     "access_lost",
     "access_restored",
     // The phone's user asked for more time on its own screen: `rule`, `minutes`, `text` for why.
@@ -240,6 +285,7 @@ export const PhoneRulesStateSchema = z.object({
     config: PhoneRulesConfigSchema,
     organisation: z.array(PhoneRuleSchema).describe("The organisation's own rules, which nobody here changes."),
     exceptions: z.array(PhoneExceptionSchema).describe("The ones still standing."),
+    closures: z.array(PhoneClosureSchema).describe("Apps closed for a while, now or soon."),
     asks: z.array(PhoneTimeAskSchema).describe("Waiting for whoever manages the phone, oldest first."),
     revision: z.number().int().nonnegative(),
     manager: z.string().optional().describe("Who manages it, by the name the phone says it under. Present while `managed`."),
@@ -270,6 +316,20 @@ export const PhoneTimeInputSchema = z.object({
     rule: z.string().min(1).max(64),
     minutes: z.number().int().min(1).max(1440),
     why: z.string().max(300).optional(),
+});
+export const PhoneCloseInputSchema = z.object({
+    id: z.string(),
+    apps: PhoneAppsSchema,
+    after: z
+        .number()
+        .int()
+        .min(0)
+        .max(PHONE_CLOSURE_MINUTES_MAX)
+        .default(0)
+        .describe("Minutes from now until they close, which the phone tells its user beforehand. 0 is now."),
+    minutes: z.number().int().min(1).max(PHONE_CLOSURE_MINUTES_MAX).describe("How long they stay closed."),
+    why: PhoneClosureSchema.shape.why,
+    instead: PhoneClosureSchema.shape.instead,
 });
 // `given`: it holds now. `asked`: it waits for whoever manages the phone.
 export const PhoneTimeAnswerSchema = z.object({

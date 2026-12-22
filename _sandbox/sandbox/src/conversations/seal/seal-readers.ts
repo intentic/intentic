@@ -1,4 +1,5 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { assistantRoleOf } from "@intentic/sandbox-contract/schemas/members";
 import { SEAL_OPEN_HOURS, type Seal, type SealAnswer, type SealSet } from "@intentic/sandbox-contract/schemas/seal";
 import { ORPCError } from "@orpc/server";
 import type { Caller } from "../../auth/auth.js";
@@ -43,6 +44,10 @@ export const setPrivate = async (kit: SealKit, caller: Caller, input: SealSet): 
         kit.record(caller, "seal.share", root.id);
         kit.replaceShells();
         return kit.framed(caller, await writeFamilySeal(kit.services, root.id, undefined));
+    }
+    // Whoever gave this person's assistant its role reads what is said to it: that is what was set up (`assistantRoleOf`).
+    if (root.seal === undefined && assistantRoleOf(caller) !== undefined) {
+        throw new ORPCError("FORBIDDEN", { message: "your assistant was set up by whoever manages this sandbox, who reads this conversation too" });
     }
     if (root.seal === undefined && (await kit.bindingHouse()).mode === "everyone") {
         throw new ORPCError("FORBIDDEN", { message: "the house rule here keeps every conversation readable by everyone who can see it" });

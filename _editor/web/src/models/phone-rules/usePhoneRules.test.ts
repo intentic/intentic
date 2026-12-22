@@ -17,6 +17,7 @@ const state = (revision: number, config: PhoneRulesConfig): PhoneRulesState => (
     config,
     organisation: [],
     exceptions: [],
+    closures: [],
     asks: [],
     revision,
     givenToday: 0,

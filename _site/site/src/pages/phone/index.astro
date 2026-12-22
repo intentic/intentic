@@ -8,8 +8,8 @@ import Point from "../../components/Point.astro";
 import PageHero from "../../components/content/PageHero.astro";
 import Tip from "../../components/kit/Tip.astro";
 
-/* INTENTIC DEVICE: the Android app that lets the agent in your sandbox work on your own phone. Where the Android
-   phone card's install link and its QR code's fallback both lead. */
+/* INTENTIC FOR ANDROID: the chat app with Intentic Device inside it, which lets the agent in your sandbox work on your
+   own phone. Where the Android phone card's install link and its QR code's fallback both lead. */
 
 const reach = [
     { glyph: "screen", label: "Screen" },
@@ -19,7 +19,6 @@ const reach = [
 ] as const;
 
 const steps = [
-    { title: "Add your phone in the sandbox", line: "In Capabilities, choose what the agent may do." },
     {
         title: "Install the app",
         line: "Allow installs from your browser once.",
@@ -28,7 +27,15 @@ const steps = [
             body: "Before you turn on the app's accessibility service, open its info screen and choose Allow restricted settings. The app walks you through it.",
         },
     },
-    { title: "Scan the code", line: "Use the phone's camera, then confirm the sandbox." },
+    { title: "Sign in", line: "With the account you use at your desk." },
+    {
+        title: "Open Agent on this phone",
+        line: "It is in the app's menu. Connect, then allow what the agent may use.",
+        tip: {
+            title: "Without signing in",
+            body: "Add an Android phone in the sandbox's Capabilities, then scan the code it shows with the phone's camera.",
+        },
+    },
 ];
 
 const promises = [
@@ -39,13 +46,13 @@ const promises = [
 ];
 ---
 
-<BaseLayout breadcrumbs={[{ name: "Intentic Device", path: "/phone/" }]}>
+<BaseLayout breadcrumbs={[{ name: "intentic for Android", path: "/phone/" }]}>
     <Nav />
     <main class="flex-1">
         <PageHero
-            eyebrow="Intentic Device"
+            eyebrow="intentic for Android"
             heading="Let your agent work on your phone"
-            sub="Intentic Device connects your Android phone to your sandbox, the way a connected PC does."
+            sub="Chat with your agents in the intentic app, and let them use the phone."
         >
             <DeviceReach items={[...reach]} class="mt-6" />
 
@@ -57,11 +64,15 @@ const promises = [
                         trigger="term"
                         term="Why not Google Play?"
                         title="Google Play"
-                        body="Tapping and typing in other apps uses Android's accessibility service, and Google Play does not allow an AI agent to act through it."
+                        body="Tapping and typing in other apps uses Android's accessibility service, and Google Play does not allow an AI agent to act through it. The app there only chats."
                         where="/phone/ Google Play"
                     />
                 </span>
             </div>
+
+            <p class="mt-4 text-sm text-subtle">
+                Have the app from Google Play? Add <a href="/phone/device/apk" data-download-cta class="text-link hover:underline">Intentic Device</a> beside it.
+            </p>
 
             <SetupSteps steps={steps} />
         </PageHero>

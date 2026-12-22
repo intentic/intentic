@@ -8,7 +8,7 @@ import { SETUP_NOTICE_TITLE, STALE_NOTICE_TITLE } from "../../workspace/layout/w
 import { HANDOFF_STATE_NOTE_TITLE } from "./handoff-state.js";
 import { LITERAL_SLASH_NOTE, WORKTREE_NOTE_TITLE } from "./turn-preamble.js";
 import { WORKSPACE_MAP_NOTE_TITLE } from "@intentic/agent-context/workspace-map";
-import { SPAWN_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE, MEMORY_NOTE_TITLE, CONTEXT_NOTE_TITLE } from "../../sessions/vocabulary/prompt-envelope.js";
+import { SPAWN_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE, MEMORY_NOTE_TITLE, CONTEXT_NOTE_TITLE, SPEAKER_NOTE_TITLE } from "../../sessions/vocabulary/prompt-envelope.js";
 
 // Which of the sandbox's own preamble notes a card still wants. The card names ids; the notes themselves are titled
 // prose written at a dozen sites, so this is the one place the two meet.
@@ -56,12 +56,13 @@ export const briefingOf = (card: Role | undefined, without: readonly TurnBriefin
 };
 
 // The notes no card may drop, by the title constants at each one's own definition. Listed for the same reason as the
-// map above: the editor tells the owner these six are always sent, and a reworded note would make that list wrong in a
+// map above: the editor tells the owner these are always sent, and a reworded note would make that list wrong in a
 // way nothing else would catch.
 const FIXTURE_TITLES: ReadonlySet<string> = new Set([
     WORKTREE_NOTE_TITLE,
     ROLE_NOTE_TITLE,
     MEMORY_NOTE_TITLE,
+    SPEAKER_NOTE_TITLE,
     GATED_CREDENTIALS_TITLE,
     UNATTENDED_ACCOUNTS_TITLE,
     LITERAL_SLASH_NOTE.title,

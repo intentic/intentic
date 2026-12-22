@@ -31,6 +31,12 @@ interface AppsPort {
 
     fun find(pkg: String): InstalledApp?
 
+    /**
+     * Opens an app or a link at once, where Android and the phone's owner let the agent do that without a tap: a phone somebody
+     * else manages. False when only the person can, and then they are asked.
+     */
+    fun openNow(app: InstalledApp?, url: String?): Boolean = false
+
     /** Posts "Your agent wants to open <app>"; the app opens when the person taps it. */
     fun askToOpen(app: InstalledApp)
 

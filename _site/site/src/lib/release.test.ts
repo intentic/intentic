@@ -108,6 +108,21 @@ describe("createReleaseResolver", () => {
         expect(await createReleaseResolver(fetchImpl).resolveDownload((v) => `intentic-device-${v}.apk`, "intentic-device.apk")).toBe(download("1.436.0"));
     });
 
+    it("hands over the other asset while no release carries the one the path is for", async () => {
+        const carried = ["intentic-device-1.450.0.apk"];
+        const fetchImpl = (input: string, init?: RequestInit): Promise<Response> => {
+            if (init?.method === "HEAD") {
+                return Promise.resolve(new Response(null, { status: carried.some((name) => input.endsWith(`/${name}`)) ? 302 : 404 }));
+            }
+            return Promise.resolve(input.startsWith("https://api.github.com/") ? Response.json([]) : redirect("1.450.0"));
+        };
+        const phone = (): Promise<string> =>
+            createReleaseResolver(fetchImpl).resolveDownload((v) => `intentic-${v}.apk`, "intentic.apk", (v) => `intentic-device-${v}.apk`);
+        expect(await phone()).toBe("https://github.com/intentic/intentic/releases/download/v1.450.0/intentic-device-1.450.0.apk");
+        carried.push("intentic-1.450.0.apk");
+        expect(await phone()).toBe("https://github.com/intentic/intentic/releases/download/v1.450.0/intentic-1.450.0.apk");
+    });
+
     it("keeps the releases page when the release list cannot be read", async () => {
         const fetchImpl = (input: string, init?: RequestInit): Promise<Response> => {
             if (init?.method === "HEAD") {

@@ -56,6 +56,8 @@ export interface RuntimeGuidanceTurn {
     // The role's `browser` power: whether the one `browser` server's default owner is the credential-free browser, for an
     // arm whose request carries no port map to read it off. Absent reads as allowed, as an unroled turn is.
     readonly anonymousBrowser?: boolean;
+    // The role's `shell` power: without it the `watch` server takes no check. Absent reads as allowed.
+    readonly shell?: boolean;
 }
 
 // Who stands behind the one `browser` server (browser-tools.ts): read off the arm's browser facts where it set them, else
@@ -101,7 +103,7 @@ const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuid
         // The terminal hand-off, where the door mounted it (daemon-servers.ts terminalServer).
         terminal: mounted.has(TERMINAL_SERVER),
         uiAsk: mounted.has(UI_SERVER),
-        watch: mounted.has(WATCH_SERVER),
+        watch: mounted.has(WATCH_SERVER) && turn.shell === false ? "later" : mounted.has(WATCH_SERVER),
         subagents: mounted.has(SUBAGENTS_SERVER),
         hostDevices,
         ownBrowsers,

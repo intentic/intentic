@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
+import { isBuiltInRole } from "@intentic/sandbox-contract/schemas/roles";
 import { HOME_NOTE_HEADER, HOME_NOTE_TITLE } from "../../sessions/vocabulary/prompt-envelope.js";
 import { statePath } from "../../state-paths.js";
 import { compactedSinceLastTurn, type PersistedAgent } from "../registry/agents-store.js";
@@ -52,15 +53,17 @@ export const readHomePolicy = async (root: string): Promise<string> => {
 
 /**
  * The note a home conversation's turn carries: on its opening turn, the one after a compaction, and any that opens a
- * fresh session (`fresh`, home-rollover.ts), whose history holds none of it; else nothing.
+ * fresh session (`fresh`, home-rollover.ts), whose history holds none of it; else nothing. Never on one wearing a role it
+ * was given (`role`, home-role.ts), which works by that role's prompt.
  */
 export const homeNoteIfDue = async (
     deps: { readonly workspace: { readonly root: string } },
     entry: Pick<PersistedAgent, "identity" | "compactedTurn"> | undefined,
     conversationTurns: number,
     fresh = false,
+    role?: string,
 ): Promise<TurnNote | undefined> => {
-    if (entry?.identity.home !== true || (conversationTurns > 0 && !fresh && !compactedSinceLastTurn(entry, conversationTurns))) {
+    if (entry?.identity.home !== true || (role !== undefined && !isBuiltInRole(role)) || (conversationTurns > 0 && !fresh && !compactedSinceLastTurn(entry, conversationTurns))) {
         return undefined;
     }
     return { title: HOME_NOTE_TITLE, text: `${HOME_NOTE_HEADER}\n\n${await readHomePolicy(deps.workspace.root)}` };

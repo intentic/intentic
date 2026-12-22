@@ -574,7 +574,9 @@
             "warned": "Warning",
             "yourDeletion": "Your deletion",
             "movedTo": "Moved to {account}",
-            "settingsRefused": "Settings refused"
+            "settingsRefused": "Settings refused",
+            "timeSet": "Time set",
+            "wakesIn": "Wakes in"
         },
         "agentsView": {
             "agentResolveConflict": "Have the agent resolve the conflict?",
@@ -3894,7 +3896,8 @@
                 "met": "{note} — the watch fired after {elapsed}.",
                 "timeout": "{note} — the watch gave up after {elapsed}.",
                 "broken": "{note} — the watch stopped after {elapsed}: its check can no longer run.",
-                "restartExpired": "{note} — the watch stopped when the sandbox restarted, after {elapsed}."
+                "restartExpired": "{note} — the watch stopped when the sandbox restarted, after {elapsed}.",
+                "due": "{note} — the time was up after {elapsed}."
             },
             "needWake": {
                 "met": "{title}: done, and the agent carries on.",
@@ -4028,7 +4031,8 @@
                     "tools": "tools",
                     "sandbox": "sandbox"
                 }
-            }
+            },
+            "timeSet": "Set for {after} from now: {note}"
         },
         "failure": {
             "trialSpent": "The free trial has ended. Connect your own plan to keep going.",
@@ -4113,7 +4117,8 @@
             "title": "Still running after the turn",
             "wakes": "This chat wakes by itself when these finish.",
             "wakesOnExit": "Wakes this chat when it exits · {elapsed}, gives up in {left}",
-            "watchLine": "Checks every {interval} · gives up in {left}"
+            "watchLine": "Checks every {interval} · gives up in {left}",
+            "timeLine": "Wakes this chat in {left}"
         },
         "chatMentionPopover": {
             "changeSetting": "Change a setting",
@@ -5345,7 +5350,8 @@
         },
         "noticeWatchStop": {
             "couldNotStop": "The watch could not be stopped.",
-            "staysPut": "This chat won't wake itself"
+            "staysPut": "This chat won't wake itself",
+            "callOff": "Call it off"
         },
         "chatCapacityLane": {
             "inDayHours": "in 1d {hours}h",
@@ -5756,7 +5762,8 @@
             "given": "done",
             "declined": "declined",
             "showDetails": "Show details",
-            "hideDetails": "Hide details"
+            "hideDetails": "Hide details",
+            "timeUp": "time is up"
         },
         "noticeArrival": {
             "reported": "{count} subagent reported | {count} subagents reported",
@@ -5956,7 +5963,8 @@
                 "openWithout": "Open without asking…",
                 "waitingSecond": "Waiting for a second person with Full access",
                 "approveAsk": "{name} asks to open {author}'s conversation without asking."
-            }
+            },
+            "guided": "Whoever manages this sandbox reads this too"
         },
         "wayOut": {
             "workspace": "This copy of the workspace can't be set up, so trying again here fails the same way.",
@@ -6183,7 +6191,8 @@
                 "agentsOff": "Agents off for you",
                 "notShared": "Not shared with you",
                 "org": "Managed by {org}",
-                "sealed": "Private"
+                "sealed": "Private",
+                "guided": "Set up for you"
             },
             "title": {
                 "owner": "Only the owner can open {place}",
@@ -6195,7 +6204,8 @@
                 "area": "This folder isn't shared with you",
                 "org": "{org} manages {place}",
                 "aiAccounts": "No AI account is shared with you",
-                "sealed": "{place} is private"
+                "sealed": "{place} is private",
+                "guided": "Whoever set up your assistant changes this"
             },
             "note": {
                 "owner": "You can look around. Only the owner can change things here.",
@@ -6209,13 +6219,15 @@
                 "aiAccounts": "You can follow along. Running a model needs an AI account shared with you.",
                 "sealed": "This conversation is private. Only its readers can read or write in it.",
                 "sealedUntil": "You can read this until {until}. Only its readers can write in it.",
-                "sealedUntilBy": "You can read this until {until}. Only {author}'s readers can write in it."
+                "sealedUntilBy": "You can read this until {until}. Only {author}'s readers can write in it.",
+                "guided": "Your assistant was set up for you. Whoever set it up changes this."
             },
             "line": {
                 "ask": "Ask the owner for access. It opens here as soon as they grant it.",
                 "asked": "You asked the owner for access. It opens here as soon as they grant it.",
                 "org": "Changes here go through your organisation's admin.",
-                "sealed": "Ask its author to show it to you."
+                "sealed": "Ask its author to show it to you.",
+                "guided": "Ask whoever manages this sandbox."
             },
             "ask": "Ask for access",
             "asked": "Asked",
@@ -14474,6 +14486,15 @@
             "down": "down",
             "machineOff": "asleep, its machine is off",
             "heard": "last heard {ago}"
+        },
+        "assistantRole": {
+            "title": "Their assistant",
+            "own": "One of their own",
+            "create": "New guide",
+            "edit": "Edit role",
+            "guide": "Guide",
+            "guideBrief": "Looks after one person, on behalf of whoever manages this sandbox.",
+            "createFailed": "Couldn't set up the guide"
         }
     },
     "settings": {
@@ -18080,7 +18101,9 @@
             "answerFailed": "The request was not answered",
             "endTimeFailed": "The time was not taken back",
             "timeFailed": "The time was not sent",
-            "recoveryFailed": "The recovery code could not be read"
+            "recoveryFailed": "The recovery code could not be read",
+            "closeFailed": "The apps were not closed",
+            "openFailed": "The apps were not opened"
         },
         "holding": {
             "held": "Holding its rules",
@@ -18088,9 +18111,9 @@
             "basicDetail": "Can be switched off in Android’s settings",
             "idle": "Nothing to hold",
             "off": "Not holding its rules",
-            "offDetail": "Intentic Device is switched off in Accessibility, in the phone’s settings",
+            "offDetail": "The Intentic app is switched off in Accessibility, in the phone’s settings",
             "pending": "Waiting for a yes on the phone",
-            "pendingDetail": "Accept it in Intentic Device. Until then its rules can be switched off there.",
+            "pendingDetail": "Accept it on the phone. Until then its rules can be switched off there.",
             "declined": "Management was declined on the phone",
             "declinedDetail": "Its rules can be switched off there",
             "silent": "Not heard from for over a day",
@@ -18101,7 +18124,7 @@
             "unheardDetail": "Its rules are sent when it connects",
             "unsupported": "The app on this phone cannot hold rules",
             "unsupportedStore": "It came from Google Play. The one from intentic.dev can.",
-            "unsupportedOld": "Update Intentic Device on the phone, or install it from intentic.dev",
+            "unsupportedOld": "Update the Intentic app on the phone, or install it from intentic.dev",
             "unsent": "The last change has not reached the phone",
             "heard": "Heard {ago}"
         },
@@ -18231,20 +18254,22 @@
             "managed": "Managed",
             "notManaged": "Not managed",
             "managedBy": "Managed by {manager}",
-            "managedUser": "The rules hold until whoever manages it lets go",
-            "notManagedUser": "You can switch the rules off in Intentic Device",
+            "managedUser": "The rules hold and agents can use every app on it, until whoever manages it lets go",
+            "notManagedUser": "You can switch the rules off on the phone",
             "accepted": "Accepted on the phone",
             "pending": "Waiting for a yes on the phone",
             "declined": "Declined on the phone",
             "start": "Manage this phone?",
-            "startMeans": "The phone asks its user for a yes. From then on the rules hold until you let go, or the recovery code is typed on it.",
+            "startMeans": "The phone asks its user for a yes. From then on the rules hold, agents can use every app on it and its user can pause neither, until you let go or the recovery code is typed on it.",
             "startConfirm": "Ask on the phone",
             "letGo": "Let this phone go?",
             "letGoMeans": "Its rules stay, and its user can switch them off.",
             "letGoConfirm": "Let go",
             "code": "Recovery code",
             "codeUse": "Lets the phone go when typed on it",
-            "show": "Show"
+            "show": "Show",
+            "kept": "{person}’s agents can’t use this phone.",
+            "letReach": "Let them"
         },
         "timeline": {
             "title": "Reported",
@@ -18266,7 +18291,9 @@
             "access": {
                 "watching": "Hearing which app is in front",
                 "closing": "Closing apps",
-                "notices": "Reading notifications"
+                "notices": "Reading notifications",
+                "touching": "Touching and typing",
+                "notifying": "Showing notifications"
             },
             "timeAsked": "Asked for {time} more",
             "managementAccepted": "Management accepted",
@@ -18296,6 +18323,38 @@
             "asks": "{count} request waiting | {count} requests waiting",
             "yours": "Your phone",
             "yoursUntil": "Your phone, more time until {until}"
+        },
+        "closures": {
+            "title": "Closed for a while",
+            "start": "Close apps",
+            "new": "Close apps for a while",
+            "begins": "Closes",
+            "now": "Now",
+            "in": "In {time}",
+            "lasts": "For",
+            "why": "Why",
+            "close": "Close",
+            "open": "Open now",
+            "until": "Until {until}, {left} left",
+            "soon": "{from}–{until}, in {wait}",
+            "by": "By {manager}",
+            "byAgent": "By an agent",
+            "byManager": "By its manager"
+        },
+        "connect": {
+            "title": "Connect this phone",
+            "name": "Name",
+            "defaultName": "Phone",
+            "press": "Connect",
+            "open": "Answer in the app",
+            "getApp": "Get the app",
+            "failed": "Couldn’t connect this phone",
+            "elsewhere": "Add an Android phone",
+            "notYours": "Someone with Full access to {sandbox} connects phones. They open Connections, add an Android phone, and you scan its code with this phone’s camera."
+        },
+        "signedIn": {
+            "title": "This phone stays signed in",
+            "note": "{manager} manages it and reaches it through this app. They can release it from their sandbox, and anyone with its recovery code can release it here."
         }
     }
 }

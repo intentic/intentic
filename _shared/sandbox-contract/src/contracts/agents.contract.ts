@@ -90,7 +90,7 @@ export const agentsContract = {
             description:
                 "Deletes every message of your home conversation and the saved points to go back to, and makes your next message open a fresh session that knows only the work it has in hand: its subagents and what they hold. Nothing it already landed or committed is touched, and neither are its subagents. Refused while it is working.",
         })
-        .meta({ floor: "collaborator", guest: true })
+        .meta({ floor: "collaborator", guest: true, guided: false })
         .output(z.object({ dropped: z.number().describe("How many messages were deleted.") })),
     archived: procedure
         .route({
@@ -523,7 +523,7 @@ export const agentsContract = {
             description:
                 "Sets how much of this conversation's news reaches your devices, your browser tab and the app's sounds: every finished turn and every card, only the cards that wait on you, or nothing. Clearing it goes back to the default, which is everything for a conversation you took part in and nothing for one you did not. Only you see your answer.",
         })
-        .meta({ floor: "viewer", guest: true })
+        .meta({ floor: "viewer", guest: true, guided: false })
         .input(AgentNotifySchema)
         .output(AgentSummarySchema),
     discard: procedure
@@ -568,7 +568,7 @@ export const agentsContract = {
             description:
                 "The gentle counterpart to discarding. Commits whatever the conversation still has in progress onto its own branch, releases its working copy, and keeps the entry and the record. Its scratch is not committed and goes with the copy. It leaves the live fleet and joins the archive. Refused for a conversation that is running, except one somebody already stopped: that is archived once the stop has finished, and reported in `failed` if it is still stopping half a minute later.",
         })
-        .meta({ floor: "collaborator", guest: true })
+        .meta({ floor: "collaborator", guest: true, guided: false })
         .input(AgentIdsSchema)
         .output(AgentsArchivedSchema),
     unarchive: procedure

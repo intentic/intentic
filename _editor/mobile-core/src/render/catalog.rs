@@ -643,6 +643,15 @@ pub const CHAT_SANDBOX_NOTICE_WATCHING: Word = Word([
     &[&[T("Wypatruje: "), N("note"), T(", sprawdza co "), N("every"), T(".")]],
 ]);
 
+/// `chat.sandboxNotice.timeSet`
+pub const CHAT_SANDBOX_NOTICE_TIME_SET: Word = Word([
+    &[&[T("Set for "), N("after"), T(" from now: "), N("note")]],
+    &[&[T("Eingestellt in "), N("after"), T(": "), N("note")]],
+    &[&[T("Programado para dentro de "), N("after"), T(": "), N("note")]],
+    &[&[T("Prévu dans "), N("after"), T(" : "), N("note")]],
+    &[&[T("Ustawione za "), N("after"), T(": "), N("note")]],
+]);
+
 /// `chat.sandboxNotice.scheduledContinue`
 pub const CHAT_SANDBOX_NOTICE_SCHEDULED_CONTINUE: Word = Word([
     &[&[T("A Continue scheduled "), N("waited"), T(" ago went out by itself.")]],
@@ -1228,6 +1237,15 @@ pub const CHAT_SANDBOX_NOTICE_WATCH_WAKE_RESTART_EXPIRED: Word = Word([
     &[&[N("note"), T(" — obserwacja skończyła się przy restarcie sandboxa, po "), N("elapsed"), T(".")]],
 ]);
 
+/// `chat.sandboxNotice.watchWake.due`
+pub const CHAT_SANDBOX_NOTICE_WATCH_WAKE_DUE: Word = Word([
+    &[&[N("note"), T(" — the time was up after "), N("elapsed"), T(".")]],
+    &[&[N("note"), T(" — die Zeit war nach "), N("elapsed"), T(" um.")]],
+    &[&[N("note"), T(" — el tiempo se cumplió tras "), N("elapsed"), T(".")]],
+    &[&[N("note"), T(" — le temps était écoulé après "), N("elapsed"), T(".")]],
+    &[&[N("note"), T(" — czas minął po "), N("elapsed"), T(".")]],
+]);
+
 /// `chat.sandboxNotice.needWake.met`
 pub const CHAT_SANDBOX_NOTICE_NEED_WAKE_MET: Word = Word([
     &[&[N("title"), T(": done, and the agent carries on.")]],
@@ -1559,6 +1577,15 @@ pub const CHAT_NOTICE_PARTS_GAVE_UP: Word = Word([
     &[&[T("se rindió")]],
     &[&[T("abandonnée")]],
     &[&[T("poddał się")]],
+]);
+
+/// `chat.noticeParts.timeUp`
+pub const CHAT_NOTICE_PARTS_TIME_UP: Word = Word([
+    &[&[T("time is up")]],
+    &[&[T("Zeit ist um")]],
+    &[&[T("tiempo cumplido")]],
+    &[&[T("temps écoulé")]],
+    &[&[T("czas minął")]],
 ]);
 
 /// `chat.noticeParts.stopped`

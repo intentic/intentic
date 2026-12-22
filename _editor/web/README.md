@@ -787,7 +787,8 @@ flowchart LR
   for more time. `/s/<sandbox>/phones/<phone>` is reached from the phone's card in Connections and
   its row in Devices, and `/home/<sandbox>/phones` from the chat's status line at home and from the account menu, both
   drawn only for someone whose phone it is.
-  - The page answers in one order: holding or why not (`models/phone-rules/holding.ts`), requests, rules, what it
+  - The page answers in one order: holding or why not (`models/phone-rules/holding.ts`), requests, apps closed for a while
+    (`PhoneClosures.vue`, with a form to close some and the agent's own among them), rules, what it
     reports, what an agent may do by itself, whose phone it is, and what the phone reported, by day. A phone whose app
     cannot hold rules and has none shows only that.
   - Every rule is said by `models/phone-rules/phoneRuleWords.ts`, on the page, in the organisation's list and in an agent's
@@ -796,8 +797,16 @@ flowchart LR
   - A save carries the `revision` it was made on. A stale one shows what changed meanwhile and saves only when asked again.
   - A phone let go while it is away stays managed until it hears of it (`config.managed` false over a `held.management`
     still `accepted`): the page says it is not released yet and keeps the recovery code within reach.
-  - Managing a phone is refused while its user's agents can run commands here (`models/phone-rules/exposure.ts`), and the
-    switch says so with a link to that person's access.
+  - Managing a phone is refused while its user's agents can run commands here (`agentsRunCommands` in the contract, which the daemon refuses by too), and the
+    switch says so with a link to that person's access. A phone their assistant cannot reach is said by its user's row
+    (`models/phone-rules/assistantReach.ts`), one press from being let in where the assistant wears a role.
+  - `/phones/connect` (`ConnectThisPhone.vue`) is where the Android app's "Agent on this phone" lands: signed in on the phone
+    itself, it makes the phone's card and pairs it in one press, with no code to scan
+    (`models/sandbox/devices/connectThisPhone.ts`).
+- **An assistant somebody else guides** (2026-12-22): a person whose access is their assistant only can be given a role for
+  it on their row (`AssistantRoleField.vue`), or a new guide made from a starting prompt
+  (`models/sandbox/roles/guideRole.ts`). What is not theirs to do in it, such as stopping what the owner asked for, reads
+  as set by whoever set it up (`guided` in `client/sandbox/access/`).
 - **A hub in a narrow pane.** On a desktop whose pane is too narrow for the hub's rail beside the page (under 48rem, as
   beside a docked chat), the rail folds to the row it has picked: one control names the open section, in the rail's
   raised look with a chevron, and opens the rail's grouped index as a popover, with the search beside it. While another

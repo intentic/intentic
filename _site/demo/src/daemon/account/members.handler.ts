@@ -35,6 +35,7 @@ export const membersDoors = {
             emailSignIn: grant.emailSignIn,
             aiAccounts: grant.aiAccounts,
             manages: grant.manages,
+            assistants: grant.assistants,
         });
         return { members: grants() };
     },

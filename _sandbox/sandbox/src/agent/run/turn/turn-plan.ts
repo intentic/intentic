@@ -147,6 +147,7 @@ const guidedPlan = async (services: Services, plan: ArmPlan, { context, provider
             compacted: context.compacted === true,
             conversationId: input.conversationId,
             anonymousBrowser: context.role?.powers.browser ?? true,
+            shell: context.role?.powers.shell ?? true,
         });
     } catch (error) {
         plan.release?.();

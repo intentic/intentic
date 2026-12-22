@@ -49,7 +49,7 @@ class WatchActivity : AppCompatActivity() {
         Graph.changes.add(observer)
         // Opening the app is a reason to connect, as on a phone.
         Graph.connect(this)
-        Distribution.updates?.check()
+        Distribution.control.updates?.check()
     }
 
     override fun onResume() {
@@ -120,7 +120,7 @@ class WatchActivity : AppCompatActivity() {
                 }
             })
         }
-        Distribution.accessRows(this, ui, content)
+        Distribution.control.accessRows(this, ui, content)
     }
 
     // --- apps --------------------------------------------------------------------------------------------------------
@@ -230,7 +230,7 @@ class WatchActivity : AppCompatActivity() {
     private fun aboutSection() {
         content.addView(ui.heading("About"))
         content.addView(ui.body("Version ${BuildConfig.VERSION_NAME}, ${BuildConfig.DISTRIBUTION} build.", muted = true))
-        val updates = Distribution.updates ?: return
+        val updates = Distribution.control.updates ?: return
         val label = updates.availableLabel()
         if (label != null) {
             content.addView(ui.button(label) { updates.install(this) })

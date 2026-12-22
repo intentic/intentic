@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
         Graph.changes.add(observer)
         // Opening the app is a reason to connect: "On demand" connects now and lets go after five quiet minutes.
         Graph.connect(this)
-        Graph.host.updates?.check()
+        Graph.host.control.updates?.check()
     }
 
     override fun onResume() {
@@ -100,10 +100,12 @@ class MainActivity : AppCompatActivity() {
     private fun render() {
         content.removeAllViews()
         content.addView(ui.title(Graph.host.screenTitle))
-        content.addView(ui.body("Lets your own AI agent help on this phone, and only as far as you allow. You can pause it any time.", muted = true))
+        if (Graph.managedBy() == null) {
+            content.addView(ui.body("Lets your own AI agent help on this phone, and only as far as you allow. You can pause it any time.", muted = true))
+        }
         pairingSection()
         // Before everything the agent may do: who holds this phone to what is the first thing its user should find.
-        Graph.host.rules?.section(this, ui, content)
+        Graph.rules?.section(this, ui, content)
         if (Graph.pairings.get() != null) {
             agentSection()
             passwordsSection()
@@ -130,7 +132,9 @@ class MainActivity : AppCompatActivity() {
         content.addView(ui.body("Sandbox: ${pairing.sandboxUrl}"))
         content.addView(ui.body("Card: ${pairing.id}"))
         content.addView(ui.body("Status: ${statusText()}"))
-        content.addView(ui.button("Pair with a different sandbox") { startActivity(Intent(this, PairActivity::class.java)) })
+        if (Graph.managedBy() == null) {
+            content.addView(ui.button("Pair with a different sandbox") { startActivity(Intent(this, PairActivity::class.java)) })
+        }
     }
 
     private fun statusText(): String =
@@ -167,18 +171,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun agentSection() {
         content.addView(ui.heading("Agent"))
-        val pause = Switch(this).apply {
-            text = "Pause the agent"
-            isChecked = Graph.settings.paused
-            setOnCheckedChangeListener { _, paused ->
-                if (paused != Graph.settings.paused) {
-                    Graph.settings.paused = paused
-                }
-            }
+        val manager = Graph.managedBy()
+        if (manager != null) {
+            content.addView(ui.body("Managed by $manager. The agent stays connected, and only $manager can stop its work here, from their sandbox."))
+            return
         }
-        content.addView(pause)
-        val rulesStay = if (Graph.host.rules == null) "" else " It pauses your agent's tools, not the rules this phone holds."
-        content.addView(ui.body("While paused every request is refused.$rulesStay The Quick Settings tile \"Intentic agent\" does the same; add it from the tile editor.", muted = true))
+        pauseSwitch()
 
         content.addView(ui.body("How it connects"))
         val group = RadioGroup(this)
@@ -199,6 +197,21 @@ class MainActivity : AppCompatActivity() {
         content.addView(group)
     }
 
+    private fun pauseSwitch() {
+        val pause = Switch(this).apply {
+            text = "Pause the agent"
+            isChecked = Graph.settings.paused
+            setOnCheckedChangeListener { _, paused ->
+                if (paused != Graph.settings.paused) {
+                    Graph.settings.paused = paused
+                }
+            }
+        }
+        content.addView(pause)
+        val rulesStay = if (Graph.rules == null) "" else " It pauses your agent's tools, not the rules this phone holds."
+        content.addView(ui.body("While paused every request is refused.$rulesStay The Quick Settings tile \"Intentic agent\" does the same; add it from the tile editor.", muted = true))
+    }
+
     // --- access Android has to give ----------------------------------------------------------------------------------
 
     private fun accessSection() {
@@ -217,7 +230,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         AccessRows.notificationAccess(this, ui, content)
-        Graph.host.accessRows(this, ui, content)
+        Graph.host.control.accessRows(this, ui, content)
 
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         if (power.isIgnoringBatteryOptimizations(packageName)) {
@@ -297,6 +310,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun appsSection() {
         content.addView(ui.heading("Apps the agent may use"))
+        Graph.managedBy()?.let { manager ->
+            content.addView(ui.body("Every app, because $manager manages this phone. The apps you had allowed count again when that ends."))
+            return
+        }
         content.addView(ui.body("\"Look\" lets your agent read an app's screen, \"Act\" lets it touch too. These apply to the touch and type tools (the direct build only). A sensitive app asks you before every action, and your agent cannot act in it at all unless \"Destructive actions\" is on for this phone's card.", muted = true))
         for (request in Graph.requests.all()) {
             val verb = if (request.mode == AppMode.READ) "look at" else "act in"
@@ -383,7 +400,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun confirmUnpair() {
         val host = Graph.pairings.get()?.sandboxUrl?.let { Graph.hostOf(it) } ?: return
-        val kept = Graph.host.rules?.keepsPairing()
+        val kept = Graph.rules?.keepsPairing()
         if (kept != null) {
             AlertDialog.Builder(this).setTitle("This phone stays paired").setMessage(kept).setPositiveButton("OK", null).show()
             return
@@ -401,7 +418,7 @@ class MainActivity : AppCompatActivity() {
         val code = PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
         content.addView(ui.body("Version ${Graph.host.version} ($code), ${Graph.host.build} build."))
         content.addView(ui.body("Open source. It does what you switch on here and what your sandbox says on this phone's page, and it keeps the log above.", muted = true))
-        val updates = Graph.host.updates
+        val updates = Graph.host.control.updates
         if (updates != null) {
             content.addView(ui.body("Updates: ${updates.status()}"))
             val label = updates.availableLabel()

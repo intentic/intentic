@@ -63,6 +63,18 @@ android {
         }
     }
 
+    // Two ways to get the same app. `play` is the store's. `direct` is downloaded from intentic.dev and carries `:control`
+    // as well, so an agent can touch and type on this phone, a phone can be held to rules, and the app updates itself. One
+    // application id: a phone has one of them, and what differs is Distribution.kt in src/play and src/direct.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            isDefault = true
+        }
+        create("direct") { dimension = "distribution" }
+    }
+
     buildFeatures {
         buildConfig = true
     }
@@ -229,6 +241,7 @@ baselineProfile {
 dependencies {
     // The phone's side of the sandbox, shared with Intentic Device (device/IntenticPhone.kt says what this app adds).
     implementation(project(":device"))
+    "directImplementation"(project(":control"))
     implementation("androidx.core:core:1.19.1")
     implementation("androidx.activity:activity:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")

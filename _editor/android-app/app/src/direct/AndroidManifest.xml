@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What only the build downloaded from intentic.dev declares, beside what `:control` brings in its own manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- A phone card's QR code (https://intentic.dev/phone/pair#ixp1_...) opens this app's pairing screen, as it opens
+             Intentic Device's. intentic.dev's assetlinks.json names this app by the certificate only this build is signed with,
+             so the store build does not declare it: on Android 11 and older one host that does not verify voids every App
+             Link an app has, the conversation links included. -->
+        <activity
+            android:name="dev.intentic.device.ui.PairActivity"
+            android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="intentic.dev"
+                    android:pathPrefix="/phone/pair" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

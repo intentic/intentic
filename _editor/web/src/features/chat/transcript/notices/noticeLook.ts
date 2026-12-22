@@ -37,7 +37,7 @@ export const noticeIconOf = (message: ChatMessage, failed: boolean): IconName =>
         return `exclamation-triangle`;
     }
     if (message.watchWake !== undefined) {
-        return `eye`;
+        return message.watchWake.outcome === `due` ? `clock` : `eye`;
     }
     // An answered need: the same glyph as its card, so the two read as one thread.
     if (message.needWake !== undefined) {

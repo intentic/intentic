@@ -15,7 +15,7 @@ class PlayRegistryTest {
     @Test
     fun `the play build lists the common tools and none of the three touch tools`() {
         val phone = FakePhone()
-        val listed = Registry.tools(phone.deps, Distribution.tools(phone.deps)).map { it.name }
+        val listed = Registry.tools(phone.deps, Distribution.control.tools(phone.deps)).map { it.name }
         assertEquals(
             listOf("describe", "screenshot", "open", "apps", "ask_access", "list_dir", "read_file", "write_file", "trash_file", "clipboard", "notifications"),
             listed,
@@ -23,15 +23,15 @@ class PlayRegistryTest {
         for (tool in touchTools) {
             assertFalse("$tool must not be listed in the play build", tool in listed)
         }
-        assertTrue(Distribution.tools(phone.deps).isEmpty())
+        assertTrue(Distribution.control.tools(phone.deps).isEmpty())
     }
 
     @Test
     fun `the play build reports no accessibility, no touch feature, and screenshots through the person-approved session`() {
-        assertFalse(Distribution.accessibilityBound())
-        assertTrue(Distribution.features.isEmpty())
+        assertFalse(Distribution.control.accessibilityBound())
+        assertTrue(Distribution.control.features.isEmpty())
         val phone = FakePhone()
-        assertSame(phone.screen, Distribution.screen(phone.screen))
+        assertSame(phone.screen, Distribution.control.screen(phone.screen))
         assertEquals(false, phone.call("describe").getJSONObject("result").getJSONObject("access").getBoolean("accessibility"))
     }
 
@@ -49,8 +49,8 @@ class PlayRegistryTest {
 
     @Test
     fun `the play build holds no rules, reports none, and carries none of what holding them takes`() {
-        assertEquals(null, Distribution.rules(watch = false))
-        val phone = FakePhone(Distribution.rules(watch = false))
+        assertEquals(null, Distribution.control.rules(watch = false))
+        val phone = FakePhone(Distribution.control.rules(watch = false))
         val facts = phone.call("describe").getJSONObject("result")
         assertFalse(facts.has("rules"))
         assertFalse("rules" in facts.getJSONArray("features").items())
@@ -66,6 +66,6 @@ class PlayRegistryTest {
 
     @Test
     fun `the play build has no updater`() {
-        assertEquals(null, Distribution.updates)
+        assertEquals(null, Distribution.control.updates)
     }
 }

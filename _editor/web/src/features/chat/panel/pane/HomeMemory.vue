@@ -10,6 +10,7 @@ import { turnInFlight } from "../../../../models/agent-status/agentStatus-standi
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useMemoryPress } from "../../session/chatPresses";
 import { ownHome, useHomeMemory } from "../../../../models/home/homeMemory";
+import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { useSandboxSession } from "../../../../client/session/sandboxSession";
 import { useAudience } from "../../../../app/useAudience";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
@@ -26,6 +27,9 @@ const { budget, reading } = useHomeMemory(() => card);
 // The presses act on the caller's own home whatever chat they are pressed under, so another person's home a sandbox
 // owner reads shows its figure and what it means, and nothing to press.
 const own = computed(() => ownHome(card, presentedEmail.value));
+// A person whose assistant somebody else set up starts it fresh, and leaves its history to them (`guided`).
+const access = useAccess();
+const clears = computed(() => access.refusal(`agents.clearHomeHistory`) === undefined);
 const label = computed(() => {
     const now = reading.value;
     switch (now?.kind) {
@@ -107,6 +111,7 @@ const run = async (action: `start` | `clear`): Promise<void> => {
                         @click="run(`start`)"
                     />
                     <Button
+                        v-if="clears"
                         size="small"
                         tier="quiet"
                         tone="danger"

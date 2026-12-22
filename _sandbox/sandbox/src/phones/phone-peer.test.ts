@@ -40,7 +40,7 @@ test("the app's own voice passes unsealed, and every tool not on that list is se
 
 // The app is Kotlin, so its tools are read off their sources: each declares its name on a line of its own.
 test("the phone app serves exactly the tools of the contract's catalogue", () => {
-    const sources = ["device/src/main/kotlin", "app/src/direct/kotlin"].map((from) => join(repoRoot(import.meta.url), "_devices", "android", from));
+    const sources = ["device/src/main/kotlin", "control/src/main/kotlin"].map((from) => join(repoRoot(import.meta.url), "_devices", "android", from));
     const served = sources.flatMap((from) =>
         readdirSync(from, { recursive: true, encoding: "utf8" })
             .filter((file) => file.endsWith(".kt"))

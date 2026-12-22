@@ -649,6 +649,7 @@
         "stopWatch": "Beobachten beenden",
         "stopLoop": "Diese Runde zur letzten machen",
         "lastRound": "Letzte Runde",
-        "couldntStop": "Konnte nicht gestoppt werden."
+        "couldntStop": "Konnte nicht gestoppt werden.",
+        "callOff": "Absagen"
     }
 }

@@ -3,11 +3,14 @@ import { entryId } from "./internal.js";
 import {
     type AgentAccess,
     AgentAccessSchema,
+    assistantRoleOf,
     AiAccountKeySchema,
     CredentialReachSchema,
     type EditScope,
     EditScopeSchema,
+    type Member,
     type MemberAccess,
+    memberRunsCommands,
 } from "./members.js";
 import { GrantedTierSchema, withLegacyTier } from "./shared.js";
 import { ToolCeilingSchema } from "./tool-ceiling.js";
@@ -54,7 +57,7 @@ export const AccessProfileSchema = z.object({
         .array(entryId)
         .max(50)
         .optional()
-        .describe("For a guest who chats: which assistants working in their areas they may talk to. Absent means every one that works there."),
+        .describe("For a guest who chats: which assistants working in their areas they may talk to; absent means every one that works there. For a home-only person: the one role their assistant wears; absent means an assistant of their own."),
     // Added 2026-11-18, optional: the limits a card held on itself (its shelves, connector lists and folders) moved here.
     roles: z
         .array(entryId)
@@ -112,4 +115,21 @@ export const profileAccess = (profile: ProfileAccessFields): MemberAccess => {
     const handsOff = agents === "chat" || agents === "home";
     const access: MemberAccess = { manage: false, agents, see: profile.areas, edit: handsOff ? "none" : (profile.edit ?? "none") };
     return profile.lands === true && agents === "home" ? { ...access, lands: true } : access;
+};
+
+/**
+ * Whether somebody who does not run the sandbox has agents in it that run commands (schemas/members.ts
+ * `memberRunsCommands`): by their own access, or, for a person whose assistant wears a role they were given, by the
+ * access of that role, which stands in place of theirs. A role no profile lists says nothing, so their own is read.
+ */
+export const agentsRunCommands = (
+    member: Pick<Member, "tier" | "agents" | "tools"> & { readonly assistants?: readonly string[] | undefined },
+    profiles: readonly Pick<AccessProfile, "roles" | "tools">[],
+): boolean => {
+    const role = assistantRoleOf(member);
+    const given = role === undefined ? [] : profiles.filter((profile) => profile.roles?.includes(role) === true);
+    if (given.length === 0) {
+        return memberRunsCommands(member);
+    }
+    return !(given.some((profile) => profile.tools?.shell === false) && given.some((profile) => profile.tools?.code === false));
 };

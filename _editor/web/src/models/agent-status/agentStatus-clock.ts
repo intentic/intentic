@@ -170,6 +170,7 @@ const soonestWatch = (agent: AgentStanding): AgentWatch | undefined =>
 // has one grammar for "what is this doing and for how long". The phrase is the agent's own note, not the word
 // "Watching", which tells the user nothing actionable; several watches collapse to a count since truncated notes
 // in a narrow lane aren't readable. The clock counts to the deadline, the next moment this card definitely moves.
+// A time the agent set itself (`once`) checks nothing and gives up on nothing: it is only the time left.
 // The hint is a card: one watch's pacing and deadline as two rows, several as one row each (its note, its pacing), and
 // the one line that matters about the end of the wait, that it wakes the conversation. The way out is the Stop press
 // beside the readout, which says so itself.
@@ -185,7 +186,9 @@ export const watchLine = (
     // The time left, in the same vocabulary as a running turn's elapsed readout.
     const countdown = formatElapsed((soonest.deadlineAt - now) / 1000);
     const hint: Tip =
-        watches.length === 1
+        watches.length === 1 && soonest.once === true
+            ? { title: t(`agents.agentStatus.timeSet`), tone: `info`, rows: [{ label: t(`agents.agentStatus.wakesIn`), value: countdown }] }
+            : watches.length === 1
             ? {
                   title: t(`agents.childRows.watching`),
                   tone: `info`,
@@ -200,10 +203,13 @@ export const watchLine = (
                   tone: `info`,
                   rows: watches.map((watch) => ({
                       label: watch.note,
-                      value: t(`agents.agentStatus.watchPace`, {
-                          interval: formatElapsed(watch.intervalSeconds),
-                          left: formatElapsed((watch.deadlineAt - now) / 1000),
-                      }),
+                      value:
+                          watch.once === true
+                              ? t(`agents.agentStatus.timeLeft`, { time: formatElapsed((watch.deadlineAt - now) / 1000) })
+                              : t(`agents.agentStatus.watchPace`, {
+                                    interval: formatElapsed(watch.intervalSeconds),
+                                    left: formatElapsed((watch.deadlineAt - now) / 1000),
+                                }),
                   })),
                   note: t(`agents.agentStatus.firstWakesChat`),
               };

@@ -2,7 +2,7 @@ import { type AccessProfile, profileAccess } from "@intentic/sandbox-contract/sc
 import { accessRefusal, tierOf } from "@intentic/sandbox-contract/schemas/members";
 import type { Services } from "../composition.js";
 import type { MemberGrant } from "../auth/auth.js";
-import { assistantsRefusal, reachableRoles } from "../roles/role-reach.js";
+import { assistantsRefusal, givenRoleRefusal, reachableRoles } from "../roles/role-reach.js";
 
 /* A PROFILE ON A PERSON'S ROW (docs/architecture/access.md). A row holding a profile carries that profile's answers written
    out, so every reader of the roster (the authorizer, the route floors, the platform's copy of the tier, the presence
@@ -48,7 +48,7 @@ export const profileRefusal = async (services: ProfileCheckDeps, profile: Access
             return `no such area: ${missing.join(", ")}`;
         }
     }
-    const assistants = await assistantsRefusal(services, profile.areas, profile.assistants);
+    const assistants = access.agents === "home" ? await givenRoleRefusal(services, profile.assistants) : await assistantsRefusal(services, profile.areas, profile.assistants);
     if (assistants !== undefined) {
         return assistants;
     }

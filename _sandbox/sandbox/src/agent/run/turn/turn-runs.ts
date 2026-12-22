@@ -5,6 +5,7 @@ import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/
 import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { TranscriptFold, type TurnEnding } from "@intentic/sandbox-contract/transcript-fold";
+import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Logger } from "pino";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { type AttachedRun, type AttachEntry, type AttachHead, claimRun, freeRun, type LiveRun, RUN_RETAINED_MS, RUNS } from "../../../conversations/actor/conversation-holdings.js";
@@ -42,6 +43,7 @@ const parkingCard = (event: AgentEvent): { readonly kind: ParkKind; readonly req
 export class TurnRun implements LiveRun {
     // Whether the turn journal holds it; the unjournalled door (a loop's iteration) says otherwise as it starts it.
     journalled = true;
+    speaker: TurnSpeaker | undefined;
     private finishedAt: number | undefined;
     // Set once the settled run is on the record (or its write is over, landed or not): what ends its followers' streams.
     private isRecorded = false;
@@ -77,6 +79,12 @@ export class TurnRun implements LiveRun {
         this.fold = new TranscriptFold(opening, Date.now);
         // A run carried on after a restart keeps the ids its rows were drawn under, which the windows showing it hold.
         this.rowIds = new RunRowIds(opening);
+    }
+
+    // Whose words it answers, and whether the journal holds it: said once, as it starts.
+    begunBy(speaker: TurnSpeaker | undefined, journalled: boolean): void {
+        this.speaker = speaker;
+        this.journalled = journalled;
     }
 
     get done(): boolean {
@@ -395,7 +403,7 @@ export function startTurnRun(
     // Routed on the way in (idempotent), for a caller that starts a run without the port.
     let input: RoutedTurn = withRuntimeDefaults(sent);
     const run = continues === undefined ? newRun(opening) : new TurnRun(continues.rows, continues.startedAt, continues.id);
-    run.journalled = journalled;
+    run.begunBy(sent.speaker, journalled);
     const claimed = claimRun(deps.conversations, input.conversationId, run);
     if (claimed !== "claimed") {
         return claimed;

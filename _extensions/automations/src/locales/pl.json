@@ -649,6 +649,7 @@
         "stopWatch": "Przestań obserwować",
         "stopLoop": "Niech ta runda będzie ostatnia",
         "lastRound": "Ostatnia runda",
-        "couldntStop": "Nie udało się zatrzymać."
+        "couldntStop": "Nie udało się zatrzymać.",
+        "callOff": "Odwołaj"
     }
 }

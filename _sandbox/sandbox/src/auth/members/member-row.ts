@@ -60,7 +60,9 @@ const assistantsOfRow = (grant: MemberGrant, previous: Member | undefined): stri
     if (grant.tier === "maintainer" || grant.assistants === "all") {
         return undefined;
     }
-    const kept = grant.assistants ?? previous?.assistants;
+    // The list means one thing for a person who chats and another for one who works through their assistant (members.ts
+    // `assistantRoleOf`), so silence keeps it only while the way they work stays.
+    const kept = grant.assistants ?? ((grant.agents === "home") === (previous?.agents === "home") ? previous?.assistants : undefined);
     return kept === undefined ? undefined : [...new Set(kept)];
 };
 

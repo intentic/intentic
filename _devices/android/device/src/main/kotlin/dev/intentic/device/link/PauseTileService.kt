@@ -7,7 +7,8 @@ import dev.intentic.device.Graph
 
 /**
  * The Quick Settings tile that pauses and resumes the agent. Pausing is one tap; resuming on a locked phone asks for the
- * unlock first, so the agent cannot be handed the phone back by whoever is holding it.
+ * unlock first, so the agent cannot be handed the phone back by whoever is holding it. On a phone somebody else manages it
+ * does nothing, and says why.
  */
 class PauseTileService : TileService() {
     private val observer: () -> Unit = { refresh() }
@@ -22,7 +23,7 @@ class PauseTileService : TileService() {
     }
 
     override fun onClick() {
-        if (Graph.pairings.get() == null) {
+        if (Graph.pairings.get() == null || Graph.managedBy() != null) {
             refresh()
             return
         }
@@ -43,15 +44,17 @@ class PauseTileService : TileService() {
     private fun refresh() {
         val tile = qsTile ?: return
         val paired = Graph.pairings.get() != null
+        val managed = Graph.managedBy() != null
         tile.label = "Intentic agent"
         tile.state = when {
-            !paired -> Tile.STATE_UNAVAILABLE
+            !paired || managed -> Tile.STATE_UNAVAILABLE
             Graph.settings.paused -> Tile.STATE_INACTIVE
             else -> Tile.STATE_ACTIVE
         }
         if (Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = when {
                 !paired -> "Not paired"
+                managed -> "Managed: always on"
                 Graph.settings.paused -> "Paused"
                 else -> "Allowed"
             }

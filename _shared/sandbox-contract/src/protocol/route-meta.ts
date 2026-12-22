@@ -30,6 +30,9 @@ export interface RouteMeta {
     // Beyond the guest list, for a home-only member (members.ts `agents: "home"`) whose work lands by itself
     // (`landsHere`): `land` is the press on their own home conversation, the one conversation the handler then admits.
     readonly home?: "land";
+    // Withheld from a person whose assistant wears a role somebody gave it (members.ts `assistantRoleOf`): it undoes what
+    // was said or set up there (its history, its record), or shuts out or silences whoever set it up.
+    readonly guided?: false;
     // The floor an upload aimed inside ATTACHMENTS_DIR gets instead, one a guest may also make.
     readonly attachmentFloor?: MemberTier;
     // A passkey-registration door: a proof with no passkey yet may pass the require-passkey policy.
@@ -77,6 +80,7 @@ const ACCESS = {
     right: (meta) => meta.right ?? "none",
     guest: (meta) => meta.guest === true,
     home: (meta) => meta.home ?? "none",
+    guided: (meta) => meta.guided !== false,
     attachmentFloor: (meta) => meta.attachmentFloor ?? "none",
     enrolment: (meta) => meta.enrolment === true,
     agent: (meta) => meta.agent === true,

@@ -317,7 +317,7 @@ async function desktopDownload(
         return new Response(staged.body, { status: staged.status, headers });
     }
     // Keyed on the staged name, not the route, so /desktop and /desktop/windows share one resolution.
-    return Response.redirect(await resolveDownload(download.asset, download.staged), 302);
+    return Response.redirect(await resolveDownload(download.asset, download.staged, download.instead), 302);
 }
 
 async function route(request: Request, url: URL, env: WorkerEnv): Promise<Response> {

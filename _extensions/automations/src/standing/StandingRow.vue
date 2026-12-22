@@ -15,9 +15,15 @@ const props = defineProps<{ standing: Standing; busy?: boolean; ending?: boolean
 const emit = defineEmits<{ open: []; stop: [] }>();
 
 const headline = computed(() => headlineOf(props.standing));
-const when = computed(() =>
-    props.standing.kind === `watch` ? t(`standing.checksEvery`, { every: formatElapsed(props.standing.intervalSeconds) }) : t(`axes.untilDone`),
-);
+const timed = computed(() => props.standing.kind === `watch` && props.standing.once);
+const when = computed(() => {
+    if (props.standing.kind === `loop`) {
+        return t(`axes.untilDone`);
+    }
+    return props.standing.once
+        ? formatDateTime(props.standing.deadlineAt)
+        : t(`standing.checksEvery`, { every: formatElapsed(props.standing.intervalSeconds) });
+});
 const runs = computed(() => t(`automationRow.continues`, { conversation: props.standing.conversation }));
 // A loop's "until done" is already its when: where it stands is its round. A watch's deadline is the clock at the row's
 // end, so its line says only that it ends when it fires.
@@ -29,7 +35,7 @@ const lasts = computed(() => {
     return props.ending ? t(`standing.lastRound`) : t(`standing.round`, { n: props.standing.iteration, max: props.standing.maxIterations });
 });
 const deadline = computed(() => (props.standing.kind === `watch` ? props.standing.deadlineAt : undefined));
-const stopLabel = computed(() => (props.standing.kind === `watch` ? t(`standing.stopWatch`) : t(`standing.stopLoop`)));
+const stopLabel = computed(() => (timed.value ? t(`standing.callOff`) : props.standing.kind === `watch` ? t(`standing.stopWatch`) : t(`standing.stopLoop`)));
 
 const VERB = ui.iconButton(`md:opacity-0 md:group-hover/row:opacity-100 md:focus-visible:opacity-100`);
 const { mobile } = useDevice();
@@ -43,7 +49,7 @@ const verbs = computed((): ActionItem[] => [
     <Row class="group/row @container">
         <template #lead="{ mark, iconClass }">
             <span class="flex shrink-0 items-center justify-center rounded-md bg-overlay text-muted" :style="{ width: `${mark}px`, height: `${mark}px` }">
-                <Icon :name="standing.kind === `watch` ? `eye` : `repeat`" :class="iconClass" />
+                <Icon :name="timed ? `clock` : standing.kind === `watch` ? `eye` : `repeat`" :class="iconClass" />
             </span>
         </template>
 
@@ -68,7 +74,7 @@ const verbs = computed((): ActionItem[] => [
             <span
                 v-if="deadline !== undefined"
                 class="hidden w-12 shrink-0 truncate text-right @xl:block"
-                v-tooltip.top="t(`standing.deadline`, { at: formatDateTime(deadline) })"
+                v-tooltip.top="timed ? undefined : t(`standing.deadline`, { at: formatDateTime(deadline) })"
             >
                 {{ nextIn(deadline) }}
             </span>

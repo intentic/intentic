@@ -21,6 +21,12 @@ describe(`accessReasonOf`, () => {
         });
     });
 
+    it(`tells a press that belongs to whoever set a person's assistant up from the rest`, () => {
+        expect(accessReasonOf(refusal(403, { error: `your assistant was set up by whoever manages this sandbox`, floor: `maintainer`, reason: `guided` }))).toEqual({
+            kind: `guided`,
+        });
+    });
+
     it(`reads an in-route gate's tier and an area fence from an oRPC handler's data`, () => {
         expect(accessReasonOf(refusal(403, { message: `not a sandbox maintainer`, data: { floor: `maintainer` } }))).toEqual({ kind: `tier`, floor: `maintainer` });
         expect(accessReasonOf(refusal(403, { message: `not the sandbox owner`, data: { floor: `owner` } }))).toEqual({ kind: `tier`, floor: `owner` });
@@ -62,6 +68,7 @@ describe(`reasonOfRefusal`, () => {
     it(`turns the shared check's answer into the same reasons`, () => {
         expect(reasonOfRefusal({ error: `writer access required`, floor: `writer`, reason: `floor` })).toEqual({ kind: `tier`, floor: `writer` });
         expect(reasonOfRefusal({ error: `not open to a guest member`, floor: `viewer`, reason: `guest` })).toEqual({ kind: `guest` });
+        expect(reasonOfRefusal({ error: `your assistant was set up for you`, floor: `maintainer`, reason: `guided` })).toEqual({ kind: `guided` });
         expect(reasonOfRefusal({ error: `running agents is not on for you here`, floor: `collaborator`, reason: `agents-off` })).toEqual({ kind: `agents-off` });
     });
 });

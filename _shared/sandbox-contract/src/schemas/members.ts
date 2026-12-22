@@ -168,6 +168,19 @@ export const memberAccess = (row: AccessFields): MemberAccess => {
 export const landsHere = (access: Pick<MemberAccess, "manage" | "agents" | "lands">): boolean =>
     access.manage || (access.agents === "home" && access.lands === true);
 
+/**
+ * The role a home-only person's assistant wears, where whoever manages the sandbox gave it one: the one entry of their
+ * `assistants`. Such an assistant is GUIDED (docs/architecture/access.md): it works by that role's prompt and reaches
+ * what the role's access allows, which may be more than its person holds, and its person talks with it but does not run
+ * it. Undefined for anyone else, and for a home-only person left with an assistant of their own.
+ */
+export const assistantRoleOf = (row: { readonly agents?: AgentAccess | undefined; readonly assistants?: readonly string[] | undefined } | undefined): string | undefined =>
+    row?.agents === "home" && row.assistants?.length === 1 ? row.assistants[0] : undefined;
+
+/** Why this list cannot be a home-only person's: their assistant is one, and wears one role. Undefined when it can. */
+export const assistantRoleRefusal = (assistants: readonly string[] | undefined): string | undefined =>
+    assistants === undefined || assistants.length === 1 ? undefined : "a person who works through their assistant has one, and it wears one role: name one, or none for an assistant of their own";
+
 /** The tier an access makes: what every route's floor, the platform's record and the presence list read. */
 export const tierOf = (access: MemberAccess): GrantedTier => {
     if (access.manage) {
@@ -261,7 +274,7 @@ export const MemberRowSchema = z.object({
         .max(50)
         .optional()
         .describe(
-            "For a guest who chats: which of the assistants working in their areas they may talk to, by role id. Absent means every one that works there.",
+            "By role id. For a guest who chats: which of the assistants working in their areas they may talk to; absent means every one that works there. For a home-only person: the one role their own assistant wears, given by whoever manages the sandbox; absent means an assistant of their own.",
         ),
     profile: entryId
         .optional()
@@ -367,7 +380,7 @@ export const MemberSelfRowSchema = z.object({
         .optional()
         .describe("The AI accounts their conversations may run on, as the roster keys them, so a picker offers only those. Absent means every one."),
     tools: ToolCeilingSchema.optional().describe("The most their conversations' tools may be. Absent means no limit."),
-    assistants: z.array(entryId).optional().describe("For a guest who chats: the assistants they may talk to. Absent means every one in their areas."),
+    assistants: z.array(entryId).optional().describe("For a guest who chats: the assistants they may talk to; absent means every one in their areas. For a home-only person: the role their assistant wears; absent means an assistant of their own."),
     profile: entryId.optional().describe("The access profile their access comes from. Absent means answers of their own."),
     manages: z
         .array(ManageRightSchema)

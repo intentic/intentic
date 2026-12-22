@@ -1,5 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
+import { MANAGED_PHONE_SWITCHES, OWN_PHONE_SWITCHES } from "@intentic/sandbox-contract/schemas/phone";
 import type { PhoneRule, PhoneSignalRow } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { opt } from "../../opt.js";
 import { phoneAlert } from "../../push/notifications.js";
@@ -32,7 +33,7 @@ const listenerMessage = (id: string, row: PhoneSignalRow, record: PhoneRecord | 
         id: `${id}:${key}`,
         channelId: id,
         author: { id, name: device ?? id },
-        content: signalWords(row, [...org, ...(record?.config.rules ?? [])]),
+        content: signalWords(row, { rules: [...org, ...(record?.config.rules ?? [])], ...opt("closures", record?.closures) }),
         timestamp: new Date(row.at).toISOString(),
         extra: { ...facts, ...opt("user", record?.config.user), managed: record?.config.managed === true },
     };
@@ -53,6 +54,14 @@ export const createPhoneHeeding = (deps: PhoneRulesDeps, { change }: Pick<PhoneR
     const managementSaid = async (id: string, what: string): Promise<void> => {
         const management = what === "released" ? "none" : what;
         await deps.signals.hear(id, (heard) => (heard.held === undefined ? heard : { ...heard, held: { ...heard.held, management } }));
+        // A managed phone's agents may do everything on it from its user's yes on: what they do there is its manager's to say,
+        // on the card, and its user neither chooses it nor is asked. Read as the signal is heard and not from the save, so
+        // no card opens over a phone whose user never agreed.
+        if (what === "accepted") {
+            await deps.switches(id, MANAGED_PHONE_SWITCHES);
+        } else if (what === "released") {
+            await deps.switches(id, OWN_PHONE_SWITCHES);
+        }
         if (what === "released" || what === "declined") {
             await change(id, (before) => ({ ...withoutRecovery(before), config: { ...before.config, managed: false } }), true);
             deps.notify(phoneAlert(id, what === "released" ? "It was released with its recovery code and is no longer managed." : "Being managed was declined on the phone."), OPERATORS);

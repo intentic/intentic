@@ -48,6 +48,13 @@ test("rides a home's opening turn and the one after a compaction, as its own not
     expect(await homeNoteIfDue(deps, { identity: {} }, 0)).toBeUndefined();
 });
 
+// One wearing a role it was given works by that role's prompt (home-role.ts), not by a policy about delegating code.
+test("a home wearing a card carries none of it; a built-in is no card", async () => {
+    const deps = { workspace: { root: await workspace() } };
+    expect(await homeNoteIfDue(deps, { identity: { home: true } }, 0, false, "guide")).toBeUndefined();
+    expect(await homeNoteIfDue(deps, { identity: { home: true } }, 0, false, "full-access")).toMatchObject({ title: "How Your assistant works" });
+});
+
 // A home that outgrew its budget goes on in a fresh session (home-rollover.ts), whose history holds none of the note.
 test("rides a home's fresh session too, whatever turn it is", async () => {
     const deps = { workspace: { root: await workspace() } };

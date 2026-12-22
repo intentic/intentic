@@ -35,6 +35,8 @@ export interface DesktopRoute {
     staged: string;
     /** The release asset the path hands over, named for the version it came from. */
     asset: (version: string) => string;
+    /** What it hands over instead while no recent release carries that asset. */
+    instead?: (version: string) => string;
 }
 
 // What each vanity path resolves to; the worker and the dev server (astro.config.mjs) both read this one table.
@@ -44,9 +46,12 @@ export const DESKTOP_ROUTES: Record<string, DesktopRoute> = {
     "/desktop/linux": { staged: "Intentic.AppImage", asset: (v) => `Intentic-${v}-x86_64.AppImage` },
     "/desktop/deb": { staged: "Intentic.deb", asset: (v) => `Intentic-${v}-amd64.deb` },
     "/desktop/rpm": { staged: "Intentic.rpm", asset: (v) => `Intentic-${v}-x86_64.rpm` },
-    // Intentic Device, the Android app that connects a phone to a sandbox: the direct-download build, the one that can
-    // tap and type (Google Play forbids that to an AI agent). Not a desktop build, but the same vanity-path mechanics.
-    "/phone/apk": { staged: "intentic-device.apk", asset: (v) => `intentic-device-${v}.apk` },
+    // The chat app for Android with Intentic Device inside it: the direct-download build, the one that lets an agent tap
+    // and type on the phone (Google Play forbids that). Not a desktop build, but the same vanity-path mechanics.
+    "/phone/apk": { staged: "intentic.apk", asset: (v) => `intentic-${v}.apk`, instead: (v) => `intentic-device-${v}.apk` },
+    // Intentic Device by itself, for a phone that has the chat app from Google Play: Android takes no update signed with
+    // another key, so the download above cannot replace that one.
+    "/phone/device/apk": { staged: "intentic-device.apk", asset: (v) => `intentic-device-${v}.apk` },
     // The same APK runs on a Wear OS watch, where it shows a watch's screen; a watch has no browser, so this path is
     // what a computer that installs it over adb fetches.
     "/watch/apk": { staged: "intentic-device.apk", asset: (v) => `intentic-device-${v}.apk` },

@@ -27,6 +27,29 @@ export function formatReleaseDate(iso: string): string {
     return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
+// The newest of the recent releases that carries this asset, for a build the newest release went without: from
+// v1.437.0 to v1.449.0 the Android APK was built but never attached, and /phone/apk sent every phone to a releases
+// page that named no APK. Best effort, as the API is rate-limited for anonymous callers.
+async function newestCarrying(fetchImpl: Fetch, asset: (version: string) => string): Promise<string | undefined> {
+    const response = await fetchImpl(RECENT_API, { headers: { accept: "application/vnd.github+json", "user-agent": "intentic.dev-worker" } });
+    if (!response.ok) {
+        return undefined;
+    }
+    // SAFETY: every field is checked before use; a body of any other shape finds nothing.
+    const body = (await response.json()) as unknown;
+    for (const release of Array.isArray(body) ? (body as { tag_name?: unknown; draft?: unknown; prerelease?: unknown; assets?: unknown }[]) : []) {
+        if (typeof release.tag_name !== "string" || release.draft === true || release.prerelease === true || !Array.isArray(release.assets)) {
+            continue;
+        }
+        const name = asset(release.tag_name.replace(/^v/u, ""));
+        const found = (release.assets as { name?: unknown; browser_download_url?: unknown }[]).find((entry) => entry.name === name);
+        if (typeof found?.browser_download_url === "string") {
+            return found.browser_download_url;
+        }
+    }
+    return undefined;
+}
+
 export function createReleaseResolver(fetchImpl: Fetch, now: () => number = Date.now) {
     const downloads = new Map<string, { url: string; at: number }>();
     let latest: { release: ReleaseInfo | null; at: number } | undefined;
@@ -37,27 +60,17 @@ export function createReleaseResolver(fetchImpl: Fetch, now: () => number = Date
         return /\/releases\/tag\/v(?<version>[^/?#]+)$/u.exec(response.headers.get("location") ?? "")?.groups?.version;
     }
 
-    // The newest of the recent releases that carries this asset, for a build the newest release went without: from
-    // v1.437.0 to v1.449.0 the Android APK was built but never attached, and /phone/apk sent every phone to a releases
-    // page that named no APK. Best effort, as the API is rate-limited for anonymous callers.
-    async function newestCarrying(asset: (version: string) => string): Promise<string | undefined> {
-        const response = await fetchImpl(RECENT_API, { headers: { accept: "application/vnd.github+json", "user-agent": "intentic.dev-worker" } });
-        if (!response.ok) {
-            return undefined;
-        }
-        // SAFETY: every field is checked before use; a body of any other shape finds nothing.
-        const body = (await response.json()) as unknown;
-        for (const release of Array.isArray(body) ? (body as { tag_name?: unknown; draft?: unknown; prerelease?: unknown; assets?: unknown }[]) : []) {
-            if (typeof release.tag_name !== "string" || release.draft === true || release.prerelease === true || !Array.isArray(release.assets)) {
-                continue;
-            }
-            const name = asset(release.tag_name.replace(/^v/u, ""));
-            const found = (release.assets as { name?: unknown; browser_download_url?: unknown }[]).find((entry) => entry.name === name);
-            if (typeof found?.browser_download_url === "string") {
-                return found.browser_download_url;
+    // The newest release's own asset, verified to exist, else the newest recent release's that has it.
+    async function carrying(asset: (version: string) => string, version: string | undefined): Promise<string | undefined> {
+        if (version !== undefined) {
+            const candidate = `${RELEASES_URL}/download/v${version}/${asset(version)}`;
+            // An asset that exists answers a HEAD with a redirect to storage; one that does not answers 404.
+            const probe = await fetchImpl(candidate, { method: "HEAD", redirect: "manual" });
+            if (probe.status < 400) {
+                return candidate;
             }
         }
-        return undefined;
+        return newestCarrying(fetchImpl, asset);
     }
 
     // Best effort: the redirect carries no date, and the API is rate-limited for anonymous callers.
@@ -98,8 +111,8 @@ export function createReleaseResolver(fetchImpl: Fetch, now: () => number = Date
         },
 
         /** The asset URL a download route redirects to, verified to exist: the newest release's, else the newest recent
-         *  release's that has it, else the releases page. Memoised per key. */
-        async resolveDownload(asset: (version: string) => string, key: string): Promise<string> {
+         *  release's that has it, else the same of `instead`, else the releases page. Memoised per key. */
+        async resolveDownload(asset: (version: string) => string, key: string, instead?: (version: string) => string): Promise<string> {
             const cached = downloads.get(key);
             if (cached !== undefined && now() - cached.at < DOWNLOAD_TTL_MS) {
                 return cached.url;
@@ -107,14 +120,7 @@ export function createReleaseResolver(fetchImpl: Fetch, now: () => number = Date
             let resolved = `${RELEASES_URL}/latest`;
             try {
                 const version = await newestVersion();
-                let found: string | undefined;
-                if (version !== undefined) {
-                    const candidate = `${RELEASES_URL}/download/v${version}/${asset(version)}`;
-                    // An asset that exists answers a HEAD with a redirect to storage; one that does not answers 404.
-                    const probe = await fetchImpl(candidate, { method: "HEAD", redirect: "manual" });
-                    found = probe.status < 400 ? candidate : undefined;
-                }
-                resolved = found ?? (await newestCarrying(asset)) ?? resolved;
+                resolved = (await carrying(asset, version)) ?? (instead && (await carrying(instead, version))) ?? resolved;
             } catch (error) {
                 // Offline, rate-limited, or the redirect shape moved, the releases-page fallback stands.
                 console.warn(`[release] the download could not be resolved: ${String(error)}`);

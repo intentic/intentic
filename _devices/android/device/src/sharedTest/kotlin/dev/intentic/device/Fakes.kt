@@ -82,6 +82,11 @@ class FakeApps : AppsPort {
     val opened = mutableListOf<String>()
     val asks = mutableListOf<Triple<String, AppMode, String>>()
     var askOutcome = AccessAsk.ASKED
+    var opensNow = false
+    override fun openNow(app: InstalledApp?, url: String?): Boolean {
+        if (opensNow) opened += "now:${app?.pkg ?: url}"
+        return opensNow
+    }
     override fun launchable(): List<InstalledApp> = installed
     override fun find(pkg: String): InstalledApp? = installed.firstOrNull { it.pkg == pkg }
     override fun askToOpen(app: InstalledApp) {
@@ -153,6 +158,11 @@ fun JSONArray.items(): List<Any> = (0 until length()).map { get(it) }
 
 /** Rules as the library sees them: what it was told, and answers a test sets. */
 class FakeRules : PhoneRules {
+    /** Who manages the phone, when somebody does. */
+    var manager: String? = null
+
+    override fun manager(): String? = manager
+
     var facts = RulesFacts(revision = 7, management = "accepted", enforcement = "managed", watching = true)
     val received = mutableListOf<JSONObject>()
     val asked = mutableListOf<JSONObject>()
@@ -176,12 +186,12 @@ class FakeRules : PhoneRules {
  * The whole phone side of the protocol, assembled from fakes: what a unit test talks to as the sandbox would. [extra] builds the
  * tools a build flavor adds, from the same parts the common tools use. [rules] is null in a build that holds none.
  */
-class FakePhone(val rules: PhoneRules? = null, extra: (ToolDeps) -> List<Tool> = { emptyList() }) {
+class FakePhone(val rules: PhoneRules? = null, managed: () -> Boolean = { rules?.manager() != null }, extra: (ToolDeps) -> List<Tool> = { emptyList() }) {
     val kv = MemoryKv()
-    val settings = Settings(kv)
+    val settings = Settings(kv, managed)
     val scopes = ScopeStore(kv)
     val folders = FolderStore(kv)
-    val allowList = AppAllowList(kv)
+    val allowList = AppAllowList(kv, managed)
     val requests = AccessRequests(kv)
     val screen = FakeScreen()
     val apps = FakeApps()
@@ -206,7 +216,7 @@ class FakePhone(val rules: PhoneRules? = null, extra: (ToolDeps) -> List<Tool> =
 
     val deps = ToolDeps(facts, scopes::current, screen, frames, apps, allowList, folders, files, clipboard, LogNotices(noticeLog))
     val tools: List<Tool> = Registry.tools(deps, extra(deps))
-    val gate = Gate(scopes::current, { settings.paused }, { noticeVisible })
+    val gate = Gate(scopes::current, { settings.paused }, { managed() || noticeVisible })
     val mcp = McpServer(tools, gate, audit, "0.1.0") { toolCalls += 1 }
     val rpc = JsonRpcPeer(PhonePeer(facts, scopes, mcp, rules))
 

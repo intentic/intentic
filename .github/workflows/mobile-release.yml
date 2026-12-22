@@ -1,5 +1,6 @@
 # Manually dispatch mobile store releases with a marketing version; use the run number for monotonic build numbers.
 # Android uploads to the selected Play track; iOS stops at TestFlight, leaving review/compliance decisions to the App Store console.
+# Android ships the `play` flavor here; the `direct` one, which controls the phone it is on, goes out with each release (chat-android.yml).
 # Android uses the upload keystore (assetlinks needs Play App Signing's certificate); iOS uses cloud signing via App Store Connect API keys.
 # Package READMEs document signing secrets. GITHUB_TOKEN tag pushes cannot trigger this workflow; store promotion remains deliberate.
 name: Mobile release
@@ -79,7 +80,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: >-
-          bash _editor/android-app/scripts/gradle.sh --no-daemon :app:bundleRelease :app:assembleRelease
+          bash _editor/android-app/scripts/gradle.sh --no-daemon :app:bundlePlayRelease :app:assemblePlayRelease
           -Pintentic.versionName="$VERSION"
           -Pintentic.versionCode="$((BUILD_NUMBER + 1))"
           -Pandroid.injected.signing.store.file="$RUNNER_TEMP/upload.keystore"
@@ -92,16 +93,16 @@ jobs:
         with:
           name: android-release-${{ inputs.version }}
           path: |
-            _editor/android-app/app/build/outputs/bundle/release/app-release.aab
-            _editor/android-app/app/build/outputs/apk/release/app-release.apk
-            _editor/android-app/app/build/outputs/mapping/release/mapping.txt
+            _editor/android-app/app/build/outputs/bundle/playRelease/app-play-release.aab
+            _editor/android-app/app/build/outputs/apk/play/release/app-play-release.apk
+            _editor/android-app/app/build/outputs/mapping/playRelease/mapping.txt
           retention-days: 90
       - name: Upload to the Play ${{ inputs.android_track }} track
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: dev.intentic.app
-          releaseFiles: _editor/android-app/app/build/outputs/bundle/release/app-release.aab
+          releaseFiles: _editor/android-app/app/build/outputs/bundle/playRelease/app-play-release.aab
           track: ${{ inputs.android_track }}
           status: completed
 

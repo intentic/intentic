@@ -1,5 +1,6 @@
+import { NOTHING_TO_SAY } from "../schemas/automation-target.js";
 import type { WatchOutcome } from "./transcript.js";
-import { assistantWakePrompt, watchWakeOf, watchWakePrompt, watchWakeRow, type WatchWakeFields } from "./watch-wake.js";
+import { assistantWakePrompt, timeUpPrompt, watchWakeOf, watchWakePrompt, watchWakeRow, type WatchWakeFields } from "./watch-wake.js";
 
 const fields = (over: Partial<WatchWakeFields> = {}): WatchWakeFields => ({
     outcome: "met",
@@ -12,7 +13,7 @@ const fields = (over: Partial<WatchWakeFields> = {}): WatchWakeFields => ({
     ...over,
 });
 
-const OUTCOMES: WatchOutcome[] = ["met", "timeout", "restart-expired", "broken"];
+const OUTCOMES: Exclude<WatchOutcome, "due">[] = ["met", "timeout", "restart-expired", "broken"];
 
 describe("watch wake", () => {
     // The composer and the parser are the same piece of knowledge; this is what holds them together when either is
@@ -48,7 +49,7 @@ describe("watch wake", () => {
     });
 
     it("words each ending differently, since each calls for a different next step", () => {
-        const textOf = (outcome: WatchOutcome): string => watchWakeRow(watchWakePrompt(fields({ outcome })))?.text ?? "";
+        const textOf = (outcome: Exclude<WatchOutcome, "due">): string => watchWakeRow(watchWakePrompt(fields({ outcome })))?.text ?? "";
         expect(textOf("timeout")).toBe("CI run 316 on intentic/intentic — the watch gave up after 43m.");
         expect(textOf("restart-expired")).toBe("CI run 316 on intentic/intentic — the watch stopped when the sandbox restarted, after 43m.");
         expect(textOf("broken")).toBe("CI run 316 on intentic/intentic — the watch stopped after 43m: its check can no longer run.");
@@ -59,6 +60,19 @@ describe("watch wake", () => {
         expect(watchWakeOf(prompt)).toEqual({ outcome, note: "Endless feeds", elapsed: "3d", sent: prompt });
         expect(prompt).toContain("20 minutes of scrolling");
         expect(prompt).not.toMatch(/watch id|exit code|armed for/iu);
+    });
+
+    it("says a time the agent set itself as that, with no check to report on", () => {
+        const prompt = timeUpPrompt({ note: "Look whether Sam put the phone away", elapsed: "20m" });
+        expect(watchWakeOf(prompt)).toEqual({ outcome: "due", note: "Look whether Sam put the phone away", elapsed: "20m", sent: prompt });
+        expect(watchWakeRow(prompt)?.text).toBe("Look whether Sam put the phone away — the time was up after 20m.");
+        expect(prompt).not.toMatch(/watch id|exit code|check command/iu);
+    });
+
+    it("tells a person's own assistant the one answer that sends their devices nothing", () => {
+        const prompt = timeUpPrompt({ note: "Look whether Sam put the phone away", elapsed: "20m", assistant: true });
+        expect(prompt).toContain(`answer exactly \`${NOTHING_TO_SAY}\``);
+        expect(watchWakeOf(prompt)).toEqual({ outcome: "due", note: "Look whether Sam put the phone away", elapsed: "20m", sent: prompt });
     });
 
     it("ignores a prompt that is not a wake, so any reader can ask without checking first", () => {

@@ -6,10 +6,11 @@ import type { PhoneRulesState } from "@intentic/sandbox-contract/schemas/phone-r
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
+import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick, shallowRef } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
-import { SANDBOX_MEMBERS } from "../../lib/queryKeys";
+import { rpcKey, SANDBOX_MEMBERS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { PHONE_RULES_API, type PhoneRulesApi } from "../../models/phone-rules/usePhoneRules";
 import { RouterLinkStub } from "../../testing/routerLinkStub";
@@ -19,7 +20,9 @@ const NOW = Date.now();
 const phone = shallowRef<PhoneRulesState>({} as PhoneRulesState);
 const answer = jest.fn(async (_given: Parameters<PhoneRulesApi[`answer`]>[0]) => phone.value);
 const save = jest.fn(async (_config: Parameters<PhoneRulesApi[`save`]>[0]) => phone.value);
-const api = unstubbed<PhoneRulesApi>(`phoneRules`, { answer, save, recovery: async () => ({ code: `4182 0937` }) });
+const close = jest.fn(async (_closure: Parameters<PhoneRulesApi[`close`]>[0]) => phone.value);
+const open = jest.fn(async (_closure: Parameters<PhoneRulesApi[`open`]>[0]) => phone.value);
+const api = unstubbed<PhoneRulesApi>(`phoneRules`, { answer, save, close, open, recovery: async () => ({ code: `4182 0937` }) });
 // The sandbox is out of reach here, so what the page reads for itself is what stands in the cache: its people, and nothing
 // of the phone's own facts or reports.
 const people = (...members: Member[]): void => {
@@ -40,6 +43,7 @@ const managed = (overrides: Partial<PhoneRulesState> = {}): PhoneRulesState => (
     },
     organisation: [{ id: `org:store`, kind: `block`, enabled: true, apps: { only: [`com.android.vending`] }, act: `stop` }],
     exceptions: [],
+    closures: [],
     asks: [{ id: `a1`, rule: `videos`, minutes: 40, why: `The final runs until ten`, at: NOW, by: `phone` }],
     revision: 2,
     givenToday: 0,
@@ -61,6 +65,7 @@ const mount = async (state: PhoneRulesState): Promise<void> => {
     app.component(`RouterLink`, RouterLinkStub);
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
+    app.use(VueQueryPlugin, { queryClient });
     app.mount(el);
     await nextTick();
 };
@@ -85,6 +90,8 @@ beforeEach(() => {
     people();
     answer.mockClear();
     save.mockClear();
+    close.mockClear();
+    open.mockClear();
 });
 afterEach(() => {
     app?.unmount();
@@ -123,6 +130,53 @@ it(`lets its user take time by themselves while nobody manages the phone`, async
     expect(buttons(`Ask for more time`)).toEqual([]);
 });
 
+const CLOSED = {
+    id: `c1`,
+    apps: { only: [`com.instagram.android`] },
+    from: NOW - 60_000,
+    until: NOW + 30 * 60_000,
+    by: `agent` as const,
+    why: `Two hours of reels today`,
+    instead: { label: `Draw something`, url: `https://example.com/draw` },
+};
+
+it(`shows both what is closed for a while, why and what to do instead, and lets only its manager open it early`, async () => {
+    await mount(managed({ asks: [], closures: [CLOSED] }));
+    for (const said of [`Closed for a while`, `Instagram`, `Two hours of reels today`, `By an agent`]) {
+        expect(text()).toContain(said);
+    }
+    expect([...document.body.querySelectorAll(`a`)].find((each) => each.textContent === `Draw something`)?.getAttribute(`href`)).toBe(`https://example.com/draw`);
+    await press(`Open now`);
+    expect(open).toHaveBeenCalledWith({ id: `galaxy`, closure: `c1` });
+    app?.unmount();
+    document.body.innerHTML = ``;
+    // Its user sees the same and asks for more time on it, as on a rule; a request waiting on it is named by its apps.
+    await mount(managed({ manages: false, asks: [], closures: [CLOSED] }));
+    expect(text()).toContain(`Two hours of reels today`);
+    expect(buttons(`Open now`)).toEqual([]);
+    expect(buttons(`Close apps`)).toEqual([]);
+    expect(buttons(`Ask for more time`)).toHaveLength(3);
+    app?.unmount();
+    document.body.innerHTML = ``;
+    await mount(managed({ asks: [{ id: `a2`, rule: `c1`, minutes: 15, at: NOW, by: `phone` }], closures: [CLOSED] }));
+    expect(text()).toContain(`15 min more: Instagram`);
+});
+
+it(`closes apps for a while once some are picked`, async () => {
+    await mount(managed({ asks: [] }));
+    expect(text()).not.toContain(`Closed for a while`);
+    await press(`Close apps`);
+    await press(`Close`);
+    expect(close).not.toHaveBeenCalled();
+    expect(text()).toContain(`Pick at least one app`);
+    await press(`All except these`);
+    await press(`Now`);
+    await press(`30\u00a0min`);
+    await press(`Close`);
+    expect(close).toHaveBeenCalledWith({ id: `galaxy`, apps: { except: [] }, after: 0, minutes: 30 });
+    await waitFor(() => expect(text()).not.toContain(`Pick at least one app`));
+});
+
 it(`asks before management moves, and puts the switch back when it is left`, async () => {
     await mount(managed({ asks: [] }));
     toggle(`Managed`)?.click();
@@ -157,6 +211,15 @@ it(`keeps management off while its user's agents run commands here, and says whe
     expect(text()).toContain(`noa@acme.dev’s agents can run commands here`);
     const link = [...document.body.querySelectorAll(`a`)].find((each) => each.textContent === `Open their access`);
     expect(link?.getAttribute(`href`)).toBe(`/s/demo/settings/access?open=noa%40acme.dev`);
+});
+
+it(`reads the access of the role their assistant wears, where they were given one`, async () => {
+    const none = { shell: false, code: false };
+    people({ email: `noa@acme.dev`, tier: `guest`, agents: `home`, assistants: [`guide`] });
+    queryClient.setQueryData(rpcKey(`accessProfiles.list`), { profiles: [{ id: `guide`, roles: [`guide`], tools: none, origin: `sandbox` }] });
+    const state = managed();
+    await mount({ ...state, config: { ...state.config, managed: false } });
+    expect(toggle(`Managed`)?.disabled).toBe(false);
 });
 
 it(`offers it once they do not`, async () => {

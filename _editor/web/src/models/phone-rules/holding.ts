@@ -1,5 +1,6 @@
 import { PHONE_SILENT_AFTER_MS, type PhoneRulesState } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { t } from "@intentic/ui/i18n";
+import { closuresNow } from "./closureWords";
 
 // WHETHER A PHONE IS HOLDING ITS RULES, the first thing its page answers, as one state out of what the phone last said and
 // when. The first that is true is the one said, from what makes the rest moot (an app that cannot hold rules at all) down to
@@ -67,7 +68,7 @@ const stateOf = (phone: PhoneRulesState, now: number): HoldingState => {
     if (config.managed && held.management !== `accepted`) {
         return held.management === `declined` ? `declined` : `pending`;
     }
-    if (![...config.rules, ...phone.organisation].some((rule) => rule.enabled)) {
+    if (![...config.rules, ...phone.organisation].some((rule) => rule.enabled) && closuresNow(phone.closures, now).length === 0) {
         return `idle`;
     }
     if (!held.watching || held.enforcement === `none`) {

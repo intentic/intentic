@@ -186,6 +186,8 @@ const turnNotes = (facts: AdmittedTurnFacts, premise: TurnPremise, spawn: string
     ...[facts.landingChecksNote].filter((note) => note !== undefined),
     // Who else is changing the files this conversation changed, each named once (conversations/files-in-flight.ts).
     ...[facts.inFlightNote].filter((note) => note !== undefined),
+    // Right above the words it is about: whose they are (context/speaker-note.ts).
+    ...[facts.speakerNote].filter((note) => note !== undefined),
     // Last, right above the brief it rides with: what a spawned child is told before its task (subagents/starting/child-preamble.ts).
     ...[facts.childNote].filter((note) => note !== undefined),
 ];

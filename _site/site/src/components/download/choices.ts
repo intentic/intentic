@@ -87,7 +87,7 @@ export const downloadGroups: DownloadGroup[] = [
     {
         label: "Phone and watch",
         choices: [
-            { system: "Android phone", get: "Intentic Device", needs: "Android 8+", href: "/phone/", icon: brand(BRAND.android) },
+            { system: "Android phone", get: "intentic for Android", needs: "Android 8+", href: "/phone/", icon: brand(BRAND.android) },
             { system: "Wear OS watch", get: "Intentic Device", needs: "Wear OS 3+", href: "/watch/", icon: brand(BRAND.wearos) },
         ],
     },

@@ -68,13 +68,15 @@ const NEEDS_ASKS =
 const PRODUCT_GUIDE = `\`${PRODUCT_GUIDE_DIR}/SKILL.md\``;
 const personFacing = ({ spawned }: GuidanceFacts): boolean => spawned !== true;
 const waitingText = (facts: GuidanceFacts): string => {
-    const watch = facts.watch !== false ? toolName(facts, "watch", "start") : undefined;
+    const watch = facts.watch === false || facts.watch === "later" ? undefined : toolName(facts, "watch", "start");
+    const later = facts.watch === false ? undefined : toolName(facts, "watch", "later");
     const wait = toolName(facts, "subagents", "wait");
     const stop = toolName(facts, "subagents", "stop");
     const outside =
         watch === undefined
             ? undefined
             : `${watch} re-runs a check after your turn ends and wakes this conversation when it passes (a CI run, a deploy).`;
+    const timed = later === undefined ? undefined : `${later} wakes it at a time you set, up to a day ahead.`;
     const detached = "Processes you detach yourself (setsid, nohup, `&`) are reclaimed when the conversation stops";
     const jobs = facts.runtime.backgroundShell
         ? `A command run with \`run_in_background: true\` is collected with ${wait} (a subagent too) and ended early with ${stop}.`
@@ -86,7 +88,7 @@ const waitingText = (facts: GuidanceFacts): string => {
     const outlives = facts.runtime.backgroundShell
         ? `${detached}, and a background server outlives your turn only through ${toolName(facts, "subagents", "keep")}.`
         : `${detached}.`;
-    return [jobs, outside, outlives].filter((sentence) => sentence !== undefined).join(" ");
+    return [jobs, outside, timed, outlives].filter((sentence) => sentence !== undefined).join(" ");
 };
 const onDemand =
     (full: (facts: GuidanceFacts) => string, pointer: (facts: GuidanceFacts) => string) =>

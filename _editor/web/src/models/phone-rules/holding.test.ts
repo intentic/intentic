@@ -15,6 +15,7 @@ const phone = (overrides: Partial<PhoneRulesState> = {}): PhoneRulesState => ({
     },
     organisation: [],
     exceptions: [],
+    closures: [],
     asks: [],
     revision: 3,
     givenToday: 0,
@@ -64,5 +65,14 @@ test(`a change the phone has not taken is said while it can still take one`, () 
 
 test(`an app that cannot hold rules says where the one that can comes from`, () => {
     expect(holdingDetail(`unsupported`, true)).toContain(`Google Play`);
-    expect(holdingDetail(`unsupported`, false)).toContain(`Update Intentic Device`);
+    expect(holdingDetail(`unsupported`, false)).toContain(`Update the Intentic app`);
+});
+
+it(`holds apps closed for a while with no rule written`, () => {
+    const closed = { id: `c1`, apps: { only: [`com.discord`] }, from: NOW - 1000, until: NOW + 60_000, by: `agent` as const };
+    const bare = { config: { ...phone().config, rules: [] }, organisation: [] };
+    expect(stateOf(bare)).toBe(`idle`);
+    expect(stateOf({ ...bare, closures: [closed] })).toBe(`held`);
+    // One that is over holds nothing, whether or not the phone's record still has it.
+    expect(stateOf({ ...bare, closures: [{ ...closed, until: NOW }] })).toBe(`idle`);
 });

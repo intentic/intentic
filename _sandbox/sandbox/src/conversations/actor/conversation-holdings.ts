@@ -1,3 +1,4 @@
+import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { AgentEvent, AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { ConversationActors, ConversationObserver } from "./conversation-actors.js";
@@ -195,6 +196,8 @@ export interface LiveRun {
     readonly onRecord?: boolean;
     // Turned away at the door before anything ran, its words handed back to whoever keeps them rather than recorded.
     readonly ranNothing: boolean;
+    // Whose words set it going (schemas/speaker.ts), for whoever asks to stop it (home/home-role.ts stopRefusal).
+    readonly speaker?: TurnSpeaker | undefined;
     // The transcript as it stands, live.
     readonly rows: readonly TranscriptRow[];
     // Finished, and past RUN_RETAINED_MS.

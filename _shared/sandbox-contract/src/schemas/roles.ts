@@ -168,6 +168,10 @@ export const TURN_BRIEFING_FIXTURES: readonly TurnBriefingFixture[] = [
         why: "Your own AGENTS.md rules, sent even when this card has its own system prompt. Change them in AGENTS.md.",
     },
     {
+        label: "Who is speaking",
+        why: "Where several people write in one sandbox: without it whoever is typing is taken for its owner.",
+    },
+    {
         label: "Some connected accounts need a person's approval",
         why: "Names who to ask; without it a withheld account reads as simply not connected.",
     },

@@ -649,6 +649,7 @@
         "stopWatch": "Stop watching",
         "stopLoop": "Make this round the last",
         "lastRound": "Last round",
-        "couldntStop": "Could not stop it."
+        "couldntStop": "Could not stop it.",
+        "callOff": "Call it off"
     }
 }

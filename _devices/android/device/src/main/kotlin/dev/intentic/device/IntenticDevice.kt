@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import dev.intentic.device.link.ConnectionService
 import dev.intentic.device.link.LinkState
+import dev.intentic.device.platform.DeviceFacts
 import dev.intentic.device.protocol.PhoneWire
 import dev.intentic.device.store.LinkMode
 import dev.intentic.device.ui.MainActivity
@@ -59,6 +60,15 @@ object IntenticDevice {
             else -> if (Graph.settings.mode == LinkMode.STAY) Status.CONNECTING else Status.ASLEEP
         }
     }
+
+    /**
+     * Who manages this phone, or null while nobody does. On a managed phone the app keeps working for the manager: its user
+     * can neither sign out of what it serves nor stop the agent.
+     */
+    fun managedBy(): String? = Graph.managedBy()
+
+    /** This phone as a person names it, for the card a sandbox makes for it: "Google Pixel 8". */
+    fun phoneName(): String = DeviceFacts.name(Graph.form)
 
     /** Told on the main thread whenever [status] or anything the phone's screens show may have changed. */
     fun observe(listener: () -> Unit): () -> Unit {

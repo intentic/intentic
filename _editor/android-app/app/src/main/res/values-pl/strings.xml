@@ -661,4 +661,6 @@
     <string name="chat_chat_pane_plain_start_conversation">Zacznij rozmowę z asystentem.</string>
     <string name="home_loading">Otwieranie twojego asystenta…</string>
     <string name="phone_rules_page_yours">Twój telefon</string>
+    <string name="phone_rules_signed_in_title">Ten telefon pozostaje zalogowany</string>
+    <string name="phone_rules_signed_in_note">%1$s nim zarządza i łączy się z nim przez tę aplikację. Może go zwolnić ze swojego sandboxa, a tutaj każdy, kto ma kod odzyskiwania.</string>
 </resources>

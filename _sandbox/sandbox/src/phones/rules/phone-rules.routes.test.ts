@@ -16,7 +16,17 @@ const as = (email: string, tier: MemberTier): OrpcContext => ({ headers: new Hea
 const PAT = as("pat@example.com", "maintainer");
 const SAM = as("sam@example.com", "guest");
 
-const STATE: PhoneRulesState = { phone: "pixel", config: PhoneRulesConfigSchema.parse({ user: "sam@example.com" }), organisation: [], exceptions: [], asks: [], revision: 1, givenToday: 0, manages: false };
+const STATE: PhoneRulesState = {
+    phone: "pixel",
+    config: PhoneRulesConfigSchema.parse({ user: "sam@example.com" }),
+    organisation: [],
+    exceptions: [],
+    closures: [],
+    asks: [],
+    revision: 1,
+    givenToday: 0,
+    manages: false,
+};
 
 const routesOver = () => {
     const saved: unknown[][] = [];
@@ -52,7 +62,14 @@ test("a guest is let as far as their own phone, and nobody but a manager past it
     for (const [method, path] of [["GET", "/phone-rules"], ["GET", "/phone-rules/pixel"], ["GET", "/phone-rules/pixel/signals"], ["POST", "/phone-rules/pixel/time"]] as const) {
         expect(memberRefusal({ tier: "guest" }, method, path), path).toBeUndefined();
     }
-    for (const [method, path] of [["PUT", "/phone-rules/pixel"], ["POST", "/phone-rules/pixel/asks/a1"], ["DELETE", "/phone-rules/pixel/time/x1"], ["POST", "/phone-rules/pixel/recovery"]] as const) {
+    for (const [method, path] of [
+        ["PUT", "/phone-rules/pixel"],
+        ["POST", "/phone-rules/pixel/asks/a1"],
+        ["DELETE", "/phone-rules/pixel/time/x1"],
+        ["POST", "/phone-rules/pixel/closures"],
+        ["DELETE", "/phone-rules/pixel/closures/c1"],
+        ["POST", "/phone-rules/pixel/recovery"],
+    ] as const) {
         expect(memberRefusal({ tier: "writer" }, method, path)?.floor, path).toBe("maintainer");
         expect(memberRefusal({ tier: "maintainer" }, method, path), path).toBeUndefined();
     }

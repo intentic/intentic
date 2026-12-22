@@ -1,5 +1,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
+import { assistantRoleOf } from "@intentic/sandbox-contract/schemas/members";
 import type { Seal, SealHouse } from "@intentic/sandbox-contract/schemas/seal";
 import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
@@ -86,12 +87,14 @@ export const sealKit = (services: Services, replaceShells: () => void) => {
         services.audit.record({ actor: { kind: "member", email: caller.email.toLowerCase(), role: caller.tier }, action, target, ...opt("details", details) });
     };
     // Every home that is not private yet, made private to its own person: under any rule but `everyone` a home is one
-    // person's chat with the sandbox, and the sandbox's owner reads it no more than anyone else does.
+    // person's chat with the sandbox, and the sandbox's owner reads it no more than anyone else does. Except one whose
+    // role its person was given, which whoever gave it reads too.
     const sealHomes = async (): Promise<void> => {
+        const guided = new Set((await services.members.list()).filter((member) => assistantRoleOf(member) !== undefined).map((member) => member.email.toLowerCase()));
         const homes = [...services.agents.list(), ...services.agents.listArchived()].filter((summary) => summary.home === true && summary.seal === undefined);
         for (const home of homes) {
             const owner = services.agents.entry(home.id)?.social.owner;
-            if (owner !== undefined) {
+            if (owner !== undefined && !guided.has(owner.email.toLowerCase())) {
                 await writeFamilySeal(services, home.id, freshSeal(owner, [], Date.now()));
             }
         }

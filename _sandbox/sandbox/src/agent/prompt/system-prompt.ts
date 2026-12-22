@@ -203,8 +203,9 @@ export interface SdkSystemPromptInput {
     readonly desktop?: boolean;
     // Whether the page tools ride the `ui` server (settings `chatPages`); their sentence rides only then.
     readonly pages?: boolean;
-    // False where the `watch` server is withheld (a spawned child, a role without the shell); absent reads as mounted.
-    readonly watch?: boolean;
+    // False where the `watch` server is withheld (a spawned child, a bot without the shell), `later` where it takes no check
+    // (a role without the shell); absent reads as mounted.
+    readonly watch?: boolean | "later";
     // Whether agent.ts mounted the terminal hand-off server (attended, tmux wrapper on); the sentence rides only where
     // it's loadable.
     readonly terminal?: boolean;
