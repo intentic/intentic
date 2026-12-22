@@ -12106,6 +12106,27 @@
             "stricter": "Ajustes más estrictos",
             "questionsTitle": "{count} pregunta abierta para tu organismo | {count} preguntas abiertas para tu organismo",
             "inUse": "En uso",
+            "group": {
+                "models": "Modelos de IA",
+                "messaging": "Correo y mensajería",
+                "connectors": "Servicios conectados",
+                "speech": "Lectura de respuestas en voz alta",
+                "web": "La web",
+                "platform": "Cuenta y acceso",
+                "maintenance": "Actualizaciones y descargas",
+                "analytics": "Analítica del producto"
+            },
+            "receives": {
+                "models": "Las conversaciones, instrucciones y partes de documentos con las que trabaja el agente.",
+                "messaging": "Mensajes, adjuntos, remitentes y destinatarios.",
+                "connectors": "Todo lo que el agente lee o escribe en ellos.",
+                "speech": "El texto de las respuestas leídas en voz alta.",
+                "web": "Búsquedas, direcciones de páginas y lo que el agente escribe en formularios.",
+                "platform": "Inicios de sesión, notificaciones y el tráfico entre tu navegador y este sandbox.",
+                "maintenance": "La versión del software o el nombre de un modelo. Sin datos personales.",
+                "analytics": "Clics y grabaciones de pantalla de quienes lo aceptaron, y un recuento diario de las funciones usadas."
+            },
+            "leftBlank": "Queda en blanco en los documentos: {question}",
             "outsideEeaIn": "fuera del EEE ({region})",
             "pendingBeforeDocuments": "{count} cambio recomendado aún no está aplicado; los documentos no lo incluirán. | {count} cambios recomendados aún no están aplicados; los documentos no los incluirán.",
             "goToProtections": "Volver al paso 1",

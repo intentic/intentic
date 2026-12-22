@@ -12106,6 +12106,27 @@
             "stricter": "Strengere Einstellungen",
             "questionsTitle": "{count} offene Frage an deine Behörde | {count} offene Fragen an deine Behörde",
             "inUse": "In Gebrauch",
+            "group": {
+                "models": "KI-Modelle",
+                "messaging": "E-Mail und Chat",
+                "connectors": "Verbundene Dienste",
+                "speech": "Antworten vorlesen",
+                "web": "Web",
+                "platform": "Konto und Zugriff",
+                "maintenance": "Updates und Downloads",
+                "analytics": "Produktanalyse"
+            },
+            "receives": {
+                "models": "Unterhaltungen, Anweisungen und Teile der Dokumente, an denen der Agent arbeitet.",
+                "messaging": "Nachrichten, Anhänge sowie Absender und Empfänger.",
+                "connectors": "Alles, was der Agent daraus liest oder hineinschreibt.",
+                "speech": "Der Text vorgelesener Antworten.",
+                "web": "Suchanfragen, Seitenadressen und was der Agent in Formulare eingibt.",
+                "platform": "Anmeldungen, Benachrichtigungen und der Verkehr zwischen Browser und Sandbox.",
+                "maintenance": "Die Softwareversion oder der Name eines Modells. Keine personenbezogenen Daten.",
+                "analytics": "Klicks und Bildschirmaufnahmen von Personen, die zugestimmt haben, und eine tägliche Zählung genutzter Funktionen."
+            },
+            "leftBlank": "Bleibt in den Dokumenten offen: {question}",
             "outsideEeaIn": "außerhalb des EWR ({region})",
             "pendingBeforeDocuments": "{count} empfohlene Änderung ist noch nicht angewendet; Dokumente lassen sie aus. | {count} empfohlene Änderungen sind noch nicht angewendet; Dokumente lassen sie aus.",
             "goToProtections": "Zurück zu Schritt 1",

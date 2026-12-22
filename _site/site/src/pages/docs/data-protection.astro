@@ -94,7 +94,7 @@ const figureText =
     requireAnchors={["privacy-shield"]}
 >
     <Fragment slot="gist">
-        <li><strong>Every place data can go is listed.</strong> <strong>Sandbox ▸ Privacy & safety ▸ Data protection</strong> names each one in use, what it receives, and whether it is outside the EEA.</li>
+        <li><strong>Every place data can go is listed.</strong> <strong>Sandbox ▸ Privacy & safety ▸ Data protection</strong> names each one in use, what it receives, and where it is.</li>
         <li><strong>The privacy shield masks personal data.</strong> Set to On, a provider you don't trust reads tokens like ⟦PERSON_3⟧ in place of names and ID numbers. Report only records what it would mask.</li>
         <li><strong>Keeping is set per record.</strong> Conversations and the shield's memory are kept forever unless you set days. Restore points and converted documents go after 30 days, full command output after 14.</li>
         <li><strong>One Apply for an office.</strong> The settings GDPR, Poland's KRI rules and the AI Act usually want, recommended when the sandbox is on Secure and optional on Comfort.</li>
@@ -163,8 +163,9 @@ const figureText =
         </tbody>
     </table>
     <ul>
-        <li>For each place in use, the page says whether it can receive personal data, what the shield does on the way, and where the data is processed.</li>
-        <li>A place outside the European Economic Area is marked: that transfer needs a legal basis of its own. A place not in use is listed apart, one switch away.</li>
+        <li><strong>On Comfort</strong> the step is a summary: one row per kind of place, with what it receives, who receives it and in which country. <strong>Advanced</strong> lists each place on its own.</li>
+        <li><strong>On Secure</strong> it lists each place from the start, led by the questions only your office can answer. The drafts leave those answers blank.</li>
+        <li>For each place, the list says whether it can receive personal data, what the shield does on the way, and where the data is processed. A place outside the European Economic Area is named as such: that transfer needs a legal basis of its own. A place not in use is under <strong>Advanced</strong>, one switch away.</li>
         <li>Access from the internet ends its TLS at intentic's ingress, in Ashburn (US) and Frankfurt (<a href="/docs/architecture/">Security model</a>).</li>
     </ul>
 

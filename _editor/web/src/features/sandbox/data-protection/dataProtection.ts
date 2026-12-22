@@ -1,6 +1,8 @@
 import {
     DATA_FLOW_GROUPS,
     type DataFlow,
+    type DataFlowGroup,
+    type DataFlowKind,
     type Measure,
     type MeasureCategory,
     type MeasureId,
@@ -10,7 +12,7 @@ import {
     type PresetValue,
     type ShieldCover,
 } from "@intentic/sandbox-contract/schemas/compliance";
-import type { Tone } from "@intentic/ui";
+import type { IconName, Tone } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { here, page, type PageLink } from "../../../lib/routes/links";
 
@@ -113,13 +115,63 @@ export const sortFlows = (flows: readonly DataFlow[]): FlowList => {
     return { inUse: ordered.filter((flow) => flow.active), idle: ordered.filter((flow) => !flow.active) };
 };
 
+// A glyph per kind of place, so a long list is scanned by shape before it is read.
+export const GROUP_ICON = {
+    models: `sparkles`,
+    messaging: `comments`,
+    connectors: `link`,
+    speech: `volume-up`,
+    web: `globe`,
+    platform: `cloud`,
+    maintenance: `refresh`,
+    analytics: `eye`,
+} as const satisfies Record<DataFlowGroup, IconName>;
+
+const kindName = (flow: DataFlow): string => t(`sandbox.dataProtection.kind.${keyOf(flow.kind)}`);
+
+// The kinds with nobody to name: the daemon's word for them (`push`, `web chat`) is an id, so they go by their kind.
+const NAMED_BY_KIND: ReadonlySet<DataFlowKind> = new Set([`web-search`, `web-fetch`, `browser`, `webchat`, `push-notifications`]);
+
+// Who a place is: its operator, or its own name where it has one, which for an address of the office's own is that
+// address. A provider whose operator the sandbox does not know (Cursor, Devin) still has a name: until 2026-12-22 each was
+// a row reading only "AI model provider".
+const whoRuns = (flow: DataFlow): string | undefined =>
+    flow.operator ?? (flow.kind === `ingress` ? flow.hosts[0] : NAMED_BY_KIND.has(flow.kind) ? undefined : flow.name);
+
 // A place's name: the kind of place, and who runs it where that adds something. A name that is only the kind again
 // (`web search`) adds nothing; a provider's or connector's own name does.
 export const flowTitle = (flow: DataFlow): string => {
-    const kind = t(`sandbox.dataProtection.kind.${keyOf(flow.kind)}`);
-    const who = flow.operator ?? (flow.hosts.length > 0 || flow.kind === `team-chat` ? flow.name : undefined);
+    const kind = kindName(flow);
+    const who = whoRuns(flow);
     return who === undefined || kind.toLowerCase().includes(who.toLowerCase()) ? kind : `${kind} · ${who}`;
 };
+
+/** One destination on a group's row: who receives it, and the country or "stays on this server" where that is known. */
+export interface Place {
+    readonly flow: DataFlow;
+    readonly name: string;
+    readonly where: string | undefined;
+}
+
+export interface PlaceGroup {
+    readonly group: DataFlowGroup;
+    readonly places: readonly Place[];
+}
+
+const placeOf = (flow: DataFlow): Place => ({
+    flow,
+    name: whoRuns(flow) ?? kindName(flow),
+    where: flow.shield === `local` ? t(`sandbox.dataProtection.shield.local`) : flow.region,
+});
+
+// The places in use as one row per kind of place, each naming who receives it: twenty places are seven rows. Two
+// connections to one service (a second GitHub account) are one name, since the data goes to one place.
+export const groupPlaces = (inUse: readonly DataFlow[]): readonly PlaceGroup[] =>
+    DATA_FLOW_GROUPS.flatMap((group): PlaceGroup[] => {
+        const places = inUse.filter((flow) => flow.group === group).map(placeOf);
+        const distinct = places.filter((place, index) => places.findIndex((other) => other.name === place.name && other.where === place.where) === index);
+        return distinct.length === 0 ? [] : [{ group, places: distinct }];
+    });
 
 export interface FlowFact {
     readonly text: string;
@@ -136,8 +188,9 @@ const SHIELD_TONE = { masked: `success`, local: `success`, blocked: `success`, t
 >;
 
 // A place's three facts in reading order: whether personal data rides it, what the privacy shield does on it (left out
-// where nothing personal travels), and where it is processed when that is known.
-export const flowFacts = (flow: DataFlow): readonly FlowFact[] => {
+// where nothing personal travels), and where it is processed when that is known. Only where the page recommends the
+// stricter settings is any of them a warning; under Comfort each is a plain fact, and the shield's cover stays green.
+export const flowFacts = (flow: DataFlow, recommends: boolean): readonly FlowFact[] => {
     const facts: FlowFact[] = [{ text: t(`sandbox.dataProtection.personal.${flow.personalData}`), tone: PERSONAL_TONE[flow.personalData] }];
     if (flow.personalData !== `no`) {
         facts.push({ text: t(`sandbox.dataProtection.shield.${flow.shield}`), tone: SHIELD_TONE[flow.shield] });
@@ -149,7 +202,7 @@ export const flowFacts = (flow: DataFlow): readonly FlowFact[] => {
     } else if (flow.region !== undefined) {
         facts.push({ text: flow.region, tone: `neutral` });
     }
-    return facts;
+    return recommends ? facts : facts.map((fact) => (fact.tone === `success` ? fact : { ...fact, tone: `neutral` }));
 };
 
 /* ---- What each step's tile says before it is opened ---- */

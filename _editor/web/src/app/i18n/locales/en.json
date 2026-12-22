@@ -12106,6 +12106,27 @@
             "stricter": "Stricter settings",
             "questionsTitle": "{count} open question for your office | {count} open questions for your office",
             "inUse": "In use",
+            "group": {
+                "models": "AI models",
+                "messaging": "Mail and chat",
+                "connectors": "Connected services",
+                "speech": "Reading replies aloud",
+                "web": "The web",
+                "platform": "Account and access",
+                "maintenance": "Updates and downloads",
+                "analytics": "Product analytics"
+            },
+            "receives": {
+                "models": "Conversations, instructions and parts of documents the agent works on.",
+                "messaging": "Messages, attachments and who they are from or to.",
+                "connectors": "Whatever the agent reads from them or writes to them.",
+                "speech": "The text of replies read aloud.",
+                "web": "Searches, page addresses and what the agent types into forms.",
+                "platform": "Sign-ins, notifications and what passes between your browser and this sandbox.",
+                "maintenance": "The software version or a model's name. No personal data.",
+                "analytics": "Clicks and screen recordings from people who agreed, and a daily count of features used."
+            },
+            "leftBlank": "Left blank in your documents: {question}",
             "outsideEeaIn": "outside the EEA ({region})",
             "pendingBeforeDocuments": "{count} recommended change isn't applied yet; documents will leave it out. | {count} recommended changes aren't applied yet; documents will leave them out.",
             "goToProtections": "Back to step 1",

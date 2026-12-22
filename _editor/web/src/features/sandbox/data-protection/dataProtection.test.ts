@@ -10,6 +10,7 @@ import {
     documentLanguageFor,
     flowFacts,
     flowTitle,
+    groupPlaces,
     keyOf,
     MEASURE_LINKS,
     measureOfItem,
@@ -137,22 +138,61 @@ it(`lists places in use in the page's order, and those one switch would open apa
 
 it(`says a place's facts quietly, and a transfer outside the EEA as the one warning`, () => {
     const claude: DataFlow = { ...flow(`claude`, `models`, true), personalData: `yes`, shield: `masked`, thirdCountry: true, region: `US` };
-    expect(flowFacts(claude)).toEqual([
+    expect(flowFacts(claude, true)).toEqual([
         { text: `personal data`, tone: `info` },
         { text: `shielded`, tone: `success` },
         { text: `outside the EEA (US)`, tone: `warning` },
     ]);
     // Nothing personal travels on an update check, so what the shield does there is not said at all.
     const updates: DataFlow = { ...flow(`updates`, `maintenance`, true), personalData: `no`, region: `EU` };
-    expect(flowFacts(updates)).toEqual([
+    expect(flowFacts(updates, true)).toEqual([
         { text: `no personal data`, tone: `neutral` },
         { text: `EU`, tone: `neutral` },
+    ]);
+});
+
+it(`says the same facts under Comfort with none of them a warning, and keeps the shield's cover green`, () => {
+    const abroad: DataFlow = { ...flow(`claude`, `models`, true), personalData: `yes`, thirdCountry: true, region: `US` };
+    for (const shield of [`none`, `watched`, `trusted`, `masked`] as const) {
+        const facts = flowFacts({ ...abroad, shield }, false);
+        expect(facts.map((fact) => fact.text)).toEqual(flowFacts({ ...abroad, shield }, true).map((fact) => fact.text));
+        expect(facts.map((fact) => fact.tone)).toEqual([`neutral`, shield === `masked` ? `success` : `neutral`, `neutral`]);
+    }
+});
+
+it(`gathers the places in use into a row per kind of place, naming who receives each once`, () => {
+    const model = (id: string, extra: Partial<DataFlow>): DataFlow => ({ ...flow(id, `models`, true), kind: `model-provider`, ...extra });
+    const groups = groupPlaces([
+        model(`claude`, { operator: `Anthropic PBC`, region: `US` }),
+        // The sandbox does not know who runs it, so it goes by its own name and no country.
+        model(`cursor`, { name: `Cursor` }),
+        model(`qwen`, { kind: `local-model`, name: `qwen`, shield: `local`, region: `this machine` }),
+        { ...flow(`github`, `connectors`, true), name: `GitHub` },
+        { ...flow(`github-work`, `connectors`, true), name: `GitHub` },
+        { ...flow(`push`, `platform`, true), kind: `push-notifications`, name: `push`, hosts: [`fcm.googleapis.com`] },
+    ]);
+    expect(groups.map(({ group, places }) => [group, places.map(({ name, where }) => [name, where])])).toEqual([
+        [
+            `models`,
+            [
+                [`Anthropic PBC`, `US`],
+                [`Cursor`, undefined],
+                [`qwen`, `stays on this server`],
+            ],
+        ],
+        [`connectors`, [[`GitHub`, undefined]]],
+        [`platform`, [[`Push notifications`, undefined]]],
     ]);
 });
 
 it(`names a place by its kind, and by who runs it where that adds something`, () => {
     expect(flowTitle({ ...flow(`claude`, `models`, true), kind: `model-provider`, operator: `Anthropic PBC` })).toBe(`AI model provider · Anthropic PBC`);
     expect(flowTitle({ ...flow(`search`, `web`, true), kind: `web-search`, name: `web search` })).toBe(`Web search`);
+    // Neither has a host or an operator the sandbox knows of, and both have a name.
+    expect(flowTitle({ ...flow(`cursor`, `models`, true), kind: `model-provider`, name: `Cursor` })).toBe(`AI model provider · Cursor`);
+    expect(flowTitle({ ...flow(`posthog`, `connectors`, true), name: `PostHog` })).toBe(`Connected service · PostHog`);
+    // How the sandbox is reached is named by its address, and by nothing while it has none.
+    expect(flowTitle({ ...flow(`ingress`, `platform`, true), kind: `ingress`, name: `ingress` })).toBe(`Access from the internet`);
 });
 
 it(`turns the daemon's ids into catalog keys`, () => {

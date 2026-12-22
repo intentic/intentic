@@ -11379,6 +11379,27 @@
             "stricter": "Ostrzejsze ustawienia",
             "questionsTitle": "{count} otwarte pytanie do urzędu | {count} otwarte pytania do urzędu | {count} otwartych pytań do urzędu",
             "inUse": "Używane",
+            "group": {
+                "models": "Modele AI",
+                "messaging": "Poczta i czat",
+                "connectors": "Połączone usługi",
+                "speech": "Czytanie odpowiedzi na głos",
+                "web": "Internet",
+                "platform": "Konto i dostęp",
+                "maintenance": "Aktualizacje i pobieranie",
+                "analytics": "Analityka produktu"
+            },
+            "receives": {
+                "models": "Rozmowy, polecenia i fragmenty dokumentów, nad którymi pracuje agent.",
+                "messaging": "Wiadomości, załączniki oraz ich nadawcy i odbiorcy.",
+                "connectors": "Wszystko, co agent z nich odczytuje lub do nich zapisuje.",
+                "speech": "Tekst odpowiedzi czytanych na głos.",
+                "web": "Wyszukiwania, adresy stron i to, co agent wpisuje w formularze.",
+                "platform": "Logowania, powiadomienia i ruch między przeglądarką a tym sandboxem.",
+                "maintenance": "Wersja oprogramowania lub nazwa modelu. Bez danych osobowych.",
+                "analytics": "Kliknięcia i nagrania ekranu od osób, które się zgodziły, oraz dzienne liczniki użytych funkcji."
+            },
+            "leftBlank": "Puste miejsce w dokumentach: {question}",
             "outsideEeaIn": "poza EOG ({region})",
             "pendingBeforeDocuments": "{count} zalecana zmiana nie jest jeszcze zastosowana; dokumenty jej nie uwzględnią. | {count} zalecane zmiany nie są jeszcze zastosowane; dokumenty ich nie uwzględnią. | {count} zalecanych zmian nie jest jeszcze zastosowanych; dokumenty ich nie uwzględnią.",
             "goToProtections": "Wróć do kroku 1",

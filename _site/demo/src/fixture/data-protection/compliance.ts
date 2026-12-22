@@ -2,8 +2,21 @@ import type { ComplianceReport, DataFlow, Measure, PresetApplyResult, PresetItem
 import { setShieldPolicy, shieldPolicy } from "./shield";
 
 // The data protection page's answers for the demo workspace: a fresh sandbox reached through Intentic's tunnel, with
-// Claude connected and a Discord bot listening, and nothing of the public-office preset applied yet. Hand-written
-// rather than computed: the mapping lives in the daemon (src/compliance/report.ts), which a browser tab cannot run.
+// Claude connected, a Discord bot listening and the workspace's connections (fixture/sandbox.ts), and nothing of the
+// public-office preset applied yet. Hand-written rather than computed: the mapping lives in the daemon
+// (src/compliance/report.ts), which a browser tab cannot run.
+
+const connector = (id: string, hosts: string[]): DataFlow => ({
+    id: `connector:${id}`,
+    group: `connectors`,
+    kind: `connector`,
+    name: id,
+    hosts,
+    active: true,
+    personalData: `possible`,
+    shield: `none`,
+    switch: `capabilities`,
+});
 
 const flows: DataFlow[] = [
     {
@@ -35,17 +48,10 @@ const flows: DataFlow[] = [
         switch: `actionRules`,
     },
     { id: `webchat`, group: `messaging`, kind: `webchat`, name: `web chat`, hosts: [], active: false, personalData: `yes`, shield: `none`, switch: `guardrails: outside.strangers` },
-    {
-        id: `connector:github`,
-        group: `connectors`,
-        kind: `connector`,
-        name: `github`,
-        hosts: [`api.github.com`, `github.com`],
-        active: true,
-        personalData: `possible`,
-        shield: `none`,
-        switch: `capabilities`,
-    },
+    connector(`github`, [`api.github.com`, `github.com`]),
+    connector(`postgres`, [`db.acme.internal`]),
+    connector(`sentry`, [`sentry.io`]),
+    connector(`stripe`, [`api.stripe.com`]),
     { id: `web-search`, group: `web`, kind: `web-search`, name: `web search`, hosts: [], active: true, personalData: `possible`, shield: `none` },
     { id: `web-fetch`, group: `web`, kind: `web-fetch`, name: `web pages`, hosts: [], active: true, personalData: `possible`, shield: `none` },
     { id: `browser`, group: `web`, kind: `browser`, name: `browser`, hosts: [], active: true, personalData: `possible`, shield: `none` },

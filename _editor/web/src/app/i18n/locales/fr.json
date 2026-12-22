@@ -12106,6 +12106,27 @@
             "stricter": "Réglages plus stricts",
             "questionsTitle": "{count} question ouverte pour votre administration | {count} questions ouvertes pour votre administration",
             "inUse": "Utilisées",
+            "group": {
+                "models": "Modèles d'IA",
+                "messaging": "Courriel et messagerie",
+                "connectors": "Services connectés",
+                "speech": "Lecture des réponses à voix haute",
+                "web": "Le web",
+                "platform": "Compte et accès",
+                "maintenance": "Mises à jour et téléchargements",
+                "analytics": "Statistiques d'utilisation"
+            },
+            "receives": {
+                "models": "Les conversations, les consignes et les extraits de documents sur lesquels travaille l'agent.",
+                "messaging": "Les messages, les pièces jointes, les expéditeurs et les destinataires.",
+                "connectors": "Tout ce que l'agent y lit ou y écrit.",
+                "speech": "Le texte des réponses lues à voix haute.",
+                "web": "Les recherches, les adresses des pages et ce que l'agent saisit dans les formulaires.",
+                "platform": "Les connexions, les notifications et les échanges entre votre navigateur et ce sandbox.",
+                "maintenance": "La version du logiciel ou le nom d'un modèle. Aucune donnée personnelle.",
+                "analytics": "Clics et enregistrements d'écran des personnes qui l'ont accepté, et un décompte quotidien des fonctions utilisées."
+            },
+            "leftBlank": "Laissé en blanc dans vos documents : {question}",
             "outsideEeaIn": "hors EEE ({region})",
             "pendingBeforeDocuments": "{count} changement recommandé n'est pas encore appliqué ; les documents ne l'incluront pas. | {count} changements recommandés ne sont pas encore appliqués ; les documents ne les incluront pas.",
             "goToProtections": "Retour à l'étape 1",

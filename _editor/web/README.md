@@ -324,8 +324,11 @@ flowchart LR
   public-office preset's changes filed under the measure each switches (current → proposed, applied together by the
   owner or Full access after a confirmation). The guardrails' posture decides what the page asks for
   (`useRecommends.ts`): under Secure the preset leads as Recommended, ticked, and is counted on the tiles; under Comfort
-  nothing is asked, what is in place leads, and the preset is Stricter settings under Advanced, unticked. Where data goes: what only the office can answer, then every outbound path
-  in use with its personal-data, shield and location facts, then the ones one switch would open. Documents: the three
+  nothing is asked, what is in place leads, and the preset is Stricter settings under Advanced, unticked. Where data
+  goes: under Secure the officer's list of recipients, what only the office can answer first, then every outbound path in
+  use with its personal-data, shield and location facts; under Comfort a row per kind of place (what it receives, and who
+  that is, each with its mark and country), with that list under Advanced, no fact on it a warning. Advanced ends with the
+  places one switch would open. Documents: the three
   drafts in Polish or English, as Word or Markdown, with a note while changes recommended under Secure are unapplied.
 - **Audit log.** Records' second page (`/sandbox/audit`; `/sandbox/activity?section=audit`, its address while it was
   Activity's last part, lands there), for the owner and maintainers (`features/sandbox/audit/`): whether the daemon's hash-chained trail is intact
