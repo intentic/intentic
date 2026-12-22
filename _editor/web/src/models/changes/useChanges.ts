@@ -36,7 +36,8 @@ import { t } from "@intentic/ui/i18n";
 import { dismissOperation, operationAt, startOperation } from "../../workbench/operations/operations";
 import { rereadAsTurnsEnd } from "./turnEndRefresh";
 import { actionBusyIn, actionFailuresIn, COMMIT_SCOPE, dismissFailure, fileFailure, indexMoved, PushRefused, runBatch, runIndexMove } from "./actionRuns";
-import { chipCleared, chipLit, type IndexMove, movesIn, readingReview, settledBy, showMoves, withMoves } from "./indexMoves";
+import { chipCleared, chipLit, commitEndedIn, commitsEndedIn, type IndexMove, movesIn, readingReview, settledBy, showMoves, withMoves } from "./indexMoves";
+import { noteCommitted } from "./justCommitted";
 
 rereadAsTurnsEnd();
 
@@ -167,15 +168,23 @@ const commitRepos = async (view: ViewScope, ...[groups, message, stageFirst, fac
                     recorded: true,
                     action: t(`workspace.useChanges.commitFailed`),
                     run: async (): Promise<void> => {
-                        const run = await runIndexJob(
-                            group.repo,
-                            stageFirst ? { op: `commit`, message, target: targetBody(group) } : { op: `commit`, message },
-                            view,
-                        );
-                        // A passed commit run carries the commit route's own answer.
-                        const result = run.result ?? { committed: false };
-                        recorded ||= result.committed;
-                        await applyCommitResult(group.repo, result, view);
+                        let result: CommitResult = { committed: false };
+                        try {
+                            const run = await runIndexJob(
+                                group.repo,
+                                stageFirst ? { op: `commit`, message, target: targetBody(group) } : { op: `commit`, message },
+                                view,
+                            );
+                            // A passed commit run carries the commit route's own answer.
+                            result = run.result ?? result;
+                            recorded ||= result.committed;
+                            await applyCommitResult(group.repo, result, view);
+                        } finally {
+                            if (current()) {
+                                // Its own answer carries the rows as they stand, so there is nothing to take off them.
+                                commitEndedIn(view, [group.repo], result.committed && result.changes === undefined ? `recorded` : `settled`);
+                            }
+                        }
                     },
                     fix: (reason: string): AgentFix =>
                         commitFix({ repo: group.repo, title: t(`workspace.reviewPanel.in`, { action: t(`workspace.useChanges.commitFailed`), repo: group.repo }), reason, message }),
@@ -185,6 +194,7 @@ const commitRepos = async (view: ViewScope, ...[groups, message, stageFirst, fac
             );
             const refusal = actionFailuresIn(view).get(COMMIT_SCOPE);
             if (refusal === undefined && recorded && current()) {
+                noteCommitted(view);
                 onRecorded?.();
             }
             if (face.chatId !== undefined && (refusal !== undefined || !recorded)) {
@@ -197,6 +207,15 @@ const commitRepos = async (view: ViewScope, ...[groups, message, stageFirst, fac
         dismissOperation(key);
     }
     return recorded && ended?.state === `done`;
+};
+
+// Union of this tab's own in-flight commits and the daemon's; a repo in either is still being recorded. The daemon's word is
+// the last read's, so a commit known here to have ended since is not going any more, whatever that read says: the rest of
+// the list stood dimmed under a spinner for as long as the next scan took. This tab's own runs to the end of its press,
+// past the last repo's commit, since it clears the box and the chip there.
+const committingRepos = (held: GitChanges | undefined, local: readonly string[], view: ViewScope): readonly string[] => {
+    const ended = commitsEndedIn(view);
+    return [...new Set([...local, ...(held?.committing ?? []).filter((repo) => !ended.has(repo))])];
 };
 
 // Discards a selection: tracked content resets to HEAD, untracked files are deleted; an empty target discards the whole
@@ -512,9 +531,11 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
     const stagedCount = computed(() => repos.value.reduce((total, repo) => total + repo.staged.length + (repo.truncated?.staged ?? 0), 0));
     // What a clean tree still owes its remotes — the count above says nothing about this half.
     const outgoing = computed(() => outgoingWork(repos.value));
-    // Union of this tab's own in-flight commits and the daemon's; a repo in either is still being recorded.
     // Committing rows stay listed (dimmed, verbs disabled) rather than assumed gone before the commit returns.
-    const committing = computed<readonly string[]>(() => [...new Set([...(press.value?.repos ?? []), ...(query.data.value?.committing ?? [])])]);
+    const committing = computed<readonly string[]>(() => {
+        void query.dataUpdatedAt.value;
+        return committingRepos(query.data.value, press.value?.repos ?? [], toValue(view));
+    });
     // The same union for a discard: this tab's own press, and the daemon's word that one is running (a reload, a second tab).
     // Rows stay listed meanwhile; the panels say it and hold their presses rather than let a second one through.
     const discarding = computed<readonly string[]>(() => discardingRepos(query.data.value, discardingHere(toValue(view))));

@@ -1,3 +1,4 @@
+import { sandboxShallowRef } from "@intentic/extension-api";
 import type { QueuedCommit } from "@intentic/sandbox-contract/schemas/git/queued-commit";
 import { computed, type ComputedRef } from "vue";
 import { sameScope, type ViewScope } from "../../../../app/workspaceScope";
@@ -12,6 +13,9 @@ import { queryClient } from "../../../../lib/queryPersistence";
 // every window reads the same promise, a reloaded one and another device's included, from one list the sandbox pushes
 // (`intents`). This is that list and the two presses on it; queuedCommit.ts decides when the panel queues, and its
 // runner says how each one ended.
+//
+// A press is `asked` from the moment it is made until the sandbox answers: it waits for the chip's staging first, which
+// takes seconds in a busy tree, and a press that changed nothing on screen for that long was pressed again.
 
 /** Whether the sandbox keeps a queued commit itself; otherwise this window does (queuedCommit.ts). */
 // compat(daemon<1.454.0): the git.queueCommit route
@@ -33,16 +37,20 @@ export const useHeldCommits = (): ComputedRef<readonly QueuedCommit[]> => {
     return computed(() => query.data.value ?? []);
 };
 
-// The copy a queued commit was pressed in, as the panel names copies.
-const scopeOf = (view: QueuedCommit[`view`]): ViewScope =>
+/** The copy a queued commit was pressed in, as the panel names copies. */
+export const scopeOf = (view: QueuedCommit[`view`]): ViewScope =>
     view?.agent !== undefined ? { agent: view.agent } : view?.branch !== undefined && view.repo !== undefined ? { branch: view.branch, repo: view.repo } : {};
 
 /** Whether a queued commit was pressed in `view`. */
-export const pressedIn = (commit: QueuedCommit, view: ViewScope): boolean => sameScope(scopeOf(commit.view), view);
+export const pressedIn = (commit: Pick<QueuedCommit, `view`>, view: ViewScope): boolean => sameScope(scopeOf(commit.view), view);
 
 /** One still waiting for its message in `view`, the copy the panel shows. */
 export const waitingIn = (commits: readonly QueuedCommit[], view: ViewScope): QueuedCommit | undefined =>
     commits.find((commit) => commit.state === `waiting` && pressedIn(commit, view));
+
+/** One the sandbox is making now in `view`, past taking back. */
+export const committingIn = (commits: readonly QueuedCommit[], view: ViewScope): QueuedCommit | undefined =>
+    commits.find((commit) => commit.state === `committing` && pressedIn(commit, view));
 
 /** Whether a queued commit has ended, one way or another. */
 export const commitEnded = (commit: QueuedCommit): boolean => commit.state !== `waiting` && commit.state !== `committing`;
@@ -56,13 +64,66 @@ const amend = (change: (commits: readonly QueuedCommit[]) => readonly QueuedComm
 const put = (queued: QueuedCommit, view: ViewScope): void =>
     amend((commits) => [...commits.filter((commit) => commit.state === `committing` || !pressedIn(commit, view)), queued]);
 
-/** Queues a commit of `repos` in `view` on `origin`'s message. */
-export const queueHeldCommit = async (origin: string, view: ViewScope, repos: readonly string[]): Promise<void> =>
-    put(await sandboxRpc.git.queueCommit({ origin, repos: [...repos] }, { context: { gitView: view } }), view);
+/** A press the sandbox has not answered yet. */
+export interface AskedCommit {
+    readonly origin: string;
+    readonly view: ViewScope;
+    readonly landing: boolean;
+}
+interface Asking extends AskedCommit {
+    /** Taken back before the answer came: what the sandbox queued for it is dropped as it arrives. */
+    withdrawn: boolean;
+}
+const asking = sandboxShallowRef<Asking | undefined>(() => undefined);
+
+/** The unanswered press in `view`. Reactive. */
+export const askedIn = (view: ViewScope): AskedCommit | undefined => (asking.value !== undefined && sameScope(asking.value.view, view) ? asking.value : undefined);
+
+/** Takes an unanswered press back, where `which` names it. */
+export const withdrawAsked = (which: (asked: AskedCommit) => boolean): void => {
+    if (asking.value !== undefined && which(asking.value)) {
+        asking.value.withdrawn = true;
+        asking.value = undefined;
+    }
+};
+
+// One press from the click to its answer. `send` answers undefined when there was nothing to queue after all.
+const ask = async (press: AskedCommit, send: () => Promise<QueuedCommit | undefined>): Promise<void> => {
+    const mine: Asking = { ...press, withdrawn: false };
+    asking.value = mine;
+    try {
+        const queued = await send();
+        if (queued !== undefined && mine.withdrawn) {
+            await dropHeldCommit(queued.id);
+        } else if (queued !== undefined) {
+            put(queued, press.view);
+        }
+    } catch (error) {
+        // One taken back has nothing left to be told of.
+        if (!mine.withdrawn) {
+            throw error;
+        }
+    } finally {
+        if (asking.value === mine) {
+            asking.value = undefined;
+        }
+    }
+};
+
+/**
+ * Queues a commit in `view` on `origin`'s message, of `repos` as they are staged: once `staged` says the chip's staging
+ * is in the index, and not at all when git refused that, which the repository's row says.
+ */
+export const queueHeldCommit = (origin: string, view: ViewScope, repos: readonly string[], staged: () => Promise<boolean>): Promise<void> =>
+    ask({ origin, view, landing: false }, async () =>
+        (await staged()) ? sandboxRpc.git.queueCommit({ origin, repos: [...repos] }, { context: { gitView: view } }) : undefined,
+    );
 
 /** Queues a commit in `view` of what `origin` is still landing, on `message`, or without one on `origin`'s own. */
-export const queueLandingCommit = async (origin: string, view: ViewScope, message: string | undefined): Promise<void> =>
-    put(await sandboxRpc.git.queueLandingCommit(message === undefined ? { origin } : { origin, message }, { context: { gitView: view } }), view);
+export const queueLandingCommit = (origin: string, view: ViewScope, message: string | undefined): Promise<void> =>
+    ask({ origin, view, landing: true }, () =>
+        sandboxRpc.git.queueLandingCommit(message === undefined ? { origin } : { origin, message }, { context: { gitView: view } }),
+    );
 
 /**
  * Takes back one still waiting, or puts away how one ended. One the sandbox would not drop (committing already, or the

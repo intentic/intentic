@@ -24,6 +24,11 @@ export interface IndexMove {
     readonly paths: ReadonlySet<string>;
     /** Out of it: what a path's rows were before the chip took them, half-staged ones included; one not here moves whole. */
     readonly before?: ReadonlyMap<string, RowSides>;
+    /**
+     * Not a press but a commit of this index that has ended: what a read from before it says is still being committed is
+     * not. `recorded` is one whose files that read still lists as staged; `settled` one refused, or already in the rows.
+     */
+    readonly commit?: `recorded` | `settled`;
 }
 
 // `git status` order: what git tracks by path, then what it does not.
@@ -57,12 +62,24 @@ const movedOut = (repo: RepoChanges, { paths, before }: IndexMove): RepoChanges 
     };
 };
 
+// The whole index went into the commit, the rows past the list's budget included.
+const recordedOut = (repo: RepoChanges): RepoChanges => {
+    const left = { ...repo, staged: [] };
+    return repo.truncated === undefined ? left : { ...left, truncated: { ...repo.truncated, staged: 0 } };
+};
+const moved = (repo: RepoChanges, move: IndexMove): RepoChanges => {
+    if (move.commit !== undefined) {
+        return move.commit === `recorded` ? recordedOut(repo) : repo;
+    }
+    return move.into ? movedIn(repo, move) : movedOut(repo, move);
+};
+
 /** `repos` as `moves` will have left them, in the order they were pressed; a review that already shows one is unchanged by it. */
 export const withMoves = (repos: readonly RepoChanges[], moves: readonly IndexMove[]): readonly RepoChanges[] =>
     moves.length === 0
         ? repos
         : repos.map((repo) =>
-              moves.filter((move) => move.repo === repo.repo).reduce((shown, move) => (move.into ? movedIn(shown, move) : movedOut(shown, move)), repo),
+              moves.filter((move) => move.repo === repo.repo).reduce(moved, repo),
           );
 
 // A move on screen: `went` is the tick it was done at, and only a read asked after that one shows it.
@@ -131,6 +148,16 @@ export const showMoves = (view: ViewScope, moves: readonly IndexMove[]): ShownMo
 export const settledBy = (view: ViewScope, repo: string): void => {
     replace(view, ((shown.value.get(scopeKey(view)) ?? []) as readonly ShownMove[]).filter((move) => move.repo !== repo || move.went === undefined));
 };
+
+/**
+ * A commit of `repos` has ended: shown at once, until a read asked after it answers. The scan that
+ * would say so takes seconds, through which the committed files stood listed and the press span on with nothing running.
+ */
+export const commitEndedIn = (view: ViewScope, repos: readonly string[], commit: NonNullable<IndexMove[`commit`]>): void =>
+    showMoves(view, repos.map((repo) => ({ repo, into: false, paths: new Set<string>(), commit }))).went();
+
+/** The repositories whose commit is known here to have ended since the review was last read. Reactive. */
+export const commitsEndedIn = (view: ViewScope): ReadonlySet<string> => new Set(movesIn(view).flatMap((move) => (move.commit === undefined ? [] : [move.repo])));
 
 // What a lit chip found at each path it took, by copy, repository and origin, as the daemon keeps it for the index itself
 // (chip-staging.ts): clearing shows exactly that back. Forgotten by a reload, after which a cleared chip's rows move whole

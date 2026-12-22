@@ -2,10 +2,12 @@ import type { Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 
 // The Commit press's hover (CommitPress.vue): what the press will record, and the chord that presses it from the box.
-// Nothing while it runs, since the readout beside it already names the repos being committed.
+// Held, it says what for: the repos being committed (the line beside it may have no room to), what a queued one waits
+// on, or what is missing.
 
 export interface CommitTipFacts {
-    readonly running: boolean;
+    /** The commit under way, in words. */
+    readonly running: string | undefined;
     /** Queued on the lit chip's message (queuedCommit.ts), or able to be. */
     readonly queued: boolean;
     readonly canQueue: boolean;
@@ -16,6 +18,8 @@ export interface CommitTipFacts {
     /** Unresolved conflicts across the listed repos; any stops the press. */
     readonly conflicted: number;
     readonly stagesFirst: boolean;
+    /** Why a press would do nothing. */
+    readonly blocker: string | undefined;
     readonly changes: number;
     readonly staged: number;
     readonly stagedRepos: number;
@@ -25,8 +29,8 @@ export interface CommitTipFacts {
 
 export const commitTip = (facts: CommitTipFacts): Tip | undefined => {
     const { keys } = facts;
-    if (facts.running) {
-        return undefined;
+    if (facts.running !== undefined) {
+        return { title: facts.running };
     }
     const files = { label: t(`shared.files`), value: facts.staged };
     if (facts.queued) {
@@ -52,6 +56,9 @@ export const commitTip = (facts: CommitTipFacts): Tip | undefined => {
             rows: [{ label: t(`shared.files`), value: facts.conflicted }],
             note: t(`workspace.reviewPanel.stageToResolve`),
         };
+    }
+    if (facts.blocker !== undefined) {
+        return { title: facts.blocker };
     }
     if (facts.stagesFirst) {
         return { title: t(`workspace.reviewPanel.stageAllFirst`), keys, rows: [{ label: t(`shared.changes`), value: facts.changes }] };

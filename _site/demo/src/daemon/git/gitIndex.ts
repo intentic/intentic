@@ -1,4 +1,4 @@
-import { gitView, viewKey } from "./gitView";
+import { gitView, inGitView, viewKey } from "./gitView";
 import { refuse } from "@intentic/contract-serve";
 import type { CommitResult, GitChange, GitChanges, GitScope, GitTarget, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { IndexRun, IndexRunStart } from "@intentic/sandbox-contract/schemas/git/index-run";
@@ -8,6 +8,7 @@ import { fileDiff, REPOS, worktreeChanges } from "../../fixture/workspace";
 import { addCommit, type Body, graphOf, moveHead, refsMoved, tipOf } from "./gitGraph";
 import { remoteState } from "./gitReads";
 import { clearPending, movePending, pendingAfter, pendingPaths, withPending } from "./gitPending";
+import { committingIn, committingNow, inTime, PACE, paced, refusal } from "./pace";
 
 // The index, simulated for one page load: Stage, Unstage, Commit and Discard in the Changes panel move rows the way git
 // would, and a commit joins the repo's graph (gitGraph.ts), so the log, the branch's ahead count and undo all see it.
@@ -72,7 +73,8 @@ export const gitChanges = (): GitChanges => {
     changes.repos = ids
         .map((repo) => placed(recorded.get(repo) ?? { repo, conflicted: [], staged: [], unstaged: [] }))
         .filter((repo) => isListed(repo));
-    return changes;
+    const committing = committingNow();
+    return committing.length === 0 ? changes : { ...changes, committing: [...committing] };
 };
 
 const repoNow = (repo: string): RepoChanges | undefined => gitChanges().repos.find((row) => row.repo === repo);
@@ -202,15 +204,35 @@ export const commit = (repo: string, message: string, stageFirst: GitTarget | un
     return result;
 };
 
-/** Each repo's last stage or commit run: the simulated index moves at once, so a run is settled when it starts. */
+/** Each repo's last stage or commit run: the simulated index moves at once, so a run is settled when it starts, unless a pace is asked for (pace.ts). */
 const runs = new Map<string, IndexRun>();
 let runCount = 0;
+
+// The same commit taking its time: running until then, read again on each push, and settled with its own answer.
+const slowCommit = (repo: string, message: string, target: GitTarget | undefined, outcome: IndexRun): IndexRun => {
+    const { finishedAt: _over, ...rest } = outcome;
+    const key = `${viewKey()}\0${repo}`;
+    const [view, ended] = [gitView(), committingIn([repo])];
+    void inTime(PACE.commit, () => {
+        inGitView(view, () => {
+            const finishedAt = Date.now();
+            runs.set(key, refusal === undefined ? { ...outcome, finishedAt, result: commit(repo, message, target) } : { ...outcome, finishedAt, status: `failed`, reason: refusal });
+        });
+        ended();
+    });
+    const running: IndexRun = { ...rest, status: `running`, phase: `committing` };
+    runs.set(key, running);
+    return running;
+};
 
 /** A stage or commit run (IndexRunSchema), done on the spot and answered already passed; the editor's follow reads it once. */
 export const startIndexRun = ({ repo, op, target, message }: IndexRunStart): IndexRun => {
     runCount += 1;
     const now = Date.now();
     const run: IndexRun = { status: `passed`, id: `demo-run-${String(runCount)}`, repo, op, command: `git ${op === `stage` ? `add` : `commit`}`, startedAt: now, finishedAt: now, output: `` };
+    if (op === `commit` && paced) {
+        return slowCommit(repo, message ?? `Update ${repo}`, target, run);
+    }
     if (op === `commit`) {
         run.result = commit(repo, message ?? `Update ${repo}`, target);
     } else {

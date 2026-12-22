@@ -132,6 +132,15 @@ const grow = (): void => {
 // keeps at the field's edge all change the needed height.
 watch([box, message, () => props.placeholder, layout.sidebarWidth, () => line.value !== undefined], grow, { flush: `post` });
 
+// A press on the bar leaves the caret where it was: the frame lights for whoever is writing in it, and it used to light
+// for a click on Commit and go out again as the press was held. Its own padding puts the caret in the message.
+const holdCaret = (event: MouseEvent): void => {
+    event.preventDefault();
+    if (event.target === event.currentTarget) {
+        box.value?.focus();
+    }
+};
+
 defineExpose({ focus: (): void => box.value?.focus() });
 </script>
 
@@ -202,7 +211,7 @@ defineExpose({ focus: (): void => box.value?.focus() });
             </span>
         </div>
         <!-- The bar, inside the frame: its line on the message's column (pl-2), its presses a step in from the edge, and the same 4px above it as below so it never touches the message. -->
-        <div class="pt-1 pb-1 pl-2 pr-1" @mousedown.self.prevent="box?.focus()">
+        <div class="pt-1 pb-1 pl-2 pr-1" @mousedown="holdCaret">
             <slot name="bar" />
         </div>
     </div>

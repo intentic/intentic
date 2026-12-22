@@ -11,6 +11,7 @@ import { cherryPick, drop, merge, rebase, reset, revert, undo } from "./gitRewri
 import { type Doors, okAfter } from "../doors";
 import { branchLandings } from "./branchLandings";
 import { backupNow, backupStatus } from "./backup";
+import { inTime, PACE } from "./pace";
 import { dropQueuedCommit, queueCommit, queuedCommits, queueLandingCommit } from "./queuedCommits";
 
 // Every repo's git, simulated for the page load over one commit graph per repo (daemon/gitGraph.ts): the index moves and
@@ -27,12 +28,12 @@ const onDisk = (repo: string, path: string) => {
 export const gitDoors = {
     branchLandings: ({ repo, branch, before }) => branchLandings(repo, branch, before),
     repos: () => ({ repos: [...REPOS] }),
-    changes: ({ view } = {}) => inGitView(view, gitChanges),
-    viewChanges: ({ view }) => inGitView(view, gitChanges),
+    changes: ({ view } = {}) => inTime(PACE.read, () => inGitView(view, gitChanges)),
+    viewChanges: ({ view }) => inTime(PACE.read, () => inGitView(view, gitChanges)),
     fileDiff: ({ view, repo, path }) => inGitView(view, () => pendingDiff(repo, path) ?? fileDiff(repo, path)),
     branches: ({ view, repo }) => inGitView(view, () => branchList(repo)),
-    stage: ({ view, repo, ...target }) => inGitView(view, () => stage(repo, target)),
-    unstage: ({ view, repo, ...target }) => inGitView(view, () => unstage(repo, target)),
+    stage: ({ view, repo, ...target }) => inTime(PACE.move, () => inGitView(view, () => stage(repo, target))),
+    unstage: ({ view, repo, ...target }) => inTime(PACE.move, () => inGitView(view, () => unstage(repo, target))),
     stopTracking: ({ view, repo, paths }) => inGitView(view, () => stopTracking(repo, paths)),
     commit: ({ view, repo, message, stage: stageFirst }) => inGitView(view, () => commit(repo, message, stageFirst)),
     indexRunStart: (start) => inGitView(start.view, () => startIndexRun(start)),
@@ -76,8 +77,8 @@ export const gitDoors = {
     // Every copy's last push of each repository, as the daemon answers a page that reloaded mid-push (gitPush.ts).
     pushes: () => everyPush(),
     // A Commit pressed while its message is still being written, kept here rather than in the page (queuedCommits.ts).
-    queueCommit: ({ view, origin, repos }) => queueCommit(view, origin, repos),
-    queueLandingCommit: ({ view, origin, message }) => queueLandingCommit(view, origin, message),
+    queueCommit: ({ view, origin, repos }) => inTime(PACE.queue, () => queueCommit(view, origin, repos)),
+    queueLandingCommit: ({ view, origin, message }) => inTime(PACE.queue, () => queueLandingCommit(view, origin, message)),
     queuedCommits: () => queuedCommits(),
     dropQueuedCommit: ({ id }) => okAfter(() => dropQueuedCommit(id)),
     // Where each repo lives online, matched against the registry for the publish path picker.

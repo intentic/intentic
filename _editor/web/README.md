@@ -463,10 +463,14 @@ flowchart LR
   panels is a ledger run too (`COMMIT_RUN` in `models/changes/useChanges.ts`, the press as pressed kept as its
   progress), so a second press while one runs is refused rather than clearing the first one's record, and the press bar's one
   line is picked from every source that wants it by one function (`changes/commit/commitBar.ts`), so a panel opened
-  again mid-commit draws the press as it was pressed and says it once.
+  again mid-commit draws the press as it was pressed and says it once. The press itself is one button that goes Commit,
+  Queued, Committing, Committed in one place (`pressState` there, `CommitPress.vue`) and takes a click only at Commit;
+  taking a queue back is the cross beside it. A commit known to have ended is laid over the review until the next read
+  (`commitEndedIn()` in `models/changes/indexMoves.ts`), whoever made it.
   A step promised for later (a commit queued until its message lands, a fix queued until the agent's turn ends) is
   the sandbox's to keep and fire where it offers that (`changes/commit/heldCommits.ts`, `agents/review/heldFixes.ts`):
-  the press records it there, every window reads it from one pushed list, and a runner (`startQueuedCommits()`,
+  the press records it there, every window reads it from one pushed list (the window that pressed says "Queued" from the
+  click, ahead of the answer), and a runner (`startQueuedCommits()`,
   `startQueuedFixes()`) only says how one ended to whoever pressed it. Against an older sandbox the same runner fires
   it, never a `watch` in the view that took the press: that watch stops when the view closes, and the promise with it. Every runner is declared once in
   `shell/editorRunners.ts` with how long it runs, and the registry (`workbench/runtime/runners.ts`) starts it in an

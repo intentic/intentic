@@ -25,6 +25,13 @@ export const scheduledChip = computed(() =>
     standing.value !== undefined && sameScope(standing.value.view, workspaceView.value) ? standing.value.origin : undefined,
 );
 
+/**
+ * Whose landing work a Commit pressed now would take: the chip waiting for it, or in a `clean` tree the only session on its
+ * way in, which needs no choosing.
+ */
+export const landingPick = (arriving: readonly LandingAgent[], clean: boolean): string | undefined =>
+    scheduledChip.value ?? (clean && arriving.length === 1 ? arriving[0]?.id : undefined);
+
 interface ScheduleFacts {
     readonly origin: string | undefined;
     /** Its land is under way, or ended and not yet read back: the review is not read while any land is going. */
@@ -77,6 +84,8 @@ export interface ChipSchedule {
     readonly holds: (origin: string) => boolean;
     /** A press on a chip: schedules it, takes that back, or lights or clears it at once. */
     readonly press: (origin: string) => void;
+    /** Schedules a chip still landing; one already scheduled stays so. */
+    readonly hold: (origin: string) => void;
 }
 
 export const useScheduledChip = (inputs: ScheduleInputs): ChipSchedule => {
@@ -125,5 +134,10 @@ export const useScheduledChip = (inputs: ScheduleInputs): ChipSchedule => {
         }
         inputs.toggle(origin);
     };
-    return { lands, incoming, holds, press };
+    const hold = (origin: string): void => {
+        if (scheduledChip.value !== origin) {
+            press(origin);
+        }
+    };
+    return { lands, incoming, holds, press, hold };
 };

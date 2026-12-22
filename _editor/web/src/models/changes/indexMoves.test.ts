@@ -1,7 +1,7 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { GitChange, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { SHARED_SCOPE } from "../../app/workspaceScope";
-import { chipCleared, chipLit, type IndexMove, movesIn, readingReview, settledBy, showMoves, withMoves } from "./indexMoves";
+import { chipCleared, chipLit, commitEndedIn, commitsEndedIn, type IndexMove, movesIn, readingReview, settledBy, showMoves, withMoves } from "./indexMoves";
 
 // What the panel shows between a press that stages and the read that says it staged. It has to be the index as it is
 // about to be, or Commit's count lies for a moment and the rows jump twice; and it has to survive a read that comes back
@@ -71,4 +71,26 @@ test(`a repository that refuses its move shows its rows as they stand again, the
     // Its commit's own answer is the row as it stands.
     settledBy(SHARED_SCOPE, `web`);
     expect(movesIn(SHARED_SCOPE)).toEqual([]);
+});
+
+// The scan that shows a commit takes seconds, and the review from before it lists what is already in history.
+test(`a commit that ended empties its index and is not under way, until a read asked after it answers`, () => {
+    const held = [repo({ staged: [row(`a.ts`)], unstaged: [row(`mine.ts`)], truncated: { staged: 40, unstaged: 2 } }), repo({ repo: `web`, staged: [row(`b.ts`)] })];
+    const before = readingReview(SHARED_SCOPE);
+    commitEndedIn(SHARED_SCOPE, [`root`], `recorded`);
+    before();
+    const [root, web] = withMoves(held, movesIn(SHARED_SCOPE));
+    expect([paths(root!.staged), paths(root!.unstaged)]).toEqual([[], [`mine.ts`]]);
+    expect(root!.truncated).toEqual({ staged: 0, unstaged: 2 });
+    expect(paths(web!.staged)).toEqual([`b.ts`]);
+    expect([...commitsEndedIn(SHARED_SCOPE)]).toEqual([`root`]);
+    readingReview(SHARED_SCOPE)();
+    expect(commitsEndedIn(SHARED_SCOPE).size).toBe(0);
+});
+
+test(`a commit git refused leaves its files staged, and is not under way either`, () => {
+    commitEndedIn(SHARED_SCOPE, [`root`], `settled`);
+    const held = repo({ staged: [row(`a.ts`)] });
+    expect(withMoves([held], movesIn(SHARED_SCOPE))).toEqual([held]);
+    expect([...commitsEndedIn(SHARED_SCOPE)]).toEqual([`root`]);
 });

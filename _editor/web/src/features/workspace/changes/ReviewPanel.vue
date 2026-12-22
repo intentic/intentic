@@ -29,9 +29,11 @@ import ReviewStat from "./ReviewStat.vue";
 import CommitField from "./commit/CommitField.vue";
 import IndexRunLine from "./commit/IndexRunLine.vue";
 import IndexRunPrompt from "./commit/IndexRunPrompt.vue";
-import { barLine } from "./commit/commitBar";
+import BarWords from "./commit/BarWords.vue";
+import { barLine, pressState } from "./commit/commitBar";
+import { commitBlocker, pressBlocker } from "./commit/commitBlocker";
 import { useSyncPress } from "./commit/syncPress";
-import { useRunLine } from "./commit/runLine";
+import { phaseWords, useRunLine } from "./commit/runLine";
 import { sideViews, type SideView } from "./reviewSides";
 import { clickIntent, rangeSelect } from "../../../lib/multiSelect";
 import { rendersAsBytes } from "../../../models/workspace/tree/fileType";
@@ -64,6 +66,7 @@ import { repoOfPath, turnWrites } from "../../../models/workspace/files/liveWrit
 import { ahead, behind, syncable, unpublished } from "../../../models/workspace/push/outgoingWork";
 import { type ActionFailure, COMMIT_SCOPE, type PressFace, useChanges } from "../../../models/changes/useChanges";
 import { operationFix, unreadableFix } from "../../../models/changes/gitFixes";
+import { justCommittedIn } from "../../../models/changes/justCommitted";
 import FixWithAgent from "../../../parts/fleet/FixWithAgent.vue";
 import GitFailureNotice from "./GitFailureNotice.vue";
 import BackupProblemNotices from "./backup/BackupProblemNotices.vue";
@@ -91,7 +94,7 @@ import { changeRowMenuItems } from "./changeRowMenu";
 import { distinctPaths, type Row, rowKey, stopsTracking, workspacePath } from "./changeRows";
 import ChangeRowTags from "./ChangeRowTags.vue";
 import ArrivingChip from "./ArrivingChip.vue";
-import { scheduledChip, useScheduledChip } from "./scheduledChip";
+import { landingPick, scheduledChip, useScheduledChip } from "./scheduledChip";
 import { useHome } from "../../../models/workspace/home/useHome";
 import { useNotifications } from "../../../workbench/notifications/notifications";
 import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
@@ -150,11 +153,12 @@ const legend = computed(() => summarizeOrigins(scannable.value));
 // Seeded from the standing ask (namedAfter), so reopening the panel restores the filter; "you" never travels, since it names no ask.
 const originFilter = ref<string | undefined>(namedAfter.value);
 // Retires the filter (and its ask) once the named session has no work left in the tree; immediate, since a
-// restored filter has to be checked the moment this panel opens. An empty (still-loading) review retires nothing.
+// restored filter has to be checked the moment this panel opens. A review not read yet retires nothing; an empty one
+// does, or a commit of the last files left its chip's name standing over a clean tree ("Nothing from … is left").
 watch(
-    legend,
-    ({ agents, yours }) => {
-        if (originFilter.value === undefined || (agents.length === 0 && yours === 0)) {
+    [legend, changes.loaded] as const,
+    ([{ agents, yours }, loaded]) => {
+        if (originFilter.value === undefined || !loaded) {
             return;
         }
         const stillHasWork = originFilter.value === YOURS ? yours > 0 : agents.some((entry) => entry.id === originFilter.value);
@@ -524,24 +528,17 @@ const commitTarget = computed(() => commitGroups.value.map((group) => group.repo
 const blockedByConflicts = computed(() => scannable.value.some((repo) => repo.conflicted.length > 0));
 // Reads the daemon's own "committing" flag (unioned with this tab's in-flight batch), narrowed to the
 // repos this box would actually commit — a run in a repo the filter excludes isn't this button's concern.
-const committingNow = computed(() => commitTarget.value.filter((repo) => changes.committing.value.includes(repo)));
+// A queued commit's is the sandbox's own to make, and it says so ahead of the review (queuedCommit.ts `making`).
+const committing = computed<readonly string[]>(() => [...new Set([...changes.committing.value, ...making.value])]);
+const committingNow = computed(() => committing.value.filter((repo) => commitTarget.value.includes(repo) || making.value.includes(repo)));
 const commitRunning = computed(() => committingNow.value.length > 0);
 // A discard running in a repo the commit would record: the rows it is removing are still listed, so a commit now would
 // race it. This tab's press and the daemon's word (a reload, a second tab) both count, as for a commit.
 const discardingNow = computed(() => commitTarget.value.filter((repo) => changes.discarding.value.includes(repo)));
-const commitReady = computed(
-    () =>
-        commitTarget.value.length > 0 &&
-        commitMessage.value.trim().length > 0 &&
-        !blockedByConflicts.value &&
-        !changes.actionBusy.value &&
-        !commitRunning.value &&
-        discardingNow.value.length === 0,
-);
+const commitReady = computed(() => blocker.value === undefined);
 // A plain Commit carries its staged count beside the label; the stage-first press says "all" instead.
 const commitLabel = computed(() => (stagesFirst.value ? t(`workspace.reviewPanel.commitAll`) : t(`workspace.reviewPanel.commit`)));
-// The face as pressed, read off the commit's own record while it runs under a spinner that keeps its width, so nothing
-// resizes it. Live otherwise.
+// The count as pressed, read off the commit's own record while it runs, however the review moves under it. Live otherwise.
 const commitFace = computed<PressFace>(
     () => changes.press.value?.face ?? { label: commitLabel.value, count: stagesFirst.value ? 0 : changes.stagedCount.value },
 );
@@ -550,13 +547,14 @@ const commitFace = computed<PressFace>(
 const COMMIT_KEYS = formatChord(`Mod+Enter`, isApplePlatform());
 const tip = computed(() =>
     commitTip({
-        running: commitRunning.value,
+        running: commitRunning.value ? (runLine.value?.tip ?? runLine.value?.words ?? phaseWords(committingNow.value.join(`, `), undefined)) : undefined,
         queued: queued.value,
         canQueue: canQueue.value,
         onLand: onLand.value,
         origin: filterLabel.value,
         conflicted: scannable.value.reduce((total, repo) => total + repo.conflicted.length, 0),
         stagesFirst: stagesFirst.value,
+        blocker: blocker.value,
         changes: changes.count.value,
         staged: changes.stagedCount.value,
         stagedRepos: stagedRepos.value.length,
@@ -600,43 +598,26 @@ const runCommit = async (target: readonly RepoTarget[]): Promise<void> => {
         blockerNotice.value = t(`workspace.reviewPanel.nothingToCommit`);
     }
 };
-// Ctrl+Enter reaches this too, so a silently-ignored chord just gets retried harder; this names which of the
-// three reasons applied instead. Every reason but the message's own also stops a queued press (queuedCommit.ts).
-const pressBlocker = computed<string | undefined>(() => {
-    if (blockedByConflicts.value) {
-        return t(`workspace.reviewPanel.blockedByConflicts`);
-    }
-    // Checked ahead of "nothing to commit": mid-commit the rows are still listed, so this is the honest reason, not a count about to change.
-    if (commitRunning.value) {
-        return t(`workspace.reviewPanel.stillCommitting`, { repos: committingNow.value.join(`, `) });
-    }
-    if (discardingNow.value.length > 0) {
-        return t(`workspace.words.discarding`);
-    }
-    const nothing = scheduledChip.value === undefined ? t(`workspace.reviewPanel.nothingToCommit`) : t(`workspace.reviewPanel.stagesOnceLanded`);
-    return commitTarget.value.length === 0 ? nothing : undefined;
-});
-const commitBlocker = computed<string | undefined>(() => {
-    if (pressBlocker.value !== undefined) {
-        return pressBlocker.value;
-    }
-    if (commitMessage.value.trim().length === 0) {
-        return t(`workspace.reviewPanel.writeMessageFirst`);
-    }
-    return changes.actionBusy.value ? t(`workspace.reviewPanel.anotherGitAction`) : undefined;
-});
+const standsInWay = computed(() =>
+    pressBlocker({
+        conflicts: blockedByConflicts.value,
+        committing: committingNow.value,
+        discarding: discardingNow.value.length > 0,
+        targets: commitTarget.value.length,
+        landing: changes.arriving.value.length > 0,
+    }),
+);
+const blocker = computed(() => commitBlocker({ press: standsInWay.value, message: commitMessage.value, busy: changes.actionBusy.value }));
 // Shown after a rejected Ctrl+Enter; cleared on the next edit, so it never outlives what it described.
 const blockerNotice = ref<string | undefined>(undefined);
-watch([commitMessage, commitBlocker], () => {
-    blockerNotice.value = undefined;
-});
 
 // A commit pressed before its message, or its work, is here (queuedCommit.ts). It is made elsewhere, so leaving this view does not stall it.
-const { queued, queuedOrigin, onLand, canQueue, press, release } = useQueuedCommit({
+const { queued, queuedOrigin, onLand, canQueue, making, words: queuedWords, saidInBox, press, cancel, release } = useQueuedCommit({
     lit: () => (originFilter.value === YOURS ? undefined : originFilter.value),
     draft: () => filterDraft.value,
-    onlyMessageMissing: () => commitMessage.value.trim().length === 0 && pressBlocker.value === undefined,
-    scheduled: () => scheduledChip.value,
+    onlyMessageMissing: () => commitMessage.value.trim().length === 0 && standsInWay.value === undefined,
+    landing: () => landingPick(changes.arriving.value, changes.count.value === 0),
+    schedule: (origin) => schedule.hold(origin),
     onlyLandMissing: () => commitTarget.value.length === 0 && !blockedByConflicts.value,
     staged: () => changes.indexMoved(),
     targets: () => stagedTargets(changes.repos.value),
@@ -648,16 +629,30 @@ const schedule = useScheduledChip({
     listed: () => legend.value.agents,
     lit: () => originFilter.value,
     answered: () => changes.loaded.value && !changes.error.value,
-    busy: () => changes.actionBusy.value || (queued.value && queuedOrigin.value !== scheduledChip.value) || changes.committing.value.length > 0,
+    busy: () => changes.actionBusy.value || (queued.value && queuedOrigin.value !== scheduledChip.value) || committing.value.length > 0,
     released: release,
     toggle: (id) => void toggleOrigin(id),
 });
+watch([commitMessage, blocker], () => {
+    blockerNotice.value = undefined;
+});
+// What the press wears (CommitPress.vue). A finished commit is said until there is another to make.
+const pressed = computed(() =>
+    pressState({
+        running: commitRunning.value,
+        queued: queued.value,
+        committed: justCommittedIn(workspaceView.value),
+        pressable: commitReady.value || canQueue.value,
+    }),
+);
 const doCommit = async (): Promise<void> => {
     if (press()) {
+        // A press that queued is a new try: what the last one met is over.
+        changes.dismissFailure(COMMIT_SCOPE);
         return;
     }
     if (!commitReady.value) {
-        blockerNotice.value = commitBlocker.value;
+        blockerNotice.value = blocker.value;
         return;
     }
     await runCommit(commitGroups.value);
@@ -976,20 +971,24 @@ const bar = computed(() =>
         run: runLine.value,
         committing: committingNow.value,
         refused: blockerNotice.value,
-        queued: queued.value,
+        queued: saidInBox.value ? undefined : queuedWords.value,
         outgoing: outgoing.value,
         chipNotice: boxIsYours.value ? chipNotice.value : undefined,
         noUpstream: outgoing.value === `offer` && behindTotal.value === 0 && aheadTotal.value === 0,
     }),
 );
-// Commit and the sync share one bar under the message field, so the box stands whenever either has something to say.
-const actionBar = computed(() => changes.count.value > 0 || outgoing.value !== undefined);
+// The message field and its Commit: with something to commit, and from the moment work is on its way in until its commit
+// has been said. The box used to come in with the files and go with them, moving everything under it both times, and work
+// landing in a clean tree had no Commit to press.
+const boxStands = computed(() => changes.count.value > 0 || (changes.loaded.value && changes.arriving.value.length > 0) || pressed.value !== `idle`);
+// Commit and the sync share one bar under the message field, so the bar stands whenever either has something to say.
+const actionBar = computed(() => boxStands.value || outgoing.value !== undefined || blockerNotice.value !== undefined);
 // A clean tree, once anyone can claim it (mid-land its chip speaks), read before the press that acts on it (2026-12-04).
-const clean = computed(() => changes.loaded.value && changes.count.value === 0 && !changes.landing.value);
+const clean = computed(() => changes.loaded.value && changes.count.value === 0 && !changes.landing.value && !boxStands.value);
 // With nothing to commit the bar's line is the sentence for what the press sends, so the press needs no count of its own.
-const restLine = computed(() => (changes.count.value === 0 && outgoing.value === `offer` ? syncLine.value : undefined));
+const restLine = computed(() => (!boxStands.value && outgoing.value === `offer` ? syncLine.value : undefined));
 // Commit keeps the primary slot while there's anything to record, so the two buttons are never both full-weight.
-const syncTier = computed<ButtonTier>(() => (changes.count.value > 0 ? `boring` : `accent`));
+const syncTier = computed<ButtonTier>(() => (boxStands.value ? `boring` : `accent`));
 // Every repo with a remote — the honest scope for a verb whose whole job is proving a stale zero wrong.
 const fetchable = computed(() => scannable.value.filter((repo) => syncable(repo)).map((repo) => repo.repo));
 const fetchTip = computed((): Tip => ({
@@ -1084,11 +1083,11 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                 <CommitField
                     v-if="actionBar"
                     v-model="commitMessage"
-                    :bare="changes.count.value === 0"
-                    :placeholder="chipNotice ?? commitPlaceholder"
+                    :bare="!boxStands"
+                    :placeholder="(saidInBox ? queuedWords : chipNotice) ?? commitPlaceholder"
                     :draft="filterDraft"
                     :draft-title="filterLabel"
-                    @submit="queued || doCommit()"
+                    @submit="doCommit"
                 >
                     <template #bar>
                         <!-- The bar's own width says the one thing its buttons can't (commitBar.ts picks which). A line that matters
@@ -1101,17 +1100,11 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                             <span v-else-if="bar.kind === `conflicts`" :class="BAR_LINE" class="text-danger">
                                 {{ t(`workspace.reviewPanel.resolveConflictsFirst`) }}
                             </span>
-                            <!-- The press spins for it, so its words are context: no floor, truncated beside the buttons, full on the hover. -->
-                            <span
-                                v-else-if="bar.kind === `committing`"
-                                class="min-w-0 flex-1 truncate whitespace-nowrap text-2xs text-muted"
-                                v-tooltip.right.overflow="bar.words"
-                                >{{ bar.words }}</span
-                            >
+                            <!-- The press says each of these itself, so the words are context and give way to the buttons. -->
+                            <BarWords v-else-if="bar.kind === `committing` || bar.kind === `queued`" :words="bar.words" />
                             <span v-else-if="bar.kind === `refused`" :class="BAR_LINE" class="text-warning" v-tooltip.right.overflow="bar.reason">
                                 {{ bar.reason }}
                             </span>
-                            <span v-else-if="bar.kind === `queued`" :class="BAR_LINE" class="text-muted">{{ onLand ? t(`workspace.reviewPanel.queuedLandingLine`) : t(`workspace.reviewPanel.queuedLine`) }}</span>
                             <!-- The push in flight, in the place its button left: the run's clock, or what just went out. -->
                             <span
                                 v-else-if="bar.kind === `push`"
@@ -1155,10 +1148,10 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                 </button>
                                 <!-- Fetch lives with the number it refreshes, and there's one of it now: its scope is every repo with a
                                      remote. A cloud, not ↻, which the view header already spends on rescanning the tree. Gone while a
-                                     stage or commit has the line: it couldn't be pressed then, and a dead press beside the running one
-                                     was clutter. -->
+                                     stage run has the line or a commit is on its way: it couldn't be pressed then, and a dead press beside
+                                     the running one was clutter. A queued commit's cross takes its place, so nothing else moves. -->
                                 <button
-                                    v-if="outgoing === `offer` && bar.kind !== `run` && bar.kind !== `committing`"
+                                    v-if="outgoing === `offer` && bar.kind !== `run` && pressed === `idle`"
                                     type="button"
                                     :class="[ICON_BUTTON, 'max-md:h-8 max-md:w-8']"
                                     :disabled="changes.actionBusy.value"
@@ -1169,13 +1162,13 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                     <Icon name="cloud-download" class="text-2xs" />
                                 </button>
                                 <CommitPress
-                                    v-if="changes.count.value > 0"
+                                    v-if="boxStands"
                                     :face="commitFace"
-                                    :queued="queued"
-                                    :running="commitRunning"
-                                    :disabled="!commitReady && !canQueue && !queued"
+                                    :state="pressed"
+                                    :disabled="!commitReady && !canQueue"
                                     :tip="tip"
                                     @press="doCommit"
+                                    @cancel="cancel"
                                 />
                                 <!-- After Commit, in order. It spins in place through its run, the line beside it keeping the clock. Its
                                      word gives way first in a narrow box: the arrow and count carry it, the hover and spoken name the rest. -->
@@ -1184,7 +1177,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                     size="small"
                                     :tier="syncTier"
                                     class="shrink-0 whitespace-nowrap"
-                                    :disabled="changes.actionBusy.value || pushFlow.running.value"
+                                    :disabled="changes.actionBusy.value || commitRunning || pushFlow.running.value"
                                     :loading="pushFlow.running.value"
                                     v-tooltip.bottom="syncTip"
                                     :aria-label="`${syncMeta.label} ${syncSummary}`"
@@ -1213,7 +1206,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                  The one state that takes a row, since the card needs the width: a tinted strip, as every other notice
                  here, with Open bringing the card back. -->
             <Notice v-if="heldNotice" :of="heldNotice" size="sm" v-tooltip.right="heldTip" />
-            <template v-if="changes.count.value > 0">
+            <template v-if="boxStands">
                 <!-- A warning, not a gate — the commit is the user's to make, and `reset --soft` undoes it. -->
                 <Notice v-if="atRisk.length > 0" tone="warning" size="sm">
                     <span class="break-words">
@@ -1278,7 +1271,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     originFilter !== entry.id && scheduledChip !== entry.id ? ['border-line bg-transparent', originFilter === undefined ? '' : 'opacity-40'] : '',
                 ]"
                 v-selection-blade="originFilter === entry.id"
-                :disabled="changes.actionBusy.value && !schedule.holds(entry.id)"
+                :disabled="(changes.actionBusy.value || commitRunning) && !schedule.holds(entry.id)"
                 @click="schedule.press(entry.id)"
                 @mouseenter="showOrigins($event, [entry.id])"
                 @mouseleave="hoverCard?.hide()"
@@ -1323,7 +1316,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                 class="shrink-0"
                 :class="[ui.chip({ on: originFilter === YOURS }), originFilter === YOURS ? 'chip-blade' : 'border-line bg-transparent', originFilter !== undefined && originFilter !== YOURS ? 'opacity-40' : '']"
                 v-selection-blade="originFilter === YOURS"
-                :disabled="changes.actionBusy.value"
+                :disabled="changes.actionBusy.value || commitRunning"
                 :aria-pressed="originFilter === YOURS"
                 @click="schedule.press(YOURS)"
                 v-tooltip.right="{ title: t(`workspace.savePanel.ownEdits`), note: t(`workspace.reviewPanel.alsoTerminalChats`) }"
@@ -1341,10 +1334,6 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
             <!-- Loading appears only before the first answer. A land under way is said on its FROM chip above. -->
             <p v-if="!changes.loaded.value && !changes.error.value" class="px-3 py-2 text-2xs text-subtle">
                 {{ t(`workspace.words.loadingChanges`) }}
-            </p>
-            <!-- A lit chip over an empty list says so too — otherwise a filtered-to-nothing tree reads as having lost its files. -->
-            <p v-else-if="dirty.length === 0 && filterLabel" class="px-3 py-2 text-2xs text-subtle">
-                {{ t(`workspace.reviewPanel.nothingLeftInTree`, { filterLabel }) }}
             </p>
 
             <!-- Unscannable repositories remain visible with Git's reason and no actions. -->
@@ -1366,7 +1355,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                 v-for="group in dirty"
                 :key="group.repo"
                 class="group/repo mt-1 px-1 transition-opacity first:mt-0"
-                :class="changes.committing.value.includes(group.repo) && `pointer-events-none opacity-50`"
+                :class="committing.includes(group.repo) && `pointer-events-none opacity-50`"
             >
                 <!-- One row per repo, about the files under it: identity, then the sole side's rank/verb, then discard. -->
                 <div class="ui-row-select flex items-center gap-1 rounded-md pr-1">

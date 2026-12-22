@@ -4,22 +4,34 @@ import type { LandedMessageDraft } from "@intentic/sandbox-contract/schemas/agen
 import type { RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { t } from "@intentic/ui/i18n";
 import { type App, computed, effectScope, type EffectScope, getCurrentInstance, getCurrentScope, onScopeDispose, ref, shallowRef, type ShallowRef, watch } from "vue";
-import { scopeKey, workspaceView, type ViewScope } from "../../../../app/workspaceScope";
+import { sameScope, scopeKey, workspaceView, type ViewScope } from "../../../../app/workspaceScope";
 import { draftRunning } from "../../../../models/changes/landedDraft";
 import { COMMIT_SCOPE, useChanges } from "../../../../models/changes/useChanges";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 import { commitMessageOf, landedMessage } from "../changeOrigins";
+import { scheduledChip } from "../scheduledChip";
 import { boxIsYours, clearCommittedMessage, commitMessage, fillCommitMessage, nameCommitAfter, namedAfter } from "./commitMessage";
-import { dropHeldCommit, heldCommitsOffered, landingCommitsOffered, queueHeldCommit, queueLandingCommit, useHeldCommits, waitingIn } from "./heldCommits";
+import {
+    askedIn,
+    committingIn,
+    dropHeldCommit,
+    heldCommitsOffered,
+    landingCommitsOffered,
+    queueHeldCommit,
+    queueLandingCommit,
+    useHeldCommits,
+    waitingIn,
+    withdrawAsked,
+} from "./heldCommits";
 import { followHeldCommits } from "./heldCommitEndings";
 
 // A COMMIT PRESSED BEFORE ITS MESSAGE EXISTS. Under a lit chip the box waits for that session's message, which a model
 // may take a minute to write, and Commit used to sit greyed out through all of it: the reader had already decided to
 // commit and could only watch the clock. Now the press is taken as "commit whatever it writes": it queues, the box keeps
-// reporting the draft, and the commit goes the moment the message lands in the box. The press reads "Queued" and, under
-// the pointer, "Cancel", so taking it back is the same press. Ctrl+Enter queues as the press does but never takes a
-// queue back (ReviewPanel's `@submit`): a chord pressed twice means "commit", not "don't".
+// reporting the draft, and the commit goes the moment the message lands in the box. The press reads "Queued" from the
+// click on and takes no more presses; a cross beside it takes the queue back (CommitPress.vue). They were one button
+// once, and a second click, made because the first had shown nothing yet, cancelled what the first had asked for.
 //
 // The queue holds while what it was pressed for holds. Another chip (or none) is another commit; text typed into the box
 // makes the message the reader's own, which they commit themselves; a draft that ends with nothing has nothing to commit
@@ -41,7 +53,7 @@ import { followHeldCommits } from "./heldCommitEndings";
 //
 // THE SANDBOX HOLDS IT WHERE IT CAN (heldCommits.ts). A queue kept in this page died with a reload and was invisible to
 // every other window, so a sandbox that offers it keeps the queue itself and commits with its own git the moment the
-// message is written: the press records it there, "Queued" and Cancel read it there, and the runner only says how it
+// message is written: the press records it there, "Queued" and its cross read it there, and the runner only says how it
 // ended (`followHeldCommits`). What only this window knows still takes it back: text typed into the box, or the chip
 // moved, by this reader, since the press. The page-held queue above stays for a sandbox that does not offer it.
 
@@ -214,7 +226,7 @@ const arm = (view: ViewScope, { refuse, report, firing, live }: ArmTools): void 
  * setup that starts it has its own.
  */
 export const startQueuedCommits = (app: App | undefined = getCurrentInstance()?.appContext.app): void => {
-    const { report, warn } = useNotifications();
+    const { report, say, warn } = useNotifications();
     const runner = getCurrentScope();
     const live = (): boolean => runner?.active !== false;
     // The copy being committed in once the queue has gone, so its run's answer is read where it was filed.
@@ -255,7 +267,7 @@ export const startQueuedCommits = (app: App | undefined = getCurrentInstance()?.
     onScopeDispose(() => armed?.stop());
     // A sandbox that keeps the queue itself makes the commit; this says how it ended, and takes back what this reader
     // took back here (heldCommitEndings.ts).
-    followHeldCommits({ refuse, report, panelOpen: () => panelsOpen.value > 0, noMessage: (reason) => (dropNotice.value = reason) });
+    followHeldCommits({ refuse, report, say, panelOpen: () => panelsOpen.value > 0, noMessage: (reason) => (dropNotice.value = reason) });
 };
 
 export interface QueueInputs {
@@ -264,8 +276,10 @@ export interface QueueInputs {
     readonly draft: () => LandedMessageDraft | undefined;
     /** Nothing but the message stands in Commit's way. */
     readonly onlyMessageMissing: () => boolean;
-    /** The chip waiting for its work to land. */
-    readonly scheduled: () => string | undefined;
+    /** The session whose landing work a press would take: the chip waiting for it, or the only one on its way. */
+    readonly landing: () => string | undefined;
+    /** Lights that session's chip for when its files are here, where it is not waiting already. */
+    readonly schedule: (origin: string) => void;
     /** Nothing but that land stands in Commit's way: nothing else is staged for it to take. */
     readonly onlyLandMissing: () => boolean;
     /** The repositories the commit would record: those with something staged. */
@@ -279,13 +293,30 @@ export interface QueueInputs {
 /** The panel's side of a queued commit: whether the press may queue, the press itself, and the line a drop leaves. */
 export const useQueuedCommit = (inputs: QueueInputs) => {
     const held = useHeldCommits();
-    // The sandbox's own, for the copy on screen; else this page's.
-    const standing = computed(() => (heldCommitsOffered() ? waitingIn(held.value, workspaceView.value) : undefined));
-    const queued = computed(() => (heldCommitsOffered() ? standing.value !== undefined : queuedCommit.value !== undefined));
+    const offered = heldCommitsOffered;
+    // The sandbox's own, for the copy on screen, or the press it has yet to answer; else this page's.
+    const standing = computed(() => (offered() ? waitingIn(held.value, workspaceView.value) : undefined));
+    const asked = computed(() => (offered() ? askedIn(workspaceView.value) : undefined));
+    const waiting = computed(() => (offered() ? (asked.value ?? standing.value) : queuedCommit.value));
+    const queued = computed(() => waiting.value !== undefined);
     // What it waits on, and whether that includes the work itself.
-    const queuedOrigin = computed(() => (heldCommitsOffered() ? standing.value?.origin : queuedCommit.value?.origin));
-    const onLand = computed(() => (queued.value ? standing.value?.landing === true : inputs.scheduled() !== undefined && landingCommitsOffered() && inputs.onlyLandMissing()));
-    const canQueue = computed(() => (inputs.lit() !== undefined && draftRunning(inputs.draft()) && inputs.onlyMessageMissing()) || (!queued.value && onLand.value));
+    const queuedOrigin = computed(() => waiting.value?.origin);
+    const onLand = computed(() =>
+        queued.value ? (asked.value ?? standing.value)?.landing === true : inputs.landing() !== undefined && landingCommitsOffered() && inputs.onlyLandMissing(),
+    );
+    const canQueue = computed(() => !queued.value && ((inputs.lit() !== undefined && draftRunning(inputs.draft()) && inputs.onlyMessageMissing()) || onLand.value));
+    // The repositories the sandbox is committing on an earlier press, none while it makes none here. Its own word,
+    // which comes seconds ahead of the review's: "Queued" used to turn back into a live "Commit" for that long.
+    const making = computed<readonly string[]>(() => (offered() ? (committingIn(held.value, workspaceView.value)?.repos ?? []) : []));
+    // What it waits on: the work, until its files are here to see, then its message.
+    const words = computed(() => {
+        if (!queued.value) {
+            return undefined;
+        }
+        return onLand.value || scheduledChip.value === queuedOrigin.value ? t(`workspace.reviewPanel.queuedLandingLine`) : t(`workspace.reviewPanel.queuedLine`);
+    });
+    // The empty box says it, in the message's own place, unless it is already saying who writes that.
+    const saidInBox = computed(() => queued.value && commitMessage.value.trim() === `` && !draftRunning(inputs.draft()));
     panelsOpen.value += 1;
     onScopeDispose(() => {
         panelsOpen.value -= 1;
@@ -300,13 +331,13 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
         },
         { immediate: true },
     );
-    const takeBack = (): void => {
-        const taken = standing.value;
-        if (taken === undefined) {
-            queuedCommit.value = undefined;
-        } else {
+    /** Takes the queue back, answered by the sandbox yet or not. */
+    const cancel = (): void => {
+        withdrawAsked(({ view }) => sameScope(view, workspaceView.value));
+        queuedCommit.value = undefined;
+        if (standing.value !== undefined) {
             // Refused only once it is committing, which is past taking back: its ending says how that went.
-            void dropHeldCommit(taken.id);
+            void dropHeldCommit(standing.value.id);
         }
     };
     const refused = (error: unknown): void => inputs.refuse(errorMessage(error));
@@ -315,28 +346,20 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
         if (namedAfter.value !== lit) {
             nameCommitAfter(lit);
         }
-        if (!heldCommitsOffered()) {
+        if (!offered()) {
             queuedCommit.value = { origin: lit, view: workspaceView.value };
             return;
         }
-        const [view, targets] = [workspaceView.value, inputs.targets()];
-        const queue = async (): Promise<void> => {
-            // Refused, the repository's row says why, and there is nothing of the chip's to commit.
-            if (await inputs.staged()) {
-                await queueHeldCommit(lit, view, targets);
-            }
-        };
-        void queue().catch(refused);
+        void queueHeldCommit(lit, workspaceView.value, inputs.targets(), inputs.staged).catch(refused);
     };
-    /** A press of Commit: takes a queue back, or queues one. False when it is the press's own to make. */
+    /** A press of Commit that waits: queues it, or stands behind the one queued. False when it is the press's own to make. */
     const press = (): boolean => {
-        const lit = inputs.lit();
-        if (queued.value) {
-            takeBack();
+        if (queued.value || making.value.length > 0) {
             return true;
         }
-        const landing = inputs.scheduled();
+        const [lit, landing] = [inputs.lit(), inputs.landing()];
         if (onLand.value && landing !== undefined) {
+            inputs.schedule(landing);
             void queueLandingCommit(landing, workspaceView.value, boxIsYours.value ? commitMessage.value : undefined).catch(refused);
             return true;
         }
@@ -348,9 +371,10 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
     };
     /** Its chip was let go of before its work landed: a commit queued on that goes with it. */
     const release = (origin: string): void => {
+        withdrawAsked((one) => one.landing && one.origin === origin);
         if (standing.value?.landing === true && standing.value.origin === origin) {
             void dropHeldCommit(standing.value.id);
         }
     };
-    return { queued, queuedOrigin, onLand, canQueue, press, release };
+    return { queued, queuedOrigin, onLand, canQueue, making, words, saidInBox, press, cancel, release };
 };

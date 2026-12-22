@@ -4,6 +4,7 @@ import { isTurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break
 import type { SandboxHandlerInput, SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { refuse } from "@intentic/contract-serve";
 import { reopen } from "../git/gitIndex";
+import { inTime, PACE, paced } from "../git/pace";
 import { discardReview, refuseWhileRunning, settleReview } from "./review";
 import { landAgentDelta, landedPaths, sessions } from "../../fixture/workspace";
 import { agentAnswer, broadcastRoster, listeners, OWNER, patchAgent, roster } from "./roster";
@@ -14,7 +15,36 @@ import { sealedFromCaller } from "../seal/sealWorld";
 
 // Moves the agent's delta into the main tree on success (fixture/workspace.ts) and broadcasts
 // `workspaceChanged`; on failure, flips the card to conflict with the check's report.
-export const land = (id: string): ReturnType<typeof landAgentDelta> => {
+export const land = (id: string): ReturnType<typeof bringIn> | Promise<ReturnType<typeof bringIn>> => {
+    if (!paced) {
+        return bringIn(id);
+    }
+    patchAgent(id, { status: `landing`, landingSince: Date.now(), landedMessage: undefined, landedMessageDraft: undefined });
+    return inTime(PACE.land, () => {
+        const result = bringIn(id);
+        if (result.landed) {
+            describeLanded(id);
+        }
+        return result;
+    });
+};
+
+// The landed work's commit message, written while the page watches: one model asked, which answers (landed-subject.ts).
+const describeLanded = (id: string): void => {
+    const startedAt = Date.now();
+    const step = { provider: `claude`, model: `claude-haiku-4-5`, at: startedAt };
+    patchAgent(id, { landedMessageDraft: { startedAt, steps: [{ ...step, status: `asking` }] } });
+    void inTime(PACE.message, () => {
+        const title = roster.agents.find((agent) => agent.id === id)?.title ?? `landed work`;
+        const ms = Date.now() - startedAt;
+        patchAgent(id, {
+            landedMessage: { subject: `feat: ${title.charAt(0).toLowerCase()}${title.slice(1)}` },
+            landedMessageDraft: { startedAt, steps: [{ ...step, status: `answered`, ms }], outcome: `written`, finishedAt: startedAt + ms },
+        });
+    });
+};
+
+const bringIn = (id: string): ReturnType<typeof landAgentDelta> => {
     const result = landAgentDelta(id);
     if (!result.landed) {
         patchAgent(id, {
@@ -27,6 +57,7 @@ export const land = (id: string): ReturnType<typeof landAgentDelta> => {
     // A collaborator's ask to land is answered by the land itself, as the registry clears it.
     patchAgent(id, {
         status: `landed`,
+        landingSince: undefined,
         updatedAt: Date.now(),
         attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
         landRequested: undefined,
