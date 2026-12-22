@@ -218,8 +218,10 @@ export interface ClaudeCatalog {
 
 // How long a catalog answer stands before REST is asked again. A new model is listed by /v1/models the moment Anthropic
 // launches it, so this is the delay before the picker can offer one; the read is a single HTTP call, because the CLI
-// half of the merge is held for the daemon's life (cliAliases below) rather than re-probed with it.
-export const MODELS_TTL_MS = 5 * 60_000;
+// half of the merge is held for the daemon's life (cliAliases below) rather than re-probed with it. A minute, as the
+// other catalogs read over HTTP: what a parent's `providers` lists, and an entry kept on the latest of its line, are read
+// off this answer.
+export const MODELS_TTL_MS = 60_000;
 
 // Default is the provider's own first-listed model. Naming a tier here would silently break the moment Anthropic
 // renames its flagship; list order is the only thing that stays correct.
@@ -260,7 +262,7 @@ export const createClaudeCatalog = (
 
     // The CLI's list is compiled into the binary the daemon runs, so it cannot change before a restart: one probe that
     // answered stands until then (or until forget, since the account it ran under may have gone). Spawning the CLI is
-    // the expensive half of a discovery; holding it here is what lets the REST half be re-read every few minutes. A
+    // the expensive half of a discovery; holding it here is what lets the REST half be re-read every minute. A
     // probe that failed or answered nothing is not held, so the next discovery tries again.
     let cliAliases: Promise<Model[]> | undefined;
     const aliasesFor = (oauthToken: string | undefined): Promise<Model[]> => {

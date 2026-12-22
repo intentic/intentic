@@ -423,7 +423,7 @@ test("an unreadable 200 from REST descends the ladder instead of filing the CLI'
 
 // A model Anthropic launches is listed by REST at once; the picker is behind it only by the answer's window, and that
 // window can be short because re-reading REST never respawns the CLI, whose list cannot change while the daemon runs.
-test("a model REST starts listing is offered once the window lapses, without probing the CLI again", async () => {
+test("a model REST starts listing is offered within a minute, without probing the CLI again", async () => {
     let clock = 1_000_000;
     const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
     try {
@@ -440,7 +440,7 @@ test("a model REST starts listing is offered once the window lapses, without pro
         rest.unshift({ id: "claude-opus-5-6", display_name: "Claude Opus 5.6" });
         expect((await catalog.models()).models.map((model) => model.id)).toEqual(["claude-opus-5-5"]);
 
-        clock += MODELS_TTL_MS;
+        clock += 60_000;
         const after = await catalog.models();
         expect(after.models.map((model) => model.id)).toEqual(["claude-opus-5-6", "claude-opus-5-5"]);
         // The tier alias read once still lends its efforts to the row that arrived since.
