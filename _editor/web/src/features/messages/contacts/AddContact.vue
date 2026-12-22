@@ -1,27 +1,31 @@
 <script setup lang="ts">
+import type { S2sDirectoryHit } from "@intentic/sandbox-contract/schemas/s2s";
 import { Avatar, Button, Row, RowGroup, RowNote, SearchBar, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { pairableSandboxes } from "../../../components/ownSandboxes";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
-import { directoryServed } from "../../../models/messages/directory";
-import { contactAt, typedAddress } from "../../../models/messages/newContact";
+import { directoryServed, listingServed, searchWords } from "../../../models/messages/directory";
+import { contactAt, ownSandboxRows, typedAddress } from "../../../models/messages/newContact";
 import { useContactRequest } from "../../../models/messages/contactWrites";
 import { useContacts } from "../../../models/messages/useMessages";
+import DetailPane from "../DetailPane.vue";
 import DirectoryResults from "./DirectoryResults.vue";
+import ListingInvite from "./ListingInvite.vue";
 import OwnSandboxes from "./OwnSandboxes.vue";
 import RequestComposer from "./RequestComposer.vue";
 import AddContactExplainer from "./AddContactExplainer.vue";
 
-// ADDING A CONTACT, in the Messages page's document pane (`?add`), as a messenger starts a new chat: one field, which finds
-// one of the reader's own sandboxes by name (listed under it, each a press from being a contact, with nothing to wait
-// for) or takes someone else's address, which opens a request to it right there, written as the first message to them.
-// An address that already is a contact offers its conversation instead, and one of the reader's own sandboxes is found
-// in the list rather than sent a request it does not need. Below the reader's own sandboxes is the platform's directory
-// (DirectoryResults.vue): its most recently listed sandboxes as the pane opens, with an invitation to list this one too,
-// and what the words find once they are no address; a card's Add puts its address in the field, which opens the same
-// request box, so a person still writes and sends it. Done opens the conversation with the new contact.
+// ADDING A CONTACT, in the Messages page's document pane (`?add`), as a messenger starts a new chat: one field, which stays
+// in place while the rest scrolls, finds a person or a sandbox by name, or takes an address, which opens a request to it
+// right there, written as the first message to them. An address that already is a contact offers its conversation
+// instead, and one of the reader's own sandboxes is found in their list rather than sent a request it does not need.
+// Under the field, the reader's own sandboxes are one line of faces, each a press from being a contact with nothing to
+// wait for (OwnSandboxes.vue), and the rest of the pane is whom they do not know yet: the platform's directory
+// (DirectoryResults.vue), people apart from projects, then an invitation to list this one too. A card's Add puts its
+// address in the field, which opens the same request box, so a person still writes and sends it. Done opens the
+// conversation with the new contact.
 
 const props = defineProps<{
     /** The reader may add by address: a maintainer, as the daemon floors the handshake. */
@@ -42,6 +46,10 @@ const address = computed(() => typedAddress(query.value));
 const ownAt = computed(
     () => address.value !== undefined && pairableSandboxes(sandboxes.value, activeSandboxId.value).some((sandbox) => typedAddress(sandbox.daemonUrl) === address.value),
 );
+// What the pane shows under the reader's own sandboxes, by address, so the directory does not show it again.
+const ownListed = computed(
+    () => new Set(ownSandboxRows(pairableSandboxes(sandboxes.value, activeSandboxId.value), contacts.value, query.value).flatMap(({ sandbox }) => typedAddress(sandbox.daemonUrl) ?? [])),
+);
 const known = computed(() => (address.value === undefined || ownAt.value ? undefined : contactAt(contacts.value, address.value)));
 const requestable = computed(() => address.value !== undefined && known.value === undefined && !ownAt.value);
 
@@ -59,9 +67,13 @@ watch([address, added], ([to, id], [before]) => {
         emit(`done`, id);
     }
 });
-// A directory card picked: its address goes in the field as if typed, and the note is the next thing to write.
-const pick = async (picked: string): Promise<void> => {
-    query.value = picked;
+// A directory card picked: its address goes in the field as if typed, and the note is the next thing to write, with whom
+// it is to and what they say of themselves still in sight.
+const picked = ref<S2sDirectoryHit>();
+const to = computed(() => (picked.value?.card.address === address.value ? picked.value?.card : undefined));
+const pick = async (hit: S2sDirectoryHit): Promise<void> => {
+    picked.value = hit;
+    query.value = hit.card.address;
     await nextTick();
     composer.value?.focus();
 };
@@ -74,26 +86,26 @@ const onEnter = (): void => {
 </script>
 
 <template>
-    <section class="flex flex-col gap-5 overflow-y-auto" data-add-pane>
-        <header class="flex min-h-9 shrink-0 items-center gap-2 border-b border-line-subtle pb-3">
-            <button v-if="compact" type="button" :class="ui.iconButton({ size: `md` }, `-ml-1 shrink-0`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`cancel`)">
-                <Icon name="arrow-left" />
-            </button>
-            <h2 class="shrink-0 text-sm font-semibold text-content">{{ t(`sandbox.messages.view.add`) }}</h2>
-            <AddContactExplainer :manages />
-            <button
-                v-if="!compact"
-                type="button"
-                :class="ui.iconButton({ size: `md` }, `ml-auto shrink-0`)"
-                :aria-label="t(`ui.action.close`)"
-                v-tooltip.bottom="t(`ui.action.close`)"
-                data-add-close
-                @click="emit(`cancel`)"
-            >
-                <Icon name="times" />
-            </button>
-        </header>
-        <div class="flex w-full max-w-xl flex-col gap-6">
+    <DetailPane :scroll-key="query" data-add-pane>
+        <template #head>
+            <div class="flex min-h-9 items-center gap-2">
+                <button v-if="compact" type="button" :class="ui.iconButton({ size: `md` }, `-ml-1 shrink-0`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`cancel`)">
+                    <Icon name="arrow-left" />
+                </button>
+                <h2 class="shrink-0 text-sm font-semibold text-content">{{ t(`sandbox.messages.view.add`) }}</h2>
+                <AddContactExplainer :manages />
+                <button
+                    v-if="!compact"
+                    type="button"
+                    :class="ui.iconButton({ size: `md` }, `ml-auto shrink-0`)"
+                    :aria-label="t(`ui.action.close`)"
+                    v-tooltip.bottom="t(`ui.action.close`)"
+                    data-add-close
+                    @click="emit(`cancel`)"
+                >
+                    <Icon name="times" />
+                </button>
+            </div>
             <SearchBar
                 ref="search"
                 v-model="query"
@@ -106,6 +118,8 @@ const onEnter = (): void => {
                 data-add-search
                 @keydown.enter.prevent="onEnter"
             />
+        </template>
+        <div class="flex flex-col gap-6">
             <RowGroup v-if="known">
                 <Row lead="face" :title="known.name" :description="`${known.address} · ${known.state === `blocked` ? t(`sandbox.messages.pair.blocked`) : t(`sandbox.messages.pair.already`)}`" data-add-known>
                     <template #lead="{ mark }">
@@ -117,11 +131,14 @@ const onEnter = (): void => {
                 </Row>
             </RowGroup>
             <template v-else-if="requestable && address !== undefined">
-                <RequestComposer v-if="manages" ref="composer" :key="address" :address="address" :sending="sending" :notice="notice" @send="send" />
+                <RequestComposer v-if="manages" ref="composer" :key="address" :address="address" :to="to" :sending="sending" :notice="notice" @send="send" />
                 <RowNote v-else variant="empty">{{ t(`sandbox.messages.add.maintainersOnly`) }}</RowNote>
             </template>
             <OwnSandboxes v-if="address === undefined || ownAt" :query="query" @open="(id) => emit(`done`, id)" />
-            <DirectoryResults v-if="address === undefined && directoryServed()" :query="query" :manages="manages" @pick="pick" @open="(id) => emit(`done`, id)" />
+            <template v-if="address === undefined && directoryServed()">
+                <DirectoryResults :query="query" :manages="manages" :listed="ownListed" @pick="pick" @open="(id) => emit(`done`, id)" />
+                <ListingInvite v-if="manages && listingServed() && searchWords(query) === ``" />
+            </template>
         </div>
-    </section>
+    </DetailPane>
 </template>

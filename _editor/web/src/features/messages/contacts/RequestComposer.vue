@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { S2S_NOTE_MAX } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, Notice, type NoticeModel, useDevice } from "@intentic/ui";
+import { S2S_NOTE_MAX, type S2sDirectoryCard } from "@intentic/sandbox-contract/schemas/s2s";
+import { Avatar, Button, FACE_SIZES, Notice, type NoticeModel, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useTemplateRef } from "vue";
+import { sandboxFace } from "../../../models/messages/sandboxFace";
+import DirectoryCardBody from "../../../parts/messages/DirectoryCardBody.vue";
 
 // A REQUEST TO SOMEONE ELSE'S SANDBOX, the handshake, drawn as the first message to them: the address it goes to heads
 // the box as its To line, and the note is written where a message is, in the conversation composer's own frame
-// (ChatComposer.vue), Enter to send. The daemon resolves the address (its domain's record, else the host itself), pins
+// (ChatComposer.vue), Enter to send. One picked from the directory is there by face and name, with its card's words under
+// the box, since those are what the note answers. The daemon resolves the address (its domain's record, else the host itself), pins
 // its key provisionally and sends the request with the note; the contact then waits for their accept.
 
 const props = defineProps<{
     address: string;
+    /** The directory card it was picked from, if it was. */
+    to?: S2sDirectoryCard | undefined;
     sending: boolean;
     notice?: NoticeModel | undefined;
 }>();
@@ -46,9 +51,16 @@ defineExpose({ focus: (): void => field.value?.focus() });
     <div class="flex flex-col gap-2" data-request-composer>
         <Notice v-if="notice" :of="notice" />
         <form class="ui-field-shell composer-frame relative flex flex-col rounded-2xl border-line-strong bg-overlay shadow-sm" data-add-contact @submit.prevent="submit">
-            <div class="flex items-baseline gap-3 border-b border-line-subtle py-2.5 pl-4 pr-3">
-                <span class="shrink-0 text-2xs font-medium text-muted">{{ t(`sandbox.messages.add.to`) }}</span>
-                <span class="min-w-0 truncate font-mono text-xs text-content" data-request-to>{{ address }}</span>
+            <div class="flex items-center gap-3 border-b border-line-subtle py-2.5 pl-4 pr-3">
+                <Avatar v-if="to" :size="FACE_SIZES.row" :name="to.name" :src="sandboxFace(to.fingerprint)" />
+                <div v-if="to" class="min-w-0" data-request-to>
+                    <p class="truncate text-sm font-medium text-content">{{ to.name }}</p>
+                    <p class="truncate text-xs text-muted">{{ address }}</p>
+                </div>
+                <span v-else class="flex min-w-0 items-baseline gap-3">
+                    <span class="shrink-0 text-2xs font-medium text-muted">{{ t(`sandbox.messages.add.to`) }}</span>
+                    <span class="min-w-0 truncate font-mono text-xs text-content" data-request-to>{{ address }}</span>
+                </span>
             </div>
             <textarea
                 ref="field"
@@ -68,5 +80,6 @@ defineExpose({ focus: (): void => field.value?.focus() });
                 </Button>
             </div>
         </form>
+        <DirectoryCardBody v-if="to" class="px-4 pt-2" :description="to.description" :keywords="to.keywords" :languages="to.languages" />
     </div>
 </template>

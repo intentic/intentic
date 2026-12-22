@@ -60,6 +60,8 @@ flowchart LR
   controls keep the top-right corner either way. A page of an area (`splitArea.ts`: the Inbox and its sources' boards)
   docks the area's places in that column, headed by the area's name, and names itself over its body with `PageHeader`;
   its own index folds above the body. Narrow, it is headed by the area's name with the places folded to one control.
+  A pane whose document is read down (adding a contact) is given whole to it with `detailBleeds`: the document pads and
+  caps its own column, so its scrollbar runs at the pane's edge rather than beside the column, in the middle of the pane.
 - **Chips and tags.** A chip presses; its sizes are decided once, in `utilities.css`: `ui.chip({ size })` is `sm`
   20px (a list header's fold, a viewer toolbar's toggle, a token in a field), `md` 26px by default (the dense control's
   height, as `<Button size="small">` and the `sm` field are, so the three share a toolbar's line) or `lg` 32px (a phone

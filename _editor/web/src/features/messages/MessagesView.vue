@@ -42,6 +42,8 @@ const partner = computed(() => list.value.partners.find((each) => each.id === pi
 const detailOpen = computed(() => adding.value || picked.value !== undefined);
 // Every pane heads itself; only the note about a contact that is gone does not.
 const detailHeads = computed(() => adding.value || (request.value ?? partner.value) !== undefined);
+// The panes read down (DetailPane.vue) scroll to the pane's edges; a conversation lays out its own.
+const detailBleeds = computed(() => adding.value || request.value !== undefined);
 
 // Picking a contact and Add contact are links (the list's rows, the buttons below). A pane that is finished (added,
 // declined, blocked, closed) takes its own entry's place, so Back never returns to a pane that is done.
@@ -63,7 +65,7 @@ watch([picked, () => selectedWork.value?.state], ([id, state], [was, before]) =>
 </script>
 
 <template>
-    <SplitView :title="t(`sandbox.messages.view.title`)" mobile="swap" :detail-open="detailOpen" :detail-heads="detailHeads" scroll="panes">
+    <SplitView :title="t(`sandbox.messages.view.title`)" mobile="swap" :detail-open="detailOpen" :detail-heads="detailHeads" :detail-bleeds="detailBleeds" scroll="panes">
         <template #info>
             <Button :label="t(`sandbox.messages.view.add`)" size="small" tier="boring" data-add-contact :as="RouterLink" :to="addLink">
                 <template #icon><Icon name="plus" /></template>

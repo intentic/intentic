@@ -157,6 +157,44 @@ describe(`the profile`, () => {
         await waitFor(() => expect(saved).toHaveLength(1));
         expect(saved[0]?.offers).toEqual([`message`, `task`]);
     });
+
+    const PERSONAL = `[data-profile-personal] input`;
+    const markable: S2sListingView = { ...UNLISTED, listing: { ...UNLISTED.listing, personal: false } };
+
+    it(`marks the sandbox as one person's own at the press, says where that shows it, and takes the mark off again`, async () => {
+        const { api, saved } = daemon(markable);
+        await mount(ProfileCard, { document: DOCUMENT }, api);
+        await waitFor(() => expect(document.body.querySelector(PERSONAL)).not.toBeNull());
+        expect(field(`[data-profile-personal]`).textContent).toContain(`under Projects and services`);
+
+        await press(PERSONAL);
+        await waitFor(() => expect(field(`[data-profile-personal]`).textContent).toContain(`under People`));
+        await waitFor(() => expect(field<HTMLInputElement>(PERSONAL).disabled).toBe(false));
+        await press(PERSONAL);
+        await waitFor(() => expect(saved).toHaveLength(2));
+        // The whole listing each time, with nothing else changed.
+        expect(saved).toEqual([
+            { ...markable.listing, personal: true },
+            { ...markable.listing, personal: false },
+        ]);
+    });
+
+    it(`says why the mark did not land, under it`, async () => {
+        const { api } = daemon(markable, () => {
+            throw new Error(`refused here`);
+        });
+        await mount(ProfileCard, { document: DOCUMENT }, api);
+        await waitFor(() => expect(document.body.querySelector(PERSONAL)).not.toBeNull());
+        await press(PERSONAL);
+        await waitFor(() => expect(shown()).toContain(`refused here`));
+        expect(field<HTMLInputElement>(PERSONAL).checked).toBe(false);
+    });
+
+    it(`offers no mark on a daemon that keeps none`, async () => {
+        await mount(ProfileCard, { document: DOCUMENT }, daemon(UNLISTED).api);
+        await waitFor(() => expect(document.body.querySelector(`[data-profile-field="offers"]`)).not.toBeNull());
+        expect(document.body.querySelector(`[data-profile-personal]`)).toBeNull();
+    });
 });
 
 describe(`the directory switch`, () => {

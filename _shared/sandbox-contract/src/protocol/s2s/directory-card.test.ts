@@ -35,6 +35,14 @@ describe(`signDirectoryCard`, () => {
         expect(verifyDirectoryCard(card, doc, { now: NOW + DAY })).toEqual({ ok: true });
     });
 
+    it(`says a sandbox is a person's own only when it is, so every other card's bytes stay as they were`, () => {
+        const own = signDirectoryCard({ ...input, personal: true }, first);
+        expect(own.personal).toBe(true);
+        expect(verifyDirectoryCard(own, doc, { now: NOW })).toEqual({ ok: true });
+        expect(verifyDirectoryCard({ ...own, personal: false }, doc, { now: NOW })).toMatchObject({ ok: false });
+        expect(signDirectoryCard({ ...input, personal: false }, first)).not.toHaveProperty(`personal`);
+    });
+
     it(`refuses dates past a week, or a lapse before the making`, () => {
         expect(() => signDirectoryCard({ ...input, validUntil: NOW + S2S_CARD_VALID_MAX_MS + 1 }, first)).toThrow(/more than a week/u);
         expect(() => signDirectoryCard({ ...input, validUntil: NOW }, first)).toThrow(/lapses before/u);

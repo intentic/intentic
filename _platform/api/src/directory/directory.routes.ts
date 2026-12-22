@@ -62,7 +62,7 @@ export const directoryHttpRoutes = ({ prisma, platform, allowances = prismaCodeA
     const callerOf = async (token: string | undefined) =>
         token === undefined
             ? null
-            : await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true, tunnelId: true, daemonUrl: true } });
+            : await prisma.sandbox.findUnique({ where: { tokenDigest: sha256Hex(token) }, select: { id: true, ownerId: true, tunnelId: true, daemonUrl: true } });
     // Why this call is one too many this hour, or undefined while the sandbox has calls left.
     const spent = async (route: DirectoryAllowance, sandboxId: string): Promise<string | undefined> => {
         const [max, what] = ALLOWANCES[route];
@@ -128,7 +128,7 @@ export const directoryHttpRoutes = ({ prisma, platform, allowances = prismaCodeA
             if (body === undefined) {
                 return kit.refuse(400, `the search does not read: a query of 200 characters at most, a keyword, a language tag, an offer and a limit of 1 to 50`);
             }
-            return kit.answer({ entries: await searchDirectory(prisma, caller.id, body, now()) });
+            return kit.answer({ entries: await searchDirectory(prisma, caller, body, now()) });
         },
         limit,
     );

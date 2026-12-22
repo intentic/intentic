@@ -46,6 +46,10 @@ const FACTS = [
                     </ProfileField>
                 </dl>
             </RowNote>
+            <Row v-if="listingServed()" :title="t(`sandbox.messages.profile.personal`)" aria-hidden="true">
+                <template #description><span class="flex h-[1lh] items-center"><span class="skeleton block h-2.5 w-48 max-w-full" /></span></template>
+                <template #control><span class="skeleton block h-5 w-9 rounded-full" /></template>
+            </Row>
         </RowGroup>
 
         <RowGroup v-if="listingServed()" :label="t(`sandbox.messages.listing.title`)">

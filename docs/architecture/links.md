@@ -219,3 +219,14 @@ contacts:
 
 What contacts between owners do not do: share an organisation's roster (a person in the other organisation is still
 reached as a member of a sandbox, with their own reach), or carry a model account or a credential.
+
+**Whom the directory shows (2026-12-22).** A sandbox that is one person's own, the one they run their life and social
+messages through, can be marked so in Settings ▸ Messages. The mark is `personal` on its signed directory card
+([`s2s-directory.ts`](../../_shared/sandbox-contract/src/schemas/s2s-directory.ts)), written only when set, so the cards
+of builds from before it verify unchanged and read as not personal. The Messages page's Add contact pane shows people
+apart from projects and services, and `contacts find` tells an agent when a person reads what it sends.
+
+A search with no words is for meeting somebody, so
+[`directory-search.ts`](../../_platform/api/src/directory/directory-search.ts) answers it by who is there rather than by
+who announced last (every listed sandbox announces daily): nobody of the asker's own, every owner's first card before
+anyone's second, and people and the rest in turn. A search with words is ranked as before.

@@ -15,6 +15,7 @@ const {
     mobile: mobileMode = `collapse`,
     detailOpen = false,
     detailHeads = false,
+    detailBleeds = false,
     scroll = `panes`,
     scrollKey = undefined,
     width = `wide`,
@@ -29,6 +30,9 @@ const {
     /** `swap` only, the open document heads itself, with its own way back to the list: a folded split gives it the whole
      *  pane, and the page's name (which would stand over that head as a second one) comes back with the list. */
     detailHeads?: boolean;
+    /** `panes` only, and only with `detailHeads`: the open document takes the whole pane, with no page padding and no cap,
+     *  since it scrolls itself and its scrollbar belongs at the pane's edge. It pads and caps its own column. */
+    detailBleeds?: boolean;
     // What scrolls:
     // - `panes`: page is clamped, each pane scrolls itself; keeps your place in both (doc beside an index)
     // - `page`: the page scrolls and rail sticks; right for a long form, where clamping would nest a scrollbar
@@ -80,6 +84,9 @@ const ownRailFolded = computed(() => ownRail.value && (narrow.value || area.valu
 // - folded swap: exactly one of them, since going into the document is the point
 const showRail = computed(() => ownRailFolded.value && (mobileMode === `collapse` || !detailOpen));
 const showDetail = computed(() => !narrow.value || mobileMode === `collapse` || detailOpen);
+
+// Folded, the document has the pane to itself only while it is the one on screen.
+const bleeds = computed(() => detailBleeds && detailHeads && scroll === `panes` && (docked.value || (mobileMode === `swap` && detailOpen)));
 
 // What the rail is told, so a rail that has a compact form of its own changes at the same width the shell does, and takes
 // it wherever it folds above the body (an area's page, splitArea.ts).
@@ -143,12 +150,12 @@ const hasDescription = computed(() => description !== undefined && description !
                     </div>
                 </div>
             </div>
-            <div class="flex min-w-0 flex-1 flex-col p-(--ui-page-padding)" :class="scroll === `panes` ? `min-h-0` : ``">
+            <div class="flex min-w-0 flex-1 flex-col" :class="[scroll === `panes` ? `min-h-0` : ``, bleeds ? `` : `p-(--ui-page-padding)`]">
                 <!-- 60rem, the body's width when it sat beside the rail in the 80rem page, so no screen's rows reflow; centred in
                      what the index leaves, so a wide pane keeps the body in its middle rather than against the index. -->
                 <div
                     class="mx-auto flex w-full min-w-0 flex-col"
-                    :class="[width === `full` ? `` : `max-w-240`, scroll === `panes` ? `min-h-0 flex-1` : ``]"
+                    :class="[width === `full` || bleeds ? `` : `max-w-240`, scroll === `panes` ? `min-h-0 flex-1` : ``]"
                 >
                     <!-- What the title row carries besides the title, whose name heads the index: a sentence about what is
                          shown, and the view's controls in the top-right corner every view keeps them in (PageHeader.vue), over
@@ -183,7 +190,7 @@ const hasDescription = computed(() => description !== undefined && description !
              and its controls in PageHeader, the first row of the page's own column, as on every view that names itself over
              its page: desktop and phone alike, and a view drawing PageHeader itself alike. With panes, the page is the height
              its container gives it, and nothing past it: no column of its own to fill. -->
-        <Page v-if="!docked" :width="width" class="flex flex-col" :class="scroll === `panes` ? `min-h-0 flex-1 overflow-hidden` : ``">
+        <Page v-if="!docked" :width="width" class="flex flex-col" :class="[scroll === `panes` ? `min-h-0 flex-1 overflow-hidden` : ``, bleeds ? `!max-w-none !p-0` : ``]">
             <!-- In an area, a pane too narrow for its column is headed as a hub's is: the area's name, then its places folded
                  to the open one on a single control (the area's `compact`), which names the page. -->
             <PageHeader v-if="!(detailHeads && detailOpen && mobileMode === `swap`)" :title="area?.title ?? title" :description="description">

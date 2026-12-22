@@ -48,6 +48,7 @@ export const signDirectoryCard = (input: DirectoryCardInput, keySet: S2sKeySetV2
         keywords: [...input.keywords],
         languages: [...input.languages],
         offers: [...input.offers],
+        ...(input.personal === true ? { personal: true } : {}),
         seq: input.seq,
         issuedAt: input.issuedAt,
         validUntil: input.validUntil,

@@ -1,4 +1,5 @@
-import { draftChanged, draftOf, draftProblem, listingOf, listingStateShown, listingStateWords, searchWords, vouchLine, wordsOf } from "./directory";
+import { directoryHit } from "./directory.testing";
+import { directoryGroups, draftChanged, draftOf, draftProblem, listingOf, listingStateShown, listingStateWords, searchWords, vouchLine, wordsOf } from "./directory";
 
 // THE DIRECTORY in words: where this sandbox's listing stands, the profile's comma-separated fields read both ways, why a
 // draft cannot be saved, a search hit's vouches as a trust hint, and the words a search asks by.
@@ -41,7 +42,7 @@ describe(`the listing form`, () => {
 
     it(`round-trips the saved listing, offers in the contract's order, and sees no change until one is made`, () => {
         const draft = draftOf(saved);
-        expect(draft).toEqual({ listed: true, description: `Translations, EN↔PL.`, keywords: `translation, polish`, languages: `en, pl`, offers: [`message`, `task`] });
+        expect(draft).toEqual({ listed: true, description: `Translations, EN↔PL.`, keywords: `translation, polish`, languages: `en, pl`, offers: [`message`, `task`], personal: undefined });
         expect(draftChanged(draft, saved)).toBe(false);
         draft.offers = [`task`, `message`];
         draft.keywords = `translation,polish`;
@@ -49,6 +50,16 @@ describe(`the listing form`, () => {
         draft.languages = `en, pl, de`;
         expect(draftChanged(draft, saved)).toBe(true);
         expect(listingOf(draft)).toEqual({ ...saved, languages: [`en`, `pl`, `de`] });
+    });
+
+    it(`carries the personal mark both ways, and sends none to a daemon that answered none`, () => {
+        expect(`personal` in listingOf(draftOf(saved))).toBe(false);
+        const marked = { ...saved, personal: false };
+        const draft = draftOf(marked);
+        expect(draftChanged(draft, marked)).toBe(false);
+        draft.personal = true;
+        expect(draftChanged(draft, marked)).toBe(true);
+        expect(listingOf(draft)).toEqual({ ...saved, personal: true });
     });
 
     it(`names the field that cannot be saved: too many keywords, a language that is no tag`, () => {
@@ -73,5 +84,25 @@ describe(`searchWords`, () => {
         expect(searchWords(`  a `)).toBe(``);
         expect(searchWords(` ad `)).toBe(`ad`);
         expect(searchWords(`legal translation`)).toBe(`legal translation`);
+    });
+});
+
+describe(`directoryGroups`, () => {
+    const met = directoryHit({ contact: { id: `c`, state: `accepted` } }, { address: `met.example` });
+    const ledger = directoryHit({}, { address: `ledger.example` });
+    const marta = directoryHit({}, { address: `marta.example`, personal: true });
+    const drawn = (browsing: boolean): [string, string[]][] => directoryGroups([met, ledger, marta], browsing).map((group) => [group.kind, group.hits.map((hit) => hit.card.address)]);
+
+    it(`sets people apart, first, and while browsing puts whom the reader knows last`, () => {
+        expect(drawn(true)).toEqual([[`people`, [`marta.example`]], [`projects`, [`ledger.example`, `met.example`]]]);
+    });
+
+    it(`keeps a search in the order it was answered in`, () => {
+        expect(drawn(false)).toEqual([[`people`, [`marta.example`]], [`projects`, [`met.example`, `ledger.example`]]]);
+    });
+
+    it(`leaves out a kind nobody is in`, () => {
+        expect(directoryGroups([ledger], true).map((group) => group.kind)).toEqual([`projects`]);
+        expect(directoryGroups([], true)).toEqual([]);
     });
 });

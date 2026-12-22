@@ -426,6 +426,9 @@ const listOf = (items) => (items.length === 0 ? "none said" : items.map(oneLine)
 const describeHit = (hit) => {
     const { card } = hit;
     out(`\n${oneLine(card.name)}  ${card.address}  ${card.fingerprint}`);
+    if (card.personal === true) {
+        out("    one person's own sandbox, for their life and social messages: a person reads what you send, not a service");
+    }
     out(
         hit.confirmed
             ? "    confirmed: its address serves this sandbox's identity now, and the card is signed by its current key"

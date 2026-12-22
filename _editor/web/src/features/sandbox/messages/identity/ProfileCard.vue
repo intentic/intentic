@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { S2S_CARD_DESCRIPTION_MAX, S2S_CARD_KEYWORDS_MAX, S2S_CARD_OFFERS, type S2sCardOffer, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Button, CopyButton, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Avatar, Button, CopyButton, Notice, Row, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import Checkbox from "primevue/checkbox";
+import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { sandboxFace } from "../../../../models/messages/sandboxFace";
@@ -16,7 +17,8 @@ import ProfileExplainer from "./ProfileExplainer.vue";
 
 // THIS SANDBOX'S PROFILE, what another one sees of it: its face, its name and the address a contact adds, copied in one
 // press, then its card's words (what it is for, the keywords and languages it is found by, what it is open to from a
-// stranger), each a value pressed to change it where it is read and saved on its own. The name and the address are the
+// stranger), each a value pressed to change it where it is read and saved on its own, and whether it is one person's own,
+// which is where a search shows it: among people, or among projects and services. The name and the address are the
 // identity's; the words are the directory listing's, kept while unlisted, so they are written here whether or not the
 // sandbox is listed, and the switch that lists them is the Directory section's (DirectoryListing).
 
@@ -40,6 +42,8 @@ const opener = (field: Field) => ({
             dismiss();
             editing.value = field;
         } else if (editing.value === field) {
+            // Its refusal goes with its panel.
+            dismiss();
             editing.value = undefined;
         }
     },
@@ -51,6 +55,12 @@ const keep = async (field: Field): Promise<void> => {
     if (written !== undefined && (await save(field, (saved) => Object.assign(saved, { [field]: written[field] }), t(`sandbox.messages.listing.saveFailed`)))) {
         editing.value = undefined;
     }
+};
+
+// Its group in the directory, held at the press while the save is in flight.
+const personal = computed(() => busy.value === `mark` || (busy.value !== `unmark` && listing.value?.personal === true));
+const setPersonal = (on: boolean): void => {
+    void save(on ? `mark` : `unmark`, (saved) => Object.assign(saved, { personal: on }), t(`sandbox.messages.listing.saveFailed`));
 };
 
 const toggleOffer = (offer: S2sCardOffer): void => {
@@ -210,5 +220,21 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
                 </ProfileField>
             </dl>
         </RowNote>
+
+        <!-- compat(daemon<1.469.0): one from before the mark answers none, and would not keep one. -->
+        <template v-if="listingServed() && listing?.personal !== undefined">
+            <Row
+                as="label"
+                :title="t(`sandbox.messages.profile.personal`)"
+                :description="personal ? t(`sandbox.messages.profile.personalOn`) : t(`sandbox.messages.profile.personalOff`)"
+                data-profile-personal
+            >
+                <template #control>
+                    <ToggleSwitch :model-value="personal" :disabled="busy !== undefined" :aria-label="t(`sandbox.messages.profile.personal`)" @update:model-value="setPersonal" />
+                </template>
+            </Row>
+            <!-- A field's own refusal shows in its editor, which is open while it is written. -->
+            <RowNote v-if="notice && editing === undefined" variant="block"><Notice :of="notice" /></RowNote>
+        </template>
     </RowGroup>
 </template>

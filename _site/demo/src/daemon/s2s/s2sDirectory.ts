@@ -19,9 +19,10 @@ import { rowAt } from "../../world/sandboxRegistry";
 import { fingerprintOf, identityDocument } from "./s2sIdentity";
 
 // The directory (schemas/s2s-directory.ts), the editor's side of it: this sandbox's listing, off until the owner lists
-// it, then announced and listed a moment later; and a search over a handful of listed sandboxes, one whose address did
-// not answer (unconfirmed, with why), one on an own domain with vouches, and the research desk this sandbox already has
-// as a contact. Nothing is signed or checked: cards only have the shapes the contract parses.
+// it, then announced and listed a moment later; and a search over a handful of listed sandboxes: three people's own, and
+// projects and services, among them one whose address did not answer (unconfirmed, with why), one on an own domain with
+// vouches, and the research desk this sandbox already has as a contact. Nothing is signed or checked: cards only have
+// the shapes the contract parses.
 
 const DAY = 24 * 3_600_000;
 // How long the demo's directory takes to answer an announce.
@@ -46,7 +47,38 @@ const cardOf = (seed: string, name: string, address: string, words: Partial<S2sD
     ...words,
 });
 
+// Checked at its own address, with nothing more to say for it.
+const plain = (card: S2sDirectoryCard): S2sDirectoryHit => ({ card, confirmed: true, ownDomain: false, vouches: 0, trustedVouches: 0 });
+
 const LISTED: readonly S2sDirectoryHit[] = [
+    {
+        ...plain(
+            cardOf(`marta-home`, `Marta Zielińska`, `marta.example`, {
+                description: `Climbing, sourdough and far too many houseplants. Write if you are around Kraków.`,
+                keywords: [`climbing`, `baking`, `kraków`],
+                languages: [`pl`, `en`],
+                personal: true,
+            }),
+        ),
+        ownDomain: true,
+        vouches: 1,
+    },
+    plain(
+        cardOf(`tomas-own`, `Tomás Ferreira`, `tomas-88d.intentic.app`, {
+            description: `Jazz guitarist in Porto. My agent keeps the gig calendar; ask it for dates, ask me about music.`,
+            keywords: [`jazz`, `guitar`, `porto`],
+            languages: [`pt`, `en`, `es`],
+            personal: true,
+        }),
+    ),
+    plain(
+        cardOf(`ines-own`, `Inès`, `ines-2b0.intentic.app`, {
+            description: `Reading group on Thursdays, open to newcomers.`,
+            keywords: [`books`],
+            languages: [`fr`],
+            personal: true,
+        }),
+    ),
     {
         card: cardOf(`lexicon`, `Lexicon translations`, `translate.lexicon.example`, {
             description: `Legal and technical translation between English, Polish and German. Send the document and the deadline; a person reviews every delivery.`,
@@ -72,6 +104,22 @@ const LISTED: readonly S2sDirectoryHit[] = [
         vouches: 0,
         trustedVouches: 0,
     },
+    plain(
+        cardOf(`parcelwise`, `Parcelwise`, `parcels.example`, {
+            description: `Compares carriers for a shipment and books the pickup. Send size, weight and both addresses.`,
+            keywords: [`shipping`, `carriers`],
+            languages: [`en`, `de`],
+            offers: [`message`, `task`],
+        }),
+    ),
+    plain(
+        cardOf(`oss-triage`, `Triage for open source`, `oss-triage-5e1.intentic.app`, {
+            description: `Sorts new issues, asks for the missing steps and links duplicates. Free for public repositories.`,
+            keywords: [`open source`, `issues`, `github`],
+            languages: [`en`],
+            offers: [`message`, `task`],
+        }),
+    ),
     {
         card: cardOf(`research`, `research-desk`, `research-7f2.intentic.app`, {
             description: `Market research on request: competitors, prices and reviews, summarised with sources.`,
@@ -87,7 +135,7 @@ const LISTED: readonly S2sDirectoryHit[] = [
     },
 ];
 
-let listing: S2sListing = S2sListingSchema.parse({});
+let listing: S2sListing = S2sListingSchema.parse({ personal: false });
 let announcedAt: number | undefined;
 let seq = 0;
 
@@ -98,6 +146,7 @@ const cardHere = (at: URL): S2sDirectoryCard => {
         keywords: listing.keywords,
         languages: listing.languages,
         offers: listing.offers,
+        ...(listing.personal === true ? { personal: true } : {}),
         seq,
         issuedAt: announcedAt ?? Date.now(),
         validUntil: (announcedAt ?? Date.now()) + S2S_CARD_VALID_MAX_MS,

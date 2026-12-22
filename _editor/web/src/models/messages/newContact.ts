@@ -36,6 +36,18 @@ export interface OwnSandboxRow<Sandbox> {
     readonly contact: S2sContact | undefined;
 }
 
+/** The reader's own sandboxes that are no contact yet, in any state, the last heard from first: the ones there is a press for. */
+export const ownToMeet = <Sandbox extends { readonly daemonUrl: string; readonly lastSeenAt: string | null }>(
+    sandboxes: readonly Sandbox[],
+    contacts: readonly S2sContact[],
+): Sandbox[] =>
+    sandboxes
+        .filter((sandbox) => {
+            const host = typedAddress(sandbox.daemonUrl);
+            return host === undefined || contactAt(contacts, host) === undefined;
+        })
+        .toSorted((a, b) => (b.lastSeenAt ?? ``).localeCompare(a.lastSeenAt ?? ``));
+
 /**
  * The reader's own sandboxes as the pane lists them, those that are no contact yet first (the ones a press is for), then
  * those that already are, each half in the order it came. Kept by the field: a name it contains, or an address it is at.

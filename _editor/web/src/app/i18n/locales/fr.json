@@ -13842,7 +13842,7 @@
                 "note": "Note",
                 "send": "Envoyer la demande",
                 "failed": "Impossible d'envoyer une demande à {address}",
-                "search": "Trouvez une sandbox par son nom, cherchez dans l'annuaire, ou saisissez une adresse",
+                "search": "Trouvez quelqu'un ou saisissez une adresse",
                 "searchOwn": "Trouvez votre sandbox",
                 "explainer": {
                     "title": "Deux chemins vers un contact",
@@ -13872,6 +13872,8 @@
                 "asSandboxHint": "Les deux sandboxes en tant que tels, pour tous ceux qui y sont. Un choix de mainteneur des deux côtés.",
                 "forMeHint": "Votre propre route entre les deux, utilisée pour vous seul.",
                 "connect": "Connecter",
+                "connectTo": "Connecter {name}",
+                "showAll": "Tout afficher",
                 "open": "Ouvrir",
                 "already": "Déjà un contact",
                 "blocked": "Bloqué",
@@ -13906,7 +13908,10 @@
                 "offers": "Ouvert à",
                 "offersHeader": "Ce qu'un inconnu accepté peut faire",
                 "offersNone": "Rien de promis",
-                "offersHint": "Affiché sur sa carte comme une promesse. Chaque demande de contact attend toujours une personne ici."
+                "offersHint": "Affiché sur sa carte comme une promesse. Chaque demande de contact attend toujours une personne ici.",
+                "personal": "Sandbox personnelle",
+                "personalOn": "Rien qu'à vous, pour votre vie et vos messages personnels. Dans l'annuaire, il figure sous Personnes.",
+                "personalOff": "Pour un projet, une équipe ou un service. Dans l'annuaire, il figure sous Projets et services."
             },
             "identity": {
                 "fingerprintHint": "Ce qu'un contact épingle. Lisez-la à qui ajoute ce sandbox, pour qu'il la compare avec ce qu'affiche son éditeur.",
@@ -14007,7 +14012,8 @@
             },
             "directory": {
                 "title": "Dans l'annuaire",
-                "recent": "Inscrites récemment",
+                "people": "Personnes",
+                "projects": "Projets et services",
                 "failed": "Impossible de chercher dans l'annuaire",
                 "unconfirmed": "Non confirmée",
                 "unconfirmedWhy": "Son adresse n'a pas répondu, la fiche n'a donc pas pu être vérifiée.",

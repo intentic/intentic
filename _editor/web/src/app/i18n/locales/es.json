@@ -13842,7 +13842,7 @@
                 "note": "Nota",
                 "send": "Enviar solicitud",
                 "failed": "No se pudo enviar una solicitud a {address}",
-                "search": "Busca un sandbox por nombre, busca en el directorio o escribe una dirección",
+                "search": "Busca a alguien o escribe una dirección",
                 "searchOwn": "Busca tu sandbox",
                 "explainer": {
                     "title": "Dos caminos a un contacto",
@@ -13872,6 +13872,8 @@
                 "asSandboxHint": "Los dos sandboxes como tales, para todos en ellos. Decisión de un mantenedor en ambos lados.",
                 "forMeHint": "Tu propia ruta entre los dos, usada solo para ti.",
                 "connect": "Conectar",
+                "connectTo": "Conectar {name}",
+                "showAll": "Ver todos",
                 "open": "Abrir",
                 "already": "Ya es un contacto",
                 "blocked": "Bloqueado",
@@ -13906,7 +13908,10 @@
                 "offers": "Abierto a",
                 "offersHeader": "Qué puede hacer un desconocido al que acepte",
                 "offersNone": "Nada prometido",
-                "offersHint": "Aparece en su tarjeta como promesa. Cada solicitud de contacto sigue esperando a una persona aquí."
+                "offersHint": "Aparece en su tarjeta como promesa. Cada solicitud de contacto sigue esperando a una persona aquí.",
+                "personal": "Sandbox personal",
+                "personalOn": "Solo para ti, para tu vida y tus mensajes personales. Una vez publicado, aparece en Personas.",
+                "personalOff": "Para un proyecto, un equipo o un servicio. Una vez publicado, aparece en Proyectos y servicios."
             },
             "identity": {
                 "fingerprintHint": "Lo que fija un contacto. Léela a quien añada este sandbox, para que la compare con lo que muestra su editor.",
@@ -14007,7 +14012,8 @@
             },
             "directory": {
                 "title": "En el directorio",
-                "recent": "Listados recientemente",
+                "people": "Personas",
+                "projects": "Proyectos y servicios",
                 "failed": "No se pudo buscar en el directorio",
                 "unconfirmed": "Sin confirmar",
                 "unconfirmedWhy": "Su dirección no respondió, así que no se pudo comprobar la tarjeta.",

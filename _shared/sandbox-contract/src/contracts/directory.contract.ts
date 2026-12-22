@@ -24,7 +24,8 @@ export const directoryContract = {
             method: "PUT",
             path: "/s2s/me/listing",
             summary: "List this sandbox in the directory, or change its card",
-            description: "The whole listing is written. The directory hears of it straight after the answer, and again until it has taken it.",
+            description:
+                "The whole listing is written; one that says nothing of `personal` leaves that as it was. The directory hears of it straight after the answer, and again until it has taken it.",
         })
         .input(S2sListingInputSchema)
         .output(S2sListingViewSchema),
@@ -62,7 +63,8 @@ export const directoryContract = {
             method: "GET",
             path: "/s2s/directory",
             summary: "Find a sandbox to contact",
-            description: "Searches the platform's directory. Each card found is checked at the sandbox's own address, and a hit you already have as a contact says so.",
+            description:
+                "Searches the platform's directory; with no words, answers who there is, people's own sandboxes and the rest in turn. Each card found is checked at the sandbox's own address, and a hit you already have as a contact says so.",
         })
         .meta({ floor: "viewer", agent: true, control: "never" })
         .input(S2sDirectoryQuerySchema)

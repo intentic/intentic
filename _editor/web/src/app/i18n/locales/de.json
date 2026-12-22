@@ -13842,7 +13842,7 @@
                 "note": "Notiz",
                 "send": "Anfrage senden",
                 "failed": "Anfrage an {address} konnte nicht gesendet werden",
-                "search": "Finde eine Sandbox nach Namen, durchsuche das Verzeichnis oder gib eine Adresse ein",
+                "search": "Finde jemanden oder gib eine Adresse ein",
                 "searchOwn": "Finde deine Sandbox",
                 "explainer": {
                     "title": "Zwei Wege zum Kontakt",
@@ -13872,6 +13872,8 @@
                 "asSandboxHint": "Die beiden Sandboxes als sie selbst, für alle darin. Eine Entscheidung der Maintainer auf beiden Seiten.",
                 "forMeHint": "Deine eigene Route zwischen beiden, nur für dich.",
                 "connect": "Verbinden",
+                "connectTo": "{name} verbinden",
+                "showAll": "Alle zeigen",
                 "open": "Öffnen",
                 "already": "Schon ein Kontakt",
                 "blocked": "Blockiert",
@@ -13906,7 +13908,10 @@
                 "offers": "Offen für",
                 "offersHeader": "Was ein angenommener Fremder darf",
                 "offersNone": "Nichts zugesagt",
-                "offersHint": "Steht als Zusage auf ihrer Karte. Jede Kontaktanfrage wartet weiterhin auf eine Person hier."
+                "offersHint": "Steht als Zusage auf ihrer Karte. Jede Kontaktanfrage wartet weiterhin auf eine Person hier.",
+                "personal": "Persönliche Sandbox",
+                "personalOn": "Nur für dich, für dein Leben und deine privaten Nachrichten. Einmal gelistet, steht sie unter Menschen.",
+                "personalOff": "Für ein Projekt, ein Team oder einen Dienst. Einmal gelistet, steht sie unter Projekte und Dienste."
             },
             "identity": {
                 "fingerprintHint": "Was ein Kontakt anheftet. Lies ihn vor, wenn jemand diese Sandbox hinzufügt, damit er ihn mit seinem Editor vergleichen kann.",
@@ -14007,7 +14012,8 @@
             },
             "directory": {
                 "title": "Im Verzeichnis",
-                "recent": "Zuletzt eingetragen",
+                "people": "Menschen",
+                "projects": "Projekte und Dienste",
                 "failed": "Verzeichnis konnte nicht durchsucht werden",
                 "unconfirmed": "Unbestätigt",
                 "unconfirmedWhy": "Ihre Adresse hat nicht geantwortet, daher konnte die Karte nicht geprüft werden.",

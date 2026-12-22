@@ -30,14 +30,16 @@ interface Box {
     readonly daemonUrl: string | null;
     readonly token: string;
     readonly ownerEmail: string;
+    readonly ownerId: string;
 }
-const box = (id: string, tunnelId: string, name: string, daemonUrl: string | null = `https://sandbox-${tunnelId}.sbx.test`): Box => ({
+const box = (id: string, tunnelId: string, name: string, daemonUrl: string | null = `https://sandbox-${tunnelId}.sbx.test`, ownerId = `owner-${id}`): Box => ({
     id,
     tunnelId,
     name,
     daemonUrl,
     token: `tok-${id}`,
     ownerEmail: `${id}@example.com`,
+    ownerId,
 });
 const BOXES = [
     box(`s1`, `aaaaaaaaaaaa`, `ops`),
@@ -45,6 +47,12 @@ const BOXES = [
     box(`s3`, `cccccccccccc`, `fresh`, null),
     box(`s4`, `dddddddddddd`, `translator`),
     box(`s5`, `eeeeeeeeeeee`, `quiet`),
+    // Two people's own sandboxes, and one owner's three projects.
+    box(`p1`, `111111111111`, `Marta`),
+    box(`p2`, `222222222222`, `Jan`),
+    box(`f1`, `333333333333`, `fleet one`, undefined, `owner-fleet`),
+    box(`f2`, `444444444444`, `fleet two`, undefined, `owner-fleet`),
+    box(`f3`, `555555555555`, `fleet three`, undefined, `owner-fleet`),
 ];
 const byId = (id: string): Box => {
     const found = BOXES.find((row) => row.id === id);
@@ -72,6 +80,7 @@ interface CardFacts {
     readonly keywords?: string[];
     readonly languages?: string[];
     readonly offers?: S2sDirectoryCard[`offers`];
+    readonly personal?: boolean;
     readonly seq?: number;
     readonly issuedAt?: number;
     readonly validUntil?: number;
@@ -86,6 +95,7 @@ const cardOf = (row: Box, facts: CardFacts = {}, keys = keysOf(row.id)): S2sDire
             keywords: facts.keywords ?? [],
             languages: facts.languages ?? [`en`],
             offers: facts.offers ?? [`message`],
+            personal: facts.personal ?? false,
             seq: facts.seq ?? 1,
             issuedAt: facts.issuedAt ?? START,
             validUntil: facts.validUntil ?? START + 3 * DAY_MS,
@@ -94,7 +104,7 @@ const cardOf = (row: Box, facts: CardFacts = {}, keys = keysOf(row.id)): S2sDire
     );
 
 /* THE LISTING TABLE IN MEMORY, with the slice of Prisma's `where` the directory writes: AND, OR, NOT, equality (null
- * included), gt, lt, lte, not, has, contains (insensitive), and the sandbox's owner's email. */
+ * included), gt, lt, lte, not, in, has, contains (insensitive), and the sandbox's owner, by id or email. */
 type Row = Record<string, unknown> & { sandboxId: string; updatedAt: Date };
 type Where = Record<string, unknown>;
 
@@ -117,6 +127,8 @@ const fieldMatches = (value: unknown, condition: unknown): boolean => {
                 return timeOf(value) <= timeOf(operand);
             case `not`:
                 return !fieldMatches(value, operand);
+            case `in`:
+                return Array.isArray(operand) && operand.includes(value);
             case `has`:
                 return Array.isArray(value) && value.includes(operand);
             case `contains`:
@@ -143,8 +155,9 @@ const matches = (row: Row, where: Where | undefined): boolean =>
             return isOperators(condition) && !matches(row, condition);
         }
         if (key === `sandbox`) {
-            const owner = isOperators(condition) && isOperators(condition[`owner`]) ? condition[`owner`] : {};
-            return fieldMatches(byId(row.sandboxId).ownerEmail, owner[`email`]);
+            const { owner, ownerId } = isOperators(condition) ? condition : {};
+            const held = byId(row.sandboxId);
+            return (ownerId === undefined || fieldMatches(held.ownerId, ownerId)) && (owner === undefined || (isOperators(owner) && fieldMatches(held.ownerEmail, owner[`email`])));
         }
         return fieldMatches(row[key], condition);
     });
@@ -152,7 +165,9 @@ const matches = (row: Row, where: Where | undefined): boolean =>
 const fakePrisma = (clock: () => number) => {
     const rows = new Map<string, Row>();
     const picked = (row: Row, select?: Record<string, unknown>) =>
-        select === undefined ? row : Object.fromEntries(Object.keys(select).map((key) => [key, row[key]]));
+        select === undefined
+            ? row
+            : Object.fromEntries(Object.keys(select).map((key) => [key, key === `sandbox` ? { ownerId: byId(row.sandboxId).ownerId } : row[key]]));
     const sorted = (where: Where | undefined) =>
         [...rows.values()]
             .filter((row) => matches(row, where))
@@ -197,7 +212,7 @@ const fakePrisma = (clock: () => number) => {
     const sandbox = {
         findUnique: async ({ where }: { where: { tokenDigest: string } }) => {
             const row = BOXES.find((held) => digestOf(held.token) === where.tokenDigest);
-            return row === undefined ? null : { id: row.id, tunnelId: row.tunnelId, daemonUrl: row.daemonUrl };
+            return row === undefined ? null : { id: row.id, ownerId: row.ownerId, tunnelId: row.tunnelId, daemonUrl: row.daemonUrl };
         },
     };
     // SAFETY: only the delegates the directory's routes, its admin reads and its sweep call, each in the shape they read.
@@ -367,6 +382,27 @@ describe(`directory search`, () => {
         const answer = await dir.call(`search`, byId(`s5`).token, { limit: 1 });
         // The card as the sandbox signed it, unknown fields and signature untouched.
         expect(answer.body[`entries`]).toEqual([{ card: dir.translator, listedAt: new Date(START + 2000).toISOString() }]);
+    });
+
+    it(`answers who there is with no words: people's own in turn with the rest, one per owner before anyone's second, never the asker's owner's`, async () => {
+        const dir = directory();
+        const announced: [string, CardFacts][] = [
+            [`p1`, { personal: true }],
+            [`s2`, {}],
+            [`p2`, { personal: true }],
+            [`f1`, {}],
+            [`f2`, {}],
+            [`f3`, { description: `Moves parcels` }],
+        ];
+        for (const [id, facts] of announced) {
+            await dir.announce(byId(id), cardOf(byId(id), facts));
+            dir.advance(1000);
+        }
+        expect(await dir.search(byId(`s5`))).toEqual([`Jan`, `fleet three`, `Marta`, `invoices`, `fleet two`, `fleet one`]);
+        expect(await dir.search(byId(`s5`), { limit: 3 })).toEqual([`Jan`, `fleet three`, `Marta`]);
+        // Its owner's other sandboxes are found by words alone.
+        expect(await dir.search(byId(`f1`))).toEqual([`Jan`, `invoices`, `Marta`]);
+        expect(await dir.search(byId(`f1`), { query: `parcels` })).toEqual([`fleet three`]);
     });
 
     it(`matches a query in the name, the description or a keyword, case-insensitively, with name matches first`, async () => {

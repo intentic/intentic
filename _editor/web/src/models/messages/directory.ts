@@ -18,8 +18,8 @@ import { useMessagesApi } from "./messagesApi";
 // THE DIRECTORY as the editor draws it (contract: schemas/s2s-directory.ts): this sandbox's listing, whose words Settings ▸
 // Messages edits as its profile and whose switch it shows apart (features/sandbox/messages/identity/), and a search of it, which the add-contact pane
 // runs on what the reader types (features/messages/contacts/DirectoryResults.vue), and with nothing typed yet asks with
-// no words, which the platform answers with the most recently listed cards: who there is to connect with, before the
-// reader knows a name. Listing is off by default and a maintainer's; a search is anyone's, and every hit was checked by
+// no words, which the platform answers with who there is to meet: other owners' sandboxes, people's own and the rest in
+// turn, before the reader knows a name. Listing is off by default and a maintainer's; a search is anyone's, and every hit was checked by
 // the daemon at the card's own address first.
 
 /** Whether the daemon serves the listing: an older one leaves the section out. */
@@ -30,14 +30,35 @@ export const directoryServed = (): boolean => supportsRoute(`directory.search`);
 // While the directory has not answered an announce yet, the listing is read again when it does (the daemon's `directory`
 // push), or this often from a daemon that does not push it, so its state moves on by itself.
 const ANNOUNCING_REFRESH_MS = 5000;
-// A search waits for the typing to stop; fewer letters than this search by nothing, and browse the recent cards instead.
+// A search waits for the typing to stop; fewer letters than this search by nothing, and browse instead.
 const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_MIN = 2;
 
-/** The words a search asks by: none (the directory's most recently listed cards) until there are enough to narrow it. */
+/** The words a search asks by: none (who there is to meet) until there are enough to narrow it. */
 export const searchWords = (typed: string): string => {
     const words = typed.trim();
     return words.length < SEARCH_MIN ? `` : words;
+};
+
+// How many cards a pane shows at once: six of each kind, whole rows of a grid two or three across.
+const CARDS_SHOWN = 12;
+
+/** A group of the directory's cards: people's own sandboxes, or everything else listed. */
+export interface DirectoryGroup {
+    readonly kind: `people` | `projects`;
+    readonly hits: readonly S2sDirectoryHit[];
+}
+
+/** The hits by kind, people first, a kind with none left out. Browsing, one that is a contact already goes last: the
+ *  reader came for whom they do not know. A search keeps the order it was answered in. */
+export const directoryGroups = (hits: readonly S2sDirectoryHit[], browsing: boolean): readonly DirectoryGroup[] => {
+    const known = (hit: S2sDirectoryHit): number => Number(hit.contact !== undefined);
+    const ordered = browsing ? hits.toSorted((a, b) => known(a) - known(b)) : hits;
+    const groups: readonly DirectoryGroup[] = [
+        { kind: `people`, hits: ordered.filter((hit) => hit.card.personal === true) },
+        { kind: `projects`, hits: ordered.filter((hit) => hit.card.personal !== true) },
+    ];
+    return groups.filter((group) => group.hits.length > 0);
 };
 
 /** This sandbox's listing and where it stands with the directory, read only by a maintainer, whom the daemon answers it to. */
@@ -53,7 +74,7 @@ export const useListing = (enabled: MaybeRefOrGetter<boolean>) => {
     return { loaded, view: computed(() => query.data.value) };
 };
 
-/** The directory's cards for what the reader typed, once they stop typing; for a letter or none, its most recently listed. */
+/** The directory's cards for what the reader typed, once they stop typing; for a letter or none, who there is to meet. */
 export const useDirectorySearch = (words: MaybeRefOrGetter<string>, enabled: MaybeRefOrGetter<boolean> = true) => {
     const api = useMessagesApi();
     const settled = ref(searchWords(toValue(words)));
@@ -71,14 +92,14 @@ export const useDirectorySearch = (words: MaybeRefOrGetter<string>, enabled: May
     const asking = computed(() => toValue(enabled) && directoryServed());
     const { query } = useSandboxQuery({
         queryKey: computed(() => S2S_DIRECTORY.of(settled.value)),
-        queryFn: () => api.directory(settled.value === `` ? {} : { q: settled.value }),
+        queryFn: () => api.directory(settled.value === `` ? { limit: CARDS_SHOWN } : { q: settled.value, limit: CARDS_SHOWN }),
         enabled: asking,
         staleTime: 30_000,
     });
     return {
-        /** The words the shown results answer, which trail the field by the debounce; empty while they are the recent cards. */
+        /** The words the shown results answer, which trail the field by the debounce; empty while browsing. */
         settled,
-        /** Whether the shown results are the recent cards rather than a search's. */
+        /** Whether the shown results are who there is to meet rather than a search's. */
         browsing: computed(() => settled.value === ``),
         results: computed(() => (asking.value ? query.data.value : undefined)),
         searching: computed(() => asking.value && query.isFetching.value),
@@ -128,6 +149,8 @@ export interface ListingDraft {
     keywords: string;
     languages: string;
     offers: S2sCardOffer[];
+    /** One person's own sandbox; undefined from a daemon that keeps no such mark. */
+    personal: boolean | undefined;
 }
 
 /** The words of a comma-separated field, trimmed, each once, in the order typed. */
@@ -139,6 +162,7 @@ export const draftOf = (listing: S2sListing): ListingDraft => ({
     keywords: listing.keywords.join(`, `),
     languages: listing.languages.join(`, `),
     offers: [...listing.offers],
+    personal: listing.personal,
 });
 
 /** What the draft saves as, the offers in the contract's order. */
@@ -148,6 +172,7 @@ export const listingOf = (draft: ListingDraft): S2sListing => ({
     keywords: wordsOf(draft.keywords),
     languages: wordsOf(draft.languages),
     offers: S2S_CARD_OFFERS.filter((offer) => draft.offers.includes(offer)),
+    ...(draft.personal === undefined ? {} : { personal: draft.personal }),
 });
 
 const sameListing = (a: S2sListing, b: S2sListing): boolean => JSON.stringify(a) === JSON.stringify(b);

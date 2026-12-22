@@ -78,8 +78,8 @@ export const basisOf = (doc: SandboxIdentityV2): string =>
 const cardAddressOf = (doc: SandboxIdentityV2): string => doc.domains[0] ?? doc.host;
 
 const sameText = (listing: S2sListing, card: S2sDirectoryCard): boolean =>
-    canonicalJson({ d: listing.description, k: listing.keywords, l: listing.languages, o: listing.offers }) ===
-    canonicalJson({ d: card.description, k: card.keywords, l: card.languages, o: card.offers });
+    canonicalJson({ d: listing.description, k: listing.keywords, l: listing.languages, o: listing.offers, p: listing.personal === true }) ===
+    canonicalJson({ d: card.description, k: card.keywords, l: card.languages, o: card.offers, p: card.personal === true });
 
 /**
  * Why a new card is due, or undefined when the one held still serves: none held, the listing's words changed, the
@@ -108,6 +108,7 @@ const cardFor = (file: ListingFile, doc: SandboxIdentityV2, keySet: S2sKeySetV2,
             keywords: [...file.listing.keywords],
             languages: [...file.listing.languages],
             offers: [...file.listing.offers],
+            personal: file.listing.personal === true,
             seq: file.seq + 1,
             issuedAt: now,
             validUntil: now + S2S_CARD_VALID_MAX_MS,
@@ -119,8 +120,10 @@ export const backoffMs = (misses: number): number => Math.min(BACKOFF_FLOOR_MS *
 
 // The file once a person set the listing: turned off, the card is served no more from this moment and the directory is
 // told next, and again until it hears; turned on or reworded, it waits on the directory again.
-const afterPut = (current: ListingFile, listing: S2sListing, now: number): ListingFile => {
+const afterPut = (current: ListingFile, put: S2sListing, now: number): ListingFile => {
     const was = current.listing;
+    // An editor from before the mark says nothing of it, and must not take it off with its next word changed.
+    const listing: S2sListing = { ...put, personal: put.personal ?? was.personal === true };
     if (!listing.listed) {
         const { nextAt: _next, ...rest } = current;
         const pending = current.withdraw || was.listed;
@@ -312,7 +315,8 @@ export const createListing = (deps: ListingDeps): S2sListingService => {
 
     const viewOf = (held: ListingFile): S2sListingView => {
         const directory = held.listing.listed && deps.platform === undefined ? { state: "no-platform" as const } : held.directory;
-        return { listing: held.listing, card: held.listing.listed ? held.card : null, directory };
+        // `personal` is always answered: its absence is how the editor knows a sandbox too old to keep it.
+        return { listing: { ...held.listing, personal: held.listing.personal === true }, card: held.listing.listed ? held.card : null, directory };
     };
 
     return {

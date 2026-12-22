@@ -1,9 +1,9 @@
-// FINDING SOMEONE IN THE DIRECTORY from the add-contact pane: as it opens, the directory's most recently listed sandboxes,
-// headed for a maintainer whose sandbox is not listed by the switch that lists it; words that are no address search the
-// directory once the typing stops, each card shown with what it says, whether its own address confirmed it (and why
+// FINDING SOMEONE from the add-contact pane: as it opens, one line of the reader's own sandboxes, each a press from being
+// a contact, then whom the directory has to meet, people apart from projects, and under them, for a maintainer whose
+// sandbox is not listed, the switch that lists it; words that are no address search the directory once the typing stops, each card shown with what it says, whether its own address confirmed it (and why
 // not), its trust hints and the contact it already is; Add puts the card's address in the field, which opens the same
 // request a typed address opens, and sends nothing by itself.
-import type { S2sDirectoryResults, S2sListingInput, S2sListingView } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sContact, S2sDirectoryResults, S2sListingInput, S2sListingView } from "@intentic/sandbox-contract/schemas/s2s";
 import "@intentic/testing/dom";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
@@ -15,6 +15,26 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { directoryHit } from "../../../models/messages/directory.testing";
 import type { MessagesApi, S2sContactAddInput, S2sDirectorySearch } from "../../../models/messages/messagesApi";
 
+// The account's sandboxes: only this one, until a test gives the reader others.
+interface Own {
+    readonly id: string;
+    readonly name: string;
+    readonly tier: string;
+    readonly daemonUrl: string;
+    readonly hosted: null;
+    readonly lastSeenAt: string | null;
+}
+const owned = ref<Own[]>([]);
+const own = (at: number, extra: Partial<Own> = {}): Own => ({
+    id: `own-${at}`,
+    name: `own ${at}`,
+    tier: `owner`,
+    daemonUrl: `https://own-${at}.intentic.app`,
+    hosted: null,
+    lastSeenAt: `2026-12-${String(at).padStart(2, `0`)}T10:00:00.000Z`,
+    ...extra,
+});
+
 jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
         active: computed(() => ({ id: `s1`, name: `here`, tier: `owner` })),
@@ -22,7 +42,7 @@ jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
         // Read by the endpoint the daemon calls resolve through (client/endpoint/useEndpoint.ts), which the pane imports.
         daemonUrl: ref(`https://s1.intentic.app`),
         reachable: ref(true),
-        sandboxes: ref([]),
+        sandboxes: owned,
     }),
 }));
 
@@ -43,6 +63,8 @@ const RESULTS: S2sDirectoryResults = {
     ],
     dropped: 1,
 };
+// What a pane asks for at once, with or without words.
+const BROWSE: S2sDirectorySearch = { limit: 12 };
 
 const UNLISTED: S2sListingView = {
     listing: { listed: false, description: ``, keywords: [], languages: [`en`], offers: [`message`] },
@@ -52,14 +74,14 @@ const UNLISTED: S2sListingView = {
 
 // The daemon as the pane reaches it: the directory answering every search with `results`, and this sandbox's listing as
 // `listing` says, saved as sent and announcing while listed.
-const fake = (results: S2sDirectoryResults = RESULTS, listing: S2sListingView = UNLISTED) => {
+const fake = (results: S2sDirectoryResults = RESULTS, listing: S2sListingView = UNLISTED, contacts: S2sContact[] = []) => {
     const searched: S2sDirectorySearch[] = [];
     const requested: S2sContactAddInput[] = [];
     const saved: S2sListingInput[] = [];
     const reads = { listing: 0 };
     let now = listing;
     const api = unstubbed<MessagesApi>(`messages`, {
-        contacts: async () => ({ contacts: [] }),
+        contacts: async () => ({ contacts }),
         directory: async (search) => {
             searched.push(search);
             return results;
@@ -122,6 +144,7 @@ afterEach(() => {
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
+    owned.value = [];
     queryClient.clear();
 });
 
@@ -130,7 +153,7 @@ it(`searches the directory for words that are no address and shows each card wit
     await mount(api);
     await search(`translation`);
     await waitFor(() => expect(document.body.querySelector(`[data-directory="search"] [data-directory-hit]`)).not.toBeNull());
-    expect(searched).toEqual([{}, { q: `translation` }]);
+    expect(searched).toEqual([BROWSE, { q: `translation`, limit: 12 }]);
 
     const ada = hit(`ada.example`);
     expect(ada.getAttribute(`data-confirmed`)).toBe(`true`);
@@ -169,6 +192,11 @@ it(`puts a card's address in the field on Add, opening the request to it without
     expect(document.body.querySelector<HTMLInputElement>(`[data-add-search] input, input[data-add-search]`)?.value).toBe(`ada.example`);
     expect(document.body.textContent).toContain(`ada.example`);
     expect(document.body.textContent).toContain(`Send request`);
+    // Whom it is to stays in sight by name, with the words the note answers.
+    expect(document.body.querySelector(`[data-request-to]`)?.textContent).toContain(`Ada's translations`);
+    expect(document.body.querySelector(`[data-request-composer]`)?.textContent).toContain(`Translations between English and Polish.`);
+    await search(`other.example`);
+    expect(document.body.querySelector(`[data-request-to]`)?.textContent).toBe(`other.example`);
     expect(requested).toEqual([]);
 });
 
@@ -182,17 +210,16 @@ it(`shows a reader who cannot send requests the results, with no Add`, async () 
 
 const invite = (): HTMLElement | null => document.body.querySelector<HTMLElement>(`[data-listing-invite]`);
 
-it(`shows the directory's most recently listed sandboxes as the pane opens, and searches once there are words enough`, async () => {
+it(`shows whom there is to meet as the pane opens, and searches once there are words enough`, async () => {
     const { api, searched } = fake();
     await mount(api);
-    await waitFor(() => expect(document.body.querySelector(`[data-directory="recent"] [data-directory-hit]`)).not.toBeNull());
-    expect(searched).toEqual([{}]);
-    expect(document.body.querySelector(`[data-directory="recent"]`)?.textContent).toContain(`Recently listed`);
+    await waitFor(() => expect(document.body.querySelector(`[data-directory="browse"] [data-directory-hit]`)).not.toBeNull());
+    expect(searched).toEqual([BROWSE]);
     expect(hit(`ada.example`).querySelector(`[data-directory-add]`)).not.toBeNull();
 
     await search(`translation`);
     await waitFor(() => expect(document.body.querySelector(`[data-directory="search"]`)).not.toBeNull());
-    expect(searched).toEqual([{}, { q: `translation` }]);
+    expect(searched).toEqual([BROWSE, { q: `translation`, limit: 12 }]);
 });
 
 it(`says so when nobody is listed yet`, async () => {
@@ -243,4 +270,66 @@ it(`invites no one whose sandbox is listed with words, nor a reader who cannot l
     await waitFor(() => expect(document.body.querySelector(`[data-directory-hit]`)).not.toBeNull());
     expect(invite()).toBeNull();
     expect(reads.listing).toBe(0);
+});
+
+// Which cards a group shows, in order, by address.
+const grouped = (kind: string): (string | null)[] =>
+    [...document.body.querySelectorAll(`[data-directory-group="${kind}"] [data-directory-hit]`)].map((each) => each.getAttribute(`data-directory-hit`));
+
+it(`shows people's own sandboxes apart from projects and services, whom the reader knows already last, and no group that is empty`, async () => {
+    const marta = directoryHit({}, { name: `Marta`, address: `marta.example`, personal: true });
+    const cy = directoryHit({ contact: { id: `c-cy`, state: `accepted` } }, { name: `Cy`, address: `cy.intentic.app` });
+    const ledger = directoryHit({}, { name: `Ledger`, address: `ledger.intentic.app` });
+    await mount(fake({ hits: [cy, marta, ledger], dropped: 0 }).api);
+    await waitFor(() => expect(grouped(`people`)).toEqual([`marta.example`]));
+    expect(document.body.querySelector(`[data-directory-group="people"]`)?.textContent).toContain(`People`);
+    expect(grouped(`projects`)).toEqual([`ledger.intentic.app`, `cy.intentic.app`]);
+    app?.unmount();
+    queryClient.clear();
+    document.body.innerHTML = ``;
+
+    await mount(fake({ hits: [ledger], dropped: 0 }).api);
+    await waitFor(() => expect(grouped(`projects`)).toEqual([`ledger.intentic.app`]));
+    expect(document.body.querySelector(`[data-directory-group="people"]`)).toBeNull();
+});
+
+describe(`the reader's own sandboxes`, () => {
+    const faces = (): (string | null)[] => [...document.body.querySelectorAll(`[data-own-sandboxes="faces"] [data-own-sandbox]`)].map((each) => each.getAttribute(`data-own-sandbox`));
+
+    it(`are one line of faces above the directory, the last heard from first, and the rest a press away`, async () => {
+        owned.value = Array.from({ length: 13 }, (_, at) => own(at + 1));
+        await mount(fake().api);
+        await waitFor(() => expect(document.body.querySelector(`[data-directory-hit]`)).not.toBeNull());
+        expect(faces()).toEqual([`own-13`, `own-12`, `own-11`, `own-10`, `own-9`, `own-8`, `own-7`]);
+        const rest = document.body.querySelector<HTMLButtonElement>(`[data-own-all]`);
+        expect(rest?.textContent).toContain(`+6`);
+
+        rest?.click();
+        await nextTick();
+        expect(faces()).toHaveLength(13);
+        expect(document.body.querySelector(`[data-own-all]`)).toBeNull();
+    });
+
+    it(`leave out one that is a contact, and are rows by name once something is typed`, async () => {
+        owned.value = [own(1), own(2, { name: `ledger box` })];
+        const known = { id: `c-1`, address: `own-1.intentic.app`, host: `own-1.intentic.app`, domains: [], state: `accepted`, fingerprint: `isk1:${`b`.repeat(52)}` };
+        await mount(fake(RESULTS, UNLISTED, [known as unknown as S2sContact]).api);
+        await waitFor(() => expect(faces()).toEqual([`own-2`]));
+
+        await search(`ledger`);
+        expect(faces()).toEqual([]);
+        expect([...document.body.querySelectorAll(`[data-own-sandboxes="rows"] [data-own-sandbox]`)].map((each) => each.getAttribute(`data-own-sandbox`))).toEqual([`own-2`]);
+        // No own sandbox by that name: the directory answers, and the reader's own say nothing about it.
+        await search(`translation`);
+        expect(document.body.querySelector(`[data-own-sandboxes]`)).toBeNull();
+    });
+
+    it(`are not listed a second time by the directory`, async () => {
+        owned.value = [own(1)];
+        const mine = directoryHit({}, { name: `own 1`, address: `own-1.intentic.app` });
+        const ada = directoryHit({}, { address: `ada.example` });
+        await mount(fake({ hits: [mine, ada], dropped: 0 }).api);
+        await waitFor(() => expect(document.body.querySelector(`[data-directory-hit]`)).not.toBeNull());
+        expect(grouped(`projects`)).toEqual([`ada.example`]);
+    });
 });

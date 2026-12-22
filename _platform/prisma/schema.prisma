@@ -1361,6 +1361,8 @@ model DirectoryListing {
     keywords     String[]
     languages    String[]
     offers       String[]
+    // One person's own sandbox, as its card says (2026-12-22): a search with no words answers these and the rest in turn.
+    personal     Boolean   @default(false)
     seq          Int
     card         Json
     validUntil   DateTime

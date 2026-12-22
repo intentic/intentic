@@ -1,6 +1,6 @@
 import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
 import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
-import { contactAt, ownSandboxRows, typedAddress } from "./newContact";
+import { contactAt, ownSandboxRows, ownToMeet, typedAddress } from "./newContact";
 
 // The Add contact pane's one field: a sandbox of the reader's own found by name, or someone else's address typed whole.
 
@@ -67,5 +67,14 @@ describe(`ownSandboxRows`, () => {
         expect(ownSandboxRows(sandboxes, contacts, `STAG`).map((row) => row.sandbox.name)).toEqual([`api-staging`]);
         expect(ownSandboxRows(sandboxes, contacts, `https://scratch.demo.invalid/`).map((row) => row.sandbox.name)).toEqual([`scratch`]);
         expect(ownSandboxRows(sandboxes, contacts, `nothing-like-it`)).toEqual([]);
+    });
+});
+
+describe(`ownToMeet`, () => {
+    it(`leaves out every contact, a blocked one too, and leads with the last heard from`, () => {
+        const box = (name: string, lastSeenAt: string | null) => ({ name, daemonUrl: `https://${name}.demo.invalid`, lastSeenAt });
+        const sandboxes = [box(`never`, null), box(`old`, `2026-11-02T08:00:00.000Z`), box(`known`, `2026-12-21T08:00:00.000Z`), box(`blocked`, `2026-12-21T08:00:00.000Z`), box(`new`, `2026-12-20T08:00:00.000Z`)];
+        const contacts = [contact(`known`, `known.demo.invalid`), contact(`blocked`, `blocked.demo.invalid`, { state: `blocked` })];
+        expect(ownToMeet(sandboxes, contacts).map((sandbox) => sandbox.name)).toEqual([`new`, `old`, `never`]);
     });
 });

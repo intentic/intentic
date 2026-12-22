@@ -50,6 +50,13 @@ const cardText = {
         .array(S2sCardOfferSchema)
         .max(S2S_CARD_OFFERS.length)
         .describe("What it may grant a stranger whose contact request it accepts. A promise of nothing: every request still waits on its people."),
+    // (2026-12-22) Optional on the card and in the listing alike: a card says it only when it is so, so every other card's
+    // bytes stay what they were, and a sandbox from before the mark, whose listing answers none, is told from one that
+    // answers `false`.
+    personal: z
+        .boolean()
+        .optional()
+        .describe("One person's own sandbox, which they run their life and social messages through, rather than a project's, a team's or a service's."),
 };
 
 const cardFields = {
@@ -82,6 +89,7 @@ export const S2sListingSchema = z
         keywords: cardText.keywords.default([]),
         languages: cardText.languages.default([]),
         offers: cardText.offers.default(["message"]),
+        personal: cardText.personal,
     })
     .describe("Whether this sandbox is listed in the directory, and what its card says.");
 export type S2sListing = z.infer<typeof S2sListingSchema>;

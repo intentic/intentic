@@ -13842,7 +13842,7 @@
                 "note": "Note",
                 "send": "Send request",
                 "failed": "Couldn't send a request to {address}",
-                "search": "Find a sandbox by name, search the directory, or type an address",
+                "search": "Find someone or type an address",
                 "searchOwn": "Find your sandbox",
                 "explainer": {
                     "title": "Two ways to a contact",
@@ -13872,6 +13872,8 @@
                 "asSandboxHint": "The two sandboxes as themselves, for everyone in them. A maintainer's choice on both sides.",
                 "forMeHint": "Your own route between the two, used only for you.",
                 "connect": "Connect",
+                "connectTo": "Connect {name}",
+                "showAll": "Show all",
                 "open": "Open",
                 "already": "Already a contact",
                 "blocked": "Blocked",
@@ -13906,7 +13908,10 @@
                 "offers": "Open to",
                 "offersHeader": "What a stranger it accepts may do",
                 "offersNone": "Nothing promised",
-                "offersHint": "Shown on its card as a promise. Every request to connect still waits for a person here."
+                "offersHint": "Shown on its card as a promise. Every request to connect still waits for a person here.",
+                "personal": "Personal sandbox",
+                "personalOn": "Yours alone, for your life and social messages. Once listed, it shows under People.",
+                "personalOff": "For a project, a team or a service. Once listed, it shows under Projects and services."
             },
             "identity": {
                 "fingerprintHint": "What a contact pins. Read it to whoever adds this sandbox, so they can compare it with what their editor shows.",
@@ -14007,7 +14012,8 @@
             },
             "directory": {
                 "title": "In the directory",
-                "recent": "Recently listed",
+                "people": "People",
+                "projects": "Projects and services",
                 "failed": "Couldn't search the directory",
                 "unconfirmed": "Unconfirmed",
                 "unconfirmedWhy": "Its address did not answer, so the card could not be checked.",

@@ -84,7 +84,7 @@ const setup = (options: { platform?: false } = {}) => {
 
 test("is off and serves no card until a person lists it", async () => {
     const { listing, announced } = setup();
-    expect(await listing.view()).toEqual({ listing: S2sListingSchema.parse({}), card: null, directory: { state: "off" } });
+    expect(await listing.view()).toEqual({ listing: { ...S2sListingSchema.parse({}), personal: false }, card: null, directory: { state: "off" } });
     expect(await listing.card()).toBeUndefined();
     await listing.tick();
     expect(announced).toEqual([]);
@@ -106,6 +106,18 @@ test("signs a card about itself once listed, valid for a week, that verifies aga
     });
     expect(view.card === null ? undefined : verifyDirectoryCard(view.card, doc, { now: START })).toEqual({ ok: true });
     expect(await listing.card()).toEqual(view.card ?? undefined);
+});
+
+test("signs a person's own sandbox as one, and keeps the mark for an editor that says nothing of it", async () => {
+    const { listing } = setup();
+    expect((await listing.put(listingOf({ personal: true }))).card).toMatchObject({ seq: 1, personal: true });
+    const reworded = await listing.put(listingOf({ keywords: ["running"] }));
+    expect(reworded.listing.personal).toBe(true);
+    expect(reworded.card).toMatchObject({ seq: 2, personal: true, keywords: ["running"] });
+    const project = await listing.put(listingOf({ keywords: ["running"], personal: false }));
+    expect(project.listing.personal).toBe(false);
+    expect(project.card?.seq).toBe(3);
+    expect(project.card).not.toHaveProperty("personal");
 });
 
 test("signs again, one seq up, when its words, its identity or its validity call for it, and not otherwise", async () => {
@@ -226,7 +238,7 @@ test("stops serving the card the moment it is unlisted, and retries the withdraw
     await listing.tick();
     expect(withdrawn()).toBe(2);
     // What the card said is kept for the next time it is listed.
-    expect((await listing.view()).listing).toEqual(listingOf({ listed: false }));
+    expect((await listing.view()).listing).toEqual(listingOf({ listed: false, personal: false }));
 });
 
 test("reads no-platform while listed on a daemon with no platform, and still serves its card", async () => {

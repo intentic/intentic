@@ -13098,7 +13098,7 @@
                 "note": "Notatka",
                 "send": "Wyślij prośbę",
                 "failed": "Nie udało się wysłać prośby do {address}",
-                "search": "Znajdź sandbox po nazwie, przeszukaj katalog albo wpisz adres",
+                "search": "Znajdź kogoś lub wpisz adres",
                 "searchOwn": "Znajdź swój sandbox",
                 "explainer": {
                     "title": "Dwie drogi do kontaktu",
@@ -13128,6 +13128,8 @@
                 "asSandboxHint": "Oba sandboxy jako takie, dla wszystkich w nich. Decyzja opiekuna po obu stronach.",
                 "forMeHint": "Twoja własna trasa między nimi, używana tylko dla ciebie.",
                 "connect": "Połącz",
+                "connectTo": "Połącz z {name}",
+                "showAll": "Pokaż wszystkie",
                 "open": "Otwórz",
                 "already": "Już jest kontaktem",
                 "blocked": "Zablokowany",
@@ -13162,7 +13164,10 @@
                 "offers": "Otwarty na",
                 "offersHeader": "Co może obcy, którego przyjmie",
                 "offersNone": "Nic nie obiecuje",
-                "offersHint": "Widoczne na jego wizytówce jako obietnica. Każda prośba o kontakt nadal czeka tu na człowieka."
+                "offersHint": "Widoczne na jego wizytówce jako obietnica. Każda prośba o kontakt nadal czeka tu na człowieka.",
+                "personal": "Osobisty sandbox",
+                "personalOn": "Tylko dla Ciebie, do życia i prywatnych wiadomości. W katalogu widać go w grupie Ludzie.",
+                "personalOff": "Dla projektu, zespołu lub usługi. W katalogu widać go w grupie Projekty i usługi."
             },
             "identity": {
                 "fingerprintHint": "To, co przypina kontakt. Przeczytaj go osobie, która dodaje ten sandbox, aby porównała go z tym, co pokazuje jej edytor.",
@@ -13263,7 +13268,8 @@
             },
             "directory": {
                 "title": "W katalogu",
-                "recent": "Ostatnio wpisane",
+                "people": "Ludzie",
+                "projects": "Projekty i usługi",
                 "failed": "Nie udało się przeszukać katalogu",
                 "unconfirmed": "Niepotwierdzony",
                 "unconfirmedWhy": "Jego adres nie odpowiedział, więc nie dało się sprawdzić wizytówki.",

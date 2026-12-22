@@ -46,8 +46,8 @@ export const ListedWithdrawBodySchema = z.object({
 });
 export type ListedWithdrawBody = z.infer<typeof ListedWithdrawBodySchema>;
 
-// POST /directory/search: what the asking sandbox looks for. Every filter narrows; none at all answers the most
-// recently announced cards.
+// POST /directory/search: what the asking sandbox looks for. Every filter narrows. With no words it answers who there is
+// (2026-12-22): sandboxes of other owners, one per owner before anyone's second, people's own and the rest in turn.
 export const DirectorySearchBodySchema = z.object({
     query: z.string().trim().max(200).optional(),
     keyword: S2sCardKeywordSchema.optional(),
