@@ -1,14 +1,15 @@
 <!doctype html>
 <!-- The page castd's integration test and its measurements show. `#anim` runs a CSS animation, `#scroll` scrolls the
-     page by script every frame, and nothing moves otherwise, so a still page is truly still (no caret: nothing is
-     focused until the test clicks the top half). -->
+     page by script every frame, and nothing moves otherwise, so a still page is truly still: the field's caret is
+     transparent, or its blinking would be a change of its own between a key and the letter it types. -->
 <html>
 <head>
 <meta charset="utf-8">
 <title>castd test page</title>
 <style>
   body { margin: 0; font: 16px/1.5 sans-serif; background: #fff; color: #222; }
-  #field { position: fixed; left: 20px; top: 20px; width: 400px; height: 32px; font-size: 18px; z-index: 2; }
+  #field { position: fixed; left: 20px; top: 20px; width: 400px; height: 32px; font-size: 18px; z-index: 2;
+           caret-color: transparent; }
   #log { position: fixed; left: 20px; top: 70px; width: 600px; height: 24px; z-index: 2; background: #eef; }
   #box { position: fixed; left: 500px; top: 200px; width: 320px; height: 320px; z-index: 2;
          background: linear-gradient(45deg, #e33, #33e); display: none; }

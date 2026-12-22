@@ -725,7 +725,7 @@ test("where castd serves the window, its picture and the person's input move to 
     await waitFor(() => expect(FakeWorker.made[0]?.posted.some((message) => message.type === `dial`)).toBe(true));
     const worker = FakeWorker.made[0]!;
     const dial = worker.posted.find((message) => message.type === `dial`);
-    expect(dial).toMatchObject({ url: `wss://sandbox.test/system/browser-media/cast-1?token=t.m&lossless=1` });
+    expect(dial).toMatchObject({ url: `wss://sandbox.test/system/browser-media/cast-1?token=t.m&lossless=1&packed=1` });
     const id = dial?.type === `dial` ? dial.socket : 0;
     worker.say({ type: `open`, socket: id });
     worker.say({ type: `text`, socket: id, data: JSON.stringify({ type: `hello`, width: 1280, height: 800, scale: 1, codec: `avc1.42c033`, readOnly: false }) });
@@ -738,6 +738,13 @@ test("where castd serves the window, its picture and the person's input move to 
     expect(worker.sent().slice(-2)).toEqual([
         { type: `mouse`, action: `down`, x: 100, y: 200, button: 0, buttons: 1 },
         { type: `key`, key: `f`, ctrl: true },
+    ]);
+    // Every move goes too, however soon after the last: the window's own socket lets one through a display frame.
+    view.onMouseMove(mouse({ clientX: 101 }), stage());
+    view.onMouseMove(mouse({ clientX: 102 }), stage());
+    expect(worker.sent().slice(-2)).toMatchObject([
+        { type: `mouse`, action: `move`, x: 101 },
+        { type: `mouse`, action: `move`, x: 102 },
     ]);
     // Nothing of it went on the window's own socket.
     expect(wire().slice(before)).toEqual([]);

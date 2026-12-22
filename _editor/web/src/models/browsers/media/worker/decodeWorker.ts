@@ -30,6 +30,7 @@ const core = decodeCore({
     audioChunk: (init) => new EncodedAudioChunk(init),
     bgrxFrame: (pixels, width, height) => new VideoFrame(pixels, { format: `BGRX`, codedWidth: width, codedHeight: height, timestamp: 0 }),
     imageData: (rgba, width, height) => new ImageData(rgba, width, height),
+    bitmap: (png) => createImageBitmap(new Blob([png], { type: `image/png` }), { colorSpaceConversion: `none`, premultiplyAlpha: `none` }),
     surface: (width, height) => new OffscreenCanvas(Math.max(1, width), Math.max(1, height)),
     snapshot: async (canvas) => {
         const source = offscreen(canvas);

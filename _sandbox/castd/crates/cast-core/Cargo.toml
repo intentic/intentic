@@ -75,8 +75,13 @@ pkg-config = { version = "0.3", optional = true }
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
 
-# A browser across an impaired link, measured on the pixels it shows (examples/wanbench/run.sh): both software encoders,
-# so the bench runs castd's (x264) and remoted's (openh264).
+# A browser across an impaired link, measured on the pixels it shows (examples/wanbench/run.sh): remoted's software
+# encoder (openh264), and castd's (x264) where it is built with that.
 [[example]]
 name = "wanbench"
-required-features = ["x264", "openh264"]
+required-features = ["openh264"]
+
+# How long a changed screen takes to be exact in a real browser across a network (examples/exactbench/main.rs).
+[[example]]
+name = "exactbench"
+required-features = ["openh264"]

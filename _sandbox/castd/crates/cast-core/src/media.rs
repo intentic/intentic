@@ -42,11 +42,24 @@ const PLI_EVERY: Duration = Duration::from_millis(500);
 const CLOSE_WITHIN: Duration = Duration::from_secs(1);
 
 /// How a viewer reaches castd, as its upgrade said: on this computer's loopback (netd's header), and whether it draws
-/// `clip`ped frames and `lossless` copies (its query).
+/// `clip`ped frames and `lossless` copies, and `clips` frames and `packed` copies too (its query).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Reach {
     pub local: bool,
     pub lossless: bool,
+    pub packed: bool,
+}
+
+impl Reach {
+    /// What an upgrade's query asks for, read with `param`; `local` is not the query's to say.
+    pub fn asked<'a>(local: bool, param: impl Fn(&str) -> Option<&'a str>) -> Reach {
+        let on = |name| param(name).is_some_and(|v| matches!(v, "1" | "true"));
+        Reach {
+            local,
+            lossless: on(browser_wire::MEDIA_LOSSLESS_QUERY),
+            packed: on(browser_wire::MEDIA_PACKED_QUERY),
+        }
+    }
 }
 
 /// What a daemon that serves people's sockets for several sandboxes checks while one runs, beside the token it checked
@@ -89,6 +102,7 @@ pub async fn serve_guarded(
             internal: false,
             local: reach.local,
             lossless: reach.lossless,
+            packed: reach.packed,
         },
     );
     client.token_exp.store(claims.exp, Ordering::Relaxed);
@@ -99,9 +113,10 @@ pub async fn serve_guarded(
         "viewer {} connected{}{}",
         client.id,
         if read_only { " (read-only)" } else { "" },
-        match (reach.local, reach.lossless) {
-            (true, true) => " on this computer, exact pictures",
-            (true, false) => " on this computer",
+        match (reach.local, reach.lossless, reach.packed) {
+            (true, true, _) => " on this computer, exact pictures",
+            (true, false, _) => " on this computer",
+            (false, _, true) => ", exact pictures as its link allows",
             _ => "",
         }
     );
@@ -191,11 +206,16 @@ pub async fn serve_guarded(
                     Out::Text(t) | Out::Hello(t) | Out::Pointer(t) => Message::Text(t.into()),
                     Out::Media(media) => Message::Binary(media.bytes_since(epoch).into()),
                     Out::Clipped(media, clip) => {
-                        Message::Binary(media.clipped_since(epoch, clip).into())
+                        Message::Binary(media.clipped_since(epoch, &clip).into())
                     }
                     Out::Lossless(copy, after) => {
                         Message::Binary(copy.bytes_since(epoch, after).into())
                     }
+                    Out::Packed(copy, after) => {
+                        Message::Binary(copy.bytes_since(epoch, after).into())
+                    }
+                    // Its track closed since: the stream starts over on the socket.
+                    Out::Uncovered(_) => continue,
                     Out::Ping(t) => Message::Ping(t.to_be_bytes().to_vec().into()),
                     // Sent above, before the carrier is asked.
                     Out::Close(..) => break,
@@ -379,15 +399,21 @@ where
         Out::Media(media) if media.header.kind == crate::header::KIND_AUDIO => {
             ToPeer::Audio(media.bytes_since(epoch))
         }
-        // Queued before the stream moved, a clipped one too: a peer carries none of them (`Client::exacting`), and the
-        // restart that moved it starts the viewer's picture over from a keyframe anyway.
+        // A clipped one was queued before the stream moved onto the track: the restart that moved it starts the viewer's
+        // picture over from a keyframe anyway.
         Out::Media(media) | Out::Clipped(media, _) if track => ToPeer::Frame {
             unit: media.payload.clone(),
             captured: media.captured,
             key: media.header.flags & crate::header::FLAG_KEY != 0,
         },
-        Out::Media(media) | Out::Clipped(media, _) => ToPeer::Video(media.bytes_since(epoch)),
-        Out::Lossless(..) => return true,
+        Out::Media(media) => ToPeer::Video(media.bytes_since(epoch)),
+        // One rectangle is how a viewer on this computer's socket is sent its frames, queued as the stream moved here.
+        Out::Clipped(media, crate::hub::Clip::One(_)) => ToPeer::Video(media.bytes_since(epoch)),
+        Out::Clipped(media, clip) => ToPeer::Video(media.clipped_since(epoch, &clip)),
+        // In order with the frames, as the socket carries them; and beside a track, with what each frame there uncovers.
+        Out::Packed(copy, after) => ToPeer::Video(copy.bytes_since(epoch, after)),
+        Out::Uncovered(gone) if track => ToPeer::Video(gone.bytes_since(epoch)),
+        Out::Uncovered(_) | Out::Lossless(..) => return true,
     };
     peer.send(to_peer);
     true
@@ -627,6 +653,7 @@ fn act(app: &App, c: &Arc<Client>, m: BrowserMediaClientMessage, guard: Option<&
     let watching = matches!(
         m,
         M::Ack { .. }
+            | M::Copied { .. }
             | M::Keyframe
             | M::Pause
             | M::Resume
@@ -659,6 +686,9 @@ fn act(app: &App, c: &Arc<Client>, m: BrowserMediaClientMessage, guard: Option<&
                 return;
             };
             hub.note_input(c);
+            if action != PointerAction::Move || buttons.is_some_and(|held| held != 0) {
+                hub.note_press();
+            }
             input(
                 app,
                 InputEvent::Mouse {
@@ -677,6 +707,7 @@ fn act(app: &App, c: &Arc<Client>, m: BrowserMediaClientMessage, guard: Option<&
                 return;
             };
             hub.note_input(c);
+            hub.note_press();
             input(app, InputEvent::Scroll { x, y, dx, dy });
         }
         M::Key {
@@ -691,6 +722,9 @@ fn act(app: &App, c: &Arc<Client>, m: BrowserMediaClientMessage, guard: Option<&
                 return;
             }
             hub.note_input(c);
+            if action != Some(KeyAction::Up) {
+                hub.note_press();
+            }
             let altgr = is_altgr_character(&key, ctrl == Some(true), alt == Some(true));
             let id = code
                 .clone()
@@ -714,6 +748,7 @@ fn act(app: &App, c: &Arc<Client>, m: BrowserMediaClientMessage, guard: Option<&
                 return;
             }
             hub.note_input(c);
+            hub.note_press();
             input(app, InputEvent::Text { text });
         }
         M::Clipboard { content } => {
@@ -721,6 +756,13 @@ fn act(app: &App, c: &Arc<Client>, m: BrowserMediaClientMessage, guard: Option<&
             input(app, InputEvent::Clipboard(ClipContent::from_wire(content)));
         }
         M::ReleaseAll => input(app, InputEvent::ReleaseAll { client: c.id }),
+        M::Copied { id, held_ms } => {
+            // The next copy waits for the room this one took.
+            c.copies
+                .lock()
+                .copied(id, held_ms, c.rtt_ms(), Instant::now());
+            hub.wake();
+        }
         M::Ack { id, decode_ms } => {
             if let Some(ms) = decode_ms.filter(|ms| ms.is_finite() && *ms >= 0.0) {
                 c.decode_us

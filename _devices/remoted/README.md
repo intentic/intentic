@@ -262,6 +262,9 @@ WASAPI), whose README holds its measurements; Linux's is below.
 - **Who may do what**: the token's `s` is `media/<session>` under the uplink's key, as a terminal's; `allow.view` opens
   the socket, `allow.control` and the person's pause gate input (a viewer without them is a watcher); the socket is a
   person in the status line (`view` or `control`), and a drop or the view switch going off closes it with 4001.
+- **Exact pictures**: a screen that has stood still comes to the person as its own pixels, over the video track they
+  watch it on (since 2026-12-22; castd's README, "Exact pictures across a network"), so small and coloured text is as
+  sharp as on the computer itself. Photographs and moving parts stay the video's.
 - **Peer connections**: one UDP port for every screen, full ICE (cast-core's `rtc`, `Ice::Full`), started on the first
   viewer with the STUN servers the uplinks that allow viewing name (`iceServers`); with none named, host candidates
   only. The socket carries everything when no direct path opens. `INTENTIC_REMOTED_NO_RTC` turns peers off.
@@ -726,5 +729,8 @@ cargo test --manifest-path _devices/remoted/Cargo.toml   # the screen tests need
 REMOTED_MEASURE_SCREEN=wayland cargo test --manifest-path _devices/remoted/Cargo.toml --test screen -- --ignored --nocapture measure
 cargo test --manifest-path _devices/remoted/Cargo.toml --test screen -- --ignored --nocapture wayland_input
 cargo xwin clippy --manifest-path _devices/remoted/Cargo.toml --all-targets --target x86_64-pc-windows-msvc
-bash _tools/scripts/build/build-remoted.sh [--version <v>] linux-x64 linux-arm64 windows-x64
+bash _tools/scripts/build/build-remoted.sh [--version <v>] linux-x64 linux-arm64 windows-x64   # NASM too, which it installs
 ```
+
+A build without NASM works and is slow: openh264, the encoder of a computer with no hardware one, is then plain C, three
+to five times slower a picture. `build-remoted.sh` refuses to ship one; a plain `cargo build` does not say.

@@ -244,6 +244,7 @@ async fn a_failed_capture_ends_its_screen_alone_and_tells_its_viewers_why() {
             internal: false,
             local: false,
             lossless: false,
+            packed: false,
         },
     );
     client.video.store(true, Ordering::Relaxed);

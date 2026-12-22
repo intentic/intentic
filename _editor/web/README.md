@@ -370,32 +370,34 @@ flowchart LR
   socket instead (`media`), and the picture, sound, pointer, keys and clipboard move there, held by a decode worker off
   the main thread (`models/browsers/media/`): H.264 stripes drawn 1:1 in device pixels on an OffscreenCanvas and acked
   for castd's bitrate control, Opus played through an AudioWorklet jitter buffer. The socket asks for an exact picture
-  (`lossless=1`), which castd sends only on the loopback shortcut: there the worker draws each of castd's clipped frames
-  only inside its rectangle and draws castd's lossless copy of a rectangle once every frame sent before it has been
-  drawn, and the jitter buffer's floor drops from 40 to 20 ms. The box castd is asked for carries the display's refresh
-  rate, which a castd started with `--local-fps` runs a loopback viewer's screen at. A media socket that never says
-  hello sends the window back to its own socket's picture. Where castd's hello offers one and the socket is not on the
-  loopback shortcut, a peer connection straight to castd (`mediaRtc.ts`, WebRTC DataChannels signalled on the media
-  socket) carries the stream and the person's input beside the socket, which stays as control and fallback; the worker
-  believes pictures only from the carrier castd said its latest hello on. The owner's connected computers are reached
-  the same two ways (2026-11-20, `models/sandbox/devices/remote/`): the sandbox's `remote.*` procedures hand out a
-  computer's screen or a terminal on it as a socket path and a short-lived token, renewed before it lapses and handed to
-  the open socket (`{type: "token"}`). The screen is that same media path, its peer gathering with the STUN servers the
-  sandbox names so it goes direct across NATs, drawn full page on the Devices view (`?screen=`, keys sent as physical
-  keys, Keyboard Lock in full screen); a terminal is a tab of the terminal panel dialled through its own door
-  (`models/terminal/terminalDoor.ts`), kept per sandbox in this browser so a reload reattaches it.
-  An extension's `api.terminal.openDevice({ device, container?, title? })` opens the same tab on the device card's
-  native connection, the one its compose stacks use. For a container, the editor first checks that the sandbox
-  understands the request (`remote.status`'s `acceptsContainer`). Closing the tab ends the session on the computer
-  once the undo window expires. On a Windows computer
-  the Remote access section also says whether its lock screen and administrator prompts can be reached
-  (`remoteService.ts`): set up, set up at an older version, or not, with the one change a maintainer can make, which
-  waits on the administrator's yes at that computer and is kept in the operations ledger, so leaving the page does not
-  lose it. (2026-12-06) Below it, the computer's readiness for remote access (`DeviceReach.vue`, `hostReach.ts`) lists
-  every setting that would put it to sleep, lock it behind a sign-in nobody away can give, or leave it with no screen,
-  worst first, each with its fix: `remote.fixReach`, the lock-screen service's own row, an agent op, or a command to
-  copy; Fix all asks for the Windows password first when automatic sign-in is among them. The Devices list raises the
-  worst one as a concern that scrolls to the section.
+  (`lossless=1&packed=1`): the worker draws each of castd's frames only inside the rectangles it names, and draws
+  castd's exact copy of a part of the screen that stood still once every frame sent before it has been drawn: raw pixels
+  on the loopback shortcut, PNG tiles across a network (`worker/packedTiles.ts`), each answered so castd learns what the
+  link has room for. On the loopback shortcut the jitter buffer's floor drops from 40 to 20 ms. The box castd is asked
+  for carries the display's refresh rate, which a castd started with `--local-fps` runs a loopback viewer's screen at. A
+  media socket that never says hello sends the window back to its own socket's picture. Where castd's hello offers one
+  and the socket is not on the loopback shortcut, a peer connection straight to castd (`mediaRtc.ts`, WebRTC
+  DataChannels signalled on the media socket) carries the stream and the person's input beside the socket, which stays
+  as control and fallback; the worker believes pictures only from the carrier castd said its latest hello on. The
+  owner's connected computers are reached the same two ways (2026-11-20, `models/sandbox/devices/remote/`): the
+  sandbox's `remote.*` procedures hand out a computer's screen or a terminal on it as a socket path and a short-lived
+  token, renewed before it lapses and handed to the open socket (`{type: "token"}`). The screen is that same media path,
+  its peer gathering with the STUN servers the sandbox names so it goes direct across NATs, drawn full page on the
+  Devices view (`?screen=`, keys sent as physical keys, Keyboard Lock in full screen). Its picture is a `<video>` where
+  a peer opened, with castd's exact tiles on a transparent canvas over it (`worker/exactOverlay.ts`), so the box both
+  stand in is held to whole device pixels; a terminal is a tab of the terminal panel dialled through its own door
+  (`models/terminal/terminalDoor.ts`), kept per sandbox in this browser so a reload reattaches it. An extension's
+  `api.terminal.openDevice({ device, container?, title? })` opens the same tab on the device card's native connection,
+  the one its compose stacks use. For a container, the editor first checks that the sandbox understands the request
+  (`remote.status`'s `acceptsContainer`). Closing the tab ends the session on the computer once the undo window expires.
+  On a Windows computer the Remote access section also says whether its lock screen and administrator prompts can be
+  reached (`remoteService.ts`): set up, set up at an older version, or not, with the one change a maintainer can make,
+  which waits on the administrator's yes at that computer and is kept in the operations ledger, so leaving the page does
+  not lose it. (2026-12-06) Below it, the computer's readiness for remote access (`DeviceReach.vue`, `hostReach.ts`)
+  lists every setting that would put it to sleep, lock it behind a sign-in nobody away can give, or leave it with no
+  screen, worst first, each with its fix: `remote.fixReach`, the lock-screen service's own row, an agent op, or a
+  command to copy; Fix all asks for the Windows password first when automatic sign-in is among them. The Devices list
+  raises the worst one as a concern that scrolls to the section.
 - **Unsent words are the sandbox's.** What a composer holds (words, finished files, the model picked) is the
   conversation's draft, kept by the sandbox per person (`agents.drafts`), so every window and device opens the same
   composer and the board shows a draft card for words typed on another device. This browser keeps one optimistic copy

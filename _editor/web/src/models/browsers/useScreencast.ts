@@ -17,8 +17,10 @@ import { onScreen } from "../../workbench/window/onScreen";
 // window, its socket names a media socket instead of sending pictures, and the picture, sound and input move there
 // (media/screencastMedia.ts); the window's own socket keeps everything else.
 
-// Roughly one display frame, the rate the far side can act on anyway: only enough to keep a 1000 Hz mouse from
-// flooding the socket; each move is a few dozen bytes of JSON, and a press carries its own position.
+// Between two pointer moves on the window's own socket, where each is a call into the browser or the display that the
+// daemon waits for; a press carries its own position. castd's socket takes every move: a browser hands a page one move a
+// display frame however fast the mouse reports, and a move dropped here was the pointer's last place when it was the last
+// one (a hover that never arrived), or up to 21 ms late on a 144 Hz display.
 export const MOVE_THROTTLE_MS = 16;
 export { RESIZE_DEBOUNCE_MS } from "./boxAsker";
 
@@ -120,7 +122,8 @@ export interface Screencast<Action extends string, Pointer, Out> {
     // The current frames-path picture as an object URL; undefined on video.
     readonly frame: Ref<string | undefined>;
     readonly picture: PaintedPicture;
-    // The pointer message for this action, or undefined when a move comes inside the throttle or there is no box.
+    // The pointer message for this action, or undefined when there is no box, or a move comes inside the throttle of the
+    // window's own socket.
     readonly pointerAt: (action: Action, event: MouseEvent, picture: HTMLElement) => Pointer | undefined;
     // Asks the daemon to size the picture to this box once it holds still; a box it already has is not asked again.
     readonly requestSize: (width: number, height: number) => void;
@@ -153,7 +156,7 @@ const legacyPicture = (video: VideoSink, pictures: FrameUrls | undefined, isVide
     return pictures?.from(data);
 };
 
-// Roughly one display frame between pointer moves sent; a press always goes.
+// MOVE_THROTTLE_MS between pointer moves sent; a press always goes.
 const moveThrottle = () => {
     let lastMove = 0;
     return (action: string): boolean => {
@@ -300,7 +303,8 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
             painted: computed(() => (kind.value === `media` ? media?.picture.painted.value : painted.value)),
             edgeColour: () => (kind.value === `media` ? media?.picture.edgeColour() : video.edgeColour()),
         },
-        pointerAt: (action, event, picture) => (throttle(action) ? options.pointer(action, event, picture, width.value, height.value) : undefined),
+        pointerAt: (action, event, picture) =>
+            kind.value === `media` || throttle(action) ? options.pointer(action, event, picture, width.value, height.value) : undefined,
         requestSize: (boxWidth, boxHeight) => {
             sizes.measured(boxWidth, boxHeight);
             media?.picture.requestSize(boxWidth, boxHeight);

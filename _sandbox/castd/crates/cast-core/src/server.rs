@@ -144,10 +144,7 @@ async fn media(
     let local = headers
         .get(browser_wire::MEDIA_LISTENER_HEADER)
         .is_some_and(|v| v.as_bytes() == browser_wire::MEDIA_LOOPBACK.as_bytes());
-    let lossless = q
-        .get(browser_wire::MEDIA_LOSSLESS_QUERY)
-        .is_some_and(|v| matches!(v.as_str(), "1" | "true"));
-    let reach = crate::media::Reach { local, lossless };
+    let reach = crate::media::Reach::asked(local, |name| q.get(name).map(String::as_str));
     ws.max_message_size(MAX_MESSAGE)
         .on_upgrade(move |socket| crate::media::serve(socket, app, claims, reach))
 }
@@ -312,7 +309,7 @@ async fn stats(State(app): State<App>) -> Response {
                 "readOnly": c.read_only,
                 "internal": c.internal,
                 "local": c.local,
-                "exact": c.exacting() && c.exact.lock().lossy.is_none(),
+                "exact": c.exacting() && !c.exact.lock().wants_copy(),
                 "displayHz": c.display_hz.load(Ordering::Relaxed),
                 "steering": c.id == steer,
                 "video": c.video.load(Ordering::Relaxed),
@@ -343,6 +340,10 @@ async fn stats(State(app): State<App>) -> Response {
             "skipped": load(&st.skipped),
             "lossless": load(&st.lossless),
             "losslessBytes": load(&st.lossless_bytes),
+            "packed": load(&st.packed),
+            "packedBytes": load(&st.packed_bytes),
+            "packUsTotal": load(&st.pack_us),
+            "photoTiles": load(&st.photo_tiles),
             "fps": hub.fps.load(Ordering::Relaxed),
             "localSteering": hub.local_steering.load(Ordering::Relaxed),
             "damageWaitUsTotal": load(&st.damage_wait_us),

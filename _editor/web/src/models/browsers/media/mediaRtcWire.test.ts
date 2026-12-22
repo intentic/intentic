@@ -93,6 +93,6 @@ it("joins a clipped frame's chunks into its rectangle and the whole access unit 
     const joined = castdChunks(clipped).map(join).at(-1);
     const bytes = new Uint8Array(joined ?? new ArrayBuffer(0));
     const video = readVideo(readMediaHeader(bytes)!, bytes);
-    expect(video.clip).toEqual({ x: 640, y: 360, width: 320, height: 200 });
+    expect(video.clip).toEqual([{ x: 640, y: 360, width: 320, height: 200 }]);
     expect(video.unit).toEqual(unit);
 });

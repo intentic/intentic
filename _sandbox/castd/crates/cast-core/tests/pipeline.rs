@@ -8,7 +8,8 @@ use cast_core::encoder::{Encoded, EncoderConfig, EncoderKind, Encoders, VideoEnc
 use cast_core::frame::{Frame, FrameFormat, NativeFrame, Picture};
 use cast_core::geometry::{Band, Rect, ResizeLimits};
 use cast_core::header::{FLAG_KEY, FLAG_REFINE, KIND_VIDEO};
-use cast_core::hub::{Client, Hub, Joining, Out, WantSize};
+use cast_core::hub::{Client, Clip, Hub, Joining, Out, WantSize};
+use cast_core::packed;
 use cast_core::video::{self, VideoConfig};
 use cast_core::wake::{Waitable, Wake};
 use std::any::Any;
@@ -31,6 +32,32 @@ impl Screen {
         let row = self.w as usize * 4;
         self.px[y0 as usize * row..y1 as usize * row].fill(v);
         self.dirty.push((0, y0, self.w, y1));
+    }
+
+    /// Draws `r` with the colour `of` each of its pixels and says so.
+    fn draw(&mut self, r: Rect, of: impl Fn(u32, u32) -> [u8; 3]) {
+        for y in r.y..r.y + r.h {
+            for x in r.x..r.x + r.w {
+                let at = ((y * self.w + x) * 4) as usize;
+                self.px[at..at + 3].copy_from_slice(&of(x, y));
+            }
+        }
+        self.dirty.push((r.x, r.y, r.x + r.w, r.y + r.h));
+    }
+}
+
+/// A screen of `w`x`h` nothing has been painted on, for a pipeline of its own.
+fn blank(w: u32, h: u32, native: bool) -> Shared {
+    Shared {
+        screen: Arc::new(Mutex::new(Screen {
+            w,
+            h,
+            px: vec![0x20; (w * h * 4) as usize],
+            dirty: Vec::new(),
+            resized: false,
+        })),
+        wake: Arc::new(Wake::new().unwrap()),
+        native,
     }
 }
 
@@ -207,6 +234,8 @@ struct Stand {
     formats: &'static [FrameFormat],
     still_runs: Arc<AtomicU32>,
     sharp_runs: u32,
+    /// How long it takes over a picture.
+    takes: Duration,
 }
 
 impl VideoEncoder for Stand {
@@ -237,6 +266,7 @@ impl VideoEncoder for Stand {
         _mb_info: Option<&mut [u8]>,
         out: &mut Vec<u8>,
     ) -> Result<Encoded, String> {
+        std::thread::sleep(self.takes);
         let (kind, mean) = match p {
             Picture::I420(planes) => (b'i', mean(planes.y)),
             Picture::Bgra { data, .. } => (b'b', mean(data)),
@@ -274,6 +304,7 @@ struct StandKind {
     formats: &'static [FrameFormat],
     still_runs: Arc<AtomicU32>,
     sharp_runs: u32,
+    takes: Duration,
 }
 
 impl StandKind {
@@ -282,6 +313,7 @@ impl StandKind {
             formats,
             still_runs: Arc::default(),
             sharp_runs: 0,
+            takes: Duration::ZERO,
         })
     }
 }
@@ -298,6 +330,7 @@ impl EncoderKind for StandKind {
             formats: self.formats,
             still_runs: self.still_runs.clone(),
             sharp_runs: self.sharp_runs,
+            takes: self.takes,
         }))
     }
 }
@@ -546,6 +579,7 @@ fn a_still_screen_is_painted_over_after_every_keyframe_and_topped_off_while_the_
         formats: &[FrameFormat::I420],
         still_runs: Arc::default(),
         sharp_runs: 2,
+        takes: Duration::ZERO,
     });
     let encoders = Encoders {
         primary: kind.clone(),
@@ -580,4 +614,352 @@ fn a_still_screen_is_painted_over_after_every_keyframe_and_topped_off_while_the_
         within(&mut rx, &c, &hub, Duration::from_millis(700)),
         [key, pass, pass, pass]
     );
+}
+
+#[test]
+fn an_encoder_slower_than_the_screen_is_handed_the_picture_of_the_moment_it_comes_free() {
+    let takes = Duration::from_millis(60);
+    let shared = blank(64, 48, true);
+    let kind = Arc::new(StandKind {
+        formats: &[FrameFormat::Native],
+        still_runs: Arc::default(),
+        sharp_runs: 0,
+        takes,
+    });
+    let encoders = Encoders {
+        primary: kind.clone(),
+        fallback: kind,
+    };
+    let hub = Hub::new(1.0, None);
+    let video = video::spawn(
+        config(encoders),
+        hub.clone(),
+        Box::new(Source(shared.clone())),
+    )
+    .unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let c = hub.add_client(tx, Joining::default());
+    c.video.store(true, Ordering::Relaxed);
+    hub.wake();
+    // The screen says what time it is, in steps of 4 ms as a shade of grey, and so does the picture made of it.
+    let t0 = Instant::now();
+    let shade = |t0: Instant| (t0.elapsed().as_millis() / 4) as u8;
+    let mut ages = Vec::new();
+    while ages.len() < 20 {
+        assert!(t0.elapsed() < Duration::from_secs(10), "{ages:?}");
+        shared.screen.lock().unwrap().paint(0, 48, shade(t0));
+        shared.wake.signal();
+        while let Ok(out) = rx.try_recv() {
+            if let Out::Media(m) = out {
+                c.on_ack(m.header.id);
+                hub.wake();
+                let shown = m.payload[m.payload.len() - 1];
+                ages.push(f64::from(shade(t0).wrapping_sub(shown)) * 4.0);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    video.stop();
+    // The first pictures teach it how long one takes. One encode old, then: taken when the last came out of the encoder
+    // it was two.
+    let mut settled = ages[5..].to_vec();
+    settled.sort_by(f64::total_cmp);
+    let (median, encode) = (settled[settled.len() / 2], takes.as_secs_f64() * 1000.0);
+    assert!(
+        median < encode * 1.6,
+        "pictures {median} ms old of an encoder taking {encode} ms: {ages:?}"
+    );
+}
+
+/// What a viewer across a network has on its canvas: video's drawing as a colour no screen here has, and the exact tiles.
+struct Canvas {
+    w: u32,
+    px: Vec<[u8; 3]>,
+    /// The tiles drawn since last asked.
+    tiles: Vec<Rect>,
+}
+
+const VIDEO: [u8; 3] = [1, 2, 3];
+
+impl Canvas {
+    /// Draws what comes for `c` until `done` says so, answering each message as the viewer does.
+    fn until(
+        &mut self,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<Out>,
+        c: &Client,
+        hub: &Hub,
+        mut done: impl FnMut(&Canvas) -> bool,
+    ) -> Duration {
+        let from = Instant::now();
+        while !done(self) {
+            assert!(from.elapsed() < Duration::from_secs(10), "not in 10 s");
+            match rx.try_recv() {
+                Ok(Out::Clipped(m, Clip::Several(rects))) => {
+                    for r in rects.iter() {
+                        self.fill(*r, |_, _| VIDEO);
+                    }
+                    c.on_ack(m.header.id);
+                    hub.wake();
+                }
+                Ok(Out::Packed(copy, after)) => {
+                    for (rect, png) in packed::read_payload(&copy.tiles) {
+                        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+                            .read_info()
+                            .unwrap();
+                        let mut rgb = vec![0; reader.output_buffer_size().unwrap()];
+                        let info = reader.next_frame(&mut rgb).unwrap();
+                        assert_eq!((info.width, info.height), (rect.w, rect.h));
+                        self.fill(rect, |x, y| {
+                            let at = (((y - rect.y) * rect.w + x - rect.x) * 3) as usize;
+                            [rgb[at + 2], rgb[at + 1], rgb[at]]
+                        });
+                        self.tiles.push(rect);
+                    }
+                    c.copies
+                        .lock()
+                        .copied(after, 0.0, c.rtt_ms(), Instant::now());
+                    hub.wake();
+                }
+                // On a track the browser draws every frame whole, by itself, under the tiles; what is `VIDEO` here is
+                // where none lies.
+                Ok(Out::Media(_)) if c.on_track().is_some() => {}
+                Ok(Out::Uncovered(gone)) => {
+                    assert!(c.on_track().is_some(), "not for this viewer");
+                    for r in gone.rects {
+                        self.fill(r, |_, _| VIDEO);
+                    }
+                }
+                Ok(Out::Media(_) | Out::Lossless(..)) => panic!("not for this viewer"),
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        from.elapsed()
+    }
+
+    fn fill(&mut self, r: Rect, of: impl Fn(u32, u32) -> [u8; 3]) {
+        for y in r.y..r.y + r.h {
+            for x in r.x..r.x + r.w {
+                self.px[(y * self.w + x) as usize] = of(x, y);
+            }
+        }
+    }
+
+    /// How many pixels of `r` are not the screen's.
+    fn wrong(&self, shared: &Shared, r: Rect) -> usize {
+        let s = shared.screen.lock().unwrap();
+        (r.y..r.y + r.h)
+            .flat_map(|y| (r.x..r.x + r.w).map(move |x| (y * self.w + x) as usize))
+            .filter(|&i| self.px[i] != s.px[i * 4..i * 4 + 3])
+            .count()
+    }
+}
+
+#[test]
+fn a_viewer_across_a_network_gets_what_is_still_exact_tile_by_tile() {
+    let (w, h) = (640, 256);
+    let shared = blank(w, h, false);
+    let whole = Rect { x: 0, y: 0, w, h };
+    // Stripes, as text is to PNG.
+    let text = |x: u32, y: u32| [(x / 3 % 2 * 200) as u8, (y / 5 % 2 * 90) as u8, 40];
+    shared.screen.lock().unwrap().draw(whole, text);
+    let encoders = Encoders {
+        primary: StandKind::new(&[FrameFormat::I420]),
+        fallback: StandKind::new(&[FrameFormat::I420]),
+    };
+    let hub = Hub::new(1.0, None);
+    let mut cfg = config(encoders);
+    cfg.lossless = true;
+    let video = video::spawn(cfg, hub.clone(), Box::new(Source(shared.clone()))).unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let c = hub.add_client(
+        tx,
+        Joining {
+            lossless: true,
+            packed: true,
+            ..Joining::default()
+        },
+    );
+    c.video.store(true, Ordering::Relaxed);
+    hub.wake();
+    let mut canvas = Canvas {
+        w,
+        px: vec![[0; 3]; (w * h) as usize],
+        tiles: Vec::new(),
+    };
+    // The whole picture is exact once it has been still.
+    canvas.until(&mut rx, &c, &hub, |v| v.wrong(&shared, whole) == 0);
+    assert!(!c.exact.lock().wants_copy());
+
+    // A letter: exact at once, the tile around it alone, and no sharpening pass sent after it.
+    canvas.tiles.clear();
+    let passes = hub.stats.paintovers.load(Ordering::Relaxed);
+    let letter = Rect {
+        x: 100,
+        y: 50,
+        w: 9,
+        h: 12,
+    };
+    shared
+        .screen
+        .lock()
+        .unwrap()
+        .draw(letter, |x, _| [0, 0, (x * 20) as u8]);
+    shared.wake.signal();
+    let took = canvas.until(&mut rx, &c, &hub, |v| v.wrong(&shared, whole) == 0);
+    assert!(
+        took < packed::STILL,
+        "a letter took {took:?} to become exact"
+    );
+    let around = Rect {
+        x: 96,
+        y: 48,
+        w: 16,
+        h: 16,
+    };
+    assert_eq!(canvas.tiles, [around]);
+    let end = Instant::now() + Duration::from_millis(300);
+    canvas.until(&mut rx, &c, &hub, |_| Instant::now() > end);
+    assert_eq!(hub.stats.paintovers.load(Ordering::Relaxed), passes);
+
+    // A new page, and a key pressed just before its copies are due: they leave the link to the key's answer first.
+    shared
+        .screen
+        .lock()
+        .unwrap()
+        .draw(whole, |x, y| text(x + 2, y));
+    shared.wake.signal();
+    let end = Instant::now() + packed::STILL - Duration::from_millis(10);
+    canvas.until(&mut rx, &c, &hub, |_| Instant::now() > end);
+    canvas.tiles.clear();
+    hub.note_press();
+    let waited = canvas.until(&mut rx, &c, &hub, |v| !v.tiles.is_empty());
+    assert!(
+        waited >= packed::CLEAR - Duration::from_millis(2),
+        "copies came {waited:?} after a key"
+    );
+    canvas.until(&mut rx, &c, &hub, |v| v.wrong(&shared, whole) == 0);
+
+    // A spinner that never stops, a new page beside it with a photograph on it. The page becomes exact all the same,
+    // the photograph stays video's, and the spinner is not copied at every turn.
+    canvas.tiles.clear();
+    let spinner = Rect {
+        x: 592,
+        y: 208,
+        w: 48,
+        h: 48,
+    };
+    let photo = Rect {
+        x: 0,
+        y: 64,
+        w: 256,
+        h: 64,
+    };
+    let page = Rect {
+        x: 256,
+        y: 0,
+        w: 320,
+        h: 256,
+    };
+    let noise = |x: u32, y: u32| {
+        let v = (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(40_503).rotate_left(13))
+            .wrapping_mul(2_246_822_519);
+        [(v >> 8) as u8, (v >> 16) as u8, (v >> 24) as u8]
+    };
+    {
+        let mut s = shared.screen.lock().unwrap();
+        s.draw(page, |x, y| text(x + 1, y + 2));
+        s.draw(photo, noise);
+    }
+    shared.wake.signal();
+    let mut turn = 0u32;
+    canvas.until(&mut rx, &c, &hub, |v| {
+        turn += 1;
+        if turn.is_multiple_of(16) {
+            let shade = turn;
+            shared
+                .screen
+                .lock()
+                .unwrap()
+                .draw(spinner, |x, y| [(x + shade) as u8, y as u8, 7]);
+            shared.wake.signal();
+        }
+        v.wrong(&shared, page) == 0 && hub.stats.photo_tiles.load(Ordering::Relaxed) > 0
+    });
+    let spun = canvas
+        .tiles
+        .iter()
+        .filter(|t| cast_core::exact::overlaps(**t, spinner))
+        .count();
+    assert!(spun <= 1 + usize::from(packed::HOT), "{spun} copies of it");
+    assert_eq!(canvas.wrong(&shared, photo), 256 * 64);
+    video.stop();
+}
+
+#[test]
+fn a_viewer_on_a_video_track_gets_exact_tiles_to_lay_over_it() {
+    let (w, h) = (640, 256);
+    let shared = blank(w, h, false);
+    let whole = Rect { x: 0, y: 0, w, h };
+    let text = |x: u32, y: u32| [(x / 3 % 2 * 200) as u8, (y / 5 % 2 * 90) as u8, 40];
+    shared.screen.lock().unwrap().draw(whole, text);
+    let encoders = Encoders {
+        primary: StandKind::new(&[FrameFormat::I420]),
+        fallback: StandKind::new(&[FrameFormat::I420]),
+    };
+    let hub = Hub::new(1.0, None);
+    let mut cfg = config(encoders);
+    cfg.lossless = true;
+    let video = video::spawn(cfg, hub.clone(), Box::new(Source(shared.clone()))).unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let c = hub.add_client(
+        tx,
+        Joining {
+            lossless: true,
+            packed: true,
+            ..Joining::default()
+        },
+    );
+    *c.track.lock() = Some(Arc::default());
+    c.video.store(true, Ordering::Relaxed);
+    hub.wake();
+    let mut canvas = Canvas {
+        w,
+        px: vec![[0; 3]; (w * h) as usize],
+        tiles: Vec::new(),
+    };
+    canvas.until(&mut rx, &c, &hub, |v| v.wrong(&shared, whole) == 0);
+
+    // A letter: its block alone is the video's again until its own tile comes.
+    canvas.tiles.clear();
+    let letter = Rect {
+        x: 100,
+        y: 50,
+        w: 9,
+        h: 12,
+    };
+    shared
+        .screen
+        .lock()
+        .unwrap()
+        .draw(letter, |x, _| [0, 0, (x * 20) as u8]);
+    shared.wake.signal();
+    let block = Rect {
+        x: 96,
+        y: 48,
+        w: 16,
+        h: 16,
+    };
+    canvas.until(&mut rx, &c, &hub, |v| v.px.contains(&VIDEO));
+    assert_eq!(canvas.px.iter().filter(|&&p| p == VIDEO).count(), 16 * 16);
+    assert_eq!(canvas.wrong(&shared, block), 16 * 16);
+    canvas.until(&mut rx, &c, &hub, |v| v.wrong(&shared, whole) == 0);
+    assert_eq!(canvas.tiles, [block]);
+
+    // A decoder that lost the stream asks for a keyframe: no tile is left over what follows, and all come again.
+    c.restart_video();
+    hub.wake();
+    canvas.until(&mut rx, &c, &hub, |v| v.px.iter().all(|&p| p == VIDEO));
+    canvas.until(&mut rx, &c, &hub, |v| v.wrong(&shared, whole) == 0);
+    video.stop();
 }

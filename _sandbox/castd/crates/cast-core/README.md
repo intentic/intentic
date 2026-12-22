@@ -16,11 +16,13 @@ castd's streaming engine without its platform: the media socket, the encoder eve
 - [src/video.rs](src/video.rs) — the pipeline: damage, paint-over, the shared encoder, the per-viewer send and skip.
 - [src/rate.rs](src/rate.rs) — the bitrate: which viewer steers, the media socket's ack-driven controller and flow
   gate; [rate_sim.rs](src/rate_sim.rs) the simulated link its tests run on.
+- [src/packed.rs](src/packed.rs) — exact copies for a viewer across a network: which tiles, and how much of the link
+  they may use; [exact.rs](src/exact.rs) which blocks each viewer has exact.
 - [src/server.rs](src/server.rs) — the media socket's upgrade and the control endpoints, on any byte stream.
 
 ## What a platform provides
 
-Everything castd's README describes about the media socket, the bitrate policy, exact pictures for a local viewer,
+Everything castd's README describes about the media socket, the bitrate policy, exact pictures,
 recordings and `/wait` happens here, whatever the platform. A platform brings four things, and castd's are in
 [cast-x11](../cast-x11):
 
@@ -57,6 +59,46 @@ Windows backend that keeps the picture on the GPU answers `Native` on both: its 
 the same device) downcasts `Picture::Native` to its own texture type. The core never looks inside a native frame,
 never cuts one into stripes, and falls back to the CPU path (the `Encoders::fallback`, which reads I420) when the two
 sides do not meet. The pipeline test runs both paths with a painted in-memory screen.
+
+## The picture is taken as the encoder wants it
+
+(2026-12-22) Two pictures are in flight between the capture and the encode thread, so that one is being taken while the
+other is encoded. With an encoder slower than the frame rate, a picture taken as soon as a buffer came free then waited
+behind the one being encoded for a whole encode, and reached the viewer two encodes old. The capture now asks when the
+encoder will come free (`Pace` in [src/video.rs](src/video.rs): how long the last pictures took it, and how long a
+capture takes) and starts just that much earlier. A picture is then one encode old and the frame rate stays the
+encoder's. Games' low-latency modes hold a frame back for the same reason.
+
+The estimate errs early on purpose: a picture taken a millisecond early waits a millisecond, one taken late leaves the
+encoder idle. At 1080p it still costs 5 to 12% of the frames of a screen that scrolls without a pause.
+
+Measured on omen with [examples/wanbench](examples/wanbench) (openh264, a page of text scrolling, headless Chrome on the
+same computer, no impairment), capture to glass at the median:
+
+| | 1920x1080 | 2560x1600 |
+| --- | --- | --- |
+| openh264 in plain C, as released until 1.466.0 | 351 ms, 5 fps | 1832 ms, 1 fps |
+| With its assembly (below, "Features and Windows"), two runs | 111 and 118 ms, 46 fps | 119 and 108 ms, 20 to 24 fps |
+| And the picture taken as the encoder wants it, two runs | 47 and 45 ms, 41 to 44 fps | 72 and 69 ms, 20 to 23 fps |
+
+A hardware encoder faster than the frame rate never had a picture waiting, and gains nothing here.
+
+## Nothing is reordered, and the stream says so
+
+(2026-12-22) No encoder here reorders pictures, but a decoder that is not told so assumes the most its level allows, and
+keeps that many decoded pictures back before it shows the first. On a screen that then stands still the last ones never
+come out. The place to say it is `max_num_reorder_frames` in the SPS's bitstream restriction. NVENC writes none, so
+[src/sps.rs](src/sps.rs) puts one into every keyframe that lacks it; what already says so stays as it was. A track never
+had this: WebRTC rewrites the SPS itself.
+
+NVENC's own streams from cast-win's `encbench --dump`, fed at 60 fps to WebCodecs with hardware decoding (Brave 159 on
+rog), from `decode()` to the picture:
+
+| Size | As NVENC wrote it | With the restriction |
+| --- | --- | --- |
+| 1920x1080 | 67.7 ms, 4 pictures never shown | 0.8 ms, all shown |
+| 2560x1600 | 184.5 ms, 11 never shown | 0.8 ms, all shown |
+| 3840x2160 | 84.4 ms, 5 never shown | 0.8 ms, all shown |
 
 ## Serving and peers
 
@@ -147,6 +189,11 @@ browser's own WebRTC pipeline shows it (hardware decoder, jitter buffer); everyt
   loop reads what came in. A datagram is never waited on: a burst into a slow link filled the socket's send buffer and
   held the loop, and with it everything the viewer said, for up to 52 ms a datagram (measured), so a full buffer drops
   it, as UDP may.
+- **Exact tiles lie over it** (2026-12-22): the browser draws the track itself, so a viewer that asked for exact copies
+  gets them on `media` beside it (below, "Exact copies across a network") and lays them on a transparent canvas over the
+  `<video>`. Where a frame changes what a tile shows, castd says so on `media`, and the tile goes there. That message
+  usually beats the picture, which the browser still has to decode, so for a moment the old video shows, not the old
+  tile over a newer picture.
 - **Who asks**: the editor asks wherever its view can show a `<video>`: a connected computer's screen
   (`useDeviceScreen`). The sandbox's own browser windows do not, so castd's LAN path is the one castd's README
   measures. Older ends keep working: an older viewer offers no video section and gets `media`; an older castd answers
@@ -168,7 +215,7 @@ reports. A freeze is a gap over 200 ms between two pictures shown (the content m
 
 ```
 cd _sandbox/castd   # needs CAP_NET_ADMIN and CAP_SYS_ADMIN (ip netns, tc) and a Chrome (run.sh --chrome, else Playwright's)
-cargo build --release -p cast-core --example wanbench --features x264,openh264
+cargo build --release -p cast-core --example wanbench --features x264,openh264   # openh264 alone where x264 is not
 quiet --pin 4 -- crates/cast-core/examples/wanbench/matrix.sh --bin target/release/examples/wanbench --dir /tmp/wan --mode track
 ```
 
@@ -589,6 +636,50 @@ at 3), and as little as a sixth of it where the floor came first. Rate control's
 text at 720p: 39.7 to 53.4 dB in one burst at 3 Mbit/s, and 37.8 dB (a burst refining nothing) to 52.5 at 1 Mbit/s
 after one top-off.
 
+## Exact copies across a network
+
+(2026-12-22) However low its quantizer, H.264 here keeps one colour sample for every four pixels, so coloured text on a
+still screen stayed blurred for good: 68 to 72% of a 2560x1600 screen's pixels were never the screen's own. A viewer
+that asks (`packed`) now gets the pixels themselves once they are still, as PNG tiles behind the video, and castd's
+README says how the socket carries them. [src/packed.rs](src/packed.rs) decides three things:
+
+- **What is copied.** Blocks still for 250 ms, after the paint-over. A change as small as a typed letter goes at once,
+  unless the same blocks keep changing. A tile over 8 bits a pixel is a photograph, where the paint-over's picture
+  cannot be told from the screen's, and keeps that; so 4 to 17% of the test screens stays video's.
+- **How fast.** The copies share the link with the video and must not queue in front of it, so a window bounds what is
+  sent and unanswered. The viewer answers each copy (`copied`), saying how long it held it, which is taken off as
+  QUIC takes off an acknowledgement's delay. The window doubles each round trip until answers come late, then moves
+  toward the size that would keep 25 ms queued, by FAST TCP's law. "Late" is the least of the last round trip's
+  answers, as Copa's standing delay is, so one answer held up on its way back does not shrink it. A copy is an eighth of
+  the window: one that filled it left the link idle between its answer and the next.
+- **When not.** For 50 ms after a press no copy larger than a letter's goes out. The frame that answers the press then
+  finds the link empty.
+
+What was tried first and measured worse: copies that filled the window (a 4 Mbit/s link a third used), a window
+that moved by one step size (slow to recover on a fast link, hunting on a slow one), and leaving the viewer's own drawing
+time in the answers (about 1 Mbit/s on any link).
+
+The unit tests send copies over simulated links from 4 Mbit/s to 1 Gbit/s, with a stall in the middle: they use more
+than 95% of what the video leaves, and a frame waits behind them 39 ms at most.
+
+[examples/exactbench](examples/exactbench) measures it in a real browser with the editor's own decode worker: screens of
+an application change under it, and it reads its canvas back and compares every pixel. On omen, 2560x1600, Chrome, through
+a link of the bench's own:
+
+| Link | Exact after (250 ms of it standing still) | A key to its letter on the canvas, with copies / without | The letter exact |
+| --- | --- | --- | --- |
+| 100 Mbit/s, 10 ms | 0.41 to 0.44 s | 69 / 84 ms | 73 ms |
+| 20 Mbit/s, 50 ms | 1.02 to 1.12 s | 140 / 143 ms | 148 ms |
+| 5 Mbit/s, 80 ms | 3.3 to 3.8 s | 158 / 292 ms | 162 ms |
+
+A key's time holds the round trip and 8 ms the bench's program takes to draw. "Exact" leaves out the photographs' tiles.
+While a whole page's copies were on their way a key took 86, 126 and 159 ms, against 81, 142 and 153 with none.
+
+Over a video track, on the same computer (`?track=1`; the tiles through a 100 Mbit/s, 10 ms link, the track over
+loopback), two runs with the tiles and two without, in turn: exact after 0.39 to 0.44 s, a key 48 and 48 ms against 49
+and 50, its letter exact at 61 to 63. During a page's copies a key took 57 and 69 ms, against 55 and 69 with none. The
+bench does not shape the track's own UDP, so how the tiles and a track share a slow link is not measured.
+
 ## VA-API
 
 (2026-11-21) `vaapi` ([src/vaapi](src/vaapi)) is an encoder kind and castd's `Backend::Vaapi` (`--encoder vaapi`, and
@@ -635,6 +726,10 @@ mode, bitrate mode at the controller's cap, no frame skipping, so it passes the 
 whatever it is told, so a scene change (a window switch) may come out as an IDR nobody asked for. openh264 cannot move its
 QP range without a reset, so `crf` sets nothing for motion; paint-over goes around its rate control (above, "Sharpening
 what stopped moving").
+openh264 needs **NASM** at build time for its x86 assembly, and builds without it in plain C with one line in a build
+log that nobody reads. intentic-remoted was released so until 1.466.0 (found 2026-12-22; the cost is in "The picture is
+taken as the encoder wants it"). `_tools/scripts/build/build-remoted.sh` now installs NASM or stops, and refuses a
+binary whose openh264 says it left its assembly out.
 `opus1` encodes the sound with opus1 (libopus 1.6 ported to Rust, BSD-3-Clause) where `opus` (libopus) is off, the same
 packets for the same settings; intentic-remoted uses it on Linux as well, so its Linux binary links no libopus.
 

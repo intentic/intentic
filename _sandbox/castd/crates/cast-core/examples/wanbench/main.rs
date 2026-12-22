@@ -139,9 +139,14 @@ struct Bench {
 
 fn encoders(name: &str) -> Result<Encoders, String> {
     let kind: Arc<dyn EncoderKind> = match name {
+        #[cfg(feature = "x264")]
         "x264" => Arc::new(cast_core::encoder::Backend::X264),
         "openh264" => Arc::new(cast_core::openh264::OpenH264),
-        other => return Err(format!("--encoder {other}: x264 or openh264")),
+        other => {
+            return Err(format!(
+                "--encoder {other}: openh264, or x264 where it was built with it"
+            ));
+        }
     };
     Ok(Encoders {
         primary: kind.clone(),

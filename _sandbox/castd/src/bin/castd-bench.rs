@@ -7,7 +7,9 @@
 
 use browser_wire::{BrowserMediaClientMessage, BrowserMediaServerMessage};
 use cast_core::client::{MediaClient, Received};
-use cast_core::header::{FLAG_CLIP, FLAG_KEY, FLAG_REFINE, KIND_AUDIO, KIND_LOSSLESS, KIND_VIDEO};
+use cast_core::header::{
+    FLAG_CLIP, FLAG_KEY, FLAG_REFINE, KIND_AUDIO, KIND_LOSSLESS, KIND_PACKED, KIND_VIDEO,
+};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -24,6 +26,7 @@ castd-bench --socket PATH --session NAME (--key-file PATH | --token T) [options]
   --audio            ask for sound too, and count its packets
   --local            dial as a viewer on this computer's loopback (the header netd sets on such an upgrade)
   --lossless         ask for clipped frames and exact copies, and count them
+  --packed           ask for the exact copies a viewer across a network is sent, and count those
   --hz N             say the display shows N pictures a second (with --resize)
 ";
 
@@ -96,6 +99,7 @@ async fn run(a: &HashMap<String, String>) -> Result<serde_json::Value, String> {
     let reach = cast_core::media::Reach {
         local: a.contains_key("local"),
         lossless: a.contains_key("lossless"),
+        packed: a.contains_key("packed"),
     };
     let mut c = MediaClient::connect_as(&a["socket"], session, &token, reach).await?;
     if a.contains_key("audio") {
@@ -181,6 +185,8 @@ async fn run(a: &HashMap<String, String>) -> Result<serde_json::Value, String> {
         (0u64, 0u64, 0u64, 0u64, 0u64);
     // Clipped frames, those that draw nothing, exact copies and their bytes.
     let (mut clipped, mut undrawn, mut copies, mut copy_bytes) = (0u64, 0u64, 0u64, 0u64);
+    // When the last packed copy came: how long a still screen took to be exact.
+    let mut last_copy_ms: Option<f64> = None;
     let mut last_stats = serde_json::Value::Null;
     let mut next_scroll = Instant::now();
     let mut dir = 1.0;
@@ -217,6 +223,7 @@ async fn run(a: &HashMap<String, String>) -> Result<serde_json::Value, String> {
                 len,
                 at,
                 rect,
+                clips,
                 ..
             }) if header.kind == KIND_VIDEO => {
                 c.send(&BrowserMediaClientMessage::Ack {
@@ -232,6 +239,10 @@ async fn run(a: &HashMap<String, String>) -> Result<serde_json::Value, String> {
                     clipped += 1;
                     undrawn += u64::from(rect.is_some_and(|r| r.w == 0 || r.h == 0));
                 }
+                if let Some(clips) = clips {
+                    clipped += 1;
+                    undrawn += u64::from(clips.is_empty());
+                }
                 bytes += len as u64;
                 keyframes += u64::from(header.flags & FLAG_KEY != 0);
                 refines += u64::from(header.flags & FLAG_REFINE != 0);
@@ -246,6 +257,20 @@ async fn run(a: &HashMap<String, String>) -> Result<serde_json::Value, String> {
                 if at >= measure_from {
                     copies += 1;
                     copy_bytes += len as u64;
+                }
+            }
+            Some(Received::Media {
+                header, len, at, ..
+            }) if header.kind == KIND_PACKED => {
+                c.send(&BrowserMediaClientMessage::Copied {
+                    id: header.id,
+                    held_ms: 0.0,
+                })
+                .await?;
+                if at >= measure_from {
+                    copies += 1;
+                    copy_bytes += len as u64;
+                    last_copy_ms = Some(at.duration_since(measure_from).as_secs_f64() * 1000.0);
                 }
             }
             Some(Received::Json(m @ BrowserMediaServerMessage::Stats { .. })) => {
@@ -278,6 +303,7 @@ async fn run(a: &HashMap<String, String>) -> Result<serde_json::Value, String> {
         "undrawnFrames": undrawn,
         "losslessCopies": copies,
         "losslessBytes": copy_bytes,
+        "lastCopyMs": last_copy_ms.map(round),
         "fps": round(frames as f64 / seconds),
         "kbps": round(bytes as f64 * 8.0 / 1000.0 / seconds),
         "bytes": bytes,

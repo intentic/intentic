@@ -407,7 +407,7 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
     onScopeDispose(teardown);
 
     // Every pointer event routes through here, so `driving` is checked once and a frame built in one place
-    // (pointerFrame); nothing reaches the page while only watching. Moves are throttled to one display frame.
+    // (pointerFrame); nothing reaches the page while only watching.
     const sendPointer = (action: PointerAction, event: MouseEvent, element: HTMLElement): void => {
         if (!driving.value) {
             return;

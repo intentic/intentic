@@ -1,6 +1,6 @@
-import type { DecodeSeams, Painter, Surface } from "./decodeSeams";
-import { paintExact, stripePainter } from "./exactPicture";
-import type { ExactCopy } from "../mediaHeader";
+import type { BitmapLike, DecodeSeams, Painter, Surface } from "./decodeSeams";
+import { exactPainters, stripePainter } from "./exactPicture";
+import type { ExactCopy, PictureRect } from "../mediaHeader";
 import type { DecodedStripe } from "./stripeVideo";
 import { tabSwitch, type TabSwitch } from "./tabSwitch";
 
@@ -19,6 +19,8 @@ export interface PictureCanvas {
     readonly draw: (decoded: DecodedStripe) => void;
     // Draws castd's exact copy of a rectangle, on a canvas already at the stream's size.
     readonly exact: (copy: ExactCopy) => void;
+    // Draws an unpacked tile that sits at `at`, only inside `parts` of the picture, on such a canvas.
+    readonly tile: (tile: BitmapLike, at: PictureRect, parts: readonly PictureRect[]) => void;
     readonly edge: () => string | undefined;
     readonly tabs: TabSwitch;
     readonly reset: () => void;
@@ -90,10 +92,9 @@ export const pictureCanvas = (
     };
 
     // A canvas not yet at the stream's size is cleared by the frame that sizes it: a copy drawn there is lost anyway.
-    const exact = (copy: ExactCopy): void => {
-        const target = tabs.painter() ?? painter;
+    const sizedPainter = (): Painter | undefined => {
         const sized = size !== undefined && surface?.width === size.width && surface.height === size.height;
-        return target === undefined || !sized ? undefined : paintExact(target, copy, seams);
+        return sized ? (tabs.painter() ?? painter) : undefined;
     };
 
     return {
@@ -113,7 +114,7 @@ export const pictureCanvas = (
             said = false;
         },
         draw,
-        exact,
+        ...exactPainters(sizedPainter, seams),
         edge: () => (surface === undefined || !drawn ? undefined : seams.edge(surface)),
         tabs,
         reset: () => {

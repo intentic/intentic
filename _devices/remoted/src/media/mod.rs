@@ -102,7 +102,7 @@ pub fn encoders() -> Vec<String> {
 }
 
 /// remoted's pipeline settings before a platform tunes them: castd's defaults for a viewer across a network (no loopback
-/// viewer reaches a device, so neither the local quality nor exact pictures apply), on the software encoder.
+/// viewer reaches a device, so neither the local quality nor the raw copies of one apply), on the software encoder.
 pub fn base_video() -> VideoConfig {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get()) as u32;
     VideoConfig {
@@ -120,7 +120,7 @@ pub fn base_video() -> VideoConfig {
         local_crf: 18.0,
         local_max_kbps: 200_000,
         local_fps: 60,
-        lossless: false,
+        lossless: true,
         lossless_delay: Duration::from_millis(100),
         coalesce: Duration::ZERO,
         stripes: 1,
@@ -596,7 +596,8 @@ pub async fn upgrade(
                 revocation: viewer.revocation.clone(),
                 watcher: Mutex::new(None),
             });
-            let reach = cast_core::media::Reach::default();
+            let reach =
+                cast_core::media::Reach::asked(false, |name| crate::http::param(&query, name));
             let core_claims = cast_core::token::Claims {
                 s: claims.s.clone(),
                 exp: claims.exp,

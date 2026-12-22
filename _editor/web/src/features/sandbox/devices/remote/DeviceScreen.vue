@@ -65,6 +65,8 @@ const canvasEl = ref<HTMLCanvasElement | null>(null);
 // Where the pictures are shown when they ride the peer's video track (useDeviceScreen asks for one); the canvas keeps
 // its place under it, since every point the person sends is measured against it.
 const videoEl = ref<HTMLVideoElement | null>(null);
+// Over the `<video>`: what has gone still, exact, which video never quite is.
+const overlayEl = ref<HTMLCanvasElement | null>(null);
 
 const shown = computed(() => monitors.find((each) => each.id === monitor.value) ?? monitors.find((each) => each.primary) ?? monitors[0]);
 const activeMonitor = computed(() => shown.value?.id ?? monitor.value);
@@ -76,6 +78,7 @@ const screen = useDeviceScreen(() => device, activeMonitor, {
 const { picture, status } = screen;
 watch(canvasEl, (canvas) => picture.attach(canvas));
 watch(videoEl, (video) => picture.attachVideo(video));
+watch(overlayEl, (overlay) => picture.attachOverlay(overlay));
 
 // Watching without touching: the computer's own grant, or the person's choice here.
 const viewOnly = ref(false);
@@ -142,7 +145,8 @@ const scrollBox = computed(() =>
         ? { width: `${Math.max(stage.value.width, box.value.width)}px`, height: `${Math.max(stage.value.height, box.value.height)}px` }
         : undefined,
 );
-const snapStyle = usePixelSnap(canvasEl, computed(() => picture.painted.value));
+// The `<video>` and the canvas over it share the picture canvas's place, so its nudge onto the device's pixels is theirs.
+const snapStyle = usePixelSnap(canvasEl, computed(() => ({ painted: picture.painted.value, box: canvasBox.value })));
 
 // Asks the computer for the picture this scale wants: the stage's size to fit, its whole screen otherwise.
 watch(
@@ -402,13 +406,14 @@ const moreActions = computed(() => [
                     v-show="picture.tracked.value"
                     ref="videoEl"
                     class="absolute"
-                    :style="[canvasBox, { cursor }]"
+                    :style="[canvasBox, snapStyle, { cursor }]"
                     muted
                     autoplay
                     playsinline
                     disablepictureinpicture
                     :aria-label="t(`sandbox.deviceScreen.stageLabel`, { name })"
                 />
+                <canvas v-show="picture.tracked.value" ref="overlayEl" aria-hidden="true" class="pointer-events-none absolute" :style="[canvasBox, snapStyle]" />
             </div>
             <!-- Typing, an input method, a paste and a phone's keyboard land here and go to the computer (screenInput.ts). -->
             <!-- allow(inputs): never seen, a field only so the person's browser has somewhere to type; the design system's fields are for what a reader sees -->

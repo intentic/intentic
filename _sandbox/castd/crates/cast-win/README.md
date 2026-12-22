@@ -245,7 +245,12 @@ What the numbers say:
 - **NVENC's latency follows the laptop GPU's clock.** The same 1600p encode took 3.5-4.3 ms for the first seconds of a
   run and 10-11 ms once the GPU had settled at the light load a 60 fps stream is (unpaced it stays at 1.4 ms at 1080p).
   Its CPU is negligible either way (0.02-0.07 cores for the whole process at 1080p60). Holding the clock up is a driver
-  setting (NVIDIA's "prefer maximum performance" for the process), which cast-win does not change.
+  setting (NVIDIA's "prefer maximum performance" for the process), which cast-win does not change: it is the person's
+  computer, and it costs power and heat for as long as a screen is watched. It is the largest delay left on these GPUs
+  (2026-12-22): 10.5 ms a picture at 1080p and 17.2 at 1600p, against 1.4 and about 4 at full clock.
+- **NVENC does not say that it reorders nothing**, and a decoder then holds pictures back (`encbench`'s
+  `reorderDeclared` is null for it). cast-core adds it ([its README](../cast-core/README.md), "Nothing is reordered, and
+  the stream says so"). `encbench --dump DIR` writes each stream as the encoder made it and as it is sent.
 - **Quick Sync is the steadier path on these laptops**: 6-12 ms whatever the clock, under 0.15 cores, and on an
   Optimus panel it is the only zero-copy one, so selection takes it before NVENC through memory.
 - **NVENC through memory** costs 1.3-4.7 ms of CPU per full-screen frame (0.1-0.3 cores at 60 fps of full motion) and adds

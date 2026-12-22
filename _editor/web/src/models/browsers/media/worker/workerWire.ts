@@ -16,6 +16,9 @@ export type ToWorker =
     // Where to draw: the OffscreenCanvas the page's canvas element handed over; undefined lets go of the one it had (its
     // element left the page).
     | { readonly type: `canvas`; readonly canvas: Surface | undefined }
+    // Where to lay castd's exact tiles over the `<video>` the page shows a track's pictures in (exactOverlay.ts), handed
+    // over the same way.
+    | { readonly type: `overlay`; readonly canvas: Surface | undefined }
     // The audio thread's end of a channel for decoded sound; undefined stops decoding sound.
     | { readonly type: `audio`; readonly port: MessagePort | undefined }
     // The tab the picture shows is `key` (window and page): `switching` when the person just picked it, which shows its

@@ -15,10 +15,12 @@ import type { MediaHeader, PictureRect } from "../mediaHeader";
 /** A decoded stripe, for the canvas: drawn at its top row; closed by whoever draws it. */
 export interface DecodedStripe {
     readonly frame: FrameLike;
+    // The frame it is a stripe of.
+    readonly id: number;
     readonly top: number;
     readonly captureMs: number;
-    // Drawn only inside this rectangle of the picture, where castd clipped its frame; undefined draws it whole.
-    readonly clip?: PictureRect;
+    // Drawn only inside these rectangles of the picture, where castd clipped its frame; undefined draws it whole.
+    readonly clip?: readonly PictureRect[];
 }
 
 export interface StripeVideoIo {
@@ -31,7 +33,7 @@ export interface StripeVideo {
     // A `hello`: the stream starts over, every stripe at its next keyframe, on this codec.
     readonly start: (codec: string) => void;
     // One stripe's access unit, drawn inside `clip` where castd clipped its frame.
-    readonly push: (header: MediaHeader, payload: Uint8Array, clip?: PictureRect) => void;
+    readonly push: (header: MediaHeader, payload: Uint8Array, clip?: readonly PictureRect[]) => void;
     // Runs `then` once every frame up to `id` that reached a decoder has come out of it or been given up; dropped, never
     // run, when the stream starts over.
     readonly after: (id: number, then: () => void) => void;
@@ -62,7 +64,7 @@ interface Stripe {
     // Its access units as its decoder takes them, and the record that decoder was configured with.
     input: AvcInput;
     // What each chunk in the decoder was, by the timestamp it comes back with.
-    readonly sent: Map<number, { readonly id: number; readonly captureMs: number; readonly clip: PictureRect | undefined }>;
+    readonly sent: Map<number, { readonly id: number; readonly captureMs: number; readonly clip: readonly PictureRect[] | undefined }>;
 }
 
 // Says on the socket each ack a settle completed, hands its decode time to the stats, and runs what waited on the
@@ -198,7 +200,7 @@ export const stripeVideo = (seams: Pick<DecodeSeams, `videoDecoder` | `videoChun
                         return;
                     }
                     keyframe.drew();
-                    io.draw({ frame, top: stripe.top, captureMs: sent.captureMs, clip: sent.clip });
+                    io.draw({ frame, id: sent.id, top: stripe.top, captureMs: sent.captureMs, clip: sent.clip });
                     ack(acks.settled(sent.id, index, seams.now(), true));
                 },
                 error: (error) => lose(index, stripe, error),
@@ -208,7 +210,7 @@ export const stripeVideo = (seams: Pick<DecodeSeams, `videoDecoder` | `videoChun
         }
     };
 
-    const push = (header: MediaHeader, payload: Uint8Array, clip?: PictureRect): void => {
+    const push = (header: MediaHeader, payload: Uint8Array, clip?: readonly PictureRect[]): void => {
         const now = seams.now();
         const index = header.stripeIndex;
         const stripe = stripeOf(stripes, header);

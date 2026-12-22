@@ -7,7 +7,7 @@ use browser_wire::{
     BrowserMediaClientMessage as C, BrowserMediaServerMessage as S, ClipboardContent, KeyAction,
 };
 use cast_core::client::{MediaClient, Received};
-use cast_core::header::{FLAG_CLIP, FLAG_KEY, KIND_LOSSLESS, KIND_VIDEO};
+use cast_core::header::{FLAG_CLIP, FLAG_KEY, KIND_LOSSLESS, KIND_PACKED, KIND_VIDEO};
 use cast_core::token::{Claims, now_ms, sign};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -686,6 +686,8 @@ async fn castd_streams_types_pastes_and_idles_on_a_real_chromium() {
         false
     );
     a_local_viewer_gets_exact_pictures(sock, &socket, &token(false, "itest", later)).await;
+    a_viewer_across_a_network_gets_exact_pictures(sock, &socket, &token(false, "itest", later))
+        .await;
 
     // A second castd on the same desktop serves one region of it, and moves the region without a restart.
     let crop_socket = dir.join("crop.sock");
@@ -811,6 +813,159 @@ async fn castd_streams_types_pastes_and_idles_on_a_real_chromium() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A PNG's size and its pixels, RGB.
+fn unpacked(png: &[u8]) -> (u32, u32, Vec<u8>) {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .unwrap();
+    let mut px = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut px).unwrap();
+    let channels = info.color_type.samples();
+    let rgb = px[..info.buffer_size()]
+        .chunks_exact(channels)
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    (info.width, info.height, rgb)
+}
+
+/// That `rgb` is the X server's pixels to the last bit, as castd's screenshot reads them.
+fn is_the_screen(socket: &Path, size: (u32, u32), rgb: &[u8]) {
+    let (status, png) = http(socket, "GET", "/screenshot");
+    assert_eq!(status, 200);
+    let (w, h, screen) = unpacked(&png);
+    assert_eq!((w, h), size);
+    let differing: Vec<(usize, usize)> = screen
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(rgb.as_chunks::<3>().0)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, _)| (i % w as usize, i / w as usize))
+        .collect();
+    let corner = |pick: fn(usize, usize) -> usize| {
+        differing
+            .iter()
+            .copied()
+            .reduce(|a, b| (pick(a.0, b.0), pick(a.1, b.1)))
+    };
+    assert!(
+        differing.is_empty(),
+        "the picture differs from the screen in {} pixels, from {:?} to {:?}",
+        differing.len(),
+        corner(usize::min),
+        corner(usize::max)
+    );
+}
+
+/// A viewer across a network that asks for exact pictures: once the screen is still it comes as PNG tiles, which put
+/// together are castd's own screenshot to the last bit, at the pace the viewer answers them; and a keystroke's area comes
+/// so again, with nothing else drawn over. The viewer that steers the stream reads nothing meanwhile, and answers nothing.
+async fn a_viewer_across_a_network_gets_exact_pictures(sock: &str, socket: &Path, token: &str) {
+    use cast_core::media::Reach;
+    const WITHIN: Duration = Duration::from_secs(5);
+    // A key's first change is where the caret was, and its letter comes a frame or two behind that: all of it is here
+    // once nothing more comes.
+    const QUIET: Duration = Duration::from_millis(400);
+    let mut v = MediaClient::connect_as(
+        sock,
+        "itest",
+        token,
+        Reach {
+            local: false,
+            lossless: true,
+            packed: true,
+        },
+    )
+    .await
+    .expect("connect");
+    let (w, h) = match v.recv(WITHIN).await {
+        Some(Received::Json(S::Hello { width, height, .. })) => (width, height),
+        other => panic!("expected a hello, got {other:?}"),
+    };
+    let mut picture = vec![0u8; (w * h * 3) as usize];
+    // What is exact: the tiles' pixels, but for those a later frame drew over.
+    let mut exact = vec![false; (w * h) as usize];
+    let rows = |r: cast_core::geometry::Rect| {
+        (r.y..r.y + r.h).map(move |y| {
+            let at = (y * w + r.x) as usize;
+            at..at + r.w as usize
+        })
+    };
+    for keystroke in [false, true] {
+        if keystroke {
+            v.send(&C::Key {
+                key: "w".into(),
+                code: None,
+                action: Some(KeyAction::Press),
+                ctrl: None,
+                shift: None,
+                alt: None,
+            })
+            .await
+            .unwrap();
+        }
+        let (mut last_id, mut drawn, mut tiled) = (0, 0, 0);
+        let end = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < end {
+            let whole = tiled > 0 && !exact.contains(&false);
+            match v.recv(if whole { QUIET } else { WITHIN }).await {
+                Some(Received::Media { header, clips, .. }) if header.kind == KIND_VIDEO => {
+                    let whole = cast_core::geometry::Rect { x: 0, y: 0, w, h };
+                    for clip in clips.unwrap_or_else(|| vec![whole]) {
+                        drawn += clip.w * clip.h;
+                        rows(clip).for_each(|row| exact[row].fill(false));
+                    }
+                    last_id = header.id;
+                    v.send(&C::Ack {
+                        id: header.id,
+                        decode_ms: Some(1.0),
+                    })
+                    .await
+                    .unwrap();
+                }
+                Some(Received::Media { header, tiles, .. }) if header.kind == KIND_PACKED => {
+                    if last_id != 0 {
+                        assert_eq!(header.id, last_id, "a copy names the frame it follows");
+                    }
+                    assert!(!tiles.is_empty());
+                    for (at, png) in tiles {
+                        let (tw, th, rgb) = unpacked(&png);
+                        assert_eq!((tw, th), (at.w, at.h));
+                        for (row, px) in rows(at).zip(rgb.chunks_exact(at.w as usize * 3)) {
+                            picture[row.start * 3..row.end * 3].copy_from_slice(px);
+                            exact[row].fill(true);
+                        }
+                        tiled += at.w * at.h;
+                    }
+                    v.send(&C::Copied {
+                        id: header.id,
+                        held_ms: 0.0,
+                    })
+                    .await
+                    .unwrap();
+                }
+                Some(Received::Media { header, .. }) => {
+                    assert_ne!(header.kind, KIND_LOSSLESS, "raw pixels across a network")
+                }
+                Some(_) => {}
+                None => break,
+            }
+        }
+        let left = exact.iter().filter(|e| !**e).count();
+        assert_eq!(left, 0, "{left} pixels never came exact");
+        is_the_screen(socket, (w, h), &picture);
+        if keystroke {
+            assert!(drawn > 0, "the keystroke was drawn");
+            assert!(
+                drawn.max(tiled) * 4 <= w * h,
+                "a keystroke drew {drawn} pixels and copied {tiled}"
+            );
+        }
+    }
+    v.close().await;
+}
+
 /// A viewer on this computer's loopback that asks for exact pictures: its frames are clipped (the first one whole), the
 /// still screen comes as an exact copy identical to castd's own screenshot, and after a keystroke only the area that
 /// changed is drawn by video and then copied. A viewer that asks but is not local, or is local and does not ask, gets the
@@ -825,6 +980,7 @@ async fn a_local_viewer_gets_exact_pictures(sock: &str, socket: &Path, token: &s
         Reach {
             local: true,
             lossless: true,
+            packed: false,
         },
     )
     .await
@@ -877,26 +1033,13 @@ async fn a_local_viewer_gets_exact_pictures(sock: &str, socket: &Path, token: &s
     assert_eq!(rect, Some(whole));
     let pixels = pixels.expect("the copy's pixels");
     assert_eq!(pixels.len(), (w * h * 4) as usize);
-    // Exact: the X server's pixels, as castd's screenshot reads them.
-    let (status, png_bytes) = http(socket, "GET", "/screenshot");
-    assert_eq!(status, 200);
-    let mut reader = png::Decoder::new(std::io::Cursor::new(png_bytes))
-        .read_info()
-        .unwrap();
-    let mut rgb = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut rgb).unwrap();
-    assert_eq!((info.width, info.height), (w, h));
-    let channels = info.color_type.samples();
-    let differing = (0..(w * h) as usize)
-        .filter(|&i| {
-            let (b, g, r) = (pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2]);
-            [r, g, b] != rgb[i * channels..i * channels + 3]
-        })
-        .count();
-    assert_eq!(
-        differing, 0,
-        "the copy differs from the screen in {differing} pixels"
-    );
+    let rgb: Vec<u8> = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [p[2], p[1], p[0]])
+        .collect();
+    is_the_screen(socket, (w, h), &rgb);
 
     // A keystroke: video draws only around what changed, and that area is copied again once still.
     for (action, buttons) in [
@@ -963,10 +1106,12 @@ async fn a_local_viewer_gets_exact_pictures(sock: &str, socket: &Path, token: &s
         Reach {
             local: false,
             lossless: true,
+            packed: false,
         },
         Reach {
             local: true,
             lossless: false,
+            packed: false,
         },
     ] {
         let mut other = MediaClient::connect_as(sock, "itest", token, reach)

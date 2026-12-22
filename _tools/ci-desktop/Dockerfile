@@ -27,9 +27,10 @@ RUN apt-get update \
 # NVENC's API headers (ffnvcodec) and the libclang bindgen loads, for intentic-remoted's default `nvenc` feature
 # (cast-core's build.rs binds nvEncodeAPI.h; nothing NVIDIA's is linked, the driver is opened at runtime). Without them
 # ic-check's clippy and tests, netd-check's build and the release's build-remoted.sh all stop in cast-core's build
-# script. A layer of its own so adding it rebuilds nothing above.
+# script. A layer of its own so adding it rebuilds nothing above. NASM with them, for openh264's assembly: its build
+# falls back to plain C without it, several times slower, and only build-remoted.sh says so.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libffmpeg-nvenc-dev libclang-dev \
+    && apt-get install -y --no-install-recommends libffmpeg-nvenc-dev libclang-dev nasm \
     && rm -rf /var/lib/apt/lists/*
 
 # JSIGN, the signer the release uses (WINDOWS_SIGN_TOOL=jsign): Authenticode against Azure Artifact Signing,

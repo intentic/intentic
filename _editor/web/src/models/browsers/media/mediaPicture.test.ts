@@ -8,6 +8,7 @@ import { DOT_CURSOR } from "./cursorCss";
 import { mediaPicture, type MediaPicture } from "./mediaPicture";
 import type { ChannelLike, PeerLike } from "./mediaRtc";
 import type { MediaWorker } from "./mediaWorker";
+import type { Surface } from "./worker/decodeSeams";
 import type { FromWorker, ToWorker } from "./worker/workerWire";
 
 const token = (readOnly: boolean): string => `${btoa(JSON.stringify({ s: `cast-1`, exp: 0, ro: readOnly })).replaceAll(`=`, ``)}.mac`;
@@ -68,11 +69,44 @@ const setup = (now = Date.now(), hz?: number) => {
 
 const hello = { type: `hello`, width: 2000, height: 1200, scale: 2, codec: `avc1.42c033`, readOnly: false } as const;
 
+// A canvas whose drawing can be handed over once, as the browser's own.
+const canvasOf = (offscreen: Surface): HTMLCanvasElement => {
+    let handed = false;
+    return Object.assign(document.createElement(`canvas`), {
+        transferControlToOffscreen: () => {
+            expect(handed).toBe(false);
+            handed = true;
+            return offscreen;
+        },
+    });
+};
+
+it("hands the worker the picture's canvas and the one over a track's video, each once, whenever they come", async () => {
+    const { fake, picture, offer } = setup();
+    const canvases = () => fake.posted.flatMap((message) => (message.type === `canvas` || message.type === `overlay` ? [{ ...message }] : []));
+    // Told apart by their widths.
+    const surface = (width: number): Surface => ({ width, height: 1, getContext: () => null });
+    const [shown, exact, later] = [surface(1), surface(2), surface(3)];
+    picture.attach(canvasOf(shown));
+    offer();
+    await waitFor(() => expect(canvases()).toEqual([{ type: `canvas`, canvas: shown }]));
+    const overlay = canvasOf(exact);
+    picture.attachOverlay(overlay);
+    picture.attachOverlay(overlay);
+    picture.attachOverlay(null);
+    picture.attachOverlay(canvasOf(later));
+    expect(canvases().slice(1)).toEqual([
+        { type: `overlay`, canvas: exact },
+        { type: `overlay`, canvas: undefined },
+        { type: `overlay`, canvas: later },
+    ]);
+});
+
 it("dials castd's path with its token on the sandbox's own base, asking for an exact picture, and takes the hello as the picture", async () => {
     const { fake, picture, offer } = setup();
     offer();
     await waitFor(() => expect(fake.dials()).toHaveLength(1));
-    expect(fake.dials()[0]?.url).toBe(`wss://sandbox.example/system/browser-media/cast-1?token=${encodeURIComponent(token(false))}&lossless=1`);
+    expect(fake.dials()[0]?.url).toBe(`wss://sandbox.example/system/browser-media/cast-1?token=${encodeURIComponent(token(false))}&lossless=1&packed=1`);
     fake.open();
     expect(picture.live.value).toBe(false);
     fake.castd(hello);

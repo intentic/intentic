@@ -3,7 +3,8 @@
 
 use crate::exact::Exact;
 use crate::geometry::Rect;
-use crate::header::{FLAG_CLIP, Header, KIND_LOSSLESS, LEN};
+use crate::header::{FLAG_CLIP, FLAG_CLIPS, Header, KIND_LOSSLESS, KIND_PACKED, KIND_VIDEO, LEN};
+use crate::packed::{self, CopyLink};
 use crate::rate::Viewer;
 use browser_wire::{BrowserMediaServerMessage, MediaAudio, MediaCursor};
 use bytes::Bytes;
@@ -39,19 +40,46 @@ impl Media {
     }
 
     /// The message as a viewer drawing only `clip` of its picture receives it: the `clip` flag, and the rectangle
-    /// ahead of the access unit (browser-wire's MEDIA_CLIP_LEN).
-    pub fn clipped_since(&self, epoch: Instant, clip: Rect) -> Vec<u8> {
+    /// ahead of the access unit (browser-wire's MEDIA_CLIP_LEN); or the `clips` flag, how many, and the rectangles.
+    pub fn clipped_since(&self, epoch: Instant, clip: &Clip) -> Vec<u8> {
         let mut h = self.header;
-        h.flags |= FLAG_CLIP;
         h.capture_ms = ms_since(self.captured, epoch);
-        let mut out = Vec::with_capacity(LEN + CLIP_LEN + self.payload.len());
+        let rects: &[Rect] = match clip {
+            Clip::One(r) => std::slice::from_ref(r),
+            Clip::Several(rects) => rects,
+        };
+        let mut out = Vec::with_capacity(LEN + 1 + CLIP_LEN * rects.len() + self.payload.len());
         out.resize(LEN, 0);
+        h.flags |= match clip {
+            Clip::One(_) => FLAG_CLIP,
+            Clip::Several(_) => {
+                out.push(rects.len() as u8);
+                FLAG_CLIPS
+            }
+        };
         h.write(&mut out);
-        out.extend_from_slice(&rect_bytes(clip));
+        for &r in rects {
+            out.extend_from_slice(&rect_bytes(r));
+        }
         out.extend_from_slice(&self.payload);
         out
     }
 }
+
+/// Where a viewer draws a video message: inside one rectangle (an empty one: nowhere), or inside several (none: nowhere)
+/// for a viewer that said it draws them (`packed`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Clip {
+    One(Rect),
+    Several(Arc<[Rect]>),
+}
+
+/// The most rectangles a `clips` frame is drawn in: enough for a caret, a clock, a hovered row and a spinner at once.
+pub const CLIPS_MAX: usize = 8;
+
+/// The most rectangles a viewer is told a track's frame uncovers: they cost it nothing to clear, and what lies in one
+/// beside the change has to be copied again.
+pub const UNCOVERED_MAX: usize = 48;
 
 /// How many bytes a rectangle takes on the wire (browser-wire's MEDIA_CLIP_LEN).
 pub const CLIP_LEN: usize = browser_wire::MEDIA_CLIP_LEN;
@@ -100,16 +128,64 @@ impl Lossless {
     }
 }
 
+/// Exact copies of tiles of the picture (browser-wire's `packed` kind), as one viewer is sent them.
+pub struct Packed {
+    pub captured: Instant,
+    /// The payload (packed.rs).
+    pub tiles: Vec<u8>,
+}
+
+impl Packed {
+    /// The message for a viewer whose clock started at `epoch` and whose last video frame was `after`.
+    pub fn bytes_since(&self, epoch: Instant, after: u32) -> Vec<u8> {
+        Header {
+            kind: KIND_PACKED,
+            id: after,
+            capture_ms: ms_since(self.captured, epoch),
+            ..Header::default()
+        }
+        .message(&self.tiles)
+    }
+}
+
+/// Where a frame on the video track changed what exact tiles showed (browser-wire's `clips` flag with no picture after
+/// it).
+pub struct Uncovered {
+    pub id: u32,
+    pub captured: Instant,
+    pub rects: Vec<Rect>,
+}
+
+impl Uncovered {
+    /// The message for a viewer whose clock started at `epoch`.
+    pub fn bytes_since(&self, epoch: Instant) -> Vec<u8> {
+        let mut payload = vec![self.rects.len() as u8];
+        payload.extend(self.rects.iter().flat_map(|&r| rect_bytes(r)));
+        Header {
+            kind: KIND_VIDEO,
+            flags: FLAG_CLIPS,
+            id: self.id,
+            capture_ms: ms_since(self.captured, epoch),
+            ..Header::default()
+        }
+        .message(&payload)
+    }
+}
+
 pub enum Out {
     /// A JSON message.
     Text(String),
     /// A `hello`: this viewer's capture clock restarts when it is sent.
     Hello(String),
     Media(Arc<Media>),
-    /// A video message for a viewer that draws only this rectangle of it (`clip`).
-    Clipped(Arc<Media>, Rect),
+    /// A video message for a viewer that draws only this much of it (`clip`, `clips`).
+    Clipped(Arc<Media>, Clip),
     /// An exact copy of part of the picture, drawn after the video frame with this id.
     Lossless(Arc<Lossless>, u32),
+    /// The same, packed for a network.
+    Packed(Packed, u32),
+    /// Which of its exact tiles a viewer on a video track shows no longer, sent before the frame that changed them.
+    Uncovered(Uncovered),
     /// A WebSocket ping carrying the time it was sent, for the round trip.
     Ping(u64),
     /// The socket's close frame, its code and words: the last thing a viewer castd ends is sent (`Client::end`).
@@ -145,6 +221,8 @@ pub struct Joining {
     pub local: bool,
     /// Asked for `clip`ped frames and `lossless` copies.
     pub lossless: bool,
+    /// Asked for `clips` frames and `packed` copies as well.
+    pub packed: bool,
 }
 
 /// A size the viewer's box asks for: CSS pixels and device pixel ratio.
@@ -168,7 +246,12 @@ pub struct Client {
     /// Asked for `clip`ped frames and `lossless` copies (MEDIA_LOSSLESS_QUERY); castd sends them while it is `local`
     /// and its stream is on the socket.
     pub lossless: bool,
-    /// Its stream rides a peer connection now, where no copy goes.
+    /// Draws `clips` frames and `packed` copies (MEDIA_PACKED_QUERY): how it gets an exact picture across a network,
+    /// while its pictures come as messages.
+    pub packed: bool,
+    /// How much of its link packed copies may use (packed.rs).
+    pub copies: Mutex<CopyLink>,
+    /// Its stream rides a peer connection now, where no raw copy goes.
     pub on_peer: AtomicBool,
     /// Its pictures ride that peer's video track (rtc's `Peer::track`), and what the track says of its link: no acks
     /// come, so its bitrate and whether it is behind are the track's congestion control's word.
@@ -216,7 +299,17 @@ impl Client {
 
     /// Whether its frames are `clip`ped to where its picture is not exact, and exact copies go to it.
     pub fn exacting(&self) -> bool {
+        self.takes_raw() || self.takes_packed()
+    }
+
+    /// Whether its exact copies are the pixels themselves: it is on this computer's loopback, and on its socket.
+    pub fn takes_raw(&self) -> bool {
         self.lossless && self.local && !self.on_peer.load(Ordering::Relaxed)
+    }
+
+    /// Whether its exact copies go packed: it is across a network.
+    pub fn takes_packed(&self) -> bool {
+        self.packed && !self.takes_raw()
     }
 
     /// Ends this viewer's socket with `code` and `reason` (cut to what a close frame carries); the first ending holds.
@@ -402,6 +495,11 @@ pub struct Stats {
     /// Exact copies sent (one per viewer each went to), and their pixels' bytes.
     pub lossless: AtomicU64,
     pub lossless_bytes: AtomicU64,
+    /// The same of packed ones, a message each, how long packing took, and the tiles not worth their bytes.
+    pub packed: AtomicU64,
+    pub packed_bytes: AtomicU64,
+    pub pack_us: AtomicU64,
+    pub photo_tiles: AtomicU64,
     pub damage_wait_us: AtomicU64,
     pub send_lat_us: AtomicU64,
 }
@@ -461,6 +559,8 @@ pub struct Hub {
     /// How many pictures the video thread has opened, counted once each is in place (its geometry stored, viewers sent
     /// its hello): a control request waiting for a new size ([`Hub::settled_at`]) looks again at each.
     rebuilds: tokio::sync::watch::Sender<u64>,
+    /// When a viewer last did what the screen is about to answer ([`Hub::note_press`]), in ms since the hub started.
+    pressed_at: AtomicU64,
     /// Where viewers' input goes: the platform's input thread (input.rs), once it started.
     pub input: Mutex<Option<crate::input::Input>>,
     /// A screen size the driving viewer asked for, applied by the video thread: display pixels and the scale.
@@ -530,6 +630,7 @@ impl Hub {
             listeners: crate::wake::Bell::default(),
             stopping: crate::wake::Wake::new().expect("wake pipe"),
             rebuilds: tokio::sync::watch::Sender::new(0),
+            pressed_at: AtomicU64::new(0),
             input: Mutex::new(None),
             resize_req: Mutex::new(None),
             resize_limits: Mutex::new(None),
@@ -643,6 +744,8 @@ impl Hub {
             internal: joining.internal,
             local: joining.local,
             lossless: joining.lossless,
+            packed: joining.packed,
+            copies: Mutex::new(CopyLink::default()),
             on_peer: AtomicBool::new(false),
             track: Mutex::new(None),
             exact: Mutex::new(Exact::default()),
@@ -708,6 +811,19 @@ impl Hub {
         {
             self.request_resize(want);
         }
+    }
+
+    /// Notes a key, a button, a drag or a wheel's turn: input whose answer on the screen somebody waits for, where a
+    /// pointer that only moves mostly changes nothing.
+    pub fn note_press(&self) {
+        self.pressed_at.store(self.now_ms(), Ordering::Relaxed);
+    }
+
+    /// How long exact copies still leave the link to the frame that answers the last press ([`packed::CLEAR`]).
+    pub fn answering(&self) -> Option<Duration> {
+        let pressed = self.pressed_at.load(Ordering::Relaxed);
+        let ago = Duration::from_millis(self.now_ms().saturating_sub(pressed));
+        (pressed > 0 && ago < packed::CLEAR).then(|| packed::CLEAR - ago)
     }
 
     /// A viewer's box asks for `want`. Applied when it drives the window, or nobody does yet.

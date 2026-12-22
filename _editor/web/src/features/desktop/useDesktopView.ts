@@ -106,7 +106,7 @@ export const desktopHands = (
     };
     return {
         onPointer: (action, event, picture) => {
-            // Through the screencast's throttle on either socket, so a 1000 Hz mouse floods neither.
+            // Undefined for a move inside the throttle of the desktop's own socket; castd's takes every move.
             const message = cast.pointerAt(action, event, picture);
             if (message !== undefined && media() !== undefined) {
                 toMedia(mediaPointer(action, event, picture, cast.width.value, cast.height.value));

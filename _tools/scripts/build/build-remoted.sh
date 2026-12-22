@@ -38,12 +38,26 @@ mkdir -p "$OUT"
 command -v cargo >/dev/null 2>&1 || { echo "error: cargo (rustup) is required — https://rustup.rs" >&2; exit 1; }
 need_zigbuild=0
 need_xwin=0
+need_nasm=0
 for target in "$@"; do
   case "$target" in
     linux-*) need_zigbuild=1 ;;
     windows-*) need_xwin=1 ;;
   esac
+  case "$target" in
+    *-x64) need_nasm=1 ;;
+  esac
 done
+# openh264, the software encoder of a computer without a hardware one, has its SIMD in NASM's assembly, and its build
+# goes on in plain C without a word where there is no nasm: releases up to 1.466.0 shipped so (checked 2026-12-22),
+# three to five times slower a picture (cast-core's README has the figures).
+if [ "$need_nasm" = 1 ] && ! command -v nasm >/dev/null 2>&1; then
+  echo "==> installing nasm"
+  { [ "$(id -u)" = 0 ] && command -v apt-get >/dev/null 2>&1 && apt-get update -qq && apt-get install -y -qq --no-install-recommends nasm; } || {
+    echo "error: nasm is required for the x64 builds (openh264's assembly) — install nasm and re-run." >&2
+    exit 1
+  }
+fi
 if [ "$need_zigbuild" = 1 ] && ! command -v cargo-zigbuild >/dev/null 2>&1; then
   echo "==> installing cargo-zigbuild"
   cargo install --locked cargo-zigbuild
@@ -72,8 +86,9 @@ for target in "$@"; do
   rustup target add "$triple" >/dev/null
   echo "==> intentic-remoted for $target ($triple)"
   # This crate's units dropped first, for build-ic.sh's reason: cargo's mtime freshness against a target dir several
-  # checkouts share can call a stale unit current, and this is a binary people's PCs download and run.
-  cargo clean --manifest-path "$MANIFEST" --release --target "$triple" -p intentic-remoted
+  # checkouts share can call a stale unit current, and this is a binary people's PCs download and run. openh264's with
+  # it: cargo does not see a nasm that came or went, so a cached plain C build of it would stay.
+  cargo clean --manifest-path "$MANIFEST" --release --target "$triple" -p intentic-remoted -p openh264-sys2
   case "$runner" in
     # The one thing pkg-config is asked for (nvenc's ffnvcodec) is headers alone, the same for every architecture and
     # linked into nothing, so the build host's copy is the right one even where the target is a cross one (arm64).
@@ -85,6 +100,11 @@ for target in "$@"; do
   src="$TARGET_DIR/${triple}/release/intentic-remoted"
   [ -f "$src" ] || src="${src}.exe"
   [ -f "$src" ] || { echo "error: no intentic-remoted binary at $src after building $target" >&2; exit 1; }
+  # openh264's build script says so where it left its assembly out, and nothing else does.
+  if [[ "$target" == *-x64 ]] && grep -rqs "not using any assembly" "$TARGET_DIR/${triple}/release/build"/openh264-sys2*; then
+    echo "error: openh264 was built without its assembly for $target (its build script's output says why)" >&2
+    exit 1
+  fi
   cp "$src" "$OUT/$name"
   case "$target" in
     windows-*) bash "$(dirname "$0")/sign-windows.sh" "$OUT/$name" ;;

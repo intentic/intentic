@@ -245,10 +245,12 @@ mod tests {
                 let mut asked = 0;
                 bell.wait_until(None, || {
                     asked += 1;
+                    // Looked at before the word goes out, or the flag could be set in between and once be enough.
+                    let set = flag.load(Ordering::SeqCst);
                     if asked == 1 {
                         let _ = waiting_tx.send(());
                     }
-                    flag.load(Ordering::SeqCst)
+                    set
                 });
                 asked
             })

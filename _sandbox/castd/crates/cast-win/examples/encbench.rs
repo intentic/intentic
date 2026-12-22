@@ -5,9 +5,15 @@
 //! that moves pictures through memory is charged for it (`moveCpuMsMean`): `nvenc-bridge` reads the picture back off the
 //! iGPU and uploads it to the NVIDIA GPU (an Optimus laptop's panel), `openh264` reads it back and converts it to I420.
 //! Frames are paced at `--fps` (60), as the pipeline sends them, so the GPU's clocks are what a stream sees.
+//! `reorderDeclared` is what the encoder's own SPS says of reordering, null where it says nothing and a decoder would
+//! hold pictures back (cast-core's sps.rs).
+//!
+//! `--dump DIR` also writes each run's stream twice, for a decoder's bench: `<encoder>-<size>-<scene>-raw.bin` as the
+//! encoder made it and `-sent.bin` as the pipeline sends it (sps.rs), each access unit behind its length in four
+//! little-endian bytes.
 //!
 //! `encbench [--sizes 1920x1080,2560x1440] [--scenes scroll,video,still] [--frames 300] [--kbps 30000] [--ring 12]
-//! [--fps 60] [--only nvenc]`
+//! [--fps 60] [--threads 2] [--only nvenc] [--dump DIR]`
 
 #[cfg(windows)]
 fn main() {
@@ -47,6 +53,7 @@ fn main() {
     let only = arg("--only");
     let ring: usize = arg("--ring").and_then(|s| s.parse().ok()).unwrap_or(12);
     let fps: f64 = arg("--fps").and_then(|s| s.parse().ok()).unwrap_or(60.0);
+    let threads: u32 = arg("--threads").and_then(|s| s.parse().ok()).unwrap_or(2);
 
     let adapters = cast_win::displays::adapters();
     let nvidia = adapters
@@ -90,7 +97,7 @@ fn main() {
                 height: h,
                 fps: 60,
                 preset: String::new(),
-                threads: 2,
+                threads,
                 crf: 24.0,
                 max_kbps: kbps,
             };
@@ -188,6 +195,8 @@ fn main() {
                 let mut next = Instant::now();
                 let (mut wall, mut cpu, mut moved) = (Vec::new(), Vec::new(), Vec::new());
                 let (mut bytes, mut keys) = (0usize, 0usize);
+                let mut reorder = None;
+                let (mut raw, mut sent) = (Vec::new(), Vec::new());
                 for n in 0..frames {
                     let now = Instant::now();
                     if next > now {
@@ -265,6 +274,17 @@ fn main() {
                         cpu_frame = f;
                     }
                     let c2 = cpu_us();
+                    if n == 0 {
+                        reorder = cast_core::sps::declared_reorder(&out);
+                    }
+                    if arg("--dump").is_some() {
+                        let mut as_sent = out.clone();
+                        cast_core::sps::unreordered(&mut as_sent, 0);
+                        for (unit, to) in [(&out, &mut raw), (&as_sent, &mut sent)] {
+                            to.extend_from_slice(&(unit.len() as u32).to_le_bytes());
+                            to.extend_from_slice(unit);
+                        }
+                    }
                     match r {
                         Ok(e) => {
                             if n >= 10 {
@@ -292,6 +312,12 @@ fn main() {
                         .copied()
                         .unwrap_or(f64::NAN)
                 };
+                if let Some(dir) = arg("--dump") {
+                    for (name, stream) in [("raw", &raw), ("sent", &sent)] {
+                        let file = format!("{dir}/{label}-{w}x{h}-{scene}-{name}.bin");
+                        std::fs::write(&file, stream).unwrap_or_else(|e| panic!("{file}: {e}"));
+                    }
+                }
                 let measured = wall.len().max(1) as f64;
                 let r2 = |v: f64| (v * 100.0).round() / 100.0;
                 let _ = &px;
@@ -303,7 +329,7 @@ fn main() {
                         "encodeCpuMs": {"p50": r2(pct(&mut cpu.clone(), 0.5)), "mean": r2(cpu.iter().sum::<f64>() / measured)},
                         "moveCpuMsMean": r2(moved.iter().sum::<f64>() / measured),
                         "kbpsAt60": r2(bytes as f64 * 8.0 / 1000.0 / (measured / 60.0)),
-                        "keyframes": keys,
+                        "keyframes": keys, "reorderDeclared": reorder,
                     })
                 );
             }

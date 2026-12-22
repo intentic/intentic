@@ -278,6 +278,30 @@
           "type": "object"
         },
         {
+          "description": "The `packed` message drawn after the video frame `id` is on the picture (or none of it was left to draw), `held_ms`\nafter it came: what is left of the wait was the link's, and how full castd's exact copies keep that is read from\nit, apart from the frames' `ack`. One for each, in their order.",
+          "properties": {
+            "heldMs": {
+              "format": "double",
+              "type": "number"
+            },
+            "id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "copied",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "heldMs"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The decoder lost the stream: a keyframe, please.",
           "properties": {
             "type": {
@@ -467,6 +491,7 @@
     },
     "flags": {
       "clip": 4,
+      "clips": 8,
       "key": 1,
       "refine": 2
     },
@@ -474,11 +499,13 @@
     "kinds": {
       "audio": 2,
       "lossless": 3,
+      "packed": 4,
       "video": 1
     },
     "listenerHeader": "x-intentic-listener",
     "loopback": "loopback",
     "losslessQuery": "lossless",
+    "packedQuery": "packed",
     "path": "/system/browser-media",
     "rtcChannels": {
       "audio": {

@@ -617,8 +617,9 @@ pub const BROWSER_MEDIA_SOCKET_DIR: &str = "/run/intentic/cast";
 /// `ack` names), `[6..10]` when its content was captured, in milliseconds since the stream's `hello` (u32), `[10..12]`
 /// the stripe's top row in picture pixels (u16), `[12]` the stripe's index and `[13]` how many stripes the picture is cut
 /// into (1 when it is whole), `[14..16]` reserved, zero. Video's payload is one H.264 access unit in Annex B, after the
-/// [`MEDIA_CLIP_LEN`]-byte rectangle its `clip` flag announces; audio's is one Opus packet; `lossless`'s is
-/// [`MEDIA_CLIP_LEN`] bytes of rectangle and then its pixels.
+/// [`MEDIA_CLIP_LEN`]-byte rectangle its `clip` flag announces (or the several its `clips` flag does); audio's is one
+/// Opus packet; `lossless`'s is [`MEDIA_CLIP_LEN`] bytes of rectangle and then its pixels; `packed`'s is one tile after
+/// another.
 pub const MEDIA_HEADER_LEN: usize = 16;
 
 /// What a binary media message carries, its header's byte 0. `lossless` (only to a viewer that asked for it with
@@ -626,14 +627,28 @@ pub const MEDIA_HEADER_LEN: usize = 16;
 /// it received before it has been drawn (the header's id is the last such frame's). Its payload is the rectangle (x, y,
 /// width, height in picture pixels, u16 each) and then width × height pixels, four bytes each in the order B, G, R and
 /// one unused, row after row with no padding: the X server's own pixels, nothing converted.
-pub const MEDIA_KINDS: [(&str, u8); 3] = [("video", 1), ("audio", 2), ("lossless", 3)];
+///
+/// `packed` (only to a viewer that asked for it with [`MEDIA_PACKED_QUERY`], 2026-12-22): the same for a viewer across a
+/// network, as tiles small enough for its link. Its payload is one tile after another to its end: the tile's rectangle
+/// ([`MEDIA_CLIP_LEN`] bytes), the length of its PNG (u32) and the PNG, 8-bit RGB with no colour profile, whose pixels
+/// are the screen's. It is drawn after the frame its id names, as `lossless` is; where a later frame was drawn over part
+/// of a tile while the tile was still being decoded, that part of the tile is left out. The viewer answers each such
+/// message with `copied`.
+pub const MEDIA_KINDS: [(&str, u8); 4] =
+    [("video", 1), ("audio", 2), ("lossless", 3), ("packed", 4)];
 
 /// Bits of a video message's byte 1. `key`: an IDR a decoder can start from. `refine`: a sharpening pass over content
 /// that has gone still (castd's paint-over), drawn like any frame and never a sign of motion. `clip` (only to a viewer
 /// that asked for `lossless`): the payload starts with a rectangle (x, y, width, height in picture pixels, u16 each), and
 /// only that part of the decoded picture is drawn, since the rest of the viewer's picture is already exact; an empty one
-/// means decode it and draw nothing. A frame without it is drawn whole.
-pub const MEDIA_FLAGS: [(&str, u8); 3] = [("key", 1), ("refine", 2), ("clip", 4)];
+/// means decode it and draw nothing. A frame without it is drawn whole. `clips` (only to a viewer that asked for
+/// `packed`), instead of `clip`: the payload starts with a count (u8) and that many rectangles, and the picture is drawn
+/// inside each; none means draw nothing. Two small changes far apart (a caret and a clock) are then two small rectangles,
+/// not one that draws the exact picture between them over with a lossy one. While the pictures ride a video track, such a
+/// message comes on `media` with nothing after its rectangles: the frame with its id, sent on the track, changed the
+/// picture there, so the exact tiles the viewer laid over its `<video>` go from there (`packed` ones still come on
+/// `media`). It may be acted on at once: the video under a tile is whole at any moment.
+pub const MEDIA_FLAGS: [(&str, u8); 4] = [("key", 1), ("refine", 2), ("clip", 4), ("clips", 8)];
 
 /// How many bytes the rectangle that starts a `clip`ped video message's payload, and a `lossless` message's, takes: x,
 /// y, width and height, u16 big-endian each.
@@ -644,6 +659,12 @@ pub const MEDIA_CLIP_LEN: usize = 8;
 /// castd on this computer's own loopback ([`MEDIA_LISTENER_HEADER`]), where an exact copy of what changed costs nothing
 /// the link would notice.
 pub const MEDIA_LOSSLESS_QUERY: &str = "lossless";
+
+/// The query parameter a viewer adds beside [`MEDIA_LOSSLESS_QUERY`] (`packed=1`) to say it also draws `clips` frames and
+/// `packed` tiles, and answers each `packed` message with `copied`: how a viewer across a network gets an exact picture,
+/// wherever its pictures come as messages (the socket, or a peer's `media` channel; not its video track, whose pictures
+/// the browser shows itself). castd sends none of it to a viewer that did not ask.
+pub const MEDIA_PACKED_QUERY: &str = "packed";
 
 /// The request header netd sets on a media socket's upgrade it relays from the sandbox's loopback port, valued
 /// [`MEDIA_LOOPBACK`]: the browser that dialled runs on the computer the sandbox runs on. netd strips it from every
@@ -915,6 +936,14 @@ pub enum BrowserMediaClientMessage {
         #[ts(optional)]
         decode_ms: Option<f64>,
     },
+    /// The `packed` message drawn after the video frame `id` is on the picture (or none of it was left to draw), `held_ms`
+    /// after it came: what is left of the wait was the link's, and how full castd's exact copies keep that is read from
+    /// it, apart from the frames' `ack`. One for each, in their order.
+    #[serde(rename_all = "camelCase")]
+    Copied {
+        id: u32,
+        held_ms: f64,
+    },
     /// The decoder lost the stream: a keyframe, please.
     Keyframe,
     /// The viewer's picture box in CSS px and its device pixel ratio: the size the window's screen is asked to take,
@@ -1085,6 +1114,7 @@ mod tests {
                 "flags": MEDIA_FLAGS.iter().map(|(name, bit)| (name.to_string(), serde_json::json!(bit))).collect::<serde_json::Map<_, _>>(),
                 "clipLen": MEDIA_CLIP_LEN,
                 "losslessQuery": MEDIA_LOSSLESS_QUERY,
+                "packedQuery": MEDIA_PACKED_QUERY,
                 "listenerHeader": MEDIA_LISTENER_HEADER,
                 "loopback": MEDIA_LOOPBACK,
                 "rtcChannels": RTC_CHANNELS.iter().map(|(label, ordered, retransmits)| (label.to_string(), serde_json::json!({"ordered": ordered, "maxRetransmits": retransmits}))).collect::<serde_json::Map<_, _>>(),
@@ -1378,6 +1408,15 @@ mod tests {
             BrowserMediaClientMessage::Ack {
                 id: 7,
                 decode_ms: Some(1.5)
+            }
+        );
+        let copied: BrowserMediaClientMessage =
+            serde_json::from_str(r#"{"type":"copied","id":7,"heldMs":2.25}"#).unwrap();
+        assert_eq!(
+            copied,
+            BrowserMediaClientMessage::Copied {
+                id: 7,
+                held_ms: 2.25
             }
         );
         assert_eq!(

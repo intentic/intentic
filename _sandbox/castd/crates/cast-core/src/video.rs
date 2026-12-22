@@ -12,12 +12,15 @@ use crate::exact;
 use crate::frame::{Frame, FrameFormat};
 use crate::geometry::{Band, Rect};
 use crate::header::{FLAG_KEY, FLAG_REFINE, Header, KIND_VIDEO};
-use crate::hub::{Client, Hub, Lossless, Media, Out};
+use crate::hub::{
+    CLIPS_MAX, Client, Clip, Hub, Lossless, Media, Out, Packed, UNCOVERED_MAX, Uncovered,
+};
+use crate::packed;
 use crate::rate::{self, RateCtl};
 use crate::wake::wait_any;
 use bytes::Bytes;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -40,7 +43,8 @@ pub struct VideoConfig {
     pub local_crf: f32,
     pub local_max_kbps: u32,
     pub local_fps: u32,
-    /// Exact copies (exact.rs) for local viewers that ask, once the screen has been still this long.
+    /// Exact copies (exact.rs) for the viewers that ask: a local one's once the screen has been still for
+    /// `lossless_delay`, one's across a network packed (packed.rs).
     pub lossless: bool,
     pub lossless_delay: Duration,
     pub coalesce: Duration,
@@ -70,9 +74,9 @@ struct Job {
     band: Option<Band>,
     /// Per-macroblock change map for this capture (None: analyse everything).
     mb_dirty: Option<Arc<Vec<u8>>>,
-    /// The part of the picture whose content changed in this capture (not what a refinement sharpens): what an exact
-    /// viewer's picture stops being exact in.
-    changed: Option<Rect>,
+    /// The blocks whose content changed in this capture (not those a refinement sharpens): what an exact viewer's
+    /// picture stops being exact in.
+    changed: Option<Vec<u8>>,
     captured_at: Instant,
 }
 
@@ -84,11 +88,143 @@ struct ExactCopy {
     captured_at: Instant,
 }
 
+/// Tiles of the picture, read by the capture thread once they were still, for the encode thread to pack and send in
+/// order with the frames before them.
+struct PackJob {
+    tiles: Vec<Rect>,
+    /// What `pixels` (BGRX) are of: the box around the tiles.
+    within: Rect,
+    pixels: Vec<u8>,
+    captured_at: Instant,
+}
+
+/// What the capture and encode threads tell each other besides the pictures they pass.
+struct Told {
+    /// Set by the encode thread when a still run's encoder could sharpen further (`VideoEncoder::sharper`), cleared by
+    /// the capture thread as it sends the top-off.
+    sharper: AtomicBool,
+    packing: Packing,
+}
+
+/// How packed copies are getting on.
+struct Packing {
+    /// A [`PackJob`] is on its way or being packed: the next waits for what it brings (its tiles exact, the window it
+    /// took, what a pixel packs to).
+    busy: AtomicBool,
+    /// What the last tiles packed to, smoothed: bits a pixel, f32 bits.
+    bpp: AtomicU32,
+}
+
+/// What a pixel is taken to pack to before any has been.
+const BPP_GUESS: f32 = 3.0;
+
+impl Packing {
+    fn new() -> Packing {
+        Packing {
+            busy: AtomicBool::new(false),
+            bpp: AtomicU32::new(BPP_GUESS.to_bits()),
+        }
+    }
+
+    /// Bytes that `px` pixels are expected to pack to.
+    fn bytes(&self, px: u64) -> f64 {
+        px as f64 * f64::from(f32::from_bits(self.bpp.load(Ordering::Relaxed))) / 8.0
+    }
+
+    fn note(&self, px: u64, bytes: usize) {
+        if px > 0 {
+            let now = bytes as f32 * 8.0 / px as f32;
+            let was = f32::from_bits(self.bpp.load(Ordering::Relaxed));
+            let bpp = (was + (now - was) * 0.3).clamp(0.25, 24.0);
+            self.bpp.store(bpp.to_bits(), Ordering::Relaxed);
+        }
+    }
+}
+
 /// What the capture thread hands the encode thread, in order.
 enum Work {
     Frame(Job),
     Copy(ExactCopy),
+    Pack(PackJob),
 }
+
+/// A picture the encode thread is done with: its buffer, on its way back to the capture thread.
+struct Done {
+    idx: usize,
+    buf: Box<Frame>,
+    /// When the encoder came free, and how long it had held this picture (None: no stripe of it was encoded).
+    at: Instant,
+    took: Option<Duration>,
+}
+
+/// When the encoder will want its next picture. The capture waits for that moment rather than for a free buffer: with
+/// an encoder slower than the frame rate, a picture taken as soon as a buffer was free then waited behind the one being
+/// encoded for a whole encode, and reached the viewer two encodes old. Taken so that it is ready as the encoder comes
+/// free, it is one encode old, and the frame rate stays the encoder's.
+#[derive(Default)]
+struct Encoder {
+    /// The pictures handed over and not come back.
+    held: u32,
+    /// When it started on the first of them.
+    started: Option<Instant>,
+    /// How long a picture takes it, and how long the capture takes to grab and convert one: smoothed, but never under
+    /// the last. Too long costs at most a capture's time of the encoder standing idle; too short, a picture that waits.
+    encode: Pace,
+    capture: Pace,
+}
+
+#[derive(Default)]
+struct Pace {
+    smoothed: f64,
+    last: f64,
+}
+
+impl Pace {
+    fn note(&mut self, took: Duration) {
+        self.last = took.as_secs_f64();
+        self.smoothed = if self.smoothed == 0.0 {
+            self.last
+        } else {
+            self.smoothed + (self.last - self.smoothed) * 0.2
+        };
+    }
+
+    fn expected(&self) -> f64 {
+        self.smoothed.max(self.last)
+    }
+}
+
+impl Encoder {
+    /// How long until the next capture should start; None: now.
+    fn wait(&self, now: Instant) -> Option<Duration> {
+        let started = self.started?;
+        let wanted = started
+            + Duration::from_secs_f64((self.encode.expected() - self.capture.expected()).max(0.0));
+        // Past the time it was expected to take, or with a second picture already waiting: until it comes back.
+        if self.held > 1 || now >= wanted {
+            return (self.held > 1).then_some(RETURN_WAIT);
+        }
+        Some(wanted - now)
+    }
+
+    fn sent(&mut self, at: Instant, capture: Duration) {
+        self.capture.note(capture);
+        self.held += 1;
+        self.started.get_or_insert(at);
+    }
+
+    fn done(&mut self, d: &Done) {
+        if let Some(took) = d.took {
+            self.encode.note(took);
+        }
+        self.held = self.held.saturating_sub(1);
+        self.started = (self.held > 0).then_some(d.at);
+    }
+}
+
+/// How long the capture waits for a picture to come back before it looks around again (a stop, a resize).
+const RETURN_WAIT: Duration = Duration::from_millis(50);
+
 fn union(a: Option<Band>, b: Band) -> Band {
     match a {
         None => b,
@@ -105,11 +241,9 @@ struct Pipeline {
     /// The frames the capture fills and the encoders read.
     format: FrameFormat,
     job_tx: mpsc::SyncSender<Work>,
-    ret_rx: mpsc::Receiver<(usize, Box<Frame>)>,
+    ret_rx: mpsc::Receiver<Done>,
     encode: std::thread::JoinHandle<()>,
-    /// Set by the encode thread when a still run's encoder could sharpen further (`VideoEncoder::sharper`), cleared by
-    /// the capture thread as it sends the top-off.
-    sharper: Arc<AtomicBool>,
+    told: Arc<Told>,
 }
 
 /// The running pipeline: its capture thread, which owns the encode thread. Dropping it leaves the pipeline running
@@ -160,7 +294,7 @@ pub fn spawn(
                     job_tx,
                     ret_rx,
                     encode,
-                    sharper,
+                    told,
                 } = p;
                 let ended = capture_loop(
                     cap.as_mut(),
@@ -169,7 +303,7 @@ pub fn spawn(
                     hub.clone(),
                     job_tx,
                     ret_rx,
-                    sharper,
+                    told,
                 );
                 let failed = match ended {
                     Err(_) if hub.is_stopped() => None,
@@ -237,8 +371,9 @@ fn build(
         cfg.threads
     );
 
-    let (job_tx, job_rx) = mpsc::sync_channel::<Work>(1);
-    let (ret_tx, ret_rx) = mpsc::channel::<(usize, Box<Frame>)>();
+    // The two buffers bound the pictures waiting in it: a copy among them does not hold the capture up.
+    let (job_tx, job_rx) = mpsc::sync_channel::<Work>(4);
+    let (ret_tx, ret_rx) = mpsc::channel::<Done>();
     // A hardware encoder is one engine: stripes would only spend its sessions (a GeForce allows a few at once).
     let hardware = cfg.encoder.primary.hardware();
     let layout = stripe_layout(h, if hardware { 1 } else { cfg.stripes });
@@ -325,11 +460,14 @@ fn build(
         paintover_crf: cfg.paintover_crf,
         local_crf: cfg.local_crf,
     };
-    let sharper = Arc::new(AtomicBool::new(false));
-    let sharper2 = sharper.clone();
+    let told = Arc::new(Told {
+        sharper: AtomicBool::new(false),
+        packing: Packing::new(),
+    });
+    let told2 = told.clone();
     let encode = std::thread::Builder::new()
         .name("encode".into())
-        .spawn(move || encode_loop(stripes, job_rx, ret_tx, hub2, quality, sharper2))
+        .spawn(move || encode_loop(stripes, job_rx, ret_tx, hub2, quality, told2))
         .map_err(|e| e.to_string())?;
     // New geometry (and a keyframe) for viewers already connected; nobody at startup.
     hub.restart_clients();
@@ -340,7 +478,7 @@ fn build(
         job_tx,
         ret_rx,
         encode,
-        sharper,
+        told,
     })
 }
 
@@ -460,12 +598,15 @@ const RECOVERY_KEYFRAME_GAP: Duration = Duration::from_secs(1);
 struct Refiner {
     epoch: Instant,
     changed_ms: Vec<u32>,
+    /// How many times in a row each block changed, each within [`packed::STILL`] of the last.
+    hot: Vec<u8>,
     pending: Vec<bool>,
     last_refine: Instant,
     cols: usize,
 }
 
 const REFINE_STILL_MS: u32 = 300;
+const STILL_MS: u32 = packed::STILL.as_millis() as u32;
 const REFINE_EVERY: Duration = Duration::from_millis(250);
 
 /// How long after the last still picture another burst goes over what still pictures sharpened, while an encoder says
@@ -489,6 +630,7 @@ impl Refiner {
         Refiner {
             epoch: Instant::now(),
             changed_ms: vec![0; blocks],
+            hot: vec![0; blocks],
             pending: vec![false; blocks],
             last_refine: Instant::now(),
             cols,
@@ -501,6 +643,12 @@ impl Refiner {
         let now = self.now();
         for (i, &d) in dirty.iter().enumerate() {
             if d != 0 {
+                let again = now.saturating_sub(self.changed_ms[i]) < STILL_MS;
+                self.hot[i] = if again {
+                    self.hot[i].saturating_add(1)
+                } else {
+                    0
+                };
                 self.pending[i] = true;
                 self.changed_ms[i] = now;
             }
@@ -510,6 +658,29 @@ impl Refiner {
         let now = self.now();
         self.pending.fill(true);
         self.changed_ms.fill(now);
+        // The whole picture anew: no change of a letter's size.
+        self.hot.fill(u8::MAX);
+    }
+    /// Takes out of `due` (the blocks some viewer lacks an exact copy of) those that are not to be copied yet: what is
+    /// not still, unless `small` says the copy of so many blocks is nothing and none of them keeps changing. How long
+    /// until the next one is still, where any was taken out.
+    fn still(&self, due: &mut [u8], small: impl Fn(usize) -> bool) -> Option<Duration> {
+        let now = self.now();
+        let moved = |i: usize| now.saturating_sub(self.changed_ms[i]);
+        let fresh = (0..due.len())
+            .filter(|&i| due[i] != 0 && moved(i) < STILL_MS)
+            .count();
+        let small = small(fresh);
+        let mut next: Option<u32> = None;
+        for i in 0..due.len() {
+            if due[i] == 0 || moved(i) >= STILL_MS || (small && self.hot[i] <= packed::HOT) {
+                continue;
+            }
+            due[i] = 0;
+            let left = STILL_MS - moved(i);
+            next = Some(next.map_or(left, |n| n.min(left)));
+        }
+        next.map(|ms| Duration::from_millis(u64::from(ms)))
     }
     fn clear_all(&mut self) {
         self.pending.fill(false);
@@ -643,7 +814,7 @@ const LOSSLESS_MAX_RTT_MS: f64 = 20.0;
 
 /// Whether `c` takes exact copies now: it draws them, its picture has started, it keeps up, and its link is local.
 fn takes_copies(c: &Client) -> bool {
-    c.exacting()
+    c.takes_raw()
         && c.started.load(Ordering::Relaxed)
         && !c.skipping.load(Ordering::Relaxed)
         && c.rtt_ms() <= LOSSLESS_MAX_RTT_MS
@@ -654,7 +825,7 @@ fn lossy_area(clients: &[Arc<Client>]) -> Option<Rect> {
     clients
         .iter()
         .filter(|c| takes_copies(c))
-        .filter_map(|c| c.exact.lock().lossy)
+        .filter_map(|c| c.exact.lock().lossy())
         .reduce(exact::union)
 }
 
@@ -671,14 +842,156 @@ fn send_copy(hub: &Hub, copy: ExactCopy) {
             continue;
         }
         let mut st = c.exact.lock();
-        if !exact::wants_copy(&st, copy.rect) {
+        if !st.wants(copy.rect) {
             continue;
         }
         c.send(Out::Lossless(shared.clone(), st.last_id));
-        exact::copied(&mut st, copy.rect);
+        st.copied(copy.rect);
         hub.stats.lossless.fetch_add(1, Ordering::Relaxed);
         hub.stats.lossless_bytes.fetch_add(bytes, Ordering::Relaxed);
     }
+}
+
+/// Whether `c` takes packed copies now: its picture has started, and it keeps up.
+fn takes_packs(c: &Client) -> bool {
+    c.takes_packed() && c.started.load(Ordering::Relaxed) && !c.skipping.load(Ordering::Relaxed)
+}
+
+/// Whether every viewer's picture is exact in every block marked in `map`, so that sharpening them shows nobody
+/// anything.
+fn exact_for_all(clients: &[Arc<Client>], map: &[u8]) -> bool {
+    clients
+        .iter()
+        .all(|c| c.exacting() && c.exact.lock().exact_in(map))
+}
+
+/// What packed copies ask of the capture thread now.
+#[derive(Default)]
+struct PackPlan {
+    tiles: Vec<Rect>,
+    /// When to look again, with nothing to copy yet.
+    again: Option<Duration>,
+}
+
+/// The tiles to copy now for the viewers across a network: what some of them lacks an exact copy of and has been still,
+/// or is small enough to copy at once, as much of it as the narrowest of their links has room for.
+fn plan_packs(
+    clients: &[Arc<Client>],
+    refiner: &Refiner,
+    packing: &Packing,
+    target_kbps: f64,
+    size: (u32, u32),
+    answering: Option<Duration>,
+) -> PackPlan {
+    // The next copy waits for the last one's news, and wakes the loop as it brings it.
+    if packing.busy.load(Ordering::Relaxed) {
+        return PackPlan::default();
+    }
+    let now = Instant::now();
+    let mut due = vec![0u8; refiner.pending.len()];
+    let mut room: Option<usize> = None;
+    let mut full = false;
+    for c in clients.iter().filter(|c| takes_packs(c)) {
+        let st = c.exact.lock();
+        if !st.wants_copy() {
+            continue;
+        }
+        let left = c.copies.lock().room(target_kbps, now);
+        if left == 0 {
+            // Its next answer wakes the loop; one that never comes is given up after a while.
+            full = true;
+            continue;
+        }
+        st.add_due(&mut due);
+        room = Some(room.map_or(left, |r| r.min(left)));
+    }
+    let again = full.then_some(packed::LOST);
+    let Some(room) = room else {
+        return PackPlan {
+            again,
+            ..PackPlan::default()
+        };
+    };
+    let block = u64::from(exact::BLOCK * exact::BLOCK);
+    let small_bytes = target_kbps * packed::SMALL_MS / 8.0;
+    let still = refiner.still(&mut due, |blocks| {
+        packing.bytes(blocks as u64 * block) <= small_bytes
+    });
+    if let Some(left) = answering {
+        let blocks = due.iter().filter(|&&d| d != 0).count();
+        if packing.bytes(blocks as u64 * block) > small_bytes {
+            return PackPlan {
+                again: [still, again, Some(left)].into_iter().flatten().min(),
+                ..PackPlan::default()
+            };
+        }
+    }
+    let px = (room as f64 / packing.bytes(1).max(f64::MIN_POSITIVE)) as u64;
+    PackPlan {
+        tiles: packed::tiles(&due, refiner.cols, size.0, size.1, px),
+        again: [still, again].into_iter().flatten().min(),
+    }
+}
+
+/// Packs the tiles and sends each viewer across a network those it lacks an exact copy of, drawn after the last frame it
+/// was sent. A tile not worth its bytes stays video's.
+fn send_packs(hub: &Hub, packing: &Packing, job: PackJob) {
+    let t0 = Instant::now();
+    let (mut px, mut bytes) = (0, 0);
+    let mut worth = Vec::new();
+    let mut photos = Vec::new();
+    for tile in job.tiles {
+        match packed::png(&job.pixels, job.within, tile) {
+            Ok(png) => {
+                px += u64::from(tile.w) * u64::from(tile.h);
+                bytes += png.len();
+                if packed::worth(tile, png.len()) {
+                    worth.push((tile, png));
+                } else {
+                    photos.push(tile);
+                }
+            }
+            Err(e) => {
+                log::warn!("a tile of {tile:?} was not packed: {e}");
+                photos.push(tile);
+            }
+        }
+    }
+    packing.note(px, bytes);
+    let add = |to: &std::sync::atomic::AtomicU64, n: u64| to.fetch_add(n, Ordering::Relaxed);
+    add(&hub.stats.pack_us, t0.elapsed().as_micros() as u64);
+    add(&hub.stats.photo_tiles, photos.len() as u64);
+    let target_kbps = f64::from(hub.target_kbps.load(Ordering::Relaxed));
+    for c in hub.video_clients().iter().filter(|c| takes_packs(c)) {
+        let mut st = c.exact.lock();
+        for &tile in &photos {
+            st.left(tile);
+        }
+        let lacks: Vec<_> = worth.iter().filter(|(tile, _)| st.wants(*tile)).collect();
+        if lacks.is_empty() {
+            continue;
+        }
+        for (tile, _) in &lacks {
+            st.copied(*tile);
+        }
+        let tiles = packed::payload(lacks.into_iter());
+        let (now, after) = (Instant::now(), st.last_id);
+        add(&hub.stats.packed, 1);
+        add(&hub.stats.packed_bytes, tiles.len() as u64);
+        c.copies.lock().sent(after, tiles.len(), now);
+        // The frames behind it wait for it on the link: that much of their delay is no queue of the bitrate's making.
+        c.delay.lock().sent(tiles.len(), target_kbps, now);
+        c.send(Out::Packed(
+            Packed {
+                captured: job.captured_at,
+                tiles,
+            },
+            after,
+        ));
+    }
+    packing.busy.store(false, Ordering::Relaxed);
+    // What it packed to, and what is still lossy, are what the next one is chosen by.
+    hub.wake();
 }
 
 /// Notes the damage the capture has taken for /wait, whether or not anyone is watching.
@@ -696,8 +1009,8 @@ fn capture_loop(
     cfg: VideoConfig,
     hub: Arc<Hub>,
     job_tx: mpsc::SyncSender<Work>,
-    ret_rx: mpsc::Receiver<(usize, Box<Frame>)>,
-    sharper: Arc<AtomicBool>,
+    ret_rx: mpsc::Receiver<Done>,
+    told: Arc<Told>,
 ) -> Result<(), String> {
     let area = cap.area();
     let (w, h) = (area.w as usize, area.h as usize);
@@ -732,6 +1045,7 @@ fn capture_loop(
     let mut full_next = true;
     let mut refiner = Refiner::new(w.div_ceil(16) * h.div_ceil(16), w.div_ceil(16));
     let mut fresh = FreshContent::new();
+    let mut encoder = Encoder::default();
     // Since when the flow has held the capture back (a track's keyframe waits at most TRACK_HOLD_MAX).
     let mut held_since: Option<Instant> = None;
     let mut step = Step::new();
@@ -779,8 +1093,9 @@ fn capture_loop(
                 let _ = tx.send(shot.clone());
             }
         }
-        while let Ok((i, b)) = ret_rx.try_recv() {
-            pool[i] = Some(b);
+        while let Ok(d) = ret_rx.try_recv() {
+            encoder.done(&d);
+            pool[d.idx] = Some(d.buf);
         }
         step.enter("clients");
         let clients = hub.video_clients();
@@ -860,7 +1175,7 @@ fn capture_loop(
         if let Some((map, at)) = &top_off
             && at.elapsed() >= TOP_OFF_EVERY
         {
-            if sharper.swap(false, Ordering::Relaxed) {
+            if told.sharper.swap(false, Ordering::Relaxed) {
                 refiner.mark_due(map);
                 if paintover_left == 0 {
                     paintover_left = cfg.paintover_burst;
@@ -900,6 +1215,36 @@ fn capture_loop(
                 continue;
             }
         }
+        // The same for viewers across a network, block by block and as their links allow. A paint-over goes first, unless
+        // the flow holds it back: a viewer that froze as it steered kept every other one's copies back with it.
+        let sharpening = paintover_due && held_since.is_none();
+        let packs = if cfg.lossless && !damaged && !want_key && !sharpening {
+            step.enter("copies");
+            let target_kbps = f64::from(hub.target_kbps.load(Ordering::Relaxed));
+            plan_packs(
+                &clients,
+                &refiner,
+                &told.packing,
+                target_kbps,
+                (w as u32, h as u32),
+                hub.answering(),
+            )
+        } else {
+            PackPlan::default()
+        };
+        if let Some(within) = packs.tiles.iter().copied().reduce(exact::union) {
+            let job = PackJob {
+                pixels: cap.region(within)?,
+                tiles: packs.tiles,
+                within,
+                captured_at: Instant::now(),
+            };
+            told.packing.busy.store(true, Ordering::Relaxed);
+            if job_tx.send(Work::Pack(job)).is_err() {
+                return Err("encoder gone".into());
+            }
+            continue;
+        }
         if !damaged && !want_key && !paintover_due {
             // Nothing to capture: until the screen changes, the hub wakes this thread (a join, an ack, a keyframe asked
             // for, a frame the encode thread sent leaving a picture lossy, a round trip letting a viewer take exact
@@ -913,6 +1258,9 @@ fn capture_loop(
             if lossy.is_some() || copy_pace.unproven() {
                 let quiet = last_motion.elapsed().min(last_copy.elapsed());
                 at(copy_pace.wait().saturating_sub(quiet));
+            }
+            if let Some(left) = packs.again {
+                at(left);
             }
             if let Some((_, since)) = &top_off {
                 at(TOP_OFF_EVERY.saturating_sub(since.elapsed()));
@@ -968,16 +1316,21 @@ fn capture_loop(
             continue;
         }
         held_since = None;
-        // Need a free buffer (the encoder may still hold the other).
-        step.enter("buffer");
-        if pool[next_idx].is_none() {
-            match ret_rx.recv_timeout(Duration::from_millis(50)) {
-                Ok((i, b)) => pool[i] = Some(b),
-                Err(_) => continue,
+        // The picture is taken as the encoder is about to want it, into the buffer it does not hold.
+        step.enter("encoder");
+        let wait_for = encoder
+            .wait(Instant::now())
+            .or_else(|| pool[next_idx].is_none().then_some(RETURN_WAIT));
+        if let Some(left) = wait_for {
+            match ret_rx.recv_timeout(left.min(RETURN_WAIT)) {
+                Ok(d) => {
+                    encoder.done(&d);
+                    pool[d.idx] = Some(d.buf);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err("encoder gone".into()),
             }
-            if pool[next_idx].is_none() {
-                continue;
-            }
+            continue;
         }
 
         step.enter("grab");
@@ -1008,24 +1361,23 @@ fn capture_loop(
             // Damage was empty after all.
             continue;
         }
-        // What this capture changed, for the exact viewers' clips: the changed blocks' box, else the damaged rows.
-        let changed = band.map(|b| {
-            mb_dirty
-                .as_ref()
-                .and_then(|m| exact::bounding_box(m, w.div_ceil(16), w as u32, h as u32))
-                .unwrap_or(Rect {
-                    x: 0,
-                    y: b.y0,
-                    w: w as u32,
-                    h: b.y1.saturating_sub(b.y0),
-                })
+        // What this capture changed, for the exact viewers' clips: the changed blocks, else the damaged rows.
+        let changed = band.map(|b| match &mb_dirty {
+            Some(m) => m.clone(),
+            None => {
+                let mut rows = vec![0; refiner.pending.len()];
+                let (from, to) = (b.y0 as usize / 16, (b.y1 as usize).div_ceil(16));
+                rows[from * refiner.cols..to * refiner.cols].fill(1);
+                rows
+            }
         });
-        // Sharpen only what was sent at motion quality; nothing pending, nothing to send.
+        // Sharpen only what was sent at motion quality; nothing pending, or all of it exact by now, nothing to send.
         let paint_map = if paintover_due && !is_motion && !want_key {
             match refiner.pending_map() {
-                Some(m) => Some(m),
-                None => {
+                Some(m) if !exact_for_all(&clients, &m.0) => Some(m),
+                _ => {
                     paintover_left = 0;
+                    refiner.clear_all();
                     continue;
                 }
             }
@@ -1075,7 +1427,9 @@ fn capture_loop(
             refine = if want_key || fresh_frame {
                 None
             } else {
-                refiner.due()
+                refiner
+                    .due()
+                    .filter(|(map, _)| !exact_for_all(&clients, map))
             };
             refine.is_some()
         } else if paintover_due {
@@ -1140,6 +1494,8 @@ fn capture_loop(
         };
         last_capture = t0;
         next_idx = 1 - idx;
+        let handed = Instant::now();
+        encoder.sent(handed, handed - t0);
         if job_tx
             .send(Work::Frame(Job {
                 buf,
@@ -1549,6 +1905,9 @@ fn stripe_worker(
         }
         let res = match r {
             Ok(e) => {
+                if e.keyframe {
+                    crate::sps::unreordered(&mut out, HDR);
+                }
                 let size = is_motion.then(|| MotionSize {
                     bits: (out.len() - HDR) * 8,
                     changed,
@@ -1581,10 +1940,10 @@ struct Quality {
 fn encode_loop(
     stripes_in: Vec<Stripe>,
     rx: mpsc::Receiver<Work>,
-    ret: mpsc::Sender<(usize, Box<Frame>)>,
+    ret: mpsc::Sender<Done>,
     hub: Arc<Hub>,
     quality: Quality,
-    sharper: Arc<AtomicBool>,
+    told: Arc<Told>,
 ) {
     let epoch = Instant::now();
     let mut frame_id: u32 = 0;
@@ -1607,17 +1966,19 @@ fn encode_loop(
             (tx, h)
         })
         .collect();
-    let whole = Rect {
-        x: 0,
-        y: 0,
-        w: hub.width.load(Ordering::Relaxed),
-        h: hub.height.load(Ordering::Relaxed),
-    };
+    let size = (
+        hub.width.load(Ordering::Relaxed),
+        hub.height.load(Ordering::Relaxed),
+    );
     while let Ok(work) = rx.recv() {
         let job = match work {
             Work::Frame(job) => job,
             Work::Copy(copy) => {
                 send_copy(&hub, copy);
+                continue;
+            }
+            Work::Pack(job) => {
+                send_packs(&hub, &told.packing, job);
                 continue;
             }
         };
@@ -1633,7 +1994,12 @@ fn encode_loop(
             })
             .collect();
         if !selected.iter().any(|&x| x) {
-            let _ = ret.send((job.idx, job.buf));
+            let _ = ret.send(Done {
+                idx: job.idx,
+                buf: job.buf,
+                at: Instant::now(),
+                took: None,
+            });
             continue;
         }
         let target = hub.target_kbps.load(Ordering::Relaxed);
@@ -1686,9 +2052,14 @@ fn encode_loop(
             }
         }
         if more {
-            sharper.store(true, Ordering::Relaxed);
+            told.sharper.store(true, Ordering::Relaxed);
         }
-        let _ = ret.send((job.idx, job.buf));
+        let _ = ret.send(Done {
+            idx: job.idx,
+            buf: job.buf,
+            at: Instant::now(),
+            took: Some(t0.elapsed()),
+        });
         for (y, h, touched) in stripes.iter_mut() {
             if job.paintover_final {
                 *touched = false;
@@ -1798,10 +2169,58 @@ fn encode_loop(
             if c.exacting() {
                 // Drawn only where this viewer's picture is not exact (exact.rs); what it changes is lossy until the
                 // next exact copy.
-                let clip =
-                    exact::frame_clip(&mut c.exact.lock(), frame_id, starting, job.changed, whole);
+                let mut st = c.exact.lock();
+                if starting {
+                    st.start(size.0, size.1);
+                    c.copies.lock().reset();
+                }
+                if c.on_track().is_some() {
+                    // Its browser draws every frame whole; it hears which exact tiles over it the frame takes away. A
+                    // stream that starts over takes them all.
+                    let rects = if starting {
+                        st.last_id = frame_id;
+                        vec![Rect {
+                            x: 0,
+                            y: 0,
+                            w: size.0,
+                            h: size.1,
+                        }]
+                    } else {
+                        st.uncovered(frame_id, job.changed.as_deref(), UNCOVERED_MAX)
+                    };
+                    drop(st);
+                    if !rects.is_empty() {
+                        c.send(Out::Uncovered(Uncovered {
+                            id: frame_id,
+                            captured: job.captured_at,
+                            rects,
+                        }));
+                    }
+                    for m in &msgs {
+                        c.send(Out::Media(m.clone()));
+                    }
+                    clipped = true;
+                    continue;
+                }
+                let did = exact::FrameBlocks {
+                    changed: job.changed.as_deref(),
+                    coded: job.mb_dirty.as_deref().map(Vec::as_slice),
+                };
+                let clip = if c.packed {
+                    Clip::Several(st.frame(frame_id, did, CLIPS_MAX).into())
+                } else {
+                    let nowhere = Rect {
+                        x: 0,
+                        y: 0,
+                        w: 0,
+                        h: 0,
+                    };
+                    let one = st.frame(frame_id, did, 1);
+                    Clip::One(one.first().copied().unwrap_or(nowhere))
+                };
+                drop(st);
                 for m in &msgs {
-                    c.send(Out::Clipped(m.clone(), clip));
+                    c.send(Out::Clipped(m.clone(), clip.clone()));
                 }
                 clipped = true;
             } else {
@@ -1823,6 +2242,67 @@ fn encode_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_picture_is_taken_so_that_it_is_ready_as_the_encoder_comes_free() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let came = |at: Instant, took: u64| Done {
+            idx: 0,
+            buf: Box::new(Frame::cpu(FrameFormat::Bgra, 16, 16).unwrap()),
+            at,
+            took: Some(ms(took)),
+        };
+        let mut e = Encoder::default();
+        assert_eq!(e.wait(t0), None, "an idle encoder is handed a picture now");
+        e.sent(t0, ms(5));
+        // Nothing encoded yet, so nothing is known: the second picture is taken at once, as before.
+        assert_eq!(e.wait(t0), None);
+        e.done(&came(t0 + ms(40), 40));
+        assert_eq!(e.wait(t0 + ms(40)), None);
+        // It takes 40 ms, a capture 5: the next is taken 35 ms on.
+        e.sent(t0 + ms(50), ms(5));
+        assert_eq!(e.wait(t0 + ms(50)), Some(ms(35)));
+        assert_eq!(e.wait(t0 + ms(80)), Some(ms(5)));
+        assert_eq!(e.wait(t0 + ms(85)), None);
+        // With that one waiting behind the first, the next waits for a buffer.
+        e.sent(t0 + ms(86), ms(1));
+        assert_eq!(e.wait(t0 + ms(86)), Some(RETURN_WAIT));
+        // The first took longer than expected: the one behind it started as it came out, and will take as long.
+        e.done(&came(t0 + ms(110), 60));
+        let left = e.wait(t0 + ms(110)).unwrap().as_secs_f64() * 1000.0;
+        assert!((54.0..56.5).contains(&left), "{left}");
+    }
+
+    #[test]
+    fn a_block_is_copied_once_still_or_at_once_when_little_changed_and_seldom() {
+        let mut r = Refiner::new(8, 4);
+        r.epoch = Instant::now() - Duration::from_secs(10);
+        let mark = |r: &mut Refiner, at: usize| {
+            let mut map = vec![0u8; 8];
+            map[at] = 1;
+            r.mark(&map);
+        };
+        mark(&mut r, 2);
+        // Blocks 0 and 1 have been still for ten seconds; 2 just changed.
+        let mut due = vec![1, 1, 1, 0, 0, 0, 0, 0];
+        let left = r.still(&mut due, |fresh| fresh == 0).unwrap();
+        assert_eq!(due, [1, 1, 0, 0, 0, 0, 0, 0]);
+        assert!(left <= packed::STILL && left > Duration::from_millis(100));
+        let mut due = vec![1, 1, 1, 0, 0, 0, 0, 0];
+        assert_eq!(r.still(&mut due, |fresh| fresh == 1), None);
+        assert_eq!(due, [1, 1, 1, 0, 0, 0, 0, 0]);
+        // One that keeps changing waits however small it is.
+        for _ in 0..=packed::HOT {
+            mark(&mut r, 2);
+        }
+        assert!(r.still(&mut due, |_| true).is_some());
+        assert_eq!(due, [1, 1, 0, 0, 0, 0, 0, 0]);
+        // A keyframe redraws everything, which no copy of a letter's size covers.
+        r.mark_all();
+        assert!(r.still(&mut due, |_| true).is_some());
+        assert_eq!(due, [0; 8]);
+    }
 
     #[test]
     fn a_track_keyframe_is_what_its_link_carries_in_a_fifth_of_a_second() {

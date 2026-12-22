@@ -56,6 +56,8 @@ export interface MediaPicture {
     readonly attach: (canvas: HTMLCanvasElement | null) => void;
     // The `<video>` the track's pictures are shown in, where the view asked for the track.
     readonly attachVideo: (video: VideoLike | null) => void;
+    // A canvas over that `<video>`, of the same size and place: the exact pixels of what has gone still.
+    readonly attachOverlay: (canvas: HTMLCanvasElement | null) => void;
     readonly requestSize: (width: number, height: number) => void;
     readonly setVisible: (visible: boolean) => void;
     // The tab the picture shows (window and page); `switching` when the person picked it.
@@ -342,6 +344,7 @@ export const mediaPicture = (options: MediaPictureOptions): MediaPicture => {
 
     return {
         ...state.refs,
+        ...parts.view,
         tracked: video.track.live,
         attachVideo: video.track.attach,
         sound,
@@ -353,21 +356,18 @@ export const mediaPicture = (options: MediaPictureOptions): MediaPicture => {
         attach: (canvas) => {
             stage = canvas ?? stage;
             size.moved();
-            parts.attach(canvas);
+            parts.attach(`canvas`, canvas);
         },
         requestSize: size.measured,
         setVisible: (on) => {
             seen.set(on);
             sound.shown(on && state.refs.pictured.value);
         },
-        showPage: (key, switching) => parts.post({ type: `page`, key, switching }),
-        fronted: (key) => parts.post({ type: `fronted`, key }),
         showStats: (on) => {
             parts.post({ type: `stats`, on });
             video.showStats(on);
         },
         edgeColour: state.edge,
-        sampleEdge: edgeSampler(() => parts.post({ type: `edge` })),
         gesture: () => {
             clipboard.gesture();
             sound.gesture();
@@ -457,11 +457,12 @@ const peerPath = (
 
 const NO_WORKER = `This browser cannot decode the picture off its main thread (no OffscreenCanvas or VideoDecoder).`;
 
-// The decode worker, started at the first offer, and the canvas handed to it: an element's drawing can be handed to a
-// worker once, so each canvas element is transferred the first time it comes and let go of when it goes.
+// The decode worker, started at the first offer, and the canvases handed to it, the picture's and the one over a track's
+// `<video>`: an element's drawing can be handed to a worker once, so each canvas element is transferred the first time it
+// comes and let go of when it goes.
 const workerParts = (start: () => MediaWorker | undefined, listen: (message: FromWorker) => void) => {
     let worker: MediaWorker | undefined;
-    let canvas: HTMLCanvasElement | undefined;
+    const canvases = new Map<`canvas` | `overlay`, HTMLCanvasElement>();
     const transferred = new WeakSet<HTMLCanvasElement>();
     // Messages for a worker that could not start go nowhere, and it says it failed, so the window's own socket's picture
     // takes over at once rather than once no hello came in GIVE_UP_MS.
@@ -471,12 +472,13 @@ const workerParts = (start: () => MediaWorker | undefined, listen: (message: Fro
         terminate: () => undefined,
     };
     const handOver = (at: MediaWorker): void => {
-        if (canvas === undefined || transferred.has(canvas) || at === fallback) {
-            return;
+        for (const [type, canvas] of canvases) {
+            if (!transferred.has(canvas) && at !== fallback) {
+                transferred.add(canvas);
+                const offscreen = canvas.transferControlToOffscreen();
+                at.post({ type, canvas: offscreen }, [offscreen]);
+            }
         }
-        transferred.add(canvas);
-        const offscreen = canvas.transferControlToOffscreen();
-        at.post({ type: `canvas`, canvas: offscreen }, [offscreen]);
     };
     const get = (): MediaWorker => {
         if (worker === undefined) {
@@ -486,16 +488,28 @@ const workerParts = (start: () => MediaWorker | undefined, listen: (message: Fro
         }
         return worker;
     };
+    const post = (message: Parameters<MediaWorker[`post`]>[0], transfer?: Transferable[]): void => worker?.post(message, transfer);
+    const attach = (type: `canvas` | `overlay`, element: HTMLCanvasElement | null): void => {
+        if (element === null) {
+            canvases.delete(type);
+            post({ type, canvas: undefined });
+            return;
+        }
+        canvases.set(type, element);
+        if (worker !== undefined) {
+            handOver(worker);
+        }
+    };
     return {
         worker: get,
-        post: (message: Parameters<MediaWorker[`post`]>[0], transfer?: Transferable[]): void => worker?.post(message, transfer),
-        attach: (element: HTMLCanvasElement | null): void => {
-            canvas = element ?? undefined;
-            if (element === null) {
-                worker?.post({ type: `canvas`, canvas: undefined });
-            } else if (worker !== undefined) {
-                handOver(worker);
-            }
+        post,
+        attach,
+        // What the view says that is the worker's alone to act on.
+        view: {
+            attachOverlay: (canvas: HTMLCanvasElement | null): void => attach(`overlay`, canvas),
+            showPage: (key: string, switching: boolean): void => post({ type: `page`, key, switching }),
+            fronted: (key: string): void => post({ type: `fronted`, key }),
+            sampleEdge: edgeSampler(() => post({ type: `edge` })),
         },
         terminate: (): void => worker?.terminate(),
     };

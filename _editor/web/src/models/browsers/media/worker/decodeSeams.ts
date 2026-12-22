@@ -27,8 +27,15 @@ export interface PixelsLike {
     readonly data: Uint8ClampedArray;
 }
 
-/** Anything the worker draws: a picture source, one of its own canvases, a decoded frame. */
-export type Drawable = CanvasImageSource | Surface | FrameLike;
+/** An unpacked tile of castd's exact pixels: an ImageBitmap, as far as it is drawn and let go of. */
+export interface BitmapLike {
+    readonly width: number;
+    readonly height: number;
+    close(): void;
+}
+
+/** Anything the worker draws: a picture source, one of its own canvases, a decoded frame, an unpacked tile. */
+export type Drawable = CanvasImageSource | Surface | FrameLike | BitmapLike;
 
 /** A 2D context, as far as the worker draws with one. Methods, so either canvas's own context is one. */
 export interface Painter {
@@ -36,6 +43,7 @@ export interface Painter {
     drawImage(image: Drawable, dx: number, dy: number, dw: number, dh: number): void;
     drawImage(image: Drawable, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void;
     putImageData(pixels: PixelsLike, dx: number, dy: number): void;
+    clearRect(x: number, y: number, width: number, height: number): void;
 }
 
 /** An encoded chunk, as far as the worker's decoders are handed one. */
@@ -86,6 +94,8 @@ export interface DecodeSeams {
     readonly bgrxFrame: (pixels: Uint8Array<ArrayBuffer>, width: number, height: number) => FrameLike;
     // The same pixels turned to RGBA, for a browser that makes no such VideoFrame.
     readonly imageData: (rgba: Uint8ClampedArray<ArrayBuffer>, width: number, height: number) => PixelsLike;
+    // A PNG's own pixels, no colour of them converted.
+    readonly bitmap: (png: Uint8Array<ArrayBuffer>) => Promise<BitmapLike>;
     // A canvas of the worker's own (what a tab switch draws the live picture onto behind its still).
     readonly surface: (width: number, height: number) => Surface | undefined;
     // A copy of what a canvas shows now, for the tabs' last pictures.

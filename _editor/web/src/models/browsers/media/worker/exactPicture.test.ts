@@ -41,20 +41,26 @@ const recorder = () => {
     const painter: Painter = {
         drawImage: (image: Drawable, ...at: number[]) => drawn.push({ image, at }),
         putImageData: (image: PixelsLike, ...at: number[]) => drawn.push({ image, at }),
+        clearRect: () => undefined,
     };
     return { drawn, painter };
 };
 
 const stripe: FrameLike = { timestamp: 1, displayWidth: WIDTH, displayHeight: HEIGHT, close: () => undefined };
 
-it("draws an unclipped stripe whole at its top row, a clipped one only inside its clip, and a missed one not at all", () => {
+it("draws an unclipped stripe whole at its top row, a clipped one only inside its clips, and a missed one not at all", () => {
     const { drawn, painter } = recorder();
-    stripePainter({ frame: stripe, top: TOP, captureMs: 0 })?.(painter);
-    stripePainter({ frame: stripe, top: TOP, captureMs: 0, clip: { x: 10, y: 150, width: 30, height: 100 } })?.(painter);
-    expect(stripePainter({ frame: stripe, top: TOP, captureMs: 0, clip: { x: 0, y: 0, width: 0, height: 0 } })).toBeUndefined();
+    const whole = { frame: stripe, id: 1, top: TOP, captureMs: 0 };
+    const above = { x: 0, y: 0, width: 50, height: 50 };
+    const corner = { x: 980, y: 290, width: 40, height: 40 };
+    stripePainter(whole)?.(painter);
+    stripePainter({ ...whole, clip: [{ x: 10, y: 150, width: 30, height: 100 }, above, corner] })?.(painter);
+    expect(stripePainter({ ...whole, clip: [{ x: 0, y: 0, width: 0, height: 0 }, above] })).toBeUndefined();
+    expect(stripePainter({ ...whole, clip: [] })).toBeUndefined();
     expect(drawn).toEqual([
         { image: stripe, at: [0, 200] },
         { image: stripe, at: [10, 0, 30, 50, 10, 200, 30, 50] },
+        { image: stripe, at: [980, 90, 20, 10, 980, 290, 20, 10] },
     ]);
 });
 

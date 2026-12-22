@@ -1,11 +1,12 @@
-import type { DecodeSeams, FrameLike, Painter } from "./decodeSeams";
+import type { BitmapLike, DecodeSeams, FrameLike, Painter } from "./decodeSeams";
 import type { ExactCopy, PictureRect } from "../mediaHeader";
 import type { DecodedStripe } from "./stripeVideo";
 
-// AN EXACT PICTURE, FOR A VIEWER ON CASTD'S OWN COMPUTER. A media socket that asked for one (MEDIA_LOSSLESS_QUERY) and
-// reaches castd on the loopback gets each video frame clipped to the part of its picture that is not exact yet, and,
-// once the screen is still, castd's exact pixels of that part. A clipped frame's stripes are each drawn only where
-// they meet the clip; an exact copy is drawn as castd read it off its screen.
+// AN EXACT PICTURE. A media socket that asked for one (MEDIA_LOSSLESS_QUERY, MEDIA_PACKED_QUERY) gets each video frame
+// clipped to the parts of its picture that are not exact yet, and, once a part of the screen is still, castd's exact
+// pixels of it: as they are where the viewer runs on castd's own computer, packed across a network (packedTiles.ts). A
+// clipped frame's stripes are each drawn only where they meet a clip; an exact copy is drawn as castd read it off its
+// screen.
 
 /** Where a stripe meets a clip: the rows and columns to copy, at (sx, sy) in the stripe and (dx, dy) in the picture. */
 export interface StripePart {
@@ -33,17 +34,21 @@ export const stripePart = (clip: PictureRect, top: number, width: number, height
 };
 
 /**
- * What draws a decoded stripe: all of it at its top row, or where castd clipped its frame only the part inside the
- * clip, at the same place. Undefined when the clip misses the stripe, which then changes nothing on the canvas.
+ * What draws a decoded stripe: all of it at its top row, or where castd clipped its frame only the parts inside the
+ * clips, at the same place. Undefined when every clip misses the stripe, which then changes nothing on the canvas.
  */
 export const stripePainter = ({ frame, top, clip }: DecodedStripe): ((painter: Painter) => void) | undefined => {
     if (clip === undefined) {
         return (painter) => painter.drawImage(frame, 0, top);
     }
-    const part = stripePart(clip, top, frame.displayWidth, frame.displayHeight);
-    return part === undefined
+    const parts = clip.flatMap((rect) => stripePart(rect, top, frame.displayWidth, frame.displayHeight) ?? []);
+    return parts.length === 0
         ? undefined
-        : (painter) => painter.drawImage(frame, part.sx, part.sy, part.width, part.height, part.dx, part.dy, part.width, part.height);
+        : (painter) => {
+              for (const { sx, sy, dx, dy, width, height } of parts) {
+                  painter.drawImage(frame, sx, sy, width, height, dx, dy, width, height);
+              }
+          };
 };
 
 /** castd's pixels (B, G, R, unused) as an ImageData's (R, G, B, A), every one opaque. */
@@ -82,3 +87,22 @@ export const paintExact = (painter: Painter, copy: ExactCopy, seams: Pick<Decode
     }
     painter.putImageData(seams.imageData(bgrxToRgba(copy.pixels), width, height), x, y);
 };
+
+/** Draws an unpacked tile that sits at `at` in the picture, only inside `parts` of the picture. */
+export const paintTile = (painter: Painter, tile: BitmapLike, at: PictureRect, parts: readonly PictureRect[]): void => {
+    for (const { x, y, width, height } of parts) {
+        painter.drawImage(tile, x - at.x, y - at.y, width, height, x, y, width, height);
+    }
+};
+
+/** What draws castd's exact pixels, raw and as tiles, on the painter `on` answers; nothing while it answers none. */
+export const exactPainters = (on: () => Painter | undefined, seams: Pick<DecodeSeams, `bgrxFrame` | `imageData`>) => ({
+    exact: (copy: ExactCopy): void => {
+        const painter = on();
+        return painter === undefined ? undefined : paintExact(painter, copy, seams);
+    },
+    tile: (tile: BitmapLike, at: PictureRect, parts: readonly PictureRect[]): void => {
+        const painter = on();
+        return painter === undefined ? undefined : paintTile(painter, tile, at, parts);
+    },
+});

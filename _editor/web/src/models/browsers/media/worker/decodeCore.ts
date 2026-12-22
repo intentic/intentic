@@ -1,10 +1,12 @@
 import type { DecodeSeams, Surface } from "./decodeSeams";
 import { captureClock, type MediaStats, statsBook } from "../frameBook";
-import { mediaPayload, readExactCopy, readMediaHeader, readVideo } from "../mediaHeader";
+import { mediaPayload, type PictureRect, readExactCopy, readMediaHeader, readPackedTiles, readVideo } from "../mediaHeader";
 import { type MediaHello, readMediaText } from "../mediaMessages";
+import { type ExactOverlay, exactOverlay } from "./exactOverlay";
+import { type PackedTiles, packedTiles } from "./packedTiles";
 import { type PictureCanvas, pictureCanvas } from "./pictureCanvas";
 import { soundDecode } from "./soundDecode";
-import { type StripeVideo, stripeVideo } from "./stripeVideo";
+import { type DecodedStripe, type StripeVideo, stripeVideo } from "./stripeVideo";
 import { workerSocket } from "./workerSocket";
 import type { ToWorker } from "./workerWire";
 
@@ -12,8 +14,10 @@ import type { ToWorker } from "./workerWire";
 // one stripe of one frame (stripeVideo.ts), decoded and drawn at its top row on the canvas the page transferred
 // (pictureCanvas.ts), and acked with its decode time, since castd steers its bitrate on acks; sound is decoded and
 // posted straight to the audio thread (soundDecode.ts). The page hears only what it acts on (workerWire.ts). The socket
-// asks for an exact picture, which castd sends only to a viewer on its own computer: a clipped frame is drawn only
-// inside its clip, and castd's exact copy of a rectangle once every frame sent before it is drawn (exactPicture.ts).
+// asks for an exact picture: a clipped frame is drawn only inside its clips, and castd's exact pixels of what has gone
+// still once every frame sent before them is drawn (exactPicture.ts), packed where castd is across a network
+// (packedTiles.ts). While the pictures ride the peer's video track, the page's `<video>` shows them and those tiles lie
+// over it (exactOverlay.ts).
 //
 // The stream arrives on one of two carriers, the socket or the page's peer connection (mediaRtc.ts), and castd says
 // `hello` on whichever it moves the stream onto: pictures and sound count only from the carrier of the latest hello,
@@ -49,6 +53,9 @@ const attachCanvas = (canvas: PictureCanvas, video: StripeVideo, surface: Surfac
     }
 };
 
+// All that a stripe drawn whole covers.
+const stripeRect = ({ top, frame }: DecodedStripe): PictureRect => ({ x: 0, y: top, width: frame.displayWidth, height: frame.displayHeight });
+
 // What a stream reads into: the decoders, the canvas, the clocks and the socket's round trip.
 interface StreamParts {
     readonly now: () => number;
@@ -57,6 +64,10 @@ interface StreamParts {
     readonly video: ReturnType<typeof stripeVideo>;
     readonly sound: ReturnType<typeof soundDecode>;
     readonly canvas: ReturnType<typeof pictureCanvas>;
+    readonly packed: PackedTiles;
+    readonly overlay: ExactOverlay;
+    // The same tiles, laid over a track's pictures: nothing this worker draws comes before them.
+    readonly laid: PackedTiles;
     readonly pong: (t: number) => void;
 }
 
@@ -84,6 +95,9 @@ const streamReader = (parts: StreamParts) => {
                 hello = message;
                 parts.clock.hello();
                 // A fresh stream: its frame ids, stripes and decoders start over, and its first keyframe follows.
+                parts.packed.drop();
+                parts.laid.drop();
+                parts.overlay.start(message.track === true ? { width: message.width, height: message.height } : undefined);
                 parts.video.start(message.codec);
                 parts.sound.start(message.audio);
                 parts.canvas.start(message.width, message.height);
@@ -100,7 +114,12 @@ const streamReader = (parts: StreamParts) => {
             const bytes = new Uint8Array(data);
             const header = readMediaHeader(bytes);
             parts.stats.bytes(parts.now(), bytes.byteLength);
-            if (header?.kind === `video`) {
+            if (header?.kind === `video` && parts.overlay.on()) {
+                // Its picture is on the track: this says where that one takes the tiles away.
+                const { clip = [] } = readVideo(header, bytes);
+                parts.overlay.uncover(clip);
+                parts.laid.drew(header.id, clip);
+            } else if (header?.kind === `video`) {
                 parts.clock.arrived(header.captureMs);
                 const { unit, clip } = readVideo(header, bytes);
                 parts.video.push(header, unit, clip);
@@ -112,6 +131,29 @@ const streamReader = (parts: StreamParts) => {
                 if (copy !== undefined) {
                     parts.video.after(header.id, () => parts.canvas.exact(copy));
                 }
+            } else if (header?.kind === `packed`) {
+                (parts.overlay.on() ? parts.laid : parts.packed).push(header.id, readPackedTiles(bytes));
+            }
+        },
+    };
+};
+
+// The round trip, measured with a ping of the worker's own that also keeps the socket alive, and the stats overlay's
+// readout: pinged more often while that is shown, when `postStats` is also called every so often.
+const readout = (seams: Pick<DecodeSeams, `every`>, ping: () => void, postStats: () => void) => {
+    // allow(product-polling): protocol keepalive and the round trip it measures
+    let stopPing = seams.every(PING_HIDDEN_MS, ping);
+    let stopStats: (() => void) | undefined;
+    return {
+        show: (on: boolean): void => {
+            stopStats?.();
+            // allow(product-polling): the stats overlay's readout, only while it is shown
+            stopStats = on ? seams.every(STATS_MS, postStats) : undefined;
+            stopPing();
+            // allow(product-polling): protocol keepalive and the round trip it measures
+            stopPing = seams.every(on ? PING_SHOWN_MS : PING_HIDDEN_MS, ping);
+            if (on) {
+                postStats();
             }
         },
     };
@@ -122,8 +164,19 @@ export const decodeCore = (seams: DecodeSeams): DecodeCore => {
     const stats = statsBook();
     const canvas = pictureCanvas(seams, (captureMs) => stats.drawn(seams.now(), clock.age(captureMs, (socket.rttMs() ?? 0) / 2)));
     const sound = soundDecode(seams);
-    const video = stripeVideo(seams, { draw: canvas.draw, send: (message) => socket.send(message), decoded: (ms) => stats.decoded(seams.now(), ms) });
-    const stream = streamReader({ now: seams.now, clock, stats, video, sound, canvas, pong: (t) => socket.pong(t) });
+    const video = stripeVideo(seams, {
+        draw: (stripe) => {
+            packed.drew(stripe.id, stripe.clip ?? [stripeRect(stripe)]);
+            canvas.draw(stripe);
+        },
+        send: (message) => socket.send(message),
+        decoded: (ms) => stats.decoded(seams.now(), ms),
+    });
+    const copied = (id: number, heldMs: number): void => socket.send({ type: `copied`, id, heldMs });
+    const packed = packedTiles(seams, video, { draw: canvas.tile, copied });
+    const overlay = exactOverlay();
+    const laid = packedTiles(seams, { after: (_id, run) => run() }, { draw: overlay.tile, copied });
+    const stream = streamReader({ now: seams.now, clock, stats, video, sound, canvas, packed, overlay, laid, pong: (t) => socket.pong(t) });
     const socket = workerSocket(seams, { text: (data) => stream.text(data, `socket`), binary: (data) => stream.binary(data, `socket`) });
 
     const postStats = (): void =>
@@ -145,26 +198,16 @@ export const decodeCore = (seams: DecodeSeams): DecodeCore => {
         video.sweep();
         canvas.tabs.tick();
     });
-    // allow(product-polling): protocol keepalive and the round trip it measures
-    let stopPing = seams.every(PING_HIDDEN_MS, socket.ping);
-    let stopStats: (() => void) | undefined;
-    const showStats = (on: boolean): void => {
-        stopStats?.();
-        // allow(product-polling): the stats overlay's readout, only while it is shown
-        stopStats = on ? seams.every(STATS_MS, postStats) : undefined;
-        stopPing();
-        // allow(product-polling): protocol keepalive and the round trip it measures
-        stopPing = seams.every(on ? PING_SHOWN_MS : PING_HIDDEN_MS, socket.ping);
-        if (on) {
-            postStats();
-        }
-    };
+    const statsReadout = readout(seams, socket.ping, postStats);
 
     const reset = (): void => {
         canvas.reset();
         socket.hangup();
         stream.reset();
         stats.reset();
+        packed.drop();
+        laid.drop();
+        overlay.start(undefined);
         video.close();
         sound.close();
     };
@@ -178,10 +221,17 @@ export const decodeCore = (seams: DecodeSeams): DecodeCore => {
         // The page's keepalive is answered on this thread's clock, so its round trip is measured here.
         send: (message) => (message.message.type === `ping` ? socket.ping() : socket.send(message.message)),
         canvas: (message) => attachCanvas(canvas, video, message.canvas),
+        overlay: (message) => {
+            overlay.attach(message.canvas);
+            // Tiles drawn before it came are on no canvas: the stream starts over, and castd sends them again.
+            if (message.canvas !== undefined && overlay.on()) {
+                socket.send({ type: `keyframe` });
+            }
+        },
         audio: (message) => sound.port(message.port),
         page: (message) => canvas.tabs.show(message.key, message.switching),
         fronted: (message) => canvas.tabs.fronted(message.key, clock.castdNow()),
-        stats: (message) => showStats(message.on),
+        stats: (message) => statsReadout.show(message.on),
         edge: () => seams.post({ type: `edge`, colour: canvas.edge() }),
         reset,
         peer: (message) => socket.peer(message.open),

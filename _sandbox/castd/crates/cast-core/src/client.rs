@@ -2,7 +2,7 @@
 //! Unix socket (`connect`), or any byte stream a server answers on (`over`).
 
 use crate::geometry::Rect;
-use crate::header::{FLAG_CLIP, Header, KIND_LOSSLESS, KIND_VIDEO};
+use crate::header::{FLAG_CLIP, FLAG_CLIPS, Header, KIND_LOSSLESS, KIND_PACKED, KIND_VIDEO};
 use browser_wire::{BrowserMediaClientMessage, BrowserMediaServerMessage};
 use futures_util::{SinkExt, StreamExt};
 use std::time::{Duration, Instant};
@@ -28,13 +28,16 @@ pub struct MediaClient<S = Socket> {
 pub enum Received {
     Json(BrowserMediaServerMessage),
     /// A video, audio or lossless message: its header, payload size, and when it arrived; for a `clip`ped frame or a
-    /// lossless copy, the rectangle its payload starts with, and for a lossless copy its BGRX pixels.
+    /// lossless copy, the rectangle its payload starts with, and for a lossless copy its BGRX pixels. For a `clips`
+    /// frame, its rectangles; for a packed copy, its tiles, each with its PNG.
     Media {
         header: Header,
         len: usize,
         at: Instant,
         rect: Option<Rect>,
         pixels: Option<Vec<u8>>,
+        clips: Option<Vec<Rect>>,
+        tiles: Vec<(Rect, Vec<u8>)>,
     },
 }
 
@@ -101,12 +104,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> MediaClient<S> {
         token: &str,
         reach: crate::media::Reach,
     ) -> Result<MediaClient<S>, String> {
-        let lossless = if reach.lossless {
-            format!("&{}=1", browser_wire::MEDIA_LOSSLESS_QUERY)
-        } else {
-            String::new()
-        };
-        let url = format!("ws://castd{path}/{session}?token={token}{lossless}");
+        let asks: String = [
+            (reach.lossless, browser_wire::MEDIA_LOSSLESS_QUERY),
+            (reach.packed, browser_wire::MEDIA_PACKED_QUERY),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, name)| format!("&{name}=1"))
+        .collect();
+        let url = format!("ws://castd{path}/{session}?token={token}{asks}");
         let mut req = url.into_client_request().map_err(|e| e.to_string())?;
         if reach.local {
             req.headers_mut().insert(
@@ -158,12 +164,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin> MediaClient<S> {
                     let pixels = (header.kind == KIND_LOSSLESS)
                         .then(|| payload.get(crate::hub::CLIP_LEN..).map(<[u8]>::to_vec))
                         .flatten();
+                    let clips = (header.kind == KIND_VIDEO && header.flags & FLAG_CLIPS != 0)
+                        .then(|| {
+                            let count = usize::from(*payload.first()?);
+                            (0..count)
+                                .map(|i| rect_of(payload.get(1 + i * crate::hub::CLIP_LEN..)?))
+                                .collect()
+                        })
+                        .flatten();
+                    let tiles = if header.kind == KIND_PACKED {
+                        crate::packed::read_payload(payload)
+                    } else {
+                        Vec::new()
+                    };
                     return Some(Received::Media {
                         header,
                         len: payload.len(),
                         at,
                         rect: framed.then(|| rect_of(payload)).flatten(),
                         pixels,
+                        clips,
+                        tiles,
                     });
                 }
                 Message::Close(_) => return None,

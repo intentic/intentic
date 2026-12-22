@@ -25,12 +25,14 @@ pub mod mp4;
 pub mod nvenc;
 #[cfg(feature = "openh264")]
 pub mod openh264;
+pub mod packed;
 #[cfg(all(feature = "pulse-source", target_os = "linux"))]
 pub mod pulse;
 pub mod rate;
 pub mod record;
 pub mod rtc;
 pub mod server;
+pub mod sps;
 pub mod token;
 #[cfg(all(feature = "vaapi", target_os = "linux"))]
 pub mod vaapi;

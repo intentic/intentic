@@ -1,7 +1,7 @@
 // The part every live picture shares (the agent's browser, the sandbox's desktop, a sign-in window): it pauses the
-// stream while nobody can see it, throttles pointer moves to one display frame, asks a size at once for a one-step
-// change and once a drag holds still, only when it changes, asks a fresh stream when its decoder loses this one, and
-// says so when the browser cannot decode video. Each case reads what went on the wire.
+// stream while nobody can see it, throttles pointer moves on its own socket to one display frame, asks a size at once
+// for a one-step change and once a drag holds still, only when it changes, asks a fresh stream when its decoder loses
+// this one, and says so when the browser cannot decode video. Each case reads what went on the wire.
 import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { effectScope, type EffectScope, ref } from "vue";

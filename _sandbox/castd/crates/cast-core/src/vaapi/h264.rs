@@ -3,6 +3,8 @@
 //! say) and no bitstream restriction, which is what tells a decoder that nothing is reordered, so it shows each picture
 //! as it arrives. Also the level, from the picture's size and rate.
 
+use crate::sps::{Bits, nal, put_unreordered};
+
 /// The stream's shape, which the SPS, the PPS and the driver's parameter buffers all say the same way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stream {
@@ -53,74 +55,6 @@ pub fn level_for(width: u32, height: u32, fps: u32) -> u8 {
         .iter()
         .find(|(_, max_fs, max_mbps)| fs <= *max_fs && mbps <= *max_mbps)
         .map_or(62, |(l, _, _)| *l)
-}
-
-/// Bits, most significant first.
-#[derive(Default)]
-pub struct Bits {
-    bytes: Vec<u8>,
-    bit: u32,
-}
-
-impl Bits {
-    pub fn u(&mut self, n: u32, v: u32) {
-        for i in (0..n).rev() {
-            if self.bit == 0 {
-                self.bytes.push(0);
-            }
-            if (v >> i) & 1 == 1 {
-                *self.bytes.last_mut().expect("a byte") |= 0x80 >> self.bit;
-            }
-            self.bit = (self.bit + 1) % 8;
-        }
-    }
-
-    pub fn flag(&mut self, b: bool) {
-        self.u(1, b as u32);
-    }
-
-    /// Unsigned Exp-Golomb.
-    pub fn ue(&mut self, v: u32) {
-        let v = u64::from(v) + 1;
-        let len = 64 - v.leading_zeros();
-        self.u(len - 1, 0);
-        for i in (0..len).rev() {
-            self.u(1, ((v >> i) & 1) as u32);
-        }
-    }
-
-    /// Signed Exp-Golomb.
-    pub fn se(&mut self, v: i32) {
-        self.ue(if v > 0 {
-            2 * v as u32 - 1
-        } else {
-            (-2 * v) as u32
-        });
-    }
-
-    /// The RBSP's stop bit and the zeros to the byte boundary.
-    pub fn trailing(mut self) -> Vec<u8> {
-        self.u(1, 1);
-        while self.bit != 0 {
-            self.u(1, 0);
-        }
-        self.bytes
-    }
-}
-
-/// One NAL unit, Annex B: a 4-byte start code, the header, and the RBSP with emulation prevention bytes.
-pub fn nal(nal_ref_idc: u8, nal_type: u8, rbsp: &[u8]) -> Vec<u8> {
-    let mut out = vec![0, 0, 0, 1, (nal_ref_idc << 5) | nal_type];
-    let mut zeros = 0;
-    for &b in rbsp {
-        if zeros >= 2 && b <= 3 {
-            out.push(3);
-            zeros = 0;
-        }
-        out.push(b);
-        zeros = if b == 0 { zeros + 1 } else { 0 };
-    }
-    out
 }
 
 /// The sequence parameter set, Annex B.
@@ -176,14 +110,7 @@ pub fn sps(s: &Stream) -> Vec<u8> {
     b.flag(false); // nal_hrd_parameters_present_flag
     b.flag(false); // vcl_hrd_parameters_present_flag
     b.flag(false); // pic_struct_present_flag
-    b.flag(true); // bitstream_restriction_flag
-    b.flag(true); // motion_vectors_over_pic_boundaries_flag
-    b.ue(0); // max_bytes_per_pic_denom
-    b.ue(0); // max_bits_per_mb_denom
-    b.ue(15); // log2_max_mv_length_horizontal
-    b.ue(15); // log2_max_mv_length_vertical
-    b.ue(0); // max_num_reorder_frames: shown as decoded
-    b.ue(1); // max_dec_frame_buffering: the one reference
+    put_unreordered(&mut b, 1);
     nal(3, 7, &b.trailing())
 }
 

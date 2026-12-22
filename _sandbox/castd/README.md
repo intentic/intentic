@@ -97,6 +97,19 @@ Exactly browser-wire's protocol (`_sandbox/netd/crates/browser-wire/src/lib.rs`)
   the last second, and the queue standing before the acks: how much later the last few came than their own pictures'
   size explains, above the least in 10 s, and 0 while nothing is in flight (cast-core's README).
 
+## Exact pictures across a network
+
+(2026-12-22) A viewer that says it can take them (`packed=1` beside `lossless=1`) gets a still screen's own pixels across
+a network as well: `packed` messages, each a few PNG tiles and the id of the frame they follow, so that they are drawn
+in their turn. It answers each with `copied`, and how long it held it, which is how castd learns what the link has room
+for. Its frames come with `clips`, the several rectangles a frame draws in, so a caret blinking at the top of a page
+does not blur an exact one at its foot. Photographs keep the video's picture. A viewer whose pictures ride a WebRTC
+video track gets the same tiles beside it and lays them over the `<video>`; there a `video` message with `clips` and
+nothing after them says which tiles a frame takes away. A viewer that does not ask gets the stream it always did.
+cast-core's README ("Exact copies across a network") has how the tiles are chosen and paced, and the measurements: a
+whole 2560x1600 screen exact about a second after it changes on 20 Mbit/s and 50 ms, its 250 ms of standing still
+counted, and a typed letter exact 8 ms after its video.
+
 ## A viewer on this computer
 
 A sandbox on the owner's own machine is watched over that machine's loopback, where the network's limits are not there
@@ -112,16 +125,17 @@ things for it that no remote viewer gets ([exact.rs](crates/cast-core/src/exact.
   2.8 ms capture to arrival.
 - **Exact pictures**, for a viewer that also asked (`lossless=1`, browser-wire's `MEDIA_LOSSLESS_QUERY`): H.264 is 4:2:0
   and lossy even at the paint-over's CRF, so a still page never matched the screen pixel for pixel. castd keeps, per
-  such viewer, the box its picture is lossy in. Every frame goes to it `clip`ped to that box joined with what the frame
-  changed (the first, a keyframe, whole), so video never draws over an exact pixel; once the screen has been still for
-  `--lossless-delay-ms` (100) the capture thread reads that box off the framebuffer and the encode thread sends it
-  as a `lossless` message, raw BGRX, after the frames queued before it, and the box is empty again. A keystroke costs
-  the glyph's few blocks. Only while the viewer's round trip is under 20 ms: the copy is raw pixels, which a slower
-  link would queue every frame behind. A copy the screen moves under before it has held as long as it waited (an
-  animation that pauses between steps) doubles the next wait, up to 2 s (`CopyPace`): on a page of 60 animated cards
-  at 16-18 fps a whole-screen copy went out every 250 ms or so, 29 MB/s at 2560x1600, each drawn over at once, and
-  none does now. The integration test holds a local viewer's copy of a still screen against `/screenshot`: equal in
-  every pixel.
+  such viewer and block by block, where its picture is not exact (cast-core's exact.rs). Every frame goes to it
+  `clip`ped to the box around those blocks and what the frame changed (the first, a keyframe, whole; several boxes for
+  a viewer that also takes `clips`), so video never draws over an exact pixel; once the screen has been still for
+  `--lossless-delay-ms` (100) the capture thread reads that box off the framebuffer and the encode thread sends it as a
+  `lossless` message, raw BGRX, after the frames queued before it, and all of it is exact again. A keystroke costs the
+  glyph's few blocks. Only while the viewer's round trip is under 20 ms: the copy is raw pixels, which a slower link
+  would queue every frame behind (across a network they go packed, above). A copy the screen moves under before it has
+  held as long as it waited (an animation that pauses between steps) doubles the next wait, up to 2 s (`CopyPace`): on a
+  page of 60 animated cards at 16-18 fps a whole-screen copy went out every 250 ms or so, 29 MB/s at 2560x1600, each
+  drawn over at once, and none does now. The integration test holds a local viewer's copy of a still screen against
+  `/screenshot`: equal in every pixel.
 - **The frame rate may follow its display.** A `resize` says the viewer's display rate (`hz`), and while a local
   viewer drives castd captures at that rate up to `--local-fps` (default `--fps`, so nothing changes unless asked).
   Chromium on Xvfb draws on its own 60 Hz clock whatever RandR's refresh rate says (measured: a mode at 120 Hz, set
@@ -255,15 +269,16 @@ castd can still attach it.
 ## Tests and the bench
 
 `cargo test --workspace` runs the unit tests (token test vector, key names, header layout, the steering policy, scroll
-carry, crop clipping, MP4, STUN routing, chunking, a local viewer's clips and copy pacing), cast-core's tests that need
-no X ([rtc.rs](crates/cast-core/tests/rtc.rs): a str0m viewer against castd's peer port, ICE, DTLS, SCTP and the three
-channels over loopback UDP, and [rtc_track.rs](crates/cast-core/tests/rtc_track.rs) the pictures on a video track and
-the ends that do not ask for one; the pipeline on a painted in-memory screen; the router on an in-memory stream), cast-x11's
-capture against an Xvfb of its own in each of its three read paths (with no pointer in the picture read in place, and its pointer messages), and [tests/integration.rs](tests/integration.rs),
-which also moves a viewer's stream onto a peer connection and back and holds a local viewer's exact copy against the
-screen: Xvfb `-shmem`, Chromium in kiosk mode on
-[tests/fixtures/page.html](tests/fixtures/page.html), and castd, driven as a viewer over the Unix socket. It stands
-down with its reason when Xvfb or Chromium is missing (`CASTD_TEST_XVFB`, `CASTD_TEST_CHROME`).
+carry, crop clipping, MP4, STUN routing, chunking, a local viewer's clips and copy pacing, packed copies on simulated
+links), cast-core's tests that need no X ([rtc.rs](crates/cast-core/tests/rtc.rs): a str0m viewer against castd's peer
+port, ICE, DTLS, SCTP and the three channels over loopback UDP, and [rtc_track.rs](crates/cast-core/tests/rtc_track.rs)
+the pictures on a video track and the ends that do not ask for one; the pipeline on a painted in-memory screen; the
+router on an in-memory stream), cast-x11's capture against an Xvfb of its own in each of its three read paths (with no
+pointer in the picture read in place, and its pointer messages), and [tests/integration.rs](tests/integration.rs), which
+also moves a viewer's stream onto a peer connection and back and holds a local viewer's exact copy, and the tiles one
+across a network puts together, against the screen: Xvfb `-shmem`, Chromium in kiosk mode on
+[tests/fixtures/page.html](tests/fixtures/page.html), and castd, driven as a viewer over the Unix socket. It stands down
+with its reason when Xvfb or Chromium is missing (`CASTD_TEST_XVFB`, `CASTD_TEST_CHROME`).
 
 `cargo run --release -p cast-core --example wanbench --features x264,openh264` with
 [examples/wanbench/run.sh](crates/cast-core/examples/wanbench/run.sh) measures what a person sees across an impaired
@@ -272,8 +287,8 @@ between them shaped with netem and tbf (cast-core's README).
 
 `castd-bench --socket … --session … --key-file …` connects as one viewer, acks every frame, and prints JSON: frames per
 second, kbps, and capture-to-arrival latency percentiles off the headers; `--resize WxH@S` and `--scroll-px N` drive the
-window while it measures, and `--local` and `--lossless` dial as a viewer on this computer that asks for exact pictures
-(it counts clipped frames, copies and their bytes).
+window while it measures, and `--local` and `--lossless` dial as a viewer on this computer that asks for exact pictures,
+`--lossless` and `--packed` as one across a network (it counts clipped frames, copies and their bytes).
 
 Measured 2026-11-19 on this sandbox's host (16 cores, load around 18), 1280×880 screen = window, stock Debian x264,
 castd's own CPU over 12 s with one castd-bench viewer, Chromium software-rendering

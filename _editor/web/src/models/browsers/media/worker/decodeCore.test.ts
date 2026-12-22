@@ -6,6 +6,7 @@ import type { BrowserMediaServerMessage } from "@intentic/sandbox-contract/brows
 import { decodeCore } from "./decodeCore";
 import { UNANSWERED_KEYFRAMES_GIVE_UP } from "./stripeVideo";
 import type {
+    BitmapLike,
     ChunkLike,
     Drawable,
     FrameLike,
@@ -17,7 +18,7 @@ import type {
     VideoDecoderInitLike,
     VideoDecoderLike,
 } from "./decodeSeams";
-import { type MediaHeader, type PictureRect, rectPayload, writeMediaMessage } from "../mediaHeader";
+import { type MediaHeader, type PictureRect, rectPayload, tilesPayload, writeMediaMessage } from "../mediaHeader";
 import type { FromWorker } from "./workerWire";
 
 class FakeSocket implements SocketLike {
@@ -66,6 +67,15 @@ class FakeSocket implements SocketLike {
         const pixels = Uint8Array.from({ length: rect.width * rect.height * 4 }, (_, at) => bgrx[at % 4] ?? 0);
         const header = { kind: `lossless`, key: false, refine: false, id, captureMs: 0, stripeTop: 0, stripeIndex: 0, stripeCount: 0 } as const;
         this.listeners.get(`message`)?.({ data: writeMediaMessage(header, rectPayload(rect, pixels)).buffer, code: 0, reason: `` });
+    }
+    // castd's exact copy of `rect` for a viewer across a network: a PNG, drawn after frame `id`.
+    packed(id: number, rect: PictureRect): void {
+        const header = { kind: `packed`, key: false, refine: false, id, captureMs: 0, stripeTop: 0, stripeIndex: 0, stripeCount: 0 } as const;
+        this.listeners.get(`message`)?.({
+            data: writeMediaMessage(header, tilesPayload([{ rect, png: new Uint8Array([137, 80]) }])).buffer,
+            code: 0,
+            reason: ``,
+        });
     }
     of(type: string): Record<string, unknown>[] {
         return this.sent.filter((message) => message[`type`] === type);
@@ -116,16 +126,18 @@ interface Draw {
     readonly from?: PictureRect;
 }
 
-const surface = (): Surface & { readonly draws: Draw[] } => {
+const surface = (): Surface & { readonly draws: Draw[]; readonly cleared: PictureRect[] } => {
     const draws: Draw[] = [];
+    const cleared: PictureRect[] = [];
     const painter: Painter = {
         drawImage: (image: Drawable, ...at: number[]) => {
             const [x = 0, y = 0, width = 0, height = 0, dx = 0, dy = 0] = at;
             draws.push(at.length === 8 ? { image, x: dx, y: dy, from: { x, y, width, height } } : { image, x, y });
         },
         putImageData: (image: PixelsLike, x: number, y: number) => draws.push({ image, x, y }),
+        clearRect: (x: number, y: number, width: number, height: number) => cleared.push({ x, y, width, height }),
     };
-    return { width: 300, height: 150, draws, getContext: () => painter };
+    return { width: 300, height: 150, draws, cleared, getContext: () => painter };
 };
 
 // What a fake exact copy is drawn as: the pixels castd sent, and where a VideoFrame of them went.
@@ -143,6 +155,7 @@ const harness = () => {
     const timers: { ms: number; run: () => void }[] = [];
     const stills: StillPicture[] = [];
     const exacts: ExactFrame[] = [];
+    const unpacked: BitmapLike[] = [];
     const core = decodeCore({
         post: (message) => posted.push(message),
         dial: () => {
@@ -170,6 +183,11 @@ const harness = () => {
         },
         imageData: () => {
             throw new Error(`this suite's browser makes BGRX VideoFrames`);
+        },
+        bitmap: async (png) => {
+            const tile = { width: 8, height: 8, png, close: () => undefined };
+            unpacked.push(tile);
+            return tile;
         },
         surface: () => surface(),
         snapshot: async (canvas) => {
@@ -201,6 +219,7 @@ const harness = () => {
         posted,
         stills,
         exacts,
+        unpacked,
         advance: (ms: number) => (now += ms),
         // The worker's own clock: every timer due at `ms`'s period runs once.
         tick: (ms: number) => timers.filter((timer) => timer.ms === ms).forEach((timer) => timer.run()),
@@ -337,6 +356,13 @@ const peerPicture = (id: number, key: boolean, clip?: PictureRect): ArrayBuffer 
         clip === undefined ? unit : rectPayload(clip, unit),
     ).buffer;
 };
+
+// An exact tile as it comes on the peer, and what castd says of a frame it put on the video track: where it uncovers.
+const NO_FLAGS = { key: false, refine: false, captureMs: 0, stripeTop: 0, stripeIndex: 0, stripeCount: 0 } as const;
+const peerTile = (id: number, rect: PictureRect): ArrayBuffer =>
+    writeMediaMessage({ ...NO_FLAGS, kind: `packed`, id }, tilesPayload([{ rect, png: new Uint8Array([137, 80]) }])).buffer;
+const peerUncovers = (id: number, rect: PictureRect): ArrayBuffer =>
+    writeMediaMessage({ ...NO_FLAGS, kind: `video`, clips: true, id }, new Uint8Array([1, ...rectPayload(rect, new Uint8Array())])).buffer;
 
 it("draws pictures only from the carrier castd said its latest hello on, the peer's and then the socket's again", () => {
     const { socket, core, decoders, hello } = harness();
@@ -627,6 +653,57 @@ it("drops a copy still waiting when the stream starts over, rather than drawing 
     const fresh = decoders.at(-1)!.emit();
     expect(exacts).toEqual([]);
     expect(canvas.draws.at(-1)).toMatchObject({ image: fresh, x: 0, y: 0 });
+});
+
+it("draws castd's packed pixels after the frame they follow, around what a later one drew, and answers them", async () => {
+    const { socket, canvas, decoders, unpacked, hello } = harness();
+    hello();
+    socket.picture({ key: true, id: 1 }, WHOLE);
+    decoders[0]!.emit();
+    socket.picture({ key: false, id: 2 }, { x: 0, y: 0, width: 64, height: 32 });
+    socket.packed(2, { x: 0, y: 0, width: 64, height: 32 });
+    socket.picture({ key: false, id: 3 }, { x: 48, y: 0, width: 16, height: 32 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(canvas.draws).toHaveLength(1);
+    decoders[0]!.emit();
+    const caret = decoders[0]!.emit();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(canvas.draws.slice(2)).toEqual([
+        { image: caret, x: 48, y: 0, from: { x: 48, y: 0, width: 16, height: 32 } },
+        { image: unpacked[0]!, x: 0, y: 0, from: { x: 0, y: 0, width: 48, height: 32 } },
+    ]);
+    expect(socket.of(`copied`)).toEqual([{ type: `copied`, id: 2, heldMs: expect.any(Number) }]);
+    expect(socket.of(`ack`).map((ack) => ack[`id`])).toEqual([1, 2, 3]);
+});
+
+it("lays castd's packed pixels over a track's pictures, and takes them away where a frame there changes them", async () => {
+    const { core, canvas, decoders, unpacked, posted } = harness();
+    const overlay = surface();
+    core.receive({ type: `overlay`, canvas: overlay });
+    core.receive({ type: `peer`, open: true });
+    const hello = { type: `hello`, width: 640, height: 400, scale: 1, codec: `avc1.42c033`, readOnly: false };
+    core.receive({ type: `peerData`, data: JSON.stringify({ ...hello, track: true }) });
+    expect([overlay.width, overlay.height]).toEqual([640, 400]);
+    const at = { x: 32, y: 16, width: 64, height: 16 };
+    const caret = { x: 48, y: 16, width: 16, height: 16 };
+    core.receive({ type: `peerData`, data: peerTile(1, at) });
+    // The track's next frame, named before the tile was unpacked: the caret's place stays the video's.
+    core.receive({ type: `peerData`, data: peerUncovers(2, caret) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const whole = { image: unpacked[0]!, x: 32, y: 16, from: { x: 0, y: 0, width: 16, height: 16 } };
+    expect(overlay.draws).toEqual([whole, { ...whole, x: 64, from: { x: 32, y: 0, width: 32, height: 16 } }]);
+    expect(overlay.cleared).toEqual([caret]);
+    const said = posted.flatMap((message) => (message.type === `peerSend` ? [message.message] : []));
+    expect(said).toContainEqual({ type: `copied`, id: 1, heldMs: expect.any(Number) });
+    // None of it is the canvas's, or a decoder's.
+    expect([canvas.draws, decoders]).toEqual([[], []]);
+    // Another canvas (the view was opened anew) has none of the tiles: the stream starts over.
+    core.receive({ type: `overlay`, canvas: surface() });
+    expect(posted.at(-1)).toEqual({ type: `peerSend`, message: { type: `keyframe` } });
+    // The pictures come as messages again: nothing lies over anything.
+    core.receive({ type: `peerData`, data: JSON.stringify(hello) });
+    core.receive({ type: `peerData`, data: peerPicture(3, true) });
+    expect(decoders[0]!.chunks).toHaveLength(1);
 });
 
 it("draws an exact copy behind a held tab's picture, as it would a frame", async () => {

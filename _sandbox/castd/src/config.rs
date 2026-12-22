@@ -25,9 +25,10 @@ castd: one window's picture, sound and input on a Unix socket, in browser-wire's
   --local-max-kbps N     bitrate ceiling while such a viewer drives; it starts there (default: 200000)
   --local-fps N          frames per second at most while such a viewer drives, following what its display shows
                          (default: --fps; Chromium itself draws faster only when started --disable-frame-rate-limit)
-  --lossless B           send viewers on this computer that ask for it an exact copy of what changed once the picture
-                         is still, and draw video only where theirs is not exact yet (default: true)
-  --lossless-delay-ms N  how long the picture is still before that copy is sent (default: 100)
+  --lossless B           send viewers that ask for it an exact copy of what changed once the picture is still, raw on
+                         this computer and packed across a network, and draw video only where theirs is not exact yet
+                         (default: true)
+  --lossless-delay-ms N  how long the picture is still before a raw copy is sent (default: 100)
   --preset NAME          x264 preset (default: ultrafast)
   --encoder-threads N    most x264 threads per stripe (default: min(4, cores/4), at least 1)
   --adaptive-threads B   one encoder thread until frames miss their budget (default: true)
@@ -71,8 +72,8 @@ pub struct Config {
     pub local_crf: f32,
     pub local_max_kbps: u32,
     pub local_fps: u32,
-    /// Exact copies of what changed to local viewers that ask (browser-wire's `lossless` kind), and how long the picture
-    /// is still first.
+    /// Exact copies of what changed to viewers that ask (browser-wire's `lossless` kind on this computer, `packed`
+    /// across a network), and how long the picture is still before the first.
     pub lossless: bool,
     pub lossless_delay_ms: u64,
     pub preset: String,
