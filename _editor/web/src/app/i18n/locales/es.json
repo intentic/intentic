@@ -1668,7 +1668,11 @@
             "logInTo": "Inicia sesión en {label}",
             "signInWouldNormally": "Inicia sesión como lo harías normalmente, incluida cualquier verificación en dos pasos. Cuando estés en tu página de inicio con la sesión abierta, haz clic en",
             "signedInBrowserAgent": "Este es el navegador con sesión iniciada que el agente usa para {label}: haz en él lo que necesites. El agente no puede usarlo mientras esta ventana esté abierta, y verá lo que cambies aquí la próxima vez.",
-            "startingBrowser": "Iniciando el navegador…"
+            "startingBrowser": "Iniciando el navegador",
+            "openingSignIn": "Abriendo la página de inicio de sesión",
+            "openingPage": "Abriendo la página",
+            "reconnecting": "Reconectando",
+            "slowStart": "Está tardando más de lo habitual"
         },
         "capabilities": {
             "agentReadFirstWhat": "Que un agente lo lea primero: qué hace el código, ruta por ruta",

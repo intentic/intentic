@@ -559,6 +559,11 @@ pub enum BrowserViewServerMessage {
     Error {
         message: String,
     },
+    /// The account sign-in window only: its browser is up and has been sent to the site's page. What it shows until
+    /// `opened` is an empty tab.
+    Opening,
+    /// The account sign-in window only: the page `opening` announced has answered, or never will.
+    Opened,
     /// The account sign-in window only: its profile was kept.
     Saved,
     /// This window's pictures, sound, pointer, keys and clipboard travel on a media socket of their own, answered by the

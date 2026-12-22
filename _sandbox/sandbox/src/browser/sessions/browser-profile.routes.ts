@@ -15,6 +15,7 @@ import { launchOwnerBrowser, type OwnerBrowser } from "./owner-browser.js";
 import { type TakenProfile, takeProfile } from "./sharing/profile-takeover.js";
 import { launchSessionDir, markConnected, passkeyPath, profileOwner } from "./session-store.js";
 import { stealthInit } from "./stealth.js";
+import { openingPage } from "../state/page-paint.js";
 import type { Services } from "../../composition.js";
 import { admitWindow } from "../../auth/tokens/ws-tickets.js";
 import { browserUrls, contributionKey, contributionRegistry } from "../../capabilities/contributions.js";
@@ -244,13 +245,12 @@ const createBrowserProfileRoute = (services: Services) =>
                     log: (fields, message) => services.logger.info({ capability: requested, mode: signingIn ? "login" : "browse", ...fields }, message),
                 });
                 const page = await dressedTab(services, owned.context, profile, fingerprint);
+                const load = await openingPage(owned.context, page, services.logger, (message) => closed || ws.send(JSON.stringify(message)));
                 if (!(await show(ws, owned, profile, display))) {
                     return;
                 }
                 // Doesn't fail on a slow page; the owner can interact once it paints.
-                await page.goto(startUrl, { waitUntil: "domcontentloaded" }).catch((err: unknown) => {
-                    services.logger.warn({ err }, "browser-profile initial nav");
-                });
+                await load(startUrl);
             } catch (err) {
                 services.logger.warn({ err }, "browser-profile launch failed");
                 await giveUp(ws, err instanceof Error ? err.message : "failed to start the browser", "launch failed");

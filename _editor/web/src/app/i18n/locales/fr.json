@@ -1668,7 +1668,11 @@
             "logInTo": "Connectez-vous à {label}",
             "signInWouldNormally": "Connectez-vous comme d'habitude, double authentification comprise. Une fois sur votre page d'accueil connectée, cliquez sur",
             "signedInBrowserAgent": "Voici le navigateur connecté que l'agent utilise pour {label} : faites-y ce dont vous avez besoin. L'agent ne peut pas s'en servir tant que cette fenêtre est ouverte, et il verra la prochaine fois tout ce que vous y changez.",
-            "startingBrowser": "Démarrage du navigateur…"
+            "startingBrowser": "Démarrage du navigateur",
+            "openingSignIn": "Ouverture de la page de connexion",
+            "openingPage": "Ouverture de la page",
+            "reconnecting": "Reconnexion",
+            "slowStart": "C'est plus long que d'habitude"
         },
         "capabilities": {
             "agentReadFirstWhat": "Faites-la lire d'abord par un agent : ce que fait le code, route par route",

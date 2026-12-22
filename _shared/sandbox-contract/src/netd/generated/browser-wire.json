@@ -1777,6 +1777,32 @@
           "type": "object"
         },
         {
+          "description": "The account sign-in window only: its browser is up and has been sent to the site's page. What it shows until\n`opened` is an empty tab.",
+          "properties": {
+            "type": {
+              "const": "opening",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The account sign-in window only: the page `opening` announced has answered, or never will.",
+          "properties": {
+            "type": {
+              "const": "opened",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The account sign-in window only: its profile was kept.",
           "properties": {
             "type": {

@@ -1668,7 +1668,11 @@
             "logInTo": "Zaloguj się do {label}",
             "signInWouldNormally": "Zaloguj się tak jak zwykle — razem z dwuskładnikowym uwierzytelnianiem. Kiedy będziesz na swojej stronie głównej po zalogowaniu, kliknij",
             "signedInBrowserAgent": "To jest zalogowana przeglądarka, której agent używa do {label}: zrób w niej, co potrzebujesz. Agent nie może z niej korzystać, dopóki to okno jest otwarte, a wszystko, co tu zmienisz, zobaczy następnym razem.",
-            "startingBrowser": "Uruchamianie przeglądarki…"
+            "startingBrowser": "Uruchamianie przeglądarki",
+            "openingSignIn": "Otwieranie strony logowania",
+            "openingPage": "Otwieranie strony",
+            "reconnecting": "Ponowne łączenie",
+            "slowStart": "To trwa dłużej niż zwykle"
         },
         "capabilities": {
             "agentReadFirstWhat": "Niech najpierw przeczyta to agent — co robi kod, trasa po trasie",

@@ -1668,7 +1668,11 @@
             "logInTo": "Log in to {label}",
             "signInWouldNormally": "Sign in as you would normally: including any 2FA. When you're on your logged-in home page, click",
             "signedInBrowserAgent": "This is the signed-in browser the agent uses for {label}: do whatever you need in it. The agent can't use it while this window is open, and anything you change here it sees next time.",
-            "startingBrowser": "Starting the browser…"
+            "startingBrowser": "Starting the browser",
+            "openingSignIn": "Opening the sign-in page",
+            "openingPage": "Opening the page",
+            "reconnecting": "Reconnecting",
+            "slowStart": "This is taking longer than usual"
         },
         "capabilities": {
             "agentReadFirstWhat": "Have an agent read it first, what the code does, route by route",

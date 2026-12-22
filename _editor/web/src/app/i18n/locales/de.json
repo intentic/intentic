@@ -1668,7 +1668,11 @@
             "logInTo": "Bei {label} anmelden",
             "signInWouldNormally": "Melden Sie sich an wie gewohnt — einschließlich jeder Zwei-Faktor-Bestätigung. Wenn Sie auf Ihrer angemeldeten Startseite sind, klicken Sie",
             "signedInBrowserAgent": "Das ist der angemeldete Browser, den der Agent für {label} benutzt: tun Sie darin, was Sie brauchen. Der Agent kann ihn nicht benutzen, solange dieses Fenster offen ist, und was Sie hier ändern, sieht er beim nächsten Mal.",
-            "startingBrowser": "Der Browser wird gestartet…"
+            "startingBrowser": "Der Browser wird gestartet",
+            "openingSignIn": "Die Anmeldeseite wird geöffnet",
+            "openingPage": "Die Seite wird geöffnet",
+            "reconnecting": "Verbindung wird wiederhergestellt",
+            "slowStart": "Das dauert länger als üblich"
         },
         "capabilities": {
             "agentReadFirstWhat": "Lassen Sie es zuerst von einem Agenten lesen — was der Code tut, Route für Route",

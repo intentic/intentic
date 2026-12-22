@@ -9,9 +9,11 @@ import { selectionCopy } from "../../../models/browsers/selectionCopy";
 import { mediaKey, mediaPointer, mediaScroll } from "../../../models/browsers/media/mediaHands";
 import { type ScreencastMessage, useScreencast } from "../../../models/browsers/useScreencast";
 import { socketUrl as wsSocketUrl } from "../../../client/sandbox/streams/wsTicket";
-import ProgressMeter from "../../../components/progress/ProgressMeter.vue";
+import { gaveUp, progressShare } from "../../../components/progress/progress";
 import { useBusySince, useProgress } from "../../../components/progress/useProgress";
 import { useT } from "@intentic/ui/i18n";
+import BrowserOpening, { type SiteMark } from "./browser/BrowserOpening.vue";
+import { useOpeningStage } from "./browser/openingStage";
 
 // One connected account's Chromium, driven live over /system/browser-profile (video of the page's viewport in, input
 // replayed via XTEST and CDP; or, where castd serves its display, the picture and input on castd's media socket, the
@@ -28,19 +30,32 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const props = defineProps<{ visible: boolean; capability: string; label: string; mode: "login" | "browse" }>();
+const props = defineProps<{ visible: boolean; capability: string; label: string; mark: SiteMark; mode: "login" | "browse" }>();
 const emit = defineEmits<{ (event: "update:visible", value: boolean): void; (event: "done"): void }>();
 
-// Whether anything has painted yet; the picture itself lives in the canvas, not in reactive state.
-const painting = ref(false);
+// How far the window has got to a picture worth showing; the picture itself lives in the canvas, not in reactive state.
+const opening = useOpeningStage();
+const { shown } = opening;
 const status = ref<"connecting" | "ready" | "saving" | "error">("connecting");
 const errorMsg = ref<NoticeModel>();
-// How long the browser has been starting (or starting again), shown under its sentence until the first frame paints.
-const startWait = useProgress(useBusySince(() => props.visible && !painting.value && status.value !== `error`));
+// A cold Chromium, its picture and the site's page take about this long; well past it the wait says so.
+const START_MS = 7_000;
+const SLOW_MS = 18_000;
+const startWait = useProgress(
+    useBusySince(() => props.visible && !shown.value && status.value !== `error`),
+    { expectedMs: START_MS, giveUpMs: SLOW_MS },
+);
+// The outline takes a second to reach the share it is given (BrowserOpening), so it is given where the wait will be then:
+// it moves from its first moment, and is never a tick behind.
+const startShare = computed(() => {
+    const wait = startWait.value;
+    return wait?.elapsedMs === undefined ? undefined : progressShare({ ...wait, elapsedMs: wait.elapsedMs + 1_000 });
+});
+const slow = computed(() => startWait.value !== undefined && gaveUp(startWait.value));
 // What the page shows under the pointer; the picture carries no cursor of its own.
 const cursor = ref("default");
-const surface = ref<HTMLElement>();
 // Null, not undefined, once the dialog's content has unmounted: that is what Vue writes to a template ref.
+const surface = ref<HTMLElement | null>(null);
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const stillEl = ref<HTMLCanvasElement | null>(null);
 // castd's picture, drawn by the media path's decode worker on a canvas of its own.
@@ -49,6 +64,22 @@ const mediaEl = ref<HTMLCanvasElement | null>(null);
 let rawKeys = false;
 let observer: ResizeObserver | undefined;
 const browsing = computed(() => props.mode === "browse");
+// What the stage says until there is a page on it.
+const startLine = computed(() => {
+    if (status.value === `error`) {
+        return t(`capabilities.browserProfileDialog.couldntStartBrowser`);
+    }
+    if (status.value === `saving`) {
+        return t(`capabilities.browserProfileDialog.saving`, { label: props.label });
+    }
+    if (opening.phase.value === `reconnect`) {
+        return t(`capabilities.browserProfileDialog.reconnecting`);
+    }
+    if (opening.phase.value === `page`) {
+        return browsing.value ? t(`capabilities.browserProfileDialog.openingPage`) : t(`capabilities.browserProfileDialog.openingSignIn`);
+    }
+    return t(`capabilities.browserProfileDialog.startingBrowser`);
+});
 
 // The screencast below, declared ahead so every verb can say something on it.
 const sendMsg = (message: object): void => cast.live.send(message);
@@ -83,6 +114,7 @@ const onReady = (): void => {
     const first = status.value !== "ready";
     status.value = "ready";
     errorMsg.value = undefined;
+    opening.started();
     if (first) {
         surface.value?.focus();
     }
@@ -104,6 +136,12 @@ const onMessage = (message: ScreencastMessage): void => {
         case "selection":
             copy.answer(message.text);
             break;
+        case "opening":
+            opening.opening();
+            break;
+        case "opened":
+            opening.opened();
+            break;
         case "saved":
             onSaved();
             break;
@@ -116,9 +154,9 @@ const onMessage = (message: ScreencastMessage): void => {
 };
 
 // What the window says while it is not showing the picture: starting (again), or why it stopped for good.
-const restart = (): void => {
+const restart = (dropped = true): void => {
     status.value = "connecting";
-    painting.value = false;
+    opening.restart(dropped);
 };
 const fail = (notice: NoticeModel): void => {
     cast.live.end();
@@ -155,7 +193,7 @@ const cast = useScreencast({
         errorMsg.value = noticeOf(message);
     },
     onPicture: () => {
-        painting.value = true;
+        opening.painted();
     },
     socket: {
         // A daemon from before this route answered pings says nothing back, and a still sign-in page sends no frames.
@@ -199,7 +237,7 @@ const pictureCursor = computed(() => (cast.kind.value === `media` ? (cast.media?
 watch(surface, (element) => {
     observer?.disconnect();
     observer = undefined;
-    if (element === undefined) {
+    if (element === null) {
         return;
     }
     observer = new ResizeObserver(() => cast.requestSize(element.clientWidth, element.clientHeight));
@@ -207,7 +245,7 @@ watch(surface, (element) => {
 });
 
 const connect = (): void => {
-    restart();
+    restart(false);
     errorMsg.value = undefined;
     // A save another window left still writing this profile: waited for (below) rather than opened over.
     if (save.busy.value) {
@@ -250,7 +288,7 @@ onBeforeUnmount(() => {
 // Every pointer event, built by the shared rule (pointerFrame) so this window and the agent's browser view describe
 // drags and clicks the same way.
 // The canvas is checked, not assumed: a surface whose canvas has unmounted still carries these listeners, and a null
-// ref reaches viewportCoords as a dereference inside a native event handler. A canvas still hidden by `v-show` has no
+// ref reaches viewportCoords as a dereference inside a native event handler. A canvas still hidden (BrowserOpening) has no
 // box either, and pointerFrame answers undefined rather than the origin; nothing is sent until there is a picture to
 // aim at.
 // Moves are throttled to one display frame (useScreencast), so a drag isn't traced at network-call granularity.
@@ -425,26 +463,21 @@ const finish = async (): Promise<void> => {
                 @paste="onPaste"
                 @contextmenu.prevent
             >
-                <!-- Video beneath, the sharp still of the settled page above it (videoSink); both the same box so a click aims the same. -->
-                <canvas v-if="cast.kind.value === `media`" v-show="painting" ref="mediaEl" class="absolute inset-0 h-full w-full object-contain" />
-                <template v-else>
-                    <canvas v-show="painting" ref="canvasEl" class="absolute inset-0 h-full w-full object-contain" />
-                    <canvas v-show="painting" ref="stillEl" class="pointer-events-none absolute inset-0 h-full w-full object-contain" />
-                </template>
-                <!-- A spinner only while it is still starting: beside "Couldn't start the browser" it promised a wait that was over. -->
-                <div v-if="!painting" class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-muted">
-                    <p v-if="status === `error`" class="flex items-center gap-2">
-                        <Icon name="exclamation-triangle" class="text-warning" />
-                        <span>{{ t(`capabilities.browserProfileDialog.couldntStartBrowser`) }}</span>
-                    </p>
+                <BrowserOpening
+                    :open="shown"
+                    :mark="mark"
+                    :line="startLine"
+                    :share="startShare"
+                    :note="slow ? t(`capabilities.browserProfileDialog.slowStart`) : undefined"
+                    :failed="status === `error`"
+                >
+                    <!-- Video beneath, the sharp still of the settled page above it (videoSink); both the same box so a click aims the same. -->
+                    <canvas v-if="cast.kind.value === `media`" ref="mediaEl" class="absolute inset-0 h-full w-full object-contain" />
                     <template v-else>
-                        <p class="flex items-center gap-2">
-                            <Icon name="spinner" spin />
-                            <span>{{ t(`capabilities.browserProfileDialog.startingBrowser`) }}</span>
-                        </p>
-                        <ProgressMeter v-if="startWait" :progress="startWait" class="max-w-xs" />
+                        <canvas ref="canvasEl" class="absolute inset-0 h-full w-full object-contain" />
+                        <canvas ref="stillEl" class="pointer-events-none absolute inset-0 h-full w-full object-contain" />
                     </template>
-                </div>
+                </BrowserOpening>
             </div>
         </div>
 

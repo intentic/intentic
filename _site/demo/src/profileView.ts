@@ -1,7 +1,7 @@
 import { demoCapabilities } from "./fixture/sandbox";
 import { type ClientFrame, clientFrame, pushDomains } from "./daemon/machine/machineKit";
 import type { DemoSession, DemoSocket } from "./transport";
-import { startVideoCast } from "./videoCast";
+import { startVideoCast, type VideoCast } from "./videoCast";
 
 // One connected account's own Chromium (the daemon's browser-profile.routes.ts), opened from its card to sign in once or to
 // look around signed in. The demo draws the site's sign-in page and fills its fields with what the owner types; "I'm
@@ -11,6 +11,9 @@ const WIDTH = 1100;
 const HEIGHT = 720;
 // Flushing a Chromium profile to disk is a second or two on a real sandbox.
 const SAVE_MS = 1_400;
+// A real window takes a moment to start, then shows an empty tab until its page answers.
+const START_MS = 2_400;
+const PAGE_MS = 1_600;
 
 // The accounts whose profile was saved signed in this page load, so browsing one again opens it signed in.
 const signedIn = new Set<string>();
@@ -26,6 +29,11 @@ const siteOf = (capability: string): string => {
     const config = demoCapabilities().find((candidate) => candidate.id === capability)?.config;
     const platform = config?.[`platform`];
     return platform === undefined ? capability : String(platform);
+};
+
+const paintEmptyTab = (context: OffscreenCanvasRenderingContext2D): void => {
+    context.fillStyle = `#ffffff`;
+    context.fillRect(0, 0, WIDTH, HEIGHT);
 };
 
 const paintSignIn = (page: Page, browsing: boolean) => (context: OffscreenCanvasRenderingContext2D): void => {
@@ -79,15 +87,29 @@ export const profileSession: DemoSession = (socket: DemoSocket) => {
     const capability = params.get(`capability`) ?? ``;
     let page: Page = { site: siteOf(capability), field: `username`, username: ``, password: `` };
     const browsing = params.get(`mode`) === `browse` || signedIn.has(capability);
-    const cast = startVideoCast(socket, { width: WIDTH, height: HEIGHT }, (context) => paintSignIn(page, browsing)(context));
+    let cast: VideoCast | undefined;
+    let opened = false;
+    const starting = setTimeout(() => {
+        socket.emit(JSON.stringify({ type: `opening` }));
+        cast = startVideoCast(socket, { width: WIDTH, height: HEIGHT }, (context) => (opened ? paintSignIn(page, browsing) : paintEmptyTab)(context));
+    }, START_MS);
+    const answering = setTimeout(() => {
+        opened = true;
+        cast?.repaint();
+        socket.emit(JSON.stringify({ type: `opened` }));
+    }, START_MS + PAGE_MS);
+    socket.addEventListener(`close`, () => {
+        clearTimeout(starting);
+        clearTimeout(answering);
+    });
     socket.addEventListener(`client`, (event) => {
         const said = clientFrame(event);
         if (said.type === `ping`) {
             socket.emit(JSON.stringify({ type: `pong` }));
         } else if (said.type === `pause`) {
-            cast.pause();
+            cast?.pause();
         } else if (said.type === `resume`) {
-            cast.resume();
+            cast?.resume();
         } else if (said.type === `done`) {
             setTimeout(() => {
                 signedIn.add(capability);
@@ -96,7 +118,7 @@ export const profileSession: DemoSession = (socket: DemoSocket) => {
             }, SAVE_MS);
         } else {
             page = typeInto(page, said);
-            cast.repaint();
+            cast?.repaint();
         }
     });
 };

@@ -43,7 +43,7 @@ button?: number, buttons?: number, clickCount?: number, ctrl?: boolean, shift?: 
  * What a browser view socket sends as JSON text. The pictures are on the media socket `media` names; a sandbox older
  * than 1.468 may send them here instead, as binary messages each starting with one of [`BROWSER_FRAME_TAGS`].
  */
-export type BrowserViewServerMessage = { "type": "ready", kind: PictureKind, width: number, height: number, scale: number, codec?: string, } | { "type": "state", session: unknown, } | { "type": "cursor", cursor: string, } | { "type": "select", menu: SelectMenu | null, } | { "type": "selection", text: string, } | { "type": "gone", pageId: string, } | { "type": "pong" } | { "type": "error", message: string, } | { "type": "saved" } | { "type": "media", path: string, token: string, 
+export type BrowserViewServerMessage = { "type": "ready", kind: PictureKind, width: number, height: number, scale: number, codec?: string, } | { "type": "state", session: unknown, } | { "type": "cursor", cursor: string, } | { "type": "select", menu: SelectMenu | null, } | { "type": "selection", text: string, } | { "type": "gone", pageId: string, } | { "type": "pong" } | { "type": "error", message: string, } | { "type": "opening" } | { "type": "opened" } | { "type": "saved" } | { "type": "media", path: string, token: string, 
 /**
  * When the token stops being accepted for a new connection, in milliseconds since the epoch. A socket already
  * open is not closed by it. A JSON number: milliseconds since the epoch stay far inside a double's exact range.

@@ -38,6 +38,7 @@ import { useCapabilityRoute } from "./capabilityRoute";
 import { here, page as pages } from "../../lib/routes/links";
 import { useCapabilitySubmit } from "./capabilitySubmit";
 import BrowserProfileDialog from "./connect/BrowserProfileDialog.vue";
+import { useProfileWindow } from "./connect/browser/profileWindow";
 import CapabilityConnections from "./connect/connected/CapabilityConnections.vue";
 import CapabilityContext from "./connect/CapabilityContext.vue";
 import CapabilityDraftRow from "./connect/CapabilityDraftRow.vue";
@@ -158,7 +159,6 @@ const catalog = useCapabilityCatalog({
 });
 const { tiles, pinnedScopes, allScope, categoryScopes, inCategory, groupedCatalog, connectionGroups } = catalog;
 const { showingConnections, nothingMatches, description: sliceDescription, badgeEffects } = catalog;
-const siteIcons = useCapabilityIcons(capabilities, showingConnections);
 const activeScope = computed(() =>
     onDevices.value ? (pinnedScopes.value.find((scope) => scope.key === MACHINES) ?? catalog.activeScope.value) : catalog.activeScope.value,
 );
@@ -241,8 +241,13 @@ const probe = useCapabilityProbe({ selected, form });
 const standIns = useFieldStandIns({ selected, editing, values, kept: form.keptSecrets, alarm: form.fieldAlarm });
 
 const pairing = useCapabilityPairing({ peers, contributionOf, refetch, error });
-const { profileVisible, profileCapability, profileLabel, profileMode, openBrowser, startAgentLogin, openPairing, removePairedAccess } = pairing;
+const { profileVisible, openBrowser, startAgentLogin, openPairing, removePairedAccess } = pairing;
 const { dialog: pairingDialog, handOff } = pairing;
+const siteIcons = useCapabilityIcons(
+    capabilities,
+    computed(() => showingConnections.value || profileVisible.value),
+);
+const profileWindow = useProfileWindow(pairing, selected, siteIcons);
 const saving = useCapabilitySubmit({
     hosted,
     selected,
@@ -740,13 +745,7 @@ onBeforeUnmount(() => {
             />
 
             <!-- Guided login for one account: a live Chromium shown as video and driven back, signed into by hand. -->
-            <BrowserProfileDialog
-                v-model:visible="profileVisible"
-                :capability="profileCapability"
-                :label="profileLabel"
-                :mode="profileMode"
-                @done="refetch()"
-            />
+            <BrowserProfileDialog v-model:visible="profileVisible" v-bind="profileWindow" @done="refetch()" />
         </template>
     </SplitView>
 </template>
