@@ -58,7 +58,7 @@ import { planApprovalContext, type PlanApprovalContext } from "./planning/approv
 import { planApprovalDecision } from "./planning/plan-decision.js";
 import { personOfTurn } from "../../person/person.js";
 import type { AgentRequest, HarnessCredential } from "../../providers/agent-request.js";
-import { harnessEnv } from "../../providers/harness-credentials.js";
+import { cliModelOf, harnessEnv } from "../../providers/harness-credentials.js";
 import { loopToolLists, loopTurnOf, profileLoopEnv, profileLoopSettings } from "../decide/profile-loop.js";
 import { localTimeoutEnv } from "../decide/turn-timeouts.js";
 import { ONE_SHOT_OWNER, workloadStamp } from "../../../seams/workload-stamp.js";
@@ -524,7 +524,7 @@ const baseOptions = (
             ),
             request.hooks.hookTimed,
         ),
-        ...opt("model", request.spec.model),
+        ...opt("model", cliModelOf(request.credential, request.spec.model)),
         ...resumeOptions(request.spec),
         ...sessionTitle(request),
         ...opt(

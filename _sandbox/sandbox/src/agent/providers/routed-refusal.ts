@@ -1,5 +1,6 @@
 import type { HarnessCredential } from "./agent-request.js";
 import { parseJsonOr } from "@intentic/base/json";
+import { apiModel } from "../run/spend/usd-rates.js";
 import { isDeadKeyText } from "../../engines/failure-sentences.js";
 
 // Distinguishes an auth refusal (a subscription that excludes the model, which the proxy then answers instantly and
@@ -121,6 +122,11 @@ export const routedEndpointOf = (credential: HarnessCredential, model: string | 
     credential.kind === "routed" && model !== undefined
         ? { baseUrl: credential.baseUrl, authToken: credential.authToken, model }
         : undefined;
+
+// The model as the turn's records name it. A routed turn's catalog has no `[1m]` id: that suffix is said to the CLI alone
+// (agent/providers/routes/glm-models.ts).
+export const servedName = (model: string, routed: RoutedEndpoint | undefined): string => (routed === undefined ? model : apiModel(model));
+
 
 export interface ProbeOptions {
     readonly fetchFn?: typeof fetch;

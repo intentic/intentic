@@ -62,6 +62,8 @@ export interface FakeModel {
     readonly requests: readonly ResponsesRequest[];
     /** Bearer tokens seen, in order, so a test can prove which credential the CLI used. */
     readonly bearers: readonly (string | undefined)[];
+    /** Each recorded request's `anthropic-beta` header, in order: a switch a CLI throws outside the body. */
+    readonly betas: readonly (string | undefined)[];
     close(): Promise<void>;
 }
 
@@ -209,6 +211,7 @@ export const startFakeModel = async (options: FakeModelOptions = {}): Promise<Fa
     const script = options.script ?? [];
     const requests: ResponsesRequest[] = [];
     const bearers: (string | undefined)[] = [];
+    const betas: (string | undefined)[] = [];
     let answered = 0;
 
     const server: Server = createServer((request, response) => {
@@ -244,6 +247,7 @@ export const startFakeModel = async (options: FakeModelOptions = {}): Promise<Fa
                     return;
                 }
                 requests.push(parsed);
+                betas.push(request.headers["anthropic-beta"]?.toString());
                 const index = answered;
                 answered += 1;
                 const step = options.respond?.(parsed) ?? stepFor(script, index);
@@ -280,6 +284,7 @@ export const startFakeModel = async (options: FakeModelOptions = {}): Promise<Fa
         port,
         requests,
         bearers,
+        betas,
         close: () =>
             new Promise<void>((resolve, reject) => {
                 // close() first, then the keep-alive sockets holding it open: the other order stops bun's listener twice.

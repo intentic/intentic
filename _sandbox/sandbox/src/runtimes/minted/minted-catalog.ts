@@ -4,6 +4,7 @@ import { z } from "zod";
 import { discoveredCatalog } from "../../agent/models/model-catalog.js";
 import { unrankedCatalog } from "../../agent/models/model-discovery.js";
 import type { JsonFile } from "../../store/json-file.js";
+import { glmWindow } from "../../agent/providers/routes/glm-models.js";
 import type { MintedStore } from "./minted-credentials.js";
 
 // What a minted provider serves, read from the vendor's OpenAI-compatible /models with a connected account's key, on
@@ -34,15 +35,9 @@ const isChatModel = (model: Model): boolean => !NOT_CHAT.test(model.id);
 // last segment.
 const labelFor = (id: string): string => (id.split("/").at(-1) ?? "") || id;
 
-// What each GLM model takes in one request, off its own page (docs.z.ai/guides/llm, and docs.z.ai/devpack/tool/codex for
-// the exact figure behind "1M"; read 2026-12-22), since /models lists ids alone. A model absent here is unknown, and each
-// loop then assumes a window of its own.
-const GLM_WINDOWS: ReadonlyMap<string, number> = new Map([
-    ...["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.2"].map((id) => [id, 1_048_576] as const),
-    ...["glm-5-turbo", "glm-5.1", "glm-5", "glm-4.7", "glm-4.6"].map((id) => [id, 200_000] as const),
-]);
+// /models lists ids alone, so a window comes from what the vendor's pages say (agent/providers/routes/glm-models.ts).
 const withWindow = (model: Model): Model => {
-    const window = GLM_WINDOWS.get(model.id.toLowerCase());
+    const window = glmWindow(model.id);
     return model.contextWindow !== undefined || window === undefined ? model : { ...model, contextWindow: window };
 };
 

@@ -7,7 +7,7 @@ import type { SeatRefusal } from "../claude/claude-seats.js";
 import { services, withTranslator } from "../../../harness/route-services.testing.js";
 import { testConfig } from "../../../env.config.testing.js";
 import type { HarnessCredential } from "../agent-request.js";
-import { harnessCredentialOf, harnessEnv, resolveHarnessCredentials } from "../harness-credentials.js";
+import { cliModelOf, harnessCredentialOf, harnessEnv, resolveHarnessCredentials } from "../harness-credentials.js";
 
 // A routed turn's translator serves exactly one model; every other name the harness might resolve (a subagent tier,
 // Task's default) must collapse onto it or come back 502.
@@ -24,6 +24,44 @@ test("a routed endpoint collapses every model tier onto the endpoint's own model
     expect(env["CLAUDE_CODE_SUBAGENT_MODEL"]).toBe("gpt-5.6-sol");
     // The withholding rule: a subscription token never travels to a foreign endpoint.
     expect(env["CLAUDE_CODE_OAUTH_TOKEN"]).toBeUndefined();
+});
+
+// Z.ai's own guide for Claude Code (docs.z.ai/devpack/tool/claude), on both its hosts.
+describe.each((mintedVariants("zai") ?? []).map((variant) => ({ variant })))("Claude Code on $variant.id", ({ variant }) => {
+    const credential = { kind: "routed", baseUrl: variant.anthropicBase ?? "", authToken: "zai-key" } as const;
+
+    test("a 1M model is asked for by the guide's name, with its window and settings", () => {
+        expect(cliModelOf(credential, "glm-5.4")).toBe("glm-5.4[1m]");
+        expect(harnessEnv(credential, { model: "glm-5.4" })).toMatchObject({
+            ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.4[1m]",
+            ANTHROPIC_DEFAULT_HAIKU_MODEL: "glm-5.4[1m]",
+            CLAUDE_CODE_SUBAGENT_MODEL: "glm-5.4[1m]",
+            CLAUDE_CODE_AUTO_COMPACT_WINDOW: "1000000",
+            CLAUDE_CODE_MAX_CONTEXT_TOKENS: "1000000",
+            CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: "0",
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+            DISABLE_TELEMETRY: "1",
+            API_TIMEOUT_MS: "3000000",
+        });
+    });
+
+    test("a smaller model keeps its name and is held to its own window", () => {
+        expect(cliModelOf(credential, "glm-4.7")).toBe("glm-4.7");
+        const env = harnessEnv(credential, { model: "glm-4.7" });
+        expect(env).toMatchObject({ ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-4.7", CLAUDE_CODE_MAX_CONTEXT_TOKENS: "200000" });
+        expect(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]).toBeUndefined();
+    });
+
+    test("a model whose window nobody published is left to the CLI", () => {
+        expect(cliModelOf(credential, "glm-9")).toBe("glm-9");
+        expect(harnessEnv(credential, { model: "glm-9" })["CLAUDE_CODE_MAX_CONTEXT_TOKENS"]).toBeUndefined();
+    });
+});
+
+test("a GLM model on somebody else's server gets none of Z.ai's settings", () => {
+    const credential = { kind: "routed", baseUrl: "http://127.0.0.1:8080", authToken: "local" } as const;
+    expect(cliModelOf(credential, "glm-5.4")).toBe("glm-5.4");
+    expect(harnessEnv(credential, { model: "glm-5.4" })["CLAUDE_CODE_MAX_CONTEXT_TOKENS"]).toBeUndefined();
 });
 
 test("a native Claude turn keeps the real alias table: sonnet and opus are different models there", () => {

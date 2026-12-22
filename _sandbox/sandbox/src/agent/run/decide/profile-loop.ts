@@ -105,7 +105,7 @@ export const loopTurnOf = (request: { readonly spec: Pick<TurnSpec, "harnessProf
  * - An endpoint turn's CLI makes no request the turn did not ask for: no telemetry, no error reports, no update check.
  * - Tool search is said off, whatever the CLI's own rule for the base URL would answer.
  * - A declared window is the CLI's window (CLAUDE_CODE_MAX_CONTEXT_TOKENS, read for a model id the CLI does not
- *   recognise, where it would otherwise assume 200k), and compaction starts at the profile's share of it
+ *   recognise, where it would otherwise assume 1M, 200k before CLI 2.1.353), and compaction starts at the profile's share of it
  *   (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, a percentage of the window the CLI believes).
  * - One tool result is capped at the profile's share of that window.
  */

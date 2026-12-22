@@ -19,7 +19,7 @@ import { retriedRefusal } from "../frames/asked-refusal.js";
 import { apiErrorMessage, contextOverflowFrame, deadKeyFrame, errorFrame, keyMissingFrame, retryLimitFrame, retryStormFrame, safeguardFrame } from "../frames/error-frames.js";
 import { fallbackNotice, isSafeguardRefusal, RefusalFork } from "../refusal-fork.js";
 import { InformationalLines } from "../informational.js";
-import type { RoutedEndpoint } from "../../providers/routed-refusal.js";
+import { type RoutedEndpoint, servedName } from "../../providers/routed-refusal.js";
 import type { TurnAllowance } from "../../providers/harness-credentials.js";
 import { opt } from "../../../opt.js";
 import { type CacheCreationBuckets, ttlFromCacheCreation } from "../turn/prompt-cache.js";
@@ -867,7 +867,7 @@ class TurnFold {
                 this.fingerprint ??= promptFingerprint(message, this.args.options);
                 // Guard the model: the frame's schema requires a string, so never forward an empty init.
                 if (message.model) {
-                    yield { kind: "init", model: message.model, prompt: this.fingerprint };
+                    yield { kind: "init", model: servedName(message.model, this.args.routed), prompt: this.fingerprint };
                 }
                 const changed = this.modeChange(message.permissionMode as PermissionMode);
                 if (changed !== undefined) {

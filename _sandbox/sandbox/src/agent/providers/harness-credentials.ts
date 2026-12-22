@@ -10,6 +10,7 @@ import { goneAccountMessage, resolveRoute, type RouteResult } from "./routes/mod
 import type { HarnessCredential } from "./agent-request.js";
 import { containerKeyEnv } from "../../seams/sealed-env.js";
 import { anthropicUpstream, isAnthropicApi } from "../../privacy/harness-route.js";
+import { claudeCodeSetup } from "./routes/glm-models.js";
 
 // What authenticates a Claude Code harness turn, per provider. Two mutually exclusive shapes: `claude` carries the
 // account's Anthropic OAuth; other providers carry a translator endpoint, bearer and explicit model. A refusal is a
@@ -50,6 +51,15 @@ const routedModelEnv = (model: string): Record<string, string> => ({
     CLAUDE_CODE_SUBAGENT_MODEL: model,
 });
 
+const routedEnv = (baseUrl: string, model: string): Record<string, string> => {
+    const setup = claudeCodeSetup(baseUrl, model);
+    return { ...routedModelEnv(setup.model), ...setup.env };
+};
+
+/** The turn's model as the CLI is given it: its own id, but for a vendor whose guide spells it otherwise. */
+export const cliModelOf = (credential: HarnessCredential, model: string | undefined): string | undefined =>
+    credential.kind === "routed" && model !== undefined ? claudeCodeSetup(credential.baseUrl, model).model : model;
+
 // Where a native Claude turn sends: the shield's gateway, else the gateway standing the account's current token in for
 // this one (`relay`), else Anthropic itself. Sent to the relay in Anthropic's place, the CLI is told it still talks to
 // Anthropic's API, since it holds back what it offers only there for any other base URL: measured on CLI 0.3.337, four
@@ -73,7 +83,7 @@ const credentialEnv = (credential: HarnessCredential, model: string | undefined)
             return {
                 ANTHROPIC_BASE_URL: credential.gateway ?? credential.baseUrl,
                 ANTHROPIC_AUTH_TOKEN: credential.authToken,
-                ...(model !== undefined ? routedModelEnv(model) : {}),
+                ...(model !== undefined ? routedEnv(credential.baseUrl, model) : {}),
             };
         case "claude-oauth":
             return { CLAUDE_CODE_OAUTH_TOKEN: credential.token, ...claudeBaseEnv(credential) };
