@@ -4,6 +4,7 @@ import type { GroupSamples } from "./context.ts";
 // as it began; the recommendation dismissed is the fixture's own.
 export const capabilitiesSamples: GroupSamples<`capabilities`> = () => ({
     list: undefined,
+    icons: undefined,
     add: { id: `smoke-agent`, kind: `agent`, config: { command: `pi --rpc`, loginCommand: `pi login` } },
     status: { id: `smoke-agent` },
     probe: { id: `stripe`, kind: `cli`, config: { provider: `stripe`, apiKey: `VAULTED` } },

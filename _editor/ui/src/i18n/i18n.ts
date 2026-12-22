@@ -1,5 +1,5 @@
 import { computed, type ComputedRef, shallowRef, toRaw, watch, type App } from "vue";
-import { createI18n } from "vue-i18n";
+import { createI18n, type TranslateOptions } from "vue-i18n";
 import { definePreference } from "../composables/preference.js";
 import { setFormatLocale } from "../lib/format.js";
 import { BASE_LOCALE, isLocale, type Locale, LOCALE_KEY, negotiate } from "./locales.js";
@@ -264,10 +264,18 @@ export const installI18n = (app: App): void => {
 };
 
 /**
- * Translating one of this app's own keys. Not a checked union, whatever the schema suggests — vue-i18n's `t` takes any
- * string — so the gate on a key no catalog has is `_tools/checks/i18n-keys.mjs`.
+ * Translating one of this app's own keys. Any string is taken, as vue-i18n's own `t` does; the gate on a key no catalog
+ * has is `_tools/checks/i18n-keys.mjs`.
+ *
+ * Written out rather than `typeof i18n.global.t`, whose every overload takes `Key | ResourceKeys`: a union with each of
+ * the app's ~15,000 keys, which TypeScript built again for every key at 18,000 calls and which refused nothing. It was
+ * much of the editor's vue-tsc, 10 GB on 2026-12-22, when CI's memory guard killed the verify jobs running it.
  */
-export type TypedT = typeof i18n.global.t;
+export interface TypedT {
+    (key: string): string;
+    (key: string, plural: number, options?: TranslateOptions): string;
+    (key: string, values: Record<string, unknown>, more?: number | TranslateOptions): string;
+}
 
 /**
  * Translating someone else's. An extension's catalog belongs to its own package, so the host's schema has never seen

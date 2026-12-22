@@ -13,7 +13,7 @@
     "scripts": {
         "indexes": "node scripts/write-indexes.mjs",
         "prebuild": "node scripts/write-indexes.mjs",
-        "build": "tsc && tsc -p tsconfig.bench.json",
+        "build": "node ../../_tools/scripts/lib/with-test-slots.mjs 6 -- tsc && tsc -p tsconfig.bench.json",
         "pretypecheck": "node scripts/write-indexes.mjs && (node scripts/conversion-checks-fresh.mjs || bun --conditions=@intentic/src src/store/shapes/write-state-shapes.ts --checks)",
         "typecheck": "bun check -p tsconfig.test.json",
         "watch": "tsc --build --watch",
