@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+// The in-sandbox alerts command: interrupt the owner about something only worth their hand for the next few minutes
+// (docs/architecture/alerts.md). `raise` puts the card up and answers at once with its id; `wait` holds until it is over
+// and says how, or that it still stands (exit 3, as every asking command says it); `done` says what came of it on the same
+// card. Separate calls rather than one of a quarter of an hour: a shell takes back a call held that long.
+
+import { readFileSync } from "node:fs";
+import { call, die, EXIT_OPEN, holdRecord, parseArgs, refusalOf } from "./needs-cli.mjs";
+
+const COMMAND = "alerts";
+
+const USAGE = `alerts — interrupt the owner about something with a clock on it
+
+  alerts raise <file.json|->      put the card up; prints the alert as JSON, its id in "id"
+  alerts wait <id> [--for <s>]    hold until it is answered, skipped or runs out of time, 90 seconds at most unless
+                                  --for says more; prints it as JSON. Still standing (exit 3): call it again
+  alerts done <id> "…" [--url …] [--failed]
+                                  say what came of it, on the card; on one still open, that it is over
+
+The file: { "title": "theo posted on X", "action": "Reply", "minutes": 15, "limit": 280,
+  "choices": [{ "id": "a", "text": "…" }], "otherwise": "Nothing is sent",
+  "source": { "logo": "x", "url": "https://…", "quote": "their words", "at": 1797900000000 } }
+
+Choices are the whole words that would be sent, best first (1 to 4). "otherwise" is what happens if nobody answers.
+Only for what is worth nothing in an hour: anything that can wait is an approval, a need or a finding.
+
+wait exits 0 when a person answered ("answer.text" is what to send, exactly), 1 when they skipped it, 3 while it still
+stands, 4 when its time ran out, 2 when there is no verdict (the sandbox restarted, or the call failed): then do nothing.`;
+
+const LAPSED = 4;
+
+const read = (path) => {
+    try {
+        return readFileSync(path === "-" ? 0 : path, "utf8");
+    } catch (error) {
+        return die(COMMAND, `could not read ${path}: ${error.message}`);
+    }
+};
+
+const asked = async (method, path, body) => {
+    const { status, text } = await call(COMMAND, method, path, body).catch((error) => die(COMMAND, `the sandbox did not answer: ${error.message}`));
+    return status >= 200 && status < 300 ? JSON.parse(text) : die(COMMAND, refusalOf(text));
+};
+
+const print = (alert) => process.stdout.write(`${JSON.stringify(alert, undefined, 2)}\n`);
+
+const raise = async ([path]) => {
+    if (path === undefined) {
+        return die(COMMAND, USAGE);
+    }
+    print(await asked("POST", "/alerts/raise", read(path)));
+};
+
+// One call of the daemon's holds this long at most (AlertWaitSchema); a longer wait is several.
+const HOLD_SECONDS = 90;
+
+const wait = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["for"] });
+    const [id] = rest;
+    const seconds = Number(flags.for ?? HOLD_SECONDS);
+    if (id === undefined || !(seconds >= 0)) {
+        return die(COMMAND, USAGE);
+    }
+    const until = Date.now() + seconds * 1000;
+    const release = holdRecord(COMMAND);
+    for (;;) {
+        const hold = Math.min(HOLD_SECONDS, Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+        const alert = await asked("GET", `/alerts/${encodeURIComponent(id)}/wait?seconds=${String(hold)}`);
+        const open = alert.state === "open";
+        if (!open || Date.now() >= until) {
+            release();
+            print(alert);
+            process.exit(open ? EXIT_OPEN : alert.state === "answered" ? 0 : alert.state === "lapsed" ? LAPSED : 1);
+        }
+    }
+};
+
+const done = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["url"], switches: ["failed"] });
+    const [id, words] = rest;
+    if (id === undefined || words === undefined || words.trim() === "") {
+        return die(COMMAND, USAGE);
+    }
+    const alert = await asked(
+        "POST",
+        `/alerts/${encodeURIComponent(id)}/done`,
+        JSON.stringify({ ok: flags.failed !== true, words, ...(flags.url === undefined ? {} : { url: flags.url }) }),
+    );
+    process.stdout.write(`${alert.id}: ${alert.outcome.words}\n`);
+};
+
+const [verb, ...args] = process.argv.slice(2);
+const VERBS = { raise, wait, done };
+if (verb === undefined || verb === "--help" || verb === "help") {
+    process.stdout.write(`${USAGE}\n`);
+} else if (Object.hasOwn(VERBS, verb)) {
+    await VERBS[verb](args);
+} else {
+    die(COMMAND, USAGE);
+}

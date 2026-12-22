@@ -130,7 +130,12 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         id: `sounds`,
         slug: `notifications`,
         title: () => t(`settings.settingsNotifications.sounds`),
-        terms: () => [t(`settings.settingsNotifications.chimeAsks`), t(`settings.settingsNotifications.chimeFinished`), t(`settings.search.sounds`)],
+        terms: () => [
+            t(`settings.settingsNotifications.chimeAlerts`),
+            t(`settings.settingsNotifications.chimeAsks`),
+            t(`settings.settingsNotifications.chimeFinished`),
+            t(`settings.search.sounds`),
+        ],
     },
 
     // When spoken words go, drawn at the foot of Notifications (settingsNav.ts `within`), on a phone too.

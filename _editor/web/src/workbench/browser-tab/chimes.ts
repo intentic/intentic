@@ -1,12 +1,14 @@
-// The two sounds the app makes, and only when the reader said it may (tabPreferences.ts). Synthesized rather than
+// The three sounds the app makes, each on its own switch (tabPreferences.ts). Synthesized rather than
 // shipped as files: nothing to download, and nothing that can fail to load at the moment one is wanted. Both are
 // played on a sketch of the roneat thung, the low Khmer bamboo xylophone (chimeSound.ts):
 // - `asks`: a falling figure. Somebody is at the door, the one sound that means "come here".
 // - `finished`: a rising one, quieter. Something resolved; nothing is owed.
+// - `alert`: a rising pair, knocked twice. Something is worth a hand only for the next few minutes (shell/alerts/); the one
+//   sound that plays although the reader is here.
 
-import { renderPhrase, renderRoom, SPACE } from "./chimeSound";
+import { type Phrase, renderPhrase, renderRoom, SPACE } from "./chimeSound";
 
-export type Chime = `asks` | `finished`;
+export type Chime = Phrase;
 
 // One context for the window's life: a browser caps how many a page may open, and one allowed to play stays allowed.
 let context: AudioContext | undefined;
@@ -80,20 +82,23 @@ export const playChime = async (chime: Chime): Promise<void> => {
 // rest stay quiet until this much time has passed, which also keeps a burst of news to one sound.
 export const CHIME_GAP_MS = 4_000;
 const CLAIM_KEY = `intentic.chime-at`;
+// An alert takes turns with alerts alone: a chime a moment before it must not be why nobody heard it.
+const ALERT_CLAIM_KEY = `intentic.alert-chime-at`;
 
-/** Whether this window may ring now, given when any window last rang; takes the turn if so. */
-export const claimChime = (storage: Pick<Storage, `getItem` | `setItem`>, now: number): boolean => {
-    const last = Number(storage.getItem(CLAIM_KEY) ?? 0);
+/** Whether this window may ring `chime` now, given when any window last rang; takes the turn if so. */
+export const claimChime = (storage: Pick<Storage, `getItem` | `setItem`>, now: number, chime: Chime = `asks`): boolean => {
+    const key = chime === `alert` ? ALERT_CLAIM_KEY : CLAIM_KEY;
+    const last = Number(storage.getItem(key) ?? 0);
     if (Number.isFinite(last) && now - last < CHIME_GAP_MS && now >= last) {
         return false;
     }
-    storage.setItem(CLAIM_KEY, String(now));
+    storage.setItem(key, String(now));
     return true;
 };
 
-const claim = (): boolean => {
+const claim = (chime: Chime): boolean => {
     try {
-        return claimChime(localStorage, Date.now());
+        return claimChime(localStorage, Date.now(), chime);
         // allow(silent-catch): Without storage this window cannot coordinate, so it rings for itself.
     } catch {
         // No storage: this window cannot coordinate, so it rings for itself.
@@ -106,7 +111,7 @@ export const ringOnce = async (chime: Chime): Promise<void> => {
     // Typed as always there; a browser older than the Web Locks API has none.
     const locks: LockManager | undefined = navigator.locks;
     // allow(silent-catch): Refused lock acquisition must not produce duplicate notification sounds.
-    const won = locks === undefined ? claim() : await locks.request(`intentic.chime`, claim).catch(() => false);
+    const won = locks === undefined ? claim(chime) : await locks.request(`intentic.chime`, () => claim(chime)).catch(() => false);
     if (won) {
         await playChime(chime);
     }

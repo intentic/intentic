@@ -5,6 +5,7 @@ import { accountsSamples } from "./accounts.samples.ts";
 import { activitySamples } from "./activity.samples.ts";
 import { agentSamples } from "./agent.samples.ts";
 import { agentsSamples } from "./agents.samples.ts";
+import { alertsSamples } from "./alerts.samples.ts";
 import { approvalsSamples } from "./approvals.samples.ts";
 import { areasSamples } from "./areas.samples.ts";
 import { audioSamples } from "./audio.samples.ts";
@@ -68,6 +69,7 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         system: systemSamples(context),
         browser: browserSamples(context),
         agents: agentsSamples(context),
+        alerts: alertsSamples(context),
         agent: agentSamples(context),
         sessions: sessionsSamples(context),
         workspace: workspaceSamples(context),

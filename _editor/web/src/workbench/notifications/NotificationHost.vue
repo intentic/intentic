@@ -9,7 +9,7 @@ import { useT } from "@intentic/ui/i18n";
 // The one place the app floats anything over itself: the store decides what and why, this file is the lane
 // (layout, card shape, timing). The wrapper is inert; only the cards catch pointer events. It grows upward from
 // the bottom-left, beside the rail and over the status bar (laneSeat.ts says why that corner), last item anchored, so
-// receipts (frequent) come first and questions (fixed point) last.
+// receipts (frequent) come first and the fixed points (a question, then an alert) last.
 
 const t = useT();
 
@@ -119,8 +119,10 @@ const cards = computed(() => {
 });
 
 // A question interrupts (`alert`); a condition is announced politely (`status`); a receipt gets no role since the
-// live region below already reads it, avoiding a double announcement.
-const roleOf = (entry: Notification): string | undefined => (entry.kind === `question` ? `alert` : entry.kind === `condition` ? `status` : undefined);
+// live region below already reads it, avoiding a double announcement. An alert is a named region, since its clock ticks
+// inside it, and its title interrupts once from the region at the foot.
+const ROLE: Partial<Record<Notification[`kind`], string>> = { question: `alert`, condition: `status`, alert: `region` };
+const alerting = computed(() => notifications.value.find((entry) => entry.kind === `alert`)?.title);
 
 // An action retires its own receipt: what it reported is no longer true. A held item isn't the host's to remove;
 // its source decides when it stops being true. The action's work is handed back to its Button, which holds itself
@@ -150,15 +152,17 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
              without it a new card popped in and only a leaving one moved. -->
         <Transition v-for="{ entry, key, later } in cards" :key="key" name="lane" appear>
             <div
-                class="pointer-events-auto max-w-full rounded-lg border border-line-strong bg-card p-3 shadow-lg"
-                :class="widthOf(entry)"
-                :role="roleOf(entry)"
+                class="pointer-events-auto max-w-full rounded-lg border bg-card shadow-lg"
+                :class="[widthOf(entry), entry.kind === `alert` ? `overflow-hidden border-primary-600` : `border-line-strong p-3`]"
+                :role="ROLE[entry.kind]"
+                :aria-label="entry.kind === `alert` ? entry.title : undefined"
                 @mouseenter="entry.kind === `receipt` && (hoveredId = entry.id)"
                 @mouseleave="entry.kind === `receipt` && hoveredId === entry.id && (hoveredId = undefined)"
             >
                 <!-- Two columns, not an icon beside a stack: the glyph is a grid item in the title's row (`self-center`).
                      Keyed by the entry, so a story's next moment draws its words afresh in the frame the last one stood in. -->
-                <div :key="entry.id" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2" :class="later && `lane-moment`">
+                <component :is="entry.body" v-if="entry.kind === `alert`" />
+                <div v-else :key="entry.id" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2" :class="later && `lane-moment`">
                     <Icon
                         :name="entry.icon ?? GLYPH[entry.tone]"
                         class="self-center text-xs"
@@ -217,8 +221,9 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
             </div>
         </Transition>
     </div>
-    <!-- Announces what the cards can't: politely, since only a question's own `role="alert"` may interrupt. -->
+    <!-- Announces what the cards can't: politely, since only a question's own `role="alert"`, and an alert's title, may interrupt. -->
     <span class="sr-only" aria-live="polite">{{ announcement }}</span>
+    <span class="sr-only" role="alert">{{ alerting }}</span>
 </template>
 
 <style scoped>

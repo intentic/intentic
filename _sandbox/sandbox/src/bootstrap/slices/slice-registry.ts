@@ -4,6 +4,7 @@
 import type { CompositionCore, Services } from "../../composition.js";
 import { distinctMembers, type SliceStopped, stopsOf } from "../../seams/slice.js";
 import { translatorGatewaySlice, type TranslatorGatewaySlice } from "../../agent/providers/translator-gateway.js";
+import { alertsSlice, type AlertsSlice } from "../../alerts/alerts-slice.js";
 import { appStateSlice, type AppStateSlice } from "../../app-state/app-state-slice.js";
 import { approvalsSlice, type ApprovalsSlice } from "../../approvals/approvals-slice.js";
 import { gitSlice, type GitSlice } from "../../git/git-slice.js";
@@ -28,6 +29,7 @@ import { walletSlice, type WalletSlice } from "../../wallet/wallet-slice.js";
 import { webextSlice, type WebextSlice } from "../../webext/webext-slice.js";
 
 export type LeafMembers = TranslatorGatewaySlice &
+    AlertsSlice &
     AppStateSlice &
     ApprovalsSlice &
     GitSlice &
@@ -55,6 +57,7 @@ export type LeafMembers = TranslatorGatewaySlice &
 export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
     const built = {
         translatorGatewaySlice: translatorGatewaySlice.build(core),
+        alertsSlice: alertsSlice.build(core),
         appStateSlice: appStateSlice.build(core),
         approvalsSlice: approvalsSlice.build(core),
         gitSlice: gitSlice.build(core),
@@ -84,6 +87,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
     );
     return {
         ...built.translatorGatewaySlice,
+        ...built.alertsSlice,
         ...built.appStateSlice,
         ...built.approvalsSlice,
         ...built.gitSlice,
@@ -112,6 +116,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
 // What each slice started and how it stops, in slice path order: no two of them depend on each other.
 export const leafTeardown = (services: Services): readonly (() => SliceStopped)[] => [
     ...stopsOf(translatorGatewaySlice, services),
+    ...stopsOf(alertsSlice, services),
     ...stopsOf(appStateSlice, services),
     ...stopsOf(approvalsSlice, services),
     ...stopsOf(gitSlice, services),

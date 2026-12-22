@@ -2,6 +2,7 @@ import type { Router } from "@orpc/server";
 import type { sandboxContract } from "@intentic/sandbox-contract";
 import type { OrpcContext } from "./app-env.js";
 import { createActivityRoutes } from "./activity/activity.routes.js";
+import { createAlertsRoutes } from "./alerts/alerts.routes.js";
 import { createAuditRoutes } from "./audit/audit.routes.js";
 import { createAgentRoutes } from "./agent/routes/agent.routes.js";
 import { createProvidersRoutes } from "./agent/routes/providers.routes.js";
@@ -284,6 +285,7 @@ export const createRouter = (services: Services): SandboxRouter => ({
     push: createPushRoutes(services),
     translator: createTranslatorRoutes(services),
     undertakings: createUndertakingsRoutes(services),
+    alerts: createAlertsRoutes(services),
     secrets: createSecretsRoutes(services, () => providerSecretEntries(services)),
     // A need is as visible as the conversation that raised it.
     nativeApps: createNativeAppsRoutes(services),

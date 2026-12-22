@@ -930,7 +930,8 @@ flowchart LR
   not answering (never while the diagnosis sees it alive and busy), `✓` for a turn someone started that finished while you were away (gone when you come back), and a dot
   on the icon while a turn runs. The icon carries every mark; the title carries all but the last. Two opt-in sounds
   (Settings → Notifications), one when something new needs you and one when a turn finishes, ring only while no
-  window of the app has the focus, and from one tab at a time.
+  window of the app has the focus, and from one tab at a time. A third, on by default, rings for an alert whether or
+  not the app has the focus, and an open alert puts its own title in the tab's (docs/architecture/alerts.md).
   _2026-09-29: work under way stays out of the title. A browser marks a background tab whose title changed (Chrome
   dots a pinned one), so a title that changed at every turn's start and end would flag the tab all day._
 

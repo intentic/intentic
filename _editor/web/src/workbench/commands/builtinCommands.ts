@@ -87,6 +87,9 @@ export const BUILTIN_COMMANDS = {
         when: `!editableTarget`,
     },
     // The shell (useShellCommands.ts, ShellDesktop.vue).
+    // The caret into the alert's card (shell/alerts/alertWatch.ts), there while one stands. A hand's reach from the needs-you
+    // walk below; ⌥⇧A types Å on a Mac.
+    "alerts.goTo": { title: () => t(`alerts.goTo`), category: GO_TO, icon: `bell`, keybinding: `Alt+Shift+A`, mac: `Ctrl+Alt+A` },
     "workspace.goToAnything": { title: () => t(`shell.useShellCommands.anything`), category: GO_TO, icon: `search`, keybinding: `Mod+P` },
     // The one command with no family: it is the list the others are read from.
     "workspace.commandPalette": { title: () => t(`shell.useShellCommands.commandPalette`), icon: `search`, keybinding: `Mod+Shift+P` },

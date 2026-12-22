@@ -6,6 +6,8 @@ import { useAuth } from "../../client/auth/useAuth";
 import { useTier } from "../../client/sandbox/useTier";
 import { type AgentStanding, turnWorking } from "../../models/agent-status/agentStatus-standing";
 import { agentsAttention } from "../../models/fleet/board/agentsTile";
+import { isOpenAlert } from "@intentic/sandbox-contract/schemas/alerts";
+import { useAlertDesk } from "../../models/alerts/useAlertDesk";
 import { parentOf } from "../../models/agent-status/ownership";
 import { type FleetAgent, fleet } from "../../models/fleet/useAgents-fleet";
 import { heldHeard, heldWakes, rosterHeard } from "../../models/fleet/useAgents-registry";
@@ -142,11 +144,13 @@ export const startBrowserTab = (): void => {
     watch([scheme, skin], () => {
         plate.value = countPlate();
     });
+    const { front: alert } = useAlertDesk();
     const shown = computed(() => {
         if (!tabStatus.value) {
             return undefined;
         }
         const mark = tabMark({
+            alert: alert.value !== undefined && isOpenAlert(alert.value) ? alert.value.title : undefined,
             asks: agentsAttention.value,
             offline: tabOffline(availability.value, seen.value),
             doneAway: doneAway.value,

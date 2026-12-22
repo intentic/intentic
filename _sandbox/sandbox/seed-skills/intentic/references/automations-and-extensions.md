@@ -80,6 +80,11 @@ installed from Sandbox ▸ Extensions ▸ Browse. A script of subagents you writ
 
 Held automation wakes, waiting for the owner, are answered on Asks.
 
+A job that watches something live and wants the owner's answer within minutes raises an **alert**: `alerts raise
+<file.json>` (the words to send, up to four choices, the minutes it stands, and `otherwise`, what happens if nobody
+answers), `alerts wait <id>` (exit 0 answered, 1 skipped, 3 still standing: call again, 4 out of time, 2 no verdict: do
+nothing), then `alerts done <id> "…"`. At most three are open at once. What can wait an hour is not an alert.
+
 ## Posts and actions
 
 What the owner says yes to before it happens: posts to publish (X, Reddit, Discord, YouTube…) and any outward-facing or

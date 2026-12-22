@@ -87,6 +87,7 @@
                 "ci",
                 "links",
                 "needs",
+                "alerts",
                 "approvals",
                 "product-usage",
                 "settings",

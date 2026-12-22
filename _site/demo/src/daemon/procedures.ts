@@ -24,6 +24,7 @@ import { historyDoors } from "./git/history.handler";
 import { hubDoors } from "./account/hub.handler";
 import { logsDoors } from "./machine/logs.handler";
 import { loopsDoors } from "./board/loops.handler";
+import { alertsDoors } from "./alerts/alerts.handler";
 import { needsDoors } from "./board/needs.handler";
 import { nativeAppsDoors } from "./apps/nativeApps.handler";
 import { netdiskDoors } from "./machine/netdisk.handler";
@@ -108,6 +109,7 @@ export const procedures = {
     // The values a person keeps and the rules on each, answered for real against the fixture store (daemon/secrets.ts).
     secrets: secretDoors,
     needs: needsDoors,
+    alerts: alertsDoors,
     ports: portsDoors,
     panels: panelsDoors,
     extensions: extensionsDoors,

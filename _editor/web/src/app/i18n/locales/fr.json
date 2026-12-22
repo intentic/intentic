@@ -14657,12 +14657,14 @@
             "appIconStatus": "Afficher l'état des agents sur l'icône de l'application",
             "appIconStatusHint": "L'icône compte ce qui vous attend, signale un tour terminé pendant votre absence et indique quand des agents travaillent.",
             "browserTab": "Onglet du navigateur",
+            "chimeAlerts": "Quand une alerte arrive",
+            "chimeAlertsHint": "Une chose qui ne vaut votre attention que pendant les prochaines minutes. Joué aussi quand vous êtes ici.",
             "chimeAsks": "Quand quelque chose vous attend",
             "chimeAsksHint": "Une question, une permission ou un plan à approuver, un tour qui a échoué.",
             "chimeFinished": "Quand un tour se termine",
             "chimeFinishedHint": "Les tours lancés par une personne, pas par des automatisations ou des sous-agents.",
-            "chimesWhen": "Les sons ne sont joués que lorsque vous êtes dans un autre onglet ou une autre application, depuis un seul onglet à la fois, dans ce navigateur. En activer un le fait jouer.",
-            "chimesWhenApp": "Les sons ne sont joués que lorsque vous êtes dans une autre application. Quand l'un est activé, la notification qu'il accompagne reste silencieuse, pour que vous ne l'entendiez qu'une fois.",
+            "chimesWhen": "Sauf pour une alerte, les sons ne sont joués que lorsque vous êtes dans un autre onglet ou une autre application, depuis un seul onglet à la fois, dans ce navigateur. En activer un le fait jouer.",
+            "chimesWhenApp": "Sauf pour une alerte, les sons ne sont joués que lorsque vous êtes dans une autre application. Quand l'un est activé, la notification qu'il accompagne reste silencieuse, pour que vous ne l'entendiez qu'une fois.",
             "desktopNotices": "Notifications de bureau",
             "desktopNoticesWhen": "Affichées seulement quand vous êtes dans une autre application, et effacées à votre retour. Elles utilisent le son de notification de votre système, que le mode Ne pas déranger coupe.",
             "notifyDevice": "Notifier cet appareil",
@@ -18007,6 +18009,22 @@
             "badCountry": "Choisissez le pays de facturation.",
             "terms": "Acceptez les conditions de l'émetteur de la carte pour configurer des cartes.",
             "saving": "Enregistrement du titulaire de la carte"
+        }
+    },
+    "alerts": {
+        "card": {
+            "copyAndOpen": "Copier et ouvrir",
+            "fold": "Replier l'alerte",
+            "more": "{count} autre en attente | {count} autres en attente",
+            "otherwise": "Si le temps s'écoule : {what}",
+            "sending": "En route",
+            "timeLeft": "Temps restant",
+            "unfold": "Déplier l'alerte",
+            "words": "Ce qui est envoyé"
+        },
+        "goTo": "Aller à l'alerte",
+        "news": {
+            "ranOut": "Le temps s'est écoulé avant l'envoi de votre réponse"
         }
     }
 }

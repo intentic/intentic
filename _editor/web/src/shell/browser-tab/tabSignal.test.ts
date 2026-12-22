@@ -12,6 +12,13 @@ describe(`the tab's one mark`, () => {
         expect(tabMark({ asks: 2, offline: true, doneAway: true, working: true })).toEqual({ kind: `asks`, count: 2 });
     });
 
+    // Its minutes are counted, so the tab says what it is rather than which page is open.
+    it(`leads with an alert in its own words, over everything, the count still what needs the reader`, () => {
+        expect(tabMark({ ...facts, asks: 2, offline: true, alert: `theo posted on X` })).toEqual({ kind: `asks`, count: 2, says: `theo posted on X` });
+        expect(tabMark({ ...facts, alert: `theo posted on X` })).toEqual({ kind: `asks`, count: 1, says: `theo posted on X` });
+        expect(tabTitle(`Agents`, { kind: `asks`, count: 1, says: `theo posted on X` }, `Offline`)).toBe(`(1) theo posted on X`);
+    });
+
     it(`says offline over a finish or work under way, which it can no longer vouch for`, () => {
         expect(tabMark({ ...facts, offline: true, doneAway: true, working: true })).toEqual({ kind: `offline` });
     });

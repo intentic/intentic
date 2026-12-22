@@ -94,6 +94,10 @@ agent is stopped on leads. A plan or question opens its chat beside the page. It
 counts (a conversation's waits are counted on Agents). Its top opens the **Posts & actions** board (edit, schedule,
 history of what was approved), Guardrails' exceptions and Access ▸ Allowed. Extensions hand their asks to it.
 
+An **alert** is not on this page. It is a card on every page, with a sound and a countdown, for something worth
+answering only in the next minutes: it offers replies to send with one press and says what happens if nobody answers.
+Alt+Shift+A (Ctrl+Alt+A on a Mac) goes to it. Its sound is under Settings ▸ Notifications & voice.
+
 ## Connections
 
 `/connections`: what the sandbox is connected to (connectors, accounts, computers, servers, services, other

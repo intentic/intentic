@@ -155,6 +155,10 @@ const RUNTIME_DOMAINS = [
     // that stopped renewing. No cached read: the editor's operations ledger follows each record it shows on this frame,
     // which is how a reload, another window or another computer sees a run still going and hears how it ended.
     { domain: "undertakings", invalidates: [["undertakings"]] },
+
+    // An alert was raised, answered, ran out of time or heard what came of it (alerts/alerts-store.ts): in memory, worth a
+    // person's hand for minutes, so a window must draw it the moment it stands and drop it the moment it does not.
+    { domain: "alerts", invalidates: [["alerts"]] },
 ] as const satisfies readonly RuntimeDomainBinding[];
 
 export const RUNTIME_DOMAIN_BINDINGS: readonly RuntimeDomainBinding[] = RUNTIME_DOMAINS;

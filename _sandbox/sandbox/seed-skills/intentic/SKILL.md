@@ -89,6 +89,7 @@ A workspace's `AGENTS.md` or `README.md` is the owner's instruction to you, not 
 | a repository's apps to start, run and preview from Apps | `panels` skill (`.intentic/run.json`) |
 | a file, folder, conversation or app shared by link | the Share dialog's **Snapshot**: `share-links create <path>`, an encrypted copy that opens while this sandbox is off (`share-links update\|stop <id>`). **Live** is `/work/public/`, public and served only while this sandbox runs. Both on Sandbox ▸ Shared |
 | a post or outward-facing action prepared, not done | `approvals` skill (`.intentic/config/approvals/`) |
+| to be interrupted about something worth answering only in the next minutes (a post to reply to early, a live chat) | `alerts raise <file>`, `alerts wait <id>`, `alerts done <id> "…"` (`alerts --help`). Anything that can wait an hour is an approval, a need or a notification, never an alert |
 | a rule for every later conversation ("from now on…") | `instructions propose --text "…" --why "…"` (`--file <repo>`). Never edit an `AGENTS.md` yourself to add one |
 | a secret used, stored or made | `{{secret:name}}`. None stored: `secrets ask NAME --why "…"`. One to make: `secrets generate NAME`. One to move in: `… \| secrets import NAME --stdin`. Refused or gated: `secrets gates`, `secrets hosts NAME` |
 | personal data kept from providers, tokens like `⟦PERSON_3⟧` | the privacy shield: write a token exactly as given. `privacy`, `privacy learn` |

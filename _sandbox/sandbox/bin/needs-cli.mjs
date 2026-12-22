@@ -164,7 +164,7 @@ const uptimeCs = () => {
         return undefined;
     }
 };
-const holdRecord = (command) => {
+export const holdRecord = (command) => {
     const dir = process.env.INTENTIC_QUEUE_CAPTURE_DIR;
     const start = uptimeCs();
     if (dir === undefined || dir === "" || start === undefined) {

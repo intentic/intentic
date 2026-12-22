@@ -8,16 +8,17 @@ import { accountsContract } from "./contracts/accounts.contract.js";
 import { activityContract } from "./contracts/activity.contract.js";
 import { agentContract } from "./contracts/agent.contract.js";
 import { agentsContract } from "./contracts/agents.contract.js";
+import { alertsContract } from "./contracts/alerts.contract.js";
 import { appStateContract } from "./contracts/app-state.contract.js";
 import { approvalsContract } from "./contracts/approvals.contract.js";
 import { areasContract } from "./contracts/areas.contract.js";
-import { auditContract } from "./contracts/audit.contract.js";
 import { audioContract } from "./contracts/audio.contract.js";
-import { cameraContract } from "./contracts/camera.contract.js";
+import { auditContract } from "./contracts/audit.contract.js";
 import { automationsContract } from "./contracts/automations.contract.js";
 import { basesContract } from "./contracts/bases.contract.js";
 import { bookmarksContract } from "./contracts/bookmarks.contract.js";
 import { browserContract } from "./contracts/browser.contract.js";
+import { cameraContract } from "./contracts/camera.contract.js";
 import { capabilitiesContract } from "./contracts/capabilities.contract.js";
 import { ciContract } from "./contracts/ci.contract.js";
 import { complianceContract } from "./contracts/compliance.contract.js";
@@ -46,8 +47,8 @@ import { providersContract } from "./contracts/providers.contract.js";
 import { publicContract } from "./contracts/public.contract.js";
 import { pushContract } from "./contracts/push.contract.js";
 import { remoteContract } from "./contracts/remote.contract.js";
-import { runnersContract } from "./contracts/runners.contract.js";
 import { rolesContract } from "./contracts/roles.contract.js";
+import { runnersContract } from "./contracts/runners.contract.js";
 import { runsContract } from "./contracts/runs.contract.js";
 import { safetyContract } from "./contracts/safety.contract.js";
 import { sandboxBackupsContract } from "./contracts/sandbox-backups.contract.js";
@@ -80,16 +81,17 @@ export const sandboxContract: {
     activity: typeof activityContract;
     agent: typeof agentContract;
     agents: typeof agentsContract;
+    alerts: typeof alertsContract;
     appState: typeof appStateContract;
     approvals: typeof approvalsContract;
     areas: typeof areasContract;
     audio: typeof audioContract;
-    camera: typeof cameraContract;
     audit: typeof auditContract;
     automations: typeof automationsContract;
     bases: typeof basesContract;
     bookmarks: typeof bookmarksContract;
     browser: typeof browserContract;
+    camera: typeof cameraContract;
     capabilities: typeof capabilitiesContract;
     ci: typeof ciContract;
     compliance: typeof complianceContract;
@@ -122,8 +124,8 @@ export const sandboxContract: {
     runners: typeof runnersContract;
     runs: typeof runsContract;
     safety: typeof safetyContract;
-    sandboxMoves: typeof sandboxMovesContract;
     sandboxBackups: typeof sandboxBackupsContract;
+    sandboxMoves: typeof sandboxMovesContract;
     seal: typeof sealContract;
     secrets: typeof secretsContract;
     services: typeof servicesContract;
@@ -146,16 +148,17 @@ export const sandboxContract: {
     activity: activityContract,
     agent: agentContract,
     agents: agentsContract,
+    alerts: alertsContract,
     appState: appStateContract,
     approvals: approvalsContract,
     areas: areasContract,
     audio: audioContract,
-    camera: cameraContract,
     audit: auditContract,
     automations: automationsContract,
     bases: basesContract,
     bookmarks: bookmarksContract,
     browser: browserContract,
+    camera: cameraContract,
     capabilities: capabilitiesContract,
     ci: ciContract,
     compliance: complianceContract,
@@ -188,8 +191,8 @@ export const sandboxContract: {
     runners: runnersContract,
     runs: runsContract,
     safety: safetyContract,
-    sandboxMoves: sandboxMovesContract,
     sandboxBackups: sandboxBackupsContract,
+    sandboxMoves: sandboxMovesContract,
     seal: sealContract,
     secrets: secretsContract,
     services: servicesContract,

@@ -1,10 +1,10 @@
-// The one voice both chimes are played on: a sketch of the roneat thung, the low Khmer bamboo xylophone. Rendered
+// The one voice every chime is played on: a sketch of the roneat thung, the low Khmer bamboo xylophone. Rendered
 // sample by sample from what the instrument is (a bamboo bar over a trough, struck with a padded mallet) rather than
 // from bare oscillators, which is what keeps it sounding like an object and not like a 1980s console. Pitches sit on
 // the seven-equal division of the octave that pinpeat tuning is close to, so every step is a little wider than a whole
 // tone; the fundamentals stay between 190 and 260 Hz and the mix is low-passed, so nothing is shrill.
 
-export type Phrase = `asks` | `finished`;
+export type Phrase = `asks` | `finished` | `alert`;
 
 export interface Note {
     /** Seconds after the phrase starts. */
@@ -18,7 +18,8 @@ const KHMER_BASE = 196; // G3
 /** A step on the seven-equal octave above G3. */
 const khmer = (step: number): number => KHMER_BASE * 2 ** (step / 7);
 
-// Two bars, the last one rolled the way the roneat thung sustains a note: down for a call, up for done.
+// Two bars, the last one rolled the way the roneat thung sustains a note: down for a call, up for done. The alert is the
+// call knocked twice, a step higher the second time: the one figure that repeats, so it is told apart without looking.
 export const PHRASES: Record<Phrase, readonly Note[]> = {
     asks: [
         { at: 0, hz: khmer(2), gain: 1 },
@@ -32,10 +33,19 @@ export const PHRASES: Record<Phrase, readonly Note[]> = {
         { at: 0.25, hz: khmer(3), gain: 0.5 },
         { at: 0.35, hz: khmer(3), gain: 0.3 },
     ],
+    alert: [
+        { at: 0, hz: khmer(2), gain: 0.9 },
+        { at: 0.13, hz: khmer(5), gain: 1 },
+        { at: 0.42, hz: khmer(3), gain: 0.9 },
+        { at: 0.55, hz: khmer(6), gain: 1 },
+        { at: 0.65, hz: khmer(6), gain: 0.5 },
+    ],
 };
 
-/** How loud a phrase peaks: the finish is quieter, since nothing is owed. */
-export const PEAK: Record<Phrase, number> = { asks: 0.3, finished: 0.2 };
+/** How loud a phrase peaks: the finish is quieter, since nothing is owed, and the alert the loudest, since it runs out. */
+export const PEAK: Record<Phrase, number> = { asks: 0.3, finished: 0.2, alert: 0.4 };
+// Any fixed number: what matters is that a phrase draws the same one every time.
+const SEED: Record<Phrase, number> = { asks: 7, finished: 13, alert: 23 };
 /** How much room is around it, 0 dry to 1 a hall. */
 export const SPACE = 0.24;
 const LENGTH = 1.5;
@@ -101,7 +111,7 @@ const lowPass = (samples: Float32Array, rate: number): void => {
 /** One phrase as dry mono samples, peaking at PEAK[phrase]. */
 export const renderPhrase = (phrase: Phrase, rate: number): Float32Array => {
     const samples = new Float32Array(Math.round(LENGTH * rate));
-    const random = seeded(phrase === `asks` ? 7 : 13);
+    const random = seeded(SEED[phrase]);
     for (const note of PHRASES[phrase]) {
         bar(samples, rate, note, random);
     }

@@ -278,6 +278,7 @@ export const alertFindings = (ctx: SourceContext, alerts: readonly Alert[]): Fin
                     severity: lane === `fix` ? `warning` : `info`,
                     title: alert.name ?? alert.insight?.name ?? `Insight alert`,
                     summary: alert.insight?.name ?? ``,
+                    // allow(contract-paths): PostHog's own page, not the sandbox's alerts
                     path: `/alerts?alert_type=insights&alert_id=${encodeURIComponent(alert.id)}`,
                     actions: lane === `fix` ? [`fix`, `snooze`] : [],
                 },

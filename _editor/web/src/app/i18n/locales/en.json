@@ -14657,12 +14657,14 @@
             "appIconStatus": "Show agent status on the app's icon",
             "appIconStatusHint": "The icon counts what needs you, marks a turn that finished while you were away, and shows when agents are working.",
             "browserTab": "Browser tab",
+            "chimeAlerts": "When an alert comes up",
+            "chimeAlertsHint": "Something worth your hand only for the next few minutes. Plays while you're here, too.",
             "chimeAsks": "When something needs you",
             "chimeAsksHint": "A question, a permission or a plan to approve, a turn that failed.",
             "chimeFinished": "When a turn finishes",
             "chimeFinishedHint": "Turns a person started, not automations or subagents.",
-            "chimesWhen": "Sounds play only while you are in another tab or app, from one tab at a time, on this browser. Switching one on plays it.",
-            "chimesWhenApp": "Sounds play only while you're in another app. With one on, the notification it rings for stays silent, so you hear it once.",
+            "chimesWhen": "Except for an alert, sounds play only while you are in another tab or app, from one tab at a time, on this browser. Switching one on plays it.",
+            "chimesWhenApp": "Except for an alert, sounds play only while you're in another app. With one on, the notification it rings for stays silent, so you hear it once.",
             "desktopNotices": "Desktop notifications",
             "desktopNoticesWhen": "Shown only while you're in another app, and cleared when you come back. They make your system's notification sound, which Do Not Disturb silences.",
             "notifyDevice": "Notify this device",
@@ -18007,6 +18009,22 @@
             "badCountry": "Pick the country you bill from.",
             "terms": "Accept the card issuer's terms to set up cards.",
             "saving": "Saving the cardholder"
+        }
+    },
+    "alerts": {
+        "card": {
+            "copyAndOpen": "Copy and open",
+            "fold": "Fold the alert",
+            "more": "{count} more waiting | {count} more waiting",
+            "otherwise": "If time runs out: {what}",
+            "sending": "On its way",
+            "timeLeft": "Time left",
+            "unfold": "Open the alert",
+            "words": "What gets sent"
+        },
+        "goTo": "Go to the alert",
+        "news": {
+            "ranOut": "Time ran out before your reply was sent"
         }
     }
 }

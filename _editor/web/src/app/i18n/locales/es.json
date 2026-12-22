@@ -14657,12 +14657,14 @@
             "appIconStatus": "Mostrar el estado de los agentes en el icono de la aplicación",
             "appIconStatusHint": "El icono cuenta lo que te necesita, marca un turno que terminó mientras no estabas y muestra cuándo trabajan los agentes.",
             "browserTab": "Pestaña del navegador",
+            "chimeAlerts": "Cuando aparece una alerta",
+            "chimeAlertsHint": "Algo que solo merece tu atención durante los próximos minutos. Suena también mientras estás aquí.",
             "chimeAsks": "Cuando algo te necesita",
             "chimeAsksHint": "Una pregunta, un permiso o un plan que aprobar, un turno que falló.",
             "chimeFinished": "Cuando termina un turno",
             "chimeFinishedHint": "Turnos que inició una persona, no automatizaciones ni subagentes.",
-            "chimesWhen": "Los sonidos solo suenan mientras estás en otra pestaña o aplicación, desde una sola pestaña, en este navegador. Al activar uno, suena una vez.",
-            "chimesWhenApp": "Los sonidos solo suenan mientras estás en otra aplicación. Con uno activado, la notificación que lo acompaña queda en silencio, para que lo oigas una sola vez.",
+            "chimesWhen": "Salvo una alerta, los sonidos solo suenan mientras estás en otra pestaña o aplicación, desde una sola pestaña, en este navegador. Al activar uno, suena una vez.",
+            "chimesWhenApp": "Salvo una alerta, los sonidos solo suenan mientras estás en otra aplicación. Con uno activado, la notificación que lo acompaña queda en silencio, para que lo oigas una sola vez.",
             "desktopNotices": "Notificaciones de escritorio",
             "desktopNoticesWhen": "Aparecen solo mientras estás en otra aplicación y desaparecen cuando vuelves. Usan el sonido de notificación del sistema, que No molestar silencia.",
             "notifyDevice": "Notificar a este dispositivo",
@@ -18007,6 +18009,22 @@
             "badCountry": "Elige el país de tu dirección de facturación.",
             "terms": "Acepta los términos del emisor de la tarjeta para configurar tarjetas.",
             "saving": "Guardando el titular de la tarjeta"
+        }
+    },
+    "alerts": {
+        "card": {
+            "copyAndOpen": "Copiar y abrir",
+            "fold": "Plegar la alerta",
+            "more": "{count} más en espera | {count} más en espera",
+            "otherwise": "Si se acaba el tiempo: {what}",
+            "sending": "En camino",
+            "timeLeft": "Tiempo restante",
+            "unfold": "Desplegar la alerta",
+            "words": "Lo que se envía"
+        },
+        "goTo": "Ir a la alerta",
+        "news": {
+            "ranOut": "El tiempo se acabó antes de enviar tu respuesta"
         }
     }
 }

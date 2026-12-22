@@ -5,7 +5,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { usePushNotifications } from "../../workbench/push/usePushNotifications";
 import { type Chime, playChime } from "../../workbench/browser-tab/chimes";
 import { sendTestNotice } from "../../shell/browser-tab/desktopSignal";
-import { chimeAsks, chimeFinished, noticeAsks, noticeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
+import { chimeAlerts, chimeAsks, chimeFinished, noticeAsks, noticeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
 import { desktopVersion } from "../../app/environments/desktop";
 import { askDesktopNoticeSetting, desktopNotices, desktopNoticeSetting } from "../../app/environments/desktopNotices";
 import { readerHere } from "../../workbench/browser-tab/readerHere";
@@ -100,6 +100,7 @@ const chimeSwitch =
             void playChime(chime);
         }
     };
+const setChimeAlerts = chimeSwitch(chimeAlerts, `alert`);
 const setChimeAsks = chimeSwitch(chimeAsks, `asks`);
 const setChimeFinished = chimeSwitch(chimeFinished, `finished`);
 // Why this window can't take push, in the words that fit it: the Home Screen only where adding the app there helps.
@@ -205,6 +206,9 @@ const status = computed(() => {
 
         <div class="flex flex-col gap-2">
             <RowGroup data-setting="sounds" :label="t(`settings.settingsNotifications.sounds`)">
+                <Row as="label" icon="bell" :title="t(`settings.settingsNotifications.chimeAlerts`)" :description="t(`settings.settingsNotifications.chimeAlertsHint`)">
+                    <template #control><ToggleSwitch :model-value="chimeAlerts" @update:model-value="setChimeAlerts" /></template>
+                </Row>
                 <Row
                     as="label"
                     icon="exclamation-circle"

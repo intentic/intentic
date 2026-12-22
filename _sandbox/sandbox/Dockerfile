@@ -428,6 +428,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/geo \
     _sandbox/sandbox/bin/netdisk \
     _sandbox/sandbox/bin/app-state \
+    _sandbox/sandbox/bin/alerts \
     _sandbox/sandbox/bin/extension \
     _sandbox/sandbox/bin/otp \
     _sandbox/sandbox/bin/capabilities \

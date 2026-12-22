@@ -1,5 +1,5 @@
 // Pure tab signal data; browserTab.ts/chimes.ts own DOM/sound. Title changes only for actionable news; the icon may also show work quietly.
-// Priority: asks (same count as Agents), offline (lower states no longer reliable), done (finished while away, cleared on return), working.
+// Priority: an alert (its own words, since its minutes are counted), asks (same count as Agents), offline (lower states no longer reliable), done (finished while away, cleared on return), working.
 // Working is icon-only, avoiding background-title alerts for every turn transition.
 
 import type { SandboxAvailability } from "../../features/sandbox/overview/availability";
@@ -13,19 +13,24 @@ export interface MarkPlate {
 }
 
 export type TabMark =
-    | { readonly kind: `asks`; readonly count: number; readonly plate?: MarkPlate }
+    | { readonly kind: `asks`; readonly count: number; readonly plate?: MarkPlate; readonly says?: string }
     | { readonly kind: `offline` }
     | { readonly kind: `done` }
     | { readonly kind: `working` };
 
 export interface TabFacts {
     readonly asks: number;
+    /** What an alert standing over the page says (shell/alerts/): the tab says it in the page's place while it stands. */
+    readonly alert?: string | undefined;
     readonly offline: boolean;
     readonly doneAway: boolean;
     readonly working: boolean;
 }
 
 export const tabMark = (facts: TabFacts): TabMark | undefined => {
+    if (facts.alert !== undefined) {
+        return { kind: `asks`, count: Math.max(1, facts.asks), says: facts.alert };
+    }
     if (facts.asks > 0) {
         return { kind: `asks`, count: facts.asks };
     }
@@ -59,7 +64,7 @@ export const tabTitle = (page: string | undefined, mark: TabMark | undefined, of
     const title = pageTitle(page);
     switch (mark?.kind) {
         case `asks`:
-            return `(${mark.count}) ${title}`;
+            return `(${mark.count}) ${mark.says ?? title}`;
         case `done`:
             return `✓ ${title}`;
         case `offline`:

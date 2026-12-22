@@ -36,6 +36,7 @@ import { pushSandboxOf } from "../models/workspace/push/pushOperation";
 import { startSettingUpRelease } from "../models/sandbox/live/settingUp";
 import { startOperationReattach } from "../workbench/operations/operations";
 import { type Runner, startRunners } from "../workbench/runtime/runners";
+import { startAlertWatch } from "./alerts/alertWatch";
 import { startBrowserTab } from "./browser-tab/browserTab";
 import { startBrowserAgents } from "./browserAgents";
 import { startNotificationSources } from "./notifications/notificationSources";
@@ -49,6 +50,8 @@ import { startBackgroundLoader, stopBackgroundLoader } from "./prefetch/useBackg
 const EDITOR_RUNNERS: readonly Runner[] = [
     // Every standing fact and open question the app can float, declared once (shell/notifications/notificationSources.ts).
     { name: `notification-sources`, lifetime: `window`, start: () => startNotificationSources() },
+    // What is worth a hand only for the next few minutes: in every window, since it is wherever the reader is that it must reach.
+    { name: `alerts`, lifetime: `window`, start: () => startAlertWatch() },
     // A card in a docked or popped-out chat can be pressed without ever opening the board.
     { name: `fleet-notices`, lifetime: `window`, start: startFleetNotices },
     { name: `message-reads`, lifetime: `window`, start: startMessageReads },

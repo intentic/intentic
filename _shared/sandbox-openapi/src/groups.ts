@@ -2,53 +2,7 @@
 // is editorial, not alphabetical; shelves are consecutive runs of it, enforced by spec.test.ts, which also fails a
 // contract group missing here or an entry with no routes.
 
-/** The shelves the reference rail is built from, in reading order. */
-export interface SpecShelf {
-    /** Stable id, used as the shelf's key wherever one is needed. */
-    name: string;
-    /** The rail heading and the nav row's label. */
-    label: string;
-    /** Who arrives at this shelf and what they want: rendered under the label and in the nav menu. */
-    audience: string;
-}
-
-export const SPEC_SHELVES: readonly SpecShelf[] = [
-    {
-        name: "agents",
-        label: "Agents",
-        audience: "Say something to an agent, watch it work, and decide what happens to what it wrote.",
-    },
-    {
-        name: "workspace",
-        label: "The workspace",
-        audience: "The files and repos the agents work on, and the history of both.",
-    },
-    {
-        name: "kit",
-        label: "Agent setup",
-        audience: "The instructions, characters and add-ons that decide how an agent behaves.",
-    },
-    {
-        name: "connections",
-        label: "Connected systems",
-        audience: "The outside world: accounts, credentials, tunnels and the infrastructure you declared.",
-    },
-    {
-        name: "models",
-        label: "Models and accounts",
-        audience: "Which models are available, whose subscription pays for them, and what has been spent.",
-    },
-    {
-        name: "ship",
-        label: "Ship and share",
-        audience: "Checks before code leaves the machine, and the ways work reaches other people.",
-    },
-    {
-        name: "daemon",
-        label: "The sandbox itself",
-        audience: "The daemon's own identity, its live event stream, and the record it keeps.",
-    },
-];
+import { SPEC_SHELVES, type SpecShelf } from "./shelves.js";
 
 export interface SpecGroup {
     /** The contract's own key, which is also the tag name and the first segment of the group's routes. */
@@ -316,6 +270,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         summary: "What an agent asked you to connect or provide before it can go on",
         description:
             "An agent raises a need when a task stops on something only you can give: a capability, a credential, a change to its environment. These routes raise one and list an agent's own, list what is open for you, answer one or hand over its secret, withdraw one, and read or revoke the standing grants an answer left behind.",
+    },
+    {
+        name: "alerts",
+        shelf: "connections",
+        label: "Alerts",
+        summary: "What needs your hand in the next few minutes, and what happens if you let it pass",
+        description:
+            "An agent raises an alert for something that is only worth answering for a short while, with the words you could send ready and what happens when the time runs out. These routes raise one, wait for its answer and say what came of it, list the ones standing now, and answer one. Anything that can wait is a need, an approval or a finding instead.",
     },
     {
         name: "secrets",

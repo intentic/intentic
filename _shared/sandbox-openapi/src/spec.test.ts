@@ -1,5 +1,6 @@
 import { sandboxContract } from "@intentic/sandbox-contract";
-import { SPEC_GROUPS, SPEC_SHELVES, specShelves } from "./groups.js";
+import { SPEC_GROUPS, specShelves } from "./groups.js";
+import { SPEC_SHELVES } from "./shelves.js";
 import { sandboxSpec, serializeSpec, type SandboxSpecDocument, type SpecOperation } from "./spec.js";
 
 // Guards a generated document with no committed copy to diff (see spec.ts): total coverage, grouping, and determinism,

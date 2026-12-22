@@ -14657,12 +14657,14 @@
             "appIconStatus": "Agentenstatus am App-Symbol anzeigen",
             "appIconStatusHint": "Das Symbol zählt, was dich braucht, markiert einen Durchlauf, der fertig wurde, während du weg warst, und zeigt, wenn Agenten arbeiten.",
             "browserTab": "Browser-Tab",
+            "chimeAlerts": "Wenn ein Alarm kommt",
+            "chimeAlertsHint": "Etwas, das nur in den nächsten Minuten deine Hand braucht. Erklingt auch, während du hier bist.",
             "chimeAsks": "Wenn etwas dich braucht",
             "chimeAsksHint": "Eine Frage, eine Berechtigung oder ein Plan zur Freigabe, ein fehlgeschlagener Durchlauf.",
             "chimeFinished": "Wenn ein Durchlauf fertig ist",
             "chimeFinishedHint": "Durchläufe, die ein Mensch gestartet hat, keine Automationen oder Subagenten.",
-            "chimesWhen": "Töne erklingen nur, während du in einem anderen Tab oder einer anderen App bist, aus nur einem Tab, in diesem Browser. Beim Einschalten wird der Ton einmal abgespielt.",
-            "chimesWhenApp": "Töne erklingen nur, während du in einer anderen App bist. Ist einer an, bleibt die Benachrichtigung dazu stumm, damit du ihn nur einmal hörst.",
+            "chimesWhen": "Außer bei einem Alarm erklingen Töne nur, während du in einem anderen Tab oder einer anderen App bist, aus nur einem Tab, in diesem Browser. Beim Einschalten wird der Ton einmal abgespielt.",
+            "chimesWhenApp": "Außer bei einem Alarm erklingen Töne nur, während du in einer anderen App bist. Ist einer an, bleibt die Benachrichtigung dazu stumm, damit du ihn nur einmal hörst.",
             "desktopNotices": "Desktop-Benachrichtigungen",
             "desktopNoticesWhen": "Erscheinen nur, während du in einer anderen App bist, und verschwinden, wenn du zurückkommst. Sie nutzen den Benachrichtigungston deines Systems, den „Nicht stören“ stummschaltet.",
             "notifyDevice": "Dieses Gerät benachrichtigen",
@@ -18007,6 +18009,22 @@
             "badCountry": "Wähle das Land deiner Rechnungsadresse.",
             "terms": "Akzeptiere die Bedingungen des Kartenausstellers, um Karten einzurichten.",
             "saving": "Karteninhaber wird gespeichert"
+        }
+    },
+    "alerts": {
+        "card": {
+            "copyAndOpen": "Kopieren und öffnen",
+            "fold": "Alarm einklappen",
+            "more": "{count} weiterer wartet | {count} weitere warten",
+            "otherwise": "Wenn die Zeit abläuft: {what}",
+            "sending": "Unterwegs",
+            "timeLeft": "Verbleibende Zeit",
+            "unfold": "Alarm ausklappen",
+            "words": "Was gesendet wird"
+        },
+        "goTo": "Zum Alarm springen",
+        "news": {
+            "ranOut": "Die Zeit lief ab, bevor deine Antwort gesendet wurde"
         }
     }
 }

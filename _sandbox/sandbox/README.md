@@ -69,7 +69,7 @@ value import closing a cycle between two of them fails too (standing ones: `_too
 | host | what the box itself offers: identity, secrets, files, git, processes, engines, the OS and its network | `auth/` `access/` `roles/` `secrets/` `guard/` `guardrails/` `git/` `workspace/` `derived/` `engines/` `terminal/` `processes/` `privacy/` `environment/` `peers/` `push/` `ports/` `exit/` `vpn/` `netdisk/` `app-state/` `usage/` `logs/` `rules/` `endpoints/` `system/` `activity/` `audit/` `org/` `undertakings/` |
 | connections | what the owner connected: capabilities, browsers, devices, extensions, channels and published files | `capabilities/` `forge/` `browser/` `desktop/` `native-apps/` `webext/` `phones/` `hosts/` `wallet/` `sandboxes/` `runners/` `scaffold/` `extensions/` `panels/` `public/` `share/` `share-links/` `account-routing/` `s2s/` `definition/` |
 | agent | the turn engine, its runtimes, conversations, transcripts and the code a turn runs | `agent/` `runtimes/` `conversations/` `sessions/` `execution/` |
-| orchestration | what starts and steers turns on its own: automations, loops, workflows, CI ingestion, needs, settings, and what reconciles the connections hub | `automations/` `compliance/` `loops/` `workflows/` `ci/` `links/` `needs/` `approvals/` `product-usage/` `settings/` `portability/` `migrations/` `history/` `retention/` `hub/` |
+| orchestration | what starts and steers turns on its own: automations, loops, workflows, CI ingestion, needs, settings, and what reconciles the connections hub | `automations/` `compliance/` `loops/` `workflows/` `ci/` `links/` `needs/` `alerts/` `approvals/` `product-usage/` `settings/` `portability/` `migrations/` `history/` `retention/` `hub/` |
 | composition | boot wiring and whole-daemon self-checks, which import every layer and are imported by none | `bootstrap/` `invariants/` `harness/` |
 | (none) | in no layer: the boundary check places no module here | `e2e/` `evals/` |
 <!-- <<< end of generated layers.json -->
@@ -108,7 +108,8 @@ A slice's test fake sits beside its slice as `<slice>.testing.ts` (for example `
 
 The asking CLIs (`capabilities`, `secrets`, `environment`, `grants`, `needs`, and the read-only `guardrails`) write errors to stdout.
 A need verdict exits 0 when met, 1 when refused, or 3 while open; misuse, HTTP/transport failures,
-unreadable answers and crashes exit 2 because no verdict was reached.
+unreadable answers and crashes exit 2 because no verdict was reached. `alerts` (docs/architecture/alerts.md) keeps
+those and adds 4, for an alert whose time ran out.
 
 ```mermaid
 flowchart LR

@@ -1,5 +1,6 @@
 import { legacyPathOf, page, topPath } from "@intentic/sandbox-contract/app-routes";
 import { commandRunOutcome } from "@intentic/sandbox-contract/policy/command-run";
+import type { Alert } from "@intentic/sandbox-contract/schemas/alerts";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
@@ -133,6 +134,23 @@ export const pushRefused = (run: PushRun): PushNotification => ({
     // Per repository: a workspace can push several, a new verdict replaces the old one for that repo.
     tag: `push-${run.repo}`,
     requireInteraction: true,
+});
+
+// An alert (docs/architecture/alerts.md): what happened and how long it is worth answering, then the first words ready to
+// go. Persistent, since it is the one push whose whole point is the next few minutes, and taken down when it is over.
+export const alertRaised = (alert: Alert): PushNotification => ({
+    title: summarize(alert.title, 80),
+    body: `${String(Math.max(1, Math.round((alert.expiresAt - Date.now()) / 60_000)))} min left. ${summarize(alert.source?.quote ?? alert.choices[0]?.text ?? "")}`,
+    url: alert.conversationId === undefined ? topPath(`root`) : conversationUrl(alert.conversationId),
+    tag: `alert-${alert.id}`,
+    requireInteraction: true,
+});
+
+export const alertEnded = (alert: Alert): PushNotification & { readonly tag: string } => ({
+    title: summarize(alert.title, 80),
+    body: alert.state === "answered" ? "Answered." : alert.state === "lapsed" ? "Its time ran out." : "No longer waiting.",
+    url: alert.conversationId === undefined ? topPath(`root`) : conversationUrl(alert.conversationId),
+    tag: `alert-${alert.id}`,
 });
 
 const gigabytes = (bytes: number): string => `${(bytes / 1_000_000_000).toFixed(1)} GB`;

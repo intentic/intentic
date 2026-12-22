@@ -152,6 +152,10 @@ export const UNSERVED = {
     // The desktop app's status bar and `ic sandbox attention` read it with a session minted for the owner; no view does.
     "agents.attention": NOT_THE_EDITORS,
     "agents.get": NOT_THE_EDITORS,
+    // The agent's side of alerts: its CLI raises one, waits on it and says what came of it.
+    "alerts.done": NOT_THE_EDITORS,
+    "alerts.raise": NOT_THE_EDITORS,
+    "alerts.wait": NOT_THE_EDITORS,
     "capabilities.connection": NOT_THE_EDITORS,
     // A connector's own CLI or listener stores a delegated sign-in's refresh token; no page sends it.
     "capabilities.oauthToken": NOT_THE_EDITORS,

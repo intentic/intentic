@@ -14,6 +14,14 @@ describe(`one chime across every tab`, () => {
         expect(claimChime(storage, 10_000 + CHIME_GAP_MS)).toBe(true);
     });
 
+    // An alert runs out in minutes: a turn that finished a second earlier must not be why nobody heard it.
+    it(`lets an alert ring right after another chime, and still only once across the windows`, () => {
+        const storage = store();
+        expect(claimChime(storage, 10_000, `finished`)).toBe(true);
+        expect(claimChime(storage, 10_001, `alert`)).toBe(true);
+        expect(claimChime(storage, 10_002, `alert`)).toBe(false);
+    });
+
     // A clock set back, or a stored value from another machine's time, must not silence every chime until it passes.
     it(`rings when the last claim is in the future or unreadable`, () => {
         const storage = store();
@@ -25,7 +33,7 @@ describe(`one chime across every tab`, () => {
 });
 
 describe(`the roneat thung`, () => {
-    const { asks, finished } = PHRASES;
+    const { asks, finished, alert } = PHRASES;
 
     // The doorbell falls and the finish rises: the direction is what tells them apart without looking.
     it(`falls for an ask and rises for a finish`, () => {
@@ -35,7 +43,7 @@ describe(`the roneat thung`, () => {
 
     // Nothing shrill: every fundamental stays low.
     it(`stays low`, () => {
-        for (const note of [...asks, ...finished]) {
+        for (const note of [...asks, ...finished, ...alert]) {
             expect(note.hz).toBeGreaterThanOrEqual(150);
             expect(note.hz).toBeLessThanOrEqual(600);
         }
@@ -48,6 +56,7 @@ describe(`the roneat thung`, () => {
         expect(ask.every(Number.isFinite)).toBe(true);
         expect(peak(ask)).toBeCloseTo(PEAK.asks, 3);
         expect(peak(done)).toBeCloseTo(PEAK.finished, 3);
+        expect(peak(renderPhrase(`alert`, 16_000))).toBeCloseTo(PEAK.alert, 3);
         expect(renderPhrase(`asks`, 16_000)).toEqual(ask);
         // Silent at the end, so a cut tail never clicks.
         expect(Math.abs(ask.at(-1)!)).toBeLessThan(1e-3);
