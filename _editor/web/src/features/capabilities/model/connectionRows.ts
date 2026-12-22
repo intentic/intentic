@@ -1,7 +1,7 @@
 import { CAPABILITY_CATEGORIES, type CapabilityCatalogEntry, type CapabilityCategory } from "@intentic/capability-catalog";
 import type { CapabilityKind, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { CapabilityConnection, CapabilityConnectionGroup } from "../connect/connected/CapabilityConnections.vue";
-import { type ConnectionState, connectionState, hostPresence } from "../../../models/capabilities/connections";
+import { type ConnectionState, connectionState, connectionTell, hostPresence } from "../../../models/capabilities/connections";
 import type { DeviceConnection } from "./deviceConnections";
 import { type ConnectionSources, rowFactsOf } from "./rowFacts";
 import { categoryLabel, entryDescription, entryName } from "../../../models/capabilities/catalogCopy";
@@ -43,6 +43,8 @@ const searchedNames = (entry: CatalogTile[`entry`]): string => {
 export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, sources: ConnectionSources): ConnectionRow => {
     const state = liveState(tile.entry, instance, sources);
     const facts = tileRowFacts(tile.entry.kind, instance, sources);
+    // The roster's own word first, where it knows better than the stored status (a PC up only through its distro).
+    const reason = state.note ?? instance.status.detail;
     // An unnamed connection took the tile's id; the tile is then the name, and the line below is free for facts.
     const named = instance.id !== tile.entry.id;
     const name = entryName(tile.entry);
@@ -57,10 +59,10 @@ export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, so
         detail: facts,
         state: state.label,
         tone: state.tone,
-        // Only shown where something is outstanding, so a working connection's row stays quiet; the roster's own word
-        // first, where it knows better than the stored status (a PC up only through its distro).
-        note: waitsOnReader(state.rank) ? (state.note ?? instance.status.detail) : undefined,
+        // Only shown where something is outstanding, so a working connection's row stays quiet.
+        note: waitsOnReader(state.rank) ? reason : undefined,
         code: waitsOnReader(state.rank) ? instance.status.code : undefined,
+        tell: state.vague === true ? reason : connectionTell(instance),
         category: tile.entry.category,
         rank: state.rank,
         haystack: `${instance.id} ${searchedNames(tile.entry)} ${tile.entry.kind} ${facts}`.toLowerCase(),

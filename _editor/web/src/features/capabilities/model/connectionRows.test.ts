@@ -242,8 +242,13 @@ describe(`the Connected slice`, () => {
         const idle = instance(`pc3`, `device`, { platform: `windows` }, { state: `inactive`, detail: `switched off`, code: `OFF` });
         const tile = tileOf(WINDOWS, [stuck, broken, idle]);
 
-        expect(connectionRow(tile, stuck, sources())).toMatchObject({ state: `needs setup`, rank: 1, note: `run the one-liner`, code: `ABCD-1234` });
-        expect(connectionRow(tile, broken, sources())).toMatchObject({ state: `error`, rank: 0, note: `refused`, code: `E1` });
+        expect(connectionRow(tile, stuck, sources())).toMatchObject({
+            state: `needs pairing`,
+            rank: 1,
+            note: `run the one-liner`,
+            code: `ABCD-1234`,
+        });
+        expect(connectionRow(tile, broken, sources())).toMatchObject({ state: `error`, rank: 0, note: `refused`, tell: `refused`, code: `E1` });
         expect(connectionRow(tile, idle, sources())).toMatchObject({ state: `off`, rank: 2, note: undefined, code: undefined });
     });
 

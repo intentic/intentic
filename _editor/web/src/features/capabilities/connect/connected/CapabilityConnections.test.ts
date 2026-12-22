@@ -1,5 +1,5 @@
 // What a connection's tile says at a glance in the Connected slice: what tells it apart, its state in words only where
-// it is not fine, and in Needs attention the reason with the code to type.
+// it is not fine, and in Needs attention a signal of a few words with the code to type.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
 import { createApp, h } from "vue";
@@ -72,20 +72,15 @@ it(`says first that a connection is off or asleep, and what a machine that only 
     );
 });
 
-it(`gives the reason and the code where one needs attention, not what its kind does`, () => {
-    const row = connection({
-        tile: undefined,
-        detail: ``,
-        state: `needs setup`,
-        tone: `warning`,
-        note: `type this code on the phone`,
-        code: `ABCD-1234`,
-    });
-    const { text } = tileOf(row, true);
-    expect(text).toContain(`Needs setup`);
-    expect(text).toContain(`ABCD-1234`);
-    expect(text).toContain(`type this code on the phone`);
-    expect(text).not.toContain(`Operate a remote machine`);
+it(`signals what is left in a few words where one needs attention, never the daemon's sentence`, () => {
+    const waiting = connection({ state: `needs sign-in`, tone: `warning`, note: `log in to connect your account, or ask the agent`, tell: `brand2` });
+    expect(tileOf(waiting, true).text).toBe(`opsNeeds sign-in · brand2`);
+    expect(tileOf({ ...waiting, tell: undefined }, true).text).toBe(`opsNeeds sign-in`);
+});
+
+it(`shows the code to type before anything else that tells it apart`, () => {
+    const pairing = connection({ state: `needs setup`, tone: `warning`, note: `Type this code on the phone.`, tell: `ops`, code: `ABCD-1234` });
+    expect(tileOf(pairing, true).text).toBe(`opsNeeds setup · ABCD-1234`);
 });
 
 it(`opens the connection it draws`, () => {

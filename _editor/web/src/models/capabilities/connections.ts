@@ -1,7 +1,13 @@
 import { capabilityEffects } from "@intentic/capability-catalog";
 import { traitsOf } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { CapabilityKind, CapabilityState, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { DEVICE_AWAY_DETAIL, environmentName, type HostSummary, machinePresence, type MachinePresence } from "@intentic/sandbox-contract/schemas/hosts";
+import {
+    DEVICE_AWAY_DETAIL,
+    environmentName,
+    type HostSummary,
+    machinePresence,
+    type MachinePresence,
+} from "@intentic/sandbox-contract/schemas/hosts";
 import type { NetdiskLink } from "@intentic/sandbox-contract/schemas/netdisk";
 import type { PhoneFacts } from "@intentic/sandbox-contract/schemas/phone";
 import type { VpnLink } from "@intentic/sandbox-contract/schemas/vpn";
@@ -40,7 +46,21 @@ export const rebuildStep = (kind: CapabilityKind | undefined, instance: Capabili
 // What identifies a connection, in the order a person would say it. `provider`/`platform` are excluded since the
 // row already names the tile; secrets never reach here (the daemon strips them). `purpose` sits last, the widest
 // and least identifying fact, though often the only one an identity-filed account has.
-const CONNECTION_FACTS = [`host`, `server`, `url`, `account`, `email`, `username`, `identity`, `org`, `guild`, `database`, `user`, `path`, `purpose`] as const;
+const CONNECTION_FACTS = [
+    `host`,
+    `server`,
+    `url`,
+    `account`,
+    `email`,
+    `username`,
+    `identity`,
+    `org`,
+    `guild`,
+    `database`,
+    `user`,
+    `path`,
+    `purpose`,
+] as const;
 
 // Two facts at most. A row is a line, and the third fact is the one that pushes the state badge off the end of it.
 export const connectionFacts = (instance: CapabilitySummary): string =>
@@ -48,6 +68,15 @@ export const connectionFacts = (instance: CapabilitySummary): string =>
         .filter((value): value is string => typeof value === `string` && value.trim() !== ``)
         .slice(0, 2)
         .join(` · `);
+
+// Whose a connection is, or where, in one short fact. Never the purpose, which is a sentence; and nothing when the
+// connection's own name already says it (`reddit-brand2` of `brand2`).
+export const connectionTell = (instance: CapabilitySummary): string | undefined => {
+    const fact = CONNECTION_FACTS.filter((key) => key !== `purpose`)
+        .map((key) => instance.config[key])
+        .find((value): value is string => typeof value === `string` && value.trim() !== ``);
+    return fact === undefined || instance.id.includes(fact) ? undefined : fact;
+};
 
 // A connected VPN's live facts: assigned address and routes; undefined while down, since the row's status already
 // says that.
@@ -83,20 +112,25 @@ export interface ConnectionState {
     readonly rank: number;
     /** What the row says under itself instead of the daemon's own status detail, where the roster knows better. */
     readonly note?: string;
+    /** The label names no particular step, so a line holding one more fact gives the daemon's reason rather than who it is. */
+    readonly vague?: boolean;
 }
 
 // State in the reader's words, since the daemon's active/pending/error/inactive answers the wrong question (whether
 // there's still something to do, not what to call it). Rank follows the same judgement: unfinished or broken sorts
 // above merely working.
 const connectionStates = (): Readonly<Record<CapabilityState, ConnectionState>> => ({
-    error: { label: t(`capabilities.connections.stateError`), tone: `danger`, rank: 0 },
-    pending: { label: t(`capabilities.connections.needsSetup`), tone: `warning`, rank: 1 },
+    error: { label: t(`capabilities.connections.stateError`), tone: `danger`, rank: 0, vague: true },
+    pending: { label: t(`capabilities.connections.needsSetup`), tone: `warning`, rank: 1, vague: true },
     inactive: { label: t(`capabilities.connections.stateOff`), tone: `neutral`, rank: 2 },
     active: { label: t(`capabilities.connections.stateReady`), tone: `success`, rank: 3 },
 });
 
 // Built when read, so the label follows the language picked after boot.
 const needsSignIn = (): ConnectionState => ({ label: t(`capabilities.connections.needsSignIn`), tone: `warning`, rank: 1 });
+// The two setups with a name of their own, so a tile can say what is left in two words (2026-12-22).
+const needsRebuild = (): ConnectionState => ({ label: t(`capabilities.capabilityFieldRow.needsRebuild`), tone: `warning`, rank: 1 });
+const needsPairing = (): ConnectionState => ({ label: t(`capabilities.connections.needsPairing`), tone: `warning`, rank: 1 });
 const online = (): ConnectionState => ({ label: t(`capabilities.connections.online`), tone: `success`, rank: 3 });
 const offline = (): ConnectionState => ({ label: t(`capabilities.connections.offline`), tone: `neutral`, rank: 2 });
 
@@ -173,8 +207,20 @@ export const connectionState = (kind: CapabilityKind, instance: CapabilitySummar
     if (kind === `device` && (instance.status.state === `active` || machineAway(instance))) {
         return offline();
     }
+    if (rebuildStep(kind, instance)) {
+        return needsRebuild();
+    }
+    if (neverPaired(kind, instance)) {
+        return needsPairing();
+    }
     return connectionStates()[instance.status.state];
 };
+
+// A peer nobody has paired yet. A machine that is paired and away was read as offline before this is asked; a browser or a
+// phone that is away stays pending too, so those are told apart by the daemon's words, as a rebuild is.
+const neverPaired = (kind: CapabilityKind, instance: CapabilitySummary): boolean =>
+    instance.status.state === `pending` &&
+    (kind === `device` || (traitsOf(kind)?.peer !== undefined && String(instance.status.detail).startsWith(`click Connect`)));
 
 // A paired machine holding no socket: the daemon stores it as pending, with the contract's away detail, since the agent
 // cannot use it; to its owner it is offline, not unfinished. Read as "needs setup", with a Connect beside it, a machine

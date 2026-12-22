@@ -1841,6 +1841,7 @@
         },
         "connections": {
             "answersWhileAppOpen": "antwortet nur, solange seine App geöffnet ist",
+            "needsPairing": "Kopplung nötig",
             "needsSetup": "braucht Einrichtung",
             "needsSignIn": "Anmeldung nötig",
             "nothingUntilSwitch": "nichts, bis Sie einen Schalter einschalten",

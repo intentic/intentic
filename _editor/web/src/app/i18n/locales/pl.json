@@ -1837,6 +1837,7 @@
         },
         "connections": {
             "answersWhileAppOpen": "odpowiada tylko, gdy jego aplikacja jest otwarta",
+            "needsPairing": "wymaga sparowania",
             "needsSetup": "wymaga konfiguracji",
             "needsSignIn": "wymaga zalogowania",
             "nothingUntilSwitch": "nic, dopóki nie włączysz któregoś przełącznika",

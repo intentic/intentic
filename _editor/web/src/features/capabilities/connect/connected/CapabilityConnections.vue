@@ -24,15 +24,17 @@ export interface CapabilityConnection {
     /** The state in the reader's words ("ready", "offline", "needs sign-in"), and the tint it earns. */
     readonly state: string;
     readonly tone: StatusVariant;
-    /** What is still missing, when something is: the daemon's own sentence, already written for a reader. */
+    /** What is still missing, when something is: the daemon's own sentence, already written for a reader. Hover holds it. */
     readonly note?: string;
     /** A code to type on another device to finish this connection. */
     readonly code?: string;
+    /** The one short fact said beside the state where it needs attention: whose it is, or why when the state is no answer. */
+    readonly tell?: string;
 }
 
 export interface CapabilityConnectionGroup {
     readonly label: string;
-    /** These wait on the reader, so each says what for, in full. */
+    /** These wait on the reader, so each leads its line with what for. */
     readonly attention: boolean;
     readonly rows: readonly CapabilityConnection[];
 }
@@ -64,12 +66,10 @@ const resting = (row: CapabilityConnection): boolean => row.tone === `neutral`;
 const bare = (facts: string): string => facts.replaceAll(/https?:\/\//g, ``);
 const joined = (...parts: readonly (string | undefined)[]): string => parts.filter((part) => part !== undefined && part !== ``).join(` · `);
 
-// The one line under the name. What needs attention gives its reason next, so it keeps only what tells it apart, never
-// what its kind does; elsewhere a note is a fact about a working machine (it only syncs).
-const lineOf = (row: CapabilityConnection, attention: boolean): string =>
-    attention
-        ? joined(row.tile, bare(row.detail))
-        : joined(resting(row) ? capitalized(row.state) : ``, joined(row.tile, row.note, bare(row.detail)) || row.about);
+// The one line under the name, where nothing waits on the reader. A note here is a fact about a working machine (it only
+// syncs). What needs attention draws its state as a signal instead, with at most one fact beside it.
+const lineOf = (row: CapabilityConnection): string =>
+    joined(resting(row) ? capitalized(row.state) : ``, joined(row.tile, row.note, bare(row.detail)) || row.about);
 </script>
 
 <template>
@@ -97,15 +97,13 @@ const lineOf = (row: CapabilityConnection, attention: boolean): string =>
                             />
                         </template>
                         <template #description>
-                            <span v-tooltip.overflow="lineOf(row, group.attention)" class="block truncate">{{ lineOf(row, group.attention) }}</span>
-                        </template>
-                        <!-- Two lines hold the daemon's sentence nearly always; the rest of a longer one is on hover, and on its page. -->
-                        <template v-if="group.attention" #note>
-                            <span v-tooltip.bottom.overflow="row.note" class="line-clamp-2">
+                            <!-- One line, so a tile that waits is as tall as one that works: the daemon's sentence is on hover. -->
+                            <span v-if="group.attention" v-tooltip.bottom="row.note && capitalized(row.note)" class="block truncate">
                                 <StatusBadge :variant="row.tone" size="xs" :label="row.state" /><template v-if="row.code">
                                     · <span class="font-mono font-semibold tracking-widest text-content">{{ row.code }}</span></template
-                                ><template v-if="row.note"> · {{ row.note }}</template>
+                                ><template v-else-if="row.tell"> · {{ bare(row.tell) }}</template>
                             </span>
+                            <span v-else v-tooltip.overflow="lineOf(row)" class="block truncate">{{ lineOf(row) }}</span>
                         </template>
                     </CatalogTile>
                 </div>

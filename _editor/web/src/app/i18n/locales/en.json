@@ -1841,6 +1841,7 @@
         },
         "connections": {
             "answersWhileAppOpen": "answers only while its app is open",
+            "needsPairing": "needs pairing",
             "needsSetup": "needs setup",
             "needsSignIn": "needs sign-in",
             "nothingUntilSwitch": "nothing until you turn a switch on",

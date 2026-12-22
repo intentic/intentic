@@ -6,8 +6,7 @@ import { useAttrs } from "vue";
 // (Sandbox ▸ Extensions ▸ Browse and Installed), a program to install (the Apps view's Get apps). The mark runs down its
 // left edge as a band, for scanning a grid of many by logo. The name holds one line with whatever marks state it, and the
 // description holds one more. Both truncate: a grid row is as tall as its tallest tile, so any line that grows costs
-// every tile beside it. A `#note` is the one line that may wrap, for a grid whose every tile has something to say in
-// full (Connections' Needs attention); the mark keeps the band's usual width beside it.
+// every tile beside it. What takes more words than that is a tooltip on the line.
 //
 // The whole tile is one button, unless it holds a `#control` (an installed extension's switch): then the tile is the
 // surface, the button stops where the control starts, and pressing the control never also presses the tile. Whatever
@@ -51,17 +50,7 @@ const pressAttrs = () => {
         >
             <!-- `#mark` for a thing that wears a mark of its own rather than a brand's plate (a program's app icon, Get apps). -->
             <slot name="mark">
-                <BrandMark
-                    flush
-                    class="border-r border-line"
-                    :class="$slots[`note`] ? `max-w-12` : ``"
-                    :size="44"
-                    :name="name"
-                    :art="art"
-                    :logo="logo"
-                    :icon="icon"
-                    :idle="idle"
-                />
+                <BrandMark flush class="border-r border-line" :size="44" :name="name" :art="art" :logo="logo" :icon="icon" :idle="idle" />
             </slot>
             <span class="min-w-0 flex-1 px-2.5 py-2">
                 <span class="flex items-center gap-x-1.5">
@@ -74,7 +63,6 @@ const pressAttrs = () => {
                 <span class="block truncate text-2xs text-muted"
                     ><slot name="description">{{ description }}</slot></span
                 >
-                <span v-if="$slots[`note`]" class="mt-0.5 block text-2xs text-muted"><slot name="note" /></span>
             </span>
         </component>
         <!-- Centred on the tile's height and clear of its edge by the text's own inset, so a switch sits where a row's would. -->

@@ -1841,6 +1841,7 @@
         },
         "connections": {
             "answersWhileAppOpen": "solo responde mientras su app está abierta",
+            "needsPairing": "requiere emparejar",
             "needsSetup": "necesita configuración",
             "needsSignIn": "requiere iniciar sesión",
             "nothingUntilSwitch": "nada hasta que actives un interruptor",
