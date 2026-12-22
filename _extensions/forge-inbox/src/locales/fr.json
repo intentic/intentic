@@ -15,6 +15,7 @@
         "nothingOpen": "Rien n'est ouvert.",
         "couldNotRead": "Impossible de lire Issues & PRs.",
         "problem": "{repo} n'a pas pu être lu : {message}",
+        "alertsProblem": "Les alertes de sécurité de {repo} n’ont pas pu être lues : {message}",
         "truncated": "{repo} compte plus d'éléments ouverts qu'une lecture n'en liste : les moins récemment mis à jour sont omis.",
         "pressFailed": "Cela n'a pas abouti."
     },
@@ -39,6 +40,8 @@
     },
     "describe": {
         "closedHere": "fermé d'ici",
+        "malware": "{count} alerte de malware | {count} alertes de malware",
+        "codeScanning": "{count} alerte d’analyse de code | {count} alertes d’analyse de code",
         "fixedPushed": "corrigé dans {sha}, poussé",
         "fixedLocal": "corrigé dans {sha}, pas encore poussé",
         "assigned": "assigné à {who}",

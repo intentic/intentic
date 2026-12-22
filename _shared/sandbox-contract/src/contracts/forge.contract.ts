@@ -1,5 +1,6 @@
 import { procedure } from "../protocol/route-meta.js";
 import {
+    ForgeAlertsResponseSchema,
     ForgeCloseParamSchema,
     ForgeCommentParamSchema,
     ForgeItemParamSchema,
@@ -46,6 +47,16 @@ export const forgeContract = {
         })
         .input(ForgeItemParamSchema)
         .output(ForgeItemResponseSchema),
+    alerts: procedure
+        .route({
+            method: "POST",
+            path: "/forge/alerts",
+            summary: "A repository's open security alerts",
+            description:
+                "The malware alerts on its dependencies and the code scanning alerts on its default branch, asked of GitHub now. A repository whose scanners are switched off has none, and neither has one on GitLab.",
+        })
+        .input(ForgeItemsParamSchema)
+        .output(ForgeAlertsResponseSchema),
     comment: procedure
         .route({ method: "POST", path: "/forge/items/comment", summary: "Comment on an issue or pull request", description: "Posts a comment as the connected account." })
         .meta({ control: "never", panel: false })

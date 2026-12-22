@@ -117,6 +117,7 @@ const listNotice = computed<NoticeModel | undefined>(() => (error.value === unde
 const problems = computed(() =>
     repos.value.flatMap((repo) => [
         ...(repo.problem === undefined ? [] : [{ key: `${repo.repo}:problem`, tone: `warning` as const, text: t(`view.problem`, { repo: repo.repo, message: repo.problem }) }]),
+        ...(repo.alertsProblem === undefined ? [] : [{ key: `${repo.repo}:alerts`, tone: `info` as const, text: t(`view.alertsProblem`, { repo: repo.repo, message: repo.alertsProblem }) }]),
         ...(repo.truncated ? [{ key: `${repo.repo}:truncated`, tone: `info` as const, text: t(`view.truncated`, { repo: repo.repo }) }] : []),
     ]),
 );

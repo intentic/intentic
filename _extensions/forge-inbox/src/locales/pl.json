@@ -15,6 +15,7 @@
         "nothingOpen": "Nic nie jest otwarte.",
         "couldNotRead": "Nie udało się odczytać Issues & PRs.",
         "problem": "Nie udało się odczytać {repo}: {message}",
+        "alertsProblem": "Nie udało się odczytać alertów bezpieczeństwa {repo}: {message}",
         "truncated": "{repo} ma więcej otwartych, niż mieści jeden odczyt: pominięto te najdawniej aktualizowane.",
         "pressFailed": "Nie udało się."
     },
@@ -39,6 +40,8 @@
     },
     "describe": {
         "closedHere": "zamknięte stąd",
+        "malware": "{count} alert o malware | {count} alerty o malware | {count} alertów o malware",
+        "codeScanning": "{count} alert skanowania kodu | {count} alerty skanowania kodu | {count} alertów skanowania kodu",
         "fixedPushed": "naprawione w {sha}, wypchnięte",
         "fixedLocal": "naprawione w {sha}, jeszcze nie wypchnięte",
         "assigned": "przypisane do {who}",

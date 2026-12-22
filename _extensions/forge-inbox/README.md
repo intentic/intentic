@@ -1,12 +1,12 @@
 # forge-inbox
 
-The Issues & PRs board: the open issues and pull requests (merge requests on GitLab) of every workspace repository mapped to GitHub or GitLab, in the order they owe you a decision, each with the press that puts an agent on it. Since 2026-12-19 its items are also the Inbox's forge findings, and the board opens from their rows rather than from a rail tile of its own.
+The Issues & PRs board: the open issues, pull requests (merge requests on GitLab) and GitHub security alerts of every workspace repository mapped to GitHub or GitLab, in the order they owe you a decision, each with the press that puts an agent on it. Since 2026-12-19 its items are also the Inbox's forge findings, and the board opens from their rows rather than from a rail tile of its own.
 
 ```mermaid
 flowchart LR
     forge["GitHub · GitLab"] -->|"webhook: issues, comments,<br/>pull requests, MRs, notes"| door["daemon webhook door<br/>CI feed item frame"]
     door -->|"api.events ci<br/>a nudge, no words"| backend["backend<br/>rounds · lanes · fixed-by"]
-    backend -->|"/forge/items, /forge/items/read<br/>a round every 5 min"| daemon["daemon forge routes<br/>forge/items/"]
+    backend -->|"/forge/items, /forge/items/read<br/>a round every 5 min<br/>/forge/alerts every 15"| daemon["daemon forge routes<br/>forge/items/"]
     daemon --> forge
     backend -->|"GET /snapshot"| view(["Issues & PRs board<br/>its rows in the Inbox"])
     view -->|"Fix · Review with agent"| backend
@@ -35,6 +35,28 @@ flowchart LR
   owns a failed CI job. A pull request whose failing run the Pipelines board already shows lands in the `pipelines`
   lane here: its glyph links to that board and its row shows that board's fix agent, so a breakage has one fix
   control.
+
+## Security alerts: a batch an agent
+
+Since 2026-12-22 the board also holds what GitHub's own scanners find in a repository: its malware alerts
+(`/security/malware`) and its open code scanning alerts (`/security/code-scanning`). `src/server/alerts.ts` cuts them
+into batches, each one row and one agent:
+
+| Alerts | When a batch is cut | At most |
+| --- | --- | --- |
+| Malware | The round that reads it | all of them |
+| Code scanning | Once a day a repository | 20, worst first |
+
+- **Why.** Tokens. The 1032 code scanning alerts intentic/intentic raised in 137 days, replayed: an agent an alert is
+  903 agents, one a push 315, one a day 118. Severity earns no quicker lane: of its 42 critical ones, 36 were dismissed.
+- **An alert is handed out once.** It stays in the batch it was cut into until GitHub says it is closed, so one nobody
+  settles keeps its row and never starts a second agent. A backlog is worked down a batch a day.
+- **A batch is an item.** It starts without a press under the same switch and ceilings as an issue (`auto.ts`), and the
+  brief carries the whole list, a line an alert, so the agent spends no call on fetching it.
+- **How one closes.** GitHub closes a fixed alert when it scans the pushed fix. One that is not real is dismissed: the
+  agent puts all of a batch's dismissals, each with its reason, into one approval for the owner.
+- Dependabot's ordinary vulnerability alerts are not read, and GitLab has none of these lists here. A repository whose
+  scanners are off has no alerts; a token that may not read them is said on the board.
 
 ## What a round reads, and what it becomes
 
@@ -104,6 +126,8 @@ repository again soon".
 - [src/server/server.ts](src/server/server.ts): the backend's activation: routes, tools, the CI events.
 - [src/server/service.ts](src/server/service.ts): the rounds' timing, the nudges and every press.
 - [src/server/round.ts](src/server/round.ts): one round over the mapped repositories, and what it keeps when a read fails.
+- [src/server/alerts.ts](src/server/alerts.ts): when security alerts become a batch, and how many at a time.
+- [src/server/alert-brief.ts](src/server/alert-brief.ts): what an agent on a batch is handed.
 - [src/server/lanes.ts](src/server/lanes.ts): what an item asks of somebody, read off the forge.
 - [src/server/brief.ts](src/server/brief.ts): what an agent is handed, and the fence around other people's words.
 - [src/server/auto.ts](src/server/auto.ts): which items get the agent press pressed for them, and when.

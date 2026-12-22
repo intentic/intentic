@@ -41,7 +41,7 @@ flowchart LR
 | [connectors](connectors) | CLI and browser cards: GitHub, GitLab, Sentry, Postgres and more; the npm and GitHub release watch kinds. |
 | [devices](devices) | Cards pairing the owner's Windows or Linux machine. |
 | [discord](discord) | Discord bot card, message listener and voice-transcribing gateway. |
-| [forge-inbox](forge-inbox) | The workspace repositories' open GitHub and GitLab issues and pull requests (Issues & PRs), as a board and as the Inbox's forge findings, each with the press that puts an agent on it, and the comment, close and merge a maintainer confirms. |
+| [forge-inbox](forge-inbox) | The workspace repositories' open GitHub and GitLab issues and pull requests and GitHub security alerts (Issues & PRs), as a board and as the Inbox's forge findings, each with the press that puts an agent on it, and the comment, close and merge a maintainer confirms. |
 | [git-history](git-history) | Per-repository commit graph with branch, stash and undo actions. |
 | [google-workspace](google-workspace) | `gw` CLI for Gmail, Calendar, Drive, Docs and Sheets, plus a watcher. |
 | [imap](imap) | IMAP inbox card, an `imap` CLI for reading and sending (password or OAuth2), and a mailbox watcher that wakes automations. |

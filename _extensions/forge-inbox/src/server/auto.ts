@@ -18,7 +18,8 @@ import { fixBase } from "./snapshot.js";
    allowance from outside: a stranger's item keeps waiting for a person's press, or for an automation on this
    extension's listener, which the owner's floor for strangers holds (wake.ts). What the agent does is the press's own
    turn: an issue's fix waits on its branch for review, a pull request's review reports to the owner, and nothing is
-   written on the forge. */
+   written on the forge. A batch of security alerts is about the default branch, which only writers push to, so it
+   starts too; it is cut at most once a day a repository (alerts.ts), and malware at once. */
 
 // GitHub's word for an author who can push to the repository: its owner, a member of its organisation, a collaborator.
 // GitLab's lists carry none, so there only the connected account's own items start unasked.
@@ -27,7 +28,15 @@ const WRITERS: ReadonlySet<string> = new Set([`OWNER`, `MEMBER`, `COLLABORATOR`]
 /** Whether an item is one the backend presses the agent press for: the press is the item's next move, no agent was
  *  ever joined to it (a press's, or an automation's wake), and its author can already write to the repository. */
 export const startsUnasked = (item: Item): boolean =>
-    item.agent === undefined && agentAsked(item) && (item.own || WRITERS.has(item.association ?? ``));
+    item.agent === undefined && agentAsked(item) && (item.own || item.alerts !== undefined || WRITERS.has(item.association ?? ``));
+
+// What an agent was started on, for the log.
+const WHAT: Readonly<Record<Item[`kind`], string>> = {
+    issue: `an issue nobody was on`,
+    pull: `a pull request to review`,
+    malware: `malware nobody was on`,
+    "code-scanning": `code scanning alerts nobody was on`,
+};
 
 const candidateOf = (item: Item): AutoFixCandidate<Item> => ({ base: fixBase(item.id), since: item.updatedAt, of: item });
 
@@ -74,7 +83,7 @@ export const createAutoFixer = (deps: AutoDeps): AutoFixer => {
                     if (outcome.kind === `started`) {
                         started.push(deps.now());
                         begun.push(item);
-                        deps.log(`started ${outcome.conversationId} on ${item.id} without a press: ${item.kind === `issue` ? `an issue nobody was on` : `a pull request to review`}`);
+                        deps.log(`started ${outcome.conversationId} on ${item.id} without a press: ${WHAT[item.kind]}`);
                     }
                 } catch (error) {
                     // The daemon refused the start (no model can serve, the sandbox is full): the item stays the reader's.

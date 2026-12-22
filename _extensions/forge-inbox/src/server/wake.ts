@@ -3,7 +3,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { z } from "zod";
 import type { Item } from "../wire.js";
 import { briefOf, refOf, wordsOf } from "./brief.js";
-import { FORGE_PROVIDER, type ForgeDaemon, type ForgeItem, type ListenerMessage } from "./daemon.js";
+import { FORGE_PROVIDER, type ForgeDaemon, type ForgeItem, itemRefOf, type ListenerMessage } from "./daemon.js";
 import type { StateDocument } from "./state.js";
 
 /* WAKING AN AGENT ON A NEW ISSUE, A NEW PULL REQUEST OR A PULL REQUEST'S CHECKS FAILING, through this extension's own
@@ -122,7 +122,7 @@ const follow = async (deps: WakeDeps, response: Response, itemId: string): Promi
 /** Hands one item's transition to the listener door, and follows it for the conversation it opens. */
 export const wakeOn = async (deps: WakeDeps, item: Item, transition: Transition): Promise<void> => {
     try {
-        const detail = await deps.daemon.item({ repo: item.repo, kind: item.kind, number: item.number }).catch((error: Error) => {
+        const detail = await deps.daemon.item(itemRefOf(item)).catch((error: Error) => {
             deps.log(`could not read ${item.id} whole for its wake, so it carries its title alone: ${errorMessage(error)}`);
             return undefined;
         });

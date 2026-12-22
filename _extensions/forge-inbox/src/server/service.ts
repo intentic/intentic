@@ -4,7 +4,7 @@ import type { ExtensionCaller, ExtensionHealth } from "@intentic/extension-api";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
 import type { Detail, FixRequest, Item, Snapshot } from "../wire.js";
 import { createAutoFixer } from "./auto.js";
-import type { ForgeDaemon, ForgeItem, ItemRef } from "./daemon.js";
+import { type ForgeDaemon, type ForgeItem, itemRefOf } from "./daemon.js";
 import { type FixOutcome, startItemAgent } from "./fix.js";
 import type { Git } from "./fixed-by.js";
 import { closedItem } from "./lanes.js";
@@ -74,7 +74,8 @@ const healthOf = (round: RoundOutcome | undefined): ExtensionHealth => {
     return { state: `ok` };
 };
 
-const itemRefOf = (item: Item): ItemRef => ({ repo: item.repo, kind: item.kind, number: item.number });
+// A batch of alerts carries all the forge says of it, so there is nothing more to read.
+const NOTHING_MORE: ForgeItem = { state: `open`, body: ``, comments: [] };
 
 /** The item whole as the view shows it, each comment marked by whether the connected account wrote it. */
 const detailOf = (read: ForgeItem, login: string | undefined): Detail => {
@@ -112,6 +113,9 @@ const movesBoard = (event: CiFeedEvent, heads: ReadonlySet<string>): boolean =>
 const wholeReader = (daemon: ForgeDaemon): ((item: Item) => Promise<ForgeItem>) => {
     const details = new Map<string, { readonly updatedAt: number; readonly read: ForgeItem }>();
     return async (item) => {
+        if (item.alerts !== undefined) {
+            return NOTHING_MORE;
+        }
         const kept = details.get(item.id);
         if (kept !== undefined && kept.updatedAt === item.updatedAt) {
             return kept.read;
@@ -207,6 +211,7 @@ export const createService = (deps: ServiceDeps): Service => {
     const nudges = new Delayer<void>(NUDGE_MS, { maxWaitMs: NUDGE_CEILING_MS, unref: true });
     const readWhole = wholeReader(deps.daemon);
     let heads = new Set<string>();
+    const alertsAskedAt = new Map<string, number>();
 
     const login = async (repo: string): Promise<string | undefined> => (await deps.state.read()).repos[repo]?.login;
 
@@ -228,7 +233,7 @@ export const createService = (deps: ServiceDeps): Service => {
     const pressUnasked = unaskedPresses(deps, snapshot, fix);
 
     const round = async (only?: string): Promise<void> => {
-        const outcome = await runRound(deps, only);
+        const outcome = await runRound({ ...deps, alertsAskedAt }, only);
         if (only === undefined) {
             lastRound = outcome;
         }
@@ -270,7 +275,10 @@ export const createService = (deps: ServiceDeps): Service => {
         whole: readWhole,
         detail: async (item) => detailOf(await readWhole(item), await login(item.repo)),
         login,
-        refresh: fresh,
+        refresh: () => {
+            alertsAskedAt.clear();
+            return fresh();
+        },
         nudge,
         heard: (events) => {
             if (events.some((event) => movesBoard(event, heads))) {

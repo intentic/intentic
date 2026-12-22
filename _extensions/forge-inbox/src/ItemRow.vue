@@ -13,14 +13,15 @@ import {
 } from "@intentic/extension-ui";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { computed } from "vue";
+import AlertList from "./AlertList.vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import ItemEvidence from "./ItemEvidence.vue";
 import { agentAsked, agentFree as agentFreeOf, owedOf } from "./owed";
-import { descriptionOf, type SectionId } from "./sections";
-import { type Item, type ItemAction, refOf } from "./wire";
+import { descriptionOf, handleOf, type SectionId } from "./sections";
+import type { Item, ItemAction } from "./wire";
 
-// One issue or pull request: its kind by glyph, its title as its author wrote it (text, never markup), the one line of
+// One issue, pull request or batch of security alerts: its kind by glyph, its title as its author wrote it (text, never markup), the one line of
 // who, when and what stands in its way, the agent on it and the one press its state asks for. Everything else (comment,
 // close, the other agent, the forge's own page) opens under the row with what was written on it, in words: drawn as
 // glyphs on every row, four of them cut a wide pane's titles to "Checkout total shows NaN …".
@@ -95,7 +96,7 @@ const checks = computed(() => {
 });
 
 const agentFree = computed(() => agentFreeOf(item));
-const agentLabel = computed(() => (item.kind === `issue` ? t(`row.fix`) : t(`row.review`)));
+const agentLabel = computed(() => (item.kind === `pull` ? t(`row.review`) : t(`row.fix`)));
 
 // The one press the row's state asks for: an agent on an issue to fix or a pull request to read, a merge, closing an
 // issue its pushed fix names, reopening one closed from here. Anything else is in the opened row.
@@ -118,10 +119,11 @@ const press = computed<Press>(() => {
 // repeats down the list, so it is quiet otherwise.
 const loud = computed(() => {
     const owes = owedOf(item);
-    return owes === `checks` || owes === `handed-back`;
+    return owes === `checks` || owes === `handed-back` || (item.kind === `malware` && owes === `unowned`);
 });
 
-const tone = computed(() => (item.lane === `checks` || item.lane === `pipelines` ? `danger` : item.lane === `closed` ? `default` : undefined));
+const icon = computed(() => (item.kind === `issue` ? `issue` : item.kind === `pull` ? `pull-request` : `shield`));
+const tone = computed(() => (item.lane === `checks` || item.lane === `pipelines` || item.kind === `malware` ? `danger` : item.lane === `closed` ? `default` : undefined));
 
 const startAgent = (): void => {
     emit(`fix`, item, picker.overridden.value ? picker.model.value : undefined, picker.resume.value, picker.booking.value);
@@ -151,11 +153,11 @@ const description = computed(() => descriptionOf(item, now, labels));
 
 <template>
     <DisclosureRow
-        :icon="item.kind === `issue` ? `issue` : `pull-request`"
+        :icon="icon"
         :tone="tone"
         :title="item.title"
         :description="description"
-        :toggle-label="`${item.kind === `issue` ? t(`kind.issue`) : t(`kind.pull`)} ${refOf(item)}`"
+        :toggle-label="item.kind === `issue` ? `${t(`kind.issue`)} ${handleOf(item)}` : item.kind === `pull` ? `${t(`kind.pull`)} ${handleOf(item)}` : handleOf(item)"
         :open="open"
         @update:open="(next: boolean) => emit(`update:open`, next)"
     >
@@ -188,7 +190,8 @@ const description = computed(() => descriptionOf(item, now, labels));
                         <template #icon><Icon :name="action.icon" /></template>
                     </Button>
                 </div>
-                <ItemEvidence :item="item" :open="open" :now="now" />
+                <AlertList v-if="item.alerts" :alerts="item.alerts" />
+                <ItemEvidence v-else :item="item" :open="open" :now="now" />
             </div>
         </template>
     </DisclosureRow>

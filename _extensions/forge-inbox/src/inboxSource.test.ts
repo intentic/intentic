@@ -2,7 +2,7 @@ import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { messages } from "./i18n.js";
 import { findingOf, findingsOf } from "./inboxSource.js";
-import { anAgent, anIssue, aPull, pullFacts } from "./item.testing.js";
+import { aBatch, anAgent, anAlert, anIssue, aPull, pullFacts } from "./item.testing.js";
 import { manifest } from "./manifest.js";
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);
@@ -33,6 +33,16 @@ describe(`the forge's findings`, () => {
         const finding = findingOf(aPull({ lane: `checks`, pull: pullFacts({ checks: `failure` }) }));
         expect(finding).toMatchObject({ ref: `#71`, move: `you`, owes: `Checks fail`, severity: `warning` });
         expect(finding.fix).toMatchObject({ label: `Review with agent`, loud: true });
+    });
+
+    it(`files a batch of code scanning alerts as one routine row, malware nobody is on as a breakage`, () => {
+        const scan = findingOf(aBatch({ alerts: [anAlert(), anAlert({ number: 2 })] }));
+        expect(scan).toMatchObject({ ref: `2 code scanning alerts`, move: `you`, severity: `info` });
+        expect(scan.fix).toMatchObject({ label: `Fix with agent`, role: `forge-fix`, loud: false });
+        const malware = findingOf(aBatch({ kind: `malware` }));
+        expect(malware).toMatchObject({ ref: `1 malware alert`, severity: `danger` });
+        expect(malware.fix).toMatchObject({ loud: true });
+        expect(findingOf(aBatch({ kind: `malware`, agent: anAgent(`working`) }))).toMatchObject({ move: `agent`, severity: `info` });
     });
 
     it(`leaves out what is closed from here and a failing run the Pipelines board shows`, () => {

@@ -214,6 +214,67 @@ describe("github", () => {
     });
 });
 
+describe("github's security alerts", () => {
+    // intentic/intentic's alert 1032 as GitHub answered on 2026-12-22, trimmed; the malware one is GitHub's documented shape.
+    const scanned = (number: number, rule: object = { security_severity_level: "high" }) => ({
+        number,
+        html_url: `https://github.com/intentic/intentic/security/code-scanning/${number}`,
+        rule: { id: "js/remote-property-injection", severity: "warning", ...rule },
+        most_recent_instance: { message: { text: "A property name to write to depends on a user-provided value.\nA property name to write to depends on a user-provided value." }, location: { path: "src/appsRoute.ts", start_line: 39 } },
+    });
+    const malware = {
+        number: 160,
+        html_url: "https://github.com/intentic/intentic/security/dependabot/160",
+        dependency: { package: { ecosystem: "npm", name: "evil-pkg" }, manifest_path: "pnpm-lock.yaml" },
+        security_advisory: { summary: "Malware in evil-pkg", classification: "malware" },
+        security_vulnerability: { severity: "critical", vulnerable_version_range: ">= 0" },
+    };
+
+    it("reads the open malware and code scanning alerts, a rule with no security severity placed by its own", async () => {
+        const calls: Call[] = [];
+        const script = [
+            ["GET /dependabot/alerts?classification=malware&state=open", { body: [malware] }],
+            ["GET /code-scanning/alerts?page=1&state=open", { body: [scanned(1032), scanned(19, { security_severity_level: null, severity: "error" })] }],
+        ] as const;
+        const alerts = await forgeItemsFor("github", scriptedFetch(script, calls)).alerts?.(githubProject);
+        expect(calls).toHaveLength(2);
+        expect(alerts).toEqual([
+            { kind: "malware", number: 160, rule: "evil-pkg", severity: "critical", message: "Malware in evil-pkg (affected: >= 0)", path: "pnpm-lock.yaml", url: malware.html_url },
+            {
+                kind: "code-scanning",
+                number: 1032,
+                rule: "js/remote-property-injection",
+                severity: "high",
+                message: "A property name to write to depends on a user-provided value.",
+                path: "src/appsRoute.ts",
+                line: 39,
+                url: "https://github.com/intentic/intentic/security/code-scanning/1032",
+            },
+            expect.objectContaining({ number: 19, severity: "medium" }),
+        ]);
+    });
+
+    it("reads on past a full page, so an alert already handed out is never taken for closed", async () => {
+        const full = Array.from({ length: 100 }, (_, index) => scanned(index + 1));
+        const script = [
+            ["GET /dependabot/alerts", { body: [] }],
+            ["GET /code-scanning/alerts?page=1&", { body: full }],
+            ["GET /code-scanning/alerts?page=2&", { body: [scanned(101)] }],
+        ] as const;
+        expect(await forgeItemsFor("github", scriptedFetch(script, [])).alerts?.(githubProject)).toHaveLength(101);
+    });
+
+    it("reads a scanner switched off as no alerts, and a token that may not read them as GitHub's refusal", async () => {
+        const off = [
+            ["GET /dependabot/alerts", { status: 403, body: { message: "Dependabot alerts are disabled for this repository." } }],
+            ["GET /code-scanning/alerts", { status: 404, body: { message: "no analysis found" } }],
+        ] as const;
+        expect(await forgeItemsFor("github", scriptedFetch(off, [])).alerts?.(githubProject)).toEqual([]);
+        const barred = [["GET /dependabot/alerts", { status: 403, body: { message: "Resource not accessible by personal access token" } }]] as const;
+        await expect(forgeItemsFor("github", scriptedFetch(barred, [])).alerts?.(githubProject)).rejects.toThrow("Resource not accessible");
+    });
+});
+
 describe("gitlab", () => {
     const request = {
         iid: 9,

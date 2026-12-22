@@ -4,9 +4,10 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import type { JobPlacement } from "@intentic/sandbox-contract/state/fixes/auto-fix";
 import type { z } from "zod";
+import type { Alert, Item } from "../wire.js";
 
 /* WHAT THE BACKEND ASKS THE DAEMON, each route declared in the manifest's `permissions.daemon`: the forges' issues and
-   pull requests through the core's connected accounts (GET /forge/repos, POST /forge/items…), the runs the Pipelines
+   pull requests and security alerts through the core's connected accounts (GET /forge/repos, POST /forge/items…), the runs the Pipelines
    board shows (GET /ci/runs), the conversations its agents run in, where its job sits on the model ladder, and its own
    listener's wakes. Everything else reads the
    daemon through this alone, so a test stands one in. */
@@ -22,6 +23,15 @@ export type ForgeIssue = ForgeItems["issues"][number];
 export type ForgePull = ForgeItems["pulls"][number];
 export type ForgeItem = Answer<"item">;
 export type ItemRef = Parameters<Forge["item"]>[0];
+
+/** An issue or a pull request as the forge's item routes name it. A batch of alerts is neither: no press or wake that
+ *  reaches here is offered on one. */
+export const itemRefOf = (item: Pick<Item, "repo" | "kind" | "number">): ItemRef => {
+    if (item.kind !== `issue` && item.kind !== `pull`) {
+        throw new Error(`${item.kind} alerts are not an item the forge reads or writes by number`);
+    }
+    return { repo: item.repo, kind: item.kind, number: item.number };
+};
 
 // One wake on this extension's own listener source, as the daemon's listener door takes it.
 export interface ListenerMessage {
@@ -40,6 +50,8 @@ export interface ForgeDaemon {
     readonly repos: () => Promise<readonly ForgeRepo[]>;
     readonly items: (repo: string) => Promise<ForgeItems>;
     readonly item: (ref: ItemRef) => Promise<ForgeItem>;
+    // A repository's open malware and code scanning alerts.
+    readonly alerts: (repo: string) => Promise<readonly Alert[]>;
     readonly comment: (ref: ItemRef, body: string) => Promise<void>;
     readonly close: (ref: ItemRef, comment: string | undefined) => Promise<void>;
     readonly reopen: (ref: ItemRef) => Promise<void>;
@@ -70,6 +82,7 @@ export const daemonOf = (doors: ExtensionServerApi["daemon"]): ForgeDaemon => {
         repos: async () => (await rpc.forge.repos()).repos,
         items: (repo) => rpc.forge.items({ repo }),
         item: (ref) => rpc.forge.item(ref),
+        alerts: async (repo) => (await rpc.forge.alerts({ repo })).alerts,
         comment: async (ref, body) => {
             await rpc.forge.comment({ ...ref, body });
         },

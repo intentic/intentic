@@ -1,4 +1,4 @@
-import type { Item, ItemAgent, PullFacts } from "./wire.js";
+import type { Alert, Item, ItemAgent, PullFacts } from "./wire.js";
 
 /* Items as a round makes them, for the suites: an issue nobody is on and a green pull request, each changed by what a
    test is about. */
@@ -54,6 +54,29 @@ export const aPull = (over: Partial<Item> = {}): Item => ({
     pull: pullFacts(),
     lane: `merge`,
     actions: [`fix`, `merge`, `comment`],
+    ...over,
+});
+
+export const anAlert = (over: Partial<Alert> = {}): Alert => ({
+    kind: `code-scanning`,
+    number: 1027,
+    rule: `js/file-system-race`,
+    severity: `high`,
+    message: `The file may have changed since it was checked.`,
+    path: `src/files.ts`,
+    line: 39,
+    url: `https://github.com/intentic/intentic/security/${over.kind ?? `code-scanning`}/${over.number ?? 1027}`,
+    ...over,
+});
+
+export const aBatch = (over: Partial<Item> = {}): Item => ({
+    ...anIssue({ number: 1027 }),
+    id: `intentic:${over.kind ?? `code-scanning`}:1027`,
+    kind: `code-scanning`,
+    title: `js/file-system-race`,
+    url: `https://github.com/intentic/intentic/security/${over.kind ?? `code-scanning`}`,
+    alerts: [anAlert()],
+    actions: [`fix`],
     ...over,
 });
 

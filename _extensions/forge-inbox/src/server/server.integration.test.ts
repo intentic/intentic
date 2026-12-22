@@ -57,6 +57,8 @@ const DispatchSchema = z.looseObject({ provider: z.string(), type: z.string(), c
 interface Forge {
     issues: { readonly number: number }[];
     pulls: object[];
+    // GitHub's open security alerts.
+    alerts: object[];
     // Every write the forge was asked for, `path body`.
     readonly writes: string[];
     // What a merge answers.
@@ -80,6 +82,8 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
             return Response.json({ repos: [{ repo: `intentic`, host: `github`, project: `intentic/intentic`, url: `https://github.com/intentic/intentic`, login: `radarsu` }] });
         case `POST /forge/items`:
             return Response.json({ issues: state.forge.issues, pulls: state.forge.pulls, truncated: false });
+        case `POST /forge/alerts`:
+            return Response.json({ alerts: state.forge.alerts });
         case `POST /forge/items/read`:
             return Response.json({
                 state: `open`,
@@ -126,7 +130,7 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
     }
 };
 
-const ready = async (over: Partial<Pick<Daemon, `jobOn`>> & Partial<Pick<Forge, `issues` | `pulls`>> = {}): Promise<{ readonly fake: FakeExtension; readonly daemon: Daemon }> => {
+const ready = async (over: Partial<Pick<Daemon, `jobOn`>> & Partial<Pick<Forge, `issues` | `pulls` | `alerts`>> = {}): Promise<{ readonly fake: FakeExtension; readonly daemon: Daemon }> => {
     const daemon: Daemon = {
         said: [],
         agents: [],
@@ -134,6 +138,7 @@ const ready = async (over: Partial<Pick<Daemon, `jobOn`>> & Partial<Pick<Forge, 
         forge: {
             issues: over.issues ?? [issue(72), issue(74, { author: `someone`, association: `NONE`, labels: [`bug`] })],
             pulls: over.pulls ?? [pull(70, { checks: `failure` }), pull(71)],
+            alerts: over.alerts ?? [],
             writes: [],
             merge: { merged: true },
         },
@@ -333,6 +338,28 @@ test(`with the job on a rung, a round starts the agent itself on the owner's sid
         const snapshot = await snapshotOf(world.fake);
         expect(snapshot.items.find((item) => item.id === `intentic:issue:72`)?.agent).toMatchObject({ stance: `working` });
         expect(snapshot.items.find((item) => item.id === `intentic:issue:74`)?.agent).toBeUndefined();
+    } finally {
+        await done(world);
+    }
+});
+
+test(`a repository's code scanning alerts start one agent between them, malware its own beside it, and a new alert the same day starts none`, async () => {
+    const alert = (kind: string, number: number, rule: string) => ({ kind, number, rule, severity: `high`, message: `Seen.`, path: `a.ts`, line: 1, url: `https://github.com/a/${number}` });
+    const world = await ready({ jobOn: `high`, issues: [], pulls: [], alerts: [alert(`code-scanning`, 7, `js/a`), alert(`code-scanning`, 9, `js/b`), alert(`malware`, 3, `evil-pkg`)] });
+    try {
+        await world.fake.route(`/refresh`, { method: `POST` });
+        await waitFor(() => expect(world.daemon.said).toHaveLength(2), SETTLES);
+        const batches = [`intentic:code-scanning:9`, `intentic:malware:3`];
+        expect(world.daemon.said.map((turn) => turn.conversationId).toSorted()).toEqual(batches.map(fixBase).toSorted());
+        world.daemon.forge.alerts.push(alert(`code-scanning`, 12, `js/c`));
+        await world.fake.route(`/refresh`, { method: `POST` });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(world.daemon.said).toHaveLength(2);
+        expect((await snapshotOf(world.fake)).items.map((item) => [item.id, item.agent?.stance])).toEqual(batches.toReversed().map((id) => [id, `working`]));
+        expect(String(await world.fake.callTool(`items`, {}))).toContain(`2 code scanning alerts in intentic: js/a, js/b (worst high)`);
+        // No listener wake, and no press here writes on an alert.
+        expect(world.daemon.dispatched).toEqual([]);
+        expect((await press(world.fake, `intentic:malware:3`, `close`)).status).toBe(409);
     } finally {
         await done(world);
     }

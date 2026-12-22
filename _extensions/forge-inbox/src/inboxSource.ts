@@ -3,9 +3,9 @@ import { host } from "./host";
 import { t } from "./i18n.js";
 import { agentAsked, owedOf, troubling } from "./owed";
 import { post } from "./presses";
-import { factOf } from "./sections";
+import { factOf, handleOf } from "./sections";
 import { fixCardOf, fixRequestOf, polled, refreshPoll, snapshotQuery } from "./useInbox";
-import { type FixResponse, type Item, refOf, routes } from "./wire";
+import { type FixResponse, type Item, routes } from "./wire";
 
 /* THE BOARD'S ITEMS AS THE INBOX'S FINDINGS (2.81.0): each open issue and pull request in the Inbox's one row grammar,
    counted by the same rule the board's badge was (owed.ts), its row opening this board on it, its press the board's own
@@ -31,23 +31,25 @@ const owesOf = (item: Item): string | undefined => {
 
 export const findingOf = (item: Item): InboxFinding => {
     const owes = owedOf(item);
+    // Malware nobody is on is a breakage: the one forge finding louder than a warning.
+    const breakage = item.kind === `malware` && (owes === `unowned` || owes === `handed-back`);
     return {
         id: item.id,
         facet: `forge`,
         title: item.title,
         where: item.repo,
-        ref: refOf(item),
+        ref: handleOf(item),
         move: moveOf(item),
         owes: owesOf(item),
-        severity: owes !== undefined && troubling(owes) ? `warning` : `info`,
+        severity: breakage ? `danger` : owes !== undefined && troubling(owes) ? `warning` : `info`,
         since: item.updatedAt,
         agent: item.agent === undefined ? undefined : { conversationId: item.agent.conversationId, stance: item.agent.stance, label: item.agent.label, hint: item.agent.hint },
         fix: agentAsked(item)
             ? {
-                  label: item.kind === `issue` ? t(`row.fix`) : t(`row.review`),
+                  label: item.kind === `pull` ? t(`row.review`) : t(`row.fix`),
                   role: `forge-fix`,
                   attempt: item.agent === undefined ? undefined : { summary: item.agent.label, continuable: item.agent.stance === `ended` },
-                  loud: owes === `checks` || owes === `handed-back`,
+                  loud: breakage || owes === `checks` || owes === `handed-back`,
               }
             : undefined,
     };

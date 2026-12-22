@@ -42,7 +42,7 @@ export const owedOf = (item: Item): Owed | undefined => {
     if (stance === `ready`) {
         return `held`;
     }
-    if (item.kind === `issue`) {
+    if (item.kind !== `pull`) {
         if (item.fixedBy !== undefined) {
             return item.fixedBy.pushed ? `close` : `ship`;
         }
@@ -110,5 +110,5 @@ export const agentAsked = (item: Item): boolean => {
     if (item.lane === `closed` || !agentFree(item)) {
         return false;
     }
-    return item.kind === `issue` ? item.lane === `fix` && item.fixedBy === undefined : item.lane === `review` || item.lane === `checks`;
+    return item.kind !== `pull` ? item.lane === `fix` && item.fixedBy === undefined : item.lane === `review` || item.lane === `checks`;
 };

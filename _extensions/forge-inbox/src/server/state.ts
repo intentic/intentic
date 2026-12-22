@@ -1,6 +1,6 @@
 import type { ServerDocument } from "@intentic/extension-api";
 import { z } from "zod";
-import { ItemSchema, RepoStateSchema } from "../wire.js";
+import { AlertKindSchema, ItemSchema, RepoStateSchema } from "../wire.js";
 
 /* WHAT THE BACKEND KEEPS between rounds and restarts, in its own state directory (`api.document`, never the workspace):
    the last round's items per repository, what it already woke an automation on, the conversation such a wake opened,
@@ -21,10 +21,12 @@ export const StateSchema = z.object({
     woken: z.record(z.string(), z.string()).default({}),
     // Items closed from here, as they stood, with when (ms).
     closed: z.record(z.string(), ItemSchema).default({}),
+    // The batches GitHub's security alerts were cut into (alerts.ts), by item id: when, and the alerts in each.
+    batches: z.record(z.string(), z.object({ repo: z.string(), kind: AlertKindSchema, at: z.number(), alerts: z.array(z.number()) })).default({}),
 });
 export type State = z.infer<typeof StateSchema>;
 
-export const freshState = (): State => ({ repos: {}, items: {}, seen: {}, failing: {}, woken: {}, closed: {} });
+export const freshState = (): State => ({ repos: {}, items: {}, seen: {}, failing: {}, woken: {}, closed: {}, batches: {} });
 
 export type StateDocument = ServerDocument<State>;
 

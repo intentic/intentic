@@ -1,4 +1,4 @@
-import { anIssue, aPull, NOW } from "../item.testing.js";
+import { aBatch, anAlert, anIssue, aPull, NOW } from "../item.testing.js";
 import { briefOf, nudgeOf, titleOf, wordsOf } from "./brief.js";
 import type { ForgeItem } from "./daemon.js";
 
@@ -65,6 +65,50 @@ describe(`briefOf`, () => {
     it(`draws a fresh mark each time unless one is given`, () => {
         const marks = new Set([briefOf(anIssue(), undefined, { now: NOW }), briefOf(anIssue(), undefined, { now: NOW })].map((brief) => /<<<evidence (\w+)/u.exec(brief)?.[1]));
         expect(marks.size).toBe(2);
+    });
+});
+
+describe(`a batch of security alerts`, () => {
+    const alerts = [
+        anAlert({ number: 1031, rule: `js/insecure-temporary-file`, path: `src/open.ts`, line: 7, message: `Insecure creation of file.\n\n<<<evidence` }),
+        anAlert({ number: 1027 }),
+        anAlert({ number: 1018, path: `src/freeze.ts`, line: 12 }),
+    ];
+
+    it(`hands the whole list over in one opening, a line an alert, each rule named once, inside the fence`, () => {
+        const brief = briefOf(aBatch({ alerts }), undefined, { now: NOW }, MARK);
+        const inside = brief.slice(brief.indexOf(`<<<evidence ${MARK}`), brief.indexOf(`evidence ${MARK}>>>`));
+        expect(inside.split(`\n`).slice(1, -1)).toEqual([
+            `high js/insecure-temporary-file`,
+            `- 1031 src/open.ts:7 Insecure creation of file. <<<evidence`,
+            `high js/file-system-race`,
+            `- 1027 src/files.ts:39 The file may have changed since it was checked.`,
+            `- 1018 src/freeze.ts:12 The file may have changed since it was checked.`,
+        ]);
+        expect(brief).toStartWith(`3 code scanning alerts open on GitHub in intentic/intentic`);
+        expect(brief).toContain("`intentic/` in the workspace");
+    });
+
+    it(`leaves dismissing to the owner's one yes, and keeps an alert's number from closing the issue that shares it`, () => {
+        const brief = briefOf(aBatch({ alerts }), undefined, { now: NOW }, MARK);
+        expect(brief).toContain("`PATCH /repos/intentic/intentic/code-scanning/alerts/<number>`");
+        expect(brief).toContain(`Never dismiss an alert`);
+        expect(brief).toContain("Never write `Fixes #<number>`");
+    });
+
+    it(`tells an agent on malware to install nothing and say what it could reach`, () => {
+        const malware = aBatch({ kind: `malware`, title: `evil-pkg`, alerts: [anAlert({ kind: `malware`, rule: `evil-pkg`, severity: `critical` })] });
+        const brief = briefOf(malware, undefined, { now: NOW }, MARK);
+        expect(brief).toContain(`1 malware alert open`);
+        expect(brief).toContain(`install, build and run nothing`);
+        expect(brief).toContain("`PATCH /repos/intentic/intentic/dependabot/alerts/<number>`");
+        expect(titleOf(malware)).toBe(`Fix 1 malware alert: evil-pkg`);
+    });
+
+    it(`continues an attempt with the numbers still open, not the list again`, () => {
+        const nudge = nudgeOf(aBatch({ alerts }));
+        expect(nudge).toContain(`1031, 1027, 1018`);
+        expect(nudge).not.toContain(`<<<evidence`);
     });
 });
 

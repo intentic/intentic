@@ -101,11 +101,20 @@ export const factOf = (item: Item): string | undefined => {
     return item.lane === `merge` ? t(`describe.into`, { base: pull.base }) : undefined;
 };
 
+/** What an item is called beside its title: its number on the forge, or how many alerts a batch still holds. */
+export const handleOf = (item: Item): string => {
+    if (item.alerts === undefined) {
+        return refOf(item);
+    }
+    const count = item.alerts.length;
+    return item.kind === `malware` ? t(`describe.malware`, { count }, count) : t(`describe.codeScanning`, { count }, count);
+};
+
 /** The line under a row's title: its number, who opened it, how long ago it moved, what stands in its way, and the
  *  labels worth reading (`telling`). Its repository is the group or the rail's pick, so the line never repeats it. */
 export const descriptionOf = (item: Item, now: number, labels: readonly string[] = []): string =>
     [
-        refOf(item),
+        handleOf(item),
         item.author === undefined ? undefined : item.own ? t(`describe.you`) : item.author,
         timeAgo(item.updatedAt, { now, days: true }),
         factOf(item),

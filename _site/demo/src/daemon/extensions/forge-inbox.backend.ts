@@ -1,6 +1,7 @@
 import type { RawContext } from "@intentic/contract-serve";
 import { json } from "../../transport";
 import { putCard, workCard } from "../board/workCards";
+import { alertBatch, type DemoAlert } from "./forge-inbox.alerts";
 
 // The forge-inbox extension's backend namespace (its src/server/routes.ts): the open issues and pull requests of
 // acme-shop's two repositories, web on GitHub and api on GitLab (the same pair the Pipelines board reads, fixture/ci.ts),
@@ -37,16 +38,16 @@ interface DemoAgent {
     readonly hint: string;
 }
 
-interface DemoItem {
+export interface DemoItem {
     readonly id: string;
     readonly repo: string;
     readonly host: string;
     readonly project: string;
-    readonly kind: `issue` | `pull`;
+    readonly kind: `issue` | `pull` | `code-scanning`;
     readonly number: number;
     readonly title: string;
     readonly url: string;
-    readonly author: string;
+    readonly author?: string;
     readonly association?: string;
     readonly own: boolean;
     readonly labels: readonly string[];
@@ -61,6 +62,7 @@ interface DemoItem {
     readonly fixedBy?: { readonly sha: string; readonly subject: string; readonly pushed: boolean; readonly url?: string };
     readonly agent?: DemoAgent;
     readonly closedAt?: number;
+    readonly alerts?: readonly DemoAlert[];
 }
 
 interface DemoComment {
@@ -305,7 +307,7 @@ const quietSeed = (now: number): DemoItem[] => [
     }),
 ];
 
-const seed = (now: number): DemoItem[] => [...owedSeed(now), ...quietSeed(now)];
+const seed = (now: number): DemoItem[] => [...owedSeed(now), alertBatch(WEB, now), ...quietSeed(now)];
 
 // What opens under a row. Every word not Ada's is somebody else's: the view shows it as plain text.
 const issueDetails = (now: number) =>

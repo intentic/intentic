@@ -1,4 +1,4 @@
-import { anIssue, aPull, NOW } from "../item.testing.js";
+import { anAlert, anIssue, aPull, NOW } from "../item.testing.js";
 import type { ForgeRepo } from "./daemon.js";
 import { keptRead } from "./round.js";
 import { freshState, type State } from "./state.js";
@@ -50,6 +50,21 @@ describe(`keptRead`, () => {
         const later = keptRead(closed, repo, read([anIssue()]), NOW + 5 * 60_000).state;
         expect(later.items[`intentic`]?.map((item) => item.number)).toEqual([72]);
         expect(later.closed).toEqual({});
+    });
+
+    it(`keeps the batches of the last alerts read through a round that did not ask, or was refused, saying why until a read goes through`, () => {
+        const first = keptRead(freshState(), repo, { ...read([anIssue()]), alerts: [anAlert()] }, NOW).state;
+        const ids = [`intentic:issue:72`, `intentic:code-scanning:1027`];
+        expect(first.items[`intentic`]?.map((item) => item.id)).toEqual(ids);
+        // A batch is the auto-started agent's, not an automation's: it never reaches the listener.
+        expect(keptRead(first, repo, { ...read([anIssue()]), alerts: [anAlert(), anAlert({ kind: `malware`, number: 3 })] }, NOW + 1).transitions).toEqual([]);
+        const refused = keptRead(first, repo, { ...read([anIssue()]), alertsProblem: `403` }, NOW + 1).state;
+        expect(refused.items[`intentic`]?.map((item) => item.id)).toEqual(ids);
+        const unasked = keptRead(refused, repo, read([anIssue()]), NOW + 2).state;
+        expect(unasked.repos[`intentic`]?.alertsProblem).toBe(`403`);
+        const settled = keptRead(unasked, repo, { ...read([anIssue()]), alerts: [] }, NOW + 3).state;
+        expect(settled.repos[`intentic`]?.alertsProblem).toBeUndefined();
+        expect(settled.items[`intentic`]?.map((item) => item.id)).toEqual([`intentic:issue:72`]);
     });
 
     it(`remembers the head a pull request's checks fail on, and forgets it once they pass`, () => {

@@ -1,4 +1,4 @@
-import type { ForgeItemKind, ForgeItemResponse, ForgeItemsResponse, ForgeMergeResponse } from "@intentic/sandbox-contract/schemas/forge";
+import type { ForgeAlert, ForgeItemKind, ForgeItemResponse, ForgeItemsResponse, ForgeMergeResponse } from "@intentic/sandbox-contract/schemas/forge";
 import type { GitHost } from "../../capabilities/cli/git-access.js";
 import type { FetchFn } from "../http.js";
 import type { ForgeProject } from "../projects.js";
@@ -25,6 +25,8 @@ export interface ForgeItemsClient {
     readonly login: (account: GitHost) => Promise<string>;
     readonly list: (project: ForgeProject) => Promise<ForgeItemsResponse>;
     readonly read: (project: ForgeProject, kind: ForgeItemKind, number: number) => Promise<ForgeItemResponse>;
+    // The open malware and code scanning alerts (github-alerts.ts); absent on GitLab, which keeps no such lists here.
+    readonly alerts?: (project: ForgeProject) => Promise<ForgeAlert[]>;
     readonly comment: (project: ForgeProject, kind: ForgeItemKind, number: number, body: string) => Promise<void>;
     // Posts `comment` first when one is given.
     readonly close: (project: ForgeProject, kind: ForgeItemKind, number: number, comment: string | undefined) => Promise<void>;

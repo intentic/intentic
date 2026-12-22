@@ -14,6 +14,7 @@
             "GET /forge/repos",
             "POST /forge/items",
             "POST /forge/items/read",
+            "POST /forge/alerts",
             "POST /forge/items/comment",
             "POST /forge/items/close",
             "POST /forge/items/reopen",
@@ -42,7 +43,7 @@
             {
                 "id": "forge-fix",
                 "label": "Issue fixes and PR reviews",
-                "explanation": "The agent started by Fix with agent on an issue, or Review with agent on a pull request, from Issues & PRs. While this job is on a rung, the sandbox starts it by itself, once, on a fresh issue or pull request whose author can already write to the repository.",
+                "explanation": "The agent on an issue, a pull request or a batch of security alerts, from Issues & PRs. On a rung, the sandbox starts it by itself, once: on what somebody who can write to the repository opened, on malware at once, and once a day on a repository's new code scanning alerts together.",
                 "icon": "pull-request",
                 "setup": "high"
             }

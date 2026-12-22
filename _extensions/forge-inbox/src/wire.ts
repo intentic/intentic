@@ -7,7 +7,11 @@ import { z } from "zod";
 
 const HostSchema = z.enum([`github`, `gitlab`]);
 
-export const ItemKindSchema = z.enum([`issue`, `pull`]);
+// GitHub's two lists of security alerts, by the name each has in its address (`/security/<kind>`).
+export const AlertKindSchema = z.enum([`malware`, `code-scanning`]);
+
+// `malware` and `code-scanning` are a batch of those alerts under one agent (server/alerts.ts).
+export const ItemKindSchema = z.enum([`issue`, `pull`, ...AlertKindSchema.options]);
 
 // What an item asks of somebody, read off the forge (server/lanes.ts), before the agent on it is joined in:
 // `fix`, an open issue an agent can work on; `checks`, a pull request whose checks fail and that only this board shows;
@@ -70,8 +74,25 @@ export type FixedBy = z.infer<typeof FixedBySchema>;
 export const ItemActionSchema = z.enum([`fix`, `merge`, `comment`, `close`, `reopen`]);
 export type ItemAction = z.infer<typeof ItemActionSchema>;
 
+// One open alert, as the daemon reads it (POST /forge/alerts).
+export const AlertSchema = z.object({
+    kind: AlertKindSchema,
+    // Its number on its own list, which is not an issue's number.
+    number: z.number().int().positive(),
+    // The scanner's rule, or for malware the package.
+    rule: z.string(),
+    severity: z.enum([`critical`, `high`, `medium`, `low`]),
+    // Shown as text, never markup: a scanner quotes what it found.
+    message: z.string(),
+    path: z.string().optional(),
+    line: z.number().optional(),
+    url: z.string(),
+});
+export type Alert = z.infer<typeof AlertSchema>;
+
 export const ItemSchema = z.object({
-    // `<repo>:<kind>:<number>`, stable across rounds: GitLab numbers issues and merge requests apart.
+    // `<repo>:<kind>:<number>`, stable across rounds: GitLab numbers issues and merge requests apart. A batch of alerts
+    // is numbered by the newest alert it was cut with.
     id: z.string(),
     repo: z.string(),
     host: HostSchema,
@@ -91,6 +112,8 @@ export const ItemSchema = z.object({
     updatedAt: z.number(),
     comments: z.number(),
     pull: PullFactsSchema.optional(),
+    // The alerts of a batch still open, worst first; only on a batch.
+    alerts: z.array(AlertSchema).optional(),
     lane: ItemLaneSchema,
     pipelines: PipelinesRunSchema.optional(),
     fixedBy: FixedBySchema.optional(),
@@ -111,6 +134,8 @@ export const RepoStateSchema = z.object({
     // When the last round read it (ms), what it could not read, and whether more were open than one read lists.
     polledAt: z.number().optional(),
     problem: z.string().optional(),
+    // Why its security alerts could not be read, while its issues and pull requests could.
+    alertsProblem: z.string().optional(),
     truncated: z.boolean(),
 });
 export type RepoState = z.infer<typeof RepoStateSchema>;

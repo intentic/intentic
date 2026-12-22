@@ -83,6 +83,27 @@ export const ForgeItemsResponseSchema = z.object({
 });
 export type ForgeItemsResponse = z.infer<typeof ForgeItemsResponseSchema>;
 
+// (2026-12-22) What GitHub's own scanners say of a repository's default branch: a dependency reported as malware
+// (Dependabot), and what a code scanner flags (CodeQL, Scorecard, whatever uploads SARIF). Each kind numbers its own.
+export const ForgeAlertKindSchema = z.enum(["malware", "code-scanning"]);
+export type ForgeAlertKind = z.infer<typeof ForgeAlertKindSchema>;
+export const ForgeAlertSeveritySchema = z.enum(["critical", "high", "medium", "low"]);
+export type ForgeAlertSeverity = z.infer<typeof ForgeAlertSeveritySchema>;
+export const ForgeAlertSchema = z.object({
+    kind: ForgeAlertKindSchema.describe("Which scanner's list it is on."),
+    number: z.number().int().positive().describe("Its number on that list, which is not an issue's number."),
+    rule: z.string().describe("What it is about: the scanner's rule, or for malware the package."),
+    severity: ForgeAlertSeveritySchema.describe("How bad the scanner says it is."),
+    message: z.string().describe("The scanner's one line on this place, or the advisory's summary."),
+    path: z.string().optional().describe("The file it points at: for malware, the manifest or lockfile that names the package."),
+    line: z.number().int().positive().optional().describe("The line in that file, where it names one."),
+    url: z.string().describe("Its page on the forge."),
+});
+export type ForgeAlert = z.infer<typeof ForgeAlertSchema>;
+export const ForgeAlertsResponseSchema = z.object({
+    alerts: z.array(ForgeAlertSchema).describe("Its open alerts, oldest first. Empty where the scanners are switched off, and always on GitLab."),
+});
+
 export const ForgeItemParamSchema = z.object({
     repo: repoField,
     kind: ForgeItemKindSchema.describe("An issue or a pull request."),

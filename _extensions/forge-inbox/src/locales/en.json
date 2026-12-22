@@ -15,6 +15,7 @@
         "nothingOpen": "Nothing is open.",
         "couldNotRead": "Couldn't read Issues & PRs.",
         "problem": "{repo} could not be read: {message}",
+        "alertsProblem": "The security alerts of {repo} could not be read: {message}",
         "truncated": "{repo} has more open than one read lists: the least recently updated are left out.",
         "pressFailed": "That didn't go through."
     },
@@ -39,6 +40,8 @@
     },
     "describe": {
         "closedHere": "closed from here",
+        "malware": "{count} malware alert | {count} malware alerts",
+        "codeScanning": "{count} code scanning alert | {count} code scanning alerts",
         "fixedPushed": "fixed in {sha}, pushed",
         "fixedLocal": "fixed in {sha}, not pushed yet",
         "assigned": "assigned to {who}",

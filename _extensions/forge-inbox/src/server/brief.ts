@@ -1,5 +1,6 @@
 import { evidenceMark, fenceEvidence } from "@intentic/base/evidence-fence";
 import { type Item, refOf } from "../wire.js";
+import { alertsBriefOf, alertsNudgeOf, alertsTitleOf } from "./alert-brief.js";
 import type { ForgeItem } from "./daemon.js";
 
 /* WHAT AN AGENT IS HANDED ABOUT AN ISSUE OR A PULL REQUEST, the same words whether a person pressed Fix or Review with
@@ -121,6 +122,9 @@ const diffWords = (detail: ForgeItem | undefined): string | undefined => {
 
 /** The opening prompt of an agent put on an item: Fix on an issue, Review on a pull request. */
 export const briefOf = (item: Item, detail: ForgeItem | undefined, ctx: BriefContext, mark: string = evidenceMark()): string => {
+    if (item.alerts !== undefined) {
+        return alertsBriefOf(item, item.alerts, whereOf(item), mark);
+    }
     const words = wordsOf(item, detail, ctx.login);
     const opened = `opened by ${item.author ?? `a deleted account`}${item.own ? ` (the connected account)` : ``} on ${utcDay(item.createdAt)}`;
     const labels = item.labels.length === 0 ? `` : `, labelled ${item.labels.join(`, `)}`;
@@ -143,8 +147,11 @@ export const briefOf = (item: Item, detail: ForgeItem | undefined, ctx: BriefCon
 };
 
 /** What a continued attempt is told: the item as it stands now, without the whole opening again. */
-export const nudgeOf = (item: Item): string =>
-    [
+export const nudgeOf = (item: Item): string => {
+    if (item.alerts !== undefined) {
+        return alertsNudgeOf(item, item.alerts);
+    }
+    return [
         `${refOf(item)} is still open on ${hostName(item)}, and this conversation is the attempt at it: your earlier turn ended without ${item.kind === `issue` ? `a fix` : `a review`}.`,
         pullFacts(item),
         `Carry on from where you left off.`,
@@ -152,6 +159,7 @@ export const nudgeOf = (item: Item): string =>
     ]
         .filter((part) => part !== undefined)
         .join(`\n\n`);
+};
 
 /** The board title of an agent put on an item, shown as text like every title. */
-export const titleOf = (item: Item): string => `${item.kind === `issue` ? `Fix` : `Review`} ${refOf(item)}: ${item.title}`;
+export const titleOf = (item: Item): string => item.alerts !== undefined ? alertsTitleOf(item, item.alerts) : `${item.kind === `issue` ? `Fix` : `Review`} ${refOf(item)}: ${item.title}`;

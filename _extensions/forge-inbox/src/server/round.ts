@@ -1,6 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import type { Item, RepoState } from "../wire.js";
+import type { Alert, Item, RepoState } from "../wire.js";
+import { batched, batchItems } from "./alerts.js";
 import type { ForgeDaemon, ForgeRepo } from "./daemon.js";
 import { fixedByOf, type Git, readCommits } from "./fixed-by.js";
 import { itemsOf } from "./lanes.js";
@@ -11,7 +12,8 @@ import { type Transition, transitionsOf } from "./wake.js";
    joined with the runs the Pipelines board shows and with the commits in the workspace that say they fix an issue, then
    kept. What appeared or started failing since the last round is handed back for the listener; an issue closed on the
    forge is simply no longer listed, so it leaves the board. A repository the forge would not answer keeps what it showed
-   last, with the reason beside it. */
+   last, with the reason beside it. GitHub's security alerts are read beside them, less often, and cut into batches
+   (alerts.ts). */
 
 // Most wakes one round hands on: a repository whose issues arrive by the dozen does not open a dozen conversations at once.
 const WAKES_PER_ROUND = 10;
@@ -19,8 +21,14 @@ const WAKES_PER_ROUND = 10;
 // How long a listing that still shows an item a person just closed from here is read as the forge being behind.
 const CLOSE_SETTLES_MS = 60_000;
 
+// How often a repository's security alerts are read. Rounds come as often as once a minute on a busy day, and each of
+// these reads spends the REST allowance the agents' own `gh` shares; Refresh asks at once.
+const ALERTS_EVERY_MS = 15 * 60_000;
+
 export interface RoundDeps {
-    readonly daemon: Pick<ForgeDaemon, `repos` | `items` | `ciRuns`>;
+    readonly daemon: Pick<ForgeDaemon, `repos` | `items` | `alerts` | `ciRuns`>;
+    // When each repository's alerts were last asked for (ms); an entry taken out is asked for on the next round.
+    readonly alertsAskedAt: Map<string, number>;
     readonly state: StateDocument;
     readonly git: Git;
     // Where a repository's checkout is.
@@ -54,14 +62,29 @@ const repoStateOf = (repo: ForgeRepo, polledAt: number | undefined, truncated: b
     return state;
 };
 
-type Read = { readonly ok: true; readonly items: Item[]; readonly truncated: boolean } | { readonly ok: false; readonly problem: string };
+// `alerts` is absent when they were not asked for this round, or could not be read (`alertsProblem`): the last read stands.
+type AlertsRead = { readonly alerts?: readonly Alert[]; readonly alertsProblem?: string };
+type Read = ({ readonly ok: true; readonly items: Item[]; readonly truncated: boolean } & AlertsRead) | { readonly ok: false; readonly problem: string };
+
+const readAlerts = async (deps: RoundDeps, repo: ForgeRepo): Promise<AlertsRead> => {
+    if (repo.host !== `github` || deps.now() - (deps.alertsAskedAt.get(repo.repo) ?? 0) < ALERTS_EVERY_MS) {
+        return {};
+    }
+    deps.alertsAskedAt.set(repo.repo, deps.now());
+    try {
+        return { alerts: await deps.daemon.alerts(repo.repo) };
+    } catch (error) {
+        deps.log(`could not read the security alerts of ${repo.project}: ${errorMessage(error)}`);
+        return { alertsProblem: errorMessage(error) };
+    }
+};
 
 const readRepo = async (deps: RoundDeps, repo: ForgeRepo, runs: readonly PipelineRun[]): Promise<Read> => {
     try {
         const { issues, pulls, truncated } = await deps.daemon.items(repo.repo);
         const { pushed, local } = await readCommits(deps.git, deps.dirOf(repo.repo));
         const fixedBy = fixedByOf(new Set(issues.map((issue) => issue.number)), pushed, local, commitUrlOf(repo));
-        return { ok: true, items: itemsOf({ repo: repoStateOf(repo, undefined, truncated, undefined), issues, pulls, runs, fixedBy }), truncated };
+        return { ok: true, items: itemsOf({ repo: repoStateOf(repo, undefined, truncated, undefined), issues, pulls, runs, fixedBy }), truncated, ...(await readAlerts(deps, repo)) };
     } catch (error) {
         return { ok: false, problem: errorMessage(error) };
     }
@@ -108,8 +131,15 @@ export const keptRead = (state: State, repo: ForgeRepo, read: Read, now: number)
     for (const id of reopened) {
         delete closed[id];
     }
+    const repoState = repoStateOf(repo, now, read.truncated, undefined);
+    const alertsProblem = read.alerts === undefined ? (read.alertsProblem ?? before?.alertsProblem) : undefined;
+    if (alertsProblem !== undefined) {
+        repoState.alertsProblem = alertsProblem;
+    }
+    const batches = read.alerts === undefined ? state.batches : batched(state.batches, repo.repo, read.alerts, now);
+    const alertItems = read.alerts === undefined ? (state.items[repo.repo] ?? []).filter((item) => item.alerts !== undefined) : batchItems(batches, repoState, read.alerts);
     return {
-        state: { ...state, repos: { ...state.repos, [repo.repo]: repoStateOf(repo, now, read.truncated, undefined) }, items: { ...state.items, [repo.repo]: items }, seen, failing, closed },
+        state: { ...state, repos: { ...state.repos, [repo.repo]: repoState }, items: { ...state.items, [repo.repo]: [...items, ...alertItems] }, seen, failing, closed, batches },
         transitions,
     };
 };
@@ -119,6 +149,7 @@ const forgetGone = (state: State, live: ReadonlySet<string>): State => ({
     ...state,
     repos: Object.fromEntries(Object.entries(state.repos).filter(([repo]) => live.has(repo))),
     items: Object.fromEntries(Object.entries(state.items).filter(([repo]) => live.has(repo))),
+    batches: Object.fromEntries(Object.entries(state.batches).filter(([, batch]) => live.has(batch.repo))),
 });
 
 /** Reads the repositories named (every mapped one by default) and keeps what they hold now. */

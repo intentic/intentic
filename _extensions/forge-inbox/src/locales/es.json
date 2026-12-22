@@ -15,6 +15,7 @@
         "nothingOpen": "No hay nada abierto.",
         "couldNotRead": "No se pudo leer Issues & PRs.",
         "problem": "No se pudo leer {repo}: {message}",
+        "alertsProblem": "No se pudieron leer las alertas de seguridad de {repo}: {message}",
         "truncated": "{repo} tiene más abiertas de las que lista una lectura: faltan las actualizadas hace más tiempo.",
         "pressFailed": "No se pudo hacer."
     },
@@ -39,6 +40,8 @@
     },
     "describe": {
         "closedHere": "cerrada desde aquí",
+        "malware": "{count} alerta de malware | {count} alertas de malware",
+        "codeScanning": "{count} alerta de análisis de código | {count} alertas de análisis de código",
         "fixedPushed": "arreglada en {sha}, subida",
         "fixedLocal": "arreglada en {sha}, aún sin subir",
         "assigned": "asignada a {who}",

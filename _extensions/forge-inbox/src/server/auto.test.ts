@@ -1,5 +1,5 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { anAgent, anIssue, aPull, NOW, pullFacts } from "../item.testing.js";
+import { aBatch, anAgent, anIssue, aPull, NOW, pullFacts } from "../item.testing.js";
 import type { Item } from "../wire.js";
 import { type AutoDeps, createAutoFixer, startsUnasked } from "./auto.js";
 import { fixBase } from "./snapshot.js";
@@ -56,6 +56,12 @@ describe(`which items start an agent without a press`, () => {
         for (const association of [`OWNER`, `MEMBER`, `COLLABORATOR`]) {
             expect(startsUnasked(anIssue({ association }))).toBe(true);
         }
+    });
+
+    test(`a batch of GitHub's security alerts, about code only a writer could push`, () => {
+        expect(startsUnasked(aBatch())).toBe(true);
+        expect(startsUnasked(aBatch({ kind: `malware` }))).toBe(true);
+        expect(startsUnasked(aBatch({ agent: anAgent(`ended`) }))).toBe(false);
     });
 
     // Whoever opens an issue writes part of the brief: a stranger's keeps waiting for a person's press.
