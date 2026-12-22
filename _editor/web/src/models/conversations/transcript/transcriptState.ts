@@ -1,5 +1,6 @@
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import { asChildNews } from "@intentic/sandbox-contract/events/child-news";
+import { asSandboxWords } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import { REQUEST_FIELDS, type TranscriptPatch, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { patchedRow } from "@intentic/sandbox-contract/transcript-fold";
 import type { ChatMessage } from "./transcript";
@@ -46,14 +47,18 @@ export const appendMessage = (state: TranscriptState, message: Omit<ChatMessage,
 // point withdrawn by the daemon. Only rows from a sandbox older than row ids, and unnamed, match by content; anything
 // unmatched is allocated above every id standing.
 const contentKey = (message: Omit<ChatMessage, "id">): string => JSON.stringify(message);
+// A prompt's own id: the reader's, or another sandbox's, which opens a turn as one does.
+const promptId = (message: Omit<ChatMessage, "id">): string | undefined =>
+    message.role === `user` || message.agentWords?.sandbox !== undefined ? message.messageId : undefined;
 const rowKey = (message: Omit<ChatMessage, "id">): string => {
     if (message.rowId !== undefined) {
         return JSON.stringify([`row`, message.rowId]);
     }
-    return message.role === `user` && message.messageId !== undefined ? JSON.stringify([`user`, message.messageId]) : contentKey(message);
+    const id = promptId(message);
+    return id === undefined ? contentKey(message) : JSON.stringify([`user`, id]);
 };
 // Whether a key names its row rather than spelling out its contents, so a match on it says nothing about them.
-const namedRow = (message: Omit<ChatMessage, "id">): boolean => message.rowId !== undefined || (message.role === `user` && message.messageId !== undefined);
+const namedRow = (message: Omit<ChatMessage, "id">): boolean => message.rowId !== undefined || promptId(message) !== undefined;
 
 // The row a named match keeps: the standing object where nothing changed, else the incoming contents under its id.
 const keepingId = (same: ChatMessage, row: Omit<ChatMessage, "id">): ChatMessage => {
@@ -99,13 +104,15 @@ const sentPrompt = (message: ChatMessage): string | undefined =>
 const promptIds = (rows: readonly Omit<ChatMessage, "id">[]): Set<string> =>
     new Set(rows.flatMap((row) => (row.role === `user` && row.messageId !== undefined ? [row.messageId] : [])));
 
-// Rows as the sandbox sent them, news about a subagent that an older record holds as the owner's words read as the news
-// it is (child-news.ts asChildNews), so every way rows come in draws it the same.
-export const readRows = (rows: readonly TranscriptRow[]): TranscriptRow[] => rows.map(asChildNews);
+// A row as the sandbox sent it, read as what it is where the record holds it as the owner's words: another sandbox's
+// message (sandbox-words.ts asSandboxWords), or news about a subagent in an older record (child-news.ts asChildNews).
+// Every way rows come in goes through here, so each draws it the same. Any other row comes back as the same object.
+export const readRow = (row: TranscriptRow): TranscriptRow => asSandboxWords(asChildNews(row));
+export const readRows = (rows: readonly TranscriptRow[]): TranscriptRow[] => rows.map(readRow);
 
 // The rows of a page of the daemon's record, each knowing where it sits there, counting from the page's own `from`.
 export const positioned = (rows: readonly TranscriptRow[], from: number): Omit<ChatMessage, "id">[] =>
-    rows.map((row, offset) => ({ ...asChildNews(row), at: from + offset }));
+    rows.map((row, offset) => ({ ...readRow(row), at: from + offset }));
 
 // WHERE THIS WINDOW'S COPY OF THE RECORD ENDS, as the next read of it asks: just past the last row it holds that the
 // record does, named by that row's id so the sandbox can tell a record that only grew from one rewound since. Undefined
@@ -288,7 +295,7 @@ export const attachRun = (state: TranscriptState, head: AttachHead, drawn?: numb
  * the daemon's own fold and record follow; this decides only which row it names, and paces prose for the typewriter. */
 export const applyPatch = (state: TranscriptState, patch: TranscriptPatch, typewriter: boolean): TranscriptState => {
     if (patch.op === `append`) {
-        return appendMessage(state, asChildNews(patch.row));
+        return appendMessage(state, readRow(patch.row));
     }
     // The row the patch names: by its id where the sandbox names rows (no counting, so a row this window holds above or
     // within the run cannot shift it), else by its index from where the run's rows start. Searched from the end, where
@@ -306,7 +313,7 @@ export const applyPatch = (state: TranscriptState, patch: TranscriptPatch, typew
     if (patch.op === `text` && typewriter) {
         return enqueueText(state, target.id, patch.text);
     }
-    return { ...mapMessage(state, target.id, (message) => ({ ...patchedRow(message, patch), id: message.id })), pending };
+    return { ...mapMessage(state, target.id, (message) => ({ ...readRow(patchedRow(message, patch)), id: message.id })), pending };
 };
 
 // Typewriter is pure: the caller drives the clock, this only decides what a tick means.

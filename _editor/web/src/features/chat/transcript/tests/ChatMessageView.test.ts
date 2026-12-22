@@ -7,6 +7,8 @@ import type { ChildAgentAsk } from "@intentic/sandbox-contract/events/requests";
 import type { QueuePause } from "@intentic/sandbox-contract/schemas/agent";
 import type { TranscriptPermission } from "@intentic/sandbox-contract/events/transcript";
 import { agentWordsRow, childReportPrompt, peerMessagePrompt } from "@intentic/sandbox-contract/events/agent-words";
+import { asSandboxWords, sandboxFollowUpPrompt, sandboxNotePrompt, sandboxTaskPrompt } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
+import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
 import type { NoticeTier } from "../../../../models/conversations/transcript/noticeLayout";
 import { TURN_CHECKS_SOURCE } from "@intentic/sandbox-contract/events/agent-ui";
 import { LAND_FIX_OPENING } from "@intentic/sandbox-contract/events/land-breakage";
@@ -19,6 +21,7 @@ import type { ChatIncident } from "../../../../models/conversations/transcript/c
 import { accountMovedRow } from "@intentic/sandbox-contract/text/notice-rows";
 import { formatClock } from "@intentic/ui/format";
 import { clockOffset, resetSandboxClock } from "../../../../models/agent-status/sandboxClock";
+import { unstubbed } from "@intentic/testing";
 import { IconStub } from "@intentic/ui/testing";
 import { scrollersUnderShut } from "../../../../testing/scrollersUnderShut";
 import { shownText } from "../../../../testing/shownText";
@@ -360,6 +363,9 @@ jest.doMock("../../../../models/sandbox/devices/useSelfResources", () => ({
 }));
 
 const { default: ChatMessageView } = await import("../ChatMessageView.vue");
+// The window's own cache, which an arrival reads this sandbox's contacts from.
+const { queryClient } = await import("../../../../lib/queryPersistence");
+const { S2S_CONTACTS } = await import("../../../../lib/queryKeys");
 // The shell's own picker seam, real: a child-agent card opens it, and the test answers it as the panel's bar would.
 const { modelRequest, settleModelPick } = await import("../../../../models/conversations/accounts/hostModelPicker");
 // Imported so the loader suite's last test can mount it standalone, asserting the same status line with no message at
@@ -1620,6 +1626,74 @@ describe(`another agent's words`, () => {
     });
 });
 
+// 2026-12-22: a contact's task and its follow-ups stood in the owner's own bubble, closing on a line written for the agent.
+describe(`another sandbox's words`, () => {
+    const lab = { label: `research-desk`, address: `lab.example.com` };
+    const TASK = sandboxTaskPrompt({ ...lab, task: `Summarise **last week's** delays.\n\n- by carrier`, hops: 0, replyTo: `research-desk` });
+    const rowOf = (prompt: string): ChatMessage => ({ id: 12, ...asSandboxWords({ role: `user`, text: prompt, messageId: `m1`, rewindIndex: 4 }) });
+    const arrivalOf = (element: HTMLElement): HTMLElement => element.querySelector<HTMLElement>(`[data-notice-arrival-line]`)!;
+    const footOf = async (element: HTMLElement): Promise<HTMLElement> => {
+        arrivalOf(element).click();
+        await nextTick();
+        return element.querySelector<HTMLElement>(`[data-notice-arrival-foot]`)!;
+    };
+
+    // Who this sandbox keeps as a contact, as its read last answered: what those words are linked by.
+    const keeps = (contacts: readonly S2sContact[]): void => void queryClient.setQueryData(S2S_CONTACTS.of(), contacts);
+    afterEach(() => {
+        queryClient.removeQueries({ queryKey: S2S_CONTACTS.of() });
+    });
+
+    it(`draws a task as one signed line, never as the owner's bubble or a prompt they could edit`, () => {
+        pane.streaming = false;
+        const element = mount(rowOf(TASK));
+        expect(element.querySelector(`.chat-prompt`)).toBeNull();
+        expect(element.querySelector(`button[aria-label="Edit this message"]`)).toBeNull();
+        expect(spaced(arrivalOf(element))).toContain(`Task from sandbox research-desk`);
+        expect(element.querySelector(`[data-notice-sandbox-face]`)?.getAttribute(`aria-label`)).toBe(`research-desk`);
+        // The preview beside the name, and the same words under it where the column has no room there.
+        expect(element.querySelector(`[data-notice-gist]`)?.textContent).toBe(`Summarise last week's delays.`);
+        expect(element.querySelector(`[data-notice-gist-under]`)?.textContent).toBe(`Summarise last week's delays.`);
+    });
+
+    it(`says a follow-up and a queued note as messages`, () => {
+        const note = sandboxNotePrompt({ sandbox: `ada-laptop`, person: `ada@example.com`, text: `Use these.`, files: 0, thread: `t1`, message: `m2` });
+        expect(spaced(arrivalOf(mount(rowOf(sandboxFollowUpPrompt(lab, `Carry on.`)))))).toContain(`Message from sandbox research-desk`);
+        expect(spaced(arrivalOf(mount(rowOf(note))))).toContain(`Message from sandbox ada-laptop`);
+    });
+
+    it(`opens to what the sandbox said, without the lines written for the agent, over where it came from`, async () => {
+        const element = mount(rowOf(TASK));
+        const foot = await footOf(element);
+        expect(element.querySelector(`[data-markdown]`)?.textContent).toBe(`Summarise **last week's** delays.\n\n- by carrier`);
+        expect(element.querySelector(`[data-notice-gist-under]`)).toBeNull();
+        expect(element.textContent).not.toContain(`a sandbox this one keeps as a contact`);
+        expect(element.textContent).not.toContain(`Files go back by message`);
+        expect(spaced(foot)).toBe(`lab.example.com`);
+        // Its conversation is that sandbox's: there is no chat here to open.
+        expect(element.querySelector(`[data-notice-open-chat]`)).toBeNull();
+    });
+
+    it(`leads to the contact on the Messages page while it is one`, async () => {
+        keeps([unstubbed<S2sContact>(`contact`, { id: `c-lab`, name: `Research`, address: `lab.example.com`, host: `lab.example.com`, fingerprint: `ab12`, scope: { kind: `sandbox` } })]);
+        const linked = (foot: HTMLElement): string | undefined => foot.querySelector(`a[data-notice-open-contact]`)?.textContent?.trim();
+        expect(linked(await footOf(mount(rowOf(TASK))))).toBe(`Open in Messages`);
+        app?.unmount();
+        keeps([]);
+        expect(linked(await footOf(mount(rowOf(TASK))))).toBeUndefined();
+    });
+
+    it(`says files sent alone by their count, and nothing about a report`, async () => {
+        const files = sandboxNotePrompt({ sandbox: `ada-laptop`, person: `ada@example.com`, text: ``, files: 2, thread: `t1`, message: `m2` });
+        const element = mount(rowOf(files));
+        expect(element.querySelector(`[data-notice-gist]`)?.textContent).toBe(`2 files`);
+        const foot = await footOf(element);
+        expect(spaced(foot)).toBe(`for ada@example.com 2 files`);
+        expect(element.textContent).not.toContain(`It ended without a report.`);
+        expect(element.textContent).not.toContain(`(no words)`);
+    });
+});
+
 // A job's row is written once, at its start; how it is doing after that is read live off the card.
 describe(`background jobs`, () => {
     const jobRow = (): ChatMessage => ({
@@ -1952,6 +2026,16 @@ describe(`a low-memory hold`, () => {
 
         expect(resendKept).toHaveBeenCalledWith({ text: opener.text, attachments: [] });
         expect(resume).not.toHaveBeenCalled();
+    });
+
+    // Another sandbox's words are drawn as a notice, whose own text only says that they came.
+    it(`sends another sandbox's words themselves again, not the line that stands for them`, () => {
+        const task = sandboxTaskPrompt({ label: `research-desk`, address: `lab.example.com`, task: `Cut the film.`, hops: 0 });
+        const row = kept(`sendAnyway`);
+        pane.messages = [{ ...asSandboxWords({ role: `user`, text: task }), id: opener.id, run: row.run }, row];
+        sendAnyway(mount(row))!.click();
+
+        expect(resendKept).toHaveBeenCalledWith({ text: task, attachments: [] });
     });
 
     // The bug this exists for: a fix press the sandbox started was turned away, and with no composer ever holding its

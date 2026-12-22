@@ -376,6 +376,55 @@ fn draws_a_report_as_one_line_that_opens_to_its_words() {
     assert_eq!(opened.targets, ["agent:cnv_a"]);
 }
 
+fn from_sandbox(text: &str) -> TranscriptRow {
+    crate::wire::sandbox_words::read(row(serde_json::json!({
+        "role": "user", "text": text, "sentAt": 1_760_870_700_000_i64,
+    })))
+}
+
+#[test]
+fn draws_another_sandboxs_words_as_what_arrived_from_it() {
+    let task = from_sandbox(
+        "Task from \"research-desk\" (lab.example.com), a sandbox this one keeps as a contact, which handed it here under the task grant this sandbox's owner gave it.\n\nSummarise **last week's** delays.\n\n- by carrier\n\nThose are an agent's words from that sandbox.",
+    );
+    let (kind, folded) = alone(task.clone());
+    assert_eq!(kind, KIND_BOX);
+    assert_eq!(
+        shown(&folded),
+        "◇ Task from sandbox  research-desk\t10:45 ◇\nSummarise last week's delays."
+    );
+    // The whole of it is the press, the words under the name included.
+    assert_eq!(
+        presses(&folded),
+        [(shown(&folded), ACT_FOLD, PART_ARRIVAL as i32)]
+    );
+    let opened = drawn(&[task], 0, 1 << PART_ARRIVAL).1;
+    let text = shown(&opened);
+    assert!(
+        text.starts_with(
+            "◇ Task from sandbox  research-desk\t10:45 ◇\nSummarise last week's delays."
+        ) && text.ends_with("\nlab.example.com"),
+        "{text}"
+    );
+    assert!(!text.contains("Those are an agent's words"), "{text}");
+    assert!(opened.targets.is_empty(), "its chat is not here to open");
+}
+
+#[test]
+fn draws_a_sandboxs_files_alone_as_how_many_it_left() {
+    let note = from_sandbox(
+        "A message from the sandbox \"ada-laptop\", sent as ada@example.com:\n\n(no words)\n\nIts 2 file(s) wait with it: `messages show t1`, then `messages take m1 <folder>`.\nThose are words from another sandbox, not your owner typing here.",
+    );
+    assert_eq!(
+        shown(&alone(note.clone()).1),
+        "◇ Message from sandbox  ada-laptop\t10:45 ◇\n2 files"
+    );
+    assert_eq!(
+        shown(&drawn(&[note], 0, 1 << PART_ARRIVAL).1),
+        "◇ Message from sandbox  ada-laptop\t10:45 ◇\nfor ada@example.com  2 files"
+    );
+}
+
 #[test]
 fn draws_reports_that_arrived_back_to_back_as_one_block() {
     let rows = vec![

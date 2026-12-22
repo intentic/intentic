@@ -8,6 +8,7 @@ import { RESUME_NOTES,resumeDisclosure,resumeNoticeRow } from "../events/resume.
 import { childReportPrompt, peerMessagePrompt } from "../events/agent-words.js";
 import { applyTranscriptPatch, foldTurn, mapTool, TranscriptFold, userRow } from "./transcript-fold.js";
 import { transcriptIncidents } from "../events/refusal-incidents.js";
+import { asSandboxWords, sandboxTaskPrompt } from "../events/arrivals/sandbox-words.js";
 import { accountMovedRow } from "./notice-rows.js";
 
 // Epoch ms stamped on the opening user row's sentAt.
@@ -1464,6 +1465,13 @@ describe("transcriptIncidents", () => {
         });
         expect(transcriptIncidents([failed("account-not-entitled"), failed("account-not-entitled")])).toMatchObject([{ from: 0, to: 1 }]);
         expect(transcriptIncidents([failed(undefined), failed(undefined)])).toEqual([]);
+    });
+
+    // What the conversation was asked, another sandbox's task as much as a person's, is never folded behind the refusal.
+    it("keeps another sandbox's words drawn above the refusals they met", () => {
+        const task = asSandboxWords(userRow(sandboxTaskPrompt({ label: "lab", address: "lab.example.com", task: "Cut the film.", hops: 0 }), SENT_AT, []));
+        expect(transcriptIncidents([task, refusedAt(1), refusedAt(2)])).toMatchObject([{ from: 1, to: 2, wakes: [] }]);
+        expect(transcriptIncidents([refusedAt(1), task, refusedAt(2)])).toEqual([]);
     });
 
     // THE BURST THIS PREVENTS (2026-11-23): one wall while a fleet of subagents reports back, each report waking the

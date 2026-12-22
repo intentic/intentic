@@ -28,11 +28,22 @@ export const TranscriptNeedWakeSchema = z.object({
 });
 export type TranscriptNeedWake = z.infer<typeof TranscriptNeedWakeSchema>;
 
+// The other sandbox a peer's words came from (sandbox-words.ts): a contact's task, a follow-up to one, or a note queued
+// into a running conversation.
+export const TranscriptSandboxSenderSchema = z.object({
+    sent: z.enum(["task", "followUp", "note"]).describe("What it sent: a task it handed over, a follow-up to one, or a note into a running conversation."),
+    address: z.string().optional().describe("The sandbox's address, where the words name one: a contact's."),
+    person: z.string().optional().describe("The person the sandbox acted for, where it was not acting for itself."),
+    files: z.number().int().optional().describe("How many files a note left waiting in Messages."),
+});
+export type TranscriptSandboxSender = z.infer<typeof TranscriptSandboxSenderSchema>;
+
 // Another agent's words that reached this conversation as a prompt; the row keeps the prompt and names the sender.
 export const TranscriptAgentWordsSchema = z.object({
-    kind: z.enum(["peer", "child"]).describe("Who sent it: another conversation in the workspace, or a subagent this one started."),
-    from: z.string().describe("The sending conversation's id."),
-    title: z.string().optional().describe("The sender's title, when it had one."),
+    kind: z.enum(["peer", "child"]).describe("Who sent it: another conversation in the workspace, another sandbox's agent (`sandbox`), or a subagent this one started."),
+    from: z.string().describe("The sending conversation's id; for another sandbox its address, or its name where the words give no address."),
+    title: z.string().optional().describe("The sender's title, when it had one; another sandbox's name here."),
+    sandbox: TranscriptSandboxSenderSchema.optional().describe("The other sandbox a peer's words came from; absent for a conversation in this workspace."),
     failed: z.boolean().optional().describe("A child's report on a turn that failed rather than finished."),
     machine: z.string().optional().describe("The runner a child's turn ran on; absent for a child that ran in this sandbox."),
     review: z

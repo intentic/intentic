@@ -17,6 +17,7 @@ import { chatWide, toggleChatFloating } from "../../../models/conversations/pane
 import type { RevealVerb } from "../../../models/conversations/panel/useChat-reveal";
 import { relaySummons } from "../../../models/conversations/run/summon";
 import { useChat } from "../../../models/conversations/run/useChat";
+import { promptsOf } from "../../../models/conversations/transcript/transcript";
 import { liveOf, type OpenChat } from "./cardView";
 import { allTabs, othersOf, tabsInLane, toRightOf } from "./tabs";
 
@@ -168,15 +169,15 @@ export const createChatRowActions = (host: ChatRowHost) => {
     // it was for) and the last if different (what it's about now), images and all: a prompt is often a screenshot.
     const hoverCard = ref<InstanceType<typeof HoverCard> | null>(null);
     const showPreview = (event: MouseEvent, entry: OpenChat): void => {
-        const prompts = entry.conversation.transcript.messages.value.filter((message) => message.role === `user`);
+        const prompts = promptsOf(entry.conversation.transcript.messages.value);
         const [first, last] = [prompts[0], prompts.at(-1)];
         hoverCard.value?.show(event, {
             title: entry.conversation.title.value ?? undefined,
             note: liveOf(entry)?.text,
             // Labelled "Latest" only when two prompts differ; a fresh draft with neither shows no preview.
             messages: [
-                ...(first === undefined ? [] : [{ text: first.text, attachments: first.attachments }]),
-                ...(last === undefined || last === first ? [] : [{ label: t(`chat.words.latest`), text: last.text, attachments: last.attachments }]),
+                ...(first === undefined ? [] : [first]),
+                ...(last === undefined || last === first ? [] : [{ label: t(`chat.words.latest`), ...last }]),
             ],
         });
     };

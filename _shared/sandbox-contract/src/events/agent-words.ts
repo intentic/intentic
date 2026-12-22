@@ -3,6 +3,7 @@ import type { SubagentVerification } from "../schemas/terminal.js";
 import type { TranscriptAgentWords, TranscriptRow } from "./transcript.js";
 import { childNewsRow } from "./child-news.js";
 import { needWakeRow } from "./need-wake.js";
+import { sandboxSaid, sandboxWordsOf } from "./arrivals/sandbox-words.js";
 import { watchWakeRow } from "./watch-wake.js";
 
 // Composer and parser of another agent's prompt (a peer's message, a child's report) are one piece of knowledge.
@@ -171,7 +172,7 @@ const reviewOf = (first: string, prompt: string): TranscriptAgentWords | undefin
     };
 };
 
-/** What the other agent itself said, out of a prompt `agentWordsOf` recognises: the words between the opening lines and
+/** What the other agent itself said, out of a prompt `agentWordsOf` or `sandboxWordsOf` recognises: the words between the opening lines and
  *  the closing paragraph the sandbox adds to every such prompt (`said`, empty for a child that ended without a report),
  *  and a child's verification state where its report carries one. */
 export interface AgentWordsBody {
@@ -183,10 +184,14 @@ export const agentWordsBody = (prompt: string): AgentWordsBody | undefined => {
     const lines = prompt.split("\n");
     const opened = lines.indexOf("");
     const closed = lines.lastIndexOf("");
-    if (opened === -1 || closed <= opened || agentWordsOf(prompt) === undefined) {
+    const sandbox = sandboxWordsOf(prompt) !== undefined;
+    if (opened === -1 || closed <= opened || (!sandbox && agentWordsOf(prompt) === undefined)) {
         return undefined;
     }
     const said = lines.slice(opened + 1, closed).join("\n").trim();
+    if (sandbox) {
+        return { said: sandboxSaid(said) };
+    }
     const state = lines
         .slice(1, opened)
         .map((line) => VERIFICATION_LINE.exec(line)?.[1])

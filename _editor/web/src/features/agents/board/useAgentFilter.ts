@@ -5,6 +5,7 @@ import { computed, ref } from "vue";
 import { boolPreference } from "@intentic/ui/preference";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { useChat } from "../../../models/conversations/run/useChat";
+import { askedWords } from "../../../models/conversations/transcript/transcript";
 import type { ChatSession } from "../../../models/conversations/run/useChat-sessions";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -34,15 +35,16 @@ interface SpokenLine {
 
 const linesOf = (conversation: Conversation, caseSensitive: boolean): readonly SpokenLine[] =>
     conversation.transcript.messages.value.flatMap((message) => {
-        if (message.role !== `user` && message.role !== `assistant`) {
+        const asked = askedWords(message);
+        if (asked === undefined && message.role !== `assistant`) {
             return [];
         }
-        const text = message.text.replace(/\s+/gu, ` `).trim();
+        const text = (asked ?? message.text).replace(/\s+/gu, ` `).trim();
         return [
             {
                 text,
                 folded: caseSensitive ? text : text.toLowerCase(),
-                speaker: message.role === `user` ? (`user` as const) : (`agent` as const),
+                speaker: asked === undefined ? (`agent` as const) : (`user` as const),
             },
         ];
     });

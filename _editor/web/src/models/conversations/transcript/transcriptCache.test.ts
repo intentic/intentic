@@ -1,4 +1,5 @@
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
+import { sandboxFollowUpPrompt } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import type { ChatMessage } from "./transcript";
 import { KEPT_CONVERSATIONS, readTranscript, saveTranscript, settledMirror } from "./transcriptCache";
 
@@ -85,5 +86,18 @@ describe(`the mirror's size`, () => {
         expect(entries.has(`box/1`)).toBe(false);
         expect(texts((await readTranscript(`box/0`)) ?? [])).toEqual(texts(SETTLED));
         expect(await readTranscript(`box/1`)).toBeUndefined();
+    });
+
+    // A build from before 2026-12-22 mirrored a contact's words as the owner's, and the daemon's next read adds only
+    // what came after them.
+    it(`reads another sandbox's words off an older mirror as that sandbox's, in their place`, async () => {
+        const { open } = fakeDatabase();
+        stubGlobal(`indexedDB`, { open });
+        const text = sandboxFollowUpPrompt({ label: `lab`, address: `lab.example.com` }, `Now the tests.`);
+        await saveTranscript(`box/lab`, [...SETTLED, { id: 5, role: `user`, text, at: 2, rowId: `e` }], true);
+
+        const read = (await readTranscript(`box/lab`)) ?? [];
+        expect(read[2]).toMatchObject({ id: 5, at: 2, rowId: `e`, role: `notice`, agentWords: { title: `lab`, sandbox: { sent: `followUp` } } });
+        expect(read.slice(0, 2)).toEqual([...SETTLED]);
     });
 });

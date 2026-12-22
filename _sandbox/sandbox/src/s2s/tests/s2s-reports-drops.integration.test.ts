@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { SandboxNoteFields } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import { mintSandboxPass } from "@intentic/sandbox-contract/sandbox-pass";
 import type { ReceivedDrop } from "@intentic/sandbox-contract/schemas/account-routes";
 import type { AccountProblem, AccountReportFiled } from "@intentic/sandbox-contract/schemas/issues";
@@ -22,7 +23,7 @@ import type { Caller } from "../../auth/auth.js";
 import { jsonAnswer } from "../../http/cli-answer.js";
 import type { StepPlan } from "../../store/evolution/state-steps.js";
 import type { S2sAsker } from "../askers.js";
-import type { MessageWake, WakeWords } from "../messages/message-wake.js";
+import type { MessageWake } from "../messages/message-wake.js";
 import { sqliteThreadsStore } from "../messages/threads-store.js";
 import { openS2sDb } from "../store/s2s-db.js";
 import { s2sIntoDatabaseStep } from "../store/s2s-import.js";
@@ -302,7 +303,7 @@ test("a drop to a sandbox held as the person's contact arrives as a message in a
 });
 
 test("a message with --wake is said into the person's own conversation there while it runs, and refused for anyone else's", async () => {
-    const said: { conversationId: string; words: WakeWords }[] = [];
+    const said: { conversationId: string; words: SandboxNoteFields }[] = [];
     const wake: MessageWake = {
         refusal: (person, conversationId) => (person.email === ADA && conversationId === "ada-home" ? undefined : `${person.email} has no conversation ${conversationId} of their own here`),
         say: async (conversationId, words) => {

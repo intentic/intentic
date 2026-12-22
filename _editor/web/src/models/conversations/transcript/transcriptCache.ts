@@ -1,6 +1,7 @@
 import { fitPageRow } from "@intentic/sandbox-contract/text/transcript-page";
 import type { Ref } from "vue";
 import type { ChatMessage } from "./transcript";
+import { readRow } from "./transcriptState";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { accountDatabase, deleteAccountDatabases } from "../../../app/storage/accountDatabases";
 import { onAccountCleared, TRANSCRIPT_DATABASE } from "../../../app/storage/browserStorage";
@@ -179,9 +180,16 @@ export const saveTranscript = async (key: string, messages: readonly ChatMessage
     await write(key, kept);
 };
 
+// A row mirrored by a build that drew it as the owner's words is read as what it is (transcriptState.ts readRow), since
+// the daemon's next read may add only what came after it.
+const readMirrored = (row: ChatMessage): ChatMessage => {
+    const read = readRow(row);
+    return read === row ? row : { ...read, id: row.id, ...(row.at === undefined ? {} : { at: row.at }) };
+};
+
 export const readTranscript = async (key: string): Promise<ChatMessage[] | undefined> => {
     const held = await run<Mirror | undefined>(`readonly`, (store) => store.get(key));
-    const found = held === undefined || held.rows.length === 0 ? undefined : [...held.rows];
+    const found = held === undefined || held.rows.length === 0 ? undefined : held.rows.map(readMirrored);
     mirroredRows.set(key, found?.length ?? 0);
     return found;
 };

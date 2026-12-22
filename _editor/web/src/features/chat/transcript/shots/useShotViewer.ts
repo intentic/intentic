@@ -1,5 +1,5 @@
 import { computed, type Ref, ref, watch } from "vue";
-import type { ChatTurn } from "../../../../models/conversations/transcript/transcript";
+import { askedWords, type ChatTurn } from "../../../../models/conversations/transcript/transcript";
 import { type ChatShot, shotKey, sortShots, type SortedShots } from "./shots";
 import { forgetShot, shotLook } from "./shotLooks";
 import { nameShownPictures } from "../../../../lib/markdown/namedPictures";
@@ -64,9 +64,15 @@ export const useShotViewer = (
         revealed.value = next;
     };
 
-    // What each turn was asked, for the caption; a turn opened by something other than the user's words has none.
+    // What each turn was asked, for the caption; a turn opened by neither the user's words nor another sandbox's has none.
     const prompts = computed<ReadonlyMap<number, string>>(
-        () => new Map(turns.value.flatMap((turn) => (turn.messages[0]?.role === `user` ? [[turn.id, turn.messages[0].text] as const] : []))),
+        () =>
+            new Map(
+                turns.value.flatMap((turn) => {
+                    const asked = turn.messages[0] === undefined ? undefined : askedWords(turn.messages[0]);
+                    return asked === undefined ? [] : [[turn.id, asked] as const];
+                }),
+            ),
     );
 
     const view = (shot: ChatShot): void => {

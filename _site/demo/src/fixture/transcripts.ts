@@ -8,6 +8,7 @@ import {
     WORKSPACE_BROKEN_CHAT_ID,
     workspaceBrokenTranscript,
 } from "./specimen";
+import { CONTACT_TASK_CHAT_ID, contactTaskTranscript } from "./specimens/contactTask";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { homeStoryOf } from "./home/recording";
 import type { HomeSandbox } from "./home/sandboxes";
@@ -700,6 +701,7 @@ const TRANSCRIPTS: Record<string, AgentTranscript> = {
     [ACCESS_WALL_CHAT_ID]: accessWallTranscript(),
     [WORKSPACE_BROKEN_CHAT_ID]: workspaceBrokenTranscript(),
     [REPEATED_FAILURE_CHAT_ID]: repeatedFailureTranscript(),
+    [CONTACT_TASK_CHAT_ID]: contactTaskTranscript(Date.now()),
 };
 
 // A quiet recording (mode.ts `demoQuiet`) ends the soft-deletes run on the agent's own report, which is what a review

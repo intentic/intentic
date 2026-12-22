@@ -1,4 +1,5 @@
 import { oneLine } from "@intentic/base/one-line";
+import { readAsNotice } from "./arrivals/notice-row.js";
 import type { ChildBlocker, ChildBlockerStands, ChildNewsKind, TranscriptChildNews, TranscriptRow } from "./transcript.js";
 
 // WHAT THE SANDBOX TELLS A PARENT ABOUT ONE OF ITS SUBAGENTS between its start and its report: it moved, it stays
@@ -317,10 +318,7 @@ export const asChildNews = (row: TranscriptRow): TranscriptRow => {
     if (news === undefined) {
         return row;
     }
-    const { sentAt, speaker: _speaker, errand: _errand, checkpointId: _checkpoint, rewindIndex: _rewind, ...kept } = row;
-    const read: TranscriptRow = { ...kept, ...news };
-    if (sentAt !== undefined) {
-        read.openedAt = sentAt;
-    }
-    return read;
+    // News joins the turn it arrived in, so there is no point above it to go back to.
+    const { checkpointId: _checkpoint, rewindIndex: _rewind, ...told } = row;
+    return readAsNotice(told, news);
 };

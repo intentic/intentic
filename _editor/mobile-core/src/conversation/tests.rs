@@ -308,6 +308,52 @@ fn a_row_arriving_redraws_the_rows_of_its_turn_that_read_it() {
     );
 }
 
+const FOLLOW_UP: &str = "Follow-up from the contact \"lab\" (lab.example.com):\n\nNow the tests.\n\nThe same rules hold.";
+
+// Every way a row comes in reads another sandbox's words as its own, never as the owner's bubble.
+#[test]
+fn another_sandboxs_words_are_read_as_its_own_however_they_come_in() {
+    let from_sandbox = |conversation: &Conversation, index: usize| {
+        layout::from_sandbox(conversation.row(index).unwrap())
+            && conversation.row(index).unwrap().role == Role::Notice
+    };
+    let mut conversation = Conversation::default();
+    conversation.reset(page(vec![row(Role::User, FOLLOW_UP, None)], 4, true));
+    assert!(from_sandbox(&conversation, 0));
+    conversation.older(page(vec![row(Role::User, FOLLOW_UP, None)], 3, false));
+    assert!(from_sandbox(&conversation, 0));
+    conversation.attached("r".into(), vec![row(Role::User, FOLLOW_UP, Some("r"))]);
+    assert!(from_sandbox(&conversation, 2));
+    conversation.apply(TranscriptPatch::Append {
+        row: Box::new(row(Role::User, FOLLOW_UP, Some("r"))),
+    });
+    assert!(from_sandbox(&conversation, 3));
+    conversation.apply(TranscriptPatch::Replace {
+        index: 1,
+        row: Box::new(row(Role::User, FOLLOW_UP, Some("r"))),
+    });
+    assert!(from_sandbox(&conversation, 3));
+}
+
+#[test]
+fn another_sandboxs_words_open_a_turn_and_pin_nothing_over_it() {
+    let mut conversation = Conversation::default();
+    conversation.reset(page(
+        vec![
+            row(Role::User, "first", Some("r1")),
+            row(Role::Assistant, "one", Some("r1")),
+            row(Role::User, FOLLOW_UP, Some("r2")),
+            row(Role::Assistant, "two", Some("r2")),
+        ],
+        0,
+        false,
+    ));
+    assert_eq!(layout::turn_of(&conversation.rows, 1), (0, 2));
+    assert_eq!(layout::turn_of(&conversation.rows, 3), (2, 4));
+    assert_eq!(conversation.turn_start(1), Some(0));
+    assert_eq!(conversation.turn_start(3), None);
+}
+
 // Redesign area 4 (conversation): the prompt pinned over the turn being read.
 #[test]
 fn a_row_names_the_prompt_its_turn_started_with() {

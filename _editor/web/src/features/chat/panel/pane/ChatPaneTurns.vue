@@ -29,7 +29,7 @@ import ChatHeldMessages from "../../transcript/held/ChatHeldMessages.vue";
 import ChatSendingMessages from "../../transcript/held/ChatSendingMessages.vue";
 import { useHeldQueue } from "../../transcript/held/heldQueue";
 import { useShotViewer } from "../../transcript/shots/useShotViewer";
-import type { ChatMessage, ChatTurn } from "../../../../models/conversations/transcript/transcript";
+import { type ChatMessage, type ChatTurn, fromSandbox } from "../../../../models/conversations/transcript/transcript";
 import { usePaneTranscript } from "./paneTranscript";
 import { TRANSCRIPT_PARKED, useRowBudget, windowTurns } from "./paneWindow";
 import { viewingIn } from "./paneSurface";
@@ -137,9 +137,9 @@ const whole = computed(() => budget.value >= messages.value.length);
 // message then draws its own paperclip, since `opening` follows this.
 const { maker } = useAudience();
 const showsPrompt = computed(() => !maker.value && !conversation.value.transcript.historyMore.value && whole.value && messages.value.length > 0 && !props.subagent);
-// The first message the reader sent: the Context glyph beside the opening day reads out everything said before their
+// The first message sent here, by the reader or another sandbox: the Context glyph beside the opening day reads out everything said before their
 // first word (ChatSystemPrompt), the context that message went out with included, so it draws no paperclip of its own.
-const opening = computed(() => (showsPrompt.value ? messages.value.find((message) => message.role === `user`) : undefined));
+const opening = computed(() => (showsPrompt.value ? messages.value.find((message) => message.role === `user` || fromSandbox(message)) : undefined));
 const doomed = computed(() => conversation.value.transcript.doomed.value);
 const backgroundJobs = computed(() => agentById(conversation.value.conversationId)?.jobs);
 // The low-memory row whose message is held at the foot: that message's own line says it (ChatHeldMessages), so the row

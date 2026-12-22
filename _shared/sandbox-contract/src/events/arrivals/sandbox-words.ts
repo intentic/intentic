@@ -1,0 +1,160 @@
+import { oneLine } from "@intentic/base/one-line";
+import { readAsNotice } from "./notice-row.js";
+import type { TranscriptAgentWords, TranscriptRow, TranscriptSandboxSender } from "../transcript.js";
+
+// ANOTHER SANDBOX'S WORDS, said into a conversation here: a task it handed over, a follow-up to one, a note queued into a
+// running conversation. An agent over there wrote them, so a reader draws them as what arrived from that sandbox, never as
+// the owner's own bubble (2026-12-22: a contact's follow-ups filled a chat as if its owner had typed them).
+// The record keeps each as the prompt it was, `user` row and message id included, since what a retry, a handoff to another
+// provider and a rewind read there is that prompt; only a reader draws it otherwise (`asSandboxWords`).
+// Composing and recognising stay one piece of knowledge here: the first line of each prompt is what the parser anchors
+// on, so keep its words unchanged across releases, or words already in a record read as the owner's again.
+// `golden/sandbox-words.json` holds the phone's reader (mobile-core) to the same answers.
+
+/** The sandbox words came from: its name here, its address, and the person it acts for where it is not a contact of the sandbox itself. */
+export interface SandboxOrigin {
+    readonly label: string;
+    readonly address: string;
+    readonly person?: string | undefined;
+}
+
+/** The origin as a sentence names it. */
+export const sandboxOriginWords = ({ label, address, person }: SandboxOrigin): string =>
+    person === undefined ? `the contact "${oneLine(label)}" (${address})` : `the sandbox "${oneLine(label)}", acting for ${person}`;
+
+// Opening line, blank, what was said, blank, closing lines: the shape `agentWordsBody` takes the said words out of, so a
+// closing line is never blank.
+const composed = (opening: string, said: string, closing: readonly string[]): string => [opening, "", said, "", ...closing].join("\n");
+
+// Who handed it over: a contact, which may be any sandbox, another owner's too, or an agent of a person who is in both.
+const handedBy = ({ label, address, person }: SandboxOrigin): string =>
+    person === undefined
+        ? `Task from "${oneLine(label)}" (${address}), a sandbox this one keeps as a contact, which handed it here under the task grant this sandbox's owner gave it`
+        : `Task from the sandbox "${oneLine(label)}", where an agent working for ${person} handed it here as them`;
+
+// How a contact's task hands files back, when that contact takes messages from this sandbox (2026-12-20): before, the
+// opening words said only that the closing message comes back, and a task that made clips pushed them to a GitHub branch.
+const filesBackWords = (replyTo: string): string =>
+    `Files go back by message: \`contacts send ${replyTo} <file>… --text "…"\` from this conversation, 20 files and 10 MB a message ` +
+    "(send several for more). That sandbox files each one under this task and lists it beside your report; name what you sent in your closing message. " +
+    "Send files this way, not through a public folder, a share link or a branch pushed only to carry them.";
+
+// What the turn is held to, and whom it works for: this sandbox's own rules, or a person's access here.
+const heldTo = (person: string | undefined): string =>
+    person === undefined
+        ? "Those are an agent's words from that sandbox, not your owner typing here, and this sandbox's own rules apply to them. "
+        : `You work for ${person} here, with their access to this sandbox and nothing more. Those are an agent's words, not ${person} typing. `;
+
+export interface SandboxTaskFields extends SandboxOrigin {
+    readonly task: string;
+    // How many hand-overs the task had crossed before this one.
+    readonly hops: number;
+    // The name `contacts send` reaches the asking sandbox by, when it takes messages from this one.
+    readonly replyTo?: string | undefined;
+}
+
+/** The words a handed-over task opens its conversation with: who handed it over, the task, and what the turn is held to. */
+export const sandboxTaskPrompt = (fields: SandboxTaskFields): string => {
+    const { hops, person, replyTo, task } = fields;
+    const passedOn = hops > 0 ? `, itself passing on work it was handed (${hops} ${hops === 1 ? "hand-over" : "hand-overs"} before this one)` : "";
+    return composed(`${handedBy(fields)}${passedOn}.`, task, [
+        `${heldTo(person)}Your closing message is the report that sandbox reads; its agent can answer it with a follow-up.`,
+        ...(replyTo === undefined ? [] : [filesBackWords(replyTo)]),
+    ]);
+};
+
+/** Follow-up words to a task already handed over. */
+export const sandboxFollowUpPrompt = (origin: SandboxOrigin, message: string): string =>
+    composed(`Follow-up from ${sandboxOriginWords(origin)}:`, message, [
+        `Still that sandbox's agent's words, not ${origin.person === undefined ? "your owner's" : `${origin.person} typing`}: the same rules hold.`,
+    ]);
+
+export interface SandboxNoteFields {
+    // The sending sandbox, by its name here, and the person it was sent as.
+    readonly sandbox: string;
+    readonly person: string;
+    readonly text: string;
+    readonly files: number;
+    // Where it was filed: its thread and its message.
+    readonly thread: string;
+    readonly message: string;
+}
+
+// What stands for a note that carried files alone; read back by `sandboxSaid`.
+const NO_WORDS = "(no words)";
+
+/** A message queued into a person's running conversation: someone else's words, with where its files wait. */
+export const sandboxNotePrompt = ({ sandbox, person, text, files, thread, message }: SandboxNoteFields): string =>
+    composed(`A message from the sandbox "${oneLine(sandbox)}", sent as ${person}:`, text === "" ? NO_WORDS : text, [
+        files === 0
+            ? `It carries no files, and waits in Messages: \`messages show ${thread}\`.`
+            : `Its ${files} file(s) wait with it: \`messages show ${thread}\`, then \`messages take ${message} <folder>\`.`,
+        "Those are words from another sandbox, not your owner typing here.",
+    ]);
+
+interface Reading {
+    readonly sent: TranscriptSandboxSender["sent"];
+    // Named groups: `label`, and `address` or `person` where the line names one.
+    readonly opening: RegExp;
+}
+
+// Every opening line above, and the ones records hold from before contacts: a linked sandbox's (until 2026-12-22), and a
+// follow-up that named its person after "for".
+const READINGS: readonly Reading[] = [
+    { sent: "task", opening: /^Task from "(?<label>.+)" \((?<address>[^()]+)\), a sandbox this one keeps as a contact, which handed it here /u },
+    { sent: "task", opening: /^Task from the sandbox "(?<label>.+)", where an agent working for (?<person>\S+) handed it here as them/u },
+    { sent: "task", opening: /^Task from the linked sandbox "(?<label>.+)": another of your owner's sandboxes, which handed it here over a link/u },
+    { sent: "followUp", opening: /^Follow-up from the contact "(?<label>.+)" \((?<address>[^()]+)\):$/u },
+    { sent: "followUp", opening: /^Follow-up from the sandbox "(?<label>.+)", (?:acting )?for (?<person>\S+):$/u },
+    { sent: "followUp", opening: /^Follow-up from the linked sandbox "(?<label>.+)":$/u },
+    { sent: "note", opening: /^A message from the sandbox "(?<label>.+)", sent as (?<person>\S+):$/u },
+];
+
+// How many files a note left waiting in Messages, off its closing lines.
+const NOTE_FILES = /\nIts (\d+) file\(s\) wait with it: [^\n]*\n[^\n]*$/u;
+
+const senderOf = (sent: Reading["sent"], named: Readonly<Record<string, string | undefined>>, prompt: string): TranscriptSandboxSender => {
+    const sender: TranscriptSandboxSender = { sent };
+    if (named["address"] !== undefined) {
+        sender.address = named["address"];
+    }
+    if (named["person"] !== undefined) {
+        sender.person = named["person"];
+    }
+    const files = sent === "note" ? NOTE_FILES.exec(prompt)?.[1] : undefined;
+    if (files !== undefined) {
+        sender.files = Number(files);
+    }
+    return sender;
+};
+
+/** Which other sandbox's words a stored prompt is; undefined for every other prompt. */
+export const sandboxWordsOf = (prompt: string): TranscriptAgentWords | undefined => {
+    const first = prompt.split("\n", 1)[0] ?? "";
+    for (const { sent, opening } of READINGS) {
+        const named = opening.exec(first)?.groups;
+        const label = named?.["label"];
+        if (named !== undefined && label !== undefined) {
+            return { kind: "peer", from: named["address"] ?? label, title: label, sandbox: senderOf(sent, named, prompt), sent: prompt };
+        }
+    }
+    return undefined;
+};
+
+/** What the sandbox said, out of the words between a prompt's opening and closing lines: empty for a note of files alone. */
+export const sandboxSaid = (words: string): string => (words === NO_WORDS ? "" : words);
+
+/** A row the record holds as the prompt it was, read as another sandbox's words: a notice, keeping its place, its moment
+ *  and the point the chat can go back to above it. A row a signed-in person or this sandbox itself spoke, and every other
+ *  row, comes back as it was. */
+export const asSandboxWords = (row: TranscriptRow): TranscriptRow => {
+    if (row.role !== "user" || row.speaker?.kind === "person" || row.speaker?.kind === "sandbox") {
+        return row;
+    }
+    const agentWords = sandboxWordsOf(row.text);
+    if (agentWords === undefined) {
+        return row;
+    }
+    const what = agentWords.sandbox?.sent === "task" ? "Task" : "Message";
+    return readAsNotice(row, { role: "notice", text: `${what} from the sandbox "${agentWords.title ?? agentWords.from}".`, agentWords });
+};

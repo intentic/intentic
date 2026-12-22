@@ -50,11 +50,11 @@ export const wayOutOf = ({ status, failureCode, failureRepeats }: WayOutFacts): 
 /**
  * Where the new conversation is cut: above the last message the person sent when nothing answered it since (the failed
  * turn never ran), so its words reopen in the new composer for a press of Send; else below everything, the whole
- * conversation carried.
+ * conversation carried. Another sandbox's words since are nobody's to send again from here, so they are carried too.
  */
-export const wayOutCut = (messages: readonly Pick<TranscriptRow, `role`>[]): number => {
+export const wayOutCut = (messages: readonly Pick<TranscriptRow, `role` | `agentWords`>[]): number => {
     const asked = messages.findLastIndex((message) => message.role === `user`);
-    if (asked < 0 || messages.slice(asked + 1).some((message) => message.role === `assistant`)) {
+    if (asked < 0 || messages.slice(asked + 1).some((message) => message.role === `assistant` || message.agentWords?.sandbox !== undefined)) {
         return messages.length;
     }
     return asked;

@@ -1,6 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { childReportPrompt, peerMessagePrompt, unspokenPromptRow } from "@intentic/sandbox-contract/events/agent-words";
 import { needWakePrompt } from "@intentic/sandbox-contract/events/need-wake";
+import { asSandboxWords, sandboxFollowUpPrompt, sandboxTaskPrompt } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { RESUME_NOTES, type ResumeReason, resumeDisclosure, resumeNoticeRow, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
@@ -175,6 +176,12 @@ const UNSPOKEN: readonly TranscriptRow[] = [
     childReportPrompt({ child: `sub-x7`, title: undefined, failed: true, report: `broke`, verification: undefined }),
 ].flatMap((prompt) => unspokenPromptRow(prompt) ?? []);
 
+// Another sandbox's words, which only a reader draws as a notice.
+const CONTACT = { label: `research-desk`, address: `lab.example.com` };
+const FROM_SANDBOX: readonly TranscriptRow[] = [sandboxTaskPrompt({ ...CONTACT, task: `Cut the film.`, hops: 0 }), sandboxFollowUpPrompt(CONTACT, `Carry on.`)].map(
+    (text) => asSandboxWords({ role: `user`, text }),
+);
+
 describe(`a sandbox notice, as the chat says it`, () => {
     afterAll(async () => {
         await setLocale(`en`);
@@ -183,7 +190,7 @@ describe(`a sandbox notice, as the chat says it`, () => {
     // The one promise English makes: the code changes nothing a developer reads of the sandbox's own words. A provider's
     // words are the one thing swapped, for the line of their kind, and kept behind the row's press (failureView.ts).
     it(`says in English, for a developer, exactly what the sandbox's own words say, a provider's swapped for their kind's line`, () => {
-        const rows = [...FOLDED, PROFILE_ONLY, ...DAEMON, ...RESUMED, ...UNSPOKEN];
+        const rows = [...FOLDED, PROFILE_ONLY, ...DAEMON, ...RESUMED, ...UNSPOKEN, ...FROM_SANDBOX];
         expect(rows.map((row) => noticeLine(row, `developer`))).toEqual(
             rows.map((row) => {
                 const failure = noticeFailure(row);

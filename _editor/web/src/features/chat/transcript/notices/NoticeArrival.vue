@@ -10,6 +10,8 @@ import type { ChatMessage } from "../../../../models/conversations/transcript/tr
 import { sharedLead, wakeEntries } from "./noticeCard";
 import NoticeMark from "./NoticeMark.vue";
 import { noticePartsOf } from "./noticeParts";
+import SandboxSenderFacts from "./sandbox/SandboxSenderFacts.vue";
+import SandboxSenderMark from "./sandbox/SandboxSenderMark.vue";
 
 /* WHAT ARRIVED FOR THE AGENT, drawn as what it is: words from somebody else, signed by their sender (noticeLayout.ts
    `arrival`). A subagent's report, another chat's message, a watch that fired: things that come IN are surfaces, the
@@ -22,6 +24,11 @@ import { noticePartsOf } from "./noticeParts";
    is wide enough, and when. The whole of it opens in place under that line, ending on one quiet line of the facts
    only a reader of the report needs (what checked its work, where it ran) and the way into the sender's chat. Only a
    failing check stays on the folded line: the rest is the common case, which an alarm on every report would bury.
+   ANOTHER SANDBOX'S WORDS are one of these too (2026-12-22): a contact's task and its follow-ups stood in the owner's own
+   bubble, a screenful each, closing on a line written for the agent. They wear that sandbox's face, are named as a task or
+   a message from a sandbox, and lead to the contact on the Messages page rather than to a chat here. They are what the
+   conversation was asked, so a column too narrow for the preview beside the name keeps it on a line of its own under it:
+   without it, a chat a contact drives read as answers to nothing.
    A fleet that reported back to back is one card, a row per sender in the same grammar. */
 
 const props = defineProps<{
@@ -44,6 +51,9 @@ const kindOf = (row: ChatMessage): string => {
     const words = row.agentWords;
     if (words === undefined) {
         return t(`chat.noticeArrival.kind.watch`);
+    }
+    if (words.sandbox !== undefined) {
+        return words.sandbox.sent === `task` ? t(`chat.noticeArrival.kind.sandboxTask`) : t(`chat.noticeArrival.kind.sandboxMessage`);
     }
     if (words.kind === `peer`) {
         return t(`chat.noticeArrival.kind.message`);
@@ -81,6 +91,11 @@ const verificationOf = (row: ChatMessage) => {
 const outcomeSaid = (row: ChatMessage): boolean => partsOf(row).tone !== `success`;
 const outcomeShown = (row: ChatMessage): boolean => row.agentWords?.kind !== `peer`;
 const whenOf = (row: ChatMessage): string | undefined => (row.openedAt === undefined ? undefined : formatDateTime(row.openedAt));
+// What stands for words that never came: a child that ended without a report, or a sandbox that sent files alone.
+const wordlessOf = (row: ChatMessage): string => {
+    const files = row.agentWords?.sandbox?.files;
+    return files === undefined ? t(`chat.noticeArrival.noReport`) : t(`chat.noticeArrival.files`, { count: files }, files);
+};
 // A report's first line, plain, as its preview on the folded line; one that said nothing says so.
 const gistOf = (row: ChatMessage): string => {
     const body = bodyOf(row);
@@ -89,7 +104,7 @@ const gistOf = (row: ChatMessage): string => {
     }
     const first = body.said.split(`\n`).find((line) => line.trim() !== ``);
     if (first === undefined) {
-        return t(`chat.noticeArrival.noReport`);
+        return wordlessOf(row);
     }
     return first
         .replace(/^[\s#>*-]+/u, ``)
@@ -97,8 +112,8 @@ const gistOf = (row: ChatMessage): string => {
         .replaceAll(/[*_`]/gu, ``);
 };
 
-// The sender's chat, where it is still on the board.
-const senderOf = (row: ChatMessage) => (row.agentWords === undefined ? undefined : agentById(row.agentWords.from));
+// The sender's chat, where it is still on the board; another sandbox's is not here.
+const senderOf = (row: ChatMessage) => (row.agentWords === undefined || row.agentWords.sandbox !== undefined ? undefined : agentById(row.agentWords.from));
 const openSender = (row: ChatMessage): void => {
     const card = senderOf(row);
     if (card !== undefined) {
@@ -216,48 +231,62 @@ const opens = computed(() => bodyOf(head.value) !== undefined || head.value.watc
             <component
                 :is="opens ? `button` : `div`"
                 :type="opens ? `button` : undefined"
-                class="chat-card-header chat-arrival-line group/line w-full items-center text-left text-xs"
+                class="chat-card-header chat-arrival-line group/line w-full text-left text-xs"
+                :class="head.agentWords?.sandbox ? `items-start` : `items-center`"
                 :aria-expanded="opens ? open : undefined"
                 :aria-controls="opens ? bodyId : undefined"
                 data-notice-arrival-line
                 @click="opens && (open = !open)"
             >
-                <span class="chat-mark"><NoticeMark :tone="partsOf(head).tone" :icon="partsOf(head).icon" /></span>
-                <span class="flex min-w-0 items-center gap-2">
-                    <span class="shrink-0 text-muted" data-notice-kind>{{ kindOf(head) }}</span>
-                    <span class="max-w-[60%] min-w-0 truncate font-medium text-content" data-notice-words>{{ partsOf(head).subject }}</span>
-                    <span v-if="partsOf(head).outcome && outcomeShown(head)" class="shrink-0 font-medium" :class="[toneInk(partsOf(head).tone), !outcomeSaid(head) && `sr-only`]">{{
-                        partsOf(head).outcome
-                    }}</span>
-                    <!-- How long a watch waited: on a narrow column the name it watched needs the room more. -->
-                    <span v-if="head.watchWake && partsOf(head).context" class="hidden shrink-0 text-subtle @md:inline">{{ partsOf(head).context }}</span>
-                    <!-- Its first line, a preview to decide on: hidden while open, where the words under it start with it. -->
-                    <span
-                        class="hidden min-w-0 flex-1 truncate @md:inline"
-                        :class="head.agentWords?.failed === true ? toneInk(`danger`) : `text-subtle`"
-                        data-notice-gist
-                        >{{ open ? `` : gistOf(head) }}</span
-                    >
-                    <span class="ml-auto flex shrink-0 items-center gap-2">
-                        <span v-if="verificationOf(head)?.failing" class="text-2xs" :class="verificationOf(head)!.ink">{{ verificationOf(head)!.label }}</span>
-                        <time v-if="clockOf(head)" class="text-2xs text-subtle tabular-nums" :title="whenOf(head)">{{ clockOf(head) }}</time>
-                        <span class="flex w-3 justify-center">
-                            <Icon
-                                v-if="opens"
-                                name="chevron-down"
-                                class="text-2xs text-subtle opacity-0 transition group-hover/line:opacity-100 group-focus-visible/line:opacity-100 max-md:opacity-100"
-                                :class="open && `rotate-180 opacity-100`"
-                                aria-hidden="true"
-                            />
+                <span class="chat-mark">
+                    <SandboxSenderMark v-if="head.agentWords?.sandbox" :words="head.agentWords" />
+                    <NoticeMark v-else :tone="partsOf(head).tone" :icon="partsOf(head).icon" />
+                </span>
+                <span class="flex min-w-0 flex-col">
+                    <span class="flex min-w-0 items-center gap-2">
+                        <!-- A sandbox's kind is the longest, and on a narrow panel it left the name four letters: there the kind gives way first. -->
+                        <span class="text-muted" :class="head.agentWords?.sandbox ? `min-w-0 truncate` : `shrink-0`" data-notice-kind>{{ kindOf(head) }}</span>
+                        <span
+                            class="truncate font-medium text-content"
+                            :class="head.agentWords?.sandbox ? `max-w-[45%] shrink-0` : `max-w-[60%] min-w-0`"
+                            data-notice-words
+                            >{{ partsOf(head).subject }}</span
+                        >
+                        <span v-if="partsOf(head).outcome && outcomeShown(head)" class="shrink-0 font-medium" :class="[toneInk(partsOf(head).tone), !outcomeSaid(head) && `sr-only`]">{{
+                            partsOf(head).outcome
+                        }}</span>
+                        <!-- How long a watch waited: on a narrow column the name it watched needs the room more. -->
+                        <span v-if="head.watchWake && partsOf(head).context" class="hidden shrink-0 text-subtle @md:inline">{{ partsOf(head).context }}</span>
+                        <!-- Its first line, a preview to decide on: hidden while open, where the words under it start with it. -->
+                        <span
+                            class="hidden min-w-0 flex-1 truncate @md:inline"
+                            :class="head.agentWords?.failed === true ? toneInk(`danger`) : `text-subtle`"
+                            data-notice-gist
+                            >{{ open ? `` : gistOf(head) }}</span
+                        >
+                        <span class="ml-auto flex shrink-0 items-center gap-2">
+                            <span v-if="verificationOf(head)?.failing" class="text-2xs" :class="verificationOf(head)!.ink">{{ verificationOf(head)!.label }}</span>
+                            <time v-if="clockOf(head)" class="text-2xs text-subtle tabular-nums" :title="whenOf(head)">{{ clockOf(head) }}</time>
+                            <span class="flex w-3 justify-center">
+                                <Icon
+                                    v-if="opens"
+                                    name="chevron-down"
+                                    class="text-2xs text-subtle opacity-0 transition group-hover/line:opacity-100 group-focus-visible/line:opacity-100 max-md:opacity-100"
+                                    :class="open && `rotate-180 opacity-100`"
+                                    aria-hidden="true"
+                                />
+                            </span>
                         </span>
                     </span>
+                    <span v-if="head.agentWords?.sandbox && !open" class="truncate text-subtle @md:hidden" data-notice-gist-under>{{ gistOf(head) }}</span>
                 </span>
             </component>
             <!-- Opened: the words whole, then one quiet line of what only a reader of them needs and the way into the sender's chat. -->
             <div v-if="open" :id="bodyId" class="chat-card-body flex flex-col gap-2 pt-0">
                 <template v-if="bodyOf(head) !== undefined">
                     <Markdown v-if="bodyOf(head)!.said" :source="bodyOf(head)!.said" class="chat-markdown chat-markdown-compact" />
-                    <p v-else class="text-2xs text-subtle">{{ t(`chat.noticeArrival.noReport`) }}</p>
+                    <!-- Files sent alone are said by the facts below. -->
+                    <p v-else-if="!head.agentWords?.sandbox" class="text-2xs text-subtle">{{ t(`chat.noticeArrival.noReport`) }}</p>
                 </template>
                 <pre
                     v-else-if="head.watchWake"
@@ -265,7 +294,10 @@ const opens = computed(() => bodyOf(head.value) !== undefined || head.value.watc
                     data-notice-watch-sent
                     >{{ head.watchWake.sent }}</pre
                 >
-                <div v-if="verificationOf(head) || (head.agentWords && partsOf(head).context) || senderOf(head)" class="chat-arrival-meta flex flex-wrap items-center text-2xs" data-notice-arrival-foot>
+                <div v-if="head.agentWords?.sandbox" class="chat-arrival-meta flex flex-wrap items-center text-2xs" data-notice-arrival-foot>
+                    <SandboxSenderFacts :words="head.agentWords" />
+                </div>
+                <div v-else-if="verificationOf(head) || (head.agentWords && partsOf(head).context) || senderOf(head)" class="chat-arrival-meta flex flex-wrap items-center text-2xs" data-notice-arrival-foot>
                     <span v-if="verificationOf(head)" v-tooltip.top="verificationOf(head)!.tip" class="chat-arrival-part" :class="verificationOf(head)!.ink">{{ verificationOf(head)!.label }}</span>
                     <span v-if="head.agentWords && partsOf(head).context" class="chat-arrival-part text-subtle">{{ partsOf(head).context }}</span>
                     <button v-if="senderOf(head)" type="button" class="chat-arrival-part chat-arrival-link inline-flex items-center gap-1" data-notice-open-chat @click="openSender(head)">

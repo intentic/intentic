@@ -76,6 +76,13 @@ pub fn is_arrival(row: &TranscriptRow) -> bool {
     row.agent_words.is_some() || row.watch_wake.is_some()
 }
 
+/// Another sandbox's words: they arrived like any agent's, and they are what the conversation was asked.
+pub fn from_sandbox(row: &TranscriptRow) -> bool {
+    row.agent_words
+        .as_ref()
+        .is_some_and(|words| words.sandbox.is_some())
+}
+
 fn is_report(row: &TranscriptRow) -> bool {
     row.agent_words
         .as_ref()
@@ -97,9 +104,10 @@ fn family(row: &TranscriptRow) -> u8 {
     }
 }
 
-/// A person's prompt (or one the app or sandbox composed for them): where a turn starts.
+/// A person's prompt (or one the app or sandbox composed for them), or another sandbox's words: where a turn starts.
 pub fn starts_turn(row: &TranscriptRow) -> bool {
-    row.role == Role::User && !is_arrival(row) && row.need_wake.is_none() && !is_news(row)
+    from_sandbox(row)
+        || row.role == Role::User && !is_arrival(row) && row.need_wake.is_none() && !is_news(row)
 }
 
 /// The notice codes that report a failure: drawn in the column as what went wrong, never counted away on a receipt.

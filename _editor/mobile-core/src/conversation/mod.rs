@@ -12,6 +12,7 @@ mod steps;
 
 use crate::render::Rendered;
 use crate::wire::attach::{AgentTranscript, TranscriptPatch};
+use crate::wire::sandbox_words;
 use crate::wire::transcript::{Tool, TranscriptRow};
 use std::sync::Arc;
 
@@ -207,7 +208,7 @@ impl Conversation {
     /// The newest page, in place of everything held.
     pub fn reset(&mut self, page: AgentTranscript) -> Change {
         self.rendered = self.slots(page.messages.len());
-        self.rows = page.messages;
+        self.rows = read_rows(page.messages);
         self.from = page.from;
         self.more = page.more;
         self.run = None;
@@ -287,7 +288,7 @@ impl Conversation {
     /// The page above the first row held, in front of it.
     pub fn older(&mut self, page: AgentTranscript) -> Change {
         let count = page.messages.len();
-        self.rows.splice(0..0, page.messages);
+        self.rows.splice(0..0, read_rows(page.messages));
         let slots = self.slots(count);
         self.rendered.splice(0..0, slots);
         self.from = page.from;
@@ -310,7 +311,7 @@ impl Conversation {
         let before = self.rows.len() - start;
         let after = rows.len();
         self.rows.truncate(start);
-        self.rows.extend(rows);
+        self.rows.extend(read_rows(rows));
         // What a press opened in the run's rows stays open as the head replaces them.
         let opened: Vec<(u128, Vec<u64>)> = self.rendered[start..]
             .iter_mut()
@@ -404,7 +405,7 @@ impl Conversation {
             TranscriptPatch::Append { row } => {
                 // After the run's own rows, ahead of any this phone sent that wait for the daemon's copy.
                 let at = (start + self.run_rows).min(self.rows.len());
-                self.rows.insert(at, *row);
+                self.rows.insert(at, sandbox_words::read(*row));
                 let slot = self.slot();
                 self.rendered.insert(at, slot);
                 self.run_rows += 1;
@@ -412,7 +413,7 @@ impl Conversation {
             }
             TranscriptPatch::Replace { index, row } => {
                 let index = at(index);
-                *self.rows.get_mut(index)? = *row;
+                *self.rows.get_mut(index)? = sandbox_words::read(*row);
                 self.changed(index)
             }
             TranscriptPatch::Drop { index } => {
@@ -496,13 +497,15 @@ impl Conversation {
 
     // Redesign area 4 (conversation): the prompt a conversation pins over the turn being read.
     /// The person's message that starts the turn holding row `index`; `None` when the turn has none here (the page
-    /// opens partway into it) or the row is not there. Read apart from a row's drawing, as the list scrolls.
+    /// opens partway into it, or another sandbox's words opened it: the pin is the owner's bubble) or the row is not
+    /// there. Read apart from a row's drawing, as the list scrolls.
     pub fn turn_start(&self, index: usize) -> Option<usize> {
         if index >= self.rows.len() {
             return None;
         }
         let (start, _) = layout::turn_of(&self.rows, index);
-        layout::starts_turn(&self.rows[start]).then_some(start)
+        let opening = &self.rows[start];
+        (layout::starts_turn(opening) && !layout::from_sandbox(opening)).then_some(start)
     }
 
     /// Row `index` drawn: its view kind (`row::KIND_*`) and its text and spans, rendered once per change.
@@ -516,6 +519,11 @@ impl Conversation {
         self.keep(index, stamp, drawn.clone());
         Some(drawn)
     }
+}
+
+/// Rows as the daemon sent them, read as the list draws them.
+fn read_rows(rows: Vec<TranscriptRow>) -> Vec<TranscriptRow> {
+    rows.into_iter().map(sandbox_words::read).collect()
 }
 
 /// The call `id` among `tools` or anywhere under them.

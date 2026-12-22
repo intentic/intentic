@@ -103,7 +103,9 @@ The native mobile client's Rust core: everything the app does that is not drawin
   and a row that arrives redraws the rows of its turn that read it. A press span marks what a tap does: a part opened
   or folded (`Request::Fold`, kept per row as the row streams on), a link, file or conversation (`Core.rowTarget`),
   or "Always show steps" (`Request::RowSettings`). Glyphs are the web's icon pack by number (`row.rs`'s `glyphs!`).
-  `Core.turnStart` names the prompt a row's turn began with, which the screen pins over the turn being read.
+  `Core.turnStart` names the prompt a row's turn began with, which the screen pins over the turn being read. A prompt
+  another sandbox sent is read as that sandbox's words as its row comes in ([sandbox_words.rs](src/wire/sandbox_words.rs)):
+  it opens a turn as a prompt does, is drawn as a report is, and is never pinned.
 - **Its words are the web's.** `words.keys` lists the web catalog keys rows use, and
   `node _editor/android-app/scripts/strings.mjs` writes them, in all five languages with the web's plural rules, to
   [src/render/catalog.rs](src/render/catalog.rs); `Request::RowSettings` names the language. A notice's code is

@@ -76,9 +76,11 @@ const resent = (row: TranscriptRow): boolean => {
 
 const movedOn = (row: TranscriptRow): boolean => codeOf(row, MOVED) !== undefined;
 
-// A prompt nobody at the composer typed: another agent's words, a watch's wake, an answered need.
+// A prompt nobody at the composer typed: another agent's words, a watch's wake, an answered need. Another sandbox's are
+// not one: they are what the conversation was asked, a task's opening words above all, so they stay drawn as a person's do.
 const isWake = (row: TranscriptRow): boolean =>
-    row.role === "notice" && (row.agentWords !== undefined || row.watchWake !== undefined || row.needWake !== undefined);
+    row.role === "notice" &&
+    ((row.agentWords !== undefined && row.agentWords.sandbox === undefined) || row.watchWake !== undefined || row.needWake !== undefined);
 
 const attemptOf = (row: TranscriptRow, refusal: Refusal): IncidentAttempt =>
     row.openedAt === undefined ? { said: refusal.params.message } : { at: row.openedAt, said: refusal.params.message };

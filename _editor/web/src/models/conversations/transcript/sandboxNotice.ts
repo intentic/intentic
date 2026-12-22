@@ -446,7 +446,11 @@ const switchedLine = (params: Switched): string =>
     `${switchedTo(params)}${params.fresh ? t(`chat.sandboxNotice.switched.fresh`) : t(`chat.sandboxNotice.switched.same`)}`;
 
 // Another agent's words, named by its title where it had one, else by its id.
-const agentWordsLine = ({ kind, from, title, failed, machine }: NonNullable<TranscriptRow["agentWords"]>): string => {
+const agentWordsLine = ({ kind, from, title, failed, machine, sandbox }: NonNullable<TranscriptRow["agentWords"]>): string => {
+    if (sandbox !== undefined) {
+        const name = title ?? from;
+        return sandbox.sent === `task` ? t(`chat.sandboxNotice.agentWords.sandboxTask`, { name }) : t(`chat.sandboxNotice.agentWords.sandboxMessage`, { name });
+    }
     if (kind === `peer`) {
         return title === undefined ? t(`chat.sandboxNotice.agentWords.peer`, { from }) : t(`chat.sandboxNotice.agentWords.peerTitled`, { from, title });
     }

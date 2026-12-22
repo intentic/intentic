@@ -380,11 +380,15 @@ pub struct NeedWake {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentWords {
-    /// peer (another conversation) or child (a subagent this one started).
+    /// peer (another conversation, or another sandbox's agent) or child (a subagent this one started).
     pub kind: String,
+    /// The sending conversation's id; another sandbox's address, or its name.
     pub from: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The other sandbox a peer's words came from; absent for a conversation of this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<SandboxSender>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<bool>,
     /// The runner a child's turn ran on; absent for one that ran in this sandbox.
@@ -394,6 +398,22 @@ pub struct AgentWords {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
     pub sent: String,
+}
+
+/// The other sandbox a peer's words came from (`sandbox_words.rs` reads it off the prompt).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SandboxSender {
+    /// task, followUp, note.
+    pub sent: String,
+    /// Its address, where the words name one: a contact's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The person it acted for, where it was not acting for itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    /// How many files a note left waiting in Messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<u64>,
 }
 
 /// What became of one of the conversation's subagents, as the sandbox told it.

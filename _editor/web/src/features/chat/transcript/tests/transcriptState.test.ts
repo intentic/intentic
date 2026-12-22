@@ -1,4 +1,5 @@
 import type { AgentEvent, AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
+import { sandboxFollowUpPrompt } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { TranscriptFold, userRow } from "@intentic/sandbox-contract/transcript-fold";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
@@ -8,6 +9,7 @@ import {
     emptyTranscriptState,
     mergeRecorded,
     positioned,
+    readRows,
     rebuildKeeping,
     recordCursor,
     type TranscriptState,
@@ -378,5 +380,28 @@ describe(`row ids`, () => {
         expect(mergeRecorded(state, positioned([{ role: `assistant`, text: `on it`, rowId: `a1` }], 1), `gone`)).toBeUndefined();
         // Nothing gained is nothing changed.
         expect(mergeRecorded(state, [], `u1`)).toBe(state);
+    });
+});
+
+// The record holds another sandbox's message as the prompt it was; however its row comes in, this window reads it as that
+// sandbox's words.
+describe(`another sandbox's words`, () => {
+    const prompt: TranscriptRow = { role: `user`, text: sandboxFollowUpPrompt({ label: `lab`, address: `lab.example.com` }, `Now the tests.`), messageId: `m1` };
+    const arrived = { role: `notice`, agentWords: { title: `lab`, sandbox: { sent: `followUp` } } };
+
+    it(`are read off a page, a run's head and its patches alike`, () => {
+        expect(positioned([prompt], 7)[0]).toMatchObject({ ...arrived, at: 7 });
+        const attached = attachRun(emptyTranscriptState, { ...head, rows: [prompt] });
+        expect(attached.messages[0]).toMatchObject(arrived);
+        const appended = applyPatch(attached, { op: `append`, row: prompt }, false);
+        expect(appended.messages[1]).toMatchObject(arrived);
+        const replaced = applyPatch(appended, { op: `replace`, index: 1, row: { ...prompt, checkpointId: `cp-1`, rewindIndex: 4 } }, false);
+        expect(replaced.messages[1]).toMatchObject({ ...arrived, rewindIndex: 4 });
+    });
+
+    it(`keep their id as checkpoint metadata arrives, as a named prompt does`, () => {
+        const [row] = readRows([prompt]);
+        const [stamped] = readRows([{ ...prompt, checkpointId: `cp-1`, rewindIndex: 4 }]);
+        expect(rebuildKeeping([{ ...row!, id: 7 }], [stamped!]).messages[0]).toEqual({ ...stamped!, id: 7 });
     });
 });

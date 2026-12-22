@@ -18,7 +18,8 @@ use crate::render::{
     TONE_SUCCESS, TONE_WARNING, press,
 };
 use crate::wire::transcript::{
-    AgentWords, ChildBlocker, ChildNews, Speaker, ToolContent, ToolKind, ToolStatus, TranscriptRow,
+    AgentWords, ChildBlocker, ChildNews, SandboxSender, Speaker, ToolContent, ToolKind, ToolStatus,
+    TranscriptRow,
 };
 use serde_json::{Map, Value};
 
@@ -520,6 +521,8 @@ struct Body<'a> {
 }
 
 const NO_REPORT: &str = "(It ended without a closing report.)";
+/// What stands for a note of files alone (sandbox-words.ts).
+const NO_WORDS: &str = "(no words)";
 
 fn body(words: &AgentWords) -> Option<Body<'_>> {
     let lines: Vec<&str> = words.sent.split('\n').collect();
@@ -536,7 +539,7 @@ fn body(words: &AgentWords) -> Option<Body<'_>> {
             .then_some(state)
     });
     Some(Body {
-        said: if said == NO_REPORT {
+        said: if said == NO_REPORT || (words.sandbox.is_some() && said == NO_WORDS) {
             String::new()
         } else {
             said
@@ -571,6 +574,17 @@ fn gist(said: &str) -> Option<String> {
 
 /// What arrived, its kind in a word or two (NoticeArrival.vue `kindOf`).
 fn kind_of(row: &TranscriptRow) -> &'static Word {
+    if let Some(sandbox) = row
+        .agent_words
+        .as_ref()
+        .and_then(|words| words.sandbox.as_ref())
+    {
+        return if sandbox.sent == "task" {
+            &w::CHAT_NOTICE_ARRIVAL_KIND_SANDBOX_TASK
+        } else {
+            &w::CHAT_NOTICE_ARRIVAL_KIND_SANDBOX_MESSAGE
+        };
+    }
     match &row.agent_words {
         None => &w::CHAT_NOTICE_ARRIVAL_KIND_WATCH,
         Some(words) if words.kind == "peer" => &w::CHAT_NOTICE_ARRIVAL_KIND_MESSAGE,
@@ -709,6 +723,13 @@ fn single(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
         builder.span(end, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
     }
     builder.span(start, builder.utf16(), SPAN_SIZE, 92);
+    let sandbox = row
+        .agent_words
+        .as_ref()
+        .and_then(|words| words.sandbox.as_ref());
+    if let Some(sandbox) = sandbox.filter(|_| !open) {
+        asked(builder, sandbox, body.as_ref());
+    }
     if opens {
         builder.span(
             start,
@@ -722,8 +743,54 @@ fn single(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     }
 }
 
+/// What another sandbox asked, on a line of its own under its name: a phone's column has no room beside it, and without
+/// it a conversation a sandbox drives reads as answers to nothing.
+fn asked(builder: &mut Builder, sandbox: &SandboxSender, body: Option<&Body>) {
+    let start = builder.utf16();
+    if let Some(gist) = body.and_then(|body| gist(&body.said)) {
+        builder.push("\n");
+        builder.toned(&cut(&gist, GIST_CHARS), TONE_SUBTLE);
+    } else if let Some(files) = sandbox.files {
+        builder.push("\n");
+        files_left(builder, files);
+    }
+    builder.span(start, builder.utf16(), SPAN_SIZE, META);
+}
+
+fn files_left(builder: &mut Builder, files: u64) {
+    let at = builder.utf16();
+    builder.count(&w::CHAT_NOTICE_ARRIVAL_FILES, files as i64, &[]);
+    builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+}
+
+/// Where another sandbox's words came from, whom it acted for and the files it left: what its name alone does not say.
+fn sender_facts(builder: &mut Builder, sandbox: &SandboxSender) {
+    let start = builder.utf16();
+    if let Some(address) = &sandbox.address {
+        builder.toned(address, TONE_SUBTLE);
+    }
+    if let Some(person) = &sandbox.person {
+        if builder.utf16() > start {
+            builder.push("  ");
+        }
+        let at = builder.utf16();
+        builder.say(
+            &w::CHAT_NOTICE_ARRIVAL_ACTS_FOR,
+            &[("person", Arg::S(person))],
+        );
+        builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+    }
+    if let Some(files) = sandbox.files {
+        if builder.utf16() > start {
+            builder.push("  ");
+        }
+        files_left(builder, files);
+    }
+    builder.span(start, builder.utf16(), SPAN_SIZE, META);
+}
+
 /// An arrival's words whole, then one quiet line of what only a reader of them needs: the verdict on its work, where it
-/// ran, and the way into the sender's chat.
+/// ran, and the way into the sender's chat; for another sandbox's words, where they came from.
 fn opened(
     builder: &mut Builder,
     row: &TranscriptRow,
@@ -741,6 +808,12 @@ fn opened(
             builder.append(words.finish(), hang);
             builder.span(start, builder.utf16(), SPAN_SIZE, META);
         }
+        // Files a sandbox sent alone are said by its facts below.
+        (Some(_), _)
+            if row
+                .agent_words
+                .as_ref()
+                .is_some_and(|words| words.sandbox.is_some()) => {}
         (Some(_), _) => {
             let start = builder.utf16();
             builder.styled_say(&w::CHAT_NOTICE_ARRIVAL_NO_REPORT, TONE_SUBTLE);
@@ -763,6 +836,12 @@ fn opened(
         return;
     };
     builder.line();
+    if let Some(sandbox) = &words.sandbox {
+        // Another sandbox's conversation is not one this phone can open.
+        sender_facts(builder, sandbox);
+        builder.trim_newlines();
+        return;
+    }
     let start = builder.utf16();
     let mut said = false;
     if let Some(state) = body.and_then(|body| body.verification) {

@@ -57,7 +57,7 @@ describe(`wayOutOf`, () => {
 });
 
 describe(`wayOutCut`, () => {
-    const rows = (...roles: TranscriptRow[`role`][]): Pick<TranscriptRow, `role`>[] => roles.map((role) => ({ role }));
+    const rows = (...roles: TranscriptRow[`role`][]): Pick<TranscriptRow, `role` | `agentWords`>[] => roles.map((role) => ({ role }));
 
     it(`cuts above the person's last message when nothing answered it, so its words reopen in the new composer`, () => {
         expect(wayOutCut(rows(`user`, `assistant`, `notice`, `user`, `notice`, `notice`))).toBe(3);
@@ -70,5 +70,10 @@ describe(`wayOutCut`, () => {
         expect(wayOutCut(rows(`user`, `notice`, `assistant`))).toBe(3);
         expect(wayOutCut(rows(`notice`, `notice`))).toBe(2);
         expect(wayOutCut([])).toBe(0);
+    });
+
+    it(`carries another sandbox's words, which are not the person's to send again`, () => {
+        const words = { role: `notice` as const, agentWords: { kind: `peer` as const, from: `lab.example.com`, sandbox: { sent: `followUp` as const }, sent: `Carry on.` } };
+        expect(wayOutCut([...rows(`user`), words])).toBe(2);
     });
 });

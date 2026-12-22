@@ -76,9 +76,10 @@ export const useKeptTurn = (message: () => ChatMessage) => {
     const waiting = computed(() => !streaming.value && message().sandboxHeld === true && standing(messages.value, message()));
     const send = (): Promise<void> => {
         const row = message();
-        const kept = messages.value.findLast((entry) => entry.run === row.run && entry.role === `user`);
+        const kept = messages.value.findLast((entry) => entry.run === row.run && (entry.role === `user` || entry.agentWords !== undefined));
         return conversation.value.turn.resendKept({
-            text: kept?.text ?? ``,
+            // Another agent's words are drawn as a notice, whose own text only says that they came.
+            text: kept?.agentWords?.sent ?? kept?.text ?? ``,
             attachments: (kept?.attachments ?? []).map((path) => ({ name: basename(path), path })),
         });
     };

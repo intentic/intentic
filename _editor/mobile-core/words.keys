@@ -167,11 +167,15 @@ chat.noticeArrival.reported
 chat.noticeArrival.finishedCount
 chat.noticeArrival.failedCount
 chat.noticeArrival.noReport
+chat.noticeArrival.files
+chat.noticeArrival.actsFor
 chat.noticeArrival.kind.report
 chat.noticeArrival.kind.reports
 chat.noticeArrival.kind.review
 chat.noticeArrival.kind.test
 chat.noticeArrival.kind.message
+chat.noticeArrival.kind.sandboxTask
+chat.noticeArrival.kind.sandboxMessage
 chat.noticeArrival.kind.watch
 chat.noticeArrival.verification.verified
 chat.noticeArrival.verification.failing

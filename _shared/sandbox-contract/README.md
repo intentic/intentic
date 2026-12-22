@@ -30,6 +30,9 @@ flowchart LR
   by a user's machine, the browser extension, the phone app and a runner over the socket each one opens, with the
   daemon as the client. The phone's is carried as plain JSON-RPC (`src/protocol/doors/phone-protocol.ts`), since its far end is
   a Kotlin app; `golden/phone-wire.json` holds example frames that both ends test against.
+- Another sandbox's task, follow-up or note is composed and recognised in one place (`src/events/arrivals/sandbox-words.ts`):
+  the record keeps it as the prompt it was, and the editor and the phone read it as that sandbox's words, never the
+  owner's bubble. `golden/sandbox-words.json` holds the phone's Rust reader to the same answers.
 - The sandbox-to-sandbox protocol lives here whole, since two
   daemons and the editor must agree on every byte of it: its wire and editor shapes in `src/schemas/s2s.ts`, and its
   primitives in `src/protocol/s2s/`, imported as `@intentic/sandbox-contract/s2s`: canonical JSON, hybrid Ed25519 and

@@ -1390,6 +1390,24 @@ pub const CHAT_NOTICE_ARRIVAL_NO_REPORT: Word = Word([
     &[&[T("Zakończył bez raportu.")]],
 ]);
 
+/// `chat.noticeArrival.files`
+pub const CHAT_NOTICE_ARRIVAL_FILES: Word = Word([
+    &[&[N("count"), T(" file")], &[N("count"), T(" files")]],
+    &[&[N("count"), T(" Datei")], &[N("count"), T(" Dateien")]],
+    &[&[N("count"), T(" archivo")], &[N("count"), T(" archivos")]],
+    &[&[N("count"), T(" fichier")], &[N("count"), T(" fichiers")]],
+    &[&[N("count"), T(" plik")], &[N("count"), T(" pliki")], &[N("count"), T(" plików")]],
+]);
+
+/// `chat.noticeArrival.actsFor`
+pub const CHAT_NOTICE_ARRIVAL_ACTS_FOR: Word = Word([
+    &[&[T("for "), N("person")]],
+    &[&[T("für "), N("person")]],
+    &[&[T("para "), N("person")]],
+    &[&[T("pour "), N("person")]],
+    &[&[T("dla "), N("person")]],
+]);
+
 /// `chat.noticeArrival.kind.report`
 pub const CHAT_NOTICE_ARRIVAL_KIND_REPORT: Word = Word([
     &[&[T("Subagent report")]],
@@ -1433,6 +1451,24 @@ pub const CHAT_NOTICE_ARRIVAL_KIND_MESSAGE: Word = Word([
     &[&[T("Mensaje de")]],
     &[&[T("Message de")]],
     &[&[T("Wiadomość od")]],
+]);
+
+/// `chat.noticeArrival.kind.sandboxTask`
+pub const CHAT_NOTICE_ARRIVAL_KIND_SANDBOX_TASK: Word = Word([
+    &[&[T("Task from sandbox")]],
+    &[&[T("Aufgabe von Sandbox")]],
+    &[&[T("Tarea del sandbox")]],
+    &[&[T("Tâche de la sandbox")]],
+    &[&[T("Zadanie z sandboxa")]],
+]);
+
+/// `chat.noticeArrival.kind.sandboxMessage`
+pub const CHAT_NOTICE_ARRIVAL_KIND_SANDBOX_MESSAGE: Word = Word([
+    &[&[T("Message from sandbox")]],
+    &[&[T("Nachricht von Sandbox")]],
+    &[&[T("Mensaje del sandbox")]],
+    &[&[T("Message de la sandbox")]],
+    &[&[T("Wiadomość z sandboxa")]],
 ]);
 
 /// `chat.noticeArrival.kind.watch`

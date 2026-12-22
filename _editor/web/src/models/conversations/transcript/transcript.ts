@@ -1,3 +1,4 @@
+import { agentWordsBody } from "@intentic/sandbox-contract/events/agent-words";
 import { settledRequests } from "@intentic/sandbox-contract/policy/request-status";
 import { editorContextPointer, holdsRequest, isAwaitingDecision, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
@@ -326,13 +327,36 @@ export const continuationFor = (
 // nudge, an errand is a prompt the app composed on their behalf (errands.ts).
 export const foldsIntoTurn = (message: ChatMessage): boolean => isAcknowledgment(message) || errandOf(message) !== undefined;
 
+// What another sandbox sent (sandbox-words.ts): drawn as an arrival, yet asked of the agent as a prompt is, so it opens a
+// turn as one. A conversation a contact drives would otherwise be one turn, its days and its forks gone with it.
+export const fromSandbox = (message: ChatMessage): boolean => message.agentWords?.sandbox !== undefined;
+
+// Whether a row starts a turn of its own rather than joining the one above it.
+const opensTurn = (message: ChatMessage): boolean => fromSandbox(message) || (message.role === `user` && !foldsIntoTurn(message));
+
+// What a message asked of the agent, as a preview quotes it: a person's prompt as typed, another sandbox's words without
+// the lines the sandbox wrapped them in; undefined for a row that asked nothing.
+export const askedWords = (message: ChatMessage): string | undefined => {
+    if (fromSandbox(message)) {
+        return agentWordsBody(message.agentWords!.sent)?.said;
+    }
+    return message.role === `user` ? message.text : undefined;
+};
+
+// Everything a chat was asked, in order, as a preview quotes it: the words and the files that came with them.
+export const promptsOf = (messages: readonly ChatMessage[]): { readonly text: string; readonly attachments: ChatMessage["attachments"] }[] =>
+    messages.flatMap((message) => {
+        const text = askedWords(message);
+        return text === undefined ? [] : [{ text, attachments: message.attachments }];
+    });
+
 // The rows of the last `count` turns: where a phone's first paint of a chat starts (agentTranscript.ts, PHONE_TURNS), so
 // the local mirror does not draw 300 rows ahead of a record that will draw a few turns.
 export const lastTurns = (messages: readonly ChatMessage[], count: number): readonly ChatMessage[] => {
     let opened = 0;
     for (let index = messages.length - 1; index > 0; index -= 1) {
         const message = messages[index]!;
-        if (message.role === `user` && !foldsIntoTurn(message)) {
+        if (opensTurn(message)) {
             opened += 1;
             if (opened === count) {
                 return messages.slice(index);
@@ -347,7 +371,7 @@ export const lastTurns = (messages: readonly ChatMessage[], count: number): read
 export const currentChecklist = (messages: readonly ChatMessage[]): readonly TodoItem[] | undefined => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
         const message = messages[index]!;
-        if (message.role === `user` && !foldsIntoTurn(message)) {
+        if (opensTurn(message)) {
             return undefined;
         }
         if (message.role === `assistant` && (message.todos?.length ?? 0) > 0) {
@@ -361,9 +385,6 @@ export const currentChecklist = (messages: readonly ChatMessage[]): readonly Tod
 const NOTHING_FOLDED: readonly ChatMessage[] = [];
 
 const sameRows = (a: readonly ChatMessage[], b: readonly ChatMessage[]): boolean => a.length === b.length && a.every((message, index) => message === b[index]);
-
-// Whether a row starts a turn of its own rather than joining the one above it.
-const opensTurn = (message: ChatMessage): boolean => message.role === `user` && !foldsIntoTurn(message);
 
 // How many of `previous`'s turns stand unchanged at the head of `messages`, and the index of the first row after them. A
 // turn stands when its rows are the very same objects in the same places and the row after it still opens a turn (or
@@ -428,12 +449,13 @@ export const turnsOf = (messages: readonly ChatMessage[], previous: readonly Cha
     ];
 };
 
-// Bubble a live turn is writing into, found by scanning back to the last USER row, not the last assistant row anywhere,
-// since a later turn's answer already has one above it. A notice is stepped over, not stopped at.
+// Bubble a live turn is writing into, found by scanning back to the last USER row (or another sandbox's words), not the
+// last assistant row anywhere, since a later turn's answer already has one above it. Any other notice is stepped over, not
+// stopped at.
 export const liveBubbleOf = (messages: readonly ChatMessage[]): ChatMessage | undefined => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
         const entry = messages[index]!;
-        if (entry.role === `user`) {
+        if (entry.role === `user` || fromSandbox(entry)) {
             return undefined;
         }
         if (entry.role === `assistant`) {
@@ -478,6 +500,9 @@ const calendarDay = (at: number): number => {
     return date.getFullYear() * 10_000 + date.getMonth() * 100 + date.getDate();
 };
 
+// When a message was sent: another sandbox's words are drawn as a notice, which keeps its moment as `openedAt`.
+const sentOf = (message: ChatMessage): number | undefined => message.sentAt ?? (fromSandbox(message) ? message.openedAt : undefined);
+
 // Day a turn was sent on, only where it differs from the last day already shown; taken from the turn's first stamped
 // message. Read on every frame of a streaming reply over every turn there is, so days are told apart by number and only
 // a day that is shown is put into words.
@@ -485,7 +510,8 @@ export const dayMarksOf = (turns: readonly ChatTurn[]): Map<number, string> => {
     const marks = new Map<number, string>();
     let marked: number | undefined;
     for (const turn of turns) {
-        const sentAt = turn.messages.find((message) => message.sentAt !== undefined)?.sentAt;
+        const sent = turn.messages.find((message) => sentOf(message) !== undefined);
+        const sentAt = sent === undefined ? undefined : sentOf(sent);
         if (sentAt === undefined) {
             continue;
         }

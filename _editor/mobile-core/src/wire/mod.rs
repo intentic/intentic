@@ -21,6 +21,7 @@ pub mod providers;
 pub mod push;
 pub mod roles;
 pub mod runners;
+pub mod sandbox_words;
 pub mod seal;
 pub mod search;
 pub mod session;

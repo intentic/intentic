@@ -37,6 +37,7 @@ import { clickIntent, rangeSelect } from "../../../lib/multiSelect";
 import { rendersAsBytes } from "../../../models/workspace/tree/fileType";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { useChat } from "../../../models/conversations/run/useChat";
+import { promptsOf } from "../../../models/conversations/transcript/transcript";
 import { useLayout } from "../../../workbench/window/useLayout";
 import { boxIsYours, clearCommittedMessage, commitMessage, followFilledMessage, nameCommitAfter, namedAfter } from "./commit/commitMessage";
 import { stagedTargets, useQueuedCommit } from "./commit/queuedCommit";
@@ -259,8 +260,7 @@ const hoverCard = ref<InstanceType<typeof HoverCard> | null>(null);
 // Includes attachments: a screenshot is often the whole of what was asked, and dropping it would misquote the prompt.
 const firstPromptOf = (id: string): { text?: string; attachments?: readonly string[] } | undefined => {
     const conversation = conversations.value.find((c) => c.conversationId === id);
-    const prompt = conversation?.transcript.messages.value.find((message) => message.role === `user`);
-    return prompt === undefined ? undefined : { text: prompt.text, attachments: prompt.attachments };
+    return promptsOf(conversation?.transcript.messages.value ?? [])[0];
 };
 const showOrigins = (event: MouseEvent, ids: readonly string[]): void => {
     // Two agents on one file is real but rare, and a single title can't say both, so the card lists them without a

@@ -1,6 +1,8 @@
 import { holdsRequest } from "@intentic/sandbox-contract/events/transcript";
 import type { TodoItem } from "@intentic/sandbox-contract/events/requests";
+import { asSandboxWords, sandboxFollowUpPrompt } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import {
+    askedWords,
     changedNothing,
     type ChatMessage,
     type ChecklistDelta,
@@ -9,6 +11,8 @@ import {
     CONTINUATIONS,
     continuationKind,
     currentChecklist,
+    dayMarksOf,
+    forkCutsOf,
     lastTurns,
     liveBubbleOf,
     recordedRows,
@@ -334,5 +338,35 @@ describe(`lastTurns`, () => {
     it(`is the whole transcript when it holds no more turns than asked`, () => {
         expect(lastTurns(rows, 3)).toBe(rows);
         expect(lastTurns(rows, 9)).toBe(rows);
+    });
+});
+
+// Drawn as what arrived, and still what the conversation was asked: a chat a contact drives keeps its turns.
+describe(`another sandbox's words`, () => {
+    const prompt = sandboxFollowUpPrompt({ label: `lab`, address: `lab.example.com` }, `Now the tests.`);
+    const DAY = 86_400_000;
+    const words = (id: number, sentAt: number): ChatMessage => ({ id, ...asSandboxWords({ role: `user`, text: prompt, sentAt }) });
+    const rows: ChatMessage[] = [
+        { id: 1, role: `user`, text: `one`, sentAt: DAY },
+        { id: 2, role: `assistant`, text: `a`, todos: [task(`Build`, `pending`)] },
+        words(3, 3 * DAY),
+        { id: 4, role: `assistant`, text: `b` },
+    ];
+
+    it(`opens a turn, with the fork above it and the day it came on`, () => {
+        const turns = turnsOf(rows);
+        expect(turns.map((turn) => turn.messages.map((row) => row.id))).toEqual([[1, 2], [3, 4]]);
+        expect(forkCutsOf(turns)).toEqual(new Map([[1, 2], [3, 4]]));
+        expect([...dayMarksOf(turns).keys()]).toEqual([1, 3]);
+        expect(lastTurns(rows, 1).map((row) => row.id)).toEqual([3, 4]);
+    });
+
+    it(`ends the turn before it: its checklist and its bubble are not the new turn's`, () => {
+        expect(currentChecklist(rows)).toBeUndefined();
+        expect(liveBubbleOf(rows.slice(0, 3))).toBeUndefined();
+    });
+
+    it(`quotes what was said, not the lines around it`, () => {
+        expect(rows.map(askedWords)).toEqual([`one`, undefined, `Now the tests.`, undefined]);
     });
 });

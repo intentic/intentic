@@ -10,7 +10,7 @@ use crate::bridge::{
     AskCard, AutoApproveMark, CardReaction, CardRowKind, EndingKind, Event, ForkFiles, ForkOf,
     MessageActions, NotifyLevel, Outcome, Request, SessionFacts, SessionJob, SessionPress, WayOut,
 };
-use crate::conversation::{Change, Conversation};
+use crate::conversation::{Change, Conversation, layout};
 use crate::net::{Auth, HttpError};
 use crate::session::SessionError;
 use crate::wire::act::{MessageReceipt, SEND, SendMessage};
@@ -369,7 +369,7 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 /// What a long press on row `index` offers. A person's message is acted on above it; anything else at the end of its
-/// turn, above the next message (the web's fork cut, `ChatForkCut.vue`).
+/// turn, above the next message, a person's or another sandbox's (the web's fork cut, `ChatForkCut.vue`).
 fn actions_at(held: &Conversation, index: usize) -> Option<MessageActions> {
     let pressed = held.row(index)?;
     let count = held.len();
@@ -377,10 +377,14 @@ fn actions_at(held: &Conversation, index: usize) -> Option<MessageActions> {
         index
     } else {
         (index + 1..count)
-            .find(|at| held.row(*at).is_some_and(|row| row.role == Role::User))
+            .find(|at| {
+                held.row(*at)
+                    .is_some_and(|row| row.role == Role::User || layout::from_sandbox(row))
+            })
             .unwrap_or(count)
     };
     let target = held.row(cut);
+    let mine = target.filter(|row| row.role == Role::User);
     let speech = (pressed.role == Role::Assistant && pressed.card().is_none())
         .then(|| crate::render::markdown(&pressed.text).text)
         .map(|text| text.trim().to_owned())
@@ -388,9 +392,9 @@ fn actions_at(held: &Conversation, index: usize) -> Option<MessageActions> {
     let from = held.from() as usize;
     Some(MessageActions {
         message_id: target.and_then(|row| row.message_id.clone()),
-        message_text: target.map(|row| row.text.clone()),
+        message_text: mine.map(|row| row.text.clone()),
         anchored: target.is_some_and(|row| row.rewind_index.is_some() && row.message_id.is_some()),
-        editable: target.is_some_and(|row| row.role == Role::User && row.errand.is_none()),
+        editable: mine.is_some_and(|row| row.errand.is_none()),
         whole: cut >= count,
         head: from + cut == 0,
         keep: (from + cut) as u32,
@@ -743,6 +747,31 @@ mod tests {
         assert!(last.whole && !last.anchored && last.message_id.is_none());
         assert_eq!((last.keep, last.drops), (8, 0));
         assert!(actions_at(&held, 4).is_none());
+    }
+
+    #[test]
+    fn cuts_above_another_sandboxs_words_with_nothing_of_them_to_edit() {
+        let page: AgentTranscript = serde_json::from_value(serde_json::json!({
+            "messages": [
+                {"role": "user", "text": "Add soft deletes", "messageId": "m1", "rewindIndex": 0},
+                {"role": "assistant", "text": "Done."},
+                {"role": "user", "messageId": "m2", "rewindIndex": 2,
+                 "text": "Follow-up from the contact \"lab\" (lab.example.com):\n\nNow the tests.\n\nThe same rules hold."},
+                {"role": "assistant", "text": "Running them"},
+            ],
+            "from": 0,
+            "more": false,
+        }))
+        .unwrap();
+        let mut held = Conversation::default();
+        held.reset(page);
+        let reply = actions_at(&held, 1).unwrap();
+        assert_eq!((reply.keep, reply.drops), (2, 2));
+        assert_eq!(reply.message_id.as_deref(), Some("m2"));
+        assert!(reply.anchored && !reply.editable && !reply.whole);
+        assert_eq!(reply.message_text, None);
+        // Those words are part of the turn they opened.
+        assert!(actions_at(&held, 2).unwrap().whole);
     }
 
     #[test]

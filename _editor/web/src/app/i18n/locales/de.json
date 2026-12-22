@@ -3883,6 +3883,8 @@
             "agentWords": {
                 "peer": "Nachricht aus einer anderen Unterhaltung: {from}.",
                 "peerTitled": "Nachricht aus einer anderen Unterhaltung: „{title}“ ({from}).",
+                "sandboxTask": "Aufgabe von der Sandbox „{name}“.",
+                "sandboxMessage": "Nachricht von der Sandbox „{name}“.",
                 "childFinished": "Subagent {from} ist fertig.",
                 "childFinishedTitled": "Subagent „{title}“ ist fertig.",
                 "childFinishedTitledOn": "Subagent „{title}“ ist auf {machine} fertig.",
@@ -5746,6 +5748,8 @@
                 "review": "Code-Review",
                 "test": "Testdurchlauf",
                 "message": "Nachricht von",
+                "sandboxTask": "Aufgabe von Sandbox",
+                "sandboxMessage": "Nachricht von Sandbox",
                 "watch": "Beobachtung",
                 "plain": {
                     "report": "Bericht des Helfers",
@@ -5753,6 +5757,9 @@
                 }
             },
             "noReport": "Ohne Abschlussbericht beendet.",
+            "files": "{count} Datei | {count} Dateien",
+            "actsFor": "für {person}",
+            "openMessages": "In Nachrichten öffnen",
             "verification": {
                 "verified": "Geprüft",
                 "failing": "Prüfung schlägt fehl",
