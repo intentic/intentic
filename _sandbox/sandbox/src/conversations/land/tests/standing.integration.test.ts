@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -277,6 +277,26 @@ test("clearing the uncommitted edit a refusal named puts the card back to ready,
     expect(await standings.refresh([entry])).toBe(true);
     expect(standings.of("c1")).toBe("ready");
     expect(standings.causesOf("c1")).toEqual([]);
+});
+
+// A folder in the way is named in git's status by its files, never by itself: read by its own path alone the refusal's
+// premise looked gone at once, and the card offered the same Land now for every press (2026-12-22).
+test("a refusal by the owner's untracked folder stands until the folder goes", async () => {
+    const { work, worktrees, conversation } = await setup();
+    const standings = createLandStandings(worktrees);
+    await symlink("app.ts", join(conversation.cwd, "vendor"));
+    await mkdir(join(work, "vendor"));
+    await writeFile(join(work, "vendor", "mine.ts"), "mine\n");
+
+    const refused = await landAgent(worktrees, isolatedAgent(conversation.repos));
+
+    expect(refused.conflicts?.[0]?.paths).toEqual([{ path: "vendor", reason: "workspace" }]);
+    const entry = isolatedAgent(refused.repos, { landing: { conflicts: refused.conflicts } });
+    await standings.refresh([entry]);
+    expect({ standing: standings.of("c1"), causes: standings.causesOf("c1") }).toEqual({ standing: "conflict", causes: ["workspace"] });
+    await rm(join(work, "vendor"), { recursive: true });
+    await standings.refresh([entry]);
+    expect(standings.of("c1")).toBe("ready");
 });
 
 // Every roster read probes every live agent, and the probe's own reads (main's HEAD, the agent tips, the user's edits a

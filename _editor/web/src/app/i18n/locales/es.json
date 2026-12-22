@@ -1100,8 +1100,12 @@
             "deleting": "Eliminando los agentes archivados"
         },
         "useAgentDrag": {
-            "didntWork": "Eso no funcionó.",
-            "landingHitConflict": "La integración encontró un conflicto: abre el agente para ver qué lo bloqueó."
+            "didntWork": "Eso no funcionó."
+        },
+        "landPress": {
+            "clashesOn": "Hay conflictos en {files}, así que no se aplicó nada. Abre el agente para resolverlos.",
+            "moreFiles": "{count} archivo más | {count} archivos más",
+            "yoursInTheWay": "Tus propios cambios sin commit en {files} estorban, así que no se aplicó nada. Haz commit e inténtalo de nuevo."
         },
         "boardLanes": {
             "inArchive": "{count} en el archivo",

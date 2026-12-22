@@ -18,7 +18,7 @@ export const moreUrgent = (a: FleetLane, b: FleetLane): FleetLane => (URGENCY[b]
 // Enough of a fleet's agent to say where its card belongs; a FleetAgent, a roster AgentSummary and a test literal all fit.
 export type PlacedAgent = AgentStanding &
     StackMember &
-    Pick<AgentSummary, "landedPresence" | "archivedAt"> & {
+    Pick<AgentSummary, "landedPresence" | "archivedAt" | "runner"> & {
         readonly startedBy?: string | undefined;
         // Whether this reader's own composer holds words for it, which no daemon can say of every reader at once.
         readonly unsent?: boolean | undefined;
@@ -34,14 +34,22 @@ export const finishedNeedsReland = ({ landedPresence }: Pick<PlacedAgent, "lande
 // state rather than a press a row cannot carry.
 const heldByWords = (agent: PlacedAgent): boolean => agent.fresh === undefined && agent.unsent === true;
 
-// A child keeps a card of its own only for a press a row cannot carry: a land owed or under way, landed work the
-// workspace no longer holds, words left in its composer. Whatever it asks of the reader rides up on its parent's card
+// Whether a land this conversation owes, or has under way, is the owner's to press. A spawned child's is not: its work goes
+// into its parent's checkout and reaches the owner's tree through the parent's one land (the sandbox's land-target.ts), so
+// "Land now" on it would only move files between two agents. Drawn on cards of their own, sixteen finished children of one
+// orchestrator stood in Finished asking for exactly that, and slid back under it once pressed (2026-12-22). A parent on a
+// runner is the exception the sandbox makes too: its checkout is on another machine, so its children land on the owner's
+// tree under the owner's rules. An automation's or an extension's earlier run has no parent, only a later run whose card it
+// rides, and its work is the owner's to take.
+const ownerLands = (agent: PlacedAgent, card: PlacedAgent): boolean => parentOf(agent.startedBy) === undefined || card.runner !== undefined;
+
+// A child keeps a card of its own only for a press a row cannot carry: a land the owner owes it (ownerLands), landed work
+// the workspace no longer holds, words left in its composer. Whatever it asks of the reader rides up on its parent's card
 // instead (callsOwner), and a draft has no record to ride with, unless it is a fresh session's. In the archive none does:
-// every press there is withheld until a card is restored.
-export const standsAlone = (agent: PlacedAgent): boolean =>
+// every press there is withheld until a card is restored. `card` is the one it would ride, which is in the fleet.
+export const standsAlone = (agent: PlacedAgent, card: PlacedAgent): boolean =>
     agent.archivedAt === undefined &&
-    (agent.status === "ready" ||
-        agent.status === "landing" ||
+    (((agent.status === "ready" || agent.status === "landing") && ownerLands(agent, card)) ||
         finishedNeedsReland(agent) ||
         heldByWords(agent) ||
         (agent.fresh === undefined && unregistered(agent.status)));
@@ -84,10 +92,7 @@ export const placesOf = (agents: readonly PlacedAgent[]): ReadonlyMap<string, Bo
     const runOf = (agent: PlacedAgent): string | undefined => (parentOf(agent.startedBy) === undefined ? runStackOf(agent) : undefined);
     let heads: ReadonlyMap<string, PlacedAgent> | undefined;
     // The card above by the records: its parent's, or for an automation's or an extension's earlier run its latest run's.
-    const above = (agent: PlacedAgent): PlacedAgent | undefined => {
-        if (standsAlone(agent)) {
-            return undefined;
-        }
+    const recorded = (agent: PlacedAgent): PlacedAgent | undefined => {
         const stack = runOf(agent);
         if (stack === undefined) {
             return listed(parentOf(agent.startedBy));
@@ -95,6 +100,11 @@ export const placesOf = (agents: readonly PlacedAgent[]): ReadonlyMap<string, Bo
         heads ??= stackHeads(agents, runOf);
         const head = heads.get(stack);
         return head === agent ? undefined : head;
+    };
+    // The one it rides under: that card, unless it keeps its own.
+    const above = (agent: PlacedAgent): PlacedAgent | undefined => {
+        const card = recorded(agent);
+        return card === undefined || standsAlone(agent, card) ? undefined : card;
     };
     // Records naming each other's descendants as their parents have no top, so the lowest id among them stands as the card.
     const topOfRing = (agent: PlacedAgent, from: PlacedAgent): boolean => {

@@ -7,6 +7,7 @@ import { onlyIgnoredAdditions } from "../../git/paths/ignored-paths.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
 import { absorbedIn, anchorOf, carriesContent, portedInto } from "./agent-changes.js";
 import { UNDERIVED } from "./rederive.js";
+import { uncommittedAt } from "./patch/classify-delta.js";
 import { agentBranchTips, type AgentTips } from "../../git/agent-refs.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 
@@ -67,17 +68,17 @@ const keyOf = (refusal: Refusal, away: boolean, repos: readonly RepoShas[]): str
 // Whether one path of the main checkout still holds uncommitted work; what a `workspace` blocker's premise amounts to.
 type DirtyRead = (path: string) => boolean;
 
-// One status read per repo turned into that question: every path the status names, both names of a rename, the set a
-// land's own dirty check reads (land.ts dirtyPaths), kept per generation of the checkout (git/feed). A read that failed
-// answers yes to everything: an unreadable tree is no proof the user's edits went, and clearing a refusal on no
-// evidence is the failure this whole module guards.
+// One status read per repo turned into that question: every path the status names, both names of a rename, read as a
+// land's own check reads them (classify-delta.ts dirtyPaths, uncommittedAt), kept per generation of the checkout
+// (git/feed). A read that failed answers yes to everything: an unreadable tree is no proof the user's edits went, and
+// clearing a refusal on no evidence is the failure this whole module guards.
 const readDirty = async (main: string, git: GitRunner): Promise<DirtyRead> => {
     const listed = await statusPaths(main, git).catch(() => undefined);
     if (listed === undefined) {
         return () => true;
     }
     const paths = new Set(listed);
-    return (path) => paths.has(path);
+    return (path) => uncommittedAt(paths, path);
 };
 
 // Whether this agent's standing reads the main checkout's files at all: only a stored `workspace` blocker does, whose

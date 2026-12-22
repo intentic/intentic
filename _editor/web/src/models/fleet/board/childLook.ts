@@ -13,7 +13,7 @@ import { subagentLive } from "../subagentRoster";
 import { modelLabelFor } from "../../providers/providerCatalog";
 import { providerAccounts } from "../../providers/providerAccounts";
 import { clampEffort, effortsFor } from "../../providers/effortScale";
-import { inProcess, startingChild, subagentTitle, type TrayChild } from "./childFold";
+import { inProcess, startingChild, subagentTitle, type TrayChild, waiting } from "./childFold";
 import { FRESH_ICONS } from "../freshKinds";
 
 // What a row in a card's tray draws, read the same way off either kind of child: a conversation the card spawned, or a
@@ -209,7 +209,9 @@ const spawnedGlyph = (child: FleetAgent, lane: ReturnType<typeof laneOf>): Child
         return { icon: `clock`, label: t(`agents.agentStatus.usageLimit`), class: `text-subtle` };
     }
     const meta = agentStatusMeta(child.status);
-    return lane === `finished` ? { ...meta, class: `text-subtle` } : meta;
+    // Settled, but its work is not in its parent's checkout yet: kept in the standing's own ink, so the one row a full
+    // tray still has open is found among those that are over.
+    return lane === `finished` && !waiting(child) ? { ...meta, class: `text-subtle` } : meta;
 };
 
 // Under its origin's card, a review's or a test's row is named by what it is: its own title only repeats the origin's

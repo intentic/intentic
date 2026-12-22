@@ -28,6 +28,8 @@ import { adoptChildTurn, childKillNote, childMovingOn } from "../agent/subagents
 import { createProjectDelivery, type ProjectDeliveryDeps } from "../conversations/land/project-delivery.js";
 import { followProjectArrival } from "../git/remote/project-arrival.js";
 import { landHeldForWake } from "../conversations/land/wake-held-land.js";
+import { restingLand } from "../conversations/land/land-by-hand.js";
+import { carryOnSettled } from "../conversations/land/rest/carry-on.js";
 import { conversationProfile, worktreeOf } from "../conversations/registry/agents-store.js";
 import { childActor, supervisorOf } from "../auth/principal.js";
 import { opt } from "../opt.js";
@@ -337,6 +339,8 @@ const wireChildReports = (services: BootPhase["services"], logger: BootPhase["lo
     const owed = owedReports(childReports);
     shutdown.push(services.conversations.observe(owed.observer));
     shutdown.push(services.events.subscribe("run.settled", (settled) => reportChildTurn({ ...childReports, owed }, settled)));
+    // After the report above, whose turn lands what the child brought: only a parent no report is on its way to is left.
+    shutdown.push(services.events.subscribe("run.settled", ({ conversationId }) => carryOnSettled(services, conversationId, restingLand(services))));
     return childReports;
 };
 

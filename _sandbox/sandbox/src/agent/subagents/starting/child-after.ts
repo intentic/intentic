@@ -105,7 +105,8 @@ const workIn = (agents: AfterAgents, id: string): boolean => {
         return true;
     }
     const target = recordedTargetOf(agents, entry);
-    const landedHere = target.kind === "parent" ? entry.placement.landedInto === target.parent : entry.placement.repos.some(({ landedTip }) => landedTip !== undefined);
+    // Into its parent's checkout, or the one above that took it while the parent's was put away (land-target.ts landTargetOf).
+    const landedHere = target.kind === "parent" ? entry.placement.landedInto !== undefined : entry.placement.repos.some(({ landedTip }) => landedTip !== undefined);
     const judged = target.kind === "parent" && holdsChildren(agents.entry(target.parent)) && (!landedHere || standing === "ready");
     return landedHere && !judged;
 };

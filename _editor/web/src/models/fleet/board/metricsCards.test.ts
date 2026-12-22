@@ -7,8 +7,8 @@ import { type FleetAgent, laneGroups } from "../useAgents-fleet";
 import { cardMetricsOf, metricsCardOf, metricsParentOf } from "./metricsCards";
 
 // Pins that the geek metrics fold each conversation into the card the board draws it under: a spawned child and its
-// own child into their parent's card, a run's steps into the run's, and a child standing as a card of its own (owing a
-// land) keeps its own figure and counts on its spawner's card too, so an orchestrator's card says what it started holds.
+// own child into their parent's card, a run's steps into the run's, and a child standing as a card of its own (words left
+// in its composer) keeps its own figure and counts on its spawner's card too, so an orchestrator's card says what it started holds.
 
 const MIB = 2 ** 20;
 
@@ -53,8 +53,8 @@ describe(`which card a conversation's processes count on`, () => {
     });
 
     it(`keeps a child that stands as a card of its own on its own card, and one the fleet does not know on itself`, () => {
-        const cardOf = metricsCardOf(laneGroups([card(`p`), child(`ready`, `p`, { status: `ready` })]), []);
-        expect([cardOf(`ready`), cardOf(`gone`)]).toEqual([`ready`, `gone`]);
+        const cardOf = metricsCardOf(laneGroups([card(`p`), child(`words`, `p`, { unsent: true })]), []);
+        expect([cardOf(`words`), cardOf(`gone`)]).toEqual([`words`, `gone`]);
     });
 
     it(`counts a run's steps on the run's card, whether or not the fleet holds them`, () => {
@@ -109,11 +109,11 @@ describe(`a card's usage`, () => {
 
     it(`counts a child standing as its own card there and on its spawner's card, and lists it once`, () => {
         const { usage } = cardMetricsOf(
-            reading({ p: { processes: 1, rssBytes: 100 * MIB }, ready: { processes: 4, rssBytes: 2048 * MIB, cpuPercent: 50 } }),
-            laneGroups([card(`p`), child(`ready`, `p`, { status: `ready` })]),
+            reading({ p: { processes: 1, rssBytes: 100 * MIB }, words: { processes: 4, rssBytes: 2048 * MIB, cpuPercent: 50 } }),
+            laneGroups([card(`p`), child(`words`, `p`, { unsent: true })]),
             [],
         );
-        expect(usage.get(`ready`)).toMatchObject({ memoryBytes: 2048 * MIB, subagents: 0, parent: `p` });
+        expect(usage.get(`words`)).toMatchObject({ memoryBytes: 2048 * MIB, subagents: 0, parent: `p` });
         expect(usage.get(`p`)).toMatchObject({ memoryBytes: 2148 * MIB, cpuPercent: 50, processes: 5, own: { memoryBytes: 100 * MIB }, subagents: 1 });
     });
 

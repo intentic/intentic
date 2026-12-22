@@ -9,8 +9,8 @@ import type { AgentWorktrees } from "../worktrees/worktrees.js";
 // checkout, and the whole family reaches the owner's tree through the parent's one land. Nothing of the landing rules
 // applies on that way, since nothing reaches the owner's tree there; the parent's own land is what they judge. A parent
 // working in the main tree takes it there, as its in-process subagents write there. A parent that cannot take it at all
-// (archived, gone, on another machine, or without a checkout of one of the child's repos) leaves the child to land as
-// any conversation does.
+// (archived, gone, on another machine, or without one of the child's repos) leaves the child to land as any conversation
+// does; one whose checkout was put away passes it to the agent above it (landTargetOf).
 
 export type LandTarget =
     // `ruled`: whether the sandbox's landing rules decide. Not for a child whose parent works in the main tree.
@@ -30,10 +30,8 @@ export interface LandTargetDeps {
     readonly agentWorktrees: Pick<AgentWorktrees, "attached">;
 }
 
-// The target as the registry alone reads it, with no git: what a report's words and a wait's answer are drawn from.
-// A parent's checkout counts as there; landTargetOf asks git whether each repo of it is still attached.
-export const recordedTargetOf = (agents: LandTargetDeps["agents"], child: IsolatedAgent): LandTarget => {
-    const parentId = parentOfActor(child.identity.startedBy);
+// Where a conversation started by `parentId` and carrying `repos` lands, as the registry alone reads it.
+const targetUnder = (agents: LandTargetDeps["agents"], parentId: string | undefined, repos: readonly { readonly repo: string }[]): LandTarget => {
     const parent = parentId === undefined ? undefined : agents.entry(parentId);
     if (parentId === undefined || parent === undefined || parent.archivedAt !== undefined) {
         return OWN;
@@ -46,8 +44,13 @@ export const recordedTargetOf = (agents: LandTargetDeps["agents"], child: Isolat
         return OWN;
     }
     const carried = new Set(parent.placement.repos.map(({ repo }) => repo));
-    return child.placement.repos.every(({ repo }) => carried.has(repo)) ? { kind: "parent", parent: parentId } : OWN;
+    return repos.every(({ repo }) => carried.has(repo)) ? { kind: "parent", parent: parentId } : OWN;
 };
+
+// The target as the registry alone reads it, with no git: what a report's words and a wait's answer are drawn from.
+// A parent's checkout counts as there; landTargetOf asks git whether each repo of it is still attached.
+export const recordedTargetOf = (agents: LandTargetDeps["agents"], child: IsolatedAgent): LandTarget =>
+    targetUnder(agents, parentOfActor(child.identity.startedBy), child.placement.repos);
 
 // The runner a parent's turns run on, which is why its children land on their own: this sandbox cannot write into that
 // checkout, so a child is cut from the main line and lands there under the landing rules, as any conversation's work
@@ -57,17 +60,36 @@ export const recordedTargetOf = (agents: LandTargetDeps["agents"], child: Isolat
 export const runnerOfParent = (parent: Pick<PersistedAgent, "placement" | "archivedAt"> | undefined): string | undefined =>
     parent === undefined || parent.archivedAt !== undefined || parent.placement.kind !== "worktree" ? undefined : parent.placement.runner;
 
-export const landTargetOf = async (deps: LandTargetDeps, child: IsolatedAgent): Promise<LandTarget> => {
-    const recorded = recordedTargetOf(deps.agents, child);
-    if (recorded.kind !== "parent") {
-        return recorded;
-    }
-    for (const { repo } of child.placement.repos) {
-        if (!(await deps.agentWorktrees.attached(recorded.parent, repo))) {
-            return OWN;
+const takesNow = async ({ agentWorktrees }: LandTargetDeps, parent: string, repos: readonly { readonly repo: string }[]): Promise<boolean> => {
+    for (const { repo } of repos) {
+        if (!(await agentWorktrees.attached(parent, repo))) {
+            return false;
         }
     }
-    return recorded;
+    return true;
+};
+
+/**
+ * Where a conversation's work goes now. A parent whose own checkout was put away while it rested
+ * (agent/subagents/checkouts/) has handed what it had to the agent above it, so a child's work follows it there: into the
+ * nearest agent above that still has a checkout, or the tree that agent works in. It lands as any conversation's does
+ * only once nobody above can take it. Until 2026-12-22 the first checkout missing sent it there at once, so the child of
+ * a finished child asked the owner to land into their own tree what an agent two levels up was still working on.
+ */
+export const landTargetOf = async (deps: LandTargetDeps, child: IsolatedAgent): Promise<LandTarget> => {
+    const { repos } = child.placement;
+    const asked = new Set([child.id]);
+    for (let target = recordedTargetOf(deps.agents, child); ; ) {
+        // A record naming its own descendant as its parent ends the walk instead of looping.
+        if (target.kind !== "parent" || asked.has(target.parent)) {
+            return target.kind === "parent" ? OWN : target;
+        }
+        if (await takesNow(deps, target.parent, repos)) {
+            return target;
+        }
+        asked.add(target.parent);
+        target = targetUnder(deps.agents, parentOfActor(deps.agents.entry(target.parent)?.identity.startedBy), repos);
+    }
 };
 
 // The parent a land writes into, for the land's own `into`; undefined for the main tree.

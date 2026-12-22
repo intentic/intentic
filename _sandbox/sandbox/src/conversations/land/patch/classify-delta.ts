@@ -36,6 +36,23 @@ export const dirtyPaths = async (main: string, git: GitRunner): Promise<Readonly
     return dirty;
 };
 
+// Whether something uncommitted sits at a path, or under it where the path is a folder in the tree: an untracked folder
+// where the work puts a symlink is named in the status by its files, never by itself.
+export const uncommittedAt = (dirty: ReadonlySet<string>, path: string): boolean =>
+    dirty.has(path) || [...dirty].some((named) => named.startsWith(`${path}/`));
+
+/**
+ * Whose clash a write the tree did not take is. `workspace` only where the tree does hold something uncommitted there,
+ * the one premise the standing probe reads again (standing.ts refusalOf): said of every such path, a branch that dropped a
+ * nested repository still standing in the tree was refused as the owner's edits, which the probe then found nowhere and
+ * cleared, so the card offered Land now again and every press ended the same way (2026-12-22). Anything else is
+ * `diverged`, its conversation's to resolve.
+ */
+export const unwrittenReasons = async (main: string, changes: readonly { readonly path: string }[], git: GitRunner): Promise<DeltaReport["blocked"]> => {
+    const dirty = await dirtyPaths(main, git);
+    return changes.map(({ path }) => ({ path, reason: uncommittedAt(dirty, path) ? "workspace" : "diverged" }));
+};
+
 // The refusal names every file patch that failed, so the blocked set costs one read rather than a probe per change; a
 // second, reversed check over that set alone drops content that reached main by another road. Two git runs for a delta
 // of any size, where probing each change cost three per change.

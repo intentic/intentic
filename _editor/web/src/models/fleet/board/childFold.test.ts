@@ -130,16 +130,29 @@ describe(`which children ride under their parent`, () => {
         const fold = folded(
             card(`p`, { status: `awaiting`, attention: question }),
             child(`asks`, `p`, { status: `awaiting`, attention: question }),
-            child(`ready`, `p`, { status: `ready` }),
-            child(`landing`, `p`, { status: `landing` }),
             child(`gone`, `p`, { landedPresence: { landed: 3, present: 1 } }),
             child(`words`, `p`, { unsent: true }),
             child(`quiet`, `p`),
         );
         expect(ids(fold.lanes.attention)).toEqual([`p`]);
-        expect(ids(fold.lanes.finished).toSorted()).toEqual([`gone`, `landing`, `ready`, `words`]);
+        expect(ids(fold.lanes.finished).toSorted()).toEqual([`gone`, `words`]);
         expect(ids(fold.children.get(`p`))).toEqual([`asks`, `quiet`]);
         expect(ids(fold.calls.get(`p`))).toEqual([`asks`]);
+    });
+
+    // Sixteen finished children of one orchestrator stood in Finished asking for Land now, and slid back under it once
+    // pressed (2026-12-22): their work goes into the parent's checkout, so it is the parent's to take, never a card's press.
+    it(`keeps a child whose work waits to land, or is landing, under the parent that takes it`, () => {
+        const fold = folded(card(`p`), child(`ready`, `p`, { status: `ready` }), child(`landing`, `p`, { status: `landing` }), child(`leaf`, `ready`, { status: `ready` }));
+        expect(ids(fold.lanes.finished)).toEqual([`p`]);
+        expect(ids(fold.children.get(`p`)).toSorted()).toEqual([`landing`, `leaf`, `ready`]);
+        expect(fold.calls.get(`p`)).toBeUndefined();
+    });
+
+    it(`leaves the owner's land its card: a child of a parent on a runner, and one whose parent is filed away`, () => {
+        const fold = folded(card(`far`, { runner: `rog` }), child(`ready`, `far`, { status: `ready` }), child(`quiet`, `far`), child(`orphan`, `archived`, { status: `ready` }));
+        expect(ids(fold.lanes.finished).toSorted()).toEqual([`far`, `orphan`, `ready`]);
+        expect(ids(fold.children.get(`far`))).toEqual([`quiet`]);
     });
 
     it(`lifts a finished parent into Active while a child still works, rather than burying the work in the ledger`, () => {
@@ -209,12 +222,11 @@ describe(`which children ride under their parent`, () => {
             expect(ids(after.lanes.finished)).toEqual([`o`]);
         });
 
-        it(`keeps a card of its own only for a land it owes, as any child does`, () => {
-            expect(standsAlone(child(`review`, `p`, { status: `ready`, fresh }))).toBe(true);
-            expect(standsAlone(child(`review`, `p`, { status: `starting`, unsent: true, fresh }))).toBe(false);
-            // An agent's own child keeps the card for its draft and its words, as before.
-            expect(standsAlone(child(`spawned`, `p`, { status: `draft` }))).toBe(true);
-            expect(standsAlone(child(`spawned`, `p`, { unsent: true }))).toBe(true);
+        it(`rides whatever its draft or its work asks, where an agent's own child keeps a card for its words`, () => {
+            expect(standsAlone(child(`review`, `p`, { status: `ready`, fresh }), card(`p`))).toBe(false);
+            expect(standsAlone(child(`review`, `p`, { status: `starting`, unsent: true, fresh }), card(`p`))).toBe(false);
+            expect(standsAlone(child(`spawned`, `p`, { status: `draft` }), card(`p`))).toBe(true);
+            expect(standsAlone(child(`spawned`, `p`, { unsent: true }), card(`p`))).toBe(true);
         });
     });
 
@@ -237,7 +249,7 @@ describe(`which children ride under their parent`, () => {
     });
 
     it(`hangs a grandchild under its parent's own card when its parent stands apart`, () => {
-        const fold = folded(working(`root`), child(`mid`, `root`, { status: `ready` }), child(`leaf`, `mid`));
+        const fold = folded(working(`root`), child(`mid`, `root`, { unsent: true }), child(`leaf`, `mid`));
         expect(ids(fold.lanes.finished)).toEqual([`mid`]);
         expect(ids(fold.children.get(`mid`))).toEqual([`leaf`]);
         expect(fold.children.get(`root`)).toBeUndefined();
@@ -269,16 +281,16 @@ describe(`which children ride under their parent`, () => {
     });
 
     it(`says a draft never rides, and a child asking the reader does`, () => {
-        expect(standsAlone(child(`draft`, `p`, { status: `draft` }))).toBe(true);
-        expect(standsAlone(child(`quiet`, `p`))).toBe(false);
-        expect(standsAlone(child(`asks`, `p`, { status: `awaiting`, attention: permission }))).toBe(false);
+        expect(standsAlone(child(`draft`, `p`, { status: `draft` }), card(`p`))).toBe(true);
+        expect(standsAlone(child(`quiet`, `p`), card(`p`))).toBe(false);
+        expect(standsAlone(child(`asks`, `p`, { status: `awaiting`, attention: permission }), card(`p`))).toBe(false);
     });
 
     // Landed work taken back out stands alone for its Land again, unless an agent (its orchestrator) took it out on
     // purpose, which offers no press to stand for.
     it(`keeps a card of its own for landed work a person took out, not for work an agent took out`, () => {
-        expect(standsAlone(child(`discarded`, `p`, { landedPresence: { landed: 3, present: 0 } }))).toBe(true);
-        expect(standsAlone(child(`tidied`, `p`, { landedPresence: { landed: 3, present: 0, removedBy: { kind: `agent`, id: `p` } } }))).toBe(false);
+        expect(standsAlone(child(`discarded`, `p`, { landedPresence: { landed: 3, present: 0 } }), card(`p`))).toBe(true);
+        expect(standsAlone(child(`tidied`, `p`, { landedPresence: { landed: 3, present: 0, removedBy: { kind: `agent`, id: `p` } } }), card(`p`))).toBe(false);
     });
 });
 
@@ -437,6 +449,12 @@ describe(`what a tray draws`, () => {
     it(`draws one settled child alone as its own row, with no fold to open`, () => {
         expect(trayOf([w1, s1], at())).toEqual({ asks: [], lead: [w1], groups: [], folded: 0, open: false, tail: [s1], lines: new Map() });
         expect(ids(trayRows(trayOf([w1, s1], at())))).toEqual([`w1`, `s1`]);
+    });
+
+    it(`keeps a settled child whose work its parent has not taken in sight, whatever its fold says`, () => {
+        const held = child(`held`, `p`, { status: `ready` });
+        const tray = trayOf([s1, held, s2], at());
+        expect([ids(trayRows(tray)), tray?.folded, tray?.open]).toEqual([[`held`], 3, false]);
     });
 
     it(`keeps the settled child wearing the ring in sight with the fold shut`, () => {

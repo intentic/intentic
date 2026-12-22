@@ -1100,8 +1100,12 @@
             "deleting": "Usuwanie zarchiwizowanych agentów"
         },
         "useAgentDrag": {
-            "didntWork": "To nie zadziałało.",
-            "landingHitConflict": "Scalanie trafiło na konflikt: otwórz agenta, żeby zobaczyć, co je zablokowało."
+            "didntWork": "To nie zadziałało."
+        },
+        "landPress": {
+            "clashesOn": "Konflikt: {files}. Nic nie zostało naniesione. Otwórz agenta, żeby go rozwiązać.",
+            "moreFiles": "jeszcze {count} plik | jeszcze {count} pliki | jeszcze {count} plików",
+            "yoursInTheWay": "Przeszkadzają Twoje własne niezacommitowane zmiany: {files}. Nic nie zostało naniesione. Zrób ich commit i spróbuj ponownie."
         },
         "boardLanes": {
             "inArchive": "{count} w archiwum",

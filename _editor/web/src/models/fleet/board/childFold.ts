@@ -288,7 +288,7 @@ export interface Tray {
     readonly open: boolean;
     // Drawn under the toggle: all of the settled children while it is open, newest first as Finished orders its cards,
     // else only the one wearing the ring, which stays in sight wherever it is, as the Finished window keeps its selection
-    // (windowFinished).
+    // (windowFinished), and those whose work their parent has not taken in (`waiting`): not over yet, whatever the fold says.
     readonly tail: readonly TrayChild[];
     // Every drawn row another rider started rather than the card, by its id: where it sits under its starter (TrayLine).
     // Each list above is in tree order, a starter's rows a step in right under its own.
@@ -418,6 +418,9 @@ const withSubagents = (lead: readonly FleetAgent[], settled: readonly FleetAgent
     };
 };
 
+// A settled child whose work still waits on its branch, or is on its way into its parent's checkout.
+export const waiting = (child: TrayChild): boolean => !inProcess(child) && (child.status === `ready` || child.status === `landing`);
+
 // A tray is only drawn with something in it: a card whose children the filter all passed over has none. `children` are
 // the conversations riding under the card (the fold's), `subagents` the ones its runtime ran in-process (the roster's).
 export const trayOf = (
@@ -469,7 +472,7 @@ export const trayOf = (
         return { ...sections, folded: 0, open: false, tail: tree(dealt.settled), lines: drawnLines() };
     }
     const open = state.opened.has(FINISHED_FOLD);
-    const tail = tree(open ? dealt.settled : dealt.settled.filter((child) => child.id === state.selected));
+    const tail = tree(open ? dealt.settled : dealt.settled.filter((child) => child.id === state.selected || waiting(child)));
     return { ...sections, folded: dealt.settled.length, open, tail, lines: drawnLines() };
 };
 

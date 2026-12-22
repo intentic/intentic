@@ -100,6 +100,13 @@ describe(`what a spawned child still waiting for its first turn says`, () => {
     });
 });
 
+describe(`how a settled child stands`, () => {
+    it(`keeps the ready ink while its work waits for its parent, among siblings drawn in the ledger's`, () => {
+        expect(childLook(spawned({ status: `ready` }), `claude`).glyph).toMatchObject({ icon: `download`, label: `Ready to land`, class: `text-link` });
+        expect(childLook(spawned({ status: `landed` }), `claude`).glyph).toMatchObject({ class: `text-subtle` });
+    });
+});
+
 describe(`what a fresh session on the parent's work says it is`, () => {
     it(`names its kind, and what its review found once it reported`, () => {
         expect(childLook(spawned(), `claude`).fresh).toBeUndefined();

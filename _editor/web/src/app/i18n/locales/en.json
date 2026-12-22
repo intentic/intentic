@@ -1100,8 +1100,12 @@
             "deleting": "Deleting the archived agents"
         },
         "useAgentDrag": {
-            "didntWork": "That didn't work.",
-            "landingHitConflict": "Landing hit a conflict: open the agent to see what blocked it."
+            "didntWork": "That didn't work."
+        },
+        "landPress": {
+            "clashesOn": "It conflicts on {files}, so nothing was applied. Open the agent to resolve it.",
+            "moreFiles": "{count} more file | {count} more files",
+            "yoursInTheWay": "Your own uncommitted edits to {files} are in the way, so nothing was applied. Commit them, then try again."
         },
         "boardLanes": {
             "inArchive": "{count} in the archive",

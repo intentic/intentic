@@ -30,11 +30,32 @@ describe("placesOf", () => {
             stopped: { lane: "attention", rides: { under: "p", asks: "active" } },
             heard: { lane: "attention", rides: { under: "p", asks: "finished" } },
             done: { lane: "finished", rides: { under: "p", asks: "finished" } },
-            ready: { lane: "finished" },
+            ready: { lane: "finished", rides: { under: "p", asks: "finished" } },
             deep: { lane: "finished", rides: { under: "works", asks: "finished" } },
         });
         expect(cardIn(places, "deep")).toBe("p");
-        expect(cardIn(places, "ready")).toBe("ready");
+        expect(cardIn(places, "ready")).toBe("p");
+    });
+
+    // A spawned child's land goes into its parent's checkout, so no card asks the owner for it (2026-12-22); one the owner
+    // presses keeps its card.
+    it("stands a child apart for a land only where the land is the owner's", () => {
+        const origin = { automationId: "nightly", provider: "schedule" };
+        const places = placesOf([
+            agent("p"),
+            child("landing", "p", { status: "landing" }),
+            agent("far", { runner: "rog" }),
+            child("abroad", "far", { status: "ready" }),
+            child("orphan", "gone", { status: "ready" }),
+            agent("early", { status: "ready", origin }),
+            agent("late", { origin, updatedAt: 2_000 }),
+        ]);
+        expect(Object.fromEntries(["landing", "abroad", "orphan", "early"].map((id) => [id, cardIn(places, id)]))).toEqual({
+            landing: "p",
+            abroad: "abroad",
+            orphan: "orphan",
+            early: "early",
+        });
     });
 
     // The four readings the phone's own rules had missed by 2026-12-21.

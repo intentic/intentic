@@ -56,6 +56,12 @@ is told, so the parent's card is in **Attention** only until the parent moved pa
 permission, a plan, a setup, a credential) and a question nobody answered still reach **Attention**. Archiving a parent
 takes the subagents that stopped before it last moved with it.
 
+A subagent's finished work goes into its parent's working copy, and the owner lands the parent once, for all of it. Work
+its parent has not taken yet stays in the tray as a row reading **Ready to land**, never as a card of its own in
+**Finished**; its right-click **Land now** puts it into the parent's work. When the parent's working copy was already
+freed, the work goes to the nearest agent above that still has one. Subagents of an agent on a connected computer land
+in the workspace themselves, so each of those keeps its own card with **Land now**.
+
 ## Automations that start an agent on every run
 
 Each run of an automation that starts a new agent is a conversation of its own, but its runs share one card: the

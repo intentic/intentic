@@ -8,7 +8,7 @@ import type { AgentSpan, LandConflict, LandMode, LandResult } from "@intentic/sa
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { headSha } from "../../git/changes/changes.js";
 import { pruneEmptiedDirs } from "../../git/changes/changes-index.js";
-import { classifyDelta, type DeltaReport, refusalInto } from "./patch/classify-delta.js";
+import { classifyDelta, type DeltaReport, refusalInto, unwrittenReasons } from "./patch/classify-delta.js";
 import { captureWorktreeRemainder } from "../../git/remote/root-repo.js";
 import { agentRepoChanges, agentRepoModules, agentRepoWholeAnchor, anchorOf } from "./agent-changes.js";
 import { type DiffStat, diffStatOf, sumDiffStats } from "./change-modules.js";
@@ -174,22 +174,17 @@ const unwrittenPaths = async (write: RepoLandWrite, applied: string | undefined,
     return [...new Set([...gone, ...(named.size === 0 ? changes : changes.filter((change) => named.has(change))).map((change) => change.path)])];
 };
 
-// The conflict a failed write amounts to, read off git's own message. `workspace`: the tree itself stood in the way
-// (a directory where the patch puts a symlink), the one reason a person clears by hand. A message naming no path of the
-// delta is nothing this can explain, and is rethrown.
+// The conflict a failed write amounts to, read off git's own message: the tree itself stood in the way (a directory where
+// the patch puts a symlink), the owner's to clear where it is their uncommitted work (unwrittenReasons). A message naming
+// no path of the delta is nothing this can explain, and is rethrown.
 const refusedWrite = async (write: RepoLandWrite, error: unknown, git: GitRunner): Promise<LandConflict> => {
     const changes = write.kind === "subset" ? write.changes : await deltaChanges(write.main, write.from, write.tip, git);
     const named = changesNamedIn(gitSaid(error), changesByPath(changes));
     if (named.size === 0) {
         throw error;
     }
-    const mainBranch = await mainBranchOf(write.main, git);
-    return {
-        repo: write.repo,
-        paths: changes.filter((change) => named.has(change)).map((change) => ({ path: change.path, reason: "workspace" as const })),
-        clean: changes.length - named.size,
-        ...(mainBranch !== undefined ? { mainBranch } : {}),
-    };
+    const blocked = await unwrittenReasons(write.main, changes.filter((change) => named.has(change)), git);
+    return conflictOf(write.main, write.repo, { blocked, clean: changes.filter((change) => !named.has(change)) }, git);
 };
 
 // A land's steps, timed: the phase is the perf op, and each step has its own rollup within it, across conversations and
@@ -495,7 +490,7 @@ const landWrite = async (
     }
     const unwritten = await time("write", "proof", () => unwrittenPaths(write, applied, patchDir, git), write.repo);
     if (unwritten.length > 0) {
-        const blocked = unwritten.map((path) => ({ path, reason: "workspace" as const }));
+        const blocked = await unwrittenReasons(write.main, unwritten.map((path) => ({ path })), git);
         return { conflict: await conflictOf(write.main, write.repo, { blocked, clean: [] }, git) };
     }
     const landed = await advancedRepo(write, git);

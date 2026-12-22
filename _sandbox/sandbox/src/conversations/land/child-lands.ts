@@ -114,6 +114,13 @@ const runnerChildWords = (runner: string, landed: boolean, files: number): strin
         ? "they have landed there, and reach your checkout when your branch next moves onto the main line."
         : "they wait there for the owner's Land, under the landing rules. Build nothing of yours on them until they land."}`;
 
+// Where a child's landed work is to be read. Its parent's checkout may have been put away while it rested, and then the
+// agent above took the work (land-target.ts landTargetOf).
+const whereLandedWords = (target: ReturnType<typeof recordedTargetOf>, landedInto: string | undefined, where: string, files: number): string =>
+    target.kind === "parent" && landedInto !== target.parent
+        ? `Its changes (${fileCount(files)}) went into the checkout of an agent above you, since yours was put away while you rested: they reach yours when your branch next moves onto that work.`
+        : `Its changes (${fileCount(files)}) are in ${where} now, uncommitted, as an in-process subagent's edits would be: read them there before you build on them.`;
+
 /**
  * Where a settled child's work went, as its parent reads it beside the report: in the parent's own checkout, as an
  * in-process subagent's edits are, or held off it by a clash with the parent's edits, with the door that brings it in.
@@ -139,7 +146,8 @@ export const childLandingWords = (
     if (clashing.length > 0) {
         return `Its changes clash with the edits in ${where} on ${listed(clashing, PATHS_NAMED)}, so nothing of them was written there: they wait on its branch. Bring them in with conflict markers to resolve yourself (the merge tool, or \`agents merge ${childId}\` from a shell), or leave them. If you bring them in some other way (a patch, a port by hand), say so with the settle tool (\`agents settle ${childId}\`): otherwise the owner is still asked about this land after yours.`;
     }
-    const landedHere = target.kind === "parent" ? child.placement.landedInto === target.parent : child.placement.repos.some(({ landedTip }) => landedTip !== undefined);
+    const { landedInto, repos } = child.placement;
+    const landedHere = target.kind === "parent" ? landedInto !== undefined : repos.some(({ landedTip }) => landedTip !== undefined);
     const files = child.landing.diff?.files ?? 0;
     if (heldForParent(agents, childId, target, landedHere, files)) {
         return heldWords(childId, files);
@@ -147,7 +155,7 @@ export const childLandingWords = (
     if (!landedHere || files === 0) {
         return undefined;
     }
-    return `Its changes (${fileCount(files)}) are in ${where} now, uncommitted, as an in-process subagent's edits would be: read them there before you build on them.`;
+    return whereLandedWords(target, landedInto, where, files);
 };
 
 /** A child's work reached the main tree: its parent hears so. */

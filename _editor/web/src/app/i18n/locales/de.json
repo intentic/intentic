@@ -1100,8 +1100,12 @@
             "deleting": "Die archivierten Agenten werden gelöscht"
         },
         "useAgentDrag": {
-            "didntWork": "Das hat nicht funktioniert.",
-            "landingHitConflict": "Beim Landen gab es einen Konflikt: Öffnen Sie den Agenten, um zu sehen, was blockiert hat."
+            "didntWork": "Das hat nicht funktioniert."
+        },
+        "landPress": {
+            "clashesOn": "Es gibt Konflikte bei {files}, daher wurde nichts übernommen. Öffnen Sie den Agenten, um sie zu lösen.",
+            "moreFiles": "{count} weitere Datei | {count} weitere Dateien",
+            "yoursInTheWay": "Ihre eigenen nicht committeten Änderungen an {files} sind im Weg, daher wurde nichts übernommen. Committen Sie sie und versuchen Sie es erneut."
         },
         "boardLanes": {
             "inArchive": "{count} im Archiv",

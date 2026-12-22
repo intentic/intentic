@@ -86,7 +86,7 @@ export interface ConversationActors {
     readonly withLandLease: <T>(conversationId: string, fn: () => Promise<T>) => Promise<T>;
     // The same queue, without the card showing `landing`: for housekeeping that must not race a land but carries no
     // work anywhere (retiring a settled child's checkout). Raised for it, the card says "Landing…" over nothing, and a
-    // child's lifts out of its parent's tray into Finished for the second it runs (board childFold.standsAlone).
+    // child's row comes out of its parent's folded tray for the second it runs (the board's childFold.waiting).
     readonly withLandLock: <T>(conversationId: string, fn: () => Promise<T>) => Promise<T>;
     // Holds the conversation against its own turns while a rewind restores files; refused (undefined) under a live turn
     // or another rewind.

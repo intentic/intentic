@@ -41,9 +41,38 @@ describe("where a conversation's work goes", () => {
         ).toEqual(own);
         const nested = child({ placement: { kind: "worktree", branch: "agent/c1", repos: [...ROOT, { repo: "api", base: "b1" }] } });
         expect(await landTargetOf(deps(parent()), nested)).toEqual(own);
-        // The registry alone still counts a checkout git no longer has attached.
+        // The registry alone still counts a checkout git no longer has attached; with nobody above to take it, it lands alone.
         const detached = { agents: registry(parent()), agentWorktrees: { attached: async () => false } };
         expect([recordedTargetOf(detached.agents, child()), await landTargetOf(detached, child())]).toEqual([{ kind: "parent", parent: "p1" }, own]);
+    });
+});
+
+describe("a child whose parent's own checkout was put away", () => {
+    // p1 rests under `top`, its checkout retired (agent/subagents/checkouts/); its child still has work to land.
+    const middle = parent({ identity: { startedBy: childActor("top") } });
+    const only = (...ids: string[]) => ({ attached: async (id: string) => ids.includes(id) });
+    const targetWith = (agentWorktrees: { readonly attached: (id: string) => Promise<boolean> }, ...entries: PersistedAgent[]) =>
+        landTargetOf({ agents: registry(middle, ...entries), agentWorktrees }, child());
+
+    it("lands in the nearest agent above that still has one, never by itself in the owner's tree", async () => {
+        const top = parent({ id: "top", identity: { startedBy: childActor("root") } });
+        const root = parent({ id: "root" });
+        expect(await targetWith(only("top", "root"), top, root)).toEqual({ kind: "parent", parent: "top" });
+        expect(await targetWith(only("root"), top, root)).toEqual({ kind: "parent", parent: "root" });
+        expect(await targetWith(only("p1", "top"), top)).toEqual({ kind: "parent", parent: "p1" });
+    });
+
+    it("lands in the main tree with no rule to ask where the agent above works there", async () => {
+        expect(await targetWith(only(), conversationEntry({ id: "top" }))).toEqual({ kind: "main", ruled: false });
+    });
+
+    it("lands as any conversation does once nobody above can take it", async () => {
+        const own: LandTarget = { kind: "main", ruled: true };
+        expect(await targetWith(only(), parent({ id: "top" }))).toEqual(own);
+        expect(await targetWith(only("top"), parent({ id: "top", archivedAt: 5 }))).toEqual(own);
+        expect(await targetWith(only("top"), parent({ id: "top", placement: { kind: "worktree", branch: "agent/top", repos: [{ repo: "api", base: "b1" }] } }))).toEqual(own);
+        // Records naming each other as parents end the walk.
+        expect(await targetWith(only(), parent({ id: "top", identity: { startedBy: childActor("p1") } }))).toEqual(own);
     });
 });
 
@@ -72,6 +101,13 @@ describe("what a parent is told of its child's work", () => {
     it("says its changes are in the parent's checkout now", () => {
         expect(childLandingWords(registry(parent(), landedInto()), "c1")).toBe(
             "Its changes (2 files) are in your checkout now, uncommitted, as an in-process subagent's edits would be: read them there before you build on them.",
+        );
+    });
+
+    it("says where its changes went while the parent's checkout was put away", () => {
+        const above = landedInto({ placement: { kind: "worktree", branch: "agent/c1", repos: ROOT, parent: "p1", landedInto: "top" } });
+        expect(childLandingWords(registry(parent(), above), "c1")).toBe(
+            "Its changes (2 files) went into the checkout of an agent above you, since yours was put away while you rested: they reach yours when your branch next moves onto that work.",
         );
     });
 

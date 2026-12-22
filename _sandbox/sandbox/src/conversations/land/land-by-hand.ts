@@ -11,6 +11,7 @@ import { type IsolatedAgent, isIsolated, type RepoRecord } from "../registry/age
 import { landAgent, landTimings, type LandOutcome } from "./land.js";
 import { afterLand } from "./rederive.js";
 import { intoOf, type LandTarget, landTargetOf, recordedTargetOf, upstreamOf, underLeases } from "./land-target.js";
+import { carryOn, type RestingLand } from "./rest/carry-on.js";
 import { keepLandFailure, settleParentBooks } from "./turn-landing.js";
 import { syncBeforeLand } from "./sync.js";
 import { settleLandingInBackground, versionCommitsSettled, versionProjectFolders } from "./version-landed.js";
@@ -156,7 +157,8 @@ export const landByHand = async (
 };
 
 // The press whole: where the work goes decided first, then the land under the lease of every checkout it writes, and a
-// parent that took it brought up to date once those leases are free (its own measure takes its lease again).
+// parent that took it brought up to date once those leases are free (its own measure takes its lease again), then landed
+// in its turn where it rests (rest/carry-on.ts).
 export const landByHandLeased = async (
     services: LandByHandDeps,
     entry: IsolatedAgent,
@@ -174,6 +176,10 @@ export const landByHandLeased = async (
         return landByHand(services, entry, mode, rung, target, press);
     });
     await settleParentBooks(services, { into, landed: result.landed });
+    // Not what a `merge` left with markers to finish: that is the parent's to resolve before it goes anywhere.
+    if (into !== undefined && result.landed && result.resolving === undefined) {
+        await carryOn(services, into, restingLand(services));
+    }
     return result;
 };
 
@@ -238,3 +244,9 @@ const settle = async (deps: SettleDeps, entry: IsolatedAgent, git: GitRunner, no
     deps.logger.info({ conversationId: entry.id, repos: settled }, "land: held work recorded as brought in by hand, nothing written");
     return { settled: true, repos: settled };
 };
+
+/** The land of a parent nobody pressed, for work that came into it while it rested: the whole of what its branch holds. */
+export const restingLand =
+    (services: LandByHandDeps): RestingLand =>
+    (parent) =>
+        landByHandLeased(services, parent, "check", "outstanding");

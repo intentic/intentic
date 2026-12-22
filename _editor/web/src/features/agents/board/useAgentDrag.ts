@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { discardAgent, invalidateAgentAction, stopAgent } from "../../../models/fleet/agentActions";
-import { landByHand } from "../../../models/fleet/presses/landPress";
+import { landByHand, refusalWords } from "../../../models/fleet/presses/landPress";
 import { refreshAcross } from "../../../models/sandbox/live/fleetAcross";
 import { otherFleet } from "../../../models/fleet/fleetScope";
 import { unregistered } from "../../../models/agent-status/agentStatus-standing";
@@ -220,7 +220,7 @@ const restoreDeletedNow = (id: string, owner: OwnerHold, at?: string): Promise<v
     perform(id, `restoreDeleted`, at, async () => {
         const result = await restoreAndLand(id, owner, at);
         if (!result.landed) {
-            notice.value = t(`agents.useAgentDrag.landingHitConflict`);
+            notice.value = refusalWords(result.conflicts);
         }
     });
 

@@ -65,7 +65,8 @@ export const mergeChild = async (services: Services, parent: ChildParent, childI
         return { ok: false, message: "It is still working: wait for it to finish, then merge what it did." };
     }
     const target = await landTargetOf(services, entry);
-    if (target.kind === "main" && target.ruled) {
+    // Taken by an agent above (land-target.ts landTargetOf): not this parent's checkout, so not where a merge puts it.
+    if (target.kind === "main" ? target.ruled : target.parent !== parent.conversationId) {
         return {
             ok: false,
             message:

@@ -13,6 +13,7 @@ import type { Services } from "../composition.js";
 import { ensureProjectRepo } from "../git/remote/project-repo.js";
 import { ensureRepoGitDirs } from "../git/remote/repo-git-dirs.js";
 import { repairWorkspaceExecutableBits } from "../git/exec-bits/exec-bit-repair.js";
+import { restoreLostSubmodules } from "../conversations/land/branch/lost-submodules.js";
 import { commitRootBaseline, ensureLocalRootRepo, ensureRootRepo } from "../git/remote/root-repo.js";
 import { moveDesiredStateSecrets } from "../secrets/desired-state-secrets.js";
 import { projectDirOf } from "../system/project-dir.js";
@@ -351,6 +352,15 @@ const BOOT_STEPS: readonly BootChainStep[] = [
         when: ({ role, traits }) => role.roots && traits.relocateGitDirs,
         run: async ({ services, logger }) => {
             void repairWorkspaceExecutableBits(services, logger);
+        },
+    },
+    // In the background, a branch at a time under its own locks: a card that offers to land nothing waits a moment longer.
+    {
+        key: "lostSubmodules",
+        label: "Repairing conversations that lost a submodule with their checkout",
+        when: ({ role, traits }) => role.roots && traits.relocateGitDirs,
+        run: async ({ services, logger }) => {
+            void restoreLostSubmodules(services, logger);
         },
     },
     { key: "skills", label: "Converging agent skills", when: ({ role, traits }) => role.roots && traits.ownsWorkspaceConfig, run: convergeSkills },

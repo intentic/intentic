@@ -10,11 +10,13 @@ import { defaultGit, type GitRunner, politeGit } from "@intentic/base/git";
 // The submodules a repository declares in its `.gitmodules`, by path: the one way a repository says a checkout inside it
 // is meant to be recorded as a gitlink. Read with `git config -f` (git's own parser, spaces survive); exit 1 is no
 // .gitmodules or no path in it, an empty set. Any other failure (a .gitmodules git cannot parse) throws: read as empty,
-// every submodule it declares would be taken for a stray checkout.
-export const submodulePaths = async (dir: string, git: GitRunner): Promise<Set<string>> => {
+// every submodule it declares would be taken for a stray checkout. `blob` reads the one a commit holds
+// (`<commit>:.gitmodules`) instead of the one on disk; a commit without the file throws.
+export const submodulePaths = async (dir: string, git: GitRunner, blob?: string): Promise<Set<string>> => {
+    const source = blob === undefined ? ["-f", ".gitmodules"] : ["--blob", blob];
     let listing: string;
     try {
-        listing = (await git(dir, ["config", "-f", ".gitmodules", "-z", "--get-regexp", "^submodule\\..*\\.path$"])).stdout;
+        listing = (await git(dir, ["config", ...source, "-z", "--get-regexp", "^submodule\\..*\\.path$"])).stdout;
     } catch (error) {
         // SAFETY: the git runner rejects with the child's exit status as a numeric `code`; any other shape reads undefined.
         if ((error as { code?: unknown }).code === 1) {
