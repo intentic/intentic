@@ -1,6 +1,14 @@
 import { statSync } from "node:fs";
 import { basename } from "node:path";
 
+/* THE OWNER'S SCREEN, WHEREVER THIS SANDBOX RUNS (2026-12-22). One path in every sandbox: a Wayland socket on the computer
+   it runs on, in a folder that computer mounts read-only. An app started on it (bin/on-screen) opens a window of that
+   computer's own, with no picture streamed and nothing installed there. Two hosts serve it:
+   - Intentic OS: a listener of this sandbox's own in the compositor (ic's os/screen.rs), which frames its windows.
+   - Windows, for a sandbox on Intentic's own engine: WSLg, the Wayland server WSL runs for that engine's distro, whose
+     windows Windows shows among its own (ic's engine/screen.rs). Only the Wayland socket is mounted, never WSLg's X
+     display, which would let one sandbox read another's windows and keys.
+   Anywhere else there is no socket, and an app opens on the sandbox's own desktop, streamed into a Browsers tab. */
 export const SCREEN_SOCKET = "/run/intentic/screen/wayland-0";
 
 // The one window on the owner's screen an agent can read and act in (2026-12-07): a Chromium-family browser this sandbox
@@ -12,7 +20,7 @@ export const ON_SCREEN_BROWSER =
 export const onScreenGuidance = (socket: string = SCREEN_SOCKET): string => {
     try {
         return statSync(socket).isSocket()
-            ? ` To show an app on the owner's own screen run \`on-screen <command>\` (\`on-screen --x11 <command>\` for one that speaks only X11); you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`
+            ? ` When the owner asks to have an app on their own screen, run \`on-screen <command>\` (\`on-screen --x11 <command>\` for one that speaks only X11); you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`
             : "";
     // allow(silent-catch): a missing or inaccessible host screen is not offered to the agent
     } catch {

@@ -201,18 +201,21 @@ pub fn mount_args() -> Vec<String> {
 /// this distro does. None when `docker` here reaches anything but that engine.
 #[cfg(target_os = "linux")]
 fn windows_hint_dir() -> Option<std::path::PathBuf> {
-    use std::path::Path;
+    served_by_windows_engine()
+        .then(|| hint_dir_among(std::path::Path::new("/mnt/c/Users")))
+        .flatten()
+}
 
+/// Whether `docker` in this WSL distro reaches the intentic engine of the PC it is on (`ic engine wsl enable`).
+#[cfg(target_os = "linux")]
+pub fn served_by_windows_engine() -> bool {
     if std::env::var_os("DOCKER_HOST").is_some_and(|host| !host.is_empty()) {
-        return None;
+        return false;
     }
-    let engine = Path::new("/mnt/wsl")
+    let engine = std::path::Path::new("/mnt/wsl")
         .join(super::install_distro())
         .join("docker.sock");
-    let socket = std::fs::read_link("/run/docker.sock").ok()?;
-    (socket == engine)
-        .then(|| hint_dir_among(Path::new("/mnt/c/Users")))
-        .flatten()
+    std::fs::read_link("/run/docker.sock").is_ok_and(|socket| socket == engine)
 }
 
 /// The one Windows account's hint folder under `users`: None where no account has one, or where two do and nothing here

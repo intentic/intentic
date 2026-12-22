@@ -28,6 +28,7 @@ pub mod leave;
 pub mod moves;
 mod paths;
 mod pins;
+pub mod screen;
 #[cfg(windows)]
 mod wsl;
 pub(crate) mod wsl_errors;

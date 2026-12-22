@@ -7,6 +7,7 @@ import {
     dockOf,
     downloadSize,
     jobShare,
+    opensFor,
     placeRows,
     placesWithApps,
     recommendedPlace,
@@ -52,6 +53,14 @@ const installed = (over: Partial<InstalledApp> & Pick<InstalledApp, `key` | `pla
     opens: `browsers`,
     removable: true,
     ...over,
+});
+
+it(`opens an app on the screen of the sandbox's computer only for a reader at it`, () => {
+    const own = installed({ key: `debian:gimp`, place: `sandbox`, opens: `screen` });
+    expect(opensFor(own, true)).toBe(`screen`);
+    expect(opensFor(own, false)).toBe(`browsers`);
+    expect(opensFor(installed({ key: `debian:gimp`, place: `sandbox` }), true)).toBe(`browsers`);
+    expect(opensFor(installed({ key: `device:pc:gimp`, place: `device:pc`, opens: `device` }), false)).toBe(`device`);
 });
 
 const job = (over: Partial<AppJob> & Pick<AppJob, `id` | `place` | `phase`>): AppJob => ({

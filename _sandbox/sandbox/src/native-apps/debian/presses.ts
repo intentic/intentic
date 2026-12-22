@@ -1,5 +1,6 @@
-import type { AppFixStarted, AppJob, AppKeyInput, AppOpen, AppOpened } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { AppFixStarted, AppJob, AppKeyInput, AppOpen, AppOpened, AppStopKey, AppStopped } from "@intentic/sandbox-contract/schemas/native-apps";
 import { opt } from "../../opt.js";
+import { quit } from "../quit.js";
 import { AppRefusal } from "../source.js";
 import { removeAppImage } from "./appimage.js";
 import { jobFixPrompt, openFixPrompt } from "./fix.js";
@@ -7,9 +8,14 @@ import type { HeldApp } from "./installed.js";
 import { removePackages } from "./install-work.js";
 import type { LinuxAppsCore } from "./linux-system.js";
 
-/* THE PRESSES ON AN INSTALLED APP (2026-12-21): open it (on the sandbox desktop, answering its window, or on the
-   owner's screen), remove it, and hand a failure to an agent. A failed open is kept as the app's problem, which the
-   dock shows and a Fix press hands on with what the app printed. */
+/* THE PRESSES ON AN INSTALLED APP (2026-12-21): open it (in a window on the owner's screen, or on the sandbox desktop,
+   answering its window), quit it, remove it, and hand a failure to an agent. A failed open is kept as the app's problem,
+   which the dock shows and a Fix press hands on with what the app printed.
+
+   WHERE AN APP OPENS (2026-12-22, the owner: showing an app natively "should be the default for every sandbox", "Browser
+   might do as a fallback"). On the owner's screen wherever this sandbox may draw there (Intentic OS, and a Windows PC
+   running it), unless the press says otherwise; one that will not start there opens on the sandbox desktop in the same
+   press, and is remembered as one that does. */
 
 const openOnDesktop = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
     const opened = await core.system.openOnDesktop(held.entry.argv, {
@@ -18,30 +24,77 @@ const openOnDesktop = async (core: LinuxAppsCore, held: HeldApp, key: string): P
         exited: () => core.dock.exited(key, opened.group),
         ownsWindow: (pid) => core.dock.ownsWindow(key, pid),
     });
-    core.dock.launched(key, opened.group);
+    core.dock.launched(key, opened.group, "desktop");
     return { opens: "browsers", ...opt("window", opened.window) };
 };
 
-/** Opens an installed app where asked, or on the owner's screen while this sandbox may draw there. */
+// An app that ends in failure this soon after its window should have come never showed one: it is not for this screen.
+const SCREEN_TRIAL_MS = 15_000;
+
+const openOnScreen = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
+    const at = Date.now();
+    const { group } = await core.system.openOnScreen(held.entry.id, {
+        exited: (group, failed) => {
+            if (failed && Date.now() - at < SCREEN_TRIAL_MS) {
+                core.dock.desktopOnly.add(key);
+                core.dock.problems.set(key, "It closed as it opened in its own window. Opened again, it shows in a Browsers tab.");
+            }
+            core.dock.exited(key, group);
+        },
+    });
+    if (group !== undefined) {
+        core.dock.launched(key, group, "screen");
+    }
+    return { opens: "screen" };
+};
+
+const failedToStart = (error: unknown): boolean => error instanceof AppRefusal && error.kind === "failed";
+
+// Whether the app has a window on the sandbox desktop now, which a press then brings up rather than starting it again.
+const onDesktop = async (core: LinuxAppsCore, key: string): Promise<boolean> => {
+    const pids = new Set(core.dock.pidsOf(key, await core.system.processes()));
+    return pids.size > 0 && (await core.system.quit.windows()).some((window) => window.pid !== undefined && pids.has(window.pid));
+};
+
+// The place a press named, or the owner's screen first where this sandbox draws, with the desktop behind it.
+const openWhere = async (core: LinuxAppsCore, held: HeldApp, { key, where }: AppOpen): Promise<AppOpened> => {
+    if (where !== undefined) {
+        return where === "screen" ? openOnScreen(core, held, key) : openOnDesktop(core, held, key);
+    }
+    if (held.app.opens !== "screen" || (held.app.running && (await onDesktop(core, key)))) {
+        return openOnDesktop(core, held, key);
+    }
+    try {
+        return await openOnScreen(core, held, key);
+    } catch (error) {
+        if (!failedToStart(error)) {
+            throw error;
+        }
+        core.dock.desktopOnly.add(key);
+        return openOnDesktop(core, held, key);
+    }
+};
+
+/** Opens an installed app where asked, or in the best place there is for it now. */
 export const open = async (core: LinuxAppsCore, input: AppOpen): Promise<AppOpened> => {
     const held = await core.dock.held(input.key);
-    const where = input.where ?? ((await core.system.drawing()) ? "screen" : "desktop");
     try {
-        let opened: AppOpened = { opens: "screen" };
-        if (where === "screen") {
-            await core.system.openOnScreen(held.entry.id);
-        } else {
-            opened = await openOnDesktop(core, held, input.key);
-        }
+        const opened = await openWhere(core, held, input);
         core.dock.problems.delete(input.key);
         return opened;
     } catch (error) {
-        if (error instanceof AppRefusal && error.kind === "failed") {
+        if (error instanceof AppRefusal && failedToStart(error)) {
             core.dock.problems.set(input.key, error.message.slice(0, 300));
             core.system.publish();
         }
         throw error;
     }
+};
+
+/** Quits an installed app: asked as its close button asks, or ended with `force`. */
+export const stop = async (core: LinuxAppsCore, input: AppStopKey): Promise<AppStopped> => {
+    await core.dock.held(input.key);
+    return quit(core.system.quit, (processes) => core.dock.pidsOf(input.key, processes), input.force === true);
 };
 
 /** Removes an app the owner may remove: its packages, its declaration, its AppImage folder. It is not cancellable. */

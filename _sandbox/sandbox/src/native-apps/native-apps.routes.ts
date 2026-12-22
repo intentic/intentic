@@ -5,6 +5,7 @@ import type { OrpcContext } from "../app-env.js";
 import { requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
+import { stopWindow } from "./desktop-quit.js";
 import { createNativeApps, type NativeApps, nativeAppsSources } from "./native-apps.js";
 import { AppRefusal, type AppRefusalKind } from "./source.js";
 
@@ -78,6 +79,15 @@ export const createNativeAppsRoutes = (services: Services, apps: NativeApps = cr
             }),
         ),
         open: i.open.handler(({ input }) => answering(async () => (await apps.sourceOfKey(input)).open(input))),
+        stop: i.stop.handler(({ input }) =>
+            answering(async () => {
+                if ("window" in input) {
+                    return stopWindow(input);
+                }
+                const source = await apps.sourceOfKey(input);
+                return source.stop === undefined ? refusedWithout("quit an app") : source.stop(input);
+            }),
+        ),
         remove: i.remove.handler(({ input, context }) =>
             answering(async () => {
                 await requireMaintainer(services, context.headers, PRESS_REFUSAL);

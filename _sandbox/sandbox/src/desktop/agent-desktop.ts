@@ -401,14 +401,37 @@ export const agentDesktop = async (): Promise<AgentDesktop> => {
 // Asked once per daemon life: after that a desktop this process does not know of is one nobody has started.
 let adoptionAsked = false;
 
-// Whether the desktop is up and what is on it (system.desktop). Never starts one, since a look at the rail is not a use
-// of it; a desktop a previous daemon life left running is adopted on the first ask, its windows still there to be seen.
-export const desktopState = async (): Promise<DesktopState> => {
-    let display = displayOf(DESKTOP_KEY);
-    if (display === undefined && !adoptionAsked) {
-        adoptionAsked = true;
-        display = await adoptDisplay(DESKTOP_KEY);
+// The desktop's display while it is up, never started; one a previous daemon life left running is adopted on the first
+// ask, its windows still there to be seen.
+const displayUp = async (): Promise<Display | undefined> => {
+    const display = displayOf(DESKTOP_KEY);
+    if (display !== undefined || adoptionAsked) {
+        return display;
     }
+    adoptionAsked = true;
+    return adoptDisplay(DESKTOP_KEY);
+};
+
+/** The desktop while it is up, for a look at its windows: undefined when there is none, which this never starts. */
+export const runningDesktop = async (): Promise<Pick<AgentDesktop, "display" | "screen"> | undefined> => {
+    const display = await displayUp();
+    return display === undefined ? undefined : { display, screen: screenOn(display) };
+};
+
+/** Asks a window on the desktop to close, as its close button does: its app may ask something first, or refuse. */
+export const closeDesktopWindow = async (id: string): Promise<void> => {
+    const display = await displayUp();
+    if (display !== undefined) {
+        await exec("wmctrl", ["-i", "-c", id], { env: { ...process.env, DISPLAY: display.name }, timeout: ROOT_READ_MS })
+            // allow(silent-catch): a window gone already has nothing to close; one that would not is still listed, which the caller reads.
+            .catch(() => undefined);
+    }
+};
+
+// Whether the desktop is up and what is on it (system.desktop). Never starts one, since a look at the rail is not a use
+// of it.
+export const desktopState = async (): Promise<DesktopState> => {
+    const display = await displayUp();
     if (display === undefined) {
         return { running: false };
     }

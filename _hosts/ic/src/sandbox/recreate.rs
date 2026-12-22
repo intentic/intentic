@@ -2390,6 +2390,8 @@ pub(crate) fn stamp_args(slug: &str, stamp: &Restamp) -> Vec<String> {
     // Stamped afresh on every recreate rather than replayed: a move between engines is a recreate, and the sandbox then
     // runs on the other one (engine::run_stamps: the engine, its slug, the host hint folder).
     extra.extend(crate::engine::run_stamps(slug));
+    // The owner's Windows screen, on a PC that has one to give (engine/screen.rs).
+    extra.extend(crate::engine::screen::mount_args(slug));
     extra
 }
 

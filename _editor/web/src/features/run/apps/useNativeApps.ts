@@ -3,9 +3,11 @@ import {
     type AppFit,
     type AppJob,
     type AppLifted,
+    type AppOpens,
     type AppPlace,
     type AppPlaceInfo,
     type AppsState,
+    type AppStopped,
     deviceOfPlace,
     type InstalledApp,
 } from "@intentic/sandbox-contract/schemas/native-apps";
@@ -14,10 +16,12 @@ import { t } from "@intentic/ui/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, type ComputedRef, type InjectionKey, type Ref } from "vue";
 import type { Router } from "vue-router";
+import { seenOnThisComputer } from "../../../client/endpoint/onThisComputer";
 import { sandboxRawUpload } from "../../../client/sandbox/sandboxRawUpload";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { rpcPrefix } from "../../../lib/queryKeys";
 import { uuid } from "../../../lib/uuid";
@@ -27,6 +31,7 @@ import { screenRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { openScreenBeside } from "../../../models/sandbox/devices/remote/screenPlaces";
 import { openBrowsersBeside } from "../../../workbench/browsers/browsersSurface";
 import { useOperations } from "../../../workbench/operations/operations";
+import { opensFor } from "./nativeApps";
 
 /* THE APPS VIEW'S PROGRAMS WITH A WINDOW: the one read (GET /apps, kept fresh by the daemon's `apps` push, which
    PUSHED_READS files under `native-apps`) and every press the docks and Get apps make. The presses live in the
@@ -58,8 +63,10 @@ export const pressKey = {
     file: (place: AppPlace): string => `file@${place}`,
 };
 
-// Lifts keep their answer (the need it waits on), so they are a family of their own under the same scope.
+// Lifts keep their answer (the need it waits on), so they are a family of their own under the same scope; quits keep
+// theirs too (whether the app went).
 const LIFTS = `lift`;
+const QUITS = `quit`;
 const liftSub = (fit: AppFit): string => `${fit.source}@${fit.place}`;
 
 // A file handed to "Install from a file…" lands in the workspace first, in a folder of its own, as a chat attachment does.
@@ -117,9 +124,47 @@ const agentPresses = (router: Router, press: Press) => ({
     askInstall: (name: string, place: AppPlaceInfo): void => ask(t(`run.apps.installPrompt`, { name, place: place.label })),
 });
 
+// The two ways an app is ended, and what came of the last one.
+const quitPresses = (router: Router, quits: ReturnType<typeof useOperations<AppStopped>>, reread: () => Promise<void>) => ({
+    // Asks an app to close, or ends it outright. One that stays to ask something on the sandbox's desktop has that
+    // window shown, since the question is the reader's to answer.
+    quit: (app: InstalledApp, force: boolean): void => {
+        void quits.run(app.key, {
+            what: t(`run.apps.quitting`, { name: app.name }),
+            failed: t(`run.apps.couldntQuit`, { name: app.name }),
+            quiet: true,
+            task: async () => {
+                const stopped = await sandboxRpc.nativeApps.stop({ key: app.key, ...(force ? { force } : {}) });
+                await reread();
+                if (stopped.running && stopped.window !== undefined) {
+                    openBrowsersBeside(router, { kind: `app`, id: stopped.window });
+                }
+                return stopped;
+            },
+        });
+    },
+    quitting: (app: InstalledApp): boolean => quits.at(app.key)?.state === `running`,
+    // It was asked to quit and is still there.
+    stillOpen: (app: InstalledApp): boolean => {
+        const run = quits.at(app.key);
+        return app.running && run?.state === `done` && run.value?.running === true;
+    },
+    // The answer above was read: what the app does next is asked of it again.
+    quitSeen: (app: InstalledApp): void => {
+        if (quits.at(app.key)?.state === `done`) {
+            quits.dismiss(app.key);
+        }
+    },
+});
+
 export function useAppPresses(router: Router) {
     const presses = useOperations(PRESSES);
     const lifts = useOperations<AppLifted>(`${PRESSES}/${LIFTS}`);
+    const quits = useOperations<AppStopped>(`${PRESSES}/${QUITS}`);
+    const { activeSandboxId } = useSandbox();
+    // THE READER AT THE SANDBOX'S OWN COMPUTER (2026-12-22): its screen is theirs, so an app there opens in a window of
+    // its own. Anyone else gets the Browsers tab: a window on a computer they are not at would look like a dead press.
+    const atItsComputer = (): boolean => activeSandboxId.value !== undefined && seenOnThisComputer(activeSandboxId.value);
     const queryClient = useQueryClient();
     // The daemon pushes every move of an install; this is only so the press's own answer is drawn without waiting for it.
     const reread = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcPrefix(`nativeApps.state`) });
@@ -154,14 +199,19 @@ export function useAppPresses(router: Router) {
             return run?.state === `done` ? run.value : undefined;
         },
 
-        // Starts an installed app; one on the sandbox's desktop opens as a Browsers tab, on its window once it has one.
-        open: (app: InstalledApp): void =>
+        // Where pressing an app opens it for this reader (nativeApps.ts `opensFor`).
+        opens: (app: InstalledApp): AppOpens => opensFor(app, atItsComputer()),
+        // Starts an installed app where it opens for this reader, or in the one other place they picked; one on the
+        // sandbox's desktop opens as a Browsers tab, on its window once it has one.
+        open: (app: InstalledApp, where?: `desktop` | `screen`): void =>
             press(pressKey.open(app), t(`run.apps.opening`, { name: app.name }), t(`run.apps.couldntOpen`, { name: app.name }), async () => {
-                const opened = await sandboxRpc.nativeApps.open({ key: app.key });
+                const place = where ?? (app.opens === opensFor(app, atItsComputer()) ? undefined : `desktop`);
+                const opened = await sandboxRpc.nativeApps.open({ key: app.key, ...(place === undefined ? {} : { where: place }) });
                 if (opened.opens === `browsers`) {
                     openBrowsersBeside(router, opened.window === undefined ? { kind: `desktop` } : { kind: `app`, id: opened.window });
                 }
             }),
+        ...quitPresses(router, quits, reread),
         install: (fit: AppFit, name: string): void =>
             press(pressKey.install(fit), t(`run.apps.installing`, { name }), t(`run.apps.couldntInstall`, { name }), async () => {
                 await sandboxRpc.nativeApps.install({ listing: fit.listing, place: fit.place, source: fit.source, build: fit.build });

@@ -154,8 +154,9 @@ export type AppFit = z.infer<typeof AppFitSchema>;
 
 // --- Installed apps ---
 
-// Where pressing it opens its window: a Browsers tab of the sandbox desktop, the owner's screen (Intentic OS, while the
-// sandbox may draw there), or the computer's own screen.
+// Where pressing it opens its window: a Browsers tab of the sandbox desktop, a window of its own on the screen of the
+// computer the sandbox runs on (Intentic OS, or a Windows PC through WSLg; desktop/on-screen.ts), or the screen of the
+// owner's computer it is installed on.
 export const AppOpensSchema = z.enum(["browsers", "screen", "device"]);
 export type AppOpens = z.infer<typeof AppOpensSchema>;
 
@@ -180,6 +181,8 @@ export const InstalledAppSchema = z.object({
     problem: z.string().max(300).optional(),
     // The source can take it out (an app the base image brought, or a computer's system app, cannot be).
     removable: z.boolean(),
+    // The source can quit it while it runs (POST /apps/stop). Absent from a source, or a daemon, that cannot.
+    stoppable: z.boolean().optional(),
 });
 export type InstalledApp = z.infer<typeof InstalledAppSchema>;
 
@@ -293,7 +296,8 @@ export type AppKeyInput = z.infer<typeof AppKeyInputSchema>;
 
 export const AppOpenSchema = z.object({
     key: AppKeySchema,
-    // The sandbox desktop or the owner's screen; absent: the screen when this sandbox may draw there, else the desktop.
+    // The sandbox desktop, or the screen of the computer the sandbox runs on; absent: that screen when this sandbox may
+    // draw there and the app can, else the desktop. The editor says "desktop" for a reader who is not at that computer.
     // Ignored for a computer's app, which opens on that computer.
     where: z.enum(["desktop", "screen"]).optional(),
 });
@@ -306,6 +310,25 @@ export const AppOpenedSchema = z.object({
     window: z.string().optional(),
 });
 export type AppOpened = z.infer<typeof AppOpenedSchema>;
+
+// End its programs outright, whatever it holds unsaved. Absent: ask it to close, as its window's own close button does.
+const StopForceSchema = z.boolean().optional();
+export const AppStopKeySchema = z.object({ key: AppKeySchema, force: StopForceSchema });
+export type AppStopKey = z.infer<typeof AppStopKeySchema>;
+// A window on the sandbox desktop by its id (system.desktop windows), whose app is quit: what an app's Browsers tab
+// knows, and the one way to quit a program an agent started that no source lists.
+export const AppStopWindowSchema = z.object({ window: z.string().regex(/^0x[0-9a-fA-F]{1,16}$/), force: StopForceSchema });
+export type AppStopWindow = z.infer<typeof AppStopWindowSchema>;
+export const AppStopSchema = z.union([AppStopKeySchema, AppStopWindowSchema]);
+export type AppStop = z.infer<typeof AppStopSchema>;
+
+export const AppStoppedSchema = z.object({
+    // Still running once the ask was made: it asks its user something first (unsaved work), or it could not be asked.
+    running: z.boolean(),
+    // The window it asks that in, on the sandbox desktop.
+    window: z.string().optional(),
+});
+export type AppStopped = z.infer<typeof AppStoppedSchema>;
 
 export const AppJobInputSchema = z.object({ id: AppJobIdSchema, source: AppSourceIdSchema });
 export type AppJobInput = z.infer<typeof AppJobInputSchema>;
@@ -328,7 +351,7 @@ export type AppFixStarted = z.infer<typeof AppFixStartedSchema>;
 
 // One operation an extension's backend serves for its `appSources` declaration (`api.apps.serve`), as the daemon calls
 // it through the backend host's `POST /apps/<installId>` door, the op named in the body. Both ends parse with these.
-export const ExtensionAppsOpSchema = z.enum(["state", "install", "installFile", "open", "remove", "cancel", "lift", "fix"]);
+export const ExtensionAppsOpSchema = z.enum(["state", "install", "installFile", "open", "stop", "remove", "cancel", "lift", "fix"]);
 export type ExtensionAppsOp = z.infer<typeof ExtensionAppsOpSchema>;
 
 export const ExtensionAppsRequestSchema = z.discriminatedUnion("op", [
@@ -336,6 +359,7 @@ export const ExtensionAppsRequestSchema = z.discriminatedUnion("op", [
     z.object({ op: z.literal("install"), input: AppInstallSchema }),
     z.object({ op: z.literal("installFile"), input: AppInstallFileSchema }),
     z.object({ op: z.literal("open"), input: AppOpenSchema }),
+    z.object({ op: z.literal("stop"), input: AppStopKeySchema }),
     z.object({ op: z.literal("remove"), input: AppKeyInputSchema }),
     z.object({ op: z.literal("cancel"), input: AppJobInputSchema }),
     z.object({ op: z.literal("lift"), input: AppLiftInputSchema }),
@@ -348,6 +372,7 @@ export const ExtensionAppsAnswerSchema = z.union([
     z.object({ state: AppSourceAnswerSchema }),
     z.object({ job: AppJobSchema }),
     z.object({ opened: AppOpenedSchema }),
+    z.object({ stopped: AppStoppedSchema }),
     z.object({ lifted: AppLiftedSchema }),
     z.object({ fix: AppFixStartedSchema }),
     z.object({ ok: z.literal(true) }),

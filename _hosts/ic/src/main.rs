@@ -562,7 +562,7 @@ enum ScreenCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Let a sandbox show windows on this computer's screen (none may until allowed), each in an amber frame
+    /// Let a sandbox show windows on this computer's screen again, each in an amber frame (every one may unless denied)
     Allow {
         /// The sandbox, by its slug
         slug: String,

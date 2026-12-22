@@ -3,14 +3,17 @@ import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Logger } from "pino";
 
-/* THE SCREEN SINK (2026-12-07), audio-pulse.ts's server writing the sound of apps on the owner's Intentic OS screen into
-   the FIFO the host reads (ic's os/screen/sound.rs). Here: where that FIFO is, how it is told from one made in its
+/* THE SCREEN SINK (2026-12-07), audio-pulse.ts's server writing the sound of apps on the owner's screen into the FIFO the
+   host reads: Intentic OS's screen service (ic's os/screen/sound.rs), or on a Windows PC the engine's keeper
+   (engine/rootfs/intentic-engine, 2026-12-22), which plays it through WSLg. Here: where that FIFO is, how it is told from one made in its
    place, the sink loaded on it and unloaded, and the watch on its folder. When the server loads it, and why the default
    sink stays the discarding one, is audio-pulse.ts's. */
 
-// The FIFO the host reads this sandbox's screen sound from, in the screen folder it mounts read-only (ic's
-// os/screen/sound.rs `PIPE`), and the sink that writes into it.
+// The FIFO the host reads this sandbox's screen sound from, in a folder it mounts read-only, and the sink that writes into
+// it. Intentic OS makes it in the screen folder, which is this sandbox's own there (ic's os/screen/sound.rs `PIPE`); on
+// Windows that folder is WSLg's, shared by every sandbox, so the FIFO has one of its own (ic's engine/screen.rs).
 export const SCREEN_PIPE = "/run/intentic/screen/sound";
+export const WINDOWS_SCREEN_PIPE = "/run/intentic/screen-sound/sound";
 export const SCREEN_SINK = "intentic_screen";
 // An idle screen sink stops writing after this many seconds, so the host's stream ends.
 const SCREEN_IDLE_S = 1;
@@ -75,14 +78,14 @@ export const fifoAt = async (path: string): Promise<ScreenPipe | undefined> => {
 };
 
 // `changed` whenever the FIFO's folder changes, until the answer is called. The host makes the FIFO in that folder, so
-// the watch sees every one come and go; a sandbox with no such folder has no Intentic OS screen, and nothing to watch.
+// the watch sees every one come and go; a sandbox with no such folder has no screen to play on, and nothing to watch.
 export const watchScreenFolder = (pipe: string, changed: () => void): (() => void) => {
     try {
         const watcher = watch(dirname(pipe), () => changed());
         watcher.on("error", () => watcher.close());
         return () => watcher.close();
     } catch {
-        // allow(silent-catch): no screen folder means no Intentic OS screen here, so no sound pipe will come.
+        // allow(silent-catch): no such folder means no screen here plays this sandbox's sound, so no sound pipe will come.
         return () => undefined;
     }
 };

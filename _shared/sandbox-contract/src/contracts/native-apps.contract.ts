@@ -12,6 +12,8 @@ import {
     AppOpenedSchema,
     AppOpenSchema,
     AppsStateSchema,
+    AppStoppedSchema,
+    AppStopSchema,
 } from "../schemas/native-apps.js";
 import { OkSchema } from "../schemas/shared.js";
 
@@ -58,10 +60,20 @@ export const nativeAppsContract = {
             path: "/apps/open",
             summary: "Open an installed app",
             description:
-                "Starts an installed app: on this sandbox's desktop (answered with its window, for a Browsers tab), on your screen when this sandbox may draw there, or on the computer it is installed on.",
+                "Starts an installed app: in a window of its own on the screen of the computer this sandbox runs on, when it may draw there; else on this sandbox's desktop (answered with its window, for a Browsers tab); or on the computer it is installed on. `where` picks one of the first two.",
         })
         .input(AppOpenSchema)
         .output(AppOpenedSchema),
+    stop: procedure
+        .route({
+            method: "POST",
+            path: "/apps/stop",
+            summary: "Quit a running app",
+            description:
+                "Asks an app to close, as its window's close button does, and answers whether it still runs: one with unsaved work asks first, in the window named. With `force` its programs are ended outright. The app is named by its key, or by a window it has on this sandbox's desktop.",
+        })
+        .input(AppStopSchema)
+        .output(AppStoppedSchema),
     remove: procedure
         .route({
             method: "POST",

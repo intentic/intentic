@@ -18,6 +18,7 @@ import { createLinuxApps, type LinuxApps } from "../debian/linux-apps.js";
 import type { LinuxAppsSystem } from "../debian/linux-system.js";
 import { openLogPath, openOnDesktop } from "../debian/open.js";
 import { debField, installedPackages, packageOwners, packagesSinceBirth, processTable, resolveProgram } from "../debian/system.js";
+import { desktopQuit } from "../desktop-quit.js";
 import { AppRefusal } from "../source.js";
 
 // The `debian` source over this sandbox itself (native-apps/debian/linux-apps.ts holds its logic): apt and dpkg as
@@ -87,9 +88,10 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
         gpu: () => gpuHere(),
         drawing: async () => (await screenDrawing(screen().socket)).drawing,
         openOnDesktop,
-        openOnScreen: async (entryId) => {
+        quit: desktopQuit,
+        openOnScreen: async (entryId, options) => {
             try {
-                await launchScreenApp(screen(), entryId);
+                return await launchScreenApp(screen(), entryId, options);
             } catch (error) {
                 if (error instanceof ScreenAppRefusal) {
                     throw new AppRefusal(SCREEN_REFUSAL[error.kind], error.message);

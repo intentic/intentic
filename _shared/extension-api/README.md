@@ -93,7 +93,8 @@ flowchart LR
 - A backend brings programs with a window to the core Apps view (`contributes.appSources`, 2026-12-21, 2.88.0):
   `api.apps.serve(handlers)` answers the view's read with the extension's listings, how each would run on the sandbox
   and on each of the owner's computers (its fits), what it installed and its jobs, and takes every press on what it
-  offered: install, install from a file of a type it declares, open, remove, cancel, and optionally `lift` and `fix`.
+  offered: install, install from a file of a type it declares, open, remove, cancel, and optionally `lift`, `fix` and
+  `stop` (2026-12-22; pressed only on an app the state lists as `stoppable`, and never by a daemon from before it).
   The daemon merges the answer with its own Linux apps and the owner's computers into GET /apps
   (`@intentic/sandbox-contract/schemas/native-apps`), reaching the backend alone through a host door. A throw is the
   press refused, its message what the owner reads. `api.apps` is absent on an older host, so feature-detect it;

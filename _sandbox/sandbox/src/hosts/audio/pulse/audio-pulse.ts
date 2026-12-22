@@ -15,6 +15,7 @@ import {
     fifoAt,
     loadScreenSink,
     SCREEN_PIPE,
+    WINDOWS_SCREEN_PIPE,
     SCREEN_SINK,
     type ScreenPipe,
     type ScreenSink,
@@ -42,16 +43,16 @@ export { SCREEN_PIPE, SCREEN_SINK, type ScreenPipe } from "./audio-pulse-screen.
    granted (2026-12-07). The default source is a null source that hears nothing, so a
    program recording "the microphone" without naming one never reaches a computer.
 
-   SOUND FROM APPS ON THE OWNER'S SCREEN (2026-12-07). While the owner lets this sandbox draw on an Intentic OS screen,
-   the host makes a FIFO in its screen folder (SCREEN_PIPE; ic's os/screen/sound.rs) and plays whatever raw PCM comes
+   SOUND FROM APPS ON THE OWNER'S SCREEN (2026-12-07). While this sandbox may draw on the screen of the computer it runs
+   on, the host makes a FIFO for it (audio-pulse-screen.ts says where) and plays whatever raw PCM comes
    through it as one stream named after the sandbox. Nothing here reaches the owner's sound server: the same server runs
    (also while no source is granted) with a `module-pipe-sink` on that FIFO, SCREEN_SINK, 48 kHz 16-bit stereo, clocked
    by the system clock so it drops what the FIFO cannot take rather than wait for the host. on-screen points the apps it
    starts at it (PULSE_SINK); the default sink stays the discarding one, so an agent's command does not reach the
    owner's speakers by accident. `module-suspend-on-idle` comes and goes with the sink, so an idle sink writes nothing
    after a second and the host's stream ends; a server offering only sources keeps the behaviour above. The pipe is
-   looked for whenever the screen folder changes, with no timer: the host makes the FIFO in that folder, and a sandbox
-   with no folder has no Intentic OS screen. A FIFO made anew (the host's service started again) gets the sink again.
+   looked for whenever its folder changes, with no timer: the host makes the FIFO in that folder, and a sandbox with no
+   such folder has no screen to play on. A FIFO made anew (the host's service started again) gets the sink again.
    Nothing about the sink records anything: the default source stays the silent one. */
 
 export const AUDIO_DIR = "/run/intentic/audio";
@@ -521,14 +522,21 @@ const exists = (path: string): Promise<boolean> =>
     );
 
 /** The real server: PulseAudio on `<dir>/pulse.sock`, started as cast-audio.ts starts the displays' one. */
-export const pulseSeams = (dir: string = AUDIO_DIR, screenPipe: string = SCREEN_PIPE): PulseSeams => {
+export const pulseSeams = (dir: string = AUDIO_DIR, screenPipes: readonly string[] = [SCREEN_PIPE, WINDOWS_SCREEN_PIPE]): PulseSeams => {
     const server = serverOf(dir);
     const pactl = (...args: string[]): Promise<string | undefined> => probe([PACTL, "--server", server, ...args]);
     const answers = async (): Promise<boolean> => (await pactl("info")) !== undefined;
     return {
         available: async () => (await exists(PULSEAUDIO)) && (await exists(PACTL)),
-        screenPipe: () => fifoAt(screenPipe),
-        watchScreen: (changed) => watchScreenFolder(screenPipe, changed),
+        screenPipe: async () => (await Promise.all(screenPipes.map(fifoAt))).find((pipe) => pipe !== undefined),
+        watchScreen: (changed) => {
+            const stops = screenPipes.map((pipe) => watchScreenFolder(pipe, changed));
+            return () => {
+                for (const stop of stops) {
+                    stop();
+                }
+            };
+        },
         start: async () => {
             if (await answers()) {
                 return true;

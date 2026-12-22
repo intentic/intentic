@@ -8,11 +8,13 @@ import { z } from "zod";
 import { SCREEN_SINK } from "../hosts/audio/pulse/audio-pulse.js";
 
 // on-screen points the apps it starts at the sandbox's screen sink only while the host reads that sink's FIFO
-// (ic's os/screen/sound.rs) and the sandbox's PulseAudio answers. A private fixture stands in for both mounts.
+// (ic's os/screen/sound.rs, or on Windows its engine/screen.rs) and the sandbox's PulseAudio answers. A private fixture
+// stands in for every mount.
 const SCRIPT = join(packageRoot(import.meta.url), "bin", "on-screen");
 const dir = mkdtempSync(join(tmpdir(), "on-screen-sound-test-"));
 const wayland = join(dir, "wayland-0");
 const fifo = join(dir, "sound");
+const windowsFifo = join(dir, "windows-sound");
 const pulse = join(dir, "pulse.sock");
 const script = join(dir, "on-screen");
 writeFileSync(
@@ -20,6 +22,7 @@ writeFileSync(
     readFileSync(SCRIPT, "utf8")
         .replaceAll("/run/intentic/screen/wayland-0", wayland)
         .replaceAll("/run/intentic/screen/sound", fifo)
+        .replaceAll("/run/intentic/screen-sound/sound", windowsFifo)
         .replaceAll("/run/intentic/audio/pulse.sock", pulse)
         .replaceAll("/dev/dri/", `${join(dir, "no-dri")}/`),
 );
@@ -65,4 +68,7 @@ test("apps on the owner's screen play to the screen sink only while the host rea
     rmSync(fifo);
     writeFileSync(fifo, "a regular file is no pipe");
     expect(appSees()).toEqual({});
+    // On Windows the pipe has a folder of its own, and counts the same.
+    expect(spawnSync("mkfifo", [windowsFifo]).status).toBe(0);
+    expect(appSees()).toEqual({ server: `unix:${pulse}`, sink: SCREEN_SINK });
 });

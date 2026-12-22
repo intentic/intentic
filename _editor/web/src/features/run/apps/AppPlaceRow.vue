@@ -1,6 +1,6 @@
 <!-- One place on an app's page, under "Where it can run": the sandbox or a computer, with its online dot; how the app
      would run there (a ghost picker where there are several ways, the source's pick first) and what a run of that way
-     showed (ticks, crosses, question marks); and its one action: Install, Installed with Open and Remove, an install's
+     showed (ticks, crosses, question marks); and its one action: Install, Installed with Open, Quit and Remove, an install's
      progress with Cancel, or why the place takes no press now. What needs the reader is a tinted strip inside the row: an
      installer asking a question, an install that failed, an app whose last open failed, a block one press can lift. -->
 <script setup lang="ts">
@@ -12,6 +12,7 @@ import { computed, inject, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
 import { ASKS_VIEW_ID } from "../../../workbench/views/registry";
+import AppQuit from "./AppQuit.vue";
 import { blockWords, FACT_MARKS, jobWords, liftLabel, osName } from "./appWords";
 import { jobLive, jobShare, type PlaceRow } from "./nativeApps";
 import { APP_PRESSES, pressKey } from "./useNativeApps";
@@ -135,6 +136,7 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
                     :disabled="going"
                     @click="presses.open(installed)"
                 />
+                <AppQuit v-if="installed.running && installed.stoppable === true && !going" :key="installed.key" :app="installed" />
                 <Button
                     v-if="installed.removable"
                     tier="quiet"

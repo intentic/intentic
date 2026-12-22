@@ -74,7 +74,7 @@ export const kindOfWindow = (xprop: string): "main" | "dialog" | "splash" => {
 };
 
 // A window gone already, or no xprop, reads as a dialog: answered only if nothing better came.
-const windowKind = async (display: string, id: string): Promise<"main" | "dialog" | "splash"> => {
+export const windowKind = async (display: string, id: string): Promise<"main" | "dialog" | "splash"> => {
     const read = await runCheck({
         argv: ["xprop", "-id", id, "_NET_WM_WINDOW_TYPE", "WM_TRANSIENT_FOR"],
         env: { ...process.env, DISPLAY: display },

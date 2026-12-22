@@ -6,6 +6,7 @@ import {
     type AppJobPhase,
     type AppListing,
     type AppMark,
+    type AppOpens,
     type AppPlace,
     type AppPlaceInfo,
     type AppsState,
@@ -88,6 +89,10 @@ export const dockOf = (state: AppsState, place: AppPlace): DockItem[] => {
         );
     return [...installed, ...coming];
 };
+
+// Where pressing an app opens it for this reader. A window on the screen of the computer the sandbox runs on is for
+// someone at that computer; anyone else has its Browsers tab.
+export const opensFor = (app: InstalledApp, atItsComputer: boolean): AppOpens => (app.opens === `screen` && !atItsComputer ? `browsers` : app.opens);
 
 // The places that have something in their dock, for the lanes: a computer with apps installed is a lane even when
 // nothing a repository declares runs there.

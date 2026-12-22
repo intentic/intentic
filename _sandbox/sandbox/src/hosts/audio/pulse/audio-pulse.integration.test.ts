@@ -51,7 +51,7 @@ test.skipIf(!tools.runs)(
         expect(spawnSync("mkfifo", ["-m", "0600", fifo]).status).toBe(0);
         // The host's end: read and write, so it never reads as ended, and never blocks.
         const host = openSync(fifo, constants.O_RDWR | constants.O_NONBLOCK);
-        const seams = pulseSeams(join(dir, "audio"), fifo);
+        const seams = pulseSeams(join(dir, "audio"), [fifo]);
         const audio = createAudioPulse({
             broker: { sources: async () => [], open: async () => { throw new Error("no source"); }, usePulse: () => undefined },
             seams,

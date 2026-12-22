@@ -494,8 +494,9 @@ flowchart LR
   shows a recorder, and let go about a second after the last one leaves. The default source is a null source, so a
   program that records "the microphone" never reaches a computer. A whole-workspace jail does not see the audio
   socket (`turn-sandbox.ts` binds a fixed list of `/run/intentic` paths).
-  (2026-12-07) The same server runs while the owner's Intentic OS screen plays this sandbox's sound, granted source or
-  not: the host makes a FIFO at `/run/intentic/screen/sound` (ic's `os/screen/sound.rs`), and `pulse/audio-pulse.ts`
+  (2026-12-07) The same server runs while the screen of the computer the sandbox is on plays its sound, granted source or
+  not: the host makes a FIFO at `/run/intentic/screen/sound` on Intentic OS (ic's `os/screen/sound.rs`) and at
+  `/run/intentic/screen-sound/sound` on a Windows PC (the engine's keeper), and `pulse/audio-pulse.ts`
   loads a `module-pipe-sink` on it, `intentic_screen`, raw s16le 48 kHz stereo on the system clock, so it drops what
   the FIFO cannot take rather than wait for the host. `module-suspend-on-idle` (1 s) comes with it, so an idle sink
   writes nothing and the host's stream ends. The folder is watched, with no timer, and a FIFO made anew gets the
@@ -1146,7 +1147,7 @@ flowchart LR
   machine agents (`sources/device-source.ts`), and each enabled extension declaring `contributes.appSources`, asked
   through the backend host's `POST /apps/<id>` door (`sources/extension-sources.ts`, `api.apps.serve`). A source that
   fails or is slow is named in `sources[].problem` with its last good answer standing, and the rest still draw; what a source says on another's behalf, or
-  for a place that is not there, is dropped. A press (install, install from a file, open, remove, cancel, lift, fix)
+  for a place that is not there, is dropped. A press (install, install from a file, open, stop, remove, cancel, lift, fix)
   goes to the source that offered what it names, and publishes the `apps` runtime domain; while any job has not ended,
   a read publishes it again 1.5 seconds later, so an open view follows the job.
 - A plugin connection is pinned like an extension: its install resolves the branch or tag it names to a full commit,
@@ -1328,10 +1329,13 @@ flowchart LR
   bus, the browsers' included, and which in a test started a second accessibility-bus launcher that took over the
   first's socket. A program started before the bus came up, such as one left on a desktop adopted from an older
   daemon, stays unreadable until it is started again.
-- On Intentic OS desktop edition, `on-screen <command>` can also show native Wayland apps on the owner's physical
-  screen through `/run/intentic/screen/wayland-0`, once the owner has allowed this sandbox to (System settings, Sandbox
-  windows). The host mounts its per-sandbox security-context directory read-only when creating or recreating a
-  runc container, and its screen service puts a socket there only while the owner allows it; Kata VMs cannot use
+- `on-screen <command>` can also show native Wayland apps on the physical screen of the computer the sandbox runs on,
+  through `/run/intentic/screen/wayland-0`. Two hosts put a socket there: a Windows PC running Intentic's engine
+  (2026-12-22; WSLg's Wayland folder, so the app is a Windows window; [_hosts](../../_hosts/README.md#sandbox-windows-on-a-windows-pc)
+  says what that shares), and Intentic OS desktop edition unless the owner denied this sandbox (System settings, Sandbox
+  windows). It is what the Apps view opens an app in by default, with a Browsers tab for the rest ([below](#the-apps-views-linux-apps-2026-12-21)).
+  On Intentic OS the host mounts its per-sandbox security-context directory read-only when creating or recreating a
+  runc container, and its screen service keeps a socket there until the owner denies it; Kata VMs cannot use
   the socket. The launcher unsets `DISPLAY` and `WAYLAND_SOCKET`, selects Wayland for GTK, Qt, SDL, Firefox and
   Electron, and gives the app a private writable `XDG_RUNTIME_DIR`. Missing sockets produce a plain explanation;
   it never falls back to another display. Desktop tool descriptions and responses offer this command only while a socket exists,
@@ -1346,6 +1350,10 @@ flowchart LR
   foreground. Rejected: one display per sandbox, which would belong to whichever app started it and be reclaimed with
   that app's process group or turn, taking other apps' windows with it. Without the pack `--x11` names the command
   that asks the owner for it (`environment propose xwayland --pack`).
+  (2026-12-22) On a Windows PC the GPU is `/dev/dxg` with Windows' own libraries beside it, there when the owner lent the
+  sandbox a GPU: `on-screen` then releases OpenGL's pins and names Mesa's `d3d12` driver, as `gpu-run` does. Vulkan keeps
+  its CPU pin, since Mesa has no hardware Vulkan driver for it in the image. WSLg speaks `xdg_wm_base` version 1, which
+  the `xwayland` pack's satellite is patched to accept.
   (2026-12-06) Such an app draws on the computer's GPU. The host passes a sandbox that may draw its render nodes
   (`/dev/dri/renderD*`) and a `/dev/shm` sized from its memory cap, where Docker's default is 64 MB; measured on z440
   on 2026-12-06, those two, not the socket, were what kept Chromium there from native frame times and key latency,
@@ -2374,6 +2382,15 @@ logic is tested with no apt, dpkg or display.
   the entries of the Windows apps extension. `running` comes from the process table.
 - **A `.deb` or `.AppImage` from the workspace** installs without a declaration. AppImages unpack under
   `/opt/intentic-appimages`, not `.intentic/`, so a rebuild drops them just as it drops a `.deb` installed from a file.
+- **Opening** (2026-12-22) starts the app in a window of its own on the screen of the computer the sandbox runs on
+  (`on-screen`, above) wherever that screen is there, and on the sandbox's desktop, for a Browsers tab, everywhere else.
+  A caller picks one with `where`: the editor says `desktop` for a reader who is not at that computer. An app that finds
+  no X display there is started again with one of its own, where the `xwayland` pack is in the image. One that ends with
+  an error in its first 15 seconds opens on the desktop from then on, and the dock says so on it.
+- **Quitting** (`POST /apps/stop`, `native-apps/quit.ts`, 2026-12-22) asks the app to close, as its window's close
+  button would: dialogs over it first, then its windows. It answers whether the app still runs and, where it asks
+  something back (unsaved work), the window it asks in. With `force` its processes are ended. The app is named by its key,
+  or by a window on the sandbox's desktop, which ends a program an agent started too. Closing a Browsers tab ends nothing.
 - **Opening on the sandbox desktop** waits up to 20 s for the app's main window. A splash screen or a first-run dialog
   is skipped where xprop can tell it from the main window.
 

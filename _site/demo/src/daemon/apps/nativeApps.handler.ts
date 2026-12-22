@@ -13,8 +13,8 @@ import type { Doors } from "../doors";
 import { pushRuntime } from "../runtimePush";
 import { DEMO_FITS, DEMO_LISTINGS, DEMO_PLACES, demoSources, WINDOWS_APPS } from "./appsCatalog";
 
-// THE APPS VIEW'S PROGRAMS WITH A WINDOW (GET /apps and its presses), for the demo. The sandbox has Firefox (running),
-// GIMP and LibreOffice; ada-pc has Discord (running), Figma, Notepad++ and 7-Zip. Install really moves: a job downloads
+// THE APPS VIEW'S PROGRAMS WITH A WINDOW (GET /apps and its presses), for the demo. The sandbox has Firefox and GIMP
+// (running; GIMP, on this computer's screen, has a picture nobody saved) and LibreOffice; ada-pc has Discord (running), Figma, Notepad++ and 7-Zip. Install really moves: a job downloads
 // in steps, sets up (a Wine prefix for a Windows build), installs, and lands in its place's dock, each step pushed on the
 // `apps` domain as the daemon pushes it. Everything mode adds an install that failed (ShareX in Wine) and a Steam game
 // whose install waits for a press in Steam's window.
@@ -38,13 +38,14 @@ const app = (key: string, place: string, listing: string, build: `linux` | `wind
     running: false,
     opens: place === SANDBOX_PLACE ? `browsers` : `device`,
     removable: true,
+    stoppable: place === SANDBOX_PLACE,
     ...more,
 });
 
 const installed: InstalledApp[] = [
     // In the base image: it runs, and only a rebuild without it takes it out.
     app(`debian:firefox-esr`, SANDBOX_PLACE, `firefox`, `linux`, { running: true, version: `128.6.0esr`, sizeBytes: 260 * MB, removable: false }),
-    app(`debian:gimp`, SANDBOX_PLACE, `gimp`, `linux`, { version: `3.0.4`, sizeBytes: 410 * MB }),
+    app(`debian:gimp`, SANDBOX_PLACE, `gimp`, `linux`, { running: true, opens: `screen`, version: `3.0.4`, sizeBytes: 410 * MB }),
     app(`debian:libreoffice`, SANDBOX_PLACE, `libreoffice`, `linux`, { version: `25.2.3`, sizeBytes: 690 * MB }),
     app(`device:ada-pc:Discord.Discord`, `device:ada-pc`, `discord`, `windows`, { running: true, version: `1.0.9175` }),
     app(`device:ada-pc:Figma.Figma`, `device:ada-pc`, `figma`, `windows`, { version: `125.1.5` }),
@@ -130,6 +131,7 @@ const land = (moving: AppJob): undefined => {
         running: false,
         opens: moving.place === SANDBOX_PLACE ? `browsers` : `device`,
         removable: true,
+        stoppable: moving.place === SANDBOX_PLACE,
     });
     return undefined;
 };
@@ -238,13 +240,25 @@ export const nativeAppsDoors = {
         }
         return begin(fresh({ op: `install`, place, source, name: file.slice(0, file.lastIndexOf(`.`)), mark: { color: `#64748B` }, progress: { done: 0, total: 30 * MB } }));
     },
-    open: ({ key }) => {
+    open: ({ key, where }) => {
         const opened = installedApp(key);
         opened.running = true;
         opened.problem = undefined;
         pushRuntime(`apps`);
         // The sandbox desktop's own windows are the demo's (desktop.ts): its app opens on the desktop as a whole.
-        return { opens: opened.opens };
+        return { opens: where === `desktop` && opened.opens === `screen` ? `browsers` : opened.opens };
+    },
+    // GIMP asks about its unsaved picture the first time, so the press that ends it outright is there to see.
+    stop: (input) => {
+        const stopped = `key` in input ? installedApp(input.key) : undefined;
+        if (stopped?.listing === `gimp` && input.force !== true) {
+            return { running: true };
+        }
+        if (stopped !== undefined) {
+            stopped.running = false;
+            pushRuntime(`apps`);
+        }
+        return { running: false };
     },
     remove: ({ key }) => {
         const removed = installedApp(key);

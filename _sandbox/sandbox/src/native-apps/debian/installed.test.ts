@@ -32,7 +32,7 @@ const inputs = (apps: readonly ReadApp[], extra: Partial<InstalledInputs> = {}):
     sinceBirth: new Set(),
     appImages: { apps: "/opt/intentic-appimages", entries: "/usr/local/share/applications" },
     running: () => false,
-    opens: "browsers",
+    opens: () => "browsers",
     problems: new Map(),
     ...extra,
 });
@@ -109,9 +109,9 @@ describe("installedApps", () => {
 
 describe("runsApp", () => {
     const processes = [
-        { pid: 10, group: 10, exe: "/usr/bin/python3.13", argv: ["/usr/bin/python3", "/usr/bin/calibre"] },
-        { pid: 20, group: 20, exe: "/opt/intentic-appimages/kdenlive/usr/bin/kdenlive", argv: ["kdenlive"] },
-        { pid: 30, group: 30, exe: "/usr/lib/gimp/3.0/gimp", argv: ["gimp"] },
+        { pid: 10, parent: 1, group: 10, exe: "/usr/bin/python3.13", argv: ["/usr/bin/python3", "/usr/bin/calibre"] },
+        { pid: 20, parent: 1, group: 20, exe: "/opt/intentic-appimages/kdenlive/usr/bin/kdenlive", argv: ["kdenlive"] },
+        { pid: 30, parent: 1, group: 30, exe: "/usr/lib/gimp/3.0/gimp", argv: ["gimp"] },
     ];
 
     test("finds an app by its program, a script's interpreter, its AppImage folder, or a group started here", () => {

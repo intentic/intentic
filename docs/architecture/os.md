@@ -172,14 +172,19 @@ system (a system bar over every sandbox, a Space per sandbox; the editor's `shel
 [os-image README](../../_hosts/os-image/README.md)), and since its users are everybody, not only developers, nothing on
 screen says sway, bootc or polkit (2026-10-16).
 
-A sandbox draws windows on the physical screen only once the owner lets it, and the compositor withholds every power
-that would let it read or drive anything else. Its windows wear an amber frame and its name and may not go fullscreen,
+A sandbox draws windows on the physical screen unless its owner turns that off (System settings, Sandbox windows), and
+the compositor withholds every power that would let it read or drive anything else. Until 2026-12-22 none could until its
+owner switched it on, so an app opened in a sandbox came up as a video of that sandbox's own desktop in a Browsers tab;
+the owner asked for the app's own window to be the default everywhere, and the video what is left where there is none. A
+Windows PC gets the same through WSLg, by the same mount at the same path ([_hosts](../../_hosts/README.md#sandbox-windows-on-a-windows-pc)),
+so nothing in a sandbox or the editor asks which of the two it is on. An ordinary sandbox's windows wear an amber frame and its name and may not go fullscreen,
 since that would hide both and let it imitate the system; the service that hands out the sockets serves none while it
 cannot enforce that.
 
 The owner's own browser and apps live in a sandbox too, and those rules made them strangers on their own screen. A
 sandbox the owner trusts (2026-12-07; System settings, Sandbox windows, or `ic os screen allow <slug> --trusted` at
-the machine) draws windows that behave as native ones: they open with the keyboard, may go fullscreen and wear a
+the machine) draws windows that behave as native ones, over whichever sandbox's Space is on screen, so a game from the
+pinned personal sandbox fills the screen while a work sandbox is the one open: they open with the keyboard, may go fullscreen and wear a
 hairline instead of the amber title. The compositor tells the two apart by the security context the service registers
 each sandbox's socket under, which no window can choose. Since the frame no longer proves which windows are the
 system's, Ctrl+Alt+Delete is the attention key: the compositor's, heard before any window, on the lock screen as well,
@@ -187,8 +192,8 @@ it takes every sandbox window out of fullscreen and brings back the bar and the 
 whose window has the keyboard. Only the owner grants trust: no agent's tool does, and the machine agent refuses a
 command that would.
 
-An app a sandbox shows there runs at native speed (2026-12-06): a sandbox its owner lets draw gets the machine's GPU
-render nodes when its container is created (one let draw later, at its next recreate), which draw but cannot set display
+An app a sandbox shows there runs at native speed (2026-12-06): a sandbox that may draw gets the machine's GPU
+render nodes when its container is created (one that was kept from drawing then, at its next recreate), which draw but cannot set display
 modes, and a `/dev/shm` sized from its memory cap. Measured on z440 on 2026-12-06, the socket boundary cost nothing (a
 Wayland round trip of 13–15 µs inside the compositor's container and out of it); without the GPU and with Docker's 64 MB
 `/dev/shm`, Chromium's p95 frame took 19–21 ms against 16.7 ms natively, a key reached the page in 4.6 ms against
@@ -325,7 +330,8 @@ that), it may open windows on this screen (the sandbox says whether it may), and
 (the trusted tier below: focused, fullscreen if they ask, no amber frame). The page cannot read the third, so it stays a
 step to take. The page that draws the bar can change none of them, so its one button opens System settings at Sandbox
 windows (`intentic://shell?open=device&card=screen`, the link it had as a card of This computer). There the pinned sandbox stands first, with one press, Make it
-work like my own apps, that turns on both. Until the sandbox may draw, its pinned apps are dimmed and a press on
+work like my own apps, that turns on both (since 2026-12-22 the second step is done unless the owner turned it off, so
+what is left is trust, which stays a person's press on the machine's own settings). While the sandbox may not draw, its pinned apps are dimmed and a press on
 one opens the setup. A start the sandbox refuses is reported as a notice with its reason: it may not draw yet, or the
 app ended as it started, in its own last words.
 

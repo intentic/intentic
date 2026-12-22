@@ -42,8 +42,8 @@ describe("processTable", () => {
             await symlink(`/proc/${process.pid}/fd/${held.fd}`, join(root, "12", "cmdline"));
 
             expect((await processTable(root)).toSorted((one, other) => one.pid - other.pid)).toEqual([
-                { pid: 10, group: 10, exe: "/usr/bin/app", argv: ["/usr/bin/app", "--flag"] },
-                { pid: 12, group: 12, exe: "/usr/bin/app", argv: [] },
+                { pid: 10, parent: 1, group: 10, exe: "/usr/bin/app", argv: ["/usr/bin/app", "--flag"] },
+                { pid: 12, parent: 1, group: 12, exe: "/usr/bin/app", argv: [] },
             ]);
         } finally {
             await held.close();

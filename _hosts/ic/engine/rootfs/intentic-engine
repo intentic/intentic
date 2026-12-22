@@ -270,6 +270,68 @@ stop_disk_watch() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
+# SOUND FROM SANDBOX WINDOWS (2026-12-22). A sandbox's apps draw on Windows through this distro's WSLg (ic's
+# src/engine/screen.rs mounts its Wayland folder), but its Pulse socket is never mounted: whoever reaches it records the
+# PC's microphone and stops anyone's stream. So a sandbox mixes its sound itself and writes plain samples into a FIFO of
+# its own, `$SOUND/<slug>/sound`, in a folder ic mounts read-only into it; here one player per sandbox reads it and plays
+# it to WSLg, as Intentic OS does (ic's src/os/screen/sound.rs). dockerd makes the folder as the container starts, which
+# is what the watch hears.
+# - One format, the sandbox's sink writes no other: 16-bit little-endian stereo at 48 kHz.
+# - A player runs only while there is sound: the read blocks until a sample comes, and after SOUND_IDLE seconds with none
+#   pacat ends, so an app that is silent keeps no stream open and the PC may sleep.
+# - pacat is Alpine's pulseaudio-utils, fetched on the first start that finds WSLg. Without it the windows are silent.
+# Run against rog's WSLg on 2026-12-22 (a container with /mnt/wslg): the stream came with the first sample, ended after
+# the idle and came again with the next.
+# ---------------------------------------------------------------------------------------------------------------------
+SOUND="$STATE/sound"
+SOUND_IDLE=5
+WSLG="${INTENTIC_ENGINE_WSLG:-/mnt/wslg}"
+
+play_sound() {
+  fifo="$1"
+  export SANDBOX="$2" PULSE_SERVER="unix:$WSLG/PulseServer"
+  while [ -p "$fifo" ]; do
+    # Opening waits for the sandbox to open its end; the first frames are what says there is something to play.
+    # allow(product-polling): no interval here: each turn blocks on the read until a sample comes, and the sleep is only the wait before a player that would not start is tried again.
+    while [ "$(head -c 192 | wc -c)" -eq 192 ]; do
+      # A player that will not start (WSLg on its way up) is not asked for again at once.
+      socat -u -T"$SOUND_IDLE" STDIN "SYSTEM:exec pacat --playback --raw --format=s16le --rate=48000 --channels=2 --latency-msec=60 --client-name=\"\$SANDBOX\" --stream-name=\"\$SANDBOX\"" \
+        2>/dev/null || sleep 5
+    done <"$fifo"
+  done
+}
+
+# A player for each sandbox's folder that has none yet: the FIFO is there once it has one.
+serve_sound() {
+  for folder in "$SOUND"/*; do
+    [ -d "$folder" ] || continue
+    [ -p "$folder/sound" ] && continue
+    mkfifo -m 600 "$folder/sound" 2>/dev/null || continue
+    play_sound "$folder/sound" "${folder##*/}" &
+  done
+}
+
+keep_sound() {
+  set +e
+  if ! command -v pacat >/dev/null 2>&1; then
+    apk add --no-cache pulseaudio-utils >>"$LOG" 2>&1
+    command -v pacat >/dev/null 2>&1 || { say "no pacat: sandbox windows open without sound"; return 0; }
+  fi
+  # The second look is for a folder made between the first and the watch being up.
+  { echo; (sleep 1; echo) & exec inotifyd - "$SOUND:n"; } | while read -r _; do serve_sound; done
+}
+
+start_sound() {
+  [ -d "$WSLG" ] || return 0
+  pid_alive "$STATE/sound.pid" intentic-engine && return 0
+  mkdir -p "$SOUND"
+  # A FIFO an earlier keeper's player is gone from would read as one that is served.
+  rm -f "$SOUND"/*/sound
+  keep_sound </dev/null >/dev/null 2>&1 9>&- &
+  echo "$!" >"$STATE/sound.pid"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
 # THE NVIDIA GPU (2026-10-28). A sandbox whose GPU switch is on runs with `--gpus=all`, and this engine had no NVIDIA
 # runtime, so ic's probe dropped the GPU ("this computer has no NVIDIA container runtime"; rog, RTX 5080, 2026-10-28).
 # WSL hands every distro the Windows driver: /dev/dxg and the user-mode libraries in /usr/lib/wsl/lib, nvidia-smi
@@ -620,6 +682,7 @@ isolated() {
   keep_forwards </dev/null >/dev/null 2>&1 9>&- &
   echo "$!" >"$STATE/forwarding.pid"
   start_disk_watch
+  start_sound
   say "dockerd in its own network namespace ($NS_NAME), API on 127.0.0.1:$PORT"
   # shellcheck disable=SC2086
   nsenter -n"$NS" dockerd $DOCKERD_ARGS --host-gateway-ip="$HOST_ALIAS" </dev/null >>"$LOG" 2>&1 9>&- &
@@ -655,6 +718,7 @@ shared() {
     || iptables -t nat -I PREROUTING 1 -d 127.0.0.0/8 -j RETURN 2>>"$LOG" || true
   echo shared >"$STATE/network"
   start_disk_watch
+  start_sound
   trap 'stop_disk_watch' EXIT
   # A child waited on, not exec'd: the keeper keeps the lock while dockerd runs, and dockerd's own children (containerd's
   # shims outlive it) do not inherit it.

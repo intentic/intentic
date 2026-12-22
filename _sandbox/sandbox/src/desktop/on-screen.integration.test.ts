@@ -29,7 +29,12 @@ mkdirSync(x11Sockets, { recursive: true });
 // Exercise the installed script with a real socket in a private fixture; never borrow a live host's screen, GPU or X.
 const installed = readFileSync(SCRIPT, "utf8").replaceAll("/run/intentic/screen/wayland-0", socket).replaceAll("/tmp/.X", `${xFiles}/.X`);
 writeFileSync(script, installed.replaceAll("/dev/dri/", `${dri}/`));
-writeFileSync(noGpuScript, installed.replaceAll("/dev/dri/", `${noDri}/`));
+writeFileSync(noGpuScript, installed.replaceAll("/dev/dri/", `${noDri}/`).replaceAll("/dev/dxg", join(noDri, "dxg")));
+// A Windows PC's GPU: no render node, /dev/dxg (/dev/null stands in for it) with Windows' libraries mounted beside it.
+const windowsScript = join(dir, "on-screen-windows");
+writeFileSync(windowsScript, installed.replaceAll("/dev/dri/", `${noDri}/`).replaceAll("/dev/dxg", "/dev/null"));
+const windowsLibraries = join(dir, "wsl-lib");
+mkdirSync(windowsLibraries);
 const gpuState = join(dir, "gpu-state");
 // GTK's bookmarks, which a browser's start writes: never the real home's.
 const config = join(dir, "config");
@@ -57,7 +62,7 @@ test("the owner's screen guidance is offered only for a socket, and notices when
     server = createServer();
     await new Promise<void>((resolve) => server?.listen(socket, resolve));
     expect(onScreenGuidance(socket)).toBe(
-        ` To show an app on the owner's own screen run \`on-screen <command>\` (\`on-screen --x11 <command>\` for one that speaks only X11); you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`,
+        ` When the owner asks to have an app on their own screen, run \`on-screen <command>\` (\`on-screen --x11 <command>\` for one that speaks only X11); you cannot see or screenshot it there, so check it on your own desktop first. ${ON_SCREEN_BROWSER}`,
     );
     expect(ON_SCREEN_BROWSER).toContain("`on-screen --devtools` prints its DevTools port");
     expect(await screenshotGuidance()).toContain(onScreenGuidance(socket));
@@ -159,6 +164,26 @@ test("without a render node, or while GPU work is paused, the app keeps the soft
     expect(unsafe.stderr).toContain("refusing --ignore-gpu-blocklist");
     // On the CPU the flag cannot hang the owner's GPU, so it is the app's business.
     expect(rendering(noGpuScript, {}, ["--ignore-gpu-blocklist"]).status).toBe(0);
+    await new Promise<void>((resolve) => server?.close(() => resolve()));
+    server = undefined;
+});
+
+test("on Windows the app draws through Mesa's D3D12 driver with Windows' libraries, and the CPU's Vulkan keeps its pin", async () => {
+    server = createServer();
+    await new Promise<void>((resolve) => server?.listen(socket, resolve));
+    const windows = { INTENTIC_GPU_LIBRARY_PATH: windowsLibraries };
+    const drawn = { ...NONE, GALLIUM_DRIVER: "d3d12", VK_DRIVER_FILES: LAVAPIPE, VK_ICD_FILENAMES: LAVAPIPE };
+    expect(rendering(windowsScript, windows)).toEqual({ status: 0, stderr: "", pins: drawn });
+    expect(rendering(windowsScript, { ...windows, GALLIUM_DRIVER: "zink" }).pins).toEqual({ ...drawn, GALLIUM_DRIVER: "zink" });
+    const libraries = spawnSync("sh", [windowsScript, process.execPath, "-e", "console.log(process.env.LD_LIBRARY_PATH)"], {
+        env: { ...process.env, INTENTIC_GPU_STATE: join(dir, "no-gpu-state"), LD_LIBRARY_PATH: "/project/lib", ...windows }, encoding: "utf8",
+    });
+    expect(libraries.stdout.trim()).toBe(`${windowsLibraries}:/project/lib`);
+    // The device without its libraries is a sandbox whose owner gave it no GPU; paused or unsafe is as anywhere else.
+    expect(rendering(windowsScript, { INTENTIC_GPU_LIBRARY_PATH: join(dir, "none") }).pins).toEqual(PINS);
+    writeFileSync(gpuState, "paused=the host reported a GPU reset at 12:00\n");
+    expect(rendering(windowsScript, { ...windows, INTENTIC_GPU_STATE: gpuState }).pins).toEqual(PINS);
+    expect(rendering(windowsScript, windows, ["--ignore-gpu-blocklist"]).status).toBe(64);
     await new Promise<void>((resolve) => server?.close(() => resolve()));
     server = undefined;
 });

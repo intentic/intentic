@@ -13,6 +13,8 @@ import {
     type AppOpened,
     type AppPlaceInfo,
     type AppSourceAnswerIn,
+    type AppStopKey,
+    type AppStopped,
     type ExtensionAppsAnswer,
     type ExtensionAppsAnswerIn,
     ExtensionAppsAnswerSchema,
@@ -36,6 +38,9 @@ export interface AppsHandlers {
     // Installs from a file in the workspace whose type the declaration's `files` names; absent: none of its types install.
     installFile?(input: AppInstallFile, context: AppsCallContext): AppJobIn | Promise<AppJobIn>;
     open(input: AppOpen, context: AppsCallContext): AppOpened | Promise<AppOpened>;
+    // Quits a running app, asking it to close unless `force`; answers whether it still runs. Pressed only on an app its
+    // state lists as `stoppable`; absent: it quits none.
+    stop?(input: AppStopKey, context: AppsCallContext): AppStopped | Promise<AppStopped>;
     remove(input: AppKeyInput, context: AppsCallContext): AppJobIn | Promise<AppJobIn>;
     cancel(input: AppJobInput, context: AppsCallContext): void | Promise<void>;
     // Asks for what a blocked fit's `lift` names (a package for the image, a capability); absent: the daemon asks itself.
@@ -75,6 +80,8 @@ const answered = async (handlers: AppsHandlers, request: ExtensionAppsRequest, c
             return handlers.installFile === undefined ? { error: "It installs nothing from a file." } : { job: await handlers.installFile(request.input, context) };
         case "open":
             return { opened: await handlers.open(request.input, context) };
+        case "stop":
+            return handlers.stop === undefined ? { error: "It quits no app itself: close its window." } : { stopped: await handlers.stop(request.input, context) };
         case "remove":
             return { job: await handlers.remove(request.input, context) };
         case "cancel":

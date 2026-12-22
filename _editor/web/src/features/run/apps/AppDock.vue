@@ -2,14 +2,15 @@
      one that runs, a greyed icon in a ring while it installs, a question mark while its installer asks something, a mark
      on one whose last open or install failed. Pressing one
      opens it (an install on its way opens its page instead); resting on one, or reaching it by keyboard, raises its peek:
-     how it runs here, where it opens, what it is doing now, and Open and Details. -->
+     how it runs here, where it opens and the other place it could, what it is doing now, and Open, Quit and Details. -->
 <script setup lang="ts">
 import type { AppPlaceInfo, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
-import { AnchoredOverlay, Button, Icon, ProgressRing, useHoverIntent } from "@intentic/ui";
+import { AnchoredOverlay, Button, Icon, ProgressRing, ui, useHoverIntent } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, shallowRef } from "vue";
 import AppMark from "./AppMark.vue";
 import { APPS_ROUTE } from "./appsRoute";
+import AppQuit from "./AppQuit.vue";
 import { installedHow, jobWords, opensWords } from "./appWords";
 import { type DockItem, jobLive, jobShare } from "./nativeApps";
 import { APP_PRESSES, pressKey } from "./useNativeApps";
@@ -36,6 +37,8 @@ const ringOf = (item: DockItem): number | undefined => {
 };
 // A computer that takes no press now keeps its icons, and they open nothing.
 const openable = (item: DockItem): boolean => item.app !== undefined && !pendingOf(item) && place?.block === undefined;
+
+const quittable = (item: DockItem): boolean => openable(item) && item.app?.running === true && item.app.stoppable === true;
 
 const press = (item: DockItem): void => {
     hover.hide();
@@ -92,14 +95,35 @@ const facts = computed(() => {
         if (item.problem !== undefined) {
             return item.problem;
         }
+        if (item.app !== undefined && presses.stillOpen(item.app)) {
+            return t(`run.apps.stillOpen`);
+        }
         return item.running ? t(`run.view.running`) : t(`run.apps.notRunning`);
     };
     return [
         ...(item.app === undefined ? [] : [{ label: t(`run.apps.build`), value: installedHow(state, item.app), danger: false }]),
-        ...(item.app === undefined ? [] : [{ label: t(`run.apps.opens`), value: opensWords(item.app.opens, place), danger: false }]),
+        ...(item.app === undefined ? [] : [{ label: t(`run.apps.opens`), value: opensWords(presses.opens(item.app), place), danger: false }]),
         { label: t(`run.apps.now`), value: now(), danger: item.problem !== undefined },
     ];
 });
+
+// The other place this app could open, where the sandbox may draw on the screen of the computer it runs on: a Browsers
+// tab (which an agent can use too), or that computer's screen for a reader this browser did not find there.
+const elsewhere = computed(() => {
+    const app = current.value?.app;
+    if (app === undefined || app.opens !== `screen`) {
+        return undefined;
+    }
+    return presses.opens(app) === `screen`
+        ? ({ app, where: `desktop`, label: t(`run.apps.openInTab`) } as const)
+        : ({ app, where: `screen`, label: t(`run.apps.openOnItsScreen`) } as const);
+});
+const openElsewhere = (): void => {
+    if (elsewhere.value !== undefined) {
+        presses.open(elsewhere.value.app, elsewhere.value.where);
+        hover.hide();
+    }
+};
 </script>
 
 <template>
@@ -143,7 +167,10 @@ const facts = computed(() => {
                         <dd class="break-words" :class="fact.danger ? `text-danger` : `text-content`">{{ fact.value }}</dd>
                     </template>
                 </dl>
-                <div v-if="openable(current) || current.listing !== undefined" class="flex gap-1.5">
+                <button v-if="elsewhere !== undefined && openable(current)" type="button" :class="ui.textButton({ tone: `quiet` })" @click="openElsewhere">
+                    {{ elsewhere.label }}
+                </button>
+                <div v-if="openable(current) || current.listing !== undefined" class="flex flex-wrap gap-1.5">
                     <Button
                         v-if="openable(current) && current.app !== undefined"
                         tier="boring"
@@ -152,6 +179,7 @@ const facts = computed(() => {
                         :loading="presses.pending(pressKey.open(current.app))"
                         @click="press(current)"
                     />
+                    <AppQuit v-if="quittable(current) && current.app !== undefined" :key="current.key" :app="current.app" />
                     <Button v-if="current.listing !== undefined" tier="quiet" size="small" :label="t(`run.apps.details`)" @click="details(current)" />
                 </div>
             </div>

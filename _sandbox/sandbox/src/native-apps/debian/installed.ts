@@ -51,7 +51,8 @@ export interface InstalledInputs {
     readonly appImages: AppImagePlaces;
     // Each key's running test, from the process table.
     readonly running: (app: { readonly key: string; readonly entry: DesktopEntry; readonly appImage: string | undefined }) => boolean;
-    readonly opens: AppOpens;
+    // Where a press opens each app now, by its key.
+    readonly opens: (key: string) => AppOpens;
     // Its last open's failure, by key.
     readonly problems: ReadonlyMap<string, string>;
 }
@@ -133,11 +134,12 @@ const heldOf = (inputs: InstalledInputs, { entry, file, text, icon }: ReadApp, m
         name,
         mark: markOf(matched?.listing, name, icon),
         running: inputs.running({ key, entry, appImage }),
-        opens: inputs.opens,
+        opens: inputs.opens(key),
         ...opt("version", facts?.version),
         ...opt("sizeBytes", facts?.sizeBytes),
         ...opt("problem", inputs.problems.get(key)),
         removable: removableOf(inputs, owner, appImage, matched?.listing.packages.debian),
+        stoppable: true,
     };
     return { app, entry, file, owner, listing: matched?.listing, appImage };
 };
@@ -162,15 +164,22 @@ export const installedApps = (inputs: InstalledInputs): HeldApp[] => {
     return held.toSorted((one, other) => one.app.name.localeCompare(other.app.name));
 };
 
-/** Whether one of these processes is the app: its program (or the script an interpreter runs), or a process in a group
- *  this source started it in, or anything run from its AppImage folder. Pure. */
-export const runsApp = (
-    processes: readonly ProcessInfo[],
-    app: { readonly program: string | undefined; readonly groups: ReadonlySet<number>; readonly folder: string | undefined },
-): boolean =>
-    processes.some(
+/** What an app's processes are known by: its program, its AppImage folder, and the groups this source started it in. */
+export interface AppProcessTest {
+    readonly program: string | undefined;
+    readonly groups: ReadonlySet<number>;
+    readonly folder: string | undefined;
+}
+
+/** The app's own processes among these: its program (or the script an interpreter runs), those in a group this source
+ *  started it in, and anything run from its AppImage folder. Pure. */
+export const appProcesses = (processes: readonly ProcessInfo[], app: AppProcessTest): ProcessInfo[] =>
+    processes.filter(
         (each) =>
             app.groups.has(each.group) ||
             (app.program !== undefined && (each.exe === app.program || each.argv[0] === app.program || each.argv[1] === app.program)) ||
             (app.folder !== undefined && each.exe !== undefined && under(app.folder, each.exe)),
     );
+
+/** Whether one of these processes is the app. Pure. */
+export const runsApp = (processes: readonly ProcessInfo[], app: AppProcessTest): boolean => appProcesses(processes, app).length > 0;

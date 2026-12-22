@@ -1,5 +1,5 @@
 import { access, constants, readdir, readFile, realpath } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { containerBornAtMs, dpkgInstallsSince } from "../../environment/drift.js";
 import { procFile, procLink } from "../../seams/session-processes.js";
@@ -86,6 +86,7 @@ export const packagesSinceBirth = async (): Promise<ReadonlySet<string>> => {
 
 export interface ProcessInfo {
     readonly pid: number;
+    readonly parent: number;
     // The process group it runs in: an app this source started leads its own.
     readonly group: number;
     // What it runs, resolved (/proc/<pid>/exe); undefined where it cannot be read.
@@ -94,10 +95,12 @@ export interface ProcessInfo {
 }
 
 // /proc/<pid>/stat's fields after the command, whose name may hold spaces and parentheses: state, ppid, pgrp, ...
-const groupOf = (stat: string): number | undefined => {
+const statOf = (stat: string): Pick<ProcessInfo, "parent" | "group"> | undefined => {
     const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const parent = Number(fields[1]);
     const group = Number(fields[2]);
-    return Number.isInteger(group) ? group : undefined;
+    // A zombie has ended, and only waits for its parent to hear of it.
+    return fields[0] !== "Z" && Number.isInteger(parent) && Number.isInteger(group) ? { parent, group } : undefined;
 };
 
 /** Every process this container runs now, as far as /proc lets it be read. */
@@ -107,16 +110,37 @@ export const processTable = async (procRoot = "/proc"): Promise<readonly Process
         pids.map(async (pid): Promise<ProcessInfo | undefined> => {
             // A process that ended since the listing, or while it is read, is simply not in the table: installs start and
             // end hundreds, so a table that failed over one would fail over and over while apt runs.
-            const group = groupOf(await procFile(join(procRoot, pid, "stat")));
-            if (group === undefined) {
+            const stat = statOf(await procFile(join(procRoot, pid, "stat")));
+            if (stat === undefined) {
                 return undefined;
             }
             const cmdline = await procFile(join(procRoot, pid, "cmdline"));
             const exe = await procLink(join(procRoot, pid, "exe"));
-            return { pid: Number(pid), group, exe, argv: cmdline.split("\0").filter((arg) => arg !== "") };
+            return { pid: Number(pid), ...stat, exe, argv: cmdline.split("\0").filter((arg) => arg !== "") };
         }),
     );
     return read.filter((entry) => entry !== undefined);
+};
+
+// What runs other programs. An entry that starts through one is known by the program it hands it, never by the runner:
+// every Python script in the sandbox would read as that app running, and quitting it would end them all.
+const RUNNERS = /^(?:env|nohup|setsid|sudo|pkexec|(?:ba|da|z)?sh|python[\d.]*|perl|ruby|node|bun|java|gjs|mono|wine\d*|flatpak|xvfb-run|gpu-run|on-screen)$/;
+
+/** The program a desktop entry's command is known by: its own, or the one its runner is handed, or undefined when only
+ *  the runner is named (`java -jar app.jar`, `sh -c "…"`), which is then known by the group it was started in. Pure. */
+export const knownProgram = (argv: readonly string[]): string | undefined => {
+    let rest = argv;
+    while (rest[0] !== undefined && RUNNERS.test(basename(rest[0]))) {
+        const runner = basename(rest[0]);
+        rest = rest.slice(1);
+        while (runner === "env" && rest[0]?.includes("=") === true) {
+            rest = rest.slice(1);
+        }
+        if (rest[0]?.startsWith("-") === true) {
+            return undefined;
+        }
+    }
+    return rest[0];
 };
 
 /** A command as a path: itself when absolute, else the first executable of that name on PATH, links resolved. */

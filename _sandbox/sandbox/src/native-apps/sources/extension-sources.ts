@@ -6,6 +6,7 @@ import {
     type AppLifted,
     type AppOpened,
     type AppSourceAnswer,
+    type AppStopped,
     type ExtensionAppsAnswer,
     ExtensionAppsAnswerSchema,
     type ExtensionAppsRequest,
@@ -103,6 +104,13 @@ const extensionSource = (services: Backend, installed: Pick<InstalledExtension, 
                 throw unexpected(label, "open");
             }
             return answer.opened;
+        },
+        stop: async (input): Promise<AppStopped> => {
+            const answer = await call({ op: "stop", input });
+            if (!("stopped" in answer)) {
+                throw unexpected(label, "stop");
+            }
+            return answer.stopped;
         },
         remove: (input) => job({ op: "remove", input }),
         cancel: async (input) => {

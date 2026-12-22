@@ -891,8 +891,11 @@ flowchart LR
   view's header.
   Programs with a window (Discord, GIMP, a Windows installer's app) live in the same view (`features/run/apps/`, one
   read: `nativeApps.state`, GET /apps, kept fresh by the daemon's `apps` push). With no repository picked, each lane
-  starts with its dock, the programs installed in that place; pressing one opens it, on the sandbox's desktop as a
-  Browsers tab. Get apps in the header puts the catalog in the lanes' place (`?get=apps`), every tile answering for the
+  starts with its dock, the programs installed in that place; pressing one opens it: in a window of its own when the
+  reader is at the computer the sandbox runs on and that computer can show one (Windows with Intentic's engine, Intentic
+  OS), else on the sandbox's desktop as a Browsers tab, which its peek offers either way (2026-12-22; `opensFor`,
+  `seenOnThisComputer`). A running one has Quit in its peek, on its page and in its Browsers tab's toolbar, which turns
+  into Force quit when the app stays open. Get apps in the header puts the catalog in the lanes' place (`?get=apps`), every tile answering for the
   place picked under "For", and an app's page in the catalog's place (`&app=<listing>`), one row per place with how it
   would run there and its one press: Install, Open, an install's progress, or a strip that waits on the reader (an
   installer's question, a failed install, a block one press lifts).

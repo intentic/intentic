@@ -1,7 +1,8 @@
 <!-- The sandbox's own desktop (the one the agent's `desktop` tools drive) as a Browsers tab, live, with a way to take it
      over: the whole display (`desktop://`), or one window on it (`app://`), cropped to that window and following it as
      it moves. No address bar or tabs of its own inside the picture, so every key and click the owner makes while driving
-     is the desktop's; who has the wheel is said in the Browsers toolbar while this tab is in front. -->
+     is the desktop's; who has the wheel is said in the Browsers toolbar while this tab is in front, beside the press
+     that quits the app a window is of (closing the tab leaves it running). -->
 <script setup lang="ts">
 import { CopyButton, Icon, StatusBadge, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -10,10 +11,13 @@ import { type DesktopStatus, useDesktopView } from "./useDesktopView";
 import type { DesktopPointerAction } from "./desktopInput";
 import { useDesktopQuery } from "./desktopQuery";
 import { desktopStateOf } from "./runnerDesktops";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useTier } from "../../client/sandbox/useTier";
 import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
 import { useBusySince, useLineWithElapsed } from "../../components/progress/useProgress";
+import { runOperation } from "../../workbench/operations/operations";
 
 const {
     window: windowId,
@@ -95,6 +99,36 @@ const { canShip } = useTier();
 const terminal = useTerminalPanel();
 const exportLine = computed(() => (state.value?.display === undefined ? undefined : `export DISPLAY=${state.value.display}`));
 
+/* ---- Quit the app this window is of ------------------------------------------------------------------------------ */
+
+// compat(daemon<1.469.0): POST /apps/stop (nativeApps.stop). An older daemon ends no app: the tab then has no Quit.
+const quittable = computed(() => windowId !== undefined && runner === undefined && supportsRoute(`nativeApps.stop`));
+const quitting = ref(false);
+// It was asked to close and is still there, so the press now ends it. A click into the picture takes that back: the app
+// asked something (unsaved work) and was answered.
+const stillOpen = ref(false);
+const quit = async (): Promise<void> => {
+    if (windowId === undefined || quitting.value) {
+        return;
+    }
+    const force = stillOpen.value;
+    quitting.value = true;
+    // Unwatched, so a refusal is said as a notice; an app that went shows it here, where its window was.
+    const started = await runOperation<{ readonly running: boolean }>(`workspace/desktop-quit/${windowId}`, {
+        what: t(`desktop.desktop.quitting`),
+        failed: t(`desktop.desktop.couldntQuit`),
+        quietWhen: () => true,
+        task: () => sandboxRpc.nativeApps.stop({ window: windowId, ...(force ? { force } : {}) }),
+    });
+    quitting.value = false;
+    stillOpen.value = started.kind !== `refused` && started.run.value?.running === true;
+};
+const quitWords = computed(() =>
+    stillOpen.value
+        ? { title: t(`desktop.desktop.forceQuit`), note: t(`desktop.desktop.forceQuitNote`) }
+        : { title: t(`desktop.desktop.quit`), note: t(`desktop.desktop.quitNote`) },
+);
+
 const toggle = async (): Promise<void> => {
     if (view.driving.value) {
         view.handBack();
@@ -117,6 +151,7 @@ const pointer = (action: DesktopPointerAction, event: PointerEvent): void => {
         return;
     }
     if (action === `down`) {
+        stillOpen.value = false;
         // No text selection, middle-click autoscroll or drag image of ours; the focus they would have moved is moved here.
         event.preventDefault();
         stageEl.value?.focus({ preventScroll: true });
@@ -161,6 +196,17 @@ defineExpose({ driving: view.driving, toggle, focus: () => stageEl.value?.focus(
         >
             <span v-if="view.driving.value" class="size-1.5 rounded-full bg-current"></span>
             {{ view.driving.value ? t(`desktop.desktop.handBack`) : t(`desktop.desktop.takeOver`) }}
+        </button>
+        <button
+            v-if="quittable"
+            type="button"
+            :class="ui.chip({}, `shrink-0 font-medium`, stillOpen ? `text-danger` : `text-content`)"
+            :disabled="quitting"
+            :aria-busy="quitting || undefined"
+            v-tooltip.bottom="quitWords"
+            @click="quit"
+        >
+            {{ quitWords.title }}
         </button>
     </Teleport>
 

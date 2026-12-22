@@ -8,6 +8,9 @@
 # the pack stays overlay-installable: `environment propose xwayland --pack`. No published profile includes it.
 # Mesa's EGL, GL and GBM are named so Xwayland's glamor draws on the GPU on-screen hands over, whatever pack is here.
 # bin/on-screen waits for satellite's "Connected to Xwayland on :N" line: a bump checks it still says that.
+# ONE LINE IS CHANGED (2026-12-22): satellite asks for xdg_wm_base 2 or newer and ends without it, and WSLg, the screen
+# on a Windows PC, offers version 1. Version 2 only added the `tiled` window states, which satellite does without: with
+# 1 accepted it runs on WSLg (rog, WSLg 1.0.79). The grep fails the build when a bump moves that line.
 ARG XWAYLAND_SATELLITE_VERSION=0.8.3
 ARG XWAYLAND_SATELLITE_SHA256=8b32873d7d740143ce9efa3cfb43c17d0176b89d2e8ffaa497db709f154fc478
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -26,6 +29,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     mkdir /tmp/xwayland-satellite; \
     tar -xzf /tmp/xwayland-satellite.tar.gz -C /tmp/xwayland-satellite --strip-components=1; \
     cd /tmp/xwayland-satellite; \
+    sed -i 's/bind::<XdgWmBase, _, _>(&qh, 2\.\.=6, ())/bind::<XdgWmBase, _, _>(\&qh, 1..=6, ())/' src/server/mod.rs; \
+    grep -qF 'bind::<XdgWmBase, _, _>(&qh, 1..=6, ())' src/server/mod.rs; \
     env -u RUSTC_WRAPPER CARGO_HOME=/var/cache/xwayland-satellite-cargo RUSTC=/usr/bin/rustc CARGO_TARGET_DIR=/tmp/xwayland-satellite/target \
         /usr/bin/cargo build --release --locked; \
     install -s -m 0755 target/release/xwayland-satellite /usr/local/bin/xwayland-satellite; \

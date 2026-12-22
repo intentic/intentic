@@ -427,15 +427,15 @@ fn shm_size(argv: &[String]) -> Option<String> {
     Some(format!("{}m", size >> 20))
 }
 
-/// The render nodes a sandbox's line gets: the machine's, only when its owner already lets it draw. The GPU is kernel
-/// driver surface a sandbox needs only to draw with, so one never let draw does not get it. Pure but for `nodes`.
+/// The render nodes a sandbox's line gets: the machine's, unless its owner denied it the screen. The GPU is kernel driver
+/// surface a sandbox needs only to draw with, so one that may not draw does not get it. Pure but for `nodes`.
 #[cfg(target_os = "linux")]
 fn gpu_for(
     slug: &str,
-    allowed: &std::collections::BTreeSet<String>,
+    grants: &super::screen::Grants,
     nodes: impl FnOnce() -> Vec<RenderNode>,
 ) -> Vec<RenderNode> {
-    if allowed.contains(slug) {
+    if grants.draws(slug) {
         nodes()
     } else {
         Vec::new()
@@ -464,9 +464,9 @@ fn screen_line(argv: &[String], directory: &Path, nodes: &[RenderNode]) -> Vec<S
     crate::sandbox::labels::into_run(argv, &flags)
 }
 
-/// On the desktop edition every sandbox's run line carries its screen folder, empty until its owner lets it draw
+/// On the desktop edition every sandbox's run line carries its screen folder, empty while its owner keeps it from drawing
 /// (screen.rs): a sandbox let draw later gets its socket within seconds, with no recreate. /dev/shm comes with the
-/// folder; the GPU only with the owner's leave to draw, read when the line is built, so a sandbox let draw after it was
+/// folder; the GPU only with the leave to draw, read when the line is built, so a sandbox let draw after it was
 /// created (or created before either existed) gets them at its next recreate.
 #[cfg(target_os = "linux")]
 fn screen_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
@@ -481,17 +481,15 @@ fn screen_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
         .find(|(name, _)| name == "runtime")
         .and_then(|(_, value)| value);
     if runtime.is_some_and(|runtime| !super::screen::shares_sockets(&runtime)) {
-        // Said only where the owner asked for windows: nobody else expects any.
-        if super::screen::allowed(paths).contains(&slug) {
+        // Said only where the owner asked for windows by name: nobody else expects any.
+        if super::screen::grants(paths).allowed.contains(&slug) {
             crate::ui::warn("This sandbox cannot show windows on this computer's screen: a Wayland socket cannot cross a Kata VM boundary (waypipe over vsock is not implemented).");
         }
         return argv;
     }
     match super::screen::prepare_directory(paths, &slug) {
         Ok(directory) => {
-            let nodes = gpu_for(&slug, &super::screen::allowed(paths), || {
-                render_nodes(paths)
-            });
+            let nodes = gpu_for(&slug, &super::screen::grants(paths), || render_nodes(paths));
             screen_line(&argv, &directory, &nodes)
         }
         Err(err) => {
@@ -1004,17 +1002,19 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn only_a_sandbox_its_owner_lets_draw_gets_the_gpu() {
+    fn a_sandbox_that_may_not_draw_gets_no_gpu() {
         let node = || {
             vec![RenderNode {
                 name: "renderD128".into(),
                 gid: 105,
             }]
         };
-        let allowed: std::collections::BTreeSet<String> = ["home".to_string()].into();
-        assert_eq!(gpu_for("home", &allowed, node), node());
-        assert_eq!(gpu_for("work", &allowed, node), Vec::new());
-        assert_eq!(gpu_for("home", &Default::default(), node), Vec::new());
+        let grants = super::super::screen::Grants {
+            denied: ["work".to_string()].into(),
+            ..Default::default()
+        };
+        assert_eq!(gpu_for("home", &grants, node), node());
+        assert_eq!(gpu_for("work", &grants, node), Vec::new());
     }
 
     #[cfg(target_os = "linux")]

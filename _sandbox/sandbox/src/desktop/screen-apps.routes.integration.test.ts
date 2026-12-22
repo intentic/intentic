@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { routeAccess } from "@intentic/sandbox-contract/protocol/route-meta";
 import { SANDBOX_ROUTES } from "@intentic/sandbox-contract";
 import { call } from "@orpc/server";
+import { waitFor } from "@intentic/testing/bun";
 import type { OrpcContext } from "../app-env.js";
 import { errorCode } from "../harness/route-client.testing.js";
 import { createScreenAppsRoutes } from "./screen-apps.routes.js";
@@ -36,10 +37,12 @@ const onScreen = join(dir, "on-screen");
 write(
     onScreen,
     `#!/bin/sh
-printf '%s\\n' "$$" "$@" > "${asked}"
+printf '%s\\n' "$$" "$@" > "${asked}.$$" && mv "${asked}.$$" "${asked}"
 case "$1" in
     */refused) echo "on-screen: refusing --ignore-gpu-blocklist: it overrides the browser's GPU safety list." >&2; exit 64 ;;
     */handed-over) exit 0 ;;
+    */x-only) echo "Error: cannot open display: " >&2; exit 1 ;;
+    */brief) sleep 0.6; exit 3 ;;
 esac
 # A browser already running on its profile takes the link as a new tab, and the process started for it ends at once.
 case "$2" in https://handed.example/*) exit 0 ;; esac
@@ -59,6 +62,10 @@ write(join(system, "applications/openbox.desktop"), entry("Name=Openbox\nExec=op
 write(join(system, "applications/gvim.desktop"), entry("Name=GVim\nTryExec=intentic-no-such-program\nExec=gvim -f %F"));
 write(join(system, "applications/refused.desktop"), entry("Name=Refused\nExec=/opt/refused"));
 write(join(system, "applications/handed-over.desktop"), entry("Name=Handed over\nExec=/opt/handed-over"));
+// Two more, in a directory of their own so the list above stays the launcher's.
+const more = join(dir, "more/share");
+write(join(more, "applications/x-only.desktop"), entry("Name=X only\nExec=/opt/x-only --now"));
+write(join(more, "applications/brief.desktop"), entry("Name=Brief\nExec=/opt/brief"));
 write(join(system, "applications/kde/viewer.desktop"), entry("Name=Viewer\nExec=/opt/viewer\nIcon=/opt/viewer/viewer.xpm"));
 // The user took Draw off their launcher, and the Flatpak brings a browser of its own.
 write(join(userData, "applications/draw.desktop"), entry("Name=Draw\nExec=/opt/draw/run\nHidden=true"));
@@ -125,7 +132,7 @@ test("only the owner reaches the launcher's routes, and no control token does", 
 test("lists the apps a launcher shows, each with its icon, the sandbox's own Chromium first, and whether it may draw", async () => {
     const off = await call(routes.screenApps, undefined, { context });
     expect(off.drawing).toBe(false);
-    expect(off.reason).toContain("the owner has not let it draw there (System settings, Sandbox windows)");
+    expect(off.reason).toContain("the owner not having turned it off there (on Intentic OS: System settings, Sandbox windows)");
     expect(off.apps).toEqual([
         { id: OWN_BROWSER_APP, name: "Chromium", note: "This sandbox's web browser", icon: pngUrl, drivable: true },
         { id: "big", name: "Big icon", note: null, icon: null, drivable: false },
@@ -187,6 +194,32 @@ test("an app that hands its window over and ends cleanly is a launch; one that e
     expect(await errorCode(refused)).toBe("BAD_GATEWAY");
 });
 
+test("an app that finds no X display is started again with one of its own, where this image has one to give", async () => {
+    await drawing(true);
+    await expect(launchScreenApp({ ...place, dataDirs: [more] }, "x-only")).rejects.toThrow("X only ended as it started: Error: cannot open display:");
+    expect(lastAsked().argv).toEqual(["/opt/x-only", "--now"]);
+    const bin = join(dir, "x11-bin");
+    for (const program of ["xwayland-satellite", "Xwayland"]) {
+        write(join(bin, program), "");
+        chmodSync(join(bin, program), 0o755);
+    }
+    const { group } = await launchScreenApp({ ...place, dataDirs: [more], path: bin }, "x-only");
+    // The first start left its own words there; this one's come when its shell gets to run.
+    await waitFor(() => expect(lastAsked().argv).toHaveLength(3));
+    const again = lastAsked();
+    started.push(again.pid);
+    expect(again.argv).toEqual(["--x11", "/opt/x-only", "--now"]);
+    expect(group).toBe(again.pid);
+});
+
+test("an app that ends after it started says so, and whether it failed", async () => {
+    await drawing(true);
+    const ended = Promise.withResolvers<[number, boolean]>();
+    const { group } = await launchScreenApp({ ...place, dataDirs: [more] }, "brief", { exited: (...said) => ended.resolve(said) });
+    expect(await ended.promise).toEqual([Number(group), true]);
+    expect(await launchScreenApp(place, "handed-over")).toEqual({ group: undefined });
+});
+
 test("a web link opens in a browser as its last argument; a running one takes it and the start ends cleanly", async () => {
     await drawing(true);
     const page = "https://example.com/a?q=$(id)&b='1'#top";
@@ -217,7 +250,7 @@ test("a web link handed to an app that is no browser, or one that is no http or 
         expect(await errorCode(call(routes.launchScreenApp, { id: OWN_BROWSER_APP, url }, { context }))).toBe("BAD_REQUEST");
     }
     // Past the route too: what becomes the browser's argument is checked where it is made.
-    await expect(launchScreenApp(place, OWN_BROWSER_APP, "--enable-unsafe-webgpu")).rejects.toThrow(ScreenAppRefusal);
+    await expect(launchScreenApp(place, OWN_BROWSER_APP, { url: "--enable-unsafe-webgpu" })).rejects.toThrow(ScreenAppRefusal);
     expect(existsSync(asked)).toBe(false);
 });
 

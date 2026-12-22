@@ -6,6 +6,7 @@ import type { ReadApp } from "./installed.js";
 import { createLinuxApps, type LinuxApps } from "./linux-apps.js";
 import type { LinuxAppsSystem } from "./linux-system.js";
 import type { OpenOptions } from "./open.js";
+import type { ProcessInfo } from "./system.js";
 
 const SANDBOX: readonly AppPlaceInfo[] = [{ place: "sandbox", label: "This sandbox", os: "linux", online: true }];
 
@@ -84,7 +85,9 @@ const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
         },
         openOnScreen: async (id) => {
             onScreen.push(id);
+            return { group: undefined };
         },
+        quit: { processes: async () => [], windows: async () => [], close: async () => undefined, signal: () => undefined },
         openLog: async () => "it printed this",
         declarations: {
             declared: async () => new Set(declared),
@@ -223,6 +226,88 @@ describe("createLinuxApps", () => {
         const drawing = createLinuxApps({ ...fake.system, drawing: async () => true }, CATALOG);
         expect(await drawing.open({ key: "debian:notes" })).toEqual({ opens: "screen" });
         expect(await refusal(source.open({ key: "debian:gone" }))).toStartWith("unknown:");
+    });
+
+    test("falls back to the desktop for an app that will not start on the owner's screen, and remembers it", async () => {
+        const tried: string[] = [];
+        const fake = fakeSystem({
+            drawing: async () => true,
+            openOnScreen: async (id) => {
+                tried.push(id);
+                throw new AppRefusal("failed", "Notes ended as it started: cannot open display");
+            },
+        });
+        fake.installed.set("notes", "Notes");
+        const source = apps(fake);
+        const notes = async () => (await source.state(SANDBOX)).installed.find((app) => app.key === "debian:notes");
+        expect(await notes()).toMatchObject({ opens: "screen", stoppable: true });
+        expect(await source.open({ key: "debian:notes" })).toEqual({ opens: "browsers", window: "0x01000007" });
+        expect(await notes()).toMatchObject({ opens: "browsers" });
+        expect((await notes())?.problem).toBeUndefined();
+        await source.open({ key: "debian:notes" });
+        expect(tried).toEqual(["notes"]);
+        // Asked for that screen by name, the refusal is the answer.
+        expect(await refusal(source.open({ key: "debian:notes", where: "screen" }))).toStartWith("failed:");
+    });
+
+    test("shows an app on the owner's screen running until it ends, and one that ends at once as one for the desktop", async () => {
+        let end: ((group: number, failed: boolean) => void) | undefined;
+        const table: ProcessInfo[] = [];
+        const fake = fakeSystem({
+            drawing: async () => true,
+            processes: async () => table,
+            openOnScreen: async (_, { exited }) => {
+                end = exited;
+                table.push({ pid: 71, parent: 1, group: 70, exe: "/usr/lib/notes/app", argv: ["app"] });
+                return { group: 70 };
+            },
+        });
+        fake.installed.set("notes", "Notes");
+        const source = apps(fake);
+        const notes = async () => (await source.state(SANDBOX)).installed.find((app) => app.key === "debian:notes");
+        await source.open({ key: "debian:notes" });
+        expect(await notes()).toMatchObject({ running: true, opens: "screen" });
+        table.length = 0;
+        end?.(70, false);
+        expect(await notes()).toMatchObject({ running: false, opens: "screen" });
+        await source.open({ key: "debian:notes" });
+        table.length = 0;
+        end?.(70, true);
+        expect(await notes()).toMatchObject({ running: false, opens: "browsers", problem: expect.stringContaining("It closed as it opened in its own window.") });
+    });
+
+    test("brings up an app that runs on the desktop there, though the sandbox draws on the owner's screen too", async () => {
+        const table: ProcessInfo[] = [{ pid: 80, parent: 1, group: 80, exe: "/usr/bin/notes", argv: ["/usr/bin/notes"] }];
+        const fake = fakeSystem({ drawing: async () => true, processes: async () => table });
+        const source = createLinuxApps({ ...fake.system, quit: { ...fake.system.quit, windows: async () => [{ id: "0x7", pid: 80, over: false }] } }, CATALOG);
+        fake.installed.set("notes", "Notes");
+        expect(await source.open({ key: "debian:notes" })).toMatchObject({ opens: "browsers" });
+        expect(fake.onScreen).toEqual([]);
+    });
+
+    test("quits an app by its own processes, with what they started", async () => {
+        const table: ProcessInfo[] = [
+            { pid: 80, parent: 1, group: 80, exe: "/usr/bin/notes", argv: ["/usr/bin/notes"] },
+            { pid: 81, parent: 80, group: 80, exe: "/usr/lib/helper", argv: ["helper"] },
+            { pid: 90, parent: 1, group: 90, exe: "/usr/bin/gimp", argv: ["gimp"] },
+        ];
+        const fake = fakeSystem();
+        const ended: number[] = [];
+        const quit = {
+            processes: async () => table,
+            windows: async () => [],
+            close: async () => undefined,
+            signal: (pid: number) => {
+                ended.push(pid);
+                table.splice(table.findIndex((each) => each.pid === pid), 1);
+            },
+        };
+        fake.installed.set("notes", "Notes");
+        const source = createLinuxApps({ ...fake.system, processes: async () => table, quit }, CATALOG);
+        expect(await source.stop({ key: "debian:notes" })).toEqual({ running: true });
+        expect(await source.stop({ key: "debian:notes", force: true })).toEqual({ running: false });
+        expect(ended).toEqual([80, 81]);
+        expect(await refusal(source.stop({ key: "debian:gone" }))).toStartWith("unknown:");
     });
 
     test("keeps a failed open as the app's problem, and hands it to an agent with what it printed", async () => {

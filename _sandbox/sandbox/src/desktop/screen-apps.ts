@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import { access, constants, mkdtemp, open, readdir, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
@@ -10,14 +11,14 @@ import { spawnAs } from "../workload/workload-class.js";
 import { drivableBrowser } from "./on-screen.js";
 
 /* THE APPS THIS SANDBOX CAN SHOW ON ITS OWNER'S SCREEN (2026-12-07), for Intentic OS's launcher (the editor's
-   shell/os/OsLauncher.vue): the `.desktop` entries installed here (@intentic/desktop-automation's desktop-entries.ts says which a launcher shows), each
+   shell/os/OsLauncher.vue) and the Apps view's Open (native-apps/debian/presses.ts): the `.desktop` entries installed here (@intentic/desktop-automation's desktop-entries.ts says which a launcher shows), each
    with its icon as a data: URL the editor draws as it stands, and the press that starts one through `on-screen`. The
    sandbox's own Chromium, which Playwright installs with no entry of its own, is offered beside them, since a browser
    the agent can drive (bin/on-screen) is the first thing an owner wants on the screen from a sandbox. */
 
 /** Where this sandbox's screen apps are read from and started with. A test hands in its own. */
 export interface ScreenAppsPlace {
-    /** The screen socket: there only while the owner lets this sandbox draw (on-screen.ts SCREEN_SOCKET). */
+    /** The screen socket: there only while this sandbox may draw (on-screen.ts SCREEN_SOCKET). */
     readonly socket: string;
     /** The data directories whose `applications/` and `icons/` are read, the first winning. */
     readonly dataDirs: readonly string[];
@@ -54,7 +55,7 @@ export const screenDrawing = async (socket: string): Promise<Pick<ScreenApps, "d
     return {
         drawing: false,
         reason:
-            "This sandbox can't show windows on this computer's screen now: the owner has not let it draw there (System settings, Sandbox windows), or this computer is not running Intentic OS's desktop edition with its screen session.",
+            "This sandbox can't show windows on this computer's screen now: that takes a sandbox running on Intentic OS's desktop edition, or on Windows through Intentic's own engine, and the owner not having turned it off there (on Intentic OS: System settings, Sandbox windows).",
     };
 };
 
@@ -267,30 +268,25 @@ const lastWords = (log: string): string =>
         .slice(-3)
         .join(" ");
 
-/**
- * Starts one of this sandbox's apps on the owner's screen through `on-screen`, in its own process group so it outlives
- * a daemon restart, as an app the owner opened should. Settles once it has kept running past the first moment, or ended
- * cleanly within it (a browser handing its window to the one already open); throws a ScreenAppRefusal otherwise.
- * With a url, a drivable browser opens that page: it is the last argument, after every flag on-screen adds, and a
- * Chromium already running on that profile takes it as a new tab while the process started for it ends at once with 0,
- * which is the clean hand-over above. Any other app is refused one.
- */
-export const launchScreenApp = async (place: ScreenAppsPlace, id: string, url?: string): Promise<void> => {
-    const drawing = await screenDrawing(place.socket);
-    if (!drawing.drawing) {
-        throw new ScreenAppRefusal("cannotDraw", drawing.reason ?? "");
-    }
-    const app = (await launchables(place)).find((entry) => entry.app.id === id);
-    if (app === undefined) {
-        throw new ScreenAppRefusal("unknown", `No app ${id} is installed in this sandbox.`);
-    }
-    if (url !== undefined && !app.app.drivable) {
-        throw new ScreenAppRefusal("notBrowser", `${app.app.name} doesn't open web pages: a link opens in this sandbox's browser.`);
-    }
-    // The route's schema has said so already; checked here too, since this becomes an argument the browser reads.
-    if (url !== undefined && !ScreenUrlSchema.safeParse(url).success) {
-        throw new ScreenAppRefusal("notBrowser", "Only an http or https link opens in this sandbox's browser.");
-    }
+export interface ScreenOpenOptions {
+    /** A web page for a drivable browser to open. */
+    readonly url?: string;
+    /** Told when an app that started ends, with whether it ended in failure. */
+    readonly exited?: (group: number, failed: boolean) => void;
+}
+
+/** What a start left running: its process group, or undefined when it ended cleanly at once. */
+export interface ScreenLaunched {
+    readonly group: number | undefined;
+}
+
+// One start through `on-screen`, watched for its first moment: how it ended within it (undefined: still running), and
+// what it had printed.
+const startOnScreen = async (
+    place: ScreenAppsPlace,
+    id: string,
+    args: readonly string[],
+): Promise<{ readonly child: ChildProcess; readonly ended: number | null | undefined; readonly said: () => Promise<string> }> => {
     // Kept after the start, for whoever wants to know why an app went away later (scratch-sweep.ts removes it in time). A
     // new directory each start: under a fixed name in /tmp, a link left there would have this truncate what it points at.
     const logPath = join(await mkdtemp(join(tmpdir(), `${SCREEN_APP_LOG_PREFIX}${id}-`)), "output.log");
@@ -298,7 +294,7 @@ export const launchScreenApp = async (place: ScreenAppsPlace, id: string, url?: 
     const log = await open(logPath, "wx", 0o600);
     const child = await (async () => {
         try {
-            return spawnAs({ class: "panel" }, place.onScreen, url === undefined ? [...app.argv] : [...app.argv, url], { detached: true, stdio: ["ignore", log.fd, log.fd] });
+            return spawnAs({ class: "panel" }, place.onScreen, [...args], { detached: true, stdio: ["ignore", log.fd, log.fd] });
         } finally {
             await log.close();
         }
@@ -314,10 +310,57 @@ export const launchScreenApp = async (place: ScreenAppsPlace, id: string, url?: 
             resolve(signal === null ? code : -1);
         });
     });
-    if (ended === undefined || ended === 0) {
-        child.unref();
-        return;
+    return { child, ended, said: async () => (await readTextIfExists(logPath)) ?? "" };
+};
+
+// A shell answers a signal its command ended by as 128 and up (a quit, `on-screen` being the shell): an end, no failure.
+const endedInFailure = (code: number | null): boolean => code !== null && code > 0 && code <= 128;
+
+// What an app that speaks only X11 says as it finds no X display ("cannot open display", Qt's xcb plugin, "Missing X
+// server or $DISPLAY"), and the two programs that give it one (`on-screen --x11`, the xwayland image pack).
+const WANTS_X11 = /\bdisplay\b|\bX ?server\b|\bxcb\b/i;
+const X11_PROGRAMS = ["xwayland-satellite", "Xwayland"] as const;
+
+/**
+ * Starts one of this sandbox's apps on the owner's screen through `on-screen`, in its own process group so it outlives
+ * a daemon restart, as an app the owner opened should. Settles once it has kept running past the first moment, or ended
+ * cleanly within it (a browser handing its window to the one already open); throws a ScreenAppRefusal otherwise. One
+ * that ends saying it found no X display is started again with one of its own, where this image can give it that.
+ * With a url, a drivable browser opens that page: it is the last argument, after every flag on-screen adds, and a
+ * Chromium already running on that profile takes it as a new tab while the process started for it ends at once with 0,
+ * which is the clean hand-over above. Any other app is refused one.
+ */
+export const launchScreenApp = async (place: ScreenAppsPlace, id: string, { url, exited }: ScreenOpenOptions = {}): Promise<ScreenLaunched> => {
+    const drawing = await screenDrawing(place.socket);
+    if (!drawing.drawing) {
+        throw new ScreenAppRefusal("cannotDraw", drawing.reason ?? "");
     }
-    const words = lastWords((await readTextIfExists(logPath)) ?? "");
-    throw new ScreenAppRefusal("failed", `${app.app.name} ended as it started${words === "" ? "." : `: ${words}`}`);
+    const app = (await launchables(place)).find((entry) => entry.app.id === id);
+    if (app === undefined) {
+        throw new ScreenAppRefusal("unknown", `No app ${id} is installed in this sandbox.`);
+    }
+    if (url !== undefined && !app.app.drivable) {
+        throw new ScreenAppRefusal("notBrowser", `${app.app.name} doesn't open web pages: a link opens in this sandbox's browser.`);
+    }
+    // The route's schema has said so already; checked here too, since this becomes an argument the browser reads.
+    if (url !== undefined && !ScreenUrlSchema.safeParse(url).success) {
+        throw new ScreenAppRefusal("notBrowser", "Only an http or https link opens in this sandbox's browser.");
+    }
+    const args = url === undefined ? [...app.argv] : [...app.argv, url];
+    let started = await startOnScreen(place, id, args);
+    const failed = (): boolean => started.ended !== undefined && started.ended !== 0;
+    if (failed() && WANTS_X11.test(await started.said()) && (await installedPrograms(X11_PROGRAMS, place.path)).size === X11_PROGRAMS.length) {
+        started = await startOnScreen(place, id, ["--x11", ...args]);
+    }
+    if (failed()) {
+        const words = lastWords(await started.said());
+        throw new ScreenAppRefusal("failed", `${app.app.name} ended as it started${words === "" ? "." : `: ${words}`}`);
+    }
+    const { child } = started;
+    const group = started.ended === undefined ? child.pid : undefined;
+    if (group !== undefined) {
+        child.once("exit", (code, signal) => exited?.(group, signal === null && endedInFailure(code)));
+        child.unref();
+    }
+    return { group };
 };

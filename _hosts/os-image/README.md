@@ -235,8 +235,8 @@ runtime dependency on libwayland. An X11-only app brings its own Xwayland: `on-s
 in the sandbox, built into the sandbox image's `xwayland` pack because Debian trixie has
 [no package of it](https://packages.debian.org/search?keywords=xwayland-satellite&searchon=names&suite=trixie&section=all).
 Satellite is one more Wayland client of the sandbox's socket, so the host needs no Xwayland for it and sway's own stays
-out of reach. Other apps need native Wayland toolkit support. Screen sockets are offered only to runc containers whose
-owner allowed them.
+out of reach. Other apps need native Wayland toolkit support. Screen sockets are offered only to runc containers, and
+to none its owner denied.
 
 A sandbox that may draw also gets the machine's render nodes (`/dev/dri/renderD*`, never the `card*` nodes that set
 display modes) and a `/dev/shm` sized from its memory cap, which `ic`'s run policy adds where it mounts the screen

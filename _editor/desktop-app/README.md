@@ -226,7 +226,7 @@ flowchart LR
   `sandbox_app_id` (the security context’s app id), then the slug’s `ic sandbox list --json` platform id. Unknown ids stay where they opened. Holding those
   windows to their rules (an ordinary sandbox's never fullscreen, closed once their sandbox may not draw) is `ic os screen serve`’s, which
   hands out the sockets; System settings’ Sandbox windows (`systemSettings/WindowsPane.vue`,
-  `shell/screen.rs`) is where the owner lets each sandbox draw, and every one is off until they do. Under one that may,
+  `shell/screen.rs`) is where the owner turns that off for one, and every sandbox may until they do (2026-12-22). Under one that may,
   a second switch (“Works like my own apps”, `ic os screen allow <slug> --trusted`) lets its windows open with the
   keyboard, go fullscreen and drop the amber title; only a local window can call it. Under every sandbox, whether it may
   draw or not, two more switches hand it this computer's devices (`ic os devices allow|deny <slug> --controllers|--kvm`,

@@ -1011,6 +1011,7 @@ fn stamped_run(slug: &str, here: &crate::sandbox::side::Side) -> Vec<String> {
     // The engine it runs on, which the daemon announces with its host (system/boot/announce.ts): how outages and setups
     // are told apart by engine on the platform's side. Its slug and the host hint folder beside it (engine::run_stamps).
     extra.extend(crate::engine::run_stamps(slug));
+    extra.extend(crate::engine::screen::mount_args(slug));
     extra
 }
 

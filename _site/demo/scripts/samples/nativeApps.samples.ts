@@ -8,6 +8,7 @@ export const nativeAppsSamples: GroupSamples<`nativeApps`> = () => ({
     install: { listing: `telegram`, place: `device:ada-pc`, source: `device`, build: `windows` },
     installFile: { place: `sandbox`, path: `${STATE_DIR}/records/artifacts/installers/demo/tool.deb` },
     open: { key: `debian:gimp` },
+    stop: { key: `debian:gimp` },
     remove: { key: `debian:gimp` },
     cancel: { id: `job-sharex`, source: `intentic.windows-apps` },
     lift: { source: `debian`, place: `sandbox`, lift: { kind: `capability`, what: `gpu` } },

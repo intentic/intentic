@@ -4,6 +4,8 @@ import type { Dock } from "./dock.js";
 import type { AppImagePlaces, ReadApp } from "./installed.js";
 import type { AppJobs } from "./jobs.js";
 import type { DesktopOpened, OpenOptions } from "./open.js";
+import type { ScreenLaunched, ScreenOpenOptions } from "../../desktop/screen-apps.js";
+import type { QuitPlace } from "../quit.js";
 import type { PackageFacts, ProcessInfo } from "./system.js";
 
 /* WHAT THE LINUX APPS SOURCE READS AND RUNS (2026-12-21), as one object: apt and dpkg, the desktop entries, the process
@@ -30,7 +32,9 @@ export interface LinuxAppsSystem {
     readonly drawing: () => Promise<boolean>;
     readonly openOnDesktop: (argv: readonly string[], options: OpenOptions) => Promise<DesktopOpened>;
     // Starts an installed app's entry on the owner's screen (screen-apps.ts launchScreenApp); refuses as AppRefusal.
-    readonly openOnScreen: (entryId: string) => Promise<void>;
+    readonly openOnScreen: (entryId: string, options: ScreenOpenOptions) => Promise<ScreenLaunched>;
+    // What a quit reads and does here (quit.ts).
+    readonly quit: QuitPlace;
     // The log the last desktop open of this app wrote, for a Fix press.
     readonly openLog: (name: string) => Promise<string>;
     readonly declarations: {

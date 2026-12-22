@@ -5,8 +5,9 @@ import { readInto } from "../reading";
 
 // SANDBOX WINDOWS (src-tauri/src/shell/screen.rs runs `ic os screen`), as System settings' section of that name changes
 // them (../../../systemSettings/WindowsPane.vue): which of this computer's sandboxes may open windows of their own on its
-// screen. Every one is off until the owner turns it on here; ic's screen service holds the rest (an amber frame and the
-// sandbox's name on every such window, never fullscreen, closed when turned off).
+// screen. Every one may until the owner turns it off here (2026-12-22; before that none could until it was turned on);
+// ic's screen service holds the rest (an amber frame and the sandbox's name on every such window, never fullscreen,
+// closed when turned off).
 // (2026-12-07) A sandbox the owner uses themselves, their everyday browser, can work like their own apps instead: its
 // windows open ready to type into, may fill the screen and have no amber frame, and Ctrl+Alt+Delete always brings back
 // the bar. Only the owner turns that on, here or at the machine; no agent's tool can.
@@ -14,7 +15,8 @@ import { readInto } from "../reading";
 // whole virtual machines at full speed (`ic os devices`). They are separate from drawing, reach a running sandbox when it
 // is next updated, and, like trust, only the owner grants them.
 // (2026-12-08) The sandbox the reader keeps in Intentic OS's dock comes first and says so: its apps open on whatever
-// Space is on screen. Until it may show windows and work like the owner's own apps, its row offers both in one press.
+// Space is on screen. Until it works like the owner's own apps, its row offers that in one press (and showing windows
+// with it, where that was turned off).
 
 export const screenStatus = ref<OsScreenStatus | undefined>(undefined);
 /** The sandbox whose switch is being changed: one at a time, and its switches hold still meanwhile. */

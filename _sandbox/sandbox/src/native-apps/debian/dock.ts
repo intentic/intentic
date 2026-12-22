@@ -1,22 +1,25 @@
+import type { AppOpens } from "@intentic/sandbox-contract/schemas/native-apps";
 import { AppRefusal } from "../source.js";
-import { installedApps, runsApp, type HeldApp } from "./installed.js";
+import { appProcesses, installedApps, runsApp, type AppProcessTest, type HeldApp } from "./installed.js";
 import type { CatalogApp } from "./linux-catalog.js";
 import type { LinuxAppsSystem } from "./linux-system.js";
-import type { ProcessInfo } from "./system.js";
+import { knownProgram, type ProcessInfo } from "./system.js";
 
 /* THE SANDBOX'S DOCK AS THE SOURCE KEEPS IT (2026-12-21): every installed app read fresh (installed.ts), what the
-   source remembers beside it (the process groups it started each app in, each app's last failed open), and the
-   `running` watch: a window opening or closing on the desktop reads the process table again, and the view hears of it
-   only when an app actually started or stopped. */
+   source remembers beside it (the process groups it started each app in and where, each app's last failed open, the
+   apps that would not start on the owner's screen), and the `running` watch: a window opening or closing on the desktop
+   reads the process table again, and the view hears of it only when an app actually started or stopped. An app on the
+   owner's screen has no window here, so its own process ending says it stopped. */
 
 // How long the dock's `running` waits after a window change before reading the process table.
 const WINDOWS_SETTLE_MS = 1_500;
 
-interface RunningTest {
+interface RunningTest extends Omit<AppProcessTest, "groups"> {
     readonly key: string;
-    readonly program: string | undefined;
-    readonly folder: string | undefined;
 }
+
+/** Where this source started an app: the sandbox's desktop, or the owner's screen. */
+export type LaunchPlace = "desktop" | "screen";
 
 export interface Dock {
     readonly read: () => Promise<HeldApp[]>;
@@ -28,10 +31,15 @@ export interface Dock {
     readonly watch: () => void;
     // Each app's last failed open, by key.
     readonly problems: Map<string, string>;
-    readonly launched: (key: string, group: number) => void;
+    readonly launched: (key: string, group: number, place: LaunchPlace) => void;
     readonly exited: (key: string, group: number) => void;
     // Whether the process with this pid is the app (a window an app already running opened).
     readonly ownsWindow: (key: string, pid: number | undefined) => Promise<boolean>;
+    // The app's own processes in this table, by pid: what a quit ends, with everything they started.
+    readonly pidsOf: (key: string, processes: readonly ProcessInfo[]) => readonly number[];
+    // Apps that would not start on the owner's screen (one that speaks only X11, without the xwayland pack): their next
+    // open goes to the sandbox desktop without trying again, for as long as this daemon runs.
+    readonly desktopOnly: Set<string>;
 }
 
 // Runs `recheck` once the desktop's windows have been still for WINDOWS_SETTLE_MS after a change.
@@ -50,15 +58,26 @@ const afterWindowsSettle = (onWindows: LinuxAppsSystem["onWindows"], recheck: ()
     });
 };
 
+// What an entry's command is known by in the process table, its links resolved.
+const programPath = async (system: LinuxAppsSystem, argv: readonly string[]): Promise<string | undefined> => {
+    const program = knownProgram(argv);
+    return program === undefined ? undefined : system.resolveProgram(program);
+};
+
 export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp[]): Dock => {
-    const launched = new Map<string, Set<number>>();
+    const launched = new Map<string, Map<number, LaunchPlace>>();
     const problems = new Map<string, string>();
+    const desktopOnly = new Set<string>();
     let lastRunning = new Set<string>();
     let lastTests: readonly RunningTest[] = [];
     let watching = false;
 
-    const runningOf = (processes: readonly ProcessInfo[], test: RunningTest): boolean =>
-        runsApp(processes, { program: test.program, folder: test.folder, groups: launched.get(test.key) ?? new Set() });
+    const testOf = (test: RunningTest): AppProcessTest => ({ program: test.program, folder: test.folder, groups: new Set(launched.get(test.key)?.keys()) });
+    const runningOf = (processes: readonly ProcessInfo[], test: RunningTest): boolean => runsApp(processes, testOf(test));
+    // Where a press opens it: the owner's screen while this sandbox draws there, but an app that will not start there, or
+    // that runs on the sandbox desktop already (a second copy would be handed to that one, or refused by it).
+    const opensOn = (drawing: boolean, key: string): AppOpens =>
+        drawing && !desktopOnly.has(key) && ![...(launched.get(key)?.values() ?? [])].includes("desktop") ? "screen" : "browsers";
 
     const read = async (): Promise<HeldApp[]> => {
         const apps = await system.entries();
@@ -70,7 +89,7 @@ export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp
             system.processes(),
             system.drawing(),
         ]);
-        const programs = new Map(await Promise.all(apps.map(async (app) => [app.entry.id, await system.resolveProgram(app.entry.argv[0] ?? "")] as const)));
+        const programs = new Map(await Promise.all(apps.map(async (app) => [app.entry.id, await programPath(system, app.entry.argv)] as const)));
         const tests: RunningTest[] = [];
         const held = installedApps({
             apps,
@@ -80,7 +99,7 @@ export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp
             declared,
             sinceBirth,
             appImages: system.appImages,
-            opens: drawing ? "screen" : "browsers",
+            opens: (key) => opensOn(drawing, key),
             problems,
             running: ({ key, entry, appImage }) => {
                 const test = { key, program: programs.get(entry.id), folder: appImage };
@@ -123,8 +142,9 @@ export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp
             }
         },
         problems,
-        launched: (key, group) => {
-            launched.set(key, new Set([...(launched.get(key) ?? []), group]));
+        desktopOnly,
+        launched: (key, group, place) => {
+            launched.set(key, new Map([...(launched.get(key) ?? []), [group, place]]));
         },
         exited: (key, group) => {
             launched.get(key)?.delete(group);
@@ -136,6 +156,10 @@ export const createDock = (system: LinuxAppsSystem, catalog: readonly CatalogApp
                 return false;
             }
             return runningOf((await system.processes()).filter((each) => each.pid === pid), test);
+        },
+        pidsOf: (key, processes) => {
+            const test = lastTests.find((each) => each.key === key);
+            return test === undefined ? [] : appProcesses(processes, testOf(test)).map((each) => each.pid);
         },
     };
 };

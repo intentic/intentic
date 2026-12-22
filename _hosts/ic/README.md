@@ -782,9 +782,15 @@ flowchart LR
   sandbox's processes, and a daemon outside its own `/daemon` cgroup.
 - The image owns its `docker run` flags. `ic` asks the image for its run command (`contract.rs`) instead of
   writing one, so a flag change ships with the image.
-- **Sandbox windows on Intentic OS desktop.** No sandbox may draw until the owner allows it (`ic os screen allow|deny
-  <slug>`, or System settings; `/var/lib/intentic-os/screen-allowed.json`). `ic os screen serve` runs inside
-  sway's session and registers one security-context-v1 listener per running runc sandbox the owner allowed
+- **Sandbox windows on a Windows PC (2026-12-22).** `engine/screen.rs` `mount_args` adds WSLg's Wayland folder at
+  `/run/intentic/screen`, read-only, and the sandbox's sound folder at `/run/intentic/screen-sound` to connect and recreate
+  run lines: on Windows with either engine, and in a WSL distro whose own Docker runs the sandbox. Nothing on other
+  systems, for a runner, or with `INTENTIC_SCREEN=off`. What it shares and why is in
+  [_hosts/README.md](../README.md#sandbox-windows-on-a-windows-pc).
+- **Sandbox windows on Intentic OS desktop.** Every sandbox may draw until its owner denies it (`ic os screen allow|deny
+  <slug>`, or System settings; `/var/lib/intentic-os/screen-allowed.json`; since 2026-12-22, before that none could until
+  allowed). `ic os screen serve` runs inside
+  sway's session and registers one security-context-v1 listener per running runc sandbox that may draw
   (`os/screen.rs`). It looks again when Docker reports a container made, started, stopped, removed or renamed (one
   `docker events` child), when the grants file or a served socket's folder changes (inotify), or when its watch on sway
   falls, never on a clock (until 2026-12-07 it looked every 3 s, two `docker` processes each time). It watches sway's window events through the shared [sway-ipc](sway-ipc) crate and holds every
@@ -796,7 +802,7 @@ flowchart LR
   allowed, trusted, socket, gpuMemory}], gpuMemory}` (the contract's `IntenticOsScreenStatusSchema`) and checks the service's live file
   lock, so stale files do not claim availability. **Trusted sandboxes (2026-12-07):** `ic os screen allow <slug>
   --trusted` adds the slug to `trusted` beside `allowed` in the same file (`Grants`; a file without `trusted` trusts
-  none, and `allowed()` still returns every slug that may draw, which is what the run policy's GPU follows). A trusted
+  none, and `Grants::draws` answers who may draw, which is what the run policy's GPU follows). A trusted
   sandbox's listener is registered under engine `dev.intentic.trusted-sandbox` (both engines live in sway-ipc, which
   the desktop app shares); the service leaves its windows' fullscreen alone, closes the trusted engine's windows once
   trust is withdrawn, and re-registers the socket when the tier changes. `allow` without `--trusted` puts a trusted
@@ -807,12 +813,12 @@ flowchart LR
   edition only, `os/policy.rs` creates `/run/user/1990/intentic/screen/<slug>` (0700, intentic) before Docker and
   mounts the directory read-only at `/run/intentic/screen` in connect, recreate and runner run lines, so allowing a
   sandbox later needs no recreate. The same lines get `--shm-size` of a quarter of the line's `--memory`, 1 to 4 GiB,
-  and, for a sandbox the owner already lets draw when the line is built, `--device` for each of the machine's render nodes
+  and, for a sandbox that may draw when the line is built, `--device` for each of the machine's render nodes
   (`/dev/dri/renderD*`, never `card*`) and `--group-add` for the group owning them (`screen_line`), because the GPU and `/dev/shm`, not the socket, were what kept apps
   there from native speed (measured on z440 on 2026-12-06, [_hosts/README.md](../README.md#sandbox-windows)); a
   sandbox created earlier, or let draw after it was created, gets them at its next recreate. The GPU is kernel driver
-  surface a sandbox needs only to draw, so one never let draw does not get it. Kata skips all of it (with a warning when the owner allowed
-  it) because a Unix socket cannot cross the VM boundary; `screen::shares_sockets` is the one answer the policy and the
+  surface a sandbox needs only to draw, so one that is denied does not get it. Kata skips all of it (with a warning when the owner allowed
+  it by name) because a Unix socket cannot cross the VM boundary; `screen::shares_sockets` is the one answer the policy and the
   service both use. No sound socket is served: PipeWire 1.6 cannot make one playback-only against a hostile client
   ([os.md](../../docs/architecture/os.md#not-done-yet)). Windows
   and macOS compile without the Linux-only Wayland dependencies. See the [OS image's protocol restrictions](../../_hosts/os-image/README.md#sandbox-window-boundary).

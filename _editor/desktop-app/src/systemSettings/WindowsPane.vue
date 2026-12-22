@@ -18,7 +18,7 @@ import { docked } from "../device/roster";
 import SettingFailure from "./SettingFailure.vue";
 
 // SANDBOX WINDOWS (sandboxWindows.ts): a switch for each of this computer's sandboxes that lets it open windows of its own
-// on this screen, off until the owner turns it on. What else one may have stands in its drawer: its windows working like
+// on this screen, on until the owner turns it off. What else one may have stands in its drawer: its windows working like
 // the owner's own apps, this computer's game controllers, and virtual machines. What is granted is said on the closed row,
 // so nothing that is on is ever out of sight. The one in the bar's dock comes first, open, with both of its steps in one
 // press until its windows work like the owner's own.

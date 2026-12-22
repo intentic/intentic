@@ -15,6 +15,8 @@ import type {
     AppPlaceInfo,
     AppSourceAnswer,
     AppSourceId,
+    AppStopKey,
+    AppStopped,
 } from "@intentic/sandbox-contract/schemas/native-apps";
 
 // ONE SOURCE OF NATIVE APPS (schemas/native-apps.ts): the daemon's own Linux apps (`debian`), the owner's computers
@@ -38,6 +40,9 @@ export interface AppSource {
     install(input: AppInstall): Promise<AppJob>;
     installFile?(input: AppInstallFile): Promise<AppJob>;
     open(input: AppOpen): Promise<AppOpened>;
+    // Quits a running app: asks it to close, or with `force` ends it. Absent: the source quits none, and lists none as
+    // `stoppable`.
+    stop?(input: AppStopKey): Promise<AppStopped>;
     remove(input: AppKeyInput): Promise<AppJob>;
     cancel(input: AppJobInput): Promise<void>;
     lift?(input: AppLiftInput): Promise<AppLifted>;

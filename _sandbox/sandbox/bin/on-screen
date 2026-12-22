@@ -1,6 +1,8 @@
 #!/bin/sh
-# The absolute Wayland path reaches only the host's security-context listener. Never inherit an X display or try
-# sway's unrestricted socket when it is missing. A private runtime directory also works for non-root app processes.
+# The absolute Wayland path reaches only what the host lent this sandbox: Intentic OS's security-context listener, or on
+# a Windows PC WSLg's Wayland folder, which Intentic's engine mounts at the same path (ic's engine/screen.rs, 2026-12-22).
+# Never inherit an X display or try sway's unrestricted socket when it is missing. A private runtime directory also works
+# for non-root app processes.
 set -eu
 
 # The browser profiles of the sandbox, persisted with its workspace (browser/sessions/session-store.ts); a browser this
@@ -13,7 +15,8 @@ if [ "$#" -eq 0 ] || [ "$1" = "--help" ]; then
     echo "       on-screen --x11 <command> [args...] — the same for an app that speaks only X11 (the xwayland image"
     echo "       pack): it gets an X display of its own, which ends with the command, so run the app in the foreground."
     echo "Check the app on your own desktop first: you cannot see or screenshot it on the owner's screen."
-    echo "It draws on this computer's GPU when the sandbox has the render node; Vulkan needs the vulkan image pack."
+    echo "On Windows it is a Windows window like any other, drawn through WSLg."
+    echo "It draws on this computer's GPU when the sandbox has one; Vulkan needs the vulkan image pack."
     echo "A Chromium-family browser (on-screen chromium, google-chrome, brave, microsoft-edge) gets a profile of its own and a"
     echo "DevTools port on this sandbox's loopback: on-screen --devtools prints it, and the web tools' browser_connect drives"
     echo "that window, the one the owner sees, on the sites the owner allows agents in Intentic (Sandbox > Access > Allowed,"
@@ -59,7 +62,7 @@ if [ "$1" = "--x11" ]; then
     x11=1
 fi
 if [ ! -S /run/intentic/screen/wayland-0 ]; then
-    echo "This sandbox can't show windows on this computer's screen: its screen socket is unavailable. This needs Intentic OS desktop edition with its screen session running, and the owner letting this sandbox show windows (System settings, Sandbox windows); Kata VMs cannot use it." >&2
+    echo "This sandbox can't show windows on this computer's screen: its screen socket is unavailable. This needs a sandbox running on Intentic OS desktop edition with its screen session running, or on Windows through Intentic's own engine, and one made or updated since that came; the owner may also have turned it off (on Intentic OS: System settings, Sandbox windows). Kata VMs cannot use it." >&2
     exit 1
 fi
 if [ -n "$x11" ] && { ! command -v xwayland-satellite >/dev/null 2>&1 || ! command -v Xwayland >/dev/null 2>&1; }; then
@@ -76,6 +79,9 @@ fi
 # Vulkan the same way (2026-12-07): with the vulkan image pack the sandbox pins Vulkan's loader to lavapipe, and with
 # that pin off the loader finds every driver in the image, so the app (and an app's Vulkan translation layers) picks
 # the real GPU's RADV, ANV or NVK over the CPU. Without the pack there is no Vulkan driver and nothing to release.
+# ON WINDOWS (2026-12-22) the GPU is /dev/dxg with Windows' own libraries mounted beside it, and Mesa draws on it through
+# D3D12: naming that driver is what bin/gpu-run does too. Checked on rog: a Wayland EGL app went from llvmpipe to
+# "D3D12 (Intel(R) Graphics)". There is no Vulkan driver for it here, so the CPU's keeps its pin.
 gpu=""
 for node in /dev/dri/renderD*; do
     if [ -c "$node" ] && [ -r "$node" ] && [ -w "$node" ]; then
@@ -83,6 +89,12 @@ for node in /dev/dri/renderD*; do
         break
     fi
 done
+windows_gpu="${INTENTIC_GPU_LIBRARY_PATH:-/usr/lib/wsl/lib}"
+through_windows=""
+if [ -z "$gpu" ] && [ -c /dev/dxg ] && [ -r /dev/dxg ] && [ -w /dev/dxg ] && [ -d "$windows_gpu" ]; then
+    gpu=/dev/dxg
+    through_windows=1
+fi
 gpu_state="${INTENTIC_GPU_STATE:-/run/intentic/gpu-state}"
 if [ -n "$gpu" ] && [ -r "$gpu_state" ]; then
     paused=$(sed -n 's/^paused=//p' "$gpu_state" | head -n 1)
@@ -109,15 +121,21 @@ if [ -n "$gpu" ]; then
     }
     release_pin LIBGL_ALWAYS_SOFTWARE 1
     release_pin GALLIUM_DRIVER llvmpipe
-    release_pin VK_DRIVER_FILES '*/lvp_icd*'
-    release_pin VK_ICD_FILENAMES '*/lvp_icd*'
+    if [ -n "$through_windows" ]; then
+        export GALLIUM_DRIVER="${GALLIUM_DRIVER:-d3d12}"
+        export LD_LIBRARY_PATH="$windows_gpu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    else
+        release_pin VK_DRIVER_FILES '*/lvp_icd*'
+        release_pin VK_ICD_FILENAMES '*/lvp_icd*'
+    fi
     unset INTENTIC_SOFTWARE_RENDERING
 fi
 
 # SOUND (2026-12-07). While the owner's screen plays this sandbox's sound, the host makes a FIFO in the screen folder
-# (ic's os/screen/sound.rs) and the sandbox's own PulseAudio writes its screen sink into it (src/hosts/audio/
-# pulse/audio-pulse.ts). Apps shown here play to that sink; the rest of the sandbox keeps the server's discarding default.
-if [ -p /run/intentic/screen/sound ] && [ -S /run/intentic/audio/pulse.sock ]; then
+# (ic's os/screen/sound.rs), or on Windows in a folder of its own (WSLg's is shared by every sandbox), and the sandbox's
+# own PulseAudio writes its screen sink into it (src/hosts/audio/pulse/audio-pulse.ts). Apps shown here play to that sink;
+# the rest of the sandbox keeps the server's discarding default.
+if { [ -p /run/intentic/screen/sound ] || [ -p /run/intentic/screen-sound/sound ]; } && [ -S /run/intentic/audio/pulse.sock ]; then
     export PULSE_SERVER=unix:/run/intentic/audio/pulse.sock PULSE_SINK=intentic_screen
 fi
 
@@ -288,7 +306,8 @@ unset DISPLAY WAYLAND_SOCKET
 # ordinary Wayland client of this sandbox's screen socket and of nothing else: its WAYLAND_DISPLAY is that absolute
 # path, with no DISPLAY or WAYLAND_SOCKET inherited, and Xwayland reaches only satellite's own socket, in a private
 # runtime directory. So every X window of the app reaches sway through that one client, which carries the sandbox's
-# security context: amber frame, the sandbox's Space, and only the protocols sway allows a sandbox. Nothing here
+# security context: amber frame, the sandbox's Space, and only the protocols sway allows a sandbox (on Windows
+# the client is one of WSLg's, and the pack's satellite is patched for the older window protocol WSLg speaks). Nothing here
 # touches sway's unrestricted socket or its own Xwayland. The app gets the display and no Wayland socket, with the GPU
 # released as above, which Xwayland's glamor draws on too.
 # ONE DISPLAY PER APP, ending with it. A display shared by the sandbox's apps would belong to whichever app started it,

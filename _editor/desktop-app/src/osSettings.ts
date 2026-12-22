@@ -39,8 +39,8 @@ export const osLockSetPin = (pin: string): Promise<OsLockStatus> => invoke(`os_l
 export const osLockOff = (): Promise<OsLockStatus> => invoke(`os_lock_off`);
 export const osLockIdle = (minutes: number): Promise<OsLockStatus> => invoke(`os_lock_idle`, { minutes });
 
-/** Which sandboxes may show windows on this screen (src-tauri/src/shell/screen.rs), none until allowed: for each, whether
- * its owner lets it draw, whether its windows work like the owner's own apps (`trusted`, absent from an older ic), whether
+/** Which sandboxes may show windows on this screen (src-tauri/src/shell/screen.rs), every one unless denied: for each, whether
+ * it may draw, whether its windows work like the owner's own apps (`trusted`, absent from an older ic), whether
  * it has this computer's game controllers or virtual machines (`controllers`, `kvm`, absent from an older ic), and
  * whether it has a live socket to draw through right now (running, allowed, and the screen service up). */
 export type OsScreenStatus = IntenticOsScreenStatus;

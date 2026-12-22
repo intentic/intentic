@@ -81,9 +81,9 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os record` | Writes which sandboxes run now to `/var/lib/intentic-os/expected-running.json` | docker |
 | `ic os health [--wait <s>]` | The boot's health verdict; exit 0 when healthy (greenboot calls it). Also keeps the newest kernel crash record for `status` (see Kernel crashes) | docker; root to read crash records |
 | `ic os pair` | Takes a setup code on the server console, then runs `ic sandbox connect` | docker |
-| `ic os screen serve` | Desktop sway session: serves restricted, labelled Wayland sockets for the running sandboxes the owner allowed, and holds their windows to the rules | intentic + docker |
+| `ic os screen serve` | Desktop sway session: serves restricted, labelled Wayland sockets for the running sandboxes the owner has not denied, and holds their windows to the rules | intentic + docker |
 | `ic os screen status --json` | `{"available":bool,"reason":string\|null,"sandboxes":[{"slug","allowed":bool,"trusted":bool,"controllers":bool,"kvm":bool,"socket":bool,"gpuMemory":[{"region","max","used"}]\|null}],"gpuMemory":{"available","reason","regions":[{"region","capacity","reserve","used"}]}}` (bytes; see Sandbox windows); exit 4 on the server edition | no |
-| `ic os screen allow <slug> [--trusted]` / `deny <slug>` | Let a sandbox show windows on the screen, in the amber frame or (`--trusted`) as the owner's own apps, or stop it (closing any it has open); none may until allowed. `--trusted` is refused from a command an agent started | no |
+| `ic os screen allow <slug> [--trusted]` / `deny <slug>` | Let a sandbox show windows on the screen, in the amber frame or (`--trusted`) as the owner's own apps, or stop it (closing any it has open); every one may until denied. `--trusted` is refused from a command an agent started | no |
 | `ic os devices status [--json]` | `{"controllers":{"available","reason"},"kvm":{"available","reason"},"sandboxes":[{"slug","controllers":bool,"kvm":bool}]}`; either edition | docker |
 | `ic os devices allow <slug> [--controllers] [--kvm]` / `deny <slug> [--controllers] [--kvm]` | Grant a sandbox the game controllers plugged in or the processor's hardware virtualization, from its next recreate on, or take it away (both, without a flag). `allow` is refused from a command an agent started | no |
 | `ic os devices serve` | Keeps the folder of every sandbox granted controllers holding a device file for each gamepad and joystick plugged in, and takes back what it may no longer hold; on the desktop edition it also keeps the screen's share of graphics memory (intentic-input.service) | root |
@@ -283,19 +283,22 @@ Defaults ship in `/usr/lib/intentic-os/os.json`; the owner's own values in `/etc
 
 #### Sandbox windows
 
-On the desktop edition, the sway session keeps `ic os screen serve` running. No sandbox may draw until the owner
-allows it, in System settings, Sandbox windows, or with `ic os screen allow <slug>`; the list is
-`/var/lib/intentic-os/screen-allowed.json`. Each running runc sandbox the owner allowed gets its own
+On the desktop edition, the sway session keeps `ic os screen serve` running. Every sandbox may draw until the owner turns
+it off, in System settings, Sandbox windows, or with `ic os screen deny <slug>` (2026-12-22; before that none could until
+allowed). The list is `/var/lib/intentic-os/screen-allowed.json`: `denied` decides, `allowed` keeps those let draw by name
+for an `ic` from before the default, which lets only them, and a file that cannot be read lets none draw, since whom it
+denied is not known. An older file names nobody denied, so a sandbox its owner had switched off before may draw again
+until it is turned off once more. Each running runc sandbox that may draw gets its own
 security-context-v1 listener at `/run/user/1990/intentic/screen/<slug>/wayland-0`, under directories owned by
 `intentic` with mode 0700. The host policy mounts every sandbox's **directory** read-only at `/run/intentic/screen`
-when Docker starts the container: empty until its sandbox is allowed, so allowing or denying one takes effect within
+when Docker starts the container: empty while its sandbox may not draw, so allowing or denying one takes effect within
 seconds without a recreate, a sway restart can replace the socket without replacing the container, and a sandbox can
 never write into the session's runtime folder. Server editions and other operating systems receive no mount. Kata
 containers receive no mount (and a warning, if their owner allowed them): Unix sockets cannot cross their VM
 boundary; waypipe over vsock is future work.
 
-The same run line carries what an app on the screen needs to run at native speed (2026-12-06), for a sandbox the owner
-already lets draw when the line is built (one let draw later gets it at its next recreate): every DRM render node
+The same run line carries what an app on the screen needs to run at native speed (2026-12-06), for a sandbox that may
+draw when the line is built (one let draw later gets it at its next recreate): every DRM render node
 of the machine (`/dev/dri/renderD*`; never the `card*` nodes, which can set display modes), `--group-add` for the
 group that owns them, and a `/dev/shm` of a quarter of the sandbox's memory cap, 1 to 4 GiB, where Docker gives
 64 MB (shm pages count toward the cap either way). Measured on z440 on 2026-12-06 (Debian 13, Quadro P2000 on nouveau,
@@ -395,12 +398,35 @@ the screen's launcher, and `system.launchScreenApp` starts one through `on-scree
 error, never a reason to expose the unrestricted display. The [image README](os-image/README.md#sandbox-window-boundary)
 lists the protocols sway withholds and the remaining limits.
 
+#### Sandbox windows on a Windows PC
+
+A sandbox on Intentic's own engine opens windows on the PC's screen the same way (2026-12-22). Its containers run in a
+WSL distro, where WSLg already puts a Wayland compositor whose every window is a Windows window: `ic` mounts that
+compositor's folder read-only at `/run/intentic/screen` in connect and recreate run lines ([engine/screen.rs](ic/src/engine/screen.rs)),
+the path Intentic OS mounts, so `on-screen`, the daemon and the editor find it with nothing Windows-specific in them.
+Runners get no mount. `INTENTIC_SCREEN=off` in `ic`'s environment leaves it out. A sandbox made earlier gets it at its
+next recreate.
+
+- **Only the Wayland folder.** WSLg's X display would let one sandbox read another's windows and keys, and its sound
+  server is an anonymous one that also serves the PC's microphone, so neither is mounted.
+- **Sound** plays through a FIFO per sandbox, `/run/intentic-engine/sound/<slug>/sound` in the distro and
+  `/run/intentic/screen-sound/sound` inside. The engine's own keeper ([rootfs/intentic-engine](ic/engine/rootfs/intentic-engine))
+  plays what comes through it as one stream named after the sandbox, so a sandbox can send sound and hear nothing.
+- **The GPU** is `/dev/dxg`, on the run line only where the owner lent the sandbox a GPU, and `on-screen` points Mesa at it
+  (`GALLIUM_DRIVER=d3d12`). Without it the app draws on the CPU.
+- **What WSLg does not do.** It marks no window with its sandbox: every sandbox's windows carry the distro's name,
+  "(intentic-engine)", in their titles, there is no amber frame, and a window may go fullscreen and take the keyboard, as
+  any Windows program's may. It speaks an old `xdg_wm_base` (version 1), which the `xwayland` pack's satellite is patched
+  for, so without that pack an app that speaks only X11 opens in a Browsers tab.
+- **Checked** on rog (WSL 3.0.5, WSLg 1.0.79): native Wayland apps open as Windows windows, a sound stream reaches WSLg's
+  sink, and Mesa draws on D3D12. Docker Desktop is mounted by the path WSLg's documentation gives and has not been tried.
+
 #### Device grants
 
 Two more of the owner's switches per sandbox (2026-12-07), in System settings, Sandbox windows, under each sandbox
 or with `ic os devices allow <slug> --controllers|--kvm` at the machine, kept in
 `/var/lib/intentic-os/devices-allowed.json` (`{"controllers": [slug…], "kvm": [slug…]}`) beside `screen-allowed.json`
-rather than in it: neither needs leave to draw (a sandbox on the server edition runs virtual machines with no screen),
+rather than in it: neither goes with drawing (a sandbox on the server edition runs virtual machines with no screen),
 and `ic os screen allow|deny`, which an agent may run, rewrite that file whole. Both are read when a sandbox's run line
 is built, so a grant reaches a running sandbox at its next recreate, as the render nodes do, and both apply on either
 edition. Only the owner grants them, by the same doors as trust: `ic` refuses `allow` from a command marked

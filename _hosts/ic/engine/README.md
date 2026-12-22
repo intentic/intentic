@@ -94,6 +94,17 @@ Docker Desktop answered `/health` from Windows, reached the internet, and ran Do
 with one keeper and both `ic engine start`s answered in 3.6 s; a start after the keeper was killed stopped the dockerd
 and pasta it left and answered in 7.7 s; the desktop app's keeper brought a killed engine back in 34 s.
 
+## Sound from sandbox windows
+
+(2026-12-22) A sandbox's apps open as Windows windows through the distro's WSLg
+([_hosts](../../README.md#sandbox-windows-on-a-windows-pc)). WSLg's own sound server also serves the PC's microphone and
+lets any client stop another's stream, so no sandbox is given it. The keeper watches `/run/intentic-engine/sound`, where
+`dockerd` makes a folder per sandbox for the mount `ic` puts on its run line, makes a FIFO in each, and plays the 16-bit
+48 kHz stereo that comes through as one stream named after the sandbox. A player runs only while there is sound and ends
+after 5 seconds without. It plays with `pacat` from Alpine's `pulseaudio-utils`, fetched on the first start that finds
+WSLg; without it the windows are silent. Tried against rog's WSLg with silence, so that a stream comes and goes is
+known; nobody has listened to one yet.
+
 ## Its disk
 
 (2026-11-03) Every sandbox and every compose project on the engine writes to the distro's one ext4 disk (a VHDX that

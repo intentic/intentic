@@ -1,4 +1,4 @@
-import type { AppFixInput, AppFixStarted, AppInstallFile, AppJob, AppPlaceInfo, AppSourceAnswer } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { AppFixInput, AppFixStarted, AppInstallFile, AppJob, AppPlaceInfo, AppSourceAnswer, AppStopKey, AppStopped } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { AppSource } from "../source.js";
 import { type CatalogApp, LINUX_CATALOG, listingOf } from "./linux-catalog.js";
@@ -7,14 +7,14 @@ import { fitFor } from "./fits.js";
 import { install, installFile } from "./installs.js";
 import { createJobs, SOURCE } from "./jobs.js";
 import type { LinuxAppsCore, LinuxAppsSystem } from "./linux-system.js";
-import { fixJob, fixOpen, open, remove } from "./presses.js";
+import { fixJob, fixOpen, open, remove, stop } from "./presses.js";
 import { createSizes } from "./sizes.js";
 
 /* THE SANDBOX'S OWN LINUX APPS (2026-12-21), the `debian` source of the Apps view (native-apps.ts): the curated Linux
    catalog (linux-catalog.ts), how each listing would run here (a Debian package, checked or not on this sandbox's desktop),
    every app with a window installed here (installed.ts), and the presses: install with apt as a job (jobs.ts), from a
-   .deb or an AppImage the owner uploaded, open on the sandbox desktop or the owner's screen, remove, and hand a failure
-   to an agent. An app installed by name is declared in the sandbox's environment as `environment install` declares
+   .deb or an AppImage the owner uploaded, open on the owner's screen or the sandbox desktop, quit, remove, and hand a
+   failure to an agent. An app installed by name is declared in the sandbox's environment as `environment install` declares
    one, so a rebuild brings it back; removing it takes the declaration out.
 
    Everything it reads or runs comes through `LinuxAppsSystem` (linux-system.ts), so the logic is tested without apt,
@@ -24,6 +24,7 @@ import { createSizes } from "./sizes.js";
 export interface LinuxApps extends AppSource {
     installFile(input: AppInstallFile): Promise<AppJob>;
     fix(input: AppFixInput): Promise<AppFixStarted>;
+    stop(input: AppStopKey): Promise<AppStopped>;
     // Every job started so far has ended: for tests.
     readonly idle: () => Promise<void>;
 }
@@ -61,6 +62,7 @@ export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly Catal
         install: (input) => install(core, input),
         installFile: (input) => installFile(core, input),
         open: (input) => open(core, input),
+        stop: (input) => stop(core, input),
         remove: (input) => remove(core, input),
         cancel: async (input) => {
             await jobs.cancel(input.id);

@@ -1,6 +1,7 @@
 import { systemContract } from "@intentic/sandbox-contract/contracts/system.contract";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
+import { opt } from "../opt.js";
 import { launchScreenApp, listScreenApps, ScreenAppRefusal, type ScreenAppsPlace } from "./screen-apps.js";
 import { sandboxScreenApps } from "./screen-apps-place.js";
 
@@ -20,7 +21,7 @@ export const createScreenAppsRoutes = (place: () => ScreenAppsPlace = sandboxScr
         screenApps: i.screenApps.handler(() => listScreenApps(place())),
         launchScreenApp: i.launchScreenApp.handler(async ({ input }) => {
             try {
-                await launchScreenApp(place(), input.id, input.url);
+                await launchScreenApp(place(), input.id, opt("url", input.url));
             } catch (error) {
                 if (error instanceof ScreenAppRefusal) {
                     throw new ORPCError(ERROR_CODE[error.kind], { message: error.message });
