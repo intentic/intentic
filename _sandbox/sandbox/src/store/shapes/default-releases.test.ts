@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { pinDefault, rename, retype } from "../evolution/conversions.js";
 import { defineDocument } from "../evolution/documents.js";
-import { absentKeys } from "./absent-keys.js";
+import { absentKeys } from "../evolution/absent-keys.js";
 import { type Defaults, describeUnpinned, freezeDefaults, unpinnedDefaults } from "./default-releases.js";
 import type { Release } from "./shape-releases.js";
 
@@ -98,6 +98,12 @@ describe("the check", () => {
         expect(unpinnedDefaults([retyped], released(false))).toEqual([]);
         expect(unpinnedDefaults([defineDocument({ path: PATH, schema: z.object({ other: z.boolean().default(true) }) })], released(false))).toEqual([]);
         expect(unpinnedDefaults([flipped], { [KEY]: { strict: [{ value: false, since: "unreleased" }] } })).toEqual([]);
+    });
+
+    // Its file leaves out what nobody chose, which is whom a new default is for.
+    test("a document of choices flips a default freely", () => {
+        const choices = defineDocument({ path: PATH, schema: z.object({ strict: z.boolean().default(true) }), sparse: true });
+        expect(unpinnedDefaults([choices], released(false))).toEqual([]);
     });
 
     test("a default taken away from a key still in the schema is named", () => {

@@ -1,0 +1,213 @@
+import type { AgentSummary } from "../../schemas/agents.js";
+import type { AutomationApproval } from "../../schemas/automations.js";
+import type { BoardPlace, BoardRide, FleetLane } from "../../schemas/agent-board.js";
+import { type AudienceFacts, heardBy, type Reader } from "../../schemas/agent-people.js";
+import { callsOwner, laneOf, runCallsOwner, supervisorIdOf } from "../agent-lanes.js";
+import { laterRunAnswers, movedAt, runStackOf, type StackMember, stackHeads } from "../agent-stack.js";
+import { type AgentStanding, heardByParent, turnWorking, unregistered } from "../agent-standing.js";
+import { parentOf } from "../agent-starter.js";
+
+// A FLEET ON ONE BOARD: where each card belongs, whose card it rides under, and what of it all calls the person. The daemon
+// runs it over its roster and sends each card's answer with the card (`placesOf`, AgentSummary.board); a client runs it
+// only for what the daemon has not said: a draft, a press still on its way, a sandbox older than the field.
+
+// Most urgent first: a family's card stands in the most urgent lane any of it asks for.
+const URGENCY = { attention: 0, active: 1, finished: 2 } as const satisfies Record<FleetLane, number>;
+export const moreUrgent = (a: FleetLane, b: FleetLane): FleetLane => (URGENCY[b] < URGENCY[a] ? b : a);
+
+// Enough of a fleet's agent to say where its card belongs; a FleetAgent, a roster AgentSummary and a test literal all fit.
+export type PlacedAgent = AgentStanding &
+    StackMember &
+    Pick<AgentSummary, "landedPresence" | "archivedAt"> & {
+        readonly startedBy?: string | undefined;
+        // Whether this reader's own composer holds words for it, which no daemon can say of every reader at once.
+        readonly unsent?: boolean | undefined;
+    };
+
+// Landed work the workspace no longer holds; the card offers Land again, not a receipt. Not when an agent took it out,
+// which was its doing on purpose, so the card offers nothing to put back (agentStatus.landedAway).
+export const finishedNeedsReland = ({ landedPresence }: Pick<PlacedAgent, "landedPresence">): boolean =>
+    landedPresence !== undefined && landedPresence.present < landedPresence.landed && landedPresence.removedBy?.kind !== "agent";
+
+// Words left in a child's composer give it a card of its own, except a fresh session's: it rides the work it was opened on
+// (which an editor holds from the press that opened it) with the person's words in its composer, which is its ordinary
+// state rather than a press a row cannot carry.
+const heldByWords = (agent: PlacedAgent): boolean => agent.fresh === undefined && agent.unsent === true;
+
+// A child keeps a card of its own only for a press a row cannot carry: a land owed or under way, landed work the
+// workspace no longer holds, words left in its composer. Whatever it asks of the reader rides up on its parent's card
+// instead (callsOwner), and a draft has no record to ride with, unless it is a fresh session's. In the archive none does:
+// every press there is withheld until a card is restored.
+export const standsAlone = (agent: PlacedAgent): boolean =>
+    agent.archivedAt === undefined &&
+    (agent.status === "ready" ||
+        agent.status === "landing" ||
+        finishedNeedsReland(agent) ||
+        heldByWords(agent) ||
+        (agent.fresh === undefined && unregistered(agent.status)));
+
+// What a riding conversation asks of its card: `over` is the one its stop is weighed against. A child answers to its
+// supervisor first (supervisorIdOf), which may not be the parent whose card it rides; an automation's or an extension's
+// earlier run answers to nobody but the reader, until a later run moved past it (runCallsOwner), measured from that run's
+// movedAt. Attention when it calls the reader; Active while it is in flight, or stopped under a parent still supervising
+// it; nothing more than the ledger once it has settled, or once its parent has moved past its stop (heardByParent), which
+// leaves the card where its own standing puts it. Nor does a draft not sent yet (a fresh session being written) ask
+// anything: the card it was opened from stays where it stood rather than jumping lanes under the reader's press. In the
+// archive nothing is asking.
+const asksOf = (agent: PlacedAgent, above: PlacedAgent, over: PlacedAgent): FleetLane => {
+    if (agent.archivedAt !== undefined) {
+        return "finished";
+    }
+    const lane = laneOf(agent);
+    const run = parentOf(agent.startedBy) === undefined;
+    const overAt = run ? movedAt(above) : over.updatedAt;
+    const calls = run
+        ? runCallsOwner(agent, { run: lane, headAt: laterRunAnswers(agent) ? overAt : undefined })
+        : callsOwner(agent, { child: lane, parent: laneOf(over), parentAt: overAt });
+    if (calls) {
+        return "attention";
+    }
+    return lane === "finished" || agent.status === "draft" || heardByParent(agent, overAt) ? "finished" : "active";
+};
+
+/**
+ * Where each of these cards belongs, by its id: the lane its own standing files it in, and whose card it rides under with
+ * what it asks of it. A card carrying the daemon's word (AgentSummary.board) keeps it for as long as the conversations it
+ * was weighed against are here with theirs; anything else is read by the rules, over the cards given. So one function
+ * serves the daemon placing its whole roster, the daemon placing again only what one moved card touched, a board narrowed
+ * to part of the roster, a card this browser pressed a moment ago, and a sandbox older than the field.
+ */
+export const placesOf = (agents: readonly PlacedAgent[]): ReadonlyMap<string, BoardPlace> => {
+    const byId = new Map(agents.map((agent) => [agent.id, agent] as const));
+    const listed = (id: string | undefined): PlacedAgent | undefined => (id === undefined ? undefined : byId.get(id));
+    // A conversation another one started rides its parent, never a stack, whether or not that parent is in this fleet.
+    const runOf = (agent: PlacedAgent): string | undefined => (parentOf(agent.startedBy) === undefined ? runStackOf(agent) : undefined);
+    let heads: ReadonlyMap<string, PlacedAgent> | undefined;
+    // The card above by the records: its parent's, or for an automation's or an extension's earlier run its latest run's.
+    const above = (agent: PlacedAgent): PlacedAgent | undefined => {
+        if (standsAlone(agent)) {
+            return undefined;
+        }
+        const stack = runOf(agent);
+        if (stack === undefined) {
+            return listed(parentOf(agent.startedBy));
+        }
+        heads ??= stackHeads(agents, runOf);
+        const head = heads.get(stack);
+        return head === agent ? undefined : head;
+    };
+    // Records naming each other's descendants as their parents have no top, so the lowest id among them stands as the card.
+    const topOfRing = (agent: PlacedAgent, from: PlacedAgent): boolean => {
+        const seen = new Set<string>();
+        let lowest = agent.id;
+        let at: PlacedAgent | undefined = from;
+        while (at !== undefined && at !== agent && !seen.has(at.id)) {
+            seen.add(at.id);
+            lowest = at.id < lowest ? at.id : lowest;
+            at = above(at);
+        }
+        return at === agent && lowest === agent.id;
+    };
+    const ridesByRule = (agent: PlacedAgent): BoardRide | undefined => {
+        const card = above(agent);
+        return card === undefined || topOfRing(agent, card)
+            ? undefined
+            : { under: card.id, asks: asksOf(agent, card, listed(supervisorIdOf(agent)) ?? card) };
+    };
+    // The stacks with a run the daemon has not said, which may be the latest now.
+    const moved = new Set(agents.filter((agent) => agent.board === undefined).map(runOf));
+    moved.delete(undefined);
+    // The daemon's word, unless this board lacks the card it names or one it was weighed against has changed since.
+    const said = (agent: PlacedAgent): BoardPlace | undefined => {
+        const place = agent.board;
+        if (place === undefined || (moved.size > 0 && moved.has(runOf(agent)))) {
+            return undefined;
+        }
+        if (place.rides === undefined) {
+            return place;
+        }
+        const card = listed(place.rides.under);
+        const over = listed(supervisorIdOf(agent)) ?? card;
+        return heldByWords(agent) || card?.board === undefined || over?.board === undefined ? undefined : place;
+    };
+    return new Map(
+        agents.map((agent) => {
+            const place = said(agent);
+            if (place !== undefined) {
+                return [agent.id, place];
+            }
+            const rides = ridesByRule(agent);
+            return [agent.id, rides === undefined ? { lane: laneOf(agent) } : { lane: laneOf(agent), rides }];
+        }),
+    );
+};
+
+/** The card a conversation is drawn on: its own, or the one at the top of what it rides under. */
+export const cardIn = (places: ReadonlyMap<string, BoardPlace>, id: string): string => {
+    const seen = new Set([id]);
+    let top = id;
+    // Stops at an id already met: a press on one of a ring of records can leave the others' said places closing it.
+    for (let under = places.get(id)?.rides?.under; under !== undefined && !seen.has(under); under = places.get(under)?.rides?.under) {
+        seen.add(under);
+        top = under;
+    }
+    return top;
+};
+
+/**
+ * The place of a card shown with less on it than it has (a conversation kept private from this reader): the lane what is
+ * shown files it in, asking its family's card for no more than that.
+ */
+export const placeShown = (shown: AgentStanding, { rides }: BoardPlace): BoardPlace => {
+    const lane = laneOf(shown);
+    return rides === undefined ? { lane } : { lane, rides: { under: rides.under, asks: moreUrgent(lane, rides.asks) === lane ? rides.asks : lane } };
+};
+
+// Every agent calling the reader, each with the card it is drawn on: its own, or its family's where it rides one. The
+// count below is the cards; the browser tab's chime wants the callers, so a second child calling under a family already
+// in Attention is news although the lane's count does not move.
+export const attentionCalls = (agents: readonly PlacedAgent[]): readonly { readonly id: string; readonly card: string }[] => {
+    const places = placesOf(agents);
+    return [...places].flatMap(([id, place]) => ((place.rides?.asks ?? place.lane) === "attention" ? [{ id, card: cardIn(places, id) }] : []));
+};
+
+// How many cards the board's Attention lane draws for one fleet: an agent in Attention is a card of its own, except one
+// riding under another card, which lifts that card to Attention only when it calls the reader. A family counts once however
+// many of its children call. The rail badge's count, for this sandbox's fleet and another's alike, so the badge cannot
+// disagree with the lane it names.
+export const attentionCards = (agents: readonly PlacedAgent[]): number => cardCount(attentionCalls(agents));
+const cardCount = (calls: readonly { readonly card: string }[]): number => new Set(calls.map((call) => call.card)).size;
+
+// WHICH OF THOSE CALLS ARE THIS READER'S: the daemon's word on a card is one for every reader, and who it waits on is this
+// function of the two (agent-people.ts heardBy), by the rule the daemon's pushes follow, so the tab's chime, its mark and
+// the Agents badge never call somebody about a conversation their phone would rightly stay quiet about. The board still
+// shows everything.
+export type HeardAgent = PlacedAgent & AudienceFacts;
+
+/**
+ * The calls among the fleet's that wait on the reader: each judged by the card it rides (its family's top, or its
+ * automation's latest run), as the daemon judges a card down a family by the people of the conversation at its top.
+ */
+export const callsFor = (agents: readonly HeardAgent[], reader: Reader): readonly { readonly id: string; readonly card: string }[] => {
+    const byId = new Map(agents.map((agent) => [agent.id, agent] as const));
+    return attentionCalls(agents).filter((call) => {
+        const card = byId.get(call.card);
+        return card === undefined || heardBy(card, reader, "asks");
+    });
+};
+
+/** How many cards wait on the reader: the Attention lane's count, narrowed to what is theirs. */
+export const cardsFor = (agents: readonly HeardAgent[], reader: Reader): number => cardCount(callsFor(agents, reader));
+
+// What one fleet owes the person and how much of it is under way, as the desktop app's status bar and the sandbox
+// switcher count it: the Attention lane's cards as the board draws them (attentionCards) plus held automation wakes,
+// which lead that lane with no card of their own; and the turns producing something right now (turnWorking).
+export interface FleetAttention {
+    readonly needsYou: number;
+    readonly working: number;
+}
+
+export const fleetAttention = (agents: readonly PlacedAgent[], held: readonly Pick<AutomationApproval, "id">[]): FleetAttention => ({
+    needsYou: attentionCards(agents) + held.length,
+    working: agents.filter(turnWorking).length,
+});

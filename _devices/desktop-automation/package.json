@@ -28,15 +28,15 @@
                 "default": "./dist/index.js"
             }
         },
-        "./elements": {
-            "types": "./dist/elements.d.ts",
+        "./desktop-entries": {
+            "types": "./dist/linux/desktop-entries.d.ts",
             "import": {
-                "@intentic/src": "./src/elements.ts",
-                "default": "./dist/elements.js"
+                "@intentic/src": "./src/linux/desktop-entries.ts",
+                "default": "./dist/linux/desktop-entries.js"
             },
             "require": {
-                "@intentic/src": "./src/elements.ts",
-                "default": "./dist/elements.js"
+                "@intentic/src": "./src/linux/desktop-entries.ts",
+                "default": "./dist/linux/desktop-entries.js"
             }
         },
         "./marks": {
@@ -48,6 +48,17 @@
             "require": {
                 "@intentic/src": "./src/marks.ts",
                 "default": "./dist/marks.js"
+            }
+        },
+        "./screen-tools": {
+            "types": "./dist/screen-tools.d.ts",
+            "import": {
+                "@intentic/src": "./src/screen-tools.ts",
+                "default": "./dist/screen-tools.js"
+            },
+            "require": {
+                "@intentic/src": "./src/screen-tools.ts",
+                "default": "./dist/screen-tools.js"
             }
         }
     },

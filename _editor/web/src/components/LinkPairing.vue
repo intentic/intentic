@@ -1,4 +1,4 @@
-<!-- Pairs this sandbox with another of the reader's: where both speak s2s/1, a contact holding the terms they choose here as its grants (no link is minted toward such a sandbox); otherwise mints the link over there, under their session there, and fills the Linked sandbox form with what it answered. -->
+<!-- Pairs this sandbox with another of the reader's: where both take contacts, a contact holding the terms they choose here as its grants (no link is minted toward such a sandbox); otherwise, compat(daemon<1.437.0), mints the link over there, under their session there, and fills the Linked sandbox form with what it answered. -->
 <script setup lang="ts">
 import { type NoticeModel, Button, Picker, type PickerOption, RowGroup, RowNote, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
@@ -69,7 +69,7 @@ const records = ref(DEFAULT_TERMS.records);
 const operate = ref(DEFAULT_TERMS.operate);
 const pairing = ref(false);
 const paired = ref<PairedLink>();
-// The contact made instead of a link, where both sandboxes speak s2s/1.
+// The contact made instead of a link, where both sandboxes take contacts.
 const contact = ref<S2sContact>();
 const contacts = useContactPairingApi();
 
@@ -118,7 +118,7 @@ const pair = async (): Promise<void> => {
         }
         const tooOld = t(`capabilities.linkPairing.tooOld`, { name: far.name });
         const made = await pairPreferringContact(
-            supportsRoute(`POST /s2s/contacts/paired`),
+            supportsRoute(`contacts.paired`),
             () =>
                 pairContact(
                     contacts,

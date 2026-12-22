@@ -2,14 +2,13 @@ import { type AddressInfo, connect, createServer, type Server, type Socket } fro
 import { performance } from "node:perf_hooks";
 import { bottleneck, bytesInMs, type Link, slices } from "./link.js";
 
-// The hop every run's viewer connects through: a byte relay in front of the pipeline, as netd is in front of the daemon
-// and of castd in a sandbox, shaped to the run's link. Over TCP on one machine, so what it can emulate is rate and
+// The hop every run's viewer connects through: a byte relay in front of castd, as netd is in a sandbox, shaped to the run's link. Over TCP on one machine, so what it can emulate is rate and
 // delay, and nothing else: a lost packet on a TCP link is a retransmit the kernel hides, so packet loss is not a thing
 // this proxy (or any userspace TCP proxy) can show.
 //
 // Server to viewer: serialized at the link's rate, then delayed by half the round trip. Viewer to server: delayed by
 // half the round trip, never capped, since input and acks are a few hundred bytes. The downstream queue is bounded
-// (`queueMs` of the link's rate): past it the proxy stops reading, the kernel buffers behind it fill, and the pipeline
+// (`queueMs` of the link's rate): past it the proxy stops reading, the kernel buffers behind it fill, and castd
 // feels a slow link the way it feels one in production, as a socket that will not drain. An unbounded queue (voxl's
 // shaper.py) is the bufferbloated path instead: `queueMs: Infinity`.
 
@@ -17,7 +16,7 @@ import { bottleneck, bytesInMs, type Link, slices } from "./link.js";
 const SLICE_BYTES = 4096;
 
 export interface RelayTarget {
-    // A Unix socket (castd's), or a TCP port on loopback (the legacy pipeline's server).
+    // A Unix socket (castd's), or a TCP port on loopback.
     readonly path?: string;
     readonly port?: number;
 }

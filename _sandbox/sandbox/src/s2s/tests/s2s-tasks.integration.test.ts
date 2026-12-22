@@ -11,23 +11,24 @@ import { listSubagentSessions } from "../../agent/subagents/subagents.js";
 import type { Caller } from "../../auth/auth.js";
 import { type LiveRun, RUNS } from "../../conversations/actor/conversation-holdings.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { serveRawRoutes } from "../../http/raw-route-server.js";
+import { serveProcedures } from "../../harness/route-client.testing.js";
 import { onLinkTaskStatusNudge } from "../../links/link-task-status-wait.js";
 import { type LinkTaskDeps, noteLinkTurnAwaiting, noteLinkTurnSettled, noteLinkTurnStarted } from "../../links/link-tasks.js";
 import { createLinkedChildren, type LinkedChildren } from "../../links/linked-children.js";
 import { linkedChildrenDocument } from "../../links/linked-children-store.js";
-import { notePersonTurnSettled, type PersonTaskDeps } from "../../links/person-tasks.js";
-import { filePersonTasks, type PersonTasksStore, personTasksDocument } from "../../links/person-tasks-store.js";
+import type { ReachAsPerson } from "../../links/person-routes.js";
+import { personTasksDocument } from "../../links/person-tasks-store.js";
+import type { TaskBook } from "../../links/task-book.js";
 import type { Said } from "../../seams/turn-starter.js";
 import { memoryStartWindow } from "../../store/start-window.testing.js";
 import { opt } from "../../opt.js";
 import type { AskerDeps } from "../askers.js";
 import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 import { contactSendsOf, registerAskingKinds } from "../tasks/asking.js";
-import { contactTasksRoutesOf } from "../../links/contacts/contact-tasks.routes.js";
-import { type ContactTasksStore, contactTasksDocument, fileContactTasks } from "../../links/contacts/contact-tasks-store.js";
+import { createContactTaskRoutes } from "../../links/contacts/contact-tasks.routes.js";
+import { contactTasksDocument, contactTasksStep, fileContactTasks } from "../../links/contacts/contact-tasks-store.js";
 import { createTaskPusher, type TaskPusher } from "../../links/contacts/task-push.js";
-import { contactStatusOf, contactTaskBook, decideContactTask, registerTakingKinds } from "../../links/contacts/taking.js";
+import { contactStatusOf, decideContactTask, registerTakingKinds } from "../../links/contacts/taking.js";
 import { taskCallHandlers } from "../../links/contacts/contact-calls.js";
 import { taskOfTurn } from "../../links/contacts/task-of-turn.js";
 import { turnProof } from "../../seams/workload-stamp.js";
@@ -72,10 +73,12 @@ interface Side {
     readonly wakes: Said[];
     readonly linked: LinkedChildren;
     readonly roster: () => ReturnType<typeof listSubagentSessions>;
-    readonly book: ContactTasksStore;
-    readonly personTasks: PersonTasksStore;
+    readonly book: TaskBook;
     readonly link: LinkTaskDeps;
+    readonly personOf: (email: string) => Promise<Caller | undefined>;
     readonly askers: AskerDeps;
+    // The person's contact for a sandbox the platform names (links/person-routes.ts); absent, none is reached that way.
+    reachAsPerson: ReachAsPerson | undefined;
     readonly parkIn: (conversationId: string, rows: readonly TranscriptRow[]) => void;
     // The taking side's in-memory half started again, as a daemon's boot starts it on the same history.
     readonly restart: () => Promise<void>;
@@ -86,12 +89,10 @@ let open: Side[] = [];
 
 const side = async (name: string, owner: string): Promise<Side> => {
     const callers = rosterOf(owner);
-    // The task books are made on the daemon's history below; a send is bound to the task its conversation works on.
-    const books: { contact?: ContactTasksStore; person?: PersonTasksStore } = {};
+    // The task book is made on the daemon's history below; a send is bound to the task its conversation works on.
+    const books: { contact?: TaskBook } = {};
     const taskOf = async (conversationId: string) =>
-        books.contact === undefined || books.person === undefined
-            ? undefined
-            : taskOfTurn({ contactTasks: books.contact, personTasks: books.person, startedBy: () => undefined }, conversationId);
+        books.contact === undefined ? undefined : taskOfTurn({ contactTasks: books.contact, startedBy: () => undefined }, conversationId);
     const made = await s2sDaemon(name, { roster: callers, people: PEOPLE, taskOf });
     const history = join(made.root, "history");
     const { conversations } = memoryFleet();
@@ -114,23 +115,20 @@ const side = async (name: string, owner: string): Promise<Side> => {
         },
     };
     const book = fileContactTasks(join(history, contactTasksDocument.path));
-    const personTasks = filePersonTasks(join(history, personTasksDocument.path));
     books.contact = book;
-    books.person = personTasks;
     const starts = memoryStartWindow();
-    const link: LinkTaskDeps = { links: contactTaskBook(book, made.s2s.contacts), turns, conversations, starts, notify: () => undefined, logger: quiet };
-    const person: PersonTaskDeps = { tasks: personTasks, turns, conversations, starts, personOf: async (email) => callerOf(callers, email), logger: quiet };
+    const link: LinkTaskDeps = { links: book, turns, conversations, starts, notify: () => undefined, logger: quiet };
+    const personOf = async (email: string) => callerOf(callers, email);
     const startTaking = () => {
         const pusher = createTaskPusher({
             contacts: made.s2s.contacts,
             book,
-            personTasks,
-            status: (row, task) => contactStatusOf({ link, person }, row, task),
+            status: (row, task) => contactStatusOf({ link }, row, task),
             outbox: made.s2s.outbox,
             now: Date.now,
             logger: quiet,
         });
-        const stops = [registerTakingKinds(made.s2s.kinds, { link, person, hear: made.s2s.hear, push: pusher.push }), onLinkTaskStatusNudge(pusher.nudge), pusher.start()];
+        const stops = [registerTakingKinds(made.s2s.kinds, { link, personOf, hear: made.s2s.hear, push: pusher.push }), onLinkTaskStatusNudge(pusher.nudge), pusher.start()];
         return { pusher, stop: () => stops.forEach((stop) => stop()) } satisfies { readonly pusher: TaskPusher; readonly stop: () => void };
     };
     let taking = startTaking();
@@ -142,7 +140,7 @@ const side = async (name: string, owner: string): Promise<Side> => {
         standingOf: () => undefined,
         entryOf: (id) => (id.endsWith("parent-1") || id.startsWith("link-") ? { title: "Release check" } : undefined),
         profileOf: () => PROFILE,
-        inboundHops: async (id) => ((await book.linkOf(id)) ?? (await personTasks.ownerOf(id)))?.task.hops,
+        inboundHops: async (id) => (await book.ownerOf(id))?.task.hops,
         doors: {
             turns: {
                 say: async (words) => {
@@ -154,10 +152,11 @@ const side = async (name: string, owner: string): Promise<Side> => {
         logger: quiet,
         historyPath: join(history, linkedChildrenDocument.path),
         contacts: sends,
+        reachAsPerson: async (conversationId, sandbox) => (await built.reachAsPerson?.(conversationId, sandbox)) ?? { refused: "the platform names no such sandbox." },
     });
     registerAskingKinds(made.s2s.kinds, made.s2s.outbox, sends, linked, made.s2s.onHeard);
     // What a contact's `task.watch` call answers here (links/contacts/contact-calls.ts).
-    const unserve = made.s2s.calls.door.serve(taskCallHandlers({ link, person }));
+    const unserve = made.s2s.calls.door.serve(taskCallHandlers({ link }));
     const built: Side = {
         made,
         said,
@@ -167,9 +166,10 @@ const side = async (name: string, owner: string): Promise<Side> => {
         linked,
         roster: () => listSubagentSessions(conversations),
         book,
-        personTasks,
         link,
+        personOf,
         askers,
+        reachAsPerson: undefined,
         parkIn: (conversationId, rows) => {
             // statusOf reads a run's `done`, `expired` and `rows`; anything else it reached would throw by name.
             conversations.holdings(RUNS).hold(conversationId, conversationId, unstubbed<LiveRun>("run", { id: `run-${conversationId}`, rows, done: false, expired: () => false }));
@@ -219,7 +219,7 @@ const handed = async (asking: Side, parent: typeof PARENT, task: string, via?: "
 
 const settled = (conversationId: string, closing: string) => ({ conversationId, run: "run-x", actor: undefined, speaker: undefined, failure: undefined, closing });
 
-// The task-routes table on a port-less app, its person named by `x-test-as` as the s2s harness names one.
+// The task procedures on a port-less app, its person named by `x-test-as` as the s2s harness names one.
 const routesOf = (taking: Side) => {
     const app = new Hono<AppEnv>();
     const callers = rosterOf(taking.made.owner);
@@ -230,16 +230,17 @@ const routesOf = (taking: Side) => {
         }
         await next();
     });
-    serveRawRoutes(
+    serveProcedures(
         app,
-        contactTasksRoutesOf({
-            contacts: taking.made.s2s.contacts,
-            book: taking.book,
-            personTasks: taking.personTasks,
-            askers: taking.askers,
-            decide: (row, requestId, approve) => decideContactTask({ link: taking.link }, row, requestId, approve),
-            watch: (row, input, signal) => taking.made.s2s.calls.client.call(row, "task.watch", input, signal),
-        }),
+        createContactTaskRoutes(
+            {
+                contacts: taking.made.s2s.contacts,
+                book: taking.book,
+                decide: (row, requestId, approve) => decideContactTask({ link: taking.link, personOf: taking.personOf }, row, requestId, approve),
+                watch: (row, input, signal) => taking.made.s2s.calls.client.call(row, "task.watch", input, signal),
+            },
+            taking.askers,
+        ),
     );
     return async (as: string, method: string, path: string, body?: object) => {
         const response = await app.request(path, { method, headers: { "content-type": "application/json", "x-test-as": as }, ...opt("body", body === undefined ? undefined : JSON.stringify(body)) });
@@ -314,7 +315,7 @@ test("a person here watches a task's live status over there by call, held until 
     // A sandbox's own contact is a maintainer's to use; a task it never handed over is the far side's 404, in its words.
     expect((await call(ADA, "GET", `/s2s/contacts/${askingContact}/tasks/${id}/watch`)).status).toBe(404);
     const unknown = await call(OWNER_A, "GET", `/s2s/contacts/${askingContact}/tasks/never-asked/watch`);
-    expect(unknown).toEqual({ status: 404, body: { error: '"b": This sandbox holds no task by that id that your sandbox handed it.' } });
+    expect(unknown).toEqual({ status: 404, body: expect.objectContaining({ message: '"b": This sandbox holds no task by that id that your sandbox handed it.' }) });
 });
 
 test("a task the contact's owner must allow waits as pending here; their Allow on the contact starts it there", async () => {
@@ -379,12 +380,52 @@ test("a person-scoped contact's task runs as that person's own conversation over
     expect(remote.startsWith("route-")).toBe(true);
     expect(b.said[0]?.turn.owner).toEqual({ email: ADA });
     expect(b.said[0]?.turn.prompt).toContain(`You work for ${ADA} here`);
-    expect(await b.personTasks.task({ from: `contact:${takingContact}`, fromName: "a", person: ADA }, { requestId: id })).toMatchObject({ state: "running" });
+    expect(await b.book.task(takingContact, { requestId: id })).toMatchObject({ state: "running" });
 
     await until("the child runs", () => a.roster()[0]?.status === "running");
-    await notePersonTurnSettled({ tasks: b.personTasks }, settled(remote, "Tidied."));
+    await noteLinkTurnSettled(b.link, settled(remote, "Tidied."));
     await until("the child settles", () => a.roster()[0]?.status === "completed", PUSHED_MS);
     expect(a.linked.report(id)).toBe("Tidied.");
+});
+
+test("a task to a sandbox only the platform knows by that name goes over the person's contact there, or raises their card", async () => {
+    const a = await side("a", OWNER_A);
+    const b = await side("b", OWNER_B);
+    const { askingContact } = await pair(a, b, {}, ADA);
+    a.reachAsPerson = async (_conversationId, sandbox) => {
+        const contact = sandbox === "home" ? await a.made.s2s.contacts.get(askingContact) : undefined;
+        return contact === undefined ? { asked: `${ADA} has not allowed it: a card asks them now.`, needId: "need-1" } : { contact };
+    };
+    expect(await a.linked.delegate(ADA_PARENT, { to: "home", task: "Check the build." })).toMatchObject({ ok: true, note: expect.stringContaining(`for ${ADA}, who reads it there`) });
+    await until("b starts the task", () => b.said.length === 1);
+    expect(b.said[0]?.turn.owner).toEqual({ email: ADA });
+    expect(await a.linked.delegate(ADA_PARENT, { to: "elsewhere", task: "Check the build." })).toEqual({ ok: false, message: `${ADA} has not allowed it: a card asks them now.`, open: "need-1" });
+});
+
+test("the tasks a person's contact handed over move from the routed tasks' file to the contacts' once, a route's staying", async () => {
+    const roots = { history: "/h", workspace: "/w", auth: "/a" };
+    const moved = { requestId: "r1", conversationId: "route-1", hops: 0, state: "running", version: 1, askedAt: 1, updatedAt: 1 };
+    const files = new Map<string, string>([
+        [
+            join(roots.history, personTasksDocument.path),
+            JSON.stringify({
+                routes: [
+                    { from: "contact:c-1", fromName: "a", person: ADA, tasks: [moved] },
+                    { from: "aaaaaaaaaaaa", fromName: "old", person: ADA, tasks: [{ ...moved, requestId: "r2", conversationId: "route-2" }] },
+                ],
+            }),
+        ],
+        [join(roots.history, contactTasksDocument.path), JSON.stringify({ contacts: [{ contact: "c-0", tasks: [{ ...moved, requestId: "r0", conversationId: "link-0" }] }] })],
+    ]);
+    const plan = () => contactTasksStep.plan({ roots, read: async (path) => files.get(path), list: async () => [], kind: async () => undefined });
+    for (const [path, text] of (await plan())?.writes ?? []) {
+        files.set(path, text ?? "");
+    }
+    const at = (path: string): unknown => JSON.parse(files.get(join(roots.history, path)) ?? "");
+    expect(at(contactTasksDocument.path)).toMatchObject({ contacts: [{ contact: "c-0", tasks: [{ requestId: "r0" }] }, { contact: "c-1", tasks: [moved] }] });
+    expect(at(personTasksDocument.path)).toMatchObject({ routes: [{ from: "aaaaaaaaaaaa", tasks: [{ requestId: "r2" }] }] });
+    // Moved: nothing is left to move again.
+    expect(await plan()).toBeUndefined();
 });
 
 test("past the grant's turns an hour the task is refused in words, and nothing runs", async () => {
@@ -407,8 +448,8 @@ test("a task that came in over hand-overs goes no further: the asking side refus
     const b = await side("b", OWNER_B);
     const { askingContact } = await pair(a, b, { approve: false });
     // A conversation here that a contact's task opened, itself one hand-over deep: handing on would be the third.
-    await a.book.addTask("some-contact", { requestId: "r-deep", conversationId: "link-came-in", task: "x", hops: 1, held: false });
-    expect(await a.linked.delegate({ conversationId: "link-came-in", cwd: WORKSPACE_ROOT }, { to: "b", task: "Pass it on." })).toMatchObject({
+    await a.book.addTask({ id: "some-contact" }, { requestId: "r-deep", conversationId: "link-came-in", task: "x", hops: 1, held: false });
+    expect(await a.linked.delegate({ conversationId: "link-came-in" }, { to: "b", task: "Pass it on." })).toMatchObject({
         ok: false,
         message: expect.stringContaining("never handed on past 2"),
     });
@@ -438,7 +479,7 @@ test("a request asked again under the same id answers the task already taken: on
     await a.made.s2s.outbox.enqueue({ contact: row, payload: request });
     await until("both requests are delivered", async () => (await a.made.s2s.outbox.list()).every((entry) => entry.payload.kind !== "task.request"));
     expect(b.said).toHaveLength(1);
-    expect((await b.book.list()).flatMap((entry) => entry.tasks)).toEqual([expect.objectContaining({ requestId: "linked-twice" })]);
+    expect((await b.book.lists()).flatMap((entry) => entry.tasks)).toEqual([expect.objectContaining({ requestId: "linked-twice" })]);
     expect(await b.book.task(takingContact, { requestId: "linked-twice" })).toMatchObject({ state: "running" });
 });
 

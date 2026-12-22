@@ -16,7 +16,7 @@ import type {
     EgressStatus,
 } from "@intentic/sandbox-contract/schemas/egress";
 import { Button, Code, Icon, Modal, Notice, Row, RowGroup, RowNote, SegmentedControl, timeAgo, ui } from "@intentic/ui";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId, watch } from "vue";
@@ -55,8 +55,7 @@ const { open, machine, hostId, target, status } = defineProps<{
 const emit = defineEmits<{ close: [] }>();
 
 const draft = ref<EgressPolicy>(heldPolicy(status));
-const scope = useSandboxScope();
-const { query: keys } = useSandboxQuery({ ...scope.query(`system.egressOwnerKeys`, undefined, { unpersisted: true }), enabled: () => open }, scope.at);
+const { query: keys } = useSandboxQuery({ ...rpcQuery(`system.egressOwnerKeys`, undefined, { unpersisted: true }), enabled: () => open });
 const read = keys.data;
 const form = ref<ExceptionForm | undefined>();
 const problem = ref<string | undefined>();

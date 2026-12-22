@@ -84,6 +84,28 @@ const pasteOf = (text: string): ClipboardEvent =>
         preventDefault: () => {},
     }) as unknown as ClipboardEvent;
 
+// Images that decode at once, 640 by 400, and the types they were given: jsdom decodes none.
+const decodingImages = (): string[] => {
+    const types: string[] = [];
+    stubGlobal(`URL`, {
+        createObjectURL: (blob: Blob) => {
+            types.push(blob.type);
+            return `blob:frame-${types.length}`;
+        },
+        revokeObjectURL: () => {},
+    });
+    stubGlobal(
+        `Image`,
+        class {
+            src = ``;
+            naturalWidth = 640;
+            naturalHeight = 400;
+            decode = (): Promise<void> => Promise.resolve();
+        },
+    );
+    return types;
+};
+
 const connected = async (): Promise<{
     view: ReturnType<typeof useBrowserView>;
     wire: () => unknown[];
@@ -322,28 +344,27 @@ test("no pointer event reaches a browser the user is only watching", async () =>
     expect(wire()).toHaveLength(0);
 });
 
-// A picture is binary now, one format byte then the image, since base64 in JSON cost a third of the wire and a
-// fresh giant string per frame. The tag byte lets one socket carry a cheap jpeg while moving and a sharp webp once
-// settled.
-test("a frame arrives as bytes, and its tag byte decides how it is read", async () => {
-    const made: string[] = [];
-    stubGlobal(`URL`, {
-        createObjectURL: (blob: Blob) => {
-            made.push(blob.type);
-            return `blob:frame-${made.length}`;
-        },
-        revokeObjectURL: () => {},
-    });
+// An older daemon's windows, and the demo's: a picture is binary, one format byte then the image, and is a picture once it
+// has decoded and been drawn.
+test("a whole image is the picture, read by its tag byte and drawn on the pane's canvas", async () => {
+    const images = decodingImages();
     const { view, socket } = await connected();
-    expect(view.frame.value).toBeUndefined();
+    const drawn: unknown[] = [];
+    const canvas = document.createElement(`canvas`);
+    // SAFETY: the sink draws and clears; nothing else of a 2d context is read here.
+    canvas.getContext = (() => ({ drawImage: (...given: unknown[]) => drawn.push(given.slice(1)), clearRect: () => undefined })) as never;
+    view.attachCanvases(canvas, null);
+    expect(view.kind.value).toBe(`frames`);
 
     socket().deliverFrame([1, 0x52, 0x49]);
-    expect(view.frame.value).toBe(`blob:frame-1`);
-    expect(made).toEqual([`image/webp`]);
+    await waitFor(() => expect(drawn).toEqual([[0, 0, 640, 400]]));
+    expect(view.status.value).toBeUndefined();
 
-    socket().deliverFrame([0, 0xff, 0xd8]);
-    expect(view.frame.value).toBe(`blob:frame-2`);
-    expect(made).toEqual([`image/webp`, `image/jpeg`]);
+    // A drawn page is painted at twice its size, since it has no pixels of its own.
+    socket().deliverFrame([2, 0x3c, 0x73]);
+    await waitFor(() => expect(drawn).toHaveLength(2));
+    expect(drawn[1]).toEqual([0, 0, 1280, 800]);
+    expect(images).toEqual([`image/webp`, `image/svg+xml`]);
 });
 
 // The video path a browser with its own display sends; `ready` carries both codec (read from the daemon's own
@@ -388,8 +409,6 @@ test("a video stream is announced by its ready, and the geometry it brings is wh
         { key: true, bytes: [0, 0, 0, 1, 9] },
         { key: false, bytes: [0, 0, 0, 1, 9] },
     ]);
-    // Nothing goes to the <img> on this path: the picture is in the canvas.
-    expect(view.frame.value).toBeUndefined();
 });
 
 // No decoder means no fallback; saying so beats a permanently black rectangle that looks like a stopped browser.
@@ -400,7 +419,6 @@ test("a client that cannot decode video says so instead of showing nothing", asy
     socket().deliver({ type: `ready`, kind: `video`, width: 1280, height: 880, codec: `avc1.42C028` });
 
     expect(view.status.value).not.toBe(`Waiting for the first frame…`);
-    expect(view.frame.value).toBeUndefined();
 });
 
 // No frame carries pointer shape: a screencast is just the compositor surface, and Chromium draws the cursor in
@@ -428,7 +446,7 @@ test("copying an empty selection writes nothing", async () => {
 });
 
 // The chrome is the pane's own: its buttons speak to the daemon in verbs, never as keystrokes into a picture of a
-// toolbar. What each verb puts on the wire is the contract screencast.ts's ScreencastClientMessage reads.
+// toolbar. What each verb puts on the wire is browser-wire's BrowserViewClientMessage.
 test("the chrome's verbs go to the daemon as messages", async () => {
     const { view, wire } = await connected();
 
@@ -551,36 +569,16 @@ test("a picture nobody can see is paused, and resumed the moment it can be", asy
     await waitFor(() => expect(wire().at(-1)).toEqual({ type: `resume` }));
 });
 
-// On the video path a webp is the settled page's sharp still, laid over the canvas; it must never reach the <img>
-// the frames path uses, which would show it beside the video.
-test("a still on the video path goes to the canvas, not the img", async () => {
-    stubGlobal(
-        `VideoDecoder`,
-        class {
-            state = `configured`;
-            configure(): void {}
-            decode(): void {}
-            close(): void {}
-        },
-    );
-    const { view, socket } = await connected();
-    socket().deliver({ type: `ready`, kind: `video`, width: 1280, height: 880, scale: 1, codec: `avc1.42C028` });
-
-    socket().deliverFrame([1, 0x52, 0x49]);
-
-    expect(view.frame.value).toBeUndefined();
-});
-
 // The pane says how long the picture has been on its way (LiveBrowser), so the view keeps when that wait began: one wait
 // from the connect through the first frame, over as a picture lands, and never a clock beside a reason there will be none.
 test("a view keeps one wait from connecting to its first picture, and none once it says why there won't be one", async () => {
-    stubGlobal(`URL`, { createObjectURL: () => `blob:frame`, revokeObjectURL: () => {} });
+    decodingImages();
     const { view, socket } = await connected();
     expect(view.waitingSince.value).toEqual(expect.any(Number));
     expect(view.status.value).toBe(`Waiting for the first frame…`);
 
     socket().deliverFrame([1, 0x52, 0x49]);
-    expect(view.waitingSince.value).toBeUndefined();
+    await waitFor(() => expect(view.waitingSince.value).toBeUndefined());
 
     stubGlobal(`VideoDecoder`, undefined);
     socket().deliver({ type: `ready`, kind: `video`, width: 1280, height: 880, codec: `avc1.42C028` });

@@ -10,7 +10,7 @@ import { unstubAllEnvs } from "@intentic/testing/bun";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { ProofMethod } from "@intentic/sandbox-contract/schemas/system";
 import { ForbiddenError, type ProvenCaller } from "../auth/auth.js";
-import type { AppEnv, OrpcContext } from "../app-env.js";
+import { type AppEnv, buildOrpcContext, type OrpcContext } from "../app-env.js";
 
 // Route harness's client side: a typed oRPC client over the in-process app (or one feature's routes alone), auth stubs,
 // and result helpers. Both route-services.testing.ts and route-turns.testing.ts import this, arming the env hook below
@@ -76,6 +76,16 @@ export const collect = async <T>(stream: AsyncIterable<T>): Promise<T[]> => {
         events.push(event);
     }
     return events;
+};
+
+// One feature's procedures on `app`, at the addresses the daemon serves them, for a suite that speaks plain HTTP. Mounted
+// after whatever sets `identity`, as the bearer middleware does; a path no procedure has goes on to the routes after it.
+export const serveProcedures = (app: Hono<AppEnv>, router: AnyRouter): Hono<AppEnv> => {
+    const handler = new OpenAPIHandler(router);
+    return app.use("*", async (c, next) => {
+        const { matched, response } = await handler.handle(c.req.raw, { context: buildOrpcContext(c) });
+        return matched ? response : next();
+    });
 };
 
 // Client for one feature's routes and its own deps, not the whole daemon's Services, which would break every unrelated

@@ -14,9 +14,10 @@ import {
     RepoChecksAdoptSchema,
     RepoChecksListSchema,
     RuleFiringsSchema,
-    SandboxSettingsSchema,
     SandboxSettingsWriteSchema,
     SavingsReportSchema,
+    ServedSettingsSchema,
+    SettingsPatchSchema,
     TimezoneOfferSchema,
     TimezoneStateSchema,
 } from "../schemas/settings.js";
@@ -25,8 +26,8 @@ import { OutwardActionsSchema } from "../schemas/data-protection.js";
 import { OkSchema } from "../schemas/shared.js";
 import { DayWindowQuerySchema } from "../schemas/providers/usage.js";
 
-// Per-sandbox agent settings (.intentic/config/settings.json); `get` fills defaults for an absent file, `set`
-// overwrites whole. `savings` measures each token-reduction mechanism's worth over the same UTC day window the spend
+// Per-sandbox agent settings (.intentic/config/settings.json), which holds only what differs from the defaults: `get`
+// answers every setting, `patch` changes the ones it is sent, `set` is sent them all. `savings` measures each token-reduction mechanism's worth over the same UTC day window the spend
 // ledger takes. `builtinPrompt` returns a built-in prompt's actual text to show or fork.
 export const settingsContract = {
     agentDomain: procedure
@@ -52,7 +53,7 @@ export const settingsContract = {
             description: "Every setting that governs how agents behave here, with the defaults filled in for anything nobody has chosen.",
         })
         .meta({ guest: true })
-        .output(SandboxSettingsSchema),
+        .output(ServedSettingsSchema),
     set: procedure
         .route({
             method: "POST",
@@ -64,6 +65,18 @@ export const settingsContract = {
         // extension's to change.
         .meta({ panel: false, extension: false })
         .input(SandboxSettingsWriteSchema)
+        .output(OkSchema),
+    // Beside `set` rather than in its place: an editor sends only what a person changed, so two windows, or a window and
+    // the sandbox itself, no longer write each other's settings back.
+    patch: procedure
+        .route({
+            method: "POST",
+            path: "/settings/patch",
+            summary: "Change some of the sandbox settings",
+            description: "Changes the settings you send and leaves the rest as they stand. Each one is replaced whole, so send a group (`retention`, `nightHours`) with all its fields.",
+        })
+        .meta({ panel: false, extension: false })
+        .input(SettingsPatchSchema)
         .output(OkSchema),
     savings: procedure
         .route({

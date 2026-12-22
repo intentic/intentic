@@ -32,7 +32,7 @@ Every use case resolves to one of four answers, loosest first:
 | --- | --- |
 | `allow` | It runs, recorded wherever its gate already records (the safety log, the audit trail). |
 | `queue` | It does not run now, and the turn does not wait. The call answers at once that it is queued for the owner, and the agent carries on with other work or ends its turn. What waits is a need with no clock ([needs.md](needs.md), kind `queued`), and the owner's later yes wakes the conversation to make the call again. Where a gate has no live turn to queue from, as for an unattended turn's outward action, queue is the approvals queue. |
-| `ask` | A card, and the turn waits for the answer: what every gate did before. |
+| `ask` | The same need, drawn as the gate's card, and the call waits for the answer. One not answered while the call can wait says it still waits, and from there it is as queued. |
 | `never` | Refused. |
 
 Not every use case takes every answer: a gate that cannot hold a call for later takes no `queue`, and one whose card is
@@ -40,16 +40,50 @@ the only safe answer short of running takes no `never`. The use cases, which ans
 default are [`schemas/guardrails.ts`](../../_shared/sandbox-contract/src/schemas/guardrails.ts) and
 [`resolve.ts`](../../_shared/sandbox-contract/src/policy/guardrails/resolve.ts).
 
-### How a gate queues
+### Asking a person
 
-(2026-12-02) A queued call used to raise the gate's permission card and answer at once. A permission card cannot outlive
-its turn, so the turn's close held the turn open until the card settled, and an overnight turn finished its work and
-then sat waiting on it; freezing the card as the turn ended would instead have left the owner nothing to approve. So a
-queued call raises a need, nothing it leaves holds the turn's close, and the need outlives the turn and a restart. The owner's yes wakes the conversation to
-make exactly the same call again whatever `continueWhenNeedMet` says, since a conversation left asleep would never hear
-it, and is spent on that one call: the key covers everything that runs, not only what reads as the call (a device
-command's folder and environment, every byte of a request's body, a payment's price), so nothing else rides on the yes.
-Every gate that queues goes through [`queued-asks.ts`](../../_sandbox/sandbox/src/guard/queue/queued-asks.ts).
+(2026-12-21) A command, a project install, a device command, a sandbox restart, a secret's host guard and its loosening, a
+credential's release, an outward action, a gateway rule, a payment, a card purchase and a sandbox made, moved or taken away
+all ask through [`ask-person.ts`](../../_sandbox/sandbox/src/guard/ask-person.ts) `askPerson`. A gate says what it judges
+(its floor) and how its question reads; the pipeline owns the rest, in one order:
+
+1. The call's live turn, where a question can go up.
+2. What stands for exactly this call: its need, still waiting, its unspent yes, or its no.
+3. The gate's floor: nothing to ask, a refusal of its own, or the question.
+4. The owner's guardrail. `ask` and `queue` both raise a need and differ only in how long the call holds for the answer:
+   as long as it may wait (45 seconds for a device call, a CLI's call while its connection is open, none more than 9
+   minutes, which is under Claude Code's 10-minute hook limit), or not at all. An `ask` is drawn as the gate's card, a `queue` as the queued call.
+5. The answer, in one set of sentences ([`ask-words.ts`](../../_sandbox/sandbox/src/guard/ask-words.ts)): to the call, or as
+   the wake that follows a yes, or a no with a note, given after nobody was waiting.
+
+What stands comes before the guardrail because it is a person's answer to this very call, or a question already in front of
+them. Two changes the owner makes in between win over it. A guardrail that lets the call through by now (it was loosened, or
+their own message started a turn with no outside content in it) closes the need first and lets the call go once: until
+2026-12-21 outward actions, secrets and payments read the guardrail first and left the need up, so a mail queued in one turn
+and sent unasked in the next went out again when its need was answered. A guardrail set to `never` refuses a call whose yes
+was given before and not used, and the yes is spent, so lifting `never` later does not bring it back.
+
+The need waits with no clock, across the turn's end and a restart, and the yes is spent on one call: the key covers
+everything that runs, not only what reads as the call (a device command's folder and environment, every byte of a request's
+body, a payment's price), so nothing else rides on it. What was asked and the yes to it are kept in the approvals ledger on
+the history volume ([`approval-decisions.ts`](../../_sandbox/sandbox/src/approvals/approval-decisions.ts) `gateYeses`), and
+the gate asks the ledger: `needs.json` is a workspace file every turn can write, so a need that only reads allowed runs
+nothing, and one whose call was changed after it was asked takes no yes. A yes nobody was holding for wakes the conversation
+to make exactly the same call again whatever `continueWhenNeedMet` says, since a conversation left asleep would never hear
+it. The need half of an ask is [`queued-asks.ts`](../../_sandbox/sandbox/src/guard/queue/queued-asks.ts); its lifecycle, its
+card and who hears of it are in [needs.md](needs.md).
+
+Who may answer an ask drawn as a card is read off the card itself
+([`answerers.ts`](../../_sandbox/sandbox/src/guard/answerers.ts)), before and after a restart, so a payment's, a purchase's
+and a loosened guard's stay the owner's alone. A question nobody has answered waits whoever started the turn; it is refused
+only where no live turn can carry it. The cases every gate must pass are `personGateCases` and `queuedGateCases` in
+[`person-gate.testing.ts`](../../_sandbox/sandbox/src/guard/person-gate.testing.ts). A held subagent move still raises its own
+card ([`child-gates.ts`](../../_sandbox/sandbox/src/agent/subagents/child-gates.ts)), since no call waits on it, and a
+command in a turn this sandbox runs for another is asked about in that turn's own stream, where the other sandbox answers it.
+
+(2026-12-02) A queued call first raised the gate's permission card and answered at once. A card could not outlive its turn,
+so the turn's close held the turn open until the card settled, and an overnight turn finished its work and then sat waiting
+on it. Queued calls became needs then, asked ones on 2026-12-21.
 
 ## Resolution
 

@@ -10,6 +10,7 @@ import { conversationFence } from "../../../areas/area-scope.js";
 import { parentOfActor, supervisorOf } from "../../../auth/principal.js";
 import { compactedSinceLastTurn, type PersistedAgent } from "../../../conversations/registry/agents-store.js";
 import { capRole, roleFence, type TurnRole, turnRole } from "../../../roles/roles.js";
+import type { ConversationTurn } from "../../../seams/turn-starter.js";
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
 import { type TurnBriefing, briefingOf } from "../../prompt/turn-briefing.js";
 import { armOf, EXPERIMENTS } from "./experiments.js";
@@ -28,7 +29,7 @@ export interface TurnRuntime {
     readonly harness: AgentHarness;
     // The same (provider, harness) row the serving arm is picked by, so the two cannot disagree.
     readonly capabilities: AgentCapabilities;
-    // 0 on a conversation's opening turn, and on a turn with no conversation behind it.
+    // 0 on a conversation's opening turn.
     readonly conversationTurns: number;
 }
 
@@ -190,7 +191,7 @@ const profileLoading = (profile: HarnessProfile, runtime: TurnRuntime): Loading 
 // conversation a switch never reaches is out of its experiment, not in its control group. `conversationId` is the one
 // they are drawn for (armKeyOf), a spawned child's root rather than its own. A turn on the full harness only: any other
 // profile sets the switches by its row (profileLoading).
-const loadingOf = (settings: SandboxSettings, conversationId: string | undefined, runtime: TurnRuntime): Loading => {
+const loadingOf = (settings: SandboxSettings, conversationId: string, runtime: TurnRuntime): Loading => {
     const reaches = toolSearchReaches(runtime);
     const toolSearchArm = reaches ? armOf(EXPERIMENTS.toolSearch, settings, conversationId) : undefined;
     const loop = runtime.capabilities.runtime === "claude-code";
@@ -222,7 +223,7 @@ const loadingOf = (settings: SandboxSettings, conversationId: string | undefined
     };
 };
 
-export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRuntime): TurnPremise => {
+export const premiseOf = (facts: PremiseFacts, input: ConversationTurn, runtime: TurnRuntime): TurnPremise => {
     const { settings, entry } = facts;
     // The fence goes through the area manifest every turn, not frozen at birth, so editing an area moves its conversations.
     // The card decides its accounts; everything else is the ceiling of everything the turn acts for (access.md).

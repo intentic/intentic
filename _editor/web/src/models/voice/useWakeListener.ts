@@ -2,7 +2,7 @@ import { WAKE_WORD_DEFAULT } from "@intentic/sandbox-contract/schemas/speech";
 import { computed, type ComputedRef, ref, shallowRef } from "vue";
 import { track } from "../../app/analytics";
 import { reloadOnHotUpdate } from "../../app/hotReload";
-import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { openSpeechLink, type SpeechLink, type SpeechLinkEvents } from "./speechLink";
 import { voiceUnsupported } from "./useVoiceInput";
 import { createSegmenter, type Segmenter } from "./voiceAudio";
@@ -552,7 +552,7 @@ export const pageWakeDeps = (): WakeDeps => ({
     openMic: openWakeMic,
     openLink: (lang, events) => openSpeechLink(lang, events),
     claim: (device, holdMs) =>
-        sandboxRaw(`POST /speech/wake`, { input: { device, holdMs } }).then(
+        sandboxRpc.speech.claimWake({ device, holdMs }).then(
             ({ granted }) => granted,
             // A daemon from before the claim has nobody to share a wake with but its own devices: act on it.
             // compat(daemon<1.338.0): POST /speech/wake

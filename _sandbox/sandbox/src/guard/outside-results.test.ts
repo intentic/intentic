@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
 import { WORKSPACE_ROOT } from "@intentic/constants";
+import { DEVICES_SERVER } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { CONTROL_MCP_SERVERS, DAEMON_MCP_SERVERS, RESERVED_MCP_SERVER_NAMES } from "@intentic/sandbox-contract/policy/reserved-servers";
 import type { InProcessServer } from "../agent/tools/turn-mounts.js";
 import { JS_SERVER_NAME } from "../seams/js-tool-names.js";
@@ -44,7 +45,7 @@ describe("outsideSourceOf, what counts as outside", () => {
         expect(outsideSourceOf("mcp__something-nobody-has-written__tool", {})).toBe("something-nobody-has-written");
     });
 
-    // (2026-12-08) Narrowed per tool (contract device-tool-provenance.ts): a read of the computer's own state no longer
+    // (2026-12-08) Narrowed per tool (contract device-tools.ts): a read of the computer's own state no longer
     // marks the turn, a tool that can carry anybody's text still does, and one the table does not name is outside.
     describe("the devices server, tool by tool", () => {
         test("a tool answering only the computer's own state is not outside", () => {
@@ -235,6 +236,7 @@ describe("conformance: the reserved list is exactly what the daemon mounts", () 
 
     // The browser router's two names and the desktop's (mounted on the turn's lease) and the JS backend's name are constants, not literal
     // keys in a mount block, so they are discovered from their defining modules as text: a rename there fails this scan too.
+    // The computers' server is named in the contract, which the module that mounts it reads.
     const constantValue = (file: string, name: string): string => {
         const match = new RegExp(String.raw`export const ${name}\s*=\s*"([^"]+)"`).exec(readFileSync(join(SRC, file), "utf8"));
         expect(match, `${name} not found in ${file}`).not.toBeNull();
@@ -255,7 +257,7 @@ describe("conformance: the reserved list is exactly what the daemon mounts", () 
             constantValue("browser/tools/browser-servers.ts", "ANONYMOUS_BROWSER_SERVER"),
             constantValue("desktop/desktop-tools.ts", "DESKTOP_SERVER"),
             constantValue("seams/js-tool-names.ts", "JS_SERVER_NAME"),
-            constantValue("peers/peer-tools.ts", "DEVICES_SERVER"),
+            DEVICES_SERVER,
             constantValue("extensions/turn/inbox-mcp.ts", "INBOX_SERVER"),
             constantValue("agent/run/harness/devices-on-demand.ts", "REACH_SERVER"),
             constantValue("agent/run/harness/prune/context-prune.ts", "CONTEXT_SERVER"),

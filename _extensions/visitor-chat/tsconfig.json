@@ -1,0 +1,11 @@
+/* Type-checking only: vite bundles the views (vite.config.ts) and the backend, the gateway and the widget (vite.*.config.ts). */
+{
+    "compilerOptions": {
+        "types": ["node", "bun", "@intentic/testing/globals"],
+        "noEmit": true,
+        "tsBuildInfoFile": "./.cache/tsbuildinfo",
+        "resolveJsonModule": true
+    },
+    "include": ["./src/**/*.ts", "./src/**/*.vue", "./intentic-extension.json", "./vite*.config.ts"],
+    "extends": "@intentic/tsconfig/tsconfig.vue.json"
+}

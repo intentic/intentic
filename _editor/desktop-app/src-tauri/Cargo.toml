@@ -65,6 +65,8 @@ intentic-bounded = { path = "../../../_hosts/ic/bounded" }
 # What docker's refusals mean and where Docker Desktop lives, the one reading `ic` makes too (a broken engine is told
 # from a slow one the same way in both, and Docker Desktop is found wherever `ic`'s probe would find it).
 intentic-docker-host = { path = "../../../_hosts/ic/docker-host" }
+# What `ic` says and how it is read, shared with `ic` itself (its src/lib.rs).
+intentic-ic-client = { path = "../../../_hosts/ic/ic-client" }
 # The release's post-quantum signature on a downloaded update (src/update/pq.rs): hsig-root/1, Ed25519 and
 # SLH-DSA-SHA2-256s, from the crypto suites' Rust port. `root` is the feature that compiles SLH-DSA, which only this
 # crate needs.

@@ -1,11 +1,16 @@
 import { waitFor } from "@intentic/testing/bun";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
+import { namedSandboxRpc } from "../../testing/sandboxRpcFake";
 
 // Pins the two halves of "never a press that can only fail": what the page can never do is found before the mic is
 // offered (voiceUnsupported), and what a press did hit stays on screen, counted when it repeats, and reaches analytics.
 // And the promise the first press makes: the microphone opens at once, whatever the model is doing, and what is said
 // while it downloads is written out when it arrives, in order, never lost.
 
+// Where the model stands (`speech.status`) and its head start (`speech.prepare`), by the procedure's name.
+const rpc = jest.fn((procedure: string, _input?: unknown): Promise<unknown> => Promise.reject(new Error(`unexpected ${procedure}`)));
+// allow(editor-module-mock): the model is asked after and readied through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: namedSandboxRpc(rpc) }));
 const sandboxJson = jest.fn((path: string, _init?: RequestInit): Promise<unknown> => Promise.reject(new Error(`unexpected ${path}`)));
 jest.doMock(`../../client/sandbox/sandboxClient`, () => ({ sandboxJson }));
 // No socket in a test: the link falls back to the WAV door, which this file's sandboxJson answers.
@@ -62,6 +67,7 @@ const noMic = (): void => {
 
 describe(`a failed press`, () => {
     beforeEach(() => {
+        rpc.mockReset();
         sandboxJson.mockReset();
         track.mockClear();
         promptOpen();
@@ -69,7 +75,7 @@ describe(`a failed press`, () => {
     afterEach(noMic);
 
     it(`keeps its line past the old 8 s auto-clear, until the next press or a dismiss`, async () => {
-        sandboxJson.mockImplementation(() => Promise.reject(new SandboxHttpError(404, `Not Found`)));
+        rpc.mockImplementation(() => Promise.reject(new SandboxHttpError(404, `Not Found`)));
         const voice = useVoiceInput();
         voice.start(() => {});
         await waitFor(() => expect(voice.error.value).toBe(`unavailable`));
@@ -85,7 +91,7 @@ describe(`a failed press`, () => {
     });
 
     it(`counts the same failure coming back, so a re-press can look different from nothing`, async () => {
-        sandboxJson.mockImplementation(() => Promise.resolve({ provisioned: false, model: `absent` }));
+        rpc.mockImplementation(() => Promise.resolve({ provisioned: false, model: `absent` }));
         const voice = useVoiceInput();
         voice.start(() => {});
         await waitFor(() => expect(voice.error.value).toBe(`needs-rebuild`));
@@ -99,13 +105,13 @@ describe(`a failed press`, () => {
         await waitFor(() => expect(voice.repeats.value).toBe(2));
 
         // A different failure is news, not a repeat.
-        sandboxJson.mockImplementation(() => Promise.reject(new SandboxHttpError(404, `Not Found`)));
+        rpc.mockImplementation(() => Promise.reject(new SandboxHttpError(404, `Not Found`)));
         voice.start(() => {});
         await waitFor(() => expect([voice.error.value, voice.repeats.value]).toEqual([`unavailable`, 0]));
     });
 
     it(`reports each failure to analytics with its code`, async () => {
-        sandboxJson.mockImplementation(() => Promise.resolve({ provisioned: false, model: `absent` }));
+        rpc.mockImplementation(() => Promise.resolve({ provisioned: false, model: `absent` }));
         const voice = useVoiceInput();
         voice.start(() => {});
         await waitFor(() => expect(track).toHaveBeenCalledWith(`voice_failed`, { code: `needs-rebuild` }));
@@ -114,7 +120,7 @@ describe(`a failed press`, () => {
     });
 
     it(`reads a refused microphone as blocked`, async () => {
-        sandboxJson.mockImplementation(() => Promise.resolve({ provisioned: true, model: `ready` }));
+        rpc.mockImplementation(() => Promise.resolve({ provisioned: true, model: `ready` }));
         const refused = new DOMException(`Permission denied`, `NotAllowedError`);
         Object.defineProperty(navigator, `mediaDevices`, { value: { getUserMedia: () => Promise.reject(refused) }, configurable: true });
         const voice = useVoiceInput();
@@ -124,7 +130,7 @@ describe(`a failed press`, () => {
     });
 
     it(`says a failed download with its own line, not as a lost phrase`, async () => {
-        sandboxJson.mockImplementation(() => Promise.resolve({ provisioned: true, model: `failed`, error: `Hugging Face answered 503` }));
+        rpc.mockImplementation(() => Promise.resolve({ provisioned: true, model: `failed`, error: `Hugging Face answered 503` }));
         const voice = useVoiceInput();
         voice.start(() => {});
         await waitFor(() => expect(voice.error.value).toBe(`fetch-failed`));
@@ -176,6 +182,7 @@ const audioGraph = () => {
 
 describe(`the first press`, () => {
     beforeEach(() => {
+        rpc.mockReset();
         sandboxJson.mockReset();
         track.mockClear();
     });
@@ -185,12 +192,12 @@ describe(`the first press`, () => {
         try {
             let ready = false;
             const posted: number[] = [];
+            rpc.mockImplementation(async () =>
+                ready
+                    ? { provisioned: true, model: `ready`, engine: `parakeet` }
+                    : { provisioned: true, model: `downloading`, engine: `parakeet`, received: 100, total: 1000 },
+            );
             sandboxJson.mockImplementation(async (path: string, init?: RequestInit) => {
-                if (path.startsWith(`/speech/status`)) {
-                    return ready
-                        ? { provisioned: true, model: `ready`, engine: `parakeet` }
-                        : { provisioned: true, model: `downloading`, engine: `parakeet`, received: 100, total: 1000 };
-                }
                 if (path.startsWith(`/speech/transcribe`)) {
                     const wav = init?.body as ArrayBuffer;
                     posted.push((wav.byteLength - 44) / 2);
@@ -241,10 +248,8 @@ describe(`the first press`, () => {
         try {
             let release: () => void = () => {};
             const held = new Promise<void>((resolve) => (release = resolve));
-            sandboxJson.mockImplementation(async (path: string) => {
-                if (path.startsWith(`/speech/status`)) {
-                    return { provisioned: true, model: `ready`, engine: `parakeet` };
-                }
+            rpc.mockImplementation(async () => ({ provisioned: true, model: `ready`, engine: `parakeet` }));
+            sandboxJson.mockImplementation(async () => {
                 await held;
                 return { text: `late words` };
             });
@@ -271,18 +276,19 @@ describe(`the head start a hover asks for`, () => {
         const noted: string[] = [];
         return { habit: { recent: () => recent, dictated: () => noted.push(`dictated`) }, noted };
     };
-    const prepares = (): string[] => sandboxJson.mock.calls.map(([path]) => path).filter((path) => path.startsWith(`/speech/prepare`));
+    const prepares = (): unknown[] => rpc.mock.calls.filter(([procedure]) => procedure === `speech.prepare`).map(([, input]) => input);
     const unloaded = { provisioned: true, model: `ready`, engine: `parakeet`, loaded: false } as const;
     // Lets every answer already due land, so "nothing happened" is read after it would have.
     const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
 
     beforeEach(() => {
+        rpc.mockReset();
         sandboxJson.mockReset();
         track.mockClear();
     });
 
     it(`sends no prepare, on hover or focus, for a person who has not dictated lately`, async () => {
-        sandboxJson.mockImplementation(async () => unloaded);
+        rpc.mockImplementation(async () => unloaded);
         const voice = useVoiceInput({ lang: () => `pl-PL`, habit: habitOf(false).habit });
         voice.warm();
         voice.warm();
@@ -292,17 +298,17 @@ describe(`the head start a hover asks for`, () => {
     });
 
     it(`prepares ahead for a person who dictated lately, at most once a minute`, async () => {
-        sandboxJson.mockImplementation(async () => unloaded);
+        rpc.mockImplementation(async () => unloaded);
         const voice = useVoiceInput({ lang: () => `pl-PL`, habit: habitOf(true).habit });
         voice.warm();
         voice.warm();
         await waitFor(() => expect(voice.model.value).toEqual(unloaded));
-        expect(prepares()).toEqual([`/speech/prepare?lang=pl-PL`]);
+        expect(prepares()).toEqual([{ query: { lang: `pl-PL` } }]);
     });
 
     // A short sandbox answers a guess with where the model stands and loads nothing; an older or failing one may refuse.
     it(`takes a prepare that loaded nothing, or was refused, as no head start: no failure, the press loads the model`, async () => {
-        sandboxJson.mockImplementation(() => Promise.reject(new SandboxHttpError(503, `Service Unavailable`)));
+        rpc.mockImplementation(() => Promise.reject(new SandboxHttpError(503, `Service Unavailable`)));
         const refused = useVoiceInput({ lang: () => `pl-PL`, habit: habitOf(true).habit });
         refused.warm();
         await waitFor(() => expect(prepares()).toHaveLength(1));
@@ -310,7 +316,7 @@ describe(`the head start a hover asks for`, () => {
         expect([refused.model.value, refused.error.value]).toEqual([undefined, undefined]);
         expect(track).not.toHaveBeenCalled();
 
-        sandboxJson.mockImplementation(async () => unloaded);
+        rpc.mockImplementation(async () => unloaded);
         const polite = useVoiceInput({ lang: () => `pl-PL`, habit: habitOf(true).habit });
         polite.warm();
         await waitFor(() => expect(polite.model.value).toEqual(unloaded));
@@ -320,10 +326,8 @@ describe(`the head start a hover asks for`, () => {
     it(`gives a press with no head start the same listening at once, and its words make the person one who dictates`, async () => {
         const graph = audioGraph();
         try {
+            rpc.mockImplementation(async () => unloaded);
             sandboxJson.mockImplementation(async (path: string) => {
-                if (path.startsWith(`/speech/status`)) {
-                    return unloaded;
-                }
                 if (path.startsWith(`/speech/transcribe`)) {
                     return { text: `just typing, then talking` };
                 }

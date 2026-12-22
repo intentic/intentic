@@ -1,8 +1,12 @@
 // A person's leave for this sandbox to act as them in another: only that person's press, from an editor signed in to
-// both, mints the pairing at the target, keeps it here, and only then answers the need; anyone else reads whom it waits on.
+// both, makes their contact between the two, and only then answers the need; anyone else reads whom it waits on.
 import "@intentic/testing/dom";
 import type { Need, RouteNeed } from "@intentic/sandbox-contract/schemas/needs";
-import { computed, createApp, defineComponent, h, nextTick, ref } from "vue";
+import type { S2sContact, S2sPairingAnswer, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import { unstubbed } from "@intentic/testing";
+import { waitFor } from "@intentic/testing/bun";
+import { computed, createApp, defineComponent, h, ref } from "vue";
+import type { ContactPairingApi } from "../../../components/contactPairing";
 
 const calls: string[] = [];
 const answer = {
@@ -10,14 +14,23 @@ const answer = {
         calls.push(`answer`);
     }),
 };
-const sandboxJsonAt = jest.fn(async (_id: string, _path: string, _schema: unknown, _init: { body: string }) => {
-    calls.push(`mint`);
-    return { from: `aaaaaaaaaaaa`, person: `ada@acme.test`, secret: `s3cret-minted-over-there-0123456789abcdef`, createdAt: 1 };
-});
-const sandboxJson = jest.fn(async (_path: string, _init: { body: string }) => {
-    calls.push(`keep`);
-    return { ok: true };
-});
+const contacts: ContactPairingApi = {
+    me: () => Promise.reject(new Error(`a member's own contact needs no maintainer's read`)),
+    identity: async () => {
+        calls.push(`identity`);
+        return unstubbed<SandboxIdentity>(`identity`, { sandbox: `aaaaaaaaaaaa` });
+    },
+    pairAt: jest.fn(async (id: string, request: { scope: string }) => {
+        calls.push(`pair ${id} ${request.scope}`);
+        return unstubbed<S2sPairingAnswer>(`answer`, { contact: `c-far` });
+    }),
+    paired: async (made: { scope: string }) => {
+        calls.push(`keep ${made.scope}`);
+        return unstubbed<S2sContact>(`contact`, { id: `c-here` });
+    },
+};
+// Whether this sandbox's daemon takes contacts.
+const takesContacts = ref(true);
 const user = ref<{ email: string } | null>({ email: `Ada@Acme.test` });
 const active = ref({ id: `sbx-here`, name: `ops` });
 const sandboxes = ref([
@@ -27,11 +40,8 @@ const sandboxes = ref([
 jest.doMock(`../../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
 jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
 jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, sandboxes }) }));
-// The far daemon here predates contacts (no `POST /s2s/contacts/paired`), so the press takes the pairing path these
-// tests are about; components/tests/contactPairing.test.ts covers the contact path.
-jest.doMock(`../../../client/sandbox/useDaemonRoutes`, () => ({ supportsRoute: () => false }));
-jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => true) }) }));
-jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson, sandboxJsonAt }));
+jest.doMock(`../../../client/sandbox/useDaemonRoutes`, () => ({ supportsRoute: () => takesContacts.value }));
+jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => false) }) }));
 jest.doMock(`../needAnswer`, () => ({
     useNeedAnswer: () => ({
         busy: ref(false),
@@ -52,6 +62,7 @@ jest.doMock(`../../../components/ChatDecisionButton.vue`, () => ({
 }));
 
 const { default: NeedRouteBody } = await import("./NeedRouteBody.vue");
+const { CONTACT_PAIRING_API } = await import("../../../components/contactPairing");
 
 const SUBJECT: RouteNeed = {
     kind: `route`,
@@ -68,6 +79,7 @@ const mount = (subject: RouteNeed = SUBJECT) => {
     const el = document.createElement(`div`);
     document.body.append(el);
     const app = createApp({ render: () => h(NeedRouteBody, { need: { ...NEED, subject }, subject }) });
+    app.provide(CONTACT_PAIRING_API, contacts);
     app.mount(el);
     return {
         el,
@@ -83,26 +95,25 @@ const allowButton = (el: HTMLElement) => [...el.querySelectorAll(`button`)].find
 beforeEach(() => {
     calls.length = 0;
     answer.mutateAsync.mockClear();
-    sandboxJsonAt.mockClear();
-    sandboxJson.mockClear();
+    takesContacts.value = true;
     user.value = { email: `Ada@Acme.test` };
 });
 
-it("mints the pairing at the target, keeps the secret here, then answers the need, on the person's one press", async () => {
+it("pairs the two sandboxes as the person's contacts, then answers the need, on the person's one press", async () => {
     const { el, done } = mount();
     expect(el.textContent).toContain(`ada@acme.test`);
     allowButton(el)?.click();
-    await nextTick();
-    for (let tick = 0; tick < 4; tick += 1) {
-        await Promise.resolve();
-    }
-    expect(sandboxJsonAt.mock.calls[0]?.[0]).toBe(`sbx-far`);
-    expect(sandboxJsonAt.mock.calls[0]?.[1]).toBe(`/account/pairings`);
-    expect(JSON.parse(sandboxJsonAt.mock.calls[0]?.[3].body ?? `{}`)).toEqual({ from: `aaaaaaaaaaaa`, fromName: `ops` });
-    expect(sandboxJson.mock.calls[0]?.[0]).toBe(`/account/routes/secret`);
-    expect(JSON.parse(sandboxJson.mock.calls[0]?.[1].body ?? `{}`)).toEqual({ target: `bbbbbbbbbbbb`, secret: `s3cret-minted-over-there-0123456789abcdef` });
+    await waitFor(() => expect(calls).toContain(`answer`));
+    expect(calls).toEqual([`identity`, `pair sbx-far person`, `keep person`, `answer`]);
     expect(answer.mutateAsync).toHaveBeenCalledWith({ id: `need-7`, answer: { kind: `approve` } });
-    expect(calls).toEqual([`mint`, `keep`, `answer`]);
+    done();
+});
+
+it("offers no press on a sandbox from before contacts, and says to update it", () => {
+    takesContacts.value = false;
+    const { el, done } = mount();
+    expect(allowButton(el)).toBeUndefined();
+    expect(el.querySelector(`[data-route-old]`)?.textContent).toContain(`ops runs a build too old`);
     done();
 });
 

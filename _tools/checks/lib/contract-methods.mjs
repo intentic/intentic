@@ -1,11 +1,10 @@
 // Which sandbox procedures change something: every procedure of the sandbox contract with the HTTP method it is served
 // on, read from the contract's own source with the TypeScript compiler, since the checks never import the code they
 // judge. A procedure served on GET (or HEAD, OPTIONS) reads; every other method writes.
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { nameOf, stringProperty, unwrap } from "./ts-nodes.mjs";
 
 const CONTRACT = `_shared/sandbox-contract/src`;
+const GROUP = new RegExp(`^${CONTRACT}/contracts/[^/]+\\.contract\\.ts$`);
 
 /** The methods a request reads with. */
 export const READS = new Set([`GET`, `HEAD`, `OPTIONS`]);
@@ -56,15 +55,13 @@ const entriesOf = (ts, object) =>
 /**
  * Every procedure of the sandbox contract, `ns.verb` (or deeper, for a nested group) to the HTTP method it is served on:
  * the `sandboxContract` table in the contract's index, each group's object in `contracts/*.contract.ts`, a spread group
- * or a procedure kept in its own constant followed by name.
+ * or a procedure kept in its own constant followed by name. Read from `tree` (tree.mjs).
  */
-export const contractMethods = (ts, root) => {
-    const parse = (path) => ts.createSourceFile(path, readFileSync(join(root, path), `utf8`), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    const constants = new Map(
-        readdirSync(join(root, CONTRACT, `contracts`))
-            .filter((file) => file.endsWith(`.contract.ts`))
-            .flatMap((file) => constantsOf(ts, parse(`${CONTRACT}/contracts/${file}`))),
-    );
+export const contractMethods = (ts, tree) => {
+    const parse = (path) => ts.createSourceFile(path, tree.read(path) ?? ``, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const groups = tree.paths().filter((path) => GROUP.test(path));
+    tree.load(groups);
+    const constants = new Map(groups.flatMap((path) => constantsOf(ts, parse(path))));
     const index = parse(`${CONTRACT}/index.ts`);
     // An import renamed on its way in is read under the name it was exported with.
     const exported = new Map(

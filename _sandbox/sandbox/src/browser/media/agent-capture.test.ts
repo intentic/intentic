@@ -146,7 +146,7 @@ describe("castdPause", () => {
         expect(said?.content).toEqual([{ type: "text", text: "### Result\nWaited 3s. Nothing on the window's screen changed meanwhile." }]);
     });
 
-    test("a window with no castd, or a castd that does not answer, pauses the old way", async () => {
+    test("a window with no castd, or a castd that does not answer, pauses through its backend", async () => {
         expect(await castdPause(undefined, 2)).toBeUndefined();
         expect(await castdPause(control([undefined], { at: 0 }, []), 2)).toBeUndefined();
     });

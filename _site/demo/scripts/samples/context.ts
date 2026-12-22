@@ -11,6 +11,8 @@ export interface SampleFixtures {
     readonly loops: typeof import("../../src/fixture/loops.ts");
     readonly devices: typeof import("../../src/fixture/devices.ts");
     readonly approvals: typeof import("../../src/fixture/approvals.ts");
+    readonly sandbox: typeof import("../../src/fixture/sandbox.ts");
+    readonly s2s: typeof import("../../src/daemon/s2s/s2sIdentity.ts");
 }
 
 type Automations = SampleFixtures[`automations`];

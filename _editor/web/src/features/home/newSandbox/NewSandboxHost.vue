@@ -193,11 +193,7 @@ watch(newSandboxAsked, (now) => {
 // HOW FAR IT HAS GOT, whichever way it runs (newSandboxGauge.ts), read here where the run lives so the tile, the cluster and
 // This computer's page say it while its own page is not on screen. A machine's lines are read by the engine its page
 // reads them with.
-const onMachine = useSetupRunProgress({
-    lines: () => here.add.onMachine.run.lines.value,
-    running: () => here.add.onMachine.run.busy.value,
-    failed: () => here.add.onMachine.run.failure.value !== undefined,
-});
+const onMachine = useSetupRunProgress(here.add.onMachine.run);
 // When the press went somewhere, for a lane that does not note its own start.
 const startedAt = ref<number>();
 watch(

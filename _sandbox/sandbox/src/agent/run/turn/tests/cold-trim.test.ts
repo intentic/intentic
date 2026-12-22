@@ -36,7 +36,6 @@ test("only ordinary native Claude session follow-ups can trim", () => {
     expect(eligible({ agent: "codex" })).toBe(false);
     expect(eligible({ agent: "codex", harness: "opencode" })).toBe(false);
     expect(eligible({ sessionId: undefined })).toBe(false);
-    expect(eligible({ conversationId: undefined })).toBe(false);
     expect(eligible({ forkOf: { conversationId: "parent", keep: 1, files: "now" } })).toBe(false);
     expect(eligible({ resumeAt: "cut" })).toBe(false);
     expect(eligible({ resume: "trimmed" })).toBe(false);

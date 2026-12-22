@@ -5,9 +5,9 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { ProjectInstallMode } from "@intentic/sandbox-contract/policy/safety-policy";
-import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
 import { inWorktree, type IsolationPlan, ownWorktree, type TurnPlacement } from "../../conversations/worktrees/isolation.js";
 import { gitIgnores } from "../../git-ignores.js";
+import type { PersonAsker } from "../../guard/command-guard.js";
 import { opt } from "../../opt.js";
 import { ensureLines } from "../../store/plain-files/text-file.js";
 import { agentCommand, classifyImageInstalls, type ProjectInstall, projectInstallsOf } from "./agent-installs.js";
@@ -41,20 +41,11 @@ export const installPlacementOf = (isolation: TurnPlacement | undefined): Instal
 // turn's card holds for its next install, and a yes taken back on the Grants page asks again from the next one.
 export interface InstallGrants {
     readonly has: () => Promise<boolean>;
-    readonly add: () => Promise<void>;
 }
 
-// A conversation's grant as the kept store holds it; `by` is whoever answered, when the turn knows.
-export const installGrantsOf = (
-    store: {
-        readonly installsAllowed: (id: string) => Promise<boolean>;
-        readonly allowInstalls: (id: string, by: string | undefined) => Promise<void>;
-    },
-    conversationId: string,
-    by?: string,
-): InstallGrants => ({
+// A conversation's grant as the kept store holds it.
+export const installGrantsOf = (store: { readonly installsAllowed: (id: string) => Promise<boolean> }, conversationId: string): InstallGrants => ({
     has: () => store.installsAllowed(conversationId),
-    add: () => store.allowInstalls(conversationId, by),
 });
 
 // What a turn's gate knows about its installs; every runtime's gate is built with the same one (turn-safety.ts).
@@ -82,19 +73,9 @@ export interface ProjectInstallRule {
     readonly consult: typeof consultProjectInstall;
 }
 
-// How the gate asks: the card it parks on, the turn's signal a parked card settles with, and whether this runtime can
-// pause at all.
-export interface InstallAsking {
-    readonly cards: Pick<ParkedCards, "create"> | undefined;
-    readonly signal: AbortSignal;
-    readonly canPark: boolean;
-}
-
 export type ProjectInstallVerdict =
     // `note` says where the install writes and what lasts of it; `unprepared`, what could not be set up for it.
     { readonly allow: true; readonly note: string; readonly unprepared: readonly string[] } | { readonly allow: false; readonly reason: string };
-
-type AskAnswer = { readonly allow: true } | { readonly allow: false; readonly reason: string };
 
 // Said once per turn with the first install, so the model knows its install is real and what lasts of it.
 const PRIVATE_NOTE =
@@ -246,44 +227,40 @@ const whereItLands = (placement: InstallPlacement): string =>
         ? "It runs in the main tree, which every conversation reads."
         : "It installs into this conversation's own copy of the tree; nobody else's work sees it.";
 
-// The card: the same permission ask the command gate raises, so the chat renders and answers it the same way. It waits
-// however long the answer takes, whoever is or is not watching: an install nobody has answered yet is not a refusal.
-async function* askOwner(command: string, gate: ProjectInstallGate, asking: InstallAsking): AsyncGenerator<AgentEvent, AskAnswer> {
-    const { cards } = asking;
-    if (cards === undefined || !asking.canPark) {
-        return { allow: false, reason: CANNOT_PARK };
+// The card: one of the command gate's own (guard/ask-person.ts), so it waits, outlives its call and is answered as a
+// command's is. Kept for this command where it installs, since the same line elsewhere is another install. Undefined is a
+// yes; anything else the refusal.
+async function* askOwner(command: string, installs: readonly ProjectInstall[], gate: ProjectInstallGate, ask: PersonAsker | undefined): AsyncGenerator<AgentEvent, string | undefined> {
+    if (ask === undefined) {
+        return CANNOT_PARK;
     }
-    const { id, wait } = cards.create("permission", {
-        kind: "permission",
-        requestId: "",
-        decision: "deny",
-        feedback: "The turn ended before the owner answered.",
+    const asked = yield* ask({
+        gate: "install",
+        key: JSON.stringify([command, ...installs.map((install) => install.dir)]),
+        words: {
+            doing: "this project install",
+            call: command,
+            notYet: "It has not run yet",
+            again: "Run exactly the same install command again now, in the same folder.",
+            declinedSo: "it did not run",
+            another: "run it another way",
+        },
+        standing: "any",
+        judge: () => ({
+            card: {
+                kind: "permission",
+                toolName: "Bash",
+                title: "Install project dependencies",
+                displayName: "Run install",
+                explain: whereItLands(gate.placement),
+                program: { text: command.slice(0, SHOWN), language: "bash", truncated: command.length > SHOWN, spans: [] },
+                // Only a conversation can hold the grant it offers.
+                ...opt("alwaysLabel", gate.grants === undefined ? undefined : "Allow installs for this conversation"),
+            },
+            keeps: { keeps: "installs" },
+        }),
     });
-    yield {
-        kind: "permission",
-        requestId: id,
-        toolName: "Bash",
-        title: "Install project dependencies",
-        displayName: "Run install",
-        explain: whereItLands(gate.placement),
-        program: { text: command.slice(0, SHOWN), language: "bash", truncated: command.length > SHOWN, spans: [] },
-        // Only a conversation can hold the grant it offers.
-        ...opt("alwaysLabel", gate.grants === undefined ? undefined : "Allow installs for this conversation"),
-    };
-    const { reply, resolved } = await wait(asking.signal);
-    yield resolved;
-    if (reply.decision === "deny") {
-        return {
-            allow: false,
-            reason:
-                reply.feedback?.trim() ||
-                "The owner declined this install. Do not run it another way.",
-        };
-    }
-    if (reply.decision === "always") {
-        await gate.grants?.add();
-    }
-    return { allow: true };
+    return asked.yes ? undefined : asked.text;
 }
 
 // The projects an install works on, as the note names them: workspace-relative, the root as an empty string.
@@ -308,7 +285,8 @@ export async function* consultProjectInstall(
     command: string,
     installs: readonly ProjectInstall[],
     gate: ProjectInstallGate,
-    asking: InstallAsking,
+    // How the command gate asks a person; undefined for a runtime that cannot pause for one.
+    ask: PersonAsker | undefined,
 ): AsyncGenerator<AgentEvent, ProjectInstallVerdict> {
     if (!gate.canInstall) {
         return {
@@ -327,9 +305,9 @@ export async function* consultProjectInstall(
         };
     }
     if (mode === "ask" && (await gate.grants?.has()) !== true) {
-        const answer = yield* askOwner(command, gate, asking);
-        if (!answer.allow) {
-            return answer;
+        const refused = yield* askOwner(command, installs, gate, ask);
+        if (refused !== undefined) {
+            return { allow: false, reason: refused };
         }
     }
     const unprepared = await prepare(gate.placement, installs);

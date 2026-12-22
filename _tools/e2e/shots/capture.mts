@@ -450,7 +450,7 @@ const TYPES: Record<string, string> = {
 
 /* History routes and demo assets are served from the /demo build root. */
 /* Serve the built widget with stubbed daemon endpoints for the visitor-page shot. */
-const WIDGET_BUNDLE = join(repoRoot(import.meta.url), "_sandbox/webchat-widget/dist/widget.js");
+const WIDGET_BUNDLE = join(repoRoot(import.meta.url), "_extensions/visitor-chat/dist/widget.js");
 
 const VISITOR_CHAT_CONFIG = {
     automationId: "visitor-chat",
@@ -522,7 +522,7 @@ const serveVisitorChat = (path: string, response: import("node:http").ServerResp
     }
     if (path === "/webchat/widget.js") {
         if (!existsSync(WIDGET_BUNDLE)) {
-            throw new Error(`the Visitor chat shot needs the widget built first: pnpm --filter @intentic/webchat-widget build`);
+            throw new Error(`the Visitor chat shot needs the widget built first: pnpm turbo run build --filter=@intentic/ext-visitor-chat`);
         }
         response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
         createReadStream(WIDGET_BUNDLE).pipe(response);
@@ -561,7 +561,7 @@ const serveVisitorChat = (path: string, response: import("node:http").ServerResp
 const serveDemo = (): Server => {
     const server = createServer((request, response) => {
         const path = new URL(request.url ?? "/", ORIGIN).pathname;
-        // The widget talks to the visitor-chat extension's public door (webchat-widget/src/transport.ts `DOOR`).
+        // The widget talks to the visitor-chat extension's public door (its src/widget/transport.ts `DOOR`).
         if ((path === "/visitor-chat/" || path.startsWith("/webchat/") || path.startsWith("/door/intentic.visitor-chat/")) && serveVisitorChat(path, response)) {
             return;
         }

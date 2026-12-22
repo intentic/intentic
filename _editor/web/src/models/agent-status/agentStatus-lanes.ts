@@ -2,20 +2,11 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
 import { type AgentStanding, awaitingUser, turnInFlight } from "@intentic/sandbox-contract/models/agent-standing";
 
-// The lane projection every surface must agree with, and what of a fleet calls the reader, live in the contract
-// (@intentic/sandbox-contract/models/agent-lanes.ts) since 2026-10-16: the daemon counts the desktop app's status bar by
-// them (`agents.attention`). Re-exported here, where the editor has always imported them; the tile's rim stays.
-export {
-    callsOwner,
-    supervisorIdOf,
-    runCallsOwner,
-    NO_ATTENTION,
-    laneOf,
-    attentionCards,
-    attentionCalls,
-    fleetAttention,
-} from "@intentic/sandbox-contract/models/agent-lanes";
-export type { FleetLane, CallerStanding } from "@intentic/sandbox-contract/models/agent-lanes";
+// The lane projection every surface must agree with lives in the contract (@intentic/sandbox-contract/models/agent-lanes.ts)
+// since 2026-10-16, and the daemon runs it (AgentSummary.board). Re-exported here, where the editor has always imported it;
+// the tile's rim stays.
+export { NO_ATTENTION, laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
+export type { FleetLane } from "@intentic/sandbox-contract/schemas/agent-board";
 
 // Enough of an agent to draw its identity tile's rim; a FleetAgent, a roster AgentSummary and a test literal all fit.
 export type RimAgent = AgentStanding & Pick<AgentSummary, "checklist">;

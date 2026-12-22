@@ -28,16 +28,17 @@ import { blindAtBase, findingCounts, problemLines } from "./turn-findings.mjs";
 // Checks as verdicts, not output: `--json` lets two runs be compared, `--tidy=warn` keeps a tidy rule from ever holding
 // the run itself — which of its findings refuses is the caller's question, asked after the comparison. Each checkout is
 // measured by its own runner (`${at}/_tools/checks/run.mjs`), since a check finds the repository by walking up from
-// itself; this also means a change to a check is compared against the check as it was, so a rule it tightened is its own
-// to answer for. `undefined` when the runner couldn't run or answer in JSON; the caller treats that as "cannot say".
+// itself; this also means a change to a whole-tree check is compared against the check as it was, so what it tightened is
+// its own to answer for. `undefined` when the runner couldn't run or answer in JSON; the caller treats that as "cannot say".
 // `env` is the checks' environment, for a caller that points their git at an index of its own (verify-turn.mjs).
-// `paths` asks the scoped checks about those files alone (run.mjs `--paths`), as verify-turn does with a change's files.
-export const checkVerdicts = (at, only, env = process.env, paths = undefined) => {
+// `base` has the rules over one file say what the tree added to that commit (`added` on their verdicts), and `paths`
+// asks them about those files alone (run.mjs `--base`, `--paths`).
+export const checkVerdicts = (at, only, { env = process.env, base, paths } = {}) => {
     const runner = join(at, "_tools/checks/run.mjs");
     if (!existsSync(runner)) {
         return undefined;
     }
-    const asked = [...(only === undefined ? [] : ["--only", only.join(",")]), ...(paths === undefined ? [] : ["--paths", paths.join(",")])];
+    const asked = Object.entries({ "--only": only?.join(","), "--base": base, "--paths": paths?.join(",") }).flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
     const result = spawnSync(process.execPath, [runner, "--tidy=warn", "--json", ...asked], {
         cwd: at,
         encoding: "utf8",

@@ -48,6 +48,7 @@ import type { BootPhase } from "./boot-phase.js";
 import { OPERATORS } from "../push/push-audience.js";
 import { worktreeOf } from "../conversations/registry/agents-store.js";
 import { manageDeviceSandbox } from "../hosts/device-reports.js";
+import { dropUnusedInstalls } from "../hosts/enrollment/file-access.js";
 import { runnerUpdatesChore } from "../system/updates/runner-updates.js";
 import { drainRunner } from "../runners/fleet/runner-drain.js";
 import { version } from "../version.js";
@@ -214,7 +215,12 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
         // keeps, and a boot finds a snapshot for the first turn to link to. Only where this daemon owns both the
         // container's home and the history store the snapshots go to (app-state/app-state.ts).
         ...(role.roots && role.container
-            ? [{ name: "app-state-snapshot", everyMs: HOUR_MS, run: async () => void (await services.appState.take("schedule")) }]
+            ? [
+                  { name: "app-state-snapshot", everyMs: HOUR_MS, run: async () => void (await services.appState.take("schedule")) },
+                  // The same two: the records are on /history, and authorized_keys, derived from them, in the home. Not in a
+                  // start's first hour, before a sandbox that was itself off has heard from them (hosts/enrollment/file-access.ts).
+                  { name: "unused-computers", everyMs: DAY_MS, when: () => process.uptime() * 1000 > HOUR_MS, run: (sinceMs?: number) => dropUnusedInstalls(services, sinceMs) },
+              ]
             : []),
     ];
 };

@@ -1,9 +1,11 @@
+import { checkField, clickRef, focusField, pressEnterInField, selectRef, typeRich, typeValue } from "./in-page/index.js";
 import { refIndex } from "./page.js";
 
 // THE PAGE'S HALF OF EACH ACTION ON ONE ELEMENT (2026-11-30). An element is named the way the sandbox's browser tools name
 // one, as a `target`: an [e…] reference from the last snapshot, or a CSS selector that matches exactly one element. A
 // stale ref fails rather than acting on whatever sits in its slot now, and a selector matching several fails rather than
-// picking one. Written without template literals inside the scripts, since each is embedded in one here.
+// picking one. Clicking, filling and selecting run the functions the owner's own browser runs (in-page/), as their source text; the
+// scripts spelled here, for what only this driver does, are written without template literals, since each is embedded in one.
 
 // Finds `el` from the target, or throws a sentence saying why not; `body` then acts on it.
 const onTarget = (target: string, body: string): string => {
@@ -12,7 +14,7 @@ const onTarget = (target: string, body: string): string => {
     const literal = JSON.stringify(named);
     const find =
         index >= 0
-            ? `var refs = window.__intenticRefs || [];
+            ? `var refs = window.intenticPageRefs || [];
   var el = refs[${index}];
   if (!el || !el.isConnected) throw new Error(${JSON.stringify(`${named} is not on this page any more: take a new snapshot; the page has changed since the last one.`)});`
             : `var found;
@@ -28,23 +30,33 @@ const onTarget = (target: string, body: string): string => {
 })()`;
 };
 
-// Focused first, as a person's press focuses what it lands on: a key pressed next goes to the field that was clicked.
-export const clickScript = (target: string): string =>
-    onTarget(target, "el.scrollIntoView({block: 'center'}); if (typeof el.focus === 'function') el.focus({preventScroll: true}); el.click();");
+// Runs one of in-page's functions on the target: found as `el` above, given a ref of its own where it had none, and what the
+// function refuses thrown under the name the caller used.
+const onRef = (target: string, body: string): string =>
+    onTarget(
+        target,
+        `var known = window.intenticPageRefs || (window.intenticPageRefs = []);
+  var at = known.indexOf(el);
+  var ref = 'e' + (at >= 0 ? at : known.push(el) - 1);
+  var landed = function (result) { if (!result.ok) throw new Error(result.message.split(ref).join(name)); return result; };
+  ${body}`,
+    );
 
-// Focus the element, put the text in, and fire the events a page's own JavaScript listens for.
+export const clickScript = (target: string): string => onRef(target, `landed((${clickRef})(ref));`);
+
+// Focuses the field, puts the text in the way it takes one, reads it back, and presses Enter where asked; answers what the
+// page made of the text, when it changed it.
 export const fillScript = (target: string, text: string, submit: boolean): string => {
     const literal = JSON.stringify(text);
-    return onTarget(
+    return onRef(
         target,
-        `el.focus();
-  if (el.isContentEditable) { el.textContent = ${literal}; }
-  else { el.value = ${literal}; }
-  // The events a page's own JavaScript listens for. Setting .value alone updates the DOM and leaves every
-  // framework's state untouched, which is how a filled form submits empty.
-  el.dispatchEvent(new Event('input', { bubbles: true }));
-  el.dispatchEvent(new Event('change', { bubbles: true }));
-  ${submit ? "if (el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }" : ""}`,
+        `return (async function () {
+    var field = landed(await (${focusField})(ref));
+    landed(field.rich ? (${typeRich})(${literal}) : (${typeValue})(${literal}));
+    var held = landed(await (${checkField})(ref, ${literal}));
+    ${submit ? `landed((${pressEnterInField})());` : ""}
+    return held.note;
+  })();`,
     );
 };
 
@@ -77,29 +89,8 @@ export interface Selected {
     readonly picked: readonly string[];
 }
 
-// A value is matched against each option's value, then its label, as Playwright's selectOption does; a dropdown that
-// takes one option refuses several, and an empty list clears the selection.
 export const selectScript = (target: string, values: readonly string[]): string =>
-    onTarget(
-        target,
-        `if (el.tagName !== 'SELECT') throw new Error(name + ' is a ' + el.tagName.toLowerCase() + ', not a dropdown (<select>): click it to open its list, then click the option.');
-  var wanted = ${JSON.stringify(values)};
-  if (!el.multiple && wanted.length > 1) throw new Error(name + ' takes one option, not ' + wanted.length + '.');
-  var options = Array.prototype.slice.call(el.options);
-  var label = function (o) { return (o.label || o.text || '').trim(); };
-  var picked = wanted.map(function (value) {
-    var o = options.find(function (o) { return o.value === value; }) || options.find(function (o) { return label(o) === value; }) || options.find(function (o) { return label(o).toLowerCase() === value.trim().toLowerCase(); });
-    if (!o) throw new Error('No option "' + value + '" in ' + name + '. It has: ' + options.slice(0, 30).map(label).map(function (l) { return '"' + l + '"'; }).join(', ') + (options.length > 30 ? ' and ' + (options.length - 30) + ' more' : '') + '.');
-    if (o.disabled) throw new Error('The option "' + label(o) + '" in ' + name + ' is disabled.');
-    return o;
-  });
-  if (el.disabled) throw new Error(name + ' is disabled.');
-  options.forEach(function (o) { o.selected = picked.indexOf(o) >= 0; });
-  if (picked.length === 0) el.selectedIndex = -1;
-  el.dispatchEvent(new Event('input', { bubbles: true }));
-  el.dispatchEvent(new Event('change', { bubbles: true }));
-  return { picked: picked.map(label) };`,
-    );
+    onRef(target, `return { picked: landed((${selectRef})(ref, ${JSON.stringify(values)})).picked };`);
 
 // The element itself, to be handed to DOM.setFileInputFiles by object id, once it is known to be a file input that takes
 // `count` files.

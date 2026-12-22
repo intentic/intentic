@@ -3,15 +3,15 @@ import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { Button, ConfirmDialog, Icon, Notice, toneTint, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
+import { errorMessage } from "@intentic/base/errors";
 import { apiClient } from "../../../../lib/useApi";
-import { useOperation } from "../../../../workbench/operations/operations";
+import { RestartUnsettled, useOperation } from "../../../../workbench/operations/operations";
 import { containerNotices, offersReconnect, reconnectDoor } from "../../overview/containerHealth";
 import { manageDeviceSandbox, useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { deviceNotListing } from "../../../../models/sandbox/devices/deviceRows";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
-import { beginDeviceWork, machineKeyOf } from "../../../../models/sandbox/devices/deviceWork";
-import { expectRestart } from "../../../../models/sandbox/live/sandboxRestart";
+import { machineKeyOf } from "../../../../models/sandbox/devices/work/deviceWork";
 import { doorsHolding, type MachineDoor } from "../../live/sandboxDoors";
 import { useDeviceRelays } from "../../live/useDeviceRelays";
 import { useT } from "@intentic/ui/i18n";
@@ -93,46 +93,24 @@ const repair = async (): Promise<void> => {
     if (busy.value || deviceId === undefined || slug === undefined || sandboxId === undefined) {
         return;
     }
+    const what = t(`sandbox.containerHealthCard.reconnectingSandbox`);
     await reconnect.run({
-        what: t(`sandbox.containerHealthCard.reconnectingSandbox`),
+        what,
         failed: t(`sandbox.containerHealthCard.couldntReconnect`),
+        machines: on === undefined ? undefined : { on: [on], sandboxes: [sandboxId], doing: what },
+        // This replaces the container serving this page, so the silence it causes is said to be the reconnect, by every
+        // surface, rather than read as a fault. Said for the whole run: the machine says nothing about which minute the
+        // swap falls in.
+        endsInRestart: { quiet: { title: what, detail: t(`sandbox.containerHealthCard.sandboxReplacedPageReconnects`) } },
         task: async (report) => {
-            const endMark =
-                on === undefined
-                    ? (): void => {}
-                    : beginDeviceWork({
-                          machine: on,
-                          sandboxes: [sandboxId],
-                          doing: t(`sandbox.containerHealthCard.reconnectingSandbox`),
-                          what: t(`sandbox.containerHealthCard.reconnectingSandbox`),
-                      });
-            // This replaces the container serving this page, so the silence it causes is said to be the reconnect, by
-            // every surface, rather than read as a fault. Armed for the whole run: the machine says nothing about
-            // which minute the swap falls in.
-            const restart = {
-                sandbox: sandboxId,
-                id: `recreate`,
-                what: t(`sandbox.containerHealthCard.reconnectingSandbox`),
-                quiet: {
-                    title: t(`sandbox.containerHealthCard.reconnectingSandbox`),
-                    detail: t(`sandbox.containerHealthCard.sandboxReplacedPageReconnects`),
-                },
-            } as const;
-            const settle = expectRestart(restart);
+            // Minted fresh per call so the code is always current; never cached or reused.
+            const { code } = await apiClient.sandbox.setupCode({ sandboxId });
             try {
-                // Minted fresh per call so the code is always current; never cached or reused.
-                const { code } = await apiClient.sandbox.setupCode({ sandboxId });
-                try {
-                    return await manageDeviceSandbox(deviceId, slug, `reconnect`, { setupCode: code, onLine: report.line });
-                } catch (error) {
-                    // The stream dying mid-flight is the success case: the daemon goes down with the container. Which
-                    // one this was is only known once the sandbox answers again, so that is what ends the restart.
-                    expectRestart({ ...restart, untilAnswered: true });
-                    throw error;
-                }
-            } finally {
-                settle();
-                endMark();
+                return await manageDeviceSandbox(deviceId, slug, `reconnect`, { setupCode: code, onLine: report.line });
+            } catch (error) {
+                // The stream dying mid-flight is the success case: the daemon goes down with the container. Which
+                // one this was is only known once the sandbox answers again, so that is what ends the restart.
+                throw new RestartUnsettled(errorMessage(error), { cause: error });
             }
         },
     });

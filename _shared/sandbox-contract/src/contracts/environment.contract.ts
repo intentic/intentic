@@ -1,0 +1,121 @@
+import { z } from "zod";
+import { procedure } from "../protocol/route-meta.js";
+import {
+    EnvironmentApproveSchema,
+    EnvironmentContentsSchema,
+    EnvironmentDevSwapWhenIdleSchema,
+    EnvironmentRebuildWhenIdleSchema,
+    EnvironmentRemoveSchema,
+    EnvironmentRuntimeDecisionSchema,
+    EnvironmentSchema,
+    NixCoverageSchema,
+} from "../schemas/environment.js";
+
+// The sandbox's own image: the overlay an agent proposed and the owner approved, what is installed, and the rebuilds
+// that wait for the agents. Every write answers the environment after it.
+export const environmentContract = {
+    view: procedure
+        .route({
+            method: "GET",
+            path: "/environment",
+            summary: "What this sandbox's image is built with",
+            description:
+                "The approved additions to the image, the proposal waiting for a yes, tools agents keep installing by hand, and any rebuild waiting for the agents to finish.",
+        })
+        .output(EnvironmentSchema),
+    contents: procedure
+        .route({
+            method: "GET",
+            path: "/environment/contents",
+            summary: "What is installed in this sandbox",
+            description:
+                "Each tool with the version it reports itself. Versions are remembered between calls; send `refresh` to ask every tool again, for one installed a moment ago.",
+        })
+        .input(z.object({ refresh: z.string().optional().describe("Any value asks every tool for its version again.") }))
+        .output(EnvironmentContentsSchema),
+    // `environment retire --check`'s read; retiring is a need.
+    nixCoverage: procedure
+        .route({
+            method: "GET",
+            path: "/environment/nix-coverage",
+            summary: "Which image steps the Nix profile already covers",
+            description: "For each step added to the image, the commands it gives and whether the Nix profile gives them too, so the step can be retired.",
+        })
+        .meta({ agent: true })
+        .output(NixCoverageSchema),
+    // A person's yes to a build step the image runs as root: never an extension's to give.
+    approve: procedure
+        .route({
+            method: "POST",
+            path: "/environment/approve",
+            summary: "Approve the proposed image steps",
+            description:
+                "Copies the proposal you reviewed into the approved steps, which the next rebuild builds. Name the hash you read: a proposal that changed since is refused, to be read again.",
+        })
+        .meta({ extension: false })
+        .input(EnvironmentApproveSchema)
+        .output(EnvironmentSchema),
+    reject: procedure
+        .route({
+            method: "POST",
+            path: "/environment/reject",
+            summary: "Decline the proposed image steps",
+            description: "Deletes the proposal. What was approved before stays as it is.",
+        })
+        .output(EnvironmentSchema),
+    decideRuntimeInstall: procedure
+        .route({
+            method: "POST",
+            path: "/environment/runtime-install",
+            summary: "Decide on a tool agents keep installing by hand",
+            description: "Adopts it into the image's proposal, dismisses it so it is not offered again, or restores one dismissed before.",
+        })
+        .input(EnvironmentRuntimeDecisionSchema)
+        .output(EnvironmentSchema),
+    remove: procedure
+        .route({
+            method: "POST",
+            path: "/environment/remove",
+            summary: "Take one tool out of the image",
+            description:
+                "Removes its approved step, its pending proposal, or both. An approved step leaves the running sandbox at the next rebuild, and a copy an agent's branch still carries does not bring it back.",
+        })
+        .input(EnvironmentRemoveSchema)
+        .output(EnvironmentSchema),
+    rebuildWhenIdle: procedure
+        .route({
+            method: "POST",
+            path: "/environment/rebuild-when-idle",
+            summary: "Rebuild once the agents are done",
+            description:
+                "Has the named computer rebuild this sandbox as soon as nothing a restart would cut is in flight, or at once when nothing is. With `live`, the approved steps are applied to the running sandbox instead, when they can be.",
+        })
+        .input(EnvironmentRebuildWhenIdleSchema)
+        .output(EnvironmentSchema),
+    cancelRebuildWhenIdle: procedure
+        .route({
+            method: "DELETE",
+            path: "/environment/rebuild-when-idle",
+            summary: "Stop waiting to rebuild",
+            description: "Withdraws a rebuild that is still waiting, or clears one the computer refused. One that has started cannot be withdrawn.",
+        })
+        .output(EnvironmentSchema),
+    devSwapWhenIdle: procedure
+        .route({
+            method: "POST",
+            path: "/environment/dev-swap-when-idle",
+            summary: "Restart into a build from source once the agents are done",
+            description:
+                "For a rebuild from a checkout of Intentic: holds its restart until no agent is mid-turn, then lets it through. A computer that would not take the hold is said in the answer, not refused.",
+        })
+        .input(EnvironmentDevSwapWhenIdleSchema)
+        .output(EnvironmentSchema),
+    cancelDevSwapWhenIdle: procedure
+        .route({
+            method: "DELETE",
+            path: "/environment/dev-swap-when-idle",
+            summary: "Stop waiting to restart into a build from source",
+            description: "Stops waiting for the agents. The computer goes on holding the restart until it is let through or cancelled there.",
+        })
+        .output(EnvironmentSchema),
+};

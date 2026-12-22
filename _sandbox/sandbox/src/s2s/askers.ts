@@ -1,7 +1,6 @@
 import { type MemberTier, tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import type { S2sContactScope } from "@intentic/sandbox-contract/schemas/s2s";
-import type { Context } from "hono";
-import type { AppEnv } from "../app-env.js";
+import type { OrpcContext } from "../app-env.js";
 import { provesOwner } from "../seams/workload-stamp.js";
 
 // WHO ASKS, at the Messages tab's routes and the `messages` command's: a person signed in, or a turn proving which
@@ -27,13 +26,12 @@ export interface AskerDeps {
 }
 
 /** Who asks at a route: the signed-in person, a proven turn and the people it acts for, or nobody. */
-export const askerOf = async (deps: AskerDeps, c: Pick<Context<AppEnv>, "get" | "req">): Promise<S2sAsker> => {
-    const identity = c.get("identity");
+export const askerOf = async (deps: AskerDeps, { identity, headers }: Pick<OrpcContext, "identity" | "headers">): Promise<S2sAsker> => {
     if (identity !== undefined) {
         return { kind: "person", email: identity.email.toLowerCase(), maintainer: tierAtLeast(identity.tier, "maintainer") };
     }
-    const named = c.req.header("x-intentic-conversation");
-    if (named === undefined || named === "" || !provesOwner(named, c.req.header("x-intentic-turn-proof"))) {
+    const named = headers.get("x-intentic-conversation");
+    if (named === null || named === "" || !provesOwner(named, headers.get("x-intentic-turn-proof") ?? undefined)) {
         return NOBODY;
     }
     return turnAskerOf(deps, named);
@@ -66,8 +64,7 @@ export const NOBODY_LISTS =
  * of the local profile; a panel) is listed nothing instead, as before 2026-12-20: the 403 failed every page of the
  * editor that reads the threads against such a daemon (compat run 50819312516).
  */
-export const refusesNobody = (asker: S2sAsker, c: Pick<Context<AppEnv>, "req">): boolean =>
-    asker.kind === "nobody" && c.req.header("x-intentic-agent") !== undefined;
+export const refusesNobody = (asker: S2sAsker, headers: Headers): boolean => asker.kind === "nobody" && headers.has("x-intentic-agent");
 
 /** Whether the asker may list, send over and change a contact of this scope. */
 export const mayUse = (asker: S2sAsker, scope: S2sContactScope): boolean =>

@@ -8,7 +8,7 @@ import { WslMemoryNeedSchema } from "./wsl-memory.js";
 import { RedirectNeedSchema } from "./redirect-need.js";
 import { ContactNeedAskSchema, ContactNeedSchema } from "./contact-need.js";
 import { RouteNeedSchema } from "./route-need.js";
-import { QueuedNeedSchema } from "./queued-need.js";
+import { GateNeedSchema, YesReachSchema } from "./queued-need.js";
 import { entryId } from "./internal.js";
 import { PASS_SCOPES } from "../protocol/doors/pass-scopes.js";
 import { SECRET_HOSTS_MAX } from "../policy/secret-hosts.js";
@@ -20,7 +20,7 @@ import { AppManagerSchema, EnvironmentNeedSchema } from "./environment.js";
 // it until someone answers, draws it wherever it is waiting, and wakes the conversation when it is met
 // (docs/architecture/needs.md). Every word on a need is the daemon's except `why`, the agent's own case.
 
-export { NEED_KINDS, type NeedKind, NeedKindSchema } from "./need-kinds.js";
+export { isNeedId, NEED_ID_PREFIX, NEED_KINDS, type NeedKind, NeedKindSchema } from "./need-kinds.js";
 export { REDIRECT_WORDS_MAX, type RedirectNeed, RedirectNeedSchema } from "./redirect-need.js";
 export { type RouteNeed, RouteNeedSchema } from "./route-need.js";
 export { QUEUED_GATES, type QueuedCall, QueuedCallSchema, type QueuedGate, type QueuedNeed, QueuedNeedSchema } from "./queued-need.js";
@@ -247,7 +247,7 @@ export const NeedSubjectSchema = z
         RedirectNeedSchema,
         DeployNeedSchema,
         ContactNeedSchema,
-        QueuedNeedSchema,
+        ...GateNeedSchema.options,
     ])
     .describe("What exactly is asked for.");
 export type NeedSubject = z.infer<typeof NeedSubjectSchema>;
@@ -391,7 +391,7 @@ export const NeedAnswerSchema = z.discriminatedUnion("kind", [
     // payment card's does (plan-limits.ts `payment_offer`).
     z.object({ kind: z.literal("release"), approvalId: z.string().min(1).max(64).optional() }),
     // (2026-11-27) `remedy`: a host-power card's answer to a Windows Update restart (POWER_REMEDY); absent is the pause.
-    z.object({ kind: z.literal("approve"), remedy: z.enum(["update-pause", "before-sign-in"]).optional(), approvalId: z.string().min(1).max(64).optional() }),
+    z.object({ kind: z.literal("approve"), remedy: z.enum(["update-pause", "before-sign-in"]).optional(), approvalId: z.string().min(1).max(64).optional(), reach: YesReachSchema.optional() }),
 ]);
 export type NeedAnswer = z.infer<typeof NeedAnswerSchema>;
 
@@ -423,6 +423,7 @@ export const NeedSecretInputSchema = NeedIdParamSchema.extend({
 export const NeedsQuerySchema = z.object({
     conversationId: z.string().optional().describe("One conversation's needs. Absent is every conversation's."),
     open: z.boolean().optional().describe("Only the ones still waiting."),
+    asks: z.boolean().optional().describe("Also the calls a gate asks about on a card of their own (a permission, a payment, a release). Left out unless asked for: an older editor draws only the card."),
 });
 export const NeedsListSchema = z.object({ needs: z.array(NeedSchema).describe("Newest first.") });
 

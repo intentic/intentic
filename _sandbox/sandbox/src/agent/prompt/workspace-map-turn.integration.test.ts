@@ -4,7 +4,6 @@ import { createCredentialGrants } from "../../secrets/credential-grants.js";
 import { ACCOUNTS_ALL, REACH_ALL } from "../../secrets/credential-reach.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
@@ -19,6 +18,7 @@ import { testTurnMounts } from "../tools/turn-mounts.testing.js";
 import { workspaceSetup } from "../../workspace/layout/workspace-setup.js";
 import { declareAdoptedChecks } from "../../rules/repo-checks.testing.js";
 import type { AgentRequest } from "../providers/agent-request.js";
+import type { ConversationTurn } from "../../seams/turn-starter.js";
 import type { TurnContext } from "../providers/adapter.js";
 import { planTurn } from "../run/turn/turn-plan.js";
 import { budgetOn } from "../run/turn/turn-plan.testing.js";
@@ -96,6 +96,7 @@ const servicesIn = (root: string, settings: Partial<Record<string, unknown>>, ov
         // No access profiles: no role is held to anything of its own.
         accessProfiles: unstubbed<Services["accessProfiles"]>("accessProfiles", { list: async () => [] }),
         // Where planning records what the turn reaches (turn-standing.ts), for the needs door to read.
+        agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         conversations: memoryFleet().conversations,
         // No conversation-level grants: what a conversation nobody has widened reads.
         conversationGrants: unstubbed<Services["conversationGrants"]>("conversationGrants", { of: async () => undefined }),
@@ -135,7 +136,7 @@ const servicesIn = (root: string, settings: Partial<Record<string, unknown>>, ov
     });
 
 // What the model actually reads: notes serialized by the same function dispatch uses (composeWirePrompt).
-const promptOf = async (services: Services, turn: AgentTurn, context: TurnContext): Promise<string> => {
+const promptOf = async (services: Services, turn: ConversationTurn, context: TurnContext): Promise<string> => {
     const plan = await planTurn(services, turn, context);
     expect(plan).toMatchObject({ ok: true });
     const request = (plan as { request: AgentRequest }).request;
@@ -146,7 +147,7 @@ test("the map rides the opening message when the setting is on, and the user's w
     const marker = "shared";
     const root = await projectAt("wsmap-on-", marker);
 
-    const prompt = await promptOf(servicesIn(root, { workspaceMap: true }), { prompt: "do the thing" } as AgentTurn, contextIn(root));
+    const prompt = await promptOf(servicesIn(root, { workspaceMap: true }), { prompt: "do the thing", conversationId: "conv-planned" }, contextIn(root));
 
     expect(prompt).toContain(WORKSPACE_MAP_NOTE_HEADER);
     expect(prompt).toContain(`The ${marker} billing area`);
@@ -156,7 +157,7 @@ test("the map rides the opening message when the setting is on, and the user's w
 test("an opt-in that is off adds nothing at all", async () => {
     const root = await projectAt("wsmap-off-", "shared");
 
-    const prompt = await promptOf(servicesIn(root, { workspaceMap: false }), { prompt: "do the thing" } as AgentTurn, contextIn(root));
+    const prompt = await promptOf(servicesIn(root, { workspaceMap: false }), { prompt: "do the thing", conversationId: "conv-planned" }, contextIn(root));
 
     // Where its files live is every opening message's, map or no map (and the checks note, in a project that declares
     // end-of-turn checks, which this one does not); nothing of the map's own rides beside it.
@@ -178,7 +179,7 @@ test("a follow-up in the same conversation is not charged for the map again", as
     const followup = contextIn(root, root, "and now this");
     const prompt = await promptOf(
         services,
-        { prompt: "and now this", conversationId: "conv-1" } as AgentTurn,
+        { prompt: "and now this", conversationId: "conv-1" },
         { ...followup, base: { ...followup.base, spec: { ...followup.base.spec, sessionId: "session-1" } } },
     );
 
@@ -199,7 +200,7 @@ test("a native Codex turn gets the same map: it is a fact about the filesystem, 
         },
     );
 
-    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex" } as AgentTurn, contextIn(root));
+    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex", conversationId: "conv-planned" }, contextIn(root));
 
     expect(prompt).toContain(WORKSPACE_MAP_NOTE_HEADER);
     expect(prompt).toContain(`The ${sharedMarker} billing area`);
@@ -213,7 +214,7 @@ test("an isolated turn is mapped against its own tree, not the shared checkout",
     const root = await projectAt("wsmap-root-", sharedMarker);
     const worktree = await projectAt("wsmap-wt-", branchMarker);
 
-    const prompt = await promptOf(servicesIn(root, { workspaceMap: true }), { prompt: "do the thing" } as AgentTurn, contextIn(root, worktree));
+    const prompt = await promptOf(servicesIn(root, { workspaceMap: true }), { prompt: "do the thing", conversationId: "conv-planned" }, contextIn(root, worktree));
 
     expect(prompt).toContain(`The ${branchMarker} billing area`);
     expect(prompt).not.toContain(`The ${sharedMarker} billing area`);
@@ -233,7 +234,7 @@ test("a role that drops the map gets none of it, however the sandbox is set", as
             agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         },
     );
-    const turn = { prompt: "do the thing", actsAs: "lean", conversationId: "conv-lean" } as AgentTurn;
+    const turn = { prompt: "do the thing", actsAs: "lean", conversationId: "conv-lean" };
 
     const plan = await withHoldouts("workspaceMap=0.5", () => planTurn(services, turn, contextIn(root)));
 
@@ -250,7 +251,7 @@ test("the map strips back off the stored message, and the chat is given a row fo
     // A project running an end-of-turn check, so the checks note rides too and its header is parsed back off as well.
     const adoptedChecks = declareAdoptedChecks(root, [{ when: "turn", run: "pnpm test" }]);
 
-    const prompt = await promptOf(servicesIn(root, { workspaceMap: true, adoptedChecks }), { prompt: "do the thing" } as AgentTurn, contextIn(root));
+    const prompt = await promptOf(servicesIn(root, { workspaceMap: true, adoptedChecks }), { prompt: "do the thing", conversationId: "conv-planned" }, contextIn(root));
 
     expect(stripTurnPreamble(prompt)).toBe("do the thing");
     expect(preambleNotes(prompt).map((note) => note.title)).toEqual([WORKTREE_NOTE_TITLE, "Map of this project", LANDING_CHECKS_NOTE_TITLE]);

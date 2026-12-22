@@ -1,6 +1,6 @@
 import type { Logger } from "pino";
 import { awaitingWake } from "../../../conversations/actor/conversation-state.js";
-import type { HeldCards } from "../../../guard/held-cards.js";
+import type { GateNeeds } from "../../../guard/queue/queued-asks.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import type { ListeningPort } from "../../../ports/port-scan.js";
 import type { SteeringQueue } from "../../checkpoints/agent-steering.js";
@@ -12,7 +12,8 @@ import { opt } from "../../../opt.js";
 // Close in order: hush steering into the next-turn queue, judge leftover jobs once, then arm watches for awaited/unread exits.
 // A turn a cancel stopped (conversations/actor/conversation-halt.ts) stops every job it left but those kept for the person, and arms
 // nothing: an exit that woke it would undo the cancel.
-// Park on held cards until settled (stop cancels); conversation state, not later guesses, decides awaitingWake.
+// A stop withdraws the asks its calls left up as cards; any other ending leaves them up, to wake the conversation with their
+// answer (guard/queue/queued-asks.ts). Conversation state, not later guesses, decides awaitingWake.
 // Land only clean endings with no wake pending, under the lease; regenerate derived files afterward in the destination tree.
 // Settle placement then actor, publish PlacedTurnEnding once, and only then announce run.settled to independent listeners.
 
@@ -29,18 +30,20 @@ export interface TurnCloser {
 
 export interface TurnCloserDeps {
     readonly conversations: Pick<ConversationActors, "holdings" | "send" | "state">;
-    readonly heldCards: Pick<HeldCards, "hold">;
+    readonly gateNeeds: Pick<GateNeeds, "letGo">;
     readonly scanPorts: () => Promise<readonly ListeningPort[]>;
     readonly logger: Logger;
 }
 
-// `signal` is the turn's own: a stop while the close holds for a card cancels the card.
+// `signal` is the turn's own, which its stop aborts.
 export const turnCloser = (deps: TurnCloserDeps, conversationId: string, steering: SteeringQueue | undefined, signal?: AbortSignal): TurnCloser => ({
     hush: () => steering?.close(),
     armWakes: async (ending = { failed: false }) => {
         const halted = haltOf(deps.conversations, conversationId)?.by;
         await resolveTurnJobs(deps, conversationId, { clean: !ending.failed, ...opt("halted", halted) });
-        await deps.heldCards.hold(conversationId, signal);
+        if (halted !== undefined || signal?.aborted === true) {
+            await deps.gateNeeds.letGo(conversationId);
+        }
         // A job that exited before its watch armed wakes the conversation at once: a wake already on its way.
         const handed = halted === undefined ? await adoptBackgroundJobs(deps.conversations, conversationId, deps.logger, { cut: ending.failed }) : 0;
         const state = deps.conversations.state(conversationId);

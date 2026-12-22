@@ -50,6 +50,9 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
     if (row.state === "blocked" || row.state === "pending-in") {
         return { state: "refused", reason: row.state === "blocked" ? `${row.address} is blocked here` : `${row.address} asked to be a contact: accept it first` };
     }
+    if (input.wake !== undefined && row.scope.kind !== "person") {
+        return { state: "refused", reason: `only a person's contact takes a message into a conversation, and ${row.address} is this sandbox's own contact: send it without wake` };
+    }
     const files = filesOf(input);
     if ("error" in files) {
         return files;
@@ -85,7 +88,7 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
     const queued = await deps.outbox.enqueue({
         id,
         contact: row,
-        payload: { kind: "message", ...opt("subject", input.subject), text: input.text, attachments: [], ...opt("task", task) },
+        payload: { kind: "message", ...opt("subject", input.subject), text: input.text, attachments: [], ...opt("task", task), ...opt("wake", input.wake) },
         thread: filed.wire,
         replyTo: input.replyTo,
         files,

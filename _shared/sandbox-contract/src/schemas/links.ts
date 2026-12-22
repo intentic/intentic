@@ -2,6 +2,8 @@ import { z } from "zod";
 import { AskQuestionSchema } from "../events/requests.js";
 import { entryId } from "./internal.js";
 
+// compat(daemon<1.437.0): the link itself (its terms, peer, token, mint, summary and hello); the task, records and
+// operate shapes below are what contacts carry too (s2s-wire.ts).
 // LINKED SANDBOXES: one of the owner's sandboxes handing tasks to another. The sandbox that hands work over holds a
 // `link` capability card (schemas/capabilities.ts LinkConfigSchema); the one that takes it holds an inbound link, minted
 // by its owner, whose token is that card's credential. Everything the taking side does with a task is decided there, by

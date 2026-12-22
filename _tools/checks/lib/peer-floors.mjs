@@ -33,13 +33,12 @@ export const compareReleases = (a, b) => {
     return 0;
 };
 
-// Each peer's floor by id. Throws when a listed constant cannot be read: a check that silently lost its floor would
-// vouch for every tag.
-export const peerFloors = () =>
+// Each peer's floor by id, out of the tree `read` reads (this checkout by default). Throws when a listed constant cannot
+// be read: a check that silently lost its floor would vouch for every tag.
+export const peerFloors = (read = (path) => readFileSync(join(root, path), "utf8")) =>
     new Map(
         PEERS.map(({ id, file, constant }) => {
-            const text = readFileSync(join(root, file), "utf8");
-            const version = new RegExp(String.raw`export const ${constant}\s*=\s*["'\x60](\d+\.\d+\.\d+)["'\x60]`, "u").exec(text)?.[1];
+            const version = new RegExp(String.raw`export const ${constant}\s*=\s*["'\x60](\d+\.\d+\.\d+)["'\x60]`, "u").exec(read(file) ?? "")?.[1];
             if (version === undefined) {
                 throw new Error(`${file}: no \`export const ${constant} = "x.y.z"\` to read the ${id} floor from`);
             }

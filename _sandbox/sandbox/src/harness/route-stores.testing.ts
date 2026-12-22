@@ -1,4 +1,5 @@
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
 import { type Member, type MembersStore, memberRow } from "../auth/auth.js";
@@ -10,6 +11,7 @@ import type { AccessProfile, AccessProfileEntry } from "@intentic/sandbox-contra
 import type { Service } from "@intentic/sandbox-contract/schemas/services";
 import type { AccessProfiles } from "../auth/principals/access-profiles-store.js";
 import type { ServicesStore } from "../auth/principals/services-store.js";
+import type { SandboxSettingsStore } from "../settings/settings-store.js";
 import { holdsAt, revisionOf } from "../store/record-revision.js";
 
 // In-memory stores, one real implementation per persistence seam the routes and the turn read, so a suite can seed
@@ -36,6 +38,35 @@ export const memoryRolesStore = (initial: Role[] = []): RolesStore => {
             const existed = next.length !== roles.length;
             roles = next;
             return existed;
+        },
+    };
+};
+
+// The settings in memory, those left out of `initial` at their defaults.
+export const memorySettingsStore = (initial: Readonly<Record<string, unknown>> = {}): SandboxSettingsStore => {
+    let held = SandboxSettingsSchema.parse(initial);
+    const listeners = new Set<() => void>();
+    const patch = async (change: (current: SandboxSettings) => Partial<SandboxSettings>) => {
+        const before = held;
+        const fields = change(before);
+        if (Object.keys(fields).length > 0) {
+            held = { ...before, ...fields };
+            for (const listener of listeners) {
+                listener();
+            }
+        }
+        return { before, after: held };
+    };
+    return {
+        get: async () => held,
+        load: async () => ({ settings: held, unreadable: false }),
+        set: (settings) => patch(() => settings),
+        patch,
+        onSet: (listener) => {
+            listeners.add(listener);
+            return () => {
+                listeners.delete(listener);
+            };
         },
     };
 };

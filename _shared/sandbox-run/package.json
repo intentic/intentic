@@ -50,6 +50,17 @@
                 "default": "./dist/fly.js"
             }
         },
+        "./ic-events": {
+            "types": "./dist/ic-events.d.ts",
+            "import": {
+                "@intentic/src": "./src/ic-events.ts",
+                "default": "./dist/ic-events.js"
+            },
+            "require": {
+                "@intentic/src": "./src/ic-events.ts",
+                "default": "./dist/ic-events.js"
+            }
+        },
         "./quote": {
             "types": "./dist/quote.d.ts",
             "import": {

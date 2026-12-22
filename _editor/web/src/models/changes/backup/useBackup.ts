@@ -3,7 +3,9 @@ import { sandboxRef } from "@intentic/extension-api";
 import type { BackupStatus } from "@intentic/sandbox-contract/schemas/git/backup";
 import { computed } from "vue";
 import { floorUnlessPushed } from "../../../client/sandbox/daemon/runtimePushes";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { rpcQuery } from "../../../client/sandbox/rpcQuery";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { rpcPrefix } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
@@ -46,10 +48,9 @@ const pressed = async (repo: string | undefined, run: () => Promise<void>): Prom
 };
 
 export function useBackup() {
-    const scope = useSandboxScope();
-    const served = computed(() => scope.supportsRoute(`git.backup`));
+    const served = computed(() => supportsRoute(`git.backup`));
     const { query } = useSandboxQuery({
-        ...scope.query(`git.backup`),
+        ...rpcQuery(`git.backup`),
         enabled: served,
         retry: false,
         refetchInterval: () => floorUnlessPushed(`backup`, FLOOR_MS),
@@ -61,12 +62,12 @@ export function useBackup() {
 
     /** Back up every repository, or the one named, without waiting for the quiet moment. */
     const backupNow = (repo?: string): Promise<boolean> => pressed(repo, async () => {
-        await scope.rpc.git.backupNow(repo === undefined ? {} : { repo });
+        await sandboxRpc.git.backupNow(repo === undefined ? {} : { repo });
     });
 
     /** "It is not a secret": let what the check held go, up to the commit it was shown on. */
     const allow = (repo: string, through: string): Promise<boolean> => pressed(repo, async () => {
-        await scope.rpc.git.backupAllow({ repo, through });
+        await sandboxRpc.git.backupAllow({ repo, through });
     });
 
     /** Back up as a review branch and a pull request from now on, then send. */
@@ -77,9 +78,9 @@ export function useBackup() {
                 throw new Error(`The sandbox's settings are not read yet.`);
             }
             if (current.backupDestination !== `pull-request`) {
-                await save.mutateAsync({ ...current, backupDestination: `pull-request` });
+                await save.mutateAsync({ backupDestination: `pull-request` });
             }
-            await scope.rpc.git.backupNow({ repo });
+            await sandboxRpc.git.backupNow({ repo });
         });
 
     return {

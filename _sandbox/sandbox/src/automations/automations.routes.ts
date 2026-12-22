@@ -31,8 +31,6 @@ import { watchSourceProblem } from "./watch/watch-kinds.js";
 import { noteUsage } from "../product-usage/usage-tally.js";
 import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
 import { automationSetup, withoutAutomationJob } from "./automation-rung.js";
-import { settingsDocument } from "../settings/settings-store.js";
-import { versionedSettingsWrite } from "../seams/config-commits/settings-versions.js";
 
 // The listed record, with its door's credential attached for an operator only; a viewer or a `read` control token sees
 // the list but never the firing string.
@@ -76,21 +74,11 @@ const listedAll = async (services: Services, operator: boolean): Promise<Automat
     return await Promise.all((await services.automations.list()).map((automation) => listed(services, automation, operator, sandbox, keyed, settings)));
 };
 
-// A removed automation's job taken off its rung, which would otherwise wait for an automation of the same id, committed
-// as a settings page's own write is (settings-versions.ts). A settings file that cannot be written keeps it, said in the
-// log: the automation is gone either way.
+// A removed automation's job taken off its rung, which would otherwise wait for an automation of the same id. A settings
+// file that cannot be written keeps it, said in the log: the automation is gone either way.
 const forgetJob = async (services: Services, id: string): Promise<void> => {
     try {
-        if (withoutAutomationJob(await services.sandboxSettings.get(), id) === undefined) {
-            return;
-        }
-        await versionedSettingsWrite(services, [settingsDocument.path], `Settings: automation ${id} removed from its rung`, async () => {
-            const settings = await services.sandboxSettings.get();
-            const roleSetups = withoutAutomationJob(settings, id);
-            if (roleSetups !== undefined) {
-                await services.sandboxSettings.set({ ...settings, roleSetups });
-            }
-        });
+        await services.sandboxSettings.patch((settings) => opt("roleSetups", withoutAutomationJob(settings, id)));
     } catch (error) {
         services.logger.warn({ err: error, automation: id }, "automation removed, but its job's rung could not be forgotten");
     }

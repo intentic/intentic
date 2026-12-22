@@ -18,21 +18,13 @@ import {
     writeBrowserConfig,
 } from "./browser-tools.js";
 import { SOFTWARE_GL_ARGS, SOFTWARE_WEBGPU_ARGS } from "../sessions/rendering/software-rendering.js";
-import {
-    CAST_SCREEN_HEIGHT,
-    CAST_SCREEN_WIDTH,
-    chromiumWindowArgs,
-    type Display,
-    DISPLAY_HEIGHT,
-    DISPLAY_WIDTH,
-    releaseDisplay,
-} from "../cast/display.js";
+import { CAST_SCREEN_HEIGHT, CAST_SCREEN_WIDTH, CHROMIUM_WINDOW_ARGS, type Display, releaseDisplay } from "../cast/display.js";
 import { browserOutputDir } from "../cast/browser-artifacts.js";
 import { browserFingerprint } from "../sessions/fingerprint.js";
 import { acquireProfileLock, markConnected, releaseProfileLock } from "../sessions/session-store.js";
 
 // Window size travels with the display: the page is exactly the window's content area, no viewport emulation.
-const DISPLAY: Display = { name: ":99", width: DISPLAY_WIDTH, height: DISPLAY_HEIGHT };
+const DISPLAY: Display = { name: ":99", width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT };
 
 const tempRoot = (): string => mkdtempSync(join(tmpdir(), "browser-tools-"));
 // Records the manifest each mounted router was opened with. Never dialled: these tests only check what a turn
@@ -95,16 +87,14 @@ test("an exit-bound config carries the proxy and the matching clock", async () =
     expect(config.browser.contextOptions.extraHTTPHeaders["Accept-Language"]).toBe("de-DE,de;q=0.9,en;q=0.8");
 });
 
-// viewport: null plus a sized window make click coordinates and the picture one space; --window-position=0,0 pins it
-// since Xvfb has no window manager.
+// viewport: null plus a window covering its screen make click coordinates and the picture one space.
 test("a headed config sizes the WINDOW and turns viewport emulation off", async () => {
     const server = `windowed-${process.hrtime.bigint()}`;
     const path = await writeBrowserConfig(server, 41_241, await anyDevice(), DISPLAY);
     const config = JSON.parse(readFileSync(path, "utf8")) as {
         browser: { launchOptions: { args: string[] }; contextOptions: { viewport?: unknown } };
     };
-    // Placed by display.ts's rule (the screen's bottom-right corner), not at the origin: see region.ts.
-    for (const arg of chromiumWindowArgs(DISPLAY)) {
+    for (const arg of CHROMIUM_WINDOW_ARGS) {
         expect(config.browser.launchOptions.args).toContain(arg);
     }
     expect(config.browser.contextOptions.viewport).toBeNull();

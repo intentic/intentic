@@ -21,10 +21,11 @@ import {
     type IntenticOsUpdateOp,
     IntenticOsUpdateOpSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
+import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import { prettifyError, z } from "zod";
+import { deviceTool } from "../../device-tool.js";
 import { assertScope } from "../../policy.js";
-import { type IcRun, runIc } from "../sandboxes.js";
+import { type IcRun, runIc } from "../ic-run.js";
 
 // THE MACHINE'S OWN OS, on Intentic OS (2026-10-13, _hosts/README.md): the immutable Linux that boots straight into
 // Intentic, where the first sandbox is the box's steward and manages it through these tools. They are thin callers of
@@ -179,43 +180,38 @@ export const readIntenticOs = async (release: string = INTENTIC_OS_RELEASE_PATH)
 // The tools, each in the voice of the sandbox tools beside them. Every one that reboots says, in so many words, that it
 // takes the caller's own sandbox down with the rest: the call ends the caller's turn.
 const OS_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
-    tool({
+    deviceTool({
         name: "os_status",
         description:
             "This device's Intentic OS, as JSON from the device's `ic os status`: its edition, version and the channel it follows, the deployment it booted (`booted`), the update staged for its next boot (`staged`, null when none), the deployment it can go back to (`rollback`), whether a rollback is queued, whether the next boot changes what runs (`rebootRequired`), this boot's health verdict (`health`: green, red or unknown, and which checks failed), how sandboxes are isolated (`isolation`, `vmRuntime`), the last update that failed its health checks here and was rolled back (`failedUpdate`, null when none; that image is never staged again, and the channel's next one is), and the newest kernel crash the machine kept a record of (`kernelCrash`, null when none: when the kernel panicked or oopsed, the OS version it hit, the kernel's `Kernel panic - not syncing: …` line and the oops' first lines; the machine reset itself, so nobody may have seen it: tell the owner, and if it keeps happening on a new version, offer os_rollback). Records are kept 14 days. A new version that keeps panicking before its first healthy boot is rolled back by greenboot on its own; one that panics after a healthy boot is only reported, and going back is the owner's call. Changes nothing: call it first, and again after a reboot. Requires 'Run commands' or 'Manage sandboxes on this device'.",
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await osStatus(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_update",
         description:
             "Update this device's Intentic OS through its `ic os update`. 'check' asks the registry whether a newer image is out and changes nothing. 'stage' downloads it and stages it for the next boot: nothing restarts, and the machine runs as it is until it reboots. 'apply' stages it and then REBOOTS THE WHOLE MACHINE into it, which restarts every sandbox on it, the one you are calling from included: your turn ends with the call, so say what will happen and get the owner's yes in chat before calling it. Each sandbox is left a note to pick up again, and a boot that keeps failing its health checks is rolled back by greenboot to the previous deployment. An image that failed that way is never staged again: 'check' then says `available: false` and names it under `failed`, and 'stage' downloads nothing until the channel has a newer image. 'check' requires 'Run commands' or 'Manage sandboxes on this device'; 'stage' and 'apply' require 'Manage sandboxes on this device'.",
-        effect: "write",
         input: z.object({ op: IntenticOsUpdateOpSchema.describe("'check' asks, 'stage' downloads for the next boot, 'apply' stages and reboots.") }),
         run: async ({ op }, scopes) => textResult(await osUpdate(op, scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_rollback",
         description:
             "Go back to this device's previous Intentic OS deployment (`rollback` in os_status) through its `ic os rollback`. Without `apply` it queues the rollback for the next boot and restarts nothing. `apply: true` then REBOOTS THE WHOLE MACHINE into it, restarting every sandbox on it, the one you are calling from included, which ends your turn: get the owner's yes in chat first. Requires the 'Manage sandboxes on this device' permission.",
-        effect: "write",
         input: z.object({ apply: z.boolean().optional().describe("Reboot into the previous deployment now, rather than at the next boot.") }),
         run: async ({ apply }, scopes) => textResult(await osRollback(apply === true, scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_reboot",
         description:
             "Reboot this device the orderly way, through its `ic os reboot`: every running sandbox is left a note to pick up again and recorded, so the next boot's health check expects it back, then the machine restarts, into the staged update or queued rollback when there is one (os_status `rebootRequired`). It restarts every sandbox on this device, the one you are calling from included, so your turn ends with the call: get the owner's yes in chat first. Requires the 'Manage sandboxes on this device' permission.",
-        effect: "write",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await osReboot(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_channel",
         description:
             "Switch which channel this device's Intentic OS follows, 'stable' or 'beta', keeping its edition, through its `ic os channel`: the same edition's image from that channel is downloaded and staged for the next boot, and nothing restarts. Requires the 'Manage sandboxes on this device' permission.",
-        effect: "write",
         input: z.object({ channel: IntenticOsChannelSchema }),
         run: async ({ channel }, scopes) => textResult(await osChannel(channel, scopes, deps)),
     }),

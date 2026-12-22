@@ -1,6 +1,5 @@
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { ConversationActors } from "./actor/conversation-actors.js";
-import { liveRunOf } from "./actor/conversation-holdings.js";
 import { holdOf, type QueuedItem, waitingOf } from "./actor/conversation-queue.js";
 import { windowShut } from "./actor/conversation-state.js";
 import { heldReopen, sendableAt } from "./actor/limit-booking.js";
@@ -9,7 +8,7 @@ import { heldReopen, sendableAt } from "./actor/limit-booking.js";
 // (agent/run/turn/turn-admission.ts) holds them by, and what a release or a peer's queued message
 // (conversations/recall/fleet-message.ts) says of it. Here, below both, so neither reaches into the other for it.
 
-type Actors = Pick<ConversationActors, "state" | "queued" | "holdings">;
+type Actors = Pick<ConversationActors, "state" | "queued" | "turnInFlight">;
 
 /** What goes before anything waiting: a recovery the daemon runs by itself, or a rewind restoring files. */
 export const goesFirst = (conversations: Pick<ConversationActors, "state">, conversationId: string): boolean => {
@@ -54,7 +53,7 @@ export const releaseHeldBy = (conversations: Actors, conversationId: string): st
     if (paused !== undefined) {
         return `the queue is still paused (${paused})`;
     }
-    if (liveRunOf(conversations, conversationId) !== undefined || conversations.state(conversationId)?.phase.kind === "running") {
+    if (conversations.turnInFlight(conversationId)) {
         return AFTER_RUNNING_TURN;
     }
     return undefined;

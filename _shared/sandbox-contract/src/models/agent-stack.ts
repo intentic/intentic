@@ -1,9 +1,8 @@
 // ONE AUTOMATION, ONE CARD. Every fire of an automation that starts an agent opens a conversation of its own, so an
 // automation on a ten-minute clock fills the board with a card per run, each named afresh by the naming pass, until a
 // person's own work is lost among a hundred cards telling one story. So the runs of one automation ride under one card,
-// as a spawned child rides under its parent (agent-lanes.ts attentionCalls, and the editor's childFold.ts, which draws
-// it): the card of its latest run, with the earlier runs as rows in its tray. Which card that is, and which runs ride
-// it, is decided here once, so the board and the daemon's count of what needs the person (`agents.attention`) agree.
+// as a spawned child rides under its parent (board/places.ts placesOf): the card of its latest run, with the earlier runs
+// as rows in its tray. Which card that is, and which runs ride it, is decided here once.
 //
 // ONE EXTENSION'S JOB, ONE CARD (2026-12-14). An extension's backend that starts an agent per item (a scene to read, a
 // finding to fix) filled the board the same way, every run drawn as if a person had typed it. Its runs stack the same

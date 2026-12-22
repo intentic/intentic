@@ -51,7 +51,7 @@ export const pointerMessage = (
     return action === `move` ? { type: `mouse`, action, ...at } : { type: `mouse`, action, ...at, button: event.button };
 };
 
-// One wheel notch, in pixels, as the daemon divides a delta by it (xinput.ts WHEEL_STEP).
+// compat(daemon<1.468.0): one wheel notch, in pixels, as such a daemon divides a delta by it.
 export const WHEEL_NOTCH = 53;
 // A line is a third of a notch (Firefox scrolls three per notch); a page is the desktop's height.
 const LINE_PX = WHEEL_NOTCH / 3;

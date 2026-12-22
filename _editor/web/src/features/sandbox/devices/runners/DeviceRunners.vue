@@ -10,9 +10,8 @@ import { type RunnerFailure, type RunnerOp, runnerFailure } from "./runnerFailur
 import { foldRunnerFlow, type RunnerFlow, settleRunnerFlow, startRunnerFlow } from "./runnerStages";
 import { createRunner, removeRunner, renameRunner, syncRunnerSettings, updateRunner, useRunners } from "../../../../models/sandbox/devices/useRunners";
 import { runnerNameProblem } from "./runnerNames";
-import { DeviceFlowLostError } from "../../../../models/sandbox/devices/useDevices";
+import { DeviceFlowLostError, type FlowSink } from "../../../../models/sandbox/devices/useDevices";
 import { lastRun, sentTo } from "./runnerWork";
-import { beginDeviceWork } from "../../../../models/sandbox/devices/deviceWork";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
@@ -174,7 +173,6 @@ const execute = async (op: RunnerOp, name: string): Promise<void> => {
         return;
     }
     const label = machine.label;
-    const key = machine.key;
     for (const runner of mine.value) {
         syncs.dismiss(runner.id);
     }
@@ -184,14 +182,14 @@ const execute = async (op: RunnerOp, name: string): Promise<void> => {
         tag: op,
         progress: startRunnerFlow(op, name, Date.now()),
         failed: (error, heard) => runnerFailure(op, name, label, error, heard),
+        // The board's card for this machine turns too, as it does for every other thing done to it.
+        machines: { on: [machine.key], doing },
         task: async (report) => {
-            // The board's card for this machine turns too, as it does for every other thing done to it.
-            const endMark = beginDeviceWork({ machine: key, doing, what: t(`sandbox.deviceOps.doingOn`, { doing, machine: label }) });
             const fold = (next: (previous: RunnerFlow) => RunnerFlow): void =>
                 report.progress((previous) => next(previous ?? startRunnerFlow(op, name, Date.now())));
-            const heard = (line: string): void => {
-                report.line(line);
-                fold((previous) => foldRunnerFlow(previous, line, Date.now()));
+            const heard: FlowSink = (text, event) => {
+                report.line(text);
+                fold((previous) => foldRunnerFlow(previous, { text, event }, Date.now()));
             };
             try {
                 const said = await { create: createRunner, remove: removeRunner, update: updateRunner }[op](host, name, heard);
@@ -202,7 +200,6 @@ const execute = async (op: RunnerOp, name: string): Promise<void> => {
                 fold((previous) => settleRunnerFlow(previous, error instanceof DeviceFlowLostError ? `lost` : `failed`, Date.now()));
                 throw error;
             } finally {
-                endMark();
                 // The list is the sandbox's, not this view's: it is read again whether or not anybody is here to see it.
                 refetch();
             }

@@ -8,6 +8,8 @@ const call = (name: string, args: Record<string, unknown> = {}) => ({ jsonrpc: "
 test("a command is waited on for its own deadline plus the device's answer, its default when it names none", () => {
     expect(deviceCallDeadline(call("run_command", { command: "ls" }))?.ms).toBe(120_000 + DEVICE_ANSWER_MARGIN_MS);
     expect(deviceCallDeadline(call("run_command", { command: "ls", timeoutMs: 300_000 }))?.ms).toBe(300_000 + DEVICE_ANSWER_MARGIN_MS);
+    // Its other spelling, which the device reads the same.
+    expect(deviceCallDeadline(call("run_command", { command: "ls", timeout: 600_000 }))?.ms).toBe(600_000 + DEVICE_ANSWER_MARGIN_MS);
     // Past the tool's maximum, the device stops it at the maximum, so the bridge waits no longer than that either.
     expect(deviceCallDeadline(call("run_command", { command: "ls", timeoutMs: 3_600_000 }))?.ms).toBe(600_000 + DEVICE_ANSWER_MARGIN_MS);
 });

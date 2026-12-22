@@ -3,14 +3,16 @@
 //
 //   node _tools/scripts/verify/fixers.mjs --worktree <dir> --paths a,b,c     (or --paths-file <file>, or --since <rev>)
 //
-// `--only format` runs the formatters alone: rustfmt on the crates the change touched, oxlint's own `--fix` on the
-// lintable files it changed, and the two derived writers that need nothing but node (the layer tables, the translations).
-// That is what ci.yml's `autofix` job runs on main after a push, and commits as `style: apply formatters (CI)`.
+// `--only format` runs what ci.yml's `autofix` job runs on main after a push, and commits as `style: apply formatters
+// (CI)`: rustfmt on the crates the change touched, oxlint's own `--fix` on the lintable files it changed, the two derived
+// writers that need nothing but node (the layer tables, the translations), and the baselines of the whole-tree checks the
+// change can move, lowered to what the tree holds (`tightenBaselines`). Only there: a baseline lowered in a conversation's
+// own checkout would carry every other land's shrinkage as its diff.
 //
 // `--only derived` runs just the DERIVED writers. That is all the sandbox runs after a land, in the background and
 // never as part of the land itself (the sandbox's conversations/land/rederive.ts): a land is a git operation, and the
-// derived files it leaves out are written again from what landed. rustfmt and the ratchet's `--tighten` take the whole
-// tree tens of seconds, so they stay commands a person or CI runs. The sandbox runs them in two halves:
+// derived files it leaves out are written again from what landed. rustfmt and the baselines take the whole tree tens of
+// seconds, so they stay commands a person or CI runs. The sandbox runs them in two halves:
 // `--only derived:tracked`, the writers of files git tracks, under the repo lock, since a commit of the landed work has
 // to carry what they write; then `--only derived:untracked`, the writers of what git ignores (the dist), with the lock
 // already released, so a person's Stage or Commit never waits on a build it does not carry. Writers with disjoint
@@ -61,26 +63,21 @@ export const formatCrates = (root, list) =>
     });
 
 const BASELINES = "_tools/checks/baselines";
+const baselinesIn = (root) => {
+    const dir = join(root, BASELINES);
+    return new Map((existsSync(dir) ? readdirSync(dir) : []).map((name) => [name, readFileSync(join(dir, name), "utf8")]));
+};
 
-// Lowers each ratcheted check's baseline where `changed` beat it (`--tighten`, lib/ratchet.mjs), so the lower count is
-// written for the change that earned it and no other run moves it. Answers the ids whose baseline moved, and nothing
-// when the change set is unknown: an unscoped tighten would credit this change with every other change's shrinkage.
-export const tightenBaselines = (root, changed) => {
-    if (changed === undefined || changed.length === 0) {
-        return [];
-    }
-    // By content rather than `git status`: a baseline already modified in the tree reads the same there after it moves.
-    const snapshot = () => {
-        const dir = join(root, BASELINES);
-        return existsSync(dir) ? readdirSync(dir).map((name) => `${name}\n${readFileSync(join(dir, name), "utf8")}`).join("\n") : "";
-    };
-    return CHECKS.filter((check) => check.ratchet === true)
-        .filter((check) => {
-            const before = snapshot();
-            spawnSync(process.execPath, [join(root, "_tools/checks", check.file), "--tighten", changed.join(",")], { cwd: root, stdio: "ignore" });
-            return snapshot() !== before;
-        })
-        .map((check) => `${check.id} (baseline lowered)`);
+/** The whole-tree checks that keep a baseline a change to `changed` can move (their `reads` in the manifest). */
+export const ratchetsFor = (changed) => CHECKS.filter((check) => check.ratchet === true && changed.some((path) => check.reads === undefined || check.reads.test(path)));
+
+// Lowers the baseline of each of those checks to what the tree holds (`--tighten`, lib/ratchet.mjs), side by side, since
+// each writes its own files. A check that could not measure lowers nothing. Answers the baselines that moved.
+const tightenBaselines = async (root, changed) => {
+    const before = baselinesIn(root);
+    await Promise.all(ratchetsFor(changed).map((check) => ended(process.execPath, [join(root, "_tools/checks", check.file), "--tighten"], root)));
+    const after = baselinesIn(root);
+    return [...before].filter(([name, text]) => after.get(name) !== text).map(([name]) => `${name} (baseline lowered)`);
 };
 
 // Each derived file's writer: the changed paths that call for it, and the command that writes it, run from `cwd`. What
@@ -101,11 +98,9 @@ const EXT_SHIMS = ["vue.js", "extension-api.js", "extension-manifest.js", "exten
 export const DERIVED = [
     {
         id: "contract lock",
-        // The SDK snapshot records some of the same wire schemas. Refresh the lock when that snapshot is corrected too.
         wants: under(
             CONTRACT_SOURCES,
             "_shared/extension-manifest/src/",
-            "_shared/extension-api/src/surface.json",
             "_shared/sandbox-contract/scripts/write-lock.mjs",
             "_tools/scripts/verify/fixers.mjs",
         ),
@@ -149,9 +144,7 @@ export const DERIVED = [
     // after a land did, and half a week's conversations found it stale and rebuilt their own (dist-rebuild.mjs says how
     // many). Writes nothing git tracks (`tracked: false`), so it never shows among what a land's fixers wrote, and the
     // sandbox runs it after the repo lock is released: a rebuild of a shared package takes tens of seconds, and every
-    // Stage and Commit pressed after a land used to queue behind it. The same run brings pnpm's installed copies of the
-    // packages to the landed source (injected-copies.mjs), so it wants whatever a copy carries that a dependent reads: any
-    // file under `src/`, the manifest, and a file at a package's root (an extension's manifest, the kit's `names.mjs`).
+    // Stage and Commit pressed after a land used to queue behind it.
     {
         id: "dist",
         tracked: false,
@@ -221,14 +214,18 @@ const dirtyContents = (root) => contentsOf(root, dirtyPaths(root));
 // hand-written files (the layer tables, the translations), which declares none, and for a formatter (no writer).
 const snapshot = (root, writer = undefined) => JSON.stringify([...contentsOf(root, (writer?.writes.length ?? 0) > 0 ? writer.writes : dirtyPaths(root))]);
 
-// A failed writer leaves its files for CI to check. Count any file it did move, as with a successful exit.
-const runWriter = async (root, writer) => {
-    const before = writer.tracked === false ? undefined : snapshot(root, writer);
-    await new Promise((done) => {
-        const child = spawn(writer.argv[0], writer.argv.slice(1), { cwd: join(root, writer.cwd), stdio: "ignore" });
+// A command run to its end, however it ends.
+const ended = (command, args, cwd) =>
+    new Promise((done) => {
+        const child = spawn(command, args, { cwd, stdio: "ignore" });
         child.once("error", done);
         child.once("close", done);
     });
+
+// A failed writer leaves its files for CI to check. Count any file it did move, as with a successful exit.
+const runWriter = async (root, writer) => {
+    const before = writer.tracked === false ? undefined : snapshot(root, writer);
+    await ended(writer.argv[0], writer.argv.slice(1), join(root, writer.cwd));
     return before !== undefined && before !== snapshot(root, writer);
 };
 
@@ -271,10 +268,10 @@ const lintFix = (root, changed) => {
 const ONLY = ["derived", "derived:tracked", "derived:untracked", "format"];
 
 /**
- * Every machine fixer scoped to `changed` (repo-relative paths), in `root`: rustfmt on the crates it touched, the
- * ratcheted baselines it beat, and every derived file whose sources it reached (DERIVED); with `only` "derived", just
- * the last, and with "derived:tracked" or "derived:untracked" just that half of it; with "format", the formatters
- * (rustfmt, oxlint --fix, FORMAT_DERIVED). Answers which ran and which paths they wrote.
+ * Every machine fixer scoped to `changed` (repo-relative paths), in `root`: rustfmt on the crates it touched and every
+ * derived file whose sources it reached (DERIVED); with `only` "derived", just the last, and with "derived:tracked" or
+ * "derived:untracked" just that half of it; with "format", what CI runs on main (rustfmt, oxlint --fix, FORMAT_DERIVED,
+ * tightenBaselines). Answers which ran and which paths they wrote.
  */
 export const fixChange = async (root, changed, only = undefined) => {
     // Nothing git tracks can move, so there is nothing to look at before or after.
@@ -284,21 +281,16 @@ export const fixChange = async (root, changed, only = undefined) => {
     }
     const before = dirtyContents(root);
     const ran = [];
+    if ((only === "format" || only === undefined) && rustfmtAvailable(root) && formatCrates(root, touchedCrates(root, changed)).length > 0) {
+        ran.push("rustfmt");
+    }
     if (only === "format") {
-        if (rustfmtAvailable(root) && formatCrates(root, touchedCrates(root, changed)).length > 0) {
-            ran.push("rustfmt");
-        }
         if (lintFix(root, changed)) {
             ran.push("oxlint --fix");
         }
-        ran.push(...await writeDerived(root, changed, FORMAT_DERIVED));
-    } else if (only === undefined) {
-        if (rustfmtAvailable(root) && formatCrates(root, touchedCrates(root, changed)).length > 0) {
-            ran.push("rustfmt");
-        }
-        ran.push(...tightenBaselines(root, changed));
-    }
-    if (only !== "format") {
+        // After the rest: a fix may be what shrank an entry.
+        ran.push(...await writeDerived(root, changed, FORMAT_DERIVED), ...await tightenBaselines(root, changed));
+    } else {
         ran.push(...await writeDerived(root, changed, only === "derived:tracked" ? TRACKED_DERIVED : undefined));
     }
     const after = dirtyContents(root);

@@ -1,29 +1,16 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { Logger } from "pino";
-import {
-    type AgentAdapter,
-    armPlan,
-    attemptProbe,
-    healthReady,
-    healthUnavailable,
-    healthUnknown,
-    type TurnArmPlan,
-    type TurnContext,
-} from "../../agent/providers/adapter.js";
-import { withAttachments } from "../../sessions/vocabulary/attachment-note.js";
+import { type AgentAdapter, attemptProbe, healthReady, healthUnavailable, healthUnknown } from "../../agent/providers/adapter.js";
+import type { ContainerCredential } from "../../agent/providers/agent-request.js";
 import { authStateRelPath, type ProviderModule, providerAccountEntry } from "../../agent/providers/provider-module.js";
-import { releasingMounts } from "../../agent/tools/turn-mounts.js";
-import { turnToolsOf, type TurnToolsDeps } from "../../agent/tools/turn-tools.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { assertAgentExecutionContext } from "../../workload/agent-execution.js";
-import { turnRole } from "../../roles/roles.js";
 import type { AcpConnections } from "../acp/acp-connection.js";
-import { type DaemonServersDeps, daemonServersFor } from "../daemon-tools/daemon-servers.js";
+import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { type DevinAccountDeps, devinAccountDoor } from "./accounts/devin-accounts.js";
 import { type DevinStore, fileDevinStore, liveDevinAccounts, readDevinCredentials, type StoredDevinAccount } from "./accounts/devin-credentials.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
@@ -99,12 +86,8 @@ async function* refusedSignIn(store: DevinStore, accountId: string, events: Asyn
     }
 }
 
-// What a Devin turn is planned from: the account store and catalog, the ACP runtime that serves it, and the seams its
-// MCP tools and browser stack are mounted from.
-export type DevinPlanDeps = TurnToolsDeps &
-    DaemonServersDeps &
-    ServiceabilityDeps &
-    Pick<Services, "acpAgent" | "capabilities" | "config" | "devinModels" | "devinSessionsDir" | "devinStore" | "files" | "workspace" | "sandboxSettings">;
+// What a Devin turn is planned from: the account store and catalog, and the ACP runtime that serves it.
+export type DevinPlanDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "acpAgent" | "devinModels" | "devinSessionsDir" | "devinStore">;
 
 // A pinned account while it can still serve, else the one the sandbox's rule picks for the turn's model
 // (placement.ts unnamedPlacement): on 2026-10-28 three SWE-1.6 subagents in a row went to the first connected account,
@@ -124,15 +107,10 @@ const devinAccountOf = async (services: DevinPlanDeps, input: RoutedAgentTurn, s
     return account;
 };
 
-export const planDevinTurn = async (
-    services: DevinPlanDeps,
-    input: RoutedAgentTurn,
-    context: TurnContext,
-    granted: readonly Capability[],
-): Promise<TurnArmPlan> => {
+export const planDevinTurn = doorServed<DevinPlanDeps, ContainerCredential>(async (services, input, context) => {
     const readiness = await devinReadiness(services.devinStore);
     if (!readiness.ok) {
-        return { ok: false, ...(readiness.code !== undefined ? { code: readiness.code } : {}), message: readiness.detail };
+        return { ok: false, ...opt("code", readiness.code), message: readiness.detail };
     }
     const account = await devinAccountOf(services, input, context.base.policy.sealed === true);
     if (account === undefined) {
@@ -143,56 +121,23 @@ export const planDevinTurn = async (
     const model = input.model !== undefined && catalog.models.some((entry) => entry.id === input.model) ? input.model : catalog.default;
     const launch = devinLaunch(readiness.binary, account.apiKey, services.devinSessionsDir);
     const options = model === DEVIN_OWN_PICK ? {} : { model };
-    // A sealed request reads nothing past its prompt, so nothing is mounted for it: the account and the model are all
-    // this arm decides, and the ACP loop refuses every call the agent asks about (acp-agent.ts).
-    if (context.base.policy.sealed === true) {
-        return armPlan(
-            (request) => refusedSignIn(services.devinStore, account.id, services.acpAgent(devinAgentId(account.id), launch, request, options)),
-            { ...context.base, spec: { ...context.base.spec, model }, credential: { kind: "container" } },
-            account.id,
-        );
-    }
-    // The same remote MCP set the ACP floor mounts: a warm session keeps the MCP config it was opened with, so its turns
-    // share the conversation's bearer.
-    const mounted = await turnToolsOf(services, granted, {
-        conversationId: input.conversationId,
-        anonymousBrowser: context.role?.powers.browser ?? true,
-        shell: context.role?.powers.shell ?? true,
-        extensions: context.role?.powers.extensions,
-        warmSession: true,
-    });
-    // The daemon's own servers on the same lease, as the ACP floor mounts them (acp-adapter.ts).
-    const role = context.role ?? turnRole({ roles: [], actsAs: undefined, unattended: false });
-    const settings = context.settings ?? (await services.sandboxSettings.get());
-    const daemon = daemonServersFor(services, { input, context, role, granted, settings, mounted, gate: false });
-    const tools = [...mounted.tools, ...daemon.tools];
-    return armPlan(
-        releasingMounts(
-            (request) => refusedSignIn(services.devinStore, account.id, services.acpAgent(devinAgentId(account.id), launch, request, options)),
-            mounted,
-        ),
-        withAttachments(
-            {
-                ...context.base,
-                spec: { ...context.base.spec, model },
-                tools: { ...context.base.tools, ...opt("remote", tools.length > 0 ? tools : undefined), diagnostics: daemon.diagnostics },
-                hooks: { ...context.base.hooks, ...daemon.hooks },
-                credential: { kind: "container" },
-            },
-            context.attachmentPaths,
-        ),
+    return {
+        ok: true,
+        loop: (request) => refusedSignIn(services.devinStore, account.id, services.acpAgent(devinAgentId(account.id), launch, request, options)),
+        request: { ...context.base, spec: { ...context.base.spec, model }, credential: { kind: "container" } },
         // The real account id, so usage and refusal frames name the connection that served.
-        account.id,
-    );
-};
+        account: account.id,
+        mounts: { warmSession: true },
+    };
+});
 
 export type DevinAdapterDeps = DevinPlanDeps;
 
 const DEVIN_ADAPTER: AgentAdapter<"devin", DevinAdapterDeps> = {
     runtime: "devin",
-    // Serves helpers too (a commit subject, a title): planDevinTurn and the ACP loop read `policy.sealed`.
+    // Serves helpers too (a commit subject, a title): the ACP loop reads `policy.sealed`.
     sealed: true,
-    preflight: (services, input, context, granted) => planDevinTurn(services, input, context, granted),
+    preflight: planDevinTurn,
     health: async (services) => {
         const readiness = await attemptProbe(() => devinReadiness(services.devinStore));
         if (readiness === undefined) {

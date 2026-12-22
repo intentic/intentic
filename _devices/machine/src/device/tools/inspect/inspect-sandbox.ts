@@ -3,7 +3,8 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import { z } from "zod";
 import { assertScope } from "../../policy.js";
 import { icOutOfDate } from "../ic-binary.js";
-import { ADDRESSABLE_SLUG, runIc } from "../sandboxes.js";
+import { runIc } from "../ic-run.js";
+import { ADDRESSABLE_SLUG } from "../sandboxes.js";
 
 // `inspect_sandbox`: another sandbox's conversations, transcripts and diagnostics, read through `ic sandbox inspect` and
 // that sandbox's own `agents` and `diagnostics` commands, in place of an agent's own `docker exec` through run_command

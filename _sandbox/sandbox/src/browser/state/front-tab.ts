@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "playwright";
 import { z } from "zod";
 
-// Which tab a browser's window shows, for a video view that films the display (live-view.ts). A page cannot say:
+// Which tab a browser's window shows, for a live view, whose picture is the display (live-view.ts). A page cannot say:
 // Playwright's attach turns on focus emulation for every page it drives, the daemon's and an agent's alike, and that
 // keeps each one "visible" whether its tab is in front or not, so `document.visibilityState` reads visible on every tab
 // (measured on Chromium 153, 2026-10-08). The view followed the newest of them each second, which pulled the picture
@@ -18,9 +18,6 @@ const ListedSchema = z.array(z.object({ id: z.string(), type: z.string() }));
 
 // Each page's CDP target id, read once: the key /json/list names a tab by.
 const targetIds = new WeakMap<Page, string>();
-
-// The id already read for a page, without asking Chromium: what a log line names a tab by.
-export const knownTargetId = (page: Page): string | undefined => targetIds.get(page);
 
 const targetIdOf = async (context: BrowserContext, page: Page): Promise<string | undefined> => {
     const known = targetIds.get(page);

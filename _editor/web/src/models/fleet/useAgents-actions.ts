@@ -54,12 +54,12 @@ export const setProceed = (id: string, proceed: boolean | null): Promise<void> =
     optimistic(id, { proceedWithoutAsking: proceed ?? undefined }, () => sandboxRpc.agents.proceed({ id, proceed }));
 
 // Sets aside what a turn's closing said it left undone (AgentSummary.leftOpen): the named items, or all of them. Drawn
-// without them at once; the daemon's answer brings the card's lane with it. `at` is the sandbox the chat is in (useSandboxScope).
-export const setAsideLeftOpen = (id: string, held: LeftOpen, items: readonly string[] | undefined, at: string | undefined): Promise<void> => {
+// without them at once; the daemon's answer brings the card's lane with it.
+export const setAsideLeftOpen = (id: string, held: LeftOpen, items: readonly string[] | undefined): Promise<void> => {
     const kept = items === undefined ? [] : held.items.filter((item) => !items.includes(item.id));
     const [first, ...rest] = kept;
     return optimistic(id, { leftOpen: first === undefined ? undefined : { ...held, items: [first, ...rest] } }, () =>
-        sandboxRpc.agents.setAsideLeftOpen(items === undefined ? { id } : { id, items: [...items] }, { context: { at } }),
+        sandboxRpc.agents.setAsideLeftOpen(items === undefined ? { id } : { id, items: [...items] }),
     );
 };
 
@@ -111,10 +111,11 @@ export interface StopOutcome {
     readonly stopReason?: string;
 }
 
-// The write, its answer kept for the caller beside the card it brings.
+// The write, its answer kept for the caller beside the card it brings. What stops may be all that kept the card in Active,
+// so its lane is read off the patch until the answer says it.
 const stopWrite = async (id: string, patch: Partial<AgentSummary>, write: () => Promise<AgentStopAnswer>): Promise<StopOutcome> => {
     let outcome: StopOutcome = { stopped: true };
-    await optimistic(id, patch, async () => {
+    await optimistic(id, { ...patch, board: undefined }, async () => {
         const answer = await write();
         // An older daemon answers the card alone, having stopped what it could.
         // compat(daemon<1.431.0): a stop answers the card alone, without `stopped` or `stopReason` (AgentStopAnswer).

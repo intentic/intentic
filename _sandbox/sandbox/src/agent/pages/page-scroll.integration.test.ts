@@ -19,8 +19,10 @@ const chromium = requires(playwright !== undefined && existsSync(playwright.chro
     absentOnCi: "no CI job that runs the daemon's suites installs the browser pack; the sandbox image carries it",
 });
 
-// Where the chat stands while the page loads: a stretch of transcript above the frame, the frame, and more below.
-const ABOVE = 2000;
+// Where the chat stands while the page loads: a stretch of transcript above the frame, the frame, and more below. The
+// frame's top edge shows, since Chromium draws no frame of another origin that is off the screen, and a page in the chat
+// waits for its frame's first drawing (sizedFirst): 2000 px down, a busy machine left it waiting for good (2026-12-22).
+const ABOVE = 500;
 const TALL = `<div style="height:1500px">top</div><input id="x"><div id="t">target</div><div style="height:1500px"></div>`;
 
 const escaped = (html: string): string => html.replace(/&/g, `&amp;`).replace(/"/g, `&quot;`);

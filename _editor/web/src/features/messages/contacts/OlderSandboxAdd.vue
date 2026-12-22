@@ -16,6 +16,7 @@ import { useOperation } from "../../../workbench/operations/operations";
 import { useMintedTokens } from "../../../workbench/operations/useMintedTokens";
 import ServicePicker from "../../sandbox/access/profiles/ServicePicker.vue";
 
+// compat(daemon<1.437.0): the whole component; every sandbox is a contact then.
 // ADDING AN OLDER SANDBOX, at the foot of Add contact: one on a build from before contacts, which the reader's own
 // sandboxes above cannot pair with, is reached by a link, made by hand on both sides. "Let it hand tasks here" mints a
 // link here, under the terms picked (a role, a service, whether each task waits), and shows its token once with this

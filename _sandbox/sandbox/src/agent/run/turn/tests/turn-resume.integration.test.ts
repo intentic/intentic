@@ -50,7 +50,6 @@ import { openRunLog, readRunLog, unrecordedRuns } from "../../../../sessions/run
 import { conversationUnit } from "../../../../store/conversation-units.js";
 import { parkedCards } from "../../../../conversations/actor/parked-cards.js";
 import { opt } from "../../../../opt.js";
-import type { Caller } from "../../../../auth/auth.js";
 import { restartResume } from "../recovery/restart-resume-policy.js";
 
 // SAFETY: a matcher standing in for a row's id, which the run or the record mints; compared only by toEqual.
@@ -71,6 +70,8 @@ const fakeServices = (
     // On the same database file the journal below is, so a turn this suite resumes journals where the boot pass reads.
     const { conversations } = memoryFleet(fleetStoreOver(openConversationsDb(conversationsDbPath(root))));
     return unstubbed<Services>("services", {
+        // Nobody signs in here, so a card only the owner may answer is anybody's; a test that has an owner says so.
+        auth: undefined,
         // Parked with the same actors, so a restored card is the one a reply resolves.
         cards: parkedCards(conversations),
         // Not a runner: a sandbox's own words start its own turns, never a parent's (runners/ownership/wake.ts).
@@ -510,31 +511,37 @@ test("every door leaves a turn that already names its model or provider as it ca
     }
 });
 
-// The run door answers at once, as its callers read the run's frames from the instant it returns (a loop, a spawned child);
-// the model is routed by the run itself, before its provider is asked.
-test("the run door claims the conversation before routing, and its starter still sees the first frame", async () => {
+// Both doors claim at once: a run door's caller reads the run's frames from the instant it returns (a loop, a spawned
+// child), and of two starts in one moment the second must be told the conversation is taken, not find out behind the
+// first one's routing. The model is routed by the run itself, before its provider is asked.
+test.each(["run", "start"] as const)("the %s door claims the conversation before routing, and its starter still sees the first frame", async (door) => {
     const services = withProviders(fakeServices(mkdtempSync(join(tmpdir(), "door-claim-"))), ["codex"]);
     await services.sandboxSettings.set({
         ...SandboxSettingsSchema.parse({}),
         ...setupsFromRoleLists({ "loop-iteration": [{ provider: "codex", model: "gpt-5.6" }] }),
     });
     const seen: AgentTurn[] = [];
+    const followed = Promise.withResolvers<void>();
     const doors = drivenBy(services, async function* (input) {
         seen.push(input);
+        await followed.promise;
         yield { kind: "delta", text: "first words" };
         yield { kind: "done" };
     }).turns;
     const turn = { prompt: "next iteration", conversationId: "door-claim", runRole: "loop-iteration" } as const;
 
-    const run = made(doors.run(turn));
-    const frames = Array.fromAsync(run.frames());
+    // Called, not yet awaited: the claim is made by the time either door has returned.
+    const first = doors[door](turn);
     expect(doors.run(turn)).toBe("busy");
+    expect(await doors.start(turn)).toBe("busy");
+    const frames = Array.fromAsync(made(await first).frames());
+    followed.resolve();
 
     expect(await frames).toEqual([{ kind: "delta", text: "first words" }, { kind: "done" }]);
     expect(seen.map((input) => [input.agent, input.model])).toEqual([["codex", "gpt-5.6"]]);
 });
 
-test("a turn whose routing cannot be read fails as that turn, on the run door and on the stream door", async () => {
+test("a turn whose routing cannot be read fails as that turn, on every door", async () => {
     const base = withProviders(fakeServices(mkdtempSync(join(tmpdir(), "door-unroutable-"))), ["codex"]);
     const services: Services = {
         ...base,
@@ -551,8 +558,10 @@ test("a turn whose routing cannot be read fails as that turn, on the run door an
     }).turns;
     const turn = { prompt: "next iteration", runRole: "loop-iteration", conversationId: "door-unroutable" } as const;
 
-    const frames = await Array.fromAsync(made(doors.run(turn)).frames());
-    expect(frames).toEqual([{ kind: "error", message: "settings unreadable" }, { kind: "done" }]);
+    for (const start of [() => doors.run(turn), () => doors.start({ ...turn, conversationId: "door-unroutable-start" })]) {
+        const frames = await Array.fromAsync(made(await start()).frames());
+        expect(frames).toEqual([{ kind: "error", message: "settings unreadable" }, { kind: "done" }]);
+    }
     await expect(Array.fromAsync(doors.stream({ ...turn, conversationId: "door-unroutable-stream" }, undefined))).rejects.toThrow(
         "settings unreadable",
     );
@@ -1775,32 +1784,6 @@ test("answering a restored page ask resumes with the page's own answer", async (
     await settle(services, "pk-page");
 });
 
-// A gate's card comes back too; what its yes would release is not released by the restored card, and only the people
-// the card names may answer it.
-test("a restored credential card takes its answer only from the people it names, and a yes sends the agent to ask again", async () => {
-    const { services, observed } = await parkedServices(mkdtempSync(join(tmpdir(), "parked-")));
-    const offer: ParkedRequest = {
-        kind: "credential_offer",
-        requestId: "r-cred",
-        offer: { subject: "DATABASE_URL", kind: "secret", lane: "shell", approvers: ["ops@example.com"], scope: "use" },
-    };
-    await services.turnJournal.recordTurn(parkedEntry("pk-cred", [offer]));
-    const prompts: string[] = [];
-    await resumeInterruptedTurns(drivenBy(services, fakeWake(prompts)), BOOT_AT);
-    await cardsUp(observed, "credential_offer");
-
-    const stranger: Caller = { email: "someone@example.com", tier: "collaborator" };
-    expect(services.cards.resolve({ kind: "credential_offer", requestId: "r-cred", approve: true }, stranger)).toEqual({
-        refused: expect.stringContaining("ops@example.com"),
-    });
-    const approver: Caller = { email: "ops@example.com", tier: "collaborator" };
-    expect(services.cards.resolve({ kind: "credential_offer", requestId: "r-cred", approve: true }, approver)).toBe("settled");
-    await waitFor(() => expect(prompts).toHaveLength(1), SETTLES);
-    expect(prompts[0]).toContain('ops@example.com released "DATABASE_URL"');
-    expect(prompts[0]).toContain("Make the same call again");
-    await settle(services, "pk-cred");
-});
-
 // A starter that does not wait behind the promised resume (an automation's fire, a re-run) can take the conversation in
 // the moment between the placeholder letting go and the answer's turn starting; the answer then waits behind it.
 test("an answer whose turn another start beat to the conversation is said as the person's, not dropped", async () => {
@@ -2686,6 +2669,43 @@ test("an overflow is re-run the moment it is held, with no pass's beat to wait f
         scheduler.stop();
     }
     clearPendingResume(services, "over-now");
+});
+
+// 2026-12-20 (fix-intentic-n93x2eb): a turn records its hold before its own run has unwound, and the pass that wakes ran
+// 0.1 s before the run let the conversation go. The start was refused as busy with the hold's one dispatch spent, so the
+// re-run it stated never came. The order is forced here: the run is kept unwinding until a pass has gone by.
+test.each(["overflow", "outage"] as const)("a turn held for its %s while its own run still unwinds is re-run once that run is over", async (reason) => {
+    const id = `unwinding-${reason}`;
+    const services = await outageServices(mkdtempSync(join(tmpdir(), "held-")));
+    const { retryAt } = recordProviderFailure(id, OUT_NOW);
+    const unwinding = Promise.withResolvers<void>();
+    const recorded = Promise.withResolvers<void>();
+    const prompts: string[] = [];
+    const driven = drivenBy(services, async function* (input) {
+        prompts.push(input.prompt);
+        if (prompts.length === 1) {
+            recordHeldTurn(services, { reason, input: { prompt: input.prompt, conversationId: id, isolated: true, agent: id }, ran: true }, OUT_NOW);
+            recorded.resolve();
+            await unwinding.promise;
+        }
+        yield { kind: "done" };
+    });
+    const scheduler = createTurnResumeScheduler(driven);
+    const first = made(await driven.turns.start({ prompt: "ship the parser", conversationId: id, isolated: true, agent: id }));
+    await recorded.promise;
+
+    await scheduler.tick(retryAt);
+    expect(prompts).toHaveLength(1);
+    expect(services.conversations.state(id)?.resume.held).toMatchObject({ reason, fired: false });
+
+    unwinding.resolve();
+    await settle(services, id);
+    await scheduler.tick(retryAt);
+    expect(turnRunOf(services.conversations, id)?.id).not.toBe(first.id);
+    await settle(services, id);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("ship the parser");
+    clearPendingResume(services, id);
 });
 
 // Only a person reopens an archived conversation: the pass spends the hold's one dispatch and runs nothing, the card stays

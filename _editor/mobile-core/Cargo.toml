@@ -28,7 +28,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Oniguruma (built from C by cc), not the pure-Rust engine: the first fenced block of a language compiles its
 # grammar's regexes. With fancy-regex that took 32ms on the sandbox and held a Galaxy S10's cold start for about
-# 110ms; with Oniguruma it takes 2ms (_editor/android-native/README.md, Results).
+# 110ms; with Oniguruma it takes 2ms (README.md).
 syntect = { version = "5", default-features = false, features = ["default-onig"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }

@@ -1,6 +1,5 @@
 // Resolves workspace packages to TS source in all four Vite environments; astro's `resolve.conditions` doesn't reach
-// `prerender`, so this runs as a `pre` plugin. Locates the checkout via the injected package's `repository.directory`
-// and resolves source there, never inside the injected copy (which pnpm can leave stale).
+// `prerender`, so this runs as a `pre` plugin. Locates the checkout via the package's own `repository.directory`.
 
 import { repoRoot } from "@intentic/constants/node";
 import { readFileSync } from "node:fs";

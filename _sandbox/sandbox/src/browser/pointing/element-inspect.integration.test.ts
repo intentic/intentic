@@ -4,15 +4,15 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserViewServerMessage } from "@intentic/sandbox-contract/browser-wire";
+import { unstubbed } from "@intentic/testing";
 import { requires } from "@intentic/testing/requires";
-import { z } from "zod";
 import type { BrowserContext, Page } from "playwright";
 import { answerView } from "../cast/browser-view.js";
-import { startLiveView, type LiveView } from "../cast/live-view.js";
+import type { LiveView } from "../cast/live-view.js";
 import { createPointer, inspectAt, type Pointer } from "./element-inspect.js";
 
 // Point mode's half in the daemon, against a real Chromium page served on localhost: the socket's own handler
-// (answerView) over a live view on the frames path, which needs no display. What it pins is what no unit can: that a
+// (answerView) over a view of a headless page, since pointing needs no display. What it pins is what no unit can: that a
 // point of the picture lands on the element drawn there, that the selector the page builds matches that element alone,
 // that the accessibility tree's role and name come through, that a frame's element is placed in the page's viewport,
 // and that none of it touches the page while an agent is typing into it.
@@ -60,16 +60,13 @@ const startSite = async (): Promise<{ server: Server; origin: string }> => {
 interface Rig {
     readonly context: BrowserContext;
     readonly page: Page;
-    readonly view: LiveView;
     readonly pointer: Pointer;
     readonly ask: (message: Parameters<typeof answerView>[2]) => Promise<BrowserViewServerMessage>;
     readonly close: () => Promise<void>;
 }
 
-// What the page is opened at, before the view sizes it to the picture it announces (`picture`, set once it has).
-const VIEWPORT = { width: 1000, height: 700 };
-const picture = { width: 0, height: 0 };
-const ReadySchema = z.object({ type: z.literal(`ready`), width: z.number(), height: z.number() });
+// The picture the editor measures is the viewport at its own size here; a case below doubles it, as a 2× display does.
+const PICTURE = { width: 1000, height: 700 };
 
 const open = async (origin: string): Promise<Rig> => {
     if (playwright === undefined) {
@@ -79,20 +76,13 @@ const open = async (origin: string): Promise<Rig> => {
     const context = await playwright.chromium.launchPersistentContext(profile, {
         executablePath: playwright.chromium.executablePath(),
         headless: true,
-        viewport: VIEWPORT,
+        viewport: PICTURE,
         args: [`--no-sandbox`, `--disable-dev-shm-usage`],
     });
     const page = context.pages()[0] ?? (await context.newPage());
     await page.goto(origin);
     await page.frameLocator(`iframe`).locator(`#inside`).waitFor();
-    // The frames path, the one with no display: what the socket's own view is where the browser has none. It sizes the
-    // page to its own picture, which its `ready` says.
-    const said: string[] = [];
-    const view = await startLiveView(context, ``, { send: (data) => void (data instanceof Uint8Array || said.push(data)) }, () => undefined);
-    await view.bind(page);
-    const ready = ReadySchema.parse(JSON.parse(said.find((line) => line.includes(`"ready"`)) ?? `{}`));
-    picture.width = ready.width;
-    picture.height = ready.height;
+    const view = unstubbed<LiveView>(`view`, { page: () => page });
     const pointer = createPointer(context);
     const ask = async (message: Parameters<typeof answerView>[2]): Promise<BrowserViewServerMessage> => {
         const sent: string[] = [];
@@ -104,12 +94,10 @@ const open = async (origin: string): Promise<Rig> => {
     return {
         context,
         page,
-        view,
         pointer,
         ask,
         close: async () => {
             await pointer.stop();
-            await view.stop();
             await context.close();
             rmSync(profile, { recursive: true, force: true });
         },
@@ -131,9 +119,6 @@ const inspected = (message: BrowserViewServerMessage): Extract<BrowserViewServer
     }
     return message;
 };
-
-// The picture the editor measures is the viewport at its own size here; a case below doubles it, as a 2× display does.
-const PICTURE = picture;
 
 let rig: Rig | undefined;
 let site: { server: Server; origin: string } | undefined;
@@ -165,7 +150,7 @@ test.skipIf(!chromium.runs)(chromium.title(`a point on a button's label names th
     expect(answer.id).toBe(1);
     expect(answer.title).toBe(`Storefront`);
     expect(answer.url).toBe(page.url());
-    expect(answer.viewport).toEqual(picture);
+    expect(answer.viewport).toEqual(PICTURE);
     const button = await middleOf(page, `[data-testid=buy]`);
     expect(answer.element).toEqual({
         tag: `button`,
@@ -206,7 +191,7 @@ test.skipIf(!chromium.runs)(chromium.title(`a password field is named by its lab
 test.skipIf(!chromium.runs)(chromium.title(`a point in a picture twice the viewport's size lands on the same element`), async () => {
     const { page, ask } = theRig();
     const at = await middleOf(page, `#note`);
-    const doubled = { width: picture.width * 2, height: picture.height * 2 };
+    const doubled = { width: PICTURE.width * 2, height: PICTURE.height * 2 };
     const element = inspected(await ask({ type: `inspect`, id: 5, x: at.x * 2, y: at.y * 2, picture: doubled })).element;
     expect(element?.selector).toBe(`#note`);
     expect(element?.locator).toBe(`getByText('A paragraph of plain text.')`);
@@ -224,7 +209,7 @@ test.skipIf(!chromium.runs)(chromium.title(`an element inside a frame says which
 
 test.skipIf(!chromium.runs)(chromium.title(`a layer that takes no pointer is seen through, as a click would be`), async () => {
     const { ask } = theRig();
-    const answer = inspected(await ask({ type: `inspect`, id: 7, x: picture.width - 10, y: 10, picture: PICTURE }));
+    const answer = inspected(await ask({ type: `inspect`, id: 7, x: PICTURE.width - 10, y: 10, picture: PICTURE }));
     expect(answer.element?.selector).not.toBe(`#veil`);
 });
 
@@ -251,21 +236,6 @@ test.skipIf(!chromium.runs)(chromium.title(`pointing changes nothing on a page a
     expect(await page.evaluate(() => (window as Window & { seen?: unknown }).seen)).toEqual({ mutations: 0, scrolls: 0 });
     // The agent's own session is untouched: a fresh one still drives the page.
     expect(context.pages()).toContain(page);
-});
-
-test.skipIf(!chromium.runs)(chromium.title(`a still of part of the picture is that part of the page, as PNG`), async () => {
-    const { page, ask } = theRig();
-    const at = await middleOf(page, `[data-testid=buy]`);
-    const answer = await ask({ type: `capture`, id: 8, rect: at.box, picture: PICTURE });
-    if (answer.type !== `captured`) {
-        throw new Error(`answered ${answer.type}`);
-    }
-    expect(answer.id).toBe(8);
-    expect(answer.mime).toBe(`image/png`);
-    const png = Buffer.from(answer.data ?? ``, `base64`);
-    expect(png.subarray(1, 4).toString(`latin1`)).toBe(`PNG`);
-    // The PNG's own header: width and height, big-endian, at bytes 16 and 20.
-    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([Math.round(at.box.width), Math.round(at.box.height)]);
 });
 
 test.skipIf(!chromium.runs)(chromium.title(`with no page to read, an inspection still answers, with no element`), async () => {

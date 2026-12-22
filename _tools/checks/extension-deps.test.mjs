@@ -14,7 +14,7 @@ test("the SDK, the contract and base pass in every field, the build kit in devDe
         peerDependencies: { "@intentic/sandbox-contract": "workspace:*" },
         devDependencies: { "@intentic/testing": "workspace:*", "@intentic/tsconfig": "workspace:*", "@intentic/extension-ui": "workspace:*" },
     });
-    assert.deepEqual(manifestFindings("_extensions/probe/package.json", text), []);
+    assert.deepEqual(manifestFindings(text), []);
 });
 
 test("an app or engine package is refused in any field, and the build kit outside devDependencies", () => {
@@ -24,25 +24,25 @@ test("an app or engine package is refused in any field, and the build kit outsid
         optionalDependencies: { "@intentic/tsconfig": "workspace:*" },
         devDependencies: { "@intentic/ui": "workspace:*" },
     });
-    assert.deepEqual(manifestFindings("_extensions/probe/package.json", text), [
-        "_extensions/probe/package.json:5 @intentic/ext-probe names @intentic/testing in dependencies",
-        "_extensions/probe/package.json:4 @intentic/ext-probe names @intentic/web in dependencies",
-        "_extensions/probe/package.json:8 @intentic/ext-probe names @intentic/sandbox in peerDependencies",
-        "_extensions/probe/package.json:11 @intentic/ext-probe names @intentic/tsconfig in optionalDependencies",
-        "_extensions/probe/package.json:14 @intentic/ext-probe names @intentic/ui in devDependencies",
+    assert.deepEqual(manifestFindings(text), [
+        { line: 5, why: "@intentic/ext-probe names @intentic/testing in dependencies" },
+        { line: 4, why: "@intentic/ext-probe names @intentic/web in dependencies" },
+        { line: 8, why: "@intentic/ext-probe names @intentic/sandbox in peerDependencies" },
+        { line: 11, why: "@intentic/ext-probe names @intentic/tsconfig in optionalDependencies" },
+        { line: 14, why: "@intentic/ext-probe names @intentic/ui in devDependencies" },
     ]);
 });
 
 test("a name that only starts like an allowed one is refused", () => {
     const text = manifest({ dependencies: { "@intentic/extension-apix": "1.0.0" } });
-    assert.deepEqual(manifestFindings("_extensions/probe/package.json", text), [
-        "_extensions/probe/package.json:4 @intentic/ext-probe names @intentic/extension-apix in dependencies",
+    assert.deepEqual(manifestFindings(text), [
+        { line: 4, why: "@intentic/ext-probe names @intentic/extension-apix in dependencies" },
     ]);
 });
 
 // The linter's `_extensions/**` override and its test-file twin allow each name bare and with a subpath, the wire
 // contract with only the subpaths extension-api's EXTENSION_WIRE lists; the manifests are held to the same names, so a
-// package added to one list and not the other fails here, as does a wire subpath the linter and the record disagree on.
+// package added to one list and not the other fails here, as does a wire subpath the linter and EXTENSION_WIRE disagree on.
 const allowedByLinter = (filesLine) => {
     const config = readFileSync(join(root, ".oxlintrc.json"), "utf8");
     const at = config.indexOf(filesLine);
@@ -73,20 +73,17 @@ test("the manifests' list is the linter's", () => {
 // Outside _extensions, only the web app and the hosts CONSUMERS names may name an extension, each only its own.
 test("a package outside _extensions may name an extension only as CONSUMERS allows it", () => {
     const named = (name, dependencies) => JSON.stringify({ name, dependencies }, null, 4);
-    assert.deepEqual(consumerFindings("_editor/web/package.json", named("@intentic/web", { "@intentic/ext-activity": "workspace:*" })), []);
     assert.deepEqual(
-        consumerFindings(
-            "_devices/local-files/package.json",
-            named("@intentic/local-files", { "@intentic/ext-onlyoffice": "workspace:*", "@intentic/ext-viewers": "workspace:*" }),
-        ),
-        ["_devices/local-files/package.json:5 @intentic/local-files names the extension @intentic/ext-viewers in dependencies"],
+        consumerFindings(named("@intentic/web", { "@intentic/ext-activity": "workspace:*", "@intentic/ext-network": "workspace:*" }), "_editor/web"),
+        [{ line: 5, why: "@intentic/web names the extension @intentic/ext-network in dependencies" }],
     );
     assert.deepEqual(
-        consumerFindings(
-            "_sandbox/sandbox/package.json",
-            named("@intentic/sandbox", { "@intentic/ext-onlyoffice": "workspace:*", "@intentic/extension-api": "workspace:*" }),
-        ),
-        ["_sandbox/sandbox/package.json:4 @intentic/sandbox names the extension @intentic/ext-onlyoffice in dependencies"],
+        consumerFindings(named("@intentic/local-files", { "@intentic/ext-onlyoffice": "workspace:*", "@intentic/ext-viewers": "workspace:*" }), "_devices/local-files"),
+        [{ line: 5, why: "@intentic/local-files names the extension @intentic/ext-viewers in dependencies" }],
+    );
+    assert.deepEqual(
+        consumerFindings(named("@intentic/sandbox", { "@intentic/ext-onlyoffice": "workspace:*", "@intentic/extension-api": "workspace:*" }), "_sandbox/sandbox"),
+        [{ line: 4, why: "@intentic/sandbox names the extension @intentic/ext-onlyoffice in dependencies" }],
     );
 });
 
@@ -97,9 +94,9 @@ test("the files sidecar reaches ONLYOFFICE through its local-office entry alone"
         `import { NAMESPACE } from "@intentic/ext-onlyoffice";`,
         `const late = await import("@intentic/ext-onlyoffice/src/server/bundle.js");`,
     ].join("\n");
-    assert.deepEqual(specifierFindings("_devices/local-files/src/x.ts", source, specifiers), [
-        "_devices/local-files/src/x.ts:2 imports @intentic/ext-onlyoffice",
-        "_devices/local-files/src/x.ts:3 imports @intentic/ext-onlyoffice/src/server/bundle.js",
+    assert.deepEqual(specifierFindings(source, specifiers), [
+        { line: 2, why: "imports @intentic/ext-onlyoffice" },
+        { line: 3, why: "imports @intentic/ext-onlyoffice/src/server/bundle.js" },
     ]);
 });
 
@@ -107,8 +104,8 @@ test("the files sidecar reaches ONLYOFFICE through its local-office entry alone"
 test("the browser extension reaches the ChatGPT kit through its kit entries alone", () => {
     const named = (dependencies) => JSON.stringify({ name: "@intentic/webext", dependencies }, null, 4);
     assert.deepEqual(
-        consumerFindings("_devices/webext/package.json", named({ "@intentic/ext-chatgpt": "workspace:*", "@intentic/ext-social": "workspace:*" })),
-        ["_devices/webext/package.json:5 @intentic/webext names the extension @intentic/ext-social in dependencies"],
+        consumerFindings(named({ "@intentic/ext-chatgpt": "workspace:*", "@intentic/ext-social": "workspace:*" }), "_devices/webext"),
+        [{ line: 5, why: "@intentic/webext names the extension @intentic/ext-social in dependencies" }],
     );
     const { specifiers } = CONSUMERS.get("_devices/webext");
     const source = [
@@ -116,5 +113,5 @@ test("the browser extension reaches the ChatGPT kit through its kit entries alon
         `import { mountFakeChatgpt } from "@intentic/ext-chatgpt/kit/chatgpt/testing";`,
         `import { chatgptTools } from "@intentic/ext-chatgpt/src/tools.js";`,
     ].join("\n");
-    assert.deepEqual(specifierFindings("_devices/webext/src/x.ts", source, specifiers), ["_devices/webext/src/x.ts:3 imports @intentic/ext-chatgpt/src/tools.js"]);
+    assert.deepEqual(specifierFindings(source, specifiers), [{ line: 3, why: "imports @intentic/ext-chatgpt/src/tools.js" }]);
 });

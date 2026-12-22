@@ -13,7 +13,8 @@ import type { LinkReading } from "../config.js";
 import { type IcRun, lastLine, type Rounds, startRounds } from "./ic-rounds.js";
 import { readSwaps, swapsUnderway } from "./ic-swaps.js";
 import { readChannelSlugs } from "./swap-records.js";
-import { fleet, holdIcFlow, icInFlight, runIc } from "../tools/sandboxes.js";
+import { runIc } from "../tools/ic-run.js";
+import { fleet, holdIcFlow, icInFlight } from "../tools/sandboxes.js";
 import { keptRunners, machineRunnerSeams, newRunnerKeeperState, type RunnerKeeperSeams, type RunnerKeeperState, runRunnerRound } from "./runner-keeper.js";
 import { type KeeperScope, keeperScope, type ListedSandbox, readTrashed } from "./keeper-scope.js";
 import { machineMemorySleepSeams, type MemorySleepSeams, type MemorySleepState, newMemorySleepState, runMemorySleep } from "./memory-relief/memory-sleep.js";
@@ -37,9 +38,8 @@ export { hostedSlugs, keeperScope, type ListedSandbox, trashedFrom } from "./kee
 // that stopped, a daemon whose registration gave up, a full disk), `ic sandbox fix --auto` heals what is safe to heal
 // unasked and reports the rest, which it also posts to the platform itself. ic decides every fix; this keeps the clock:
 // a sweep over every sandbox half a minute after start (the logon case) and every five minutes when its look finds
-// something wrong, else every quarter hour (sweepWanted), and a fix of one
-// sandbox as soon as this agent's link to it has failed for a minute, when that sandbox runs here. It never answers a
-// question ic would ask a person (`--auto` applies only what needs no yes), and it never talks to the platform.
+// something wrong, else every quarter hour (sweepWanted), and a fix of one sandbox as soon as this agent's link to it has
+// failed for a minute, when that sandbox runs here. It never answers what ic would ask a person, nor talks to the platform.
 
 // Soon after start, when Docker Desktop is most likely still off after a reboot, but after the machine has settled.
 const FIRST_SWEEP_MS = 30_000;

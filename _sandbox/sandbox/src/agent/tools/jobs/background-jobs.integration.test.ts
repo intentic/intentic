@@ -33,7 +33,6 @@ import { fakeTurns } from "../../../seams/turn-starter.testing.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import { awaitingWake } from "../../../conversations/actor/conversation-state.js";
 import { turnCloser } from "../../run/placement/turn-close.js";
-import { createHeldCards } from "../../../guard/held-cards.js";
 
 // One fleet's actors, which hold every record the registry under test files.
 const actors = memoryFleet().conversations;
@@ -394,7 +393,7 @@ describe("background job adoption", () => {
     describe("at the turn's close", () => {
         const close = (conversationId: string) =>
             turnCloser(
-                { conversations: actors, heldCards: createHeldCards(async () => {}), scanPorts: async () => [], logger },
+                { conversations: actors, gateNeeds: { letGo: async () => {} }, scanPorts: async () => [], logger },
                 conversationId,
                 undefined,
             );

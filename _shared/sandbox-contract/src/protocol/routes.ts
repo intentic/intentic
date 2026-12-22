@@ -40,6 +40,9 @@ export interface ContractRoute {
     readonly meta: RouteMeta;
 }
 
+// A route's address, `METHOD /path`: a hand-written route's own name, and what a procedure keeps whatever it is called.
+export const routeAddress = ({ method, path }: Pick<ContractRoute, "method" | "path">): string => `${method} ${path}`;
+
 // The path to call one contract procedure at, its `{param}`s filled and encoded, for a caller that speaks to the daemon
 // without oRPC's client (a stream it reads itself, a published tool keeping its install small): the path comes from
 // the contract, never spelled a second time.

@@ -1,5 +1,5 @@
 import type { Services } from "../../composition.js";
-import { awaitingWake } from "../actor/conversation-state.js";
+import { awaitingWake, resting } from "../actor/conversation-state.js";
 import { waitingOf } from "../actor/conversation-queue.js";
 import { subagentCountsOf } from "../actor/subagent-roster.js";
 import { endingStatus, isIsolated, reposOf, worktreeOf } from "../registry/agents-store.js";
@@ -53,7 +53,7 @@ export const workLanded = (services: Readers, id: string, since: number): boolea
         return false;
     }
     const state = services.conversations.state(id);
-    if (state !== undefined && (state.phase.kind !== "idle" || state.turn.resuming || state.turn.landing || awaitingWake(state))) {
+    if (state !== undefined && (!resting(state) || state.turn.resuming || state.turn.landing || awaitingWake(state))) {
         return false;
     }
     if (services.conversations.queued(id).items.length > 0) {
@@ -120,7 +120,7 @@ export const turnRested = (services: Readers, id: string): boolean => {
         return false;
     }
     const state = services.conversations.state(id);
-    if (state !== undefined && (state.phase.kind !== "idle" || state.turn.resuming || state.turn.landing || awaitingWake(state))) {
+    if (state !== undefined && (!resting(state) || state.turn.resuming || state.turn.landing || awaitingWake(state))) {
         return false;
     }
     // Only the words that go as soon as it is free: one of its own booked for tomorrow is not this turn going on.

@@ -14,24 +14,24 @@ import { S2sGrantsSchema, S2sUpgradeAnswerSchema } from "@intentic/sandbox-contr
 import { createRouteAdmission } from "../../account-routing/admit-route.js";
 import { PERSON_ROUTE_GRANTS, pairingUpgradeRoute, ROUTE_ASKER_GRANTS, upgradeRoutePairing } from "../../account-routing/messages/pairing-upgrade.js";
 import { filePairingsStore, type PairingsStore } from "../../account-routing/pairings-store.js";
-import { requirePairing } from "../../account-routing/require-pairing.js";
+import { plantPairing, plantRouteSecret } from "../../account-routing/pairings.testing.js";
+import { reachWith } from "../../account-routing/person-contact.js";
 import type { RouteAnswer } from "../../account-routing/route-client.js";
 import { fileRouteSecrets, type RouteSecretsStore, routeSecretsDocument } from "../../account-routing/route-secrets.js";
 import { listSubagentSessions } from "../../agent/subagents/subagents.js";
 import type { Caller } from "../../auth/auth.js";
 import type { Services } from "../../composition.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { type ContactTasksStore, contactTasksDocument, fileContactTasks } from "../../links/contacts/contact-tasks-store.js";
+import { contactTasksDocument, fileContactTasks } from "../../links/contacts/contact-tasks-store.js";
 import { createTaskPusher } from "../../links/contacts/task-push.js";
-import { contactStatusOf, contactTaskBook, registerTakingKinds } from "../../links/contacts/taking.js";
+import { contactStatusOf, registerTakingKinds } from "../../links/contacts/taking.js";
 import { fileInboundLinks, type InboundLinks, inboundLinksDocument } from "../../links/inbound-links.js";
 import { onLinkTaskStatusNudge } from "../../links/link-task-status-wait.js";
 import { type LinkTaskDeps, noteLinkTurnSettled } from "../../links/link-tasks.js";
 import { createLinkedChildren, type LinkedChildren } from "../../links/linked-children.js";
 import { linkedChildrenDocument } from "../../links/linked-children-store.js";
 import { createLinkRoutes } from "../../links/links.routes.js";
-import type { PersonTaskDeps } from "../../links/person-tasks.js";
-import { filePersonTasks, personTasksDocument } from "../../links/person-tasks-store.js";
+import type { TaskBook } from "../../links/task-book.js";
 import { grantsOfTerms } from "../../links/upgrade/link-upgrade-in.js";
 import { LINK_ASKER_GRANTS, upgradeLinkCard } from "../../links/upgrade/link-upgrade-out.js";
 import { linkUpgradeRoute } from "../../links/upgrade/link-upgrade.routes.js";
@@ -50,7 +50,7 @@ import { contactSendsOf, registerAskingKinds } from "../tasks/asking.js";
 // messages and wakes on the other; its token stops working everywhere; a task handed over the link before the upgrade
 // still reports to the asker, pushed now as the contact's; a route pairing becomes the person's contact on both sides and
 // its secret goes, and a send as that person raises no route card any more; each upgrade asked twice answers the same
-// contact; and a far daemon that does not speak s2s/1 is left on the old path, card, token and secret untouched.
+// contact; and a far daemon from before contacts is left on the old path, card, token and secret untouched.
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519", {
     publicKeyEncoding: { type: "spki", format: "pem" },
@@ -80,8 +80,10 @@ interface Taker {
     // How far ahead of the wall clock the taking side's doors read the time: a repeat's window passed by moving it.
     readonly clock: { skew: number };
     readonly links: InboundLinks;
-    readonly book: ContactTasksStore;
+    readonly book: TaskBook;
     readonly pairings: PairingsStore;
+    // Pairs a with ada here, as an older build did; answers the secret.
+    readonly paired: () => Promise<string>;
     // The task code over the contacts' book: what a turn's end moves once a task is a contact's.
     readonly contactTasks: LinkTaskDeps;
     readonly said: Said[];
@@ -92,7 +94,6 @@ const taker = async (): Promise<Taker> => {
     const dir = mkdtempSync(join(tmpdir(), "b-upgrade-"));
     const links = fileInboundLinks(join(dir, inboundLinksDocument.path));
     const book = fileContactTasks(join(dir, contactTasksDocument.path));
-    const personTasks = filePersonTasks(join(dir, personTasksDocument.path));
     const pairings = filePairingsStore(dir);
     const said: Said[] = [];
     const clock = { skew: 0 };
@@ -107,12 +108,13 @@ const taker = async (): Promise<Taker> => {
         reply: async () => "settled" as const,
         stop: async () => ({ stopped: true }),
     };
-    const doors = createLinkRoutes({ links, turns, conversations, starts, notify: () => undefined, logger: quiet, auth: undefined, sandboxName: () => "b", roles: async () => [] });
+    const doors = createLinkRoutes({ links, turns, conversations, starts, notify: () => undefined, logger: quiet, auth: undefined, sandboxName: () => "b", roles: async () => [], takesContacts: async (url) => (await made.s2s.core.deps.resolve(new URL(url).host)).ok });
     const admit = createRouteAdmission({ identityKey: async () => publicKey, self: B_ID, roster: async () => ({ callerOf }), pairings: () => pairings, now });
     const made = await s2sDaemon("b", {
         roster,
         sandbox: B_ID,
         routes: (s2s) => ({
+            "POST /system/links": doors.mint,
             "GET /link": doors.hello,
             "POST /link/conversations": doors.ask,
             "GET /link/conversations/{id}": doors.status,
@@ -121,19 +123,17 @@ const taker = async (): Promise<Taker> => {
             "POST /account/pairings/upgrade": pairingUpgradeRoute({ core: s2s.core, pairings, now }, admit),
         }),
     });
-    const contactTasks: LinkTaskDeps = { links: contactTaskBook(book, made.s2s.contacts), turns, conversations, starts, notify: () => undefined, logger: quiet };
-    const person: PersonTaskDeps = { tasks: personTasks, turns, conversations, starts, personOf: async (email) => callerOf(email), logger: quiet };
+    const contactTasks: LinkTaskDeps = { links: book, turns, conversations, starts, notify: () => undefined, logger: quiet };
     const pusher = createTaskPusher({
         contacts: made.s2s.contacts,
         book,
-        personTasks,
-        status: (row, task) => contactStatusOf({ link: contactTasks, person }, row, task),
+        status: (row, task) => contactStatusOf({ link: contactTasks }, row, task),
         outbox: made.s2s.outbox,
         now: Date.now,
         logger: quiet,
     });
-    const stops = [registerTakingKinds(made.s2s.kinds, { link: contactTasks, person, hear: made.s2s.hear, push: pusher.push }), onLinkTaskStatusNudge(pusher.nudge), pusher.start()];
-    return { made, clock, links, book, pairings, contactTasks, said, stop: () => stops.forEach((stop) => stop()) };
+    const stops = [registerTakingKinds(made.s2s.kinds, { link: contactTasks, personOf: async (email) => callerOf(email), hear: made.s2s.hear, push: pusher.push }), onLinkTaskStatusNudge(pusher.nudge), pusher.start()];
+    return { made, clock, links, book, pairings, paired: () => plantPairing(dir, { from: A_ID, fromName: "a", person: ADA }), contactTasks, said, stop: () => stops.forEach((stop) => stop()) };
 };
 
 // The asking sandbox: one link card to b, its linked children over the real link wire and over contacts, and what it
@@ -360,11 +360,13 @@ test("a link minted for one sandbox upgrades into that sandbox only, which the c
     expect(await theContact(b)).toMatchObject({ vouchedSandbox: A_ID, document: { sandbox: A_ID } });
 });
 
+const secretsPathOf = (a: Asker): string => join(a.made.root, "auth", routeSecretsDocument.path);
+
 // a holds ada's route pairing into b: the secret she minted there, and the platform's read pass naming her.
 const routePairing = async (a: Asker, b: Taker): Promise<{ readonly secrets: RouteSecretsStore; readonly secret: string; readonly locate: () => Promise<RouteAnswer> }> => {
-    const secrets = fileRouteSecrets(join(a.made.root, "auth", routeSecretsDocument.path));
-    const { secret } = await b.pairings.mint({ from: A_ID, fromName: "a", person: ADA }, Date.now());
-    await secrets.put(B_ID, ADA, secret, Date.now());
+    const secrets = fileRouteSecrets(secretsPathOf(a));
+    const secret = await b.paired();
+    await plantRouteSecret(secretsPathOf(a), B_ID, ADA, secret);
     const locate = async (): Promise<RouteAnswer> => ({
         ok: true,
         value: {
@@ -392,9 +394,9 @@ test("a route pairing becomes the person's contact on both sides, its secret gon
     // A person's route never operates a sandbox.
     expect(atB.grants.operate).toBe(false);
 
-    // The secret is gone here, and over there the pairing admits nothing and is listed nowhere.
+    // The secret is gone here, and over there the pairing admits nothing.
     expect([await secrets.secretFor(B_ID, ADA), await secrets.list()]).toEqual([undefined, []]);
-    expect([await b.pairings.verify(A_ID, ADA, secret), await b.pairings.list()]).toEqual([false, []]);
+    expect(await b.pairings.verify(A_ID, ADA, secret)).toBe(false);
 
     // Asked again under the same pass and secret (the answer was lost): the same contact, nothing new filed.
     const pass = mintSandboxPass(privateKey, { from: A_ID, fromName: "a", to: B_ID, scope: "read", person: ADA, issuedAtMs: Date.now() });
@@ -406,23 +408,42 @@ test("a route pairing becomes the person's contact on both sides, its secret gon
         { [SANDBOX_PASS_HEADER]: pass, [ROUTE_SECRET_HEADER]: secret },
     );
     expect([again.status, S2sUpgradeAnswerSchema.parse(again.body).contact]).toEqual([200, atB.id]);
-    await secrets.put(B_ID, ADA, secret, Date.now());
+    await plantRouteSecret(secretsPathOf(a), B_ID, ADA, secret);
     expect(await upgradeRoutePairing(upgradeDeps, { target: B_ID, person: ADA })).toEqual({ kind: "upgraded", contact: atA.id });
     expect([(await a.made.s2s.contacts.list()).length, (await b.made.s2s.contacts.list()).length, await secrets.secretFor(B_ID, ADA)]).toEqual([1, 1, undefined]);
 
-    // A send as ada into b raises no route card now: it is told to go over her contact (needs would throw if asked).
-    const services = {
-        config: unstubbed<Services["config"]>("config", { agentAuthDir: join(a.made.root, "auth") }),
-        workspace: unstubbed<Services["workspace"]>("workspace", { root: a.made.root }),
-        needs: unstubbed<Services["needs"]>("needs", {}),
-        s2s: a.made.s2s,
-    };
-    const target = { sandboxId: B_ID, name: "b", address: `http://${b.made.host}`, pass: "", expiresAt: "" };
-    const pairing = await requirePairing(services, { conversationId: "ada-1", target, person: ADA, scopes: ["drop"] });
-    expect(pairing).toEqual({ contact: atA.id, refused: expect.stringContaining("through a contact of their own here") });
+    // A send as ada into b goes over her contact, raising no card (needs would throw if asked).
+    const needs = unstubbed<Services["needs"]>("needs", {});
+    const old = async (): Promise<UpgradeOutcome> => ({ kind: "old", why: "no pairing is held for it" });
+    expect(await reachWith({ s2s: a.made.s2s, locate, upgrade: old, needs, self: A_ID }, { conversationId: "ada-1", person: ADA, sandbox: "b", scope: "drop" })).toEqual({
+        contact: await theContact(a),
+    });
 });
 
-test("a far daemon that does not speak s2s/1 is left on the old path: its card, token and route secret untouched", async () => {
+test("a send that finds a pairing not upgraded yet upgrades it there and then, and goes over the contact it became", async () => {
+    const { a, b } = await both();
+    const { secrets, locate } = await routePairing(a, b);
+    const upgradeDeps = { core: a.made.s2s.core, secrets, locate, fetch: async (url: string, init: RequestInit) => fetch(url, init), logger: quiet };
+    const needs = unstubbed<Services["needs"]>("needs", {});
+    const reached = await reachWith(
+        { s2s: a.made.s2s, locate, upgrade: (held) => upgradeRoutePairing(upgradeDeps, held), needs, self: A_ID },
+        { conversationId: "ada-1", person: ADA, sandbox: "b", scope: "task" },
+    );
+    expect(reached).toEqual({ contact: await theContact(a) });
+    expect(await secrets.list()).toEqual([]);
+});
+
+test("no link is minted for a sandbox that takes contacts; one from before them still gets its own", async () => {
+    const { a, b } = await both();
+    const mint = () => b.made.http(OWNER, "POST", "/system/links", { label: "a", from: { sandboxId: A_ID, url: `http://${a.made.host}` } });
+    expect(await mint()).toMatchObject({ status: 409, body: { error: expect.stringContaining("a takes contacts, which replaced links") } });
+    expect(await b.links.list()).toEqual([]);
+    b.made.intercept = (url) => (url.endsWith("/s2s/identity") ? Response.json({ error: "unauthorized" }, { status: 401 }) : undefined);
+    expect((await mint()).status).toBe(200);
+    expect(await b.links.list()).toHaveLength(1);
+});
+
+test("a far daemon from before contacts is left on the old path: its card, token and route secret untouched", async () => {
     const { a, b } = await both();
     // b as a build from before contacts: its own identity door answers the bare "unauthorized" of a route it does not know.
     a.made.intercept = (url) => (url.endsWith("/s2s/identity") ? Response.json({ error: "unauthorized" }, { status: 401 }) : undefined);

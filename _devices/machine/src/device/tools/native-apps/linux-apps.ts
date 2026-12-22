@@ -3,16 +3,14 @@ import { readdir, readFile, readlink, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { isInside } from "@intentic/base/contained";
 import { runBounded } from "@intentic/base/process";
+import { type DesktopEntry, desktopFileId, readDesktopEntry, tryExecOf } from "@intentic/desktop-automation/desktop-entries";
 import { homeDir } from "@intentic/local-agent";
 import { appIdFrom, type AppLaunch, iconUrl, onPath, type PlatformApp, type RunningMatch, type RunningPrograms } from "./app-reading.js";
 
 /* THE PROGRAMS WITH A WINDOW ON A LINUX COMPUTER (2026-12-21), as its launcher lists them: the freedesktop desktop
    entries in the user's folder, Flatpak's exports, the system's data folders and Snap's, the first file of an id
-   deciding it, as the Desktop Entry Specification says. The rules read are the ones that decide whether a launcher shows
-   an entry and how it starts it (Type, Hidden, NoDisplay, Terminal, OnlyShowIn and NotShowIn against this desktop,
-   TryExec, Exec's quoting and field codes), as the sandbox's own reading does for its screen (_sandbox/sandbox
-   desktop/desktop-entries.ts, which knows no desktop of its own and so hides every OnlyShowIn entry). Localised names are
-   not read.
+   deciding it, as the Desktop Entry Specification says. Whether a launcher on this desktop shows an entry, and how it
+   starts it, is read by @intentic/desktop-automation's desktop-entries.ts, as a sandbox's own entries are.
 
    Its package is read from where it lies: a Flatpak's export names its app, and dpkg says which Debian package owns a
    file in /usr/share. Its icon is the theme's PNG or SVG of a size a dock draws, or the file Icon names. */
@@ -40,99 +38,6 @@ const dataDirs = (places: LinuxPlaces): string[] => {
     return [...new Set(all.map((dir) => dir.replace(/\/+$/, "")))];
 };
 
-// The keys of the `[Desktop Entry]` group, unlocalised; a key of another group (an action's) is not the app's.
-export const entryKeys = (text: string): ReadonlyMap<string, string> => {
-    const keys = new Map<string, string>();
-    let inEntry = false;
-    for (const raw of text.split(/\r?\n/)) {
-        const line = raw.trim();
-        if (line === "" || line.startsWith("#")) {
-            continue;
-        }
-        if (line.startsWith("[")) {
-            inEntry = line === "[Desktop Entry]";
-            continue;
-        }
-        const at = line.indexOf("=");
-        if (inEntry && at > 0 && !keys.has(line.slice(0, at).trim())) {
-            keys.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
-        }
-    }
-    return keys;
-};
-
-const unescapeValue = (value: string): string =>
-    value.replace(/\\([sntr\\])/g, (_, code: string) => ({ s: " ", n: "\n", t: "\t", r: "\r", "\\": "\\" })[code] ?? code);
-
-/** Exec split into its arguments: spaces separate, double quotes group, and inside quotes a backslash escapes `"`, `` ` ``,
- *  `$` and `\`. Undefined for an unclosed quote. Pure. */
-export const splitExec = (exec: string): string[] | undefined => {
-    const args: string[] = [];
-    let current = "";
-    let started = false;
-    let quoted = false;
-    for (let index = 0; index < exec.length; index++) {
-        const char = exec.charAt(index);
-        if (quoted) {
-            if (char === "\\" && index + 1 < exec.length && '"`$\\'.includes(exec.charAt(index + 1))) {
-                current += exec.charAt(++index);
-            } else if (char === '"') {
-                quoted = false;
-            } else {
-                current += char;
-            }
-        } else if (char === '"') {
-            quoted = true;
-            started = true;
-        } else if (char === " " || char === "\t") {
-            if (started) {
-                args.push(current);
-                current = "";
-                started = false;
-            }
-        } else {
-            current += char;
-            started = true;
-        }
-    }
-    if (quoted) {
-        return undefined;
-    }
-    return started ? [...args, current] : args;
-};
-
-// Field codes for files and URLs go, since nothing is handed to the app; `%c` is its name, `%k` its file, `%%` a percent.
-export const expandFieldCodes = (args: readonly string[], fields: { readonly name: string; readonly icon: string | undefined; readonly file: string }): string[] =>
-    args.flatMap((arg) => {
-        if (arg === "%i") {
-            return fields.icon === undefined ? [] : ["--icon", fields.icon];
-        }
-        if (/^%[fFuUdDnNvm]$/.test(arg)) {
-            return [];
-        }
-        return [arg.replace(/%(.)/g, (whole, code: string) => (code === "%" ? "%" : code === "c" ? fields.name : code === "k" ? fields.file : /[fFuUdDnNvmi]/.test(code) ? "" : whole))];
-    });
-
-const listOf = (value: string | undefined): string[] => (value ?? "").split(";").filter((item) => item !== "");
-
-// Why a launcher on this desktop would not show the entry, from its keys; undefined when it would.
-export const notShownBecause = (keys: ReadonlyMap<string, string>, desktops: readonly string[]): string | undefined => {
-    if (keys.get("Type") !== "Application") {
-        return "not an application";
-    }
-    if (keys.get("Hidden") === "true" || keys.get("NoDisplay") === "true") {
-        return "hidden from launchers";
-    }
-    if (keys.get("Terminal") === "true") {
-        return "a terminal program";
-    }
-    const only = listOf(keys.get("OnlyShowIn"));
-    if (only.length > 0 && !only.some((desktop) => desktops.includes(desktop))) {
-        return "made for another desktop";
-    }
-    return listOf(keys.get("NotShowIn")).some((desktop) => desktops.includes(desktop)) ? "kept off this desktop" : undefined;
-};
-
 // The program Exec starts, past `env` and its assignments: what a process of the app is called.
 export const programOf = (argv: readonly string[]): string | undefined => {
     let index = 0;
@@ -155,38 +60,11 @@ export const flatpakRunOf = (argv: readonly string[]): string | undefined => {
     return argv.slice(at + 2).find((arg) => !arg.startsWith("-") && arg.includes("."));
 };
 
-export interface DesktopEntryRead {
-    readonly id: string;
+export interface DesktopEntryRead extends DesktopEntry {
     readonly file: string;
     // The data folder it was found under.
     readonly dir: string;
-    readonly name: string;
-    readonly icon: string | undefined;
-    readonly argv: readonly string[];
 }
-
-// One file as a launcher on `desktops` reads it: an entry it shows, or undefined. `installed` answers TryExec.
-const readEntry = (
-    text: string,
-    where: { readonly id: string; readonly file: string; readonly dir: string },
-    desktops: readonly string[],
-    installed: (program: string) => boolean,
-): DesktopEntryRead | undefined => {
-    const keys = entryKeys(text);
-    if (notShownBecause(keys, desktops) !== undefined) {
-        return undefined;
-    }
-    const name = unescapeValue(keys.get("Name") ?? "");
-    const exec = unescapeValue(keys.get("Exec") ?? "");
-    const tryExec = unescapeValue(keys.get("TryExec") ?? "");
-    if (name === "" || exec === "" || (tryExec !== "" && !installed(tryExec))) {
-        return undefined;
-    }
-    const iconKey = unescapeValue(keys.get("Icon") ?? "");
-    const icon = iconKey === "" ? undefined : iconKey;
-    const argv = expandFieldCodes(splitExec(exec) ?? [], { name, icon, file: where.file });
-    return argv.length === 0 || argv[0] === "" ? undefined : { ...where, name, icon, argv };
-};
 
 // Every `.desktop` file under one applications folder, with its desktop file id (`kde/okular.desktop` is `kde-okular`).
 const entryFiles = async (folder: string): Promise<{ id: string; file: string }[]> => {
@@ -195,7 +73,7 @@ const entryFiles = async (folder: string): Promise<{ id: string; file: string }[
     return names
         .filter((name) => name.endsWith(".desktop"))
         .toSorted()
-        .map((name) => ({ id: name.replace(/\.desktop$/, "").split("/").join("-"), file: join(folder, name) }));
+        .map((name) => ({ id: desktopFileId(name), file: join(folder, name) }));
 };
 
 // The desktops this session is (XDG_CURRENT_DESKTOP, colon-separated), which OnlyShowIn and NotShowIn are read against.
@@ -206,7 +84,6 @@ const currentDesktops = (env: NodeJS.ProcessEnv): string[] => (env["XDG_CURRENT_
 export const readDesktopEntries = async (places: LinuxPlaces): Promise<DesktopEntryRead[]> => {
     const desktops = currentDesktops(places.env);
     const decided = new Map<string, DesktopEntryRead | undefined>();
-    const tryExecs = new Map<string, boolean>();
     for (const dir of dataDirs(places)) {
         // in order: an earlier folder's file of an id decides it
         for (const { id, file } of await entryFiles(join(dir, "applications"))) {
@@ -218,14 +95,10 @@ export const readDesktopEntries = async (places: LinuxPlaces): Promise<DesktopEn
             if (text === undefined) {
                 continue;
             }
-            const tryExec = unescapeValue(entryKeys(text).get("TryExec") ?? "");
-            if (tryExec !== "" && !tryExecs.has(tryExec)) {
-                tryExecs.set(tryExec, (await onPath(tryExec, places.env)) !== undefined);
-            }
-            decided.set(
-                id,
-                readEntry(text, { id, file, dir }, desktops, (program) => tryExecs.get(program) === true),
-            );
+            const tryExec = tryExecOf(text);
+            const installed = tryExec === undefined || (await onPath(tryExec, places.env)) !== undefined;
+            const read = readDesktopEntry(text, { id, file }, () => installed, desktops);
+            decided.set(id, read.shown ? { ...read.entry, file, dir } : undefined);
         }
     }
     return [...decided.values()].filter((entry) => entry !== undefined).toSorted((one, other) => one.name.localeCompare(other.name) || one.id.localeCompare(other.id));
@@ -249,8 +122,8 @@ const iconCandidates = (icon: string, dirs: readonly string[], home: string): st
     ];
 };
 
-const readIcon = async (icon: string | undefined, places: LinuxPlaces): Promise<string | undefined> => {
-    if (icon === undefined) {
+const readIcon = async (icon: string | null, places: LinuxPlaces): Promise<string | undefined> => {
+    if (icon === null) {
         return undefined;
     }
     for (const path of iconCandidates(icon, dataDirs(places), places.home)) {

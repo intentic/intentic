@@ -1,3 +1,4 @@
+import { PEER_TOOLS } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { projectedOutsideSubset } from "@intentic/sandbox-contract/protocol/tool-schemas/served-tools";
 import { handleMcpMessage } from "./mcp.js";
 import { DEFAULT_SETTINGS, store } from "./store.js";
@@ -89,9 +90,8 @@ test("the tool list is what the model is shown, and every tool describes its own
         result: { tools: { name: string; description: string; inputSchema: { type?: string } }[] };
     };
     const names = answer.result.tools.map((tool) => tool.name);
-    expect(names).toContain("snapshot");
-    expect(names).toContain("ask_access");
-    expect(names).toContain("connect_site");
+    // The contract's catalogue is what the daemon judges each call by, and it has exactly these.
+    expect(new Set(names)).toEqual(new Set(Object.keys(PEER_TOOLS.webext)));
     for (const tool of answer.result.tools) {
         expect(tool.description.length).toBeGreaterThan(40);
         // MCP clients expect an object schema at the root; a union or a bare string breaks the tool listing.

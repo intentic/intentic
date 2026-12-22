@@ -1,12 +1,9 @@
 import { keyedLock } from "@intentic/base/async";
 import type { LinkTaskState, LinkTaskStatus } from "@intentic/sandbox-contract/schemas/links";
 import type { Logger } from "pino";
-import type { StoredLinkTask } from "../inbound-links.js";
-import type { PersonTasksStore } from "../person-tasks-store.js";
+import type { StoredLinkTask, TaskBook } from "../task-book.js";
 import type { ContactRow, ContactsStore } from "../../s2s/contacts/contacts-store.js";
 import type { S2sOutbox } from "../../s2s/messages/outbox.js";
-import type { ContactTasksStore } from "./contact-tasks-store.js";
-import { CONTACT_ROUTE_PREFIX } from "./taking.js";
 
 /* A CONTACT'S TASK STATUS, PUSHED (2026-11-27): where a link's asker long-polled
  * (`GET /link/conversations/{id}?after=&wait=`), a contact is sent `task.update` (the `LinkTaskStatus`) whenever its
@@ -31,8 +28,7 @@ const LIVE: ReadonlySet<StoredLinkTask["state"]> = new Set(["held", "running"]);
 
 export interface TaskPushDeps {
     readonly contacts: Pick<ContactsStore, "get">;
-    readonly book: Pick<ContactTasksStore, "linkOf" | "list">;
-    readonly personTasks: Pick<PersonTasksStore, "ownerOf" | "list">;
+    readonly book: Pick<TaskBook, "ownerOf" | "lists">;
     // Where a task stands, as the contact reads it (taking.ts contactStatusOf).
     readonly status: (row: ContactRow, task: StoredLinkTask) => LinkTaskStatus;
     readonly outbox: Pick<S2sOutbox, "enqueue" | "list" | "onSettled">;
@@ -61,21 +57,12 @@ interface Pushed {
     again: boolean;
 }
 
-// The contact that opened a conversation here, and the task, from either book; undefined for any other conversation.
+// The contact that opened a conversation here, and the task; undefined for any other conversation.
 const ownedBy = async (deps: TaskPushDeps, conversationId: string): Promise<{ readonly row: ContactRow; readonly task: StoredLinkTask } | undefined> => {
-    const own = await deps.book.linkOf(conversationId);
-    const routed = own === undefined ? await deps.personTasks.ownerOf(conversationId) : undefined;
-    const contactId = own?.linkId ?? (routed?.key.from.startsWith(CONTACT_ROUTE_PREFIX) === true ? routed.key.from.slice(CONTACT_ROUTE_PREFIX.length) : undefined);
-    const task = own?.task ?? routed?.task;
-    const row = contactId === undefined ? undefined : await deps.contacts.get(contactId);
-    return row === undefined || task === undefined || row.state !== "accepted" ? undefined : { row, task };
+    const owned = await deps.book.ownerOf(conversationId);
+    const row = owned === undefined ? undefined : await deps.contacts.get(owned.id);
+    return owned === undefined || row?.state !== "accepted" ? undefined : { row, task: owned.task };
 };
-
-// Every task a contact opened here, from both books.
-const contactTasks = async (deps: TaskPushDeps): Promise<readonly StoredLinkTask[]> => [
-    ...(await deps.book.list()).flatMap((entry) => entry.tasks),
-    ...(await deps.personTasks.list()).filter((entry) => entry.key.from.startsWith(CONTACT_ROUTE_PREFIX)).flatMap((entry) => entry.tasks),
-];
 
 // What the pusher keeps between nudges: each task's last push, each update the outbox holds, and one look at a time per task.
 interface PushState {
@@ -171,7 +158,7 @@ const sweeperFor =
             await adoptFlights(deps, state);
         }
         const since = deps.now() - BOOT_SETTLED_MS;
-        for (const task of await contactTasks(deps)) {
+        for (const task of (await deps.book.lists()).flatMap((list) => list.tasks)) {
             if (LIVE.has(task.state) || (boot && task.updatedAt >= since)) {
                 await look(task.conversationId, boot);
             }

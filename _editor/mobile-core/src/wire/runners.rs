@@ -1,4 +1,4 @@
-//! This sandbox's runners: the other computers a new conversation can run on (`GET /system/runners`, a raw route).
+//! This sandbox's runners: the other computers a new conversation can run on (`GET /system/runners`).
 
 use super::endpoint::Endpoint;
 use super::lenient::open_enum;

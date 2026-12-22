@@ -6,7 +6,7 @@ import { sha256Hex } from "../../ids/tunnel-ids.js";
    `/health` echoed the id: another account or container on that port took the link token from the first frame and then
    pushed itself a grant. Now the agent sends a random challenge with `/health`, and only a daemon that keeps the digest
    of the credential the agent is about to present can answer it: an HMAC keyed with that digest (an enrollment keeps
-   `sha256(token)`, peers/enrollment.ts and desktop-sync.ts), over this sandbox's id and the challenge. The daemon answers
+   `sha256(token)`, peers/enrollment.ts and hosts/enrollment/install-records.ts), over this sandbox's id and the challenge. The daemon answers
    only on netd's loopback listener, so a stranger on the port cannot borrow an answer through the public tunnel.
    No answer, a wrong one, or a daemon from before this, and the agent dials the public address. Node-only (node:crypto). */
 

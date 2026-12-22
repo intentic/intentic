@@ -1,7 +1,7 @@
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { IC_OS_NO_SCREEN_EXIT } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { z } from "zod";
-import type { IcRun } from "../sandboxes.js";
+import type { IcRun } from "../ic-run.js";
 import { answerOf, assertSeeing, notIntenticOs, type OsDeps } from "./os.js";
 
 // ONE `ic os` VERB, CALLED: what the settings tools (settings.ts, pointer.ts, clock.ts) and the drive tools (drives.ts) share. Its exit codes

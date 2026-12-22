@@ -13,8 +13,8 @@ import { desktopSocketUrl } from "./runnerDesktops";
 // One desktop per sandbox, so the only thing followed is which sandbox is active; nothing reaches the desktop until the
 // owner takes over.
 
-// How long the hold outlives the owner's last input (agent-desktop.ts OWNER_IDLE_MS). The daemon announces a hold when
-// it starts and never when it lapses, so the view lets it lapse by the same clock rather than show one that is gone.
+// compat(daemon<1.468.0): how long such a daemon's hold outlives the owner's last input. It announces a hold when it
+// starts and never when it lapses, so the view lets it lapse by the same clock rather than show one that is gone.
 export const HOLD_MS = 20_000;
 // What the daemon closes with when the ticket is not enough to drive the desktop: a policy refusal, not a drop.
 const CLOSE_REFUSED = 1008;
@@ -196,8 +196,7 @@ export const useDesktopView = (sandbox: Ref<string | undefined>, options: Deskto
     };
 
     const windowId = options.window;
-    // H.264 of the display, or of one window on it (3 keyframe, 4 delta; videocast.ts encodeVideo), measured in the
-    // desktop's own pixels (agent-desktop.ts DESKTOP_SIZE until `ready` says otherwise).
+    // The display, or one window on it, measured in the desktop's own pixels.
     const cast = useScreencast<DesktopPointerAction, DesktopMouse, Outgoing>({
         mint: () => desktopSocketUrl({ window: windowId, runner: options.runner }),
         pointer: pointerMessage,

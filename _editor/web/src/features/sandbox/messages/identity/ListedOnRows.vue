@@ -5,7 +5,7 @@ import { Button, Notice, Row, RowNote, StatusBadge } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { S2S_LISTED_ON } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import {
@@ -30,7 +30,7 @@ import { useIdentityWrite } from "./useIdentityWrite";
 
 const t = useT();
 const api = useMessagesApi();
-const scope = useSandboxScope();
+const { active, activeSandboxId } = useSandbox();
 const pin = usePinIdentity();
 const { view } = useListedOn(true);
 const { busy, notice, run } = useIdentityWrite(`platforms`);
@@ -46,20 +46,20 @@ const shownOf = (platform: string, entry: S2sListedOn | undefined): Shown => {
     return entry === undefined ? { platform, name } : { platform, name, entry, ...listedOnWords(entry) };
 };
 
-const home = computed(() => view.value?.home.platformId !== undefined && view.value.home.platformId === scope.id.value);
+const home = computed(() => view.value?.home.platformId !== undefined && view.value.home.platformId === activeSandboxId.value);
 const hereEntry = computed(() => view.value?.platforms.find((entry) => entry.platform === here));
 const hereRow = computed((): Shown | undefined => {
     if (here === undefined || view.value === undefined || home.value || !listHereServed()) {
         return undefined;
     }
-    return scope.summary.value?.identityPinned === true && hereEntry.value !== undefined ? undefined : shownOf(here, hereEntry.value);
+    return active.value?.identityPinned === true && hereEntry.value !== undefined ? undefined : shownOf(here, hereEntry.value);
 });
 const others = computed((): readonly Shown[] =>
     (view.value?.platforms ?? []).filter((entry) => hereRow.value === undefined || entry.platform !== here).map((entry) => shownOf(entry.platform, entry)),
 );
 
 const listOnHere = (): void => {
-    const id = scope.id.value;
+    const id = activeSandboxId.value;
     if (here === undefined || id === undefined || busy.value !== undefined) {
         return;
     }

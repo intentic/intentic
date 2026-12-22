@@ -9,6 +9,7 @@ use std::sync::PoisonError;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use intentic_ic_client::{Event, Line, Requirement};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -63,12 +64,6 @@ const INSTALL_ANNOUNCE_GRACE: Duration = Duration::from_secs(30);
  * and offers a way on. */
 const SETUP_STALL_AFTER: Duration = Duration::from_secs(20 * 60);
 
-#[cfg_attr(not(windows), allow(dead_code))]
-const REQUIREMENT: &str = "intentic-requirement: ";
-const REQUIREMENT_STATE: &str = "intentic-requirement-state: ";
-#[cfg_attr(not(windows), allow(dead_code))]
-const PREPARE_SUMMARY: &str = "intentic-prepare-summary: ";
-
 /// `ic docker prepare` stopped after the reader closed or ignored Windows' permission prompt (`prepare/mod.rs` → `Fail` → exit 1).
 const EXIT_PREPARE_FAILED: i32 = 1;
 /// ic's exit when a move between engines is running on this PC (its main.rs guard): nothing was changed. The same number
@@ -84,7 +79,6 @@ const BUSY_MOVING_REASON: &str = "Nothing was changed: this PC's sandboxes are b
 #[cfg_attr(not(windows), allow(dead_code))]
 const EXIT_NEEDS_RESTART: i32 = 4;
 
-const PREFETCH_MARKER: &str = "intentic-prefetch: ";
 const FIRST_LAUNCH_FILE: &str = "onboarding-first-launch-seen";
 const RESTART_NOTICE_KEY: &str = "onboarding-restart-soon";
 
@@ -898,13 +892,10 @@ fn parse_prepare_output(text: &str) -> Result<Check, String> {
     let mut unmet = Vec::new();
     let mut summary: Option<Value> = None;
     for line in text.lines() {
-        let line = line.trim();
-        if let Some(json) = line.strip_prefix(REQUIREMENT) {
-            if let Ok(value) = serde_json::from_str::<Value>(json) {
-                unmet.push(row_from_requirement(&value, false));
-            }
-        } else if let Some(json) = line.strip_prefix(PREPARE_SUMMARY) {
-            summary = serde_json::from_str(json).ok();
+        match Line::read(line.trim()).event {
+            Some(Event::Requirement(requirement)) => unmet.push(row_of(&requirement, false)),
+            Some(Event::Prepared { summary: said }) => summary = Some(Value::Object(said)),
+            _ => {}
         }
     }
     let summary = summary.ok_or("prepare ended without a summary line")?;
@@ -912,7 +903,8 @@ fn parse_prepare_output(text: &str) -> Result<Check, String> {
     let mut rows = unmet;
     if let Some(met) = summary["met"].as_array() {
         for item in met {
-            rows.push(row_from_requirement(item, true));
+            let met = Requirement::deserialize(item).unwrap_or_default();
+            rows.push(row_of(&met, true));
         }
     }
     Ok(Check {
@@ -933,32 +925,29 @@ fn parse_prepare_output(text: &str) -> Result<Check, String> {
 /// VM's host, an unsupported build). Before 2026-10-12 this read an action called `blocked`, which `ic` never sends, and
 /// took `admin` for the reader's: every row Intentic fixes behind the prompt read "you'll have to do this".
 #[cfg_attr(not(windows), allow(dead_code))]
-fn row_state(value: &Value) -> &'static str {
-    match value["action"].as_str() {
-        Some("firmware" | "hostVm" | "unsupported") => "blocked",
-        Some("fix" | "fixElevated") => "ours",
-        Some("restart" | "user" | "signOut") => "yours",
+fn row_state(requirement: &Requirement) -> &'static str {
+    match requirement.action.as_str() {
+        "firmware" | "hostVm" | "unsupported" => "blocked",
+        "fix" | "fixElevated" => "ours",
+        "restart" | "user" | "signOut" => "yours",
         // An action this app has no word for (a newer `ic`): whose `ic` says it is.
-        _ if value["ours"].as_bool().unwrap_or(false) => "ours",
+        _ if requirement.ours => "ours",
         _ => "yours",
     }
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn row_from_requirement(value: &Value, met: bool) -> CheckRow {
-    let state = if met { "met" } else { row_state(value) };
+fn row_of(requirement: &Requirement, met: bool) -> CheckRow {
+    let said = |text: &String| (!text.is_empty()).then(|| text.clone());
     CheckRow {
-        id: value["id"].as_str().unwrap_or("").to_string(),
-        state: state.into(),
-        title: value["title"]
-            .as_str()
-            .filter(|title| !title.is_empty())
-            .map(str::to_string),
-        detail: value["detail"]
-            .as_str()
-            .or_else(|| value["problem"].as_str())
-            .map(str::to_string),
-        admin: value["admin"].as_bool().unwrap_or(false),
+        id: requirement.id.clone(),
+        state: if met { "met" } else { row_state(requirement) }.into(),
+        title: said(&requirement.title),
+        detail: requirement
+            .detail
+            .clone()
+            .or_else(|| said(&requirement.problem)),
+        admin: requirement.admin,
     }
 }
 
@@ -993,7 +982,8 @@ fn begin_setup_rows() {
 }
 
 fn run_pc_setup(app: &AppHandle) -> Result<(), String> {
-    let heard = heard_setup(app);
+    let summary = Arc::new(Mutex::new(None));
+    let heard = heard_setup(app, Arc::clone(&summary));
     let env = vec![("INSTALL_DOCKER".into(), "1".into())];
     let watch = StallWatch::start(app);
     let ran = scripts::run_ic_heard(
@@ -1026,13 +1016,14 @@ fn run_pc_setup(app: &AppHandle) -> Result<(), String> {
             return Err(error);
         }
     };
-    let transcript = ended
-        .log
-        .as_deref()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .unwrap_or_default();
-    let summary = last_prepare_summary(&transcript);
-    let reason = scrub_setup_reason(&ended, &transcript);
+    let summary = summary
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let reason = ended
+        .said
+        .why()
+        .unwrap_or_else(|| "The setup stopped.".into());
     let apply = setup_outcome(ended.code, summary.as_ref(), reason);
     let recheck = matches!(apply.setup, Setup::Ready);
     let restart_at = lock_store(|store| store.restart_scheduled_at);
@@ -1182,86 +1173,57 @@ fn newest_setup_log() -> Option<String> {
         .map(|name| dir.join(name).to_string_lossy().into_owned())
 }
 
-/// Why the setup stopped, for its card: ic's last stop block whole (its headline, `problem:` and `fix:`, setup_progress.rs
-/// `stop_block`), else the last line that reads as an error. _(2026-11-20) It took that last line alone, which in a stop
-/// block is the `fix:`: a move that stopped on a volume already on the other engine said only that every sandbox was
-/// back on Docker Desktop, never why the move had not finished._ Pure but for the log it may read.
-fn scrub_setup_reason(ended: &scripts::Ended, transcript: &str) -> String {
-    crate::setup_progress::stop_block(crate::setup_progress::transcript_lines(transcript))
-        .or_else(|| {
-            transcript
-                .lines()
-                .rev()
-                .find(|line| line.contains('!') || line.contains("error"))
-                .map(|line| line.trim_start_matches('!').trim().to_string())
-        })
-        .or_else(|| {
-            ended.log.as_deref().and_then(|path| {
-                std::fs::read_to_string(path).ok().and_then(|text| {
-                    text.lines()
-                        .rev()
-                        .find(|line| line.contains('!') || line.contains("error"))
-                        .map(|line| line.trim_start_matches('!').trim().to_string())
-                })
-            })
-        })
-        .unwrap_or_else(|| "The setup stopped.".into())
-}
-
-fn heard_setup(app: &AppHandle) -> Heard {
+/// What hears a setup of this PC: each line moves its card on, and the summary it ends with is kept in `summary`.
+fn heard_setup(app: &AppHandle, summary: Arc<Mutex<Option<Value>>>) -> Heard {
     let app = app.clone();
-    std::sync::Arc::new(move |_stream: Stream, line: &str| {
+    Arc::new(move |_stream: Stream, line: &Line| {
         SETUP_LAST_LINE_MS.store(now_ms(), Ordering::SeqCst);
         // Word again from a setup the page was told had gone quiet: it is not quiet any more.
         let was_quiet = lock_store(|store| {
             store.setup_log = None;
             store.setup_quiet_since.take().is_some()
         });
-        // A line of the sandboxes' move, which the setup carries as one of its rows: which sandbox, its step, its bytes.
-        if let Some(event) = crate::engine::parse_move_line(line) {
-            lock_store(|store| {
+        match &line.event {
+            // A step of the sandboxes' move, which the setup carries as one of its rows: which sandbox, its step, its
+            // bytes.
+            Some(Event::Move(step)) => lock_store(|store| {
                 store
                     .setup_move
                     .get_or_insert_with(SetupMove::default)
-                    .hear(&event);
+                    .hear(step);
                 store.setup = running_now(store);
-            });
-            emit(&app);
-            return;
-        }
-        let Some(json) = line.trim().strip_prefix(REQUIREMENT_STATE) else {
-            if was_quiet {
-                emit(&app);
-            }
-            return;
-        };
-        let Ok(value) = serde_json::from_str::<Value>(json) else {
-            if was_quiet {
-                emit(&app);
-            }
-            return;
-        };
-        if let (Some(id), Some(state)) = (value["id"].as_str(), value["state"].as_str()) {
-            let moved_on = lock_store(|store| {
-                store
-                    .setup_row_states
-                    .insert(id.to_string(), state.to_string());
-                if state != "running" || store.setup_row.as_deref() == Some(id) {
-                    return None;
+            }),
+            Some(Event::RequirementState(row)) => {
+                let moved_on = lock_store(|store| {
+                    store
+                        .setup_row_states
+                        .insert(row.id.clone(), row.state.clone());
+                    if row.state != "running" || store.setup_row.as_ref() == Some(&row.id) {
+                        return None;
+                    }
+                    store.setup_row = Some(row.id.clone());
+                    store.setup_opening = row.detail.clone();
+                    Some(store.setup_started_at)
+                });
+                // The ledger says which requirement it was on, for a launch that finds this run left behind.
+                if let Some(started_at) = moved_on {
+                    write_running_ledger(started_at, Some(&row.id));
                 }
-                store.setup_row = Some(id.to_string());
-                store.setup_opening = value["detail"].as_str().map(str::to_string);
-                Some(store.setup_started_at)
-            });
-            // The ledger says which requirement it was on, for a launch that finds this run left behind.
-            if let Some(started_at) = moved_on {
-                write_running_ledger(started_at, Some(id));
+                lock_store(|store| {
+                    store.setup_marker = serde_json::to_value(row).ok();
+                    store.setup = running_now(store);
+                });
             }
+            Some(Event::Prepared { summary: said }) => {
+                *summary.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(Value::Object(said.clone()));
+                if !was_quiet {
+                    return;
+                }
+            }
+            _ if !was_quiet => return,
+            _ => {}
         }
-        lock_store(|store| {
-            store.setup_marker = Some(value);
-            store.setup = running_now(store);
-        });
         emit(&app);
     })
 }
@@ -1747,69 +1709,24 @@ fn run_fetch_phase(
     if ended.success {
         return Ok(said.lock().unwrap_or_else(PoisonError::into_inner).clone());
     }
-    let transcript = ended
-        .log
-        .as_deref()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .unwrap_or_default();
-    Err(phase_failure(phase, what, &ended, &transcript))
+    Err(phase_failure(phase, what, &ended))
 }
 
-/// How a phase that exited unsuccessfully failed, from its exit and its transcript. Pure.
-fn phase_failure(
-    phase: &str,
-    what: &str,
-    ended: &scripts::Ended,
-    transcript: &str,
-) -> PrefetchFailure {
-    let reason = last_meaningful_line(transcript).unwrap_or_else(|| match ended.code {
-        Some(code) => format!("{what} exited with code {code}"),
-        None => format!("{what} was stopped before it finished"),
-    });
+/// How a phase that exited unsuccessfully failed: its stop, else the last thing it said, each line tidied. The page reads
+/// a stop's `problem:` and `fix:` apart for the funnel (failureDetail.ts, 2026-11-21) and shows them as one line. Pure.
+fn phase_failure(phase: &str, what: &str, ended: &scripts::Ended) -> PrefetchFailure {
+    let said = ended.said.last_words();
+    let reason = match (said, ended.code) {
+        (Some(said), _) => said.lines().map(tidy_reason).collect::<Vec<_>>().join("\n"),
+        (None, Some(code)) => format!("{what} exited with code {code}"),
+        (None, None) => format!("{what} was stopped before it finished"),
+    };
     PrefetchFailure {
         phase: phase.into(),
         exit_code: ended.code,
         reason,
         log: ended.log.clone(),
     }
-}
-
-/// The line of a run's transcript that best says why it stopped: the last thing it wrote to stderr (the transcript
-/// marks those `! `; `ic` writes its `error: …` there), else the last thing it said at all. Never a progress marker
-/// (`intentic-prefetch: …`) or this app's own `[… exited with …]` note. An ic stop block is taken whole, its headline,
-/// `problem:` and `fix:` each on a line of its own, since its last line alone is only the `fix:` ([`scrub_setup_reason`],
-/// 2026-11-20): the page reads them apart for the funnel (failureDetail.ts, 2026-11-21) and shows them as one line. Pure.
-fn last_meaningful_line(transcript: &str) -> Option<String> {
-    if let Some(block) =
-        crate::setup_progress::stop_block(crate::setup_progress::transcript_lines(transcript))
-    {
-        return Some(
-            block
-                .lines()
-                .map(tidy_reason)
-                .collect::<Vec<_>>()
-                .join("\n"),
-        );
-    }
-    let mut said = None;
-    for line in transcript.lines().rev() {
-        let line = line.trim();
-        let (stderr, text) = match line.strip_prefix('!') {
-            Some(rest) => (true, rest.trim()),
-            None => (false, line),
-        };
-        if text.is_empty()
-            || (text.starts_with('[') && text.ends_with(']'))
-            || text.starts_with("intentic-")
-        {
-            continue;
-        }
-        if stderr {
-            return Some(tidy_reason(text));
-        }
-        said.get_or_insert(text);
-    }
-    said.map(tidy_reason)
 }
 
 /// A reason on one line, without the `error:` or `intentic:` it was printed after, at most 300 characters. Pure.
@@ -1829,16 +1746,11 @@ fn tidy_reason(text: &str) -> String {
 
 fn heard_prefetch(app: &AppHandle, base: Arc<Mutex<(u64, u64)>>, said: Arc<Mutex<Said>>) -> Heard {
     let app = app.clone();
-    std::sync::Arc::new(move |_stream: Stream, line: &str| {
-        let Some(json) = line.trim().strip_prefix(PREFETCH_MARKER) else {
+    Arc::new(move |_stream: Stream, line: &Line| {
+        let Some(Event::Prefetch { state, done, total }) = &line.event else {
             return;
         };
-        let Ok(marker) = serde_json::from_str::<Value>(json) else {
-            return;
-        };
-        let state = marker["state"].as_str().unwrap_or("").to_string();
-        let phase_done = marker["done"].as_u64().unwrap_or(0);
-        let phase_total = marker["total"].as_u64().unwrap_or(0);
+        let (phase_done, phase_total) = (*done, *total);
         *said.lock().unwrap_or_else(PoisonError::into_inner) = Said {
             state: Some(state.clone()),
             total: phase_total,
@@ -2031,15 +1943,6 @@ fn orphaned_from_ledger(text: &str) -> Value {
     orphaned
 }
 
-/// The last `intentic-prepare-summary:` line in a prepare transcript.
-pub fn last_prepare_summary(text: &str) -> Option<Value> {
-    text.lines().rev().find_map(|line| {
-        line.trim()
-            .strip_prefix(PREPARE_SUMMARY)
-            .and_then(|json| serde_json::from_str(json).ok())
-    })
-}
-
 fn admin_refused(code: Option<i32>, reason: &str) -> bool {
     code == Some(EXIT_PREPARE_FAILED)
         && reason
@@ -2108,7 +2011,7 @@ pub fn setup_outcome(code: Option<i32>, summary: Option<&Value>, reason: String)
     }
 }
 
-/// Row-based overall percent while setup runs (`intentic-requirement-state:` markers).
+/// Row-based overall percent while setup runs (ic's `requirementState` events).
 pub fn setup_progress(
     track_ids: &[String],
     row_states: &HashMap<String, String>,
@@ -2186,6 +2089,7 @@ pub fn prefetch_display(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use intentic_ic_client::StopReader;
 
     /// Only the waits that end the Windows session park the setup; how long a park waits is
     /// `a_park_waits_for_its_restart_until_the_launch_it_made_marks_it`.
@@ -2286,8 +2190,12 @@ intentic-prepare-summary: {\"state\":\"needsSetup\",\"met\":[{\"id\":\"disk-spac
     #[test]
     fn check_rows_are_ours_yours_or_blocked_by_ics_action() {
         let state_of = |action: &str, ours: bool| {
-            let value = json!({ "id": "x", "action": action, "admin": true, "ours": ours });
-            row_from_requirement(&value, false).state
+            let requirement = Requirement {
+                action: action.into(),
+                ours,
+                ..Requirement::default()
+            };
+            row_of(&requirement, false).state
         };
         // Intentic's own fixes, the one behind Windows' permission prompt included.
         assert_eq!(state_of("fix", true), "ours");
@@ -2304,8 +2212,11 @@ intentic-prepare-summary: {\"state\":\"needsSetup\",\"met\":[{\"id\":\"disk-spac
         assert_eq!(state_of("someday", true), "ours");
         assert_eq!(state_of("someday", false), "yours");
         // Met is met, whatever the action.
-        let met = json!({ "id": "wsl", "title": "WSL2", "action": "firmware" });
-        assert_eq!(row_from_requirement(&met, true).state, "met");
+        let met = Requirement {
+            action: "firmware".into(),
+            ..Requirement::default()
+        };
+        assert_eq!(row_of(&met, true).state, "met");
     }
 
     #[test]
@@ -2391,46 +2302,46 @@ intentic-prepare-summary: {\"state\":\"needsSetup\",\"met\":[{\"id\":\"disk-spac
     /// ic did about it, not the `fix:` line alone.
     #[test]
     fn a_failed_setup_says_ics_whole_stop_block() {
-        let transcript = "\
-intentic-move: {\"slug\":\"sandbox-x\",\"step\":\"volume\",\"done\":5,\"total\":10}
-! error: the move to the intentic engine did not finish
-!    problem: sandbox-x: a volume named intentic-history-sandbox-x already exists on the other engine, holds files, and no earlier move left it there — remove or rename it, then try again.
-!    fix:     every sandbox is back on Docker Desktop as it was, and this device still runs on it. Log: C:\\Users\\ann\\.intentic\\logs\\move-1.log
-
-[ic docker prepare --yes exited with Some(1)]
-";
-        let ended = scripts::Ended {
-            code: Some(1),
-            success: false,
-            timed_out: false,
-            log: None,
-        };
-        let reason = scrub_setup_reason(&ended, transcript);
+        let ended = ended(
+            Some(1),
+            &[
+                "error: the move to the intentic engine did not finish",
+                "   problem: sandbox-x: a volume named intentic-history-sandbox-x already exists on the other engine.",
+                "   fix:     every sandbox is back on Docker Desktop as it was.",
+            ],
+        );
+        let reason = ended.said.why().expect("why it stopped");
         assert_eq!(
             reason,
             "the move to the intentic engine did not finish\n\
-             problem: sandbox-x: a volume named intentic-history-sandbox-x already exists on the other engine, holds files, and no earlier move left it there — remove or rename it, then try again.\n\
-             fix:     every sandbox is back on Docker Desktop as it was, and this device still runs on it. Log: C:\\Users\\ann\\.intentic\\logs\\move-1.log"
+             problem: sandbox-x: a volume named intentic-history-sandbox-x already exists on the other engine.\n\
+             fix:     every sandbox is back on Docker Desktop as it was."
         );
         assert_eq!(
             setup_outcome(Some(1), None, reason.clone()).setup,
             Setup::Failed { reason }
         );
         // The download's reason carries it all too, a line each, so the page can read its problem and fix apart.
-        let line = last_meaningful_line(transcript).unwrap();
-        assert!(line.starts_with(
-            "the move to the intentic engine did not finish\nproblem: sandbox-x: a volume"
-        ));
-        assert!(line
-            .lines()
-            .nth(2)
-            .unwrap()
-            .starts_with("fix: every sandbox"));
-        // A run that said no stop block still reads as before: its last line that reads as an error.
-        assert_eq!(
-            scrub_setup_reason(&ended, "intentic: [x] going\n! WSL would not start\n"),
-            "WSL would not start"
-        );
+        let failure = phase_failure("image", "ic image prefetch", &ended);
+        let lines: Vec<&str> = failure.reason.lines().collect();
+        assert_eq!(lines[0], "the move to the intentic engine did not finish");
+        assert!(lines[1].starts_with("problem: sandbox-x: a volume"));
+        assert!(lines[2].starts_with("fix: every sandbox"));
+    }
+
+    /// A run that left with `code`, having said these lines on stderr.
+    fn ended(code: Option<i32>, said: &[&str]) -> scripts::Ended {
+        let mut reader = StopReader::default();
+        for line in said {
+            reader.hear(&Line::read(line), true);
+        }
+        scripts::Ended {
+            code,
+            success: false,
+            timed_out: false,
+            log: Some("/home/ann/.intentic/logs/desktop-pc-image-1.log".into()),
+            said: reader,
+        }
     }
 
     #[test]
@@ -2492,15 +2403,6 @@ intentic-move: {\"slug\":\"sandbox-x\",\"step\":\"volume\",\"done\":5,\"total\":
                 "{value}: unknown, no, guess-no or a value from a newer NetworkManager"
             );
         }
-    }
-
-    #[test]
-    fn last_summary_is_the_final_line() {
-        let text = "noise\nintentic-prepare-summary: {\"state\":\"needsSetup\"}\nintentic-prepare-summary: {\"state\":\"ready\"}\n";
-        assert_eq!(
-            last_prepare_summary(text).and_then(|v| v["state"].as_str().map(str::to_string)),
-            Some("ready".into())
-        );
     }
 
     fn seen(state: &str) -> Seen<'_> {
@@ -2659,52 +2561,37 @@ intentic-move: {\"slug\":\"sandbox-x\",\"step\":\"volume\",\"done\":5,\"total\":
 
     #[test]
     fn a_failed_phase_says_its_last_error_not_its_progress() {
-        let transcript = "\
-intentic-prefetch: {\"state\":\"fetching\",\"done\":700,\"total\":900}
-intentic: the prefetch stopped (connection reset); trying again
-! error: could not fetch ghcr.io/intentic/sandbox:stable ahead: connection reset by peer
-intentic-prefetch: {\"state\":\"failed\",\"done\":0,\"total\":0}
-
-[ic image prefetch exited with Some(1)]
-";
-        let ended = scripts::Ended {
-            code: Some(1),
-            success: false,
-            timed_out: false,
-            log: Some("/home/ann/.intentic/logs/desktop-pc-image-1.log".into()),
-        };
-        let failure = phase_failure("image", "ic image prefetch", &ended, transcript);
+        let stopped = ended(
+            Some(1),
+            &["error: could not fetch ghcr.io/intentic/sandbox:stable ahead: connection reset by peer"],
+        );
         assert_eq!(
-            failure,
+            phase_failure("image", "ic image prefetch", &stopped),
             PrefetchFailure {
                 phase: "image".into(),
                 exit_code: Some(1),
                 reason: "could not fetch ghcr.io/intentic/sandbox:stable ahead: connection reset by peer"
                     .into(),
-                log: ended.log.clone(),
+                log: stopped.log.clone(),
             }
         );
-        // Nothing on stderr: the last thing it said at all.
+        // Nothing on stderr: the last thing it said at all, and never a line that was for this app.
+        let mut quiet = ended(Some(2), &[]);
+        for line in [
+            "intentic: the cache is locked",
+            r#"intentic-prefetch: {"state":"failed","done":0,"total":0}"#,
+        ] {
+            quiet.said.hear(&Line::read(line), false);
+        }
         assert_eq!(
-            last_meaningful_line(
-                "intentic: fetched 1 MB\nintentic: the cache is locked\n[x exited with Some(2)]"
-            ),
-            Some("the cache is locked".into())
+            phase_failure("image", "ic image prefetch", &quiet).reason,
+            "the cache is locked"
         );
         // Nothing at all: the exit says it.
-        let silent = phase_failure(
-            "engine",
-            "ic engine fetch",
-            &ended,
-            "[ic engine fetch exited with Some(1)]\n",
-        );
-        assert_eq!(silent.reason, "ic engine fetch exited with code 1");
-        let killed = scripts::Ended {
-            code: None,
-            ..ended
-        };
+        let silent = |code| phase_failure("engine", "ic engine fetch", &ended(code, &[])).reason;
+        assert_eq!(silent(Some(1)), "ic engine fetch exited with code 1");
         assert_eq!(
-            phase_failure("engine", "ic engine fetch", &killed, "").reason,
+            silent(None),
             "ic engine fetch was stopped before it finished"
         );
     }
@@ -2896,7 +2783,7 @@ intentic-prefetch: {\"state\":\"failed\",\"done\":0,\"total\":0}
             json!({ "slug": "work", "step": "volume", "volume": "work-data", "total": 800 }),
             json!({ "slug": "work", "step": "volume", "done": 350, "total": 800 }),
         ] {
-            moving.hear(&line);
+            moving.hear(&serde_json::from_value(line).unwrap());
         }
         store.setup_move = Some(moving);
         store.setup = running_now(&store);

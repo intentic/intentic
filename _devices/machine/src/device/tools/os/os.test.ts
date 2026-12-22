@@ -3,7 +3,7 @@ import type { IntenticOsStatus } from "@intentic/sandbox-contract/schemas/intent
 import { ScopeError } from "../../policy.js";
 import { intenticOsLine } from "../describe.js";
 import { intenticOsFactsOf, type OsDeps, osChannel, osReboot, osRollback, osStatus, osUpdate } from "./os.js";
-import type { IcRun } from "../sandboxes.js";
+import type { IcRun } from "../ic-run.js";
 import { grantWith } from "../../device-testing.js";
 
 // The os_* tools are thin callers of `ic os`: what they may do is the device's switches, what they run is the contract's

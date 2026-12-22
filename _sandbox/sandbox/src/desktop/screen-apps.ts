@@ -1,14 +1,15 @@
 import { access, constants, mkdir, open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
+import { type DesktopEntry, desktopFileId, type ReadEntry, readDesktopEntry, shownEntries, tryExecOf } from "@intentic/desktop-automation/desktop-entries";
 import { type ScreenApp, type ScreenApps, ScreenUrlSchema } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
 import { spawnAs } from "../workload/workload-class.js";
-import { type DesktopEntry, desktopFileId, drivableBrowser, type ReadEntry, readDesktopEntry, shownEntries } from "./desktop-entries.js";
+import { drivableBrowser } from "./on-screen.js";
 
 /* THE APPS THIS SANDBOX CAN SHOW ON ITS OWNER'S SCREEN (2026-12-07), for Intentic OS's launcher (the editor's
-   shell/os/OsLauncher.vue): the `.desktop` entries installed here (desktop-entries.ts says which a launcher shows), each
+   shell/os/OsLauncher.vue): the `.desktop` entries installed here (@intentic/desktop-automation's desktop-entries.ts says which a launcher shows), each
    with its icon as a data: URL the editor draws as it stands, and the press that starts one through `on-screen`. The
    sandbox's own Chromium, which Playwright installs with no entry of its own, is offered beside them, since a browser
    the agent can drive (bin/on-screen) is the first thing an owner wants on the screen from a sandbox. */
@@ -98,8 +99,6 @@ const installedPrograms = async (names: readonly string[], path: string): Promis
     return found;
 };
 
-const TRY_EXEC = /^TryExec=(.*)$/m;
-
 /** One entry a launcher shows, with the file that decided it and that file's text, for a reader that needs more than
  *  the launcher does (the Apps view's Linux apps: which package owns it, which extension wrote it). */
 export interface EntryOnDisk {
@@ -126,7 +125,7 @@ export const readEntriesOnDisk = async (place: Pick<ScreenAppsPlace, "dataDirs" 
         }
     }
     const installed = await installedPrograms(
-        files.flatMap(({ text }) => TRY_EXEC.exec(text)?.[1]?.trim() ?? []).filter((name) => name !== ""),
+        files.flatMap(({ text }) => tryExecOf(text) ?? []),
         place.path,
     );
     const read: ReadEntry[] = files.map(({ id, file, text }) => readDesktopEntry(text, { id, file }, (program) => installed.has(program)));

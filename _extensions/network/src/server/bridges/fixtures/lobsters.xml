@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Lobsters</title>
+    <link>https://lobste.rs/</link>
+    <atom:link href="https://lobste.rs/rss?token=asdfasdf" rel="self"/>
+    <description></description>
+    <pubDate>Tue, 01 Dec 2026 09:42:22 -0600</pubDate>
+    <ttl>120</ttl>
+    <item>
+      <title>The Big List of Slop</title>
+      <link>https://ohadravid.github.io/posts/2026-11-list-of-slop/</link>
+      <guid>https://lobste.rs/s/5kmyma</guid>
+      <author>ohadravid.github.io by ohrv</author>
+      <pubDate>Tue, 01 Dec 2026 09:42:22 -0600</pubDate>
+      <comments>https://lobste.rs/s/5kmyma/big_list_slop</comments>
+      <description>&lt;p&gt;&lt;a href="https://lobste.rs/s/5kmyma/big_list_slop"&gt;Comments&lt;/a&gt;&lt;/p&gt;</description>
+      <category>practices</category>
+    </item>
+<item>
+      <title>“…and the proof is checked in Lean”</title>
+      <link>https://xenaproject.wordpress.com/2026/11/12/and-the-proof-is-checked-in-lean/</link>
+      <guid>https://lobste.rs/s/bmrool</guid>
+      <author>xenaproject.wordpress.com via freddyb</author>
+      <pubDate>Tue, 01 Dec 2026 06:26:10 -0600</pubDate>
+      <comments>https://lobste.rs/s/bmrool/proof_is_checked_lean</comments>
+      <description>&lt;p&gt;&lt;a href="https://lobste.rs/s/bmrool/proof_is_checked_lean"&gt;Comments&lt;/a&gt;&lt;/p&gt;</description>
+      <category>formalmethods</category>
+    </item>
+<item>
+      <title>ty 1.0: an extremely fast Python type checker and language server</title>
+      <link>https://astral.sh/blog/ty-1.0</link>
+      <guid>https://lobste.rs/s/iwhqyc</guid>
+      <author>astral.sh via bezdomni</author>
+      <pubDate>Tue, 01 Dec 2026 11:11:20 -0600</pubDate>
+      <comments>https://lobste.rs/s/iwhqyc/ty_1_0_extremely_fast_python_type_checker</comments>
+      <description>&lt;p&gt;&lt;a href="https://lobste.rs/s/iwhqyc/ty_1_0_extremely_fast_python_type_checker"&gt;Comments&lt;/a&gt;&lt;/p&gt;</description>
+      <category>python</category>
+      <category>release</category>
+    </item>
+</channel>
+</rss>

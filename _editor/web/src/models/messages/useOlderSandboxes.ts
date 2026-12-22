@@ -3,14 +3,16 @@ import type { NoticeModel } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, hasInjectionContext, inject, type InjectionKey, type MaybeRefOrGetter, toValue } from "vue";
 import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
-import { activeSandboxScope, type SandboxScope, useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useTier } from "../../client/sandbox/useTier";
+import { rpcKey } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { operationKey, useOperation } from "../../workbench/operations/operations";
 import { useCapabilities } from "../capabilities/useCapabilities";
 import { inboundLinksChanged, useInboundLinks } from "../sandbox/useInboundLinks";
 import { type OlderSandbox, olderSandboxes } from "./olderSandboxes";
 
+// compat(daemon<1.437.0): the whole file; every sandbox is a contact then.
 // The older sandboxes the Messages page lists beside the contacts (olderSandboxes.ts), read from the two lists they live
 // in: the link cards among this sandbox's capabilities and the links minted here. Both are a maintainer's, as the daemon
 // answers neither to anyone else, so a reader below that sees none.
@@ -31,8 +33,7 @@ export interface OlderLinksApi {
     readonly removeCard: (card: string) => Promise<void>;
 }
 
-// Aimed at the sandbox the page stands in, as every write of a component is (client/sandbox/scope/useSandboxScope.ts).
-const scopedOlderLinksApi = (scope: SandboxScope): OlderLinksApi => ({
+const olderLinksApi: OlderLinksApi = {
     terms: async (id, input) => {
         await sandboxRaw(`POST /system/links/{id}`, { params: { id }, input });
     },
@@ -43,14 +44,13 @@ const scopedOlderLinksApi = (scope: SandboxScope): OlderLinksApi => ({
         await sandboxRaw(`DELETE /system/links/{id}`, { params: { id } });
     },
     removeCard: async (id) => {
-        await scope.rpc.capabilities.remove({ id });
-        await queryClient.invalidateQueries({ queryKey: scope.key(`capabilities.list`) });
+        await sandboxRpc.capabilities.remove({ id });
+        await queryClient.invalidateQueries({ queryKey: rpcKey(`capabilities.list`) });
     },
-});
+};
 
 export const OLDER_LINKS_API: InjectionKey<OlderLinksApi> = Symbol.for(`intentic.older-links-api`);
-const useOlderLinksApi = (): OlderLinksApi =>
-    hasInjectionContext() ? (inject(OLDER_LINKS_API, undefined) ?? scopedOlderLinksApi(useSandboxScope())) : scopedOlderLinksApi(activeSandboxScope);
+const useOlderLinksApi = (): OlderLinksApi => (hasInjectionContext() ? inject(OLDER_LINKS_API, olderLinksApi) : olderLinksApi);
 
 /** The one run at a time on an older sandbox, kept in the operations ledger so it outlives the pane that started it. */
 export const olderWork = operationKey<void, NoticeModel>()((key: string) => `messages/older/${key}`);

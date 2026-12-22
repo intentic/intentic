@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { HISTORY_ROOT } from "@intentic/constants";
-import { PairingAnswerSchema } from "@intentic/sandbox-contract/schemas/short-codes";
 import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -12,7 +11,6 @@ import type { PeerHub } from "./peer-hub.js";
 import { admitPeer, createPeerRoutes, createRefusalLog, greetPeer, type PeerCallRoute } from "./peer-routes.js";
 import { type Presented, webextEnrollmentsDocument, webextPairConsumedDocument } from "./enrollment.js";
 import type { PeerStore } from "./peer-store.js";
-import { redeemCodes } from "./redeem-codes.js";
 import { ManifestUnreadableError } from "../store/json-file.js";
 
 // A door's two documents on /history: a browser's, whose records carry nothing beside the digest.
@@ -25,7 +23,6 @@ const BROWSER_DOCUMENTS = { enrollments: webextEnrollmentsDocument, consumed: we
 const door: PeerDoor<{ type: "hello"; token: string; version: string }, { version: string }, Record<never, never>> = {
     slug: "hosts",
     noun: "device",
-    listKey: "hosts",
     store: { documents: BROWSER_DOCUMENTS, key: "browsers", prefix: "iht_", extra: {} },
     hub: { domain: "hosts", heartbeatMs: 30_000, callTimeoutMs: 60_000, offline: (id) => `"${id}" is not connected right now` },
     hello: {
@@ -68,7 +65,6 @@ const routeFor = (
     const routes = createPeerRoutes({ logger: { warn: () => {}, info: () => {} } } as unknown as Services, door, {
         store,
         hub,
-        summaries: async () => [],
         ...(overrides.beforeCall === undefined ? {} : { beforeCall: overrides.beforeCall }),
         ...(overrides.sealAnswer === undefined ? {} : { sealAnswer: overrides.sealAnswer }),
         ...(overrides.wake === undefined ? {} : { wake: overrides.wake }),
@@ -231,7 +227,6 @@ test("a door without a bridge answers every message with that, and reaches for n
     const routes = createPeerRoutes({ logger: { warn: () => {} } } as unknown as Services, silent, {
         store: {} as PeerStore<Record<never, never>>,
         hub: {} as Hub,
-        summaries: async () => [],
     });
     const call = { name: "laptop", conversationId: undefined, signal: new AbortController().signal };
     expect(await routes.mcp({ id: "laptop" }, { jsonrpc: "2.0", id: 1, method: "tools/list" }, call)).toEqual({
@@ -365,7 +360,6 @@ const enrollWith = (store: Pick<PeerStore<Record<never, never>>, "enroll">) => {
     const routes = createPeerRoutes({ logger: { warn: () => {} } } as unknown as Services, door, {
         store: store as PeerStore<Record<never, never>>,
         hub: {} as unknown as Hub,
-        summaries: async () => [],
     });
     const app = new Hono().post("/enroll", routes.enroll);
     return async (): Promise<Response> => app.request("/enroll", { method: "POST", headers: { "x-intentic-pair": "the-pairing" } });
@@ -477,35 +471,6 @@ test("listing an asleep peer's tools does not wake it", async () => {
     const app = routeFor({ online: false, knownTools: { tools: [] }, wake: { send, waitMs: 20_000 } });
     await post(app, { jsonrpc: "2.0", id: 9, method: "tools/list" });
     expect(send).not.toHaveBeenCalled();
-});
-
-// A door whose install command carries a short code (the device door) answers one beside the pairing token, which
-// stays exactly as before; a door without one answers the token alone.
-const pairWith = (codes: "device" | undefined) => {
-    const services = {
-        logger: { warn: () => {} },
-        auth: undefined,
-        capabilities: { list: async () => [{ id: "laptop", kind: "device", config: {} }] },
-        redeemCodes: redeemCodes(),
-    } as unknown as Services;
-    const store = {
-        cardFor: (id: string) => id,
-        mintPairing: () => ({ token: "pair-token", expiresIn: 600 }),
-    } as unknown as PeerStore<Record<never, never>>;
-    const routes = createPeerRoutes(services, door, { store, hub: {} as unknown as Hub, summaries: async () => [], ...(codes === undefined ? {} : { codes }) });
-    const app = new Hono().post("/pair", routes.pair);
-    return { services, pair: async () => (await app.request("/pair?id=laptop", { method: "POST" })).json() };
-};
-
-test("the device door's pairing answers a short code that redeems for its token", async () => {
-    const { services, pair } = pairWith("device");
-    const answer = PairingAnswerSchema.parse(await pair());
-    expect(answer).toMatchObject({ token: "pair-token", expiresIn: 600 });
-    expect(services.redeemCodes.redeem(answer.code)).toEqual({ kind: "device", pairToken: "pair-token" });
-});
-
-test("a door without codes answers its pairing unchanged", async () => {
-    expect(await pairWith(undefined).pair()).toEqual({ token: "pair-token", expiresIn: 600 });
 });
 
 // The transport's own words ("[AsyncIdQueue] Queue[17] was closed…", "The operation timed out.") reached agents

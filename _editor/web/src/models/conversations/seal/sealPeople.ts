@@ -14,7 +14,7 @@ const fold = (email: string): string => email.trim().toLowerCase();
 
 export const useSealCandidates = (taken: () => readonly string[]): ComputedRef<readonly SealPerson[]> => {
     const access = useAccess();
-    const { members, owner } = useMembers({ enabled: computed(() => access.can(`GET /members`)) });
+    const { members, owner } = useMembers({ enabled: computed(() => access.can(`members.list`)) });
     const { user } = useAuth();
     return computed(() => {
         const out = new Map<string, SealPerson>();

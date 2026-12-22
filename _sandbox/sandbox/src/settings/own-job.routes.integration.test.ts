@@ -2,13 +2,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/headers";
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { ExtensionGrant } from "../auth/grants.js";
 import type { Services } from "../composition.js";
 import { testConfig } from "../env.config.testing.js";
+import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { createSettingsRoutes } from "./settings.routes.js";
 
@@ -36,8 +37,11 @@ const harness = (initial: Partial<SandboxSettings> = {}) => {
     };
     write("fixes", [job("acme-fix"), job("acme-repair")]);
     write("other", [job("other-job")]);
-    let stored = SandboxSettingsSchema.parse(initial);
+    const sandboxSettings = memorySettingsStore(initial);
     let writes = 0;
+    sandboxSettings.onSet(() => {
+        writes += 1;
+    });
     const services = unstubbed<Services>("services", {
         config: { ...testConfig, extensionsDir, historyRoot: join(root, "history") },
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
@@ -46,13 +50,7 @@ const harness = (initial: Partial<SandboxSettings> = {}) => {
         automations: unstubbed<Services["automations"]>("automations", { list: async () => [] }),
         extensionBackend: unstubbed<Services["extensionBackend"]>("extensionBackend", { verifyExtensionToken: (presented) => GRANTS.get(presented) }),
         orgPolicy: unstubbed<Services["orgPolicy"]>("orgPolicy", { current: async () => undefined }),
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-            get: async () => stored,
-            set: async (next: SandboxSettings) => {
-                stored = next;
-                writes += 1;
-            },
-        }),
+        sandboxSettings,
         logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {} }),
     });
     const routes = createSettingsRoutes(services);

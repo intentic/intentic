@@ -1,6 +1,6 @@
-//! The spike's fixture conversation (`../android-native/fixture/soft-deletes.json`) as real transcript rows and real
+//! The spike's fixture conversation (`fixtures/soft-deletes.json`) as real transcript rows and real
 //! patches, so the app's own conversation screen can be measured and previewed without a sandbox: the same 2,000 rows
-//! and the same streamed turn every arm of the spike drew (`../android-native/README.md`).
+//! and the same streamed turn every arm of the spike drew (`README.md`).
 
 use crate::wire::attach::TranscriptPatch;
 use crate::wire::transcript::{Tool, ToolKind, ToolStatus, TranscriptRow};
@@ -221,7 +221,7 @@ mod tests {
     use super::*;
     use crate::conversation::Conversation;
 
-    const FIXTURE: &str = include_str!("../../../android-native/fixture/soft-deletes.json");
+    const FIXTURE: &str = include_str!("../../fixtures/soft-deletes.json");
 
     #[test]
     fn inflates_the_spikes_conversation_and_streams_its_turn_as_patches() {

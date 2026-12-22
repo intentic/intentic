@@ -8,7 +8,7 @@ flowchart LR
     alerts["PostHog error alerts"] -->|"/door/…/hook/&lt;token&gt;<br/>a nudge, body unread"| backend
     backend -->|"GET /snapshot"| view(["Product health board<br/>its rows in the Inbox"])
     view -->|"Fix with agent"| backend
-    backend -->|"POST /agent as the presser,<br/>or unasked as the extension"| agent["Fix conversation<br/>health-&lt;id&gt;"]
+    backend -->|"api.problems: as the presser,<br/>or owed one nobody pressed for"| agent["Fix conversation<br/>health-&lt;id&gt;"]
     backend -->|"/listeners/posthog/dispatch"| autos["Automations<br/>held to the strangers floor"]
     backend -->|"mark fixed · dismiss · snooze · claim"| posthog
     tools["agent tools: the inbox server's<br/>findings · brief → findings · finding_brief"] --> backend
@@ -54,18 +54,18 @@ the connection and leaves the others standing.
   or a review, its fix landed and has to ship, or no commit fixes it. An agent at work, decisions, setup advice and
   quiet alerts are shown and never counted. Danger only for something critical nobody is on. Viewing never clears it.
 - **The agent is found by its id, never a store.** Every attempt at a finding derives from `fixBase` (`health-` and two
-  FNV digests of the finding's id), and attempt 2 onward is `<base>_<n>`, the contract's spelling, so the plan for a
-  press is `planFixAttempt` (continue an ended attempt, refuse a second one while one is in play, start over on request)
-  and the stance on a row is `fixStance`, as on the Pipelines board. An automation's wake is joined by the conversation
+  FNV digests of the finding's id), and attempt 2 onward is `<base>_<n>`, the contract's spelling. The sandbox plans the
+  press (`api.problems`, extension API 2.92.0: continue an ended attempt, refuse a second one while one is in play, start
+  over on request), and the stance on a row is `fixStance`, as on the Pipelines board. An automation's wake is joined by the conversation
   its dispatch opened instead (`woken` in the state).
-- **An agent starts without a press on a fresh finding** (`src/server/auto.ts`, since 2026-12-21). After each round
-  the backend presses Fix itself, as the extension, for an error, a firing alert or a failed health check a fix is owed
-  on and no agent was ever joined to. Only while the `product-health-fix` job is on a rung of the model ladder
-  (Sandbox ▸ Agent ▸ Jobs): taken off the ladder, the job waits for a press again, and there is no second switch.
-  Never an Inbox report, since starting on one claims it in PostHog and nothing writes to PostHog by itself. The rule
-  every source of findings shares (`@intentic/sandbox-contract/state/fixes/auto-fix`) bounds the rest: once per finding,
-  only what PostHog saw in the last three days, three agents at a time, twelve starts a day. What a round has just
-  handed the listener is left to the next round, so an automation woken on it is not doubled.
+- **An agent starts without a press on a fresh finding** (`src/server/problems.ts`, since 2026-12-21). After each round
+  the backend tells the sandbox that what is owed an agent may have moved, and the sandbox starts Fix for an error, a
+  firing alert or a failed health check a fix is owed on and no agent was ever joined to. Only while the
+  `product-health-fix` job is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs): taken off the ladder, the job waits
+  for a press again, and there is no second switch. Never an Inbox report, since starting on one claims it in PostHog and
+  nothing writes to PostHog by itself. The bounds are the sandbox's own, over every source of problems together: once per
+  finding, only what PostHog saw in the last three days, three agents at a time, twelve starts a day. What a round has
+  just handed the listener is left to the next round, so an automation woken on it is not doubled.
 - **What came from users' browsers is fenced.** An exception's message, a frame, a check's payload and even a health
   issue's title may carry somebody else's words. The brief (`src/server/brief.ts`) puts them between marks carrying a
   fresh random nonce nothing inside can know, keeps PostHog's own `remediation` outside as trusted guidance, and every
@@ -96,9 +96,8 @@ the connection and leaves the others standing.
 - [src/server/poller.ts](src/server/poller.ts): one round per connection, its details, code links and transitions.
 - [src/server/joins.ts](src/server/joins.ts): where a finding points: the SDK pin, a frame's file, a release's repository.
 - [src/server/brief.ts](src/server/brief.ts): what an agent is handed, and the fence around users' words.
-- [src/server/fix.ts](src/server/fix.ts): Fix with agent, on the contract's attempt plan.
-- [src/server/auto.ts](src/server/auto.ts): which findings get Fix pressed for them, and when.
-- [src/server/wake.ts](src/server/wake.ts): waking automations through the `posthog` listener.
+- [src/server/problems.ts](src/server/problems.ts): what the sandbox is told of a finding to put an agent on it, which
+  findings may start one without a press, and the message that wakes automations through the `posthog` listener.
 - [src/owed.ts](src/owed.ts): what a finding owes the reader, the badge's rule.
 - [src/ProductHealthView.vue](src/ProductHealthView.vue): the board, in the order its sections owe a decision.
 

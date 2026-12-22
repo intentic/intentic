@@ -6,21 +6,19 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { type Browser, chromium, type Page } from "playwright";
 import { analyze } from "./analysis.js";
-import { type CastdOptions, startCastd } from "./castd.js";
+import { type CastdOptions, type CastdServer, startCastd } from "./castd.js";
 import type { DecoderConfig, DecoderLog, TypingPlan } from "./client/decoder.js";
-import { loadDaemon } from "./daemon.js";
 import { type DisplayProbe, probeDisplay } from "./framebuffer.js";
-import { type PipelineServer, startLegacy } from "./legacy.js";
 import type { Link } from "./link.js";
 import { startPageServer } from "./pages.js";
 import { processTree, snapshotTicks, ticksBetween } from "./proc.js";
 import type { RunFile, RunHost, RunResult } from "./results.js";
 import { startRelay } from "./shaper.js";
-import { type StageKind, startStage } from "./stage.js";
+import { startStage } from "./stage.js";
 import { coresOf, round1 } from "./stats.js";
 
-// One matrix: every workload over every link through one pipeline, on one stage and one viewer browser, each run a fresh
-// page, a fresh connection (so a fresh encoder, as every viewer of today's pipeline gets) and a fresh relay.
+// One matrix: every workload over every link through one castd, on one stage and one viewer browser, each run a fresh
+// page, a fresh connection and a fresh relay.
 
 export const WORKLOADS = ["still", "anim", "scroll", "typing", "flood"] as const;
 export type Workload = (typeof WORKLOADS)[number];
@@ -29,17 +27,15 @@ export type Workload = (typeof WORKLOADS)[number];
 const MOVING: ReadonlySet<Workload> = new Set<Workload>(["anim", "scroll", "flood"]);
 
 export interface MatrixOptions {
-    readonly pipeline: "legacy" | "castd";
     readonly workloads: readonly Workload[];
     readonly links: readonly Link[];
     readonly seconds: number;
     readonly warmupSeconds: number;
     readonly queueMs: number;
     readonly size: { readonly width: number; readonly height: number };
-    readonly stage: StageKind;
     readonly chromium: string;
     readonly probe: boolean;
-    readonly castd?: CastdOptions;
+    readonly castd: CastdOptions;
     // Move each castd stream onto a peer connection when castd offers one (its command needs `--rtc-udp`), and measure
     // it there; the relay then carries only the socket's signalling.
     readonly peer?: boolean;
@@ -67,7 +63,7 @@ const hostOf = (browser: Browser): RunHost => {
     try {
         ffmpeg = execFileSync("ffmpeg", ["-version"], { encoding: "utf8" }).split("\n")[0]?.replace(/ Copyright.*$/u, "") ?? ffmpeg;
     } catch {
-        // allow(silent-catch): no ffmpeg is recorded as unknown; the legacy pipeline then fails on its own.
+        // allow(silent-catch): no ffmpeg is recorded as unknown; castd does not need it.
     }
     return { cpu: model, cores: cpus().length, kernel: release(), chromium: browser.version(), ffmpeg };
 };
@@ -83,19 +79,18 @@ const runOne = async (context: {
     readonly options: MatrixOptions;
     readonly workload: Workload;
     readonly link: Link;
-    readonly pipeline: PipelineServer;
+    readonly castd: CastdServer;
     readonly viewer: Browser;
     readonly origin: string;
     readonly probe: DisplayProbe | undefined;
     readonly xvfbPid: number;
     readonly chromiumPid: number | undefined;
 }): Promise<RunResult> => {
-    const { options, workload, link, pipeline } = context;
-    const relay = await startRelay(pipeline.target, link, { queueMs: options.queueMs });
+    const { options, workload, link, castd } = context;
+    const relay = await startRelay({ path: castd.path }, link, { queueMs: options.queueMs });
     const viewer = await openViewer(context.viewer, context.origin);
-    const startsBefore = pipeline.starts();
     try {
-        const config: DecoderConfig = { url: pipeline.url(relay.port), protocol: pipeline.protocol, peer: options.peer === true };
+        const config: DecoderConfig = { url: castd.url(relay.port), peer: options.peer === true };
         await viewer.evaluate((given) => globalThis.castbench!.start(given), config);
         await viewer.waitForFunction(() => globalThis.castbench?.firstFrame() === true, undefined, { timeout: FIRST_FRAME_MS });
         if (options.peer === true) {
@@ -106,7 +101,7 @@ const runOne = async (context: {
         await sleep(options.warmupSeconds * 1000);
         context.probe?.reset();
         const browserPids = (): number[] => (context.chromiumPid === undefined ? [] : processTree(context.chromiumPid).map((stat) => stat.pid));
-        const before = { encoder: snapshotTicks(pipeline.encoderPids()), xvfb: snapshotTicks([context.xvfbPid]), browser: snapshotTicks(browserPids()) };
+        const before = { encoder: snapshotTicks(castd.pids?.() ?? []), xvfb: snapshotTicks([context.xvfbPid]), browser: snapshotTicks(browserPids()) };
         const from = clock();
         if (workload === "typing") {
             const plan: TypingPlan = { keysUntil: from + Math.max(1, options.seconds - PASTE_RESERVE_S) * 1000, pastes: PASTES, pasteChars: PASTE_CHARS };
@@ -116,31 +111,26 @@ const runOne = async (context: {
             await sleep(options.seconds * 1000);
         }
         const to = clock();
-        const after = { encoder: snapshotTicks(pipeline.encoderPids()), xvfb: snapshotTicks([context.xvfbPid]), browser: snapshotTicks(browserPids()) };
+        const after = { encoder: snapshotTicks(castd.pids?.() ?? []), xvfb: snapshotTicks([context.xvfbPid]), browser: snapshotTicks(browserPids()) };
         const seconds = (to - from) / 1000;
-        // Today's encoders are this process's children, restarted for keyframes; castd is one long-lived process.
-        const encoderTicks = ticksBetween(before.encoder, after.encoder, options.pipeline === "legacy");
-        const xvfbTicks = ticksBetween(before.xvfb, after.xvfb, false);
-        const browserTicks = ticksBetween(before.browser, after.browser, false);
+        const encoderTicks = ticksBetween(before.encoder, after.encoder);
+        const xvfbTicks = ticksBetween(before.xvfb, after.xvfb);
+        const browserTicks = ticksBetween(before.browser, after.browser);
         const firstSeen = context.probe === undefined ? undefined : new Map(context.probe.firstSeen());
         const log: DecoderLog = await viewer.evaluate(() => globalThis.castbench!.stop());
         if (options.dump !== undefined) {
             mkdirSync(options.dump, { recursive: true });
             const raw = { window: { from, to }, firstSeen: [...(firstSeen ?? new Map<number, number>())], log };
-            writeFileSync(join(options.dump, `${options.pipeline}-${workload}-${link.name}.json`), JSON.stringify(raw));
+            writeFileSync(join(options.dump, `castd-${workload}-${link.name}.json`), JSON.stringify(raw));
         }
-        const startsAfter = pipeline.starts();
-        // A castd already running, with no pid given, is not ours to meter.
-        const metered = options.pipeline === "legacy" || options.castd?.command !== undefined || options.castd?.pid !== undefined;
         return {
-            pipeline: options.pipeline,
+            pipeline: "castd",
             workload,
             link: link.name,
             seconds: round1(seconds),
-            encoderCores: metered ? coresOf(0, encoderTicks, seconds) : null,
+            encoderCores: castd.pids !== undefined ? coresOf(0, encoderTicks, seconds) : null,
             xvfbCores: coresOf(0, xvfbTicks, seconds),
             chromiumCores: context.chromiumPid === undefined ? null : coresOf(0, browserTicks, seconds),
-            encoderStarts: startsBefore === null || startsAfter === null ? null : startsAfter - startsBefore,
             carrier: log.carrier,
             ...analyze(log, { from, to }, { moving: MOVING.has(workload), firstSeen }),
         };
@@ -148,11 +138,6 @@ const runOne = async (context: {
         // allow(silent-catch): a viewer page already gone at the end of a run is the state asked for.
         await viewer.close().catch(() => undefined);
         await relay.close();
-        // The encoder a connection started stops with it; the next run's meter must not catch this one's tail.
-        const deadline = Date.now() + 3000;
-        while (options.pipeline === "legacy" && pipeline.encoderPids().length > 0 && Date.now() < deadline) {
-            await sleep(50);
-        }
     }
 };
 
@@ -168,19 +153,17 @@ const summaryLine = (result: RunResult): string =>
 
 export const runMatrix = async (options: MatrixOptions): Promise<RunFile> => {
     const loadBefore = loadavg().map((value) => Math.round(value * 10) / 10);
-    const daemon = await loadDaemon();
     const pages = await startPageServer();
     const cleanups: (() => Promise<void> | void)[] = [() => pages.close()];
     try {
-        const stage = await startStage(daemon, { kind: options.stage, size: options.size, chromium: options.chromium, framebuffer: options.probe });
+        const stage = await startStage({ size: options.size, chromium: options.chromium, framebuffer: options.probe });
         cleanups.unshift(() => stage.close());
-        options.log(`stage ${stage.display.name}: picture ${stage.region.width}x${stage.region.height} at ${stage.region.x},${stage.region.y}`);
-        const pipeline =
-            options.pipeline === "legacy" ? await startLegacy(daemon, stage) : await startCastd(options.castd ?? { session: "castbench" }, stage);
-        cleanups.unshift(() => pipeline.close());
+        options.log(`stage ${stage.display.name}: picture ${options.size.width}x${options.size.height}`);
+        const castd = await startCastd(options.castd, stage);
+        cleanups.unshift(() => castd.close());
         const viewer = await chromium.launch({ headless: true, executablePath: options.chromium, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
         cleanups.unshift(() => viewer.close());
-        const probe = stage.framebuffer === undefined ? undefined : probeDisplay(stage.framebuffer, stage.region, clock);
+        const probe = stage.framebuffer === undefined ? undefined : probeDisplay(stage.framebuffer, clock);
         if (probe !== undefined) {
             cleanups.unshift(() => probe.stop());
         }
@@ -192,7 +175,7 @@ export const runMatrix = async (options: MatrixOptions): Promise<RunFile> => {
                     options,
                     workload,
                     link,
-                    pipeline,
+                    castd,
                     viewer,
                     origin: pages.origin,
                     probe,
@@ -212,7 +195,7 @@ export const runMatrix = async (options: MatrixOptions): Promise<RunFile> => {
                 warmupSeconds: options.warmupSeconds,
                 queueMs: Number.isFinite(options.queueMs) ? options.queueMs : null,
                 size: `${options.size.width}x${options.size.height}`,
-                stage: options.stage,
+                stage: "window",
             },
             runs,
         };

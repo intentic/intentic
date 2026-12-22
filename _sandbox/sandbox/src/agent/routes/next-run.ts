@@ -49,7 +49,7 @@ export const nextRunAfter = async (
         const gone = (): void => done(undefined);
         const deadline = setTimeout(gone, waitMs);
         // Not every starter announces its run (a spawned child's turns from its parent start through `run`), but every
-        // turn tells its conversation's actor it began, and its run is held before then (turn-runs.ts startTurnRun).
+        // turn tells its conversation's actor it began, and its run is held from its claim (conversation-holdings.ts).
         // Until 2026-12-07 the wait looked again every 250 ms for those.
         const unobserve = deps.conversations.observe((id) => {
             if (id === conversationId) {

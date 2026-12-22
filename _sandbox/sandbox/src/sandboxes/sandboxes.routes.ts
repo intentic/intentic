@@ -1,6 +1,5 @@
 import type { FleetConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Context } from "hono";
-import { cardDeps } from "../conversations/actor/card-deps.js";
 import type { AppEnv } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { answerResponse, type CliAnswer, cliBody } from "../http/cli-answer.js";
@@ -10,12 +9,13 @@ import { hostRunningSelf } from "../hosts/self-host.js";
 import { hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { fleetList, fleetProvision, fleetRemove } from "./fleet-client.js";
 import { createSandboxThroughFleet, listFleet, removeSandboxThroughFleet } from "./fleet-gate.js";
-import { approveMove, busyRefusal, type MoveCardDeps, refusalCliAnswer } from "./move-gate.js";
+import { approveMove, busyRefusal, refusalCliAnswer } from "./move-gate.js";
 import { moveCliAnswer, type MoveProgress, runMove } from "./move-run.js";
 import { moveGateDeps } from "./sandbox-moves.routes.js";
-import { soleLiveConversation, turnRunOf } from "../conversations/actor/conversation-holdings.js";
+import { soleLiveConversation } from "../conversations/actor/conversation-holdings.js";
 import { type TurnStanding, turnStandingOf } from "../conversations/actor/turn-standing.js";
-import { holdDepsOf } from "../guard/held-asks.js";
+import type { AskDeps } from "../guard/ask-person.js";
+import { askDepsOf } from "../conversations/asks/ask-calls.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { turnClaimOf, unprovenTurnWords } from "../seams/workload-stamp.js";
 
@@ -64,13 +64,6 @@ const callerTurn = async (services: Services, c: Context<AppEnv>): Promise<{ rea
     return refused === undefined ? { conversationId } : { refused: c.json({ error: { type: "withheld", message: refused } }, 403) };
 };
 
-// What the move gate stands on, from this daemon (sandbox-moves.routes.ts, the editor's door to the same gate), with
-// the owner's card the CLI's path raises.
-const moveDeps = (services: Services, base: Pick<MoveCardDeps, "hold"> & ReturnType<typeof cardDeps>): MoveCardDeps => ({
-    ...base,
-    ...moveGateDeps(services),
-});
-
 // A move's body: what to move, where, under which manager, and the agent's case. Blank strings read as absent.
 const blank = (value: string | undefined): string | undefined => (value === undefined || value.trim() === "" ? undefined : value.trim());
 const MoveBodySchema = z.object({
@@ -98,7 +91,7 @@ const streamedMove = (run: (onProgress: (progress: MoveProgress) => void) => Pro
 
 // `sandboxes move`: the owner's card, then the move streamed (move-gate.ts, move-run.ts).
 const moveRoute =
-    (services: Services, base: Pick<MoveCardDeps, "hold"> & ReturnType<typeof cardDeps>) =>
+    (services: Services, asks: AskDeps) =>
     async (c: Context<AppEnv>): Promise<Response> => {
         const turn = await callerTurn(services, c);
         if ("refused" in turn) {
@@ -116,7 +109,8 @@ const moveRoute =
                 400,
             );
         }
-        const gate = moveDeps(services, base);
+        // From this daemon, as the editor's door to the same gate has it (sandbox-moves.routes.ts), with the owner's card.
+        const gate = { ...asks, ...moveGateDeps(services) };
         const approved = await approveMove(gate, { name, to, manager, why, conversationId: turn.conversationId, signal: c.req.raw.signal });
         if ("status" in approved) {
             return answerResponse(c, approved);
@@ -145,8 +139,7 @@ const createSandboxesRoutes = (services: Services) => {
         remove: (token: string, sandboxId: string) => fleetRemove(services.config, token, sandboxId),
         runsOn: async (slug: string) => hostRunningSandbox(await heldHostDevices(services), slug),
         selfUrl: () => services.config.sandbox.publicUrl,
-        ...cardDeps(services),
-        hold: holdDepsOf(services.heldCards, (conversationId) => turnRunOf(services.conversations, conversationId)),
+        ...askDepsOf(() => services),
     };
     return {
         list: async (c: Context<AppEnv>): Promise<Response> => {

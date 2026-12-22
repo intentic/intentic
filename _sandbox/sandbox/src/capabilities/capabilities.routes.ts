@@ -37,17 +37,11 @@ import { registry } from "./registry.js";
 import { createStatusCache, type StatusCache } from "./status/status-cache.js";
 import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
 import { publishRuntimeChange, runtimeGeneration } from "../seams/runtime-feed.js";
-import { capabilitiesDocument } from "./capabilities-store.js";
-import { applyAndStore, convergeAfterConnectionChange, uninstallConnection, versionManifest } from "../hub/connection-install.js";
+import { applyAndStore, convergeAfterConnectionChange, uninstallConnection } from "../hub/connection-install.js";
 import { storeRefreshToken } from "./refresh-token.js";
 import { mintPlatformAccess, platformDoor } from "./oauth-access.js";
 import { askOutward, type OutwardDoorDeps, recordOutward } from "./broker/outward-door.js";
 import { runningTurnOf } from "../agent/run/turn/turn-pulse.js";
-import { stateRelPath } from "../state-paths.js";
-
-// roles-store.ts's document, named by its contract-checked state path rather than imported: roles reaches
-// capabilities through the browser, so importing it here would close a cycle.
-const ROLES_PATH = stateRelPath(".intentic/config/roles.json");
 
 // Follows a capability id everywhere else it's stored by name: an account's identity, an identity's mailbox, a
 // role's capabilities list. Kept out of the handlers, since none of these is a fact about the kind being renamed.
@@ -306,7 +300,7 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             await refuseUnusableGpu(entry, () => probeDockerGpu(services));
             adding.add(input.id);
             try {
-                yield* applyAndStore(services, ctx, entry, `connection ${entry.id}`);
+                yield* applyAndStore(services, ctx, entry);
                 // Applied again under the same settings is still a change: the next list probes it behind its answer.
                 statuses.due(entry.id);
                 // Stored for good: a generated key's token has done its one job and cannot install the key again.
@@ -376,16 +370,9 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             await handler.rename.carry?.(ctx, capability.id, input.to, capability.config);
             // Parsed, not spread: id is the only field a rename rewrites, and the schema confirms it's still valid.
             const renamed = CapabilitySchema.parse({ ...capability, id: input.to });
-            await versionManifest(
-                services,
-                `renamed connection ${capability.id} to ${input.to}`,
-                async () => {
-                    await services.capabilities.upsert(renamed);
-                    await services.capabilities.remove(capability.id);
-                    await repointCapabilityReferences(services, ctx, capability.id, input.to);
-                },
-                [capabilitiesDocument.path, ROLES_PATH],
-            );
+            await services.capabilities.upsert(renamed);
+            await services.capabilities.remove(capability.id);
+            await repointCapabilityReferences(services, ctx, capability.id, input.to);
             if (handler.rename.reapply !== false) {
                 for await (const line of handler.apply(ctx, renamed.id, renamed.config)) {
                     void line;
@@ -448,7 +435,7 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
                 throw new ORPCError("CONFLICT", { message: `the ${capability.kind} capability holds no secret` });
             }
             const updated = CapabilitySchema.parse({ ...capability, config: { ...capability.config, [field]: input.value } });
-            for await (const line of applyAndStore(services, ctx, updated, `connection ${updated.id} credential`)) {
+            for await (const line of applyAndStore(services, ctx, updated)) {
                 void line;
             }
             // A rotated key is a new upstream credential; the translator keeps the old one until told to sync.
@@ -463,7 +450,7 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             if (registry[capability.kind].remove === undefined) {
                 throw new ORPCError("CONFLICT", { message: `the ${capability.kind} capability can't be removed` });
             }
-            await uninstallConnection(services, ctx, capability, `removed connection ${input.id}`);
+            await uninstallConnection(services, ctx, capability);
             return { ok: true } as const;
         }),
         status: i.status.handler(async ({ input }) => {

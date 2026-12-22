@@ -19,9 +19,10 @@ flowchart LR
   through one typed client.
 - The AI literacy routes return the effective notice and its text hash, accept each member’s own confirmation, and let maintainers list confirmations. The notice stays off until opted in. Visitor chat disclosure is on unless explicitly disabled.
 - Policy sits beside each route: `procedure()` declares how a request authenticates, which member tier it needs and how
-  far a control token reaches. Routes outside oRPC (streams, WebSocket upgrades, `/health`) are listed in
-  `RAW_ROUTES`. One that answers plain JSON (`/members`, `/environment`, `/engines`, `/definition`) has its input and
-  answer schemas in `RAW_JSON_ROUTES` under the same key, which the editor's `sandboxRaw` fetches by and parses with;
+  far a control token reaches. A route that takes and answers JSON on the caller's session is a procedure. Outside oRPC,
+  in `RAW_ROUTES`, stay streams, WebSocket upgrades, bodies of bytes, `/health`, and doors with a credential of their
+  own (a machine's link, a webhook, another sandbox). One of those that answers plain JSON has its input and answer
+  schemas in `RAW_JSON_ROUTES` under the same key, which the editor's `sandboxRaw` fetches by and parses with;
   any other caller builds the path with `rawRouteUrl` (or `procedurePath` for a procedure it calls without oRPC's
   client), so no route is spelled a second time. A route whose body is bytes (a file, a WAV, a tar) is marked `bytes`,
   and its caller passes a Blob, an ArrayBuffer or a string.
@@ -103,7 +104,7 @@ flowchart LR
   `build` (`<version>:<mtime>`) and draws a single "needs an update" page below it. The floor's test freezes the fields
   every `/events` frame requires, since a field made required later is one a daemon at the floor leaves out.
   (2026-12-21) A raise is announced before it lands: `NEXT_DAEMON_FLOOR` names the floor the next raise will set
-  (undefined while none is planned), and `daemonSupportEnding` is true for a released daemon today's floor serves and
+  (undefined while none is planned; `1.437.0` since 2026-12-21, the first release whose contacts today's daemons take), and `daemonSupportEnding` is true for a released daemon today's floor serves and
   that one will not. The editor's update card then says support for that version ends soon, and the platform's admin
   digest counts who the raise would strand. How many active sandboxes run each release is the platform's
   `admin.versions`; which compat-tagged branches a floor retires is `_tools/scripts/release/compat-floor-plan.mjs`.
@@ -145,17 +146,25 @@ flowchart LR
   verdict with no model named, where a turn naming no account runs, whether the provider itself is failing, and that
   instant; `usage.capacity` answers it and the opt-in `/events` `capacity` frame pushes it as it moves.
 - So is which lane the board files a conversation in and what of a fleet calls the person (`src/models/agent-standing.ts`,
-  `src/models/agent-lanes.ts`, `src/models/agent-starter.ts`, moved from the editor on 2026-10-16): the editor draws
-  the board by them and re-exports them where it always imported them, and the daemon counts `GET /agents/attention`
-  by `fleetAttention` (the Attention lane's cards plus held wakes, and the turns producing something), which the
-  desktop app's status bar reads through `ic sandbox attention`, so the bar and the board cannot disagree. Whether a
-  conversation carries on by itself, and when, is one field the daemon derives on every card, `next`
-  (`src/schemas/agent-next.ts`): the lane, the card's corner and the chat read it rather than the hold, the queue or an
-  answer it came from (2026-10-20).
-- So are the rules the daemon and a device must agree on about the owner's machine. `DEVICE_PROGRAM_TOOLS` in
-  `src/policy/device-programs.ts` says which device tools carry a program and how to read it, keyed by tool name so
-  `DeviceProgramTool` is the type the machine's `programTool` takes (a tool marked there with `tool({ program: true })`
-  shows as `McpTool.carriesProgram`, never in `tools/list`), and
+  `src/models/agent-lanes.ts`, `src/models/board/places.ts`, moved from the editor on 2026-10-16). The daemon runs them
+  over its roster and sends each card where it belongs, `board` (`src/schemas/agent-board.ts`): its lane, whose card it
+  rides under and what it asks of that card. The web and the phone draw it, and the web runs `placesOf` itself only for
+  what the daemon has not said: a draft, a press still on its way, a sandbox older than the field. (2026-12-21) Before,
+  each client folded the board by its own copy of the rules, and the phone's had missed four changes of them. The daemon
+  counts `GET /agents/attention` by `fleetAttention` (the Attention lane's cards plus held wakes, and the turns producing
+  something), which the desktop app's status bar reads through `ic sandbox attention`, so the bar and the board cannot
+  disagree. Which of the calls are one reader's is `callsFor`, by the people on the card (`src/schemas/agent-people.ts`
+  `heardBy`). Whether a conversation carries on by itself, and when, is one field the daemon derives on every card,
+  `next` (`src/schemas/agent-next.ts`): the lane, the card's corner and the chat read it rather than the hold, the queue
+  or an answer it came from (2026-10-20).
+- So are the rules the daemon and a device must agree on about the owner's machine. `src/policy/devices/device-tools.ts`
+  is the catalogue of their tools, a row each: what a computer's tool does (reads, writes, may lose something), where its
+  arguments carry a program and how that is read (`src/policy/device-programs.ts`), whose words it answers with, how long
+  a call is waited on, and which of its arguments the audit log shows, everything else being logged as its size. The
+  phone's and the browser extension's tools have rows too, for whose words and what they type. The machine builds its
+  tools from these rows and the daemon judges calls by them; a tool with no row (a newer device's) is outside content,
+  waited on to the ceiling, and logged with none of its arguments. (2026-12-21) Before, these were five tables and two
+  sets, and an argument nobody had redacted was logged as it came.
   `sandboxPowerCommands` in `src/policy/sandbox-power.ts` recognises a command that starts, stops or replaces a
   sandbox, or (2026-10-13) changes what an Intentic OS machine boots (`ic os …`, `bootc`); `screenTrustCommands`
   beside it (2026-12-07) one that would trust a sandbox with the owner's screen (`ic os screen allow … --trusted`, or
@@ -301,12 +310,14 @@ so a preset someone edits goes on following releases. `followLatest` resolves a 
 page that edits it.
 
 A job's rung is also the owner's switch for what starts unasked (2026-12-21). The served jobs carry `on`, the rung each
-is on now (`withPlacements`), and an extension's backend starts its own job without a press only while that says one
-(`src/state/fixes/auto-fix.ts`: `jobOnLadder`, and `autoFixPicks` for which findings and how many). A job under "Not
-assigned" waits for a press. Issues & PRs, Product health and Pipelines read it, Pipelines for two jobs: a failing
-branch's fix and main's CI repair, which was a setting of the extension's until then. An extension may arrange a job it
-declares itself, and no other (`POST /settings/model-roles/own`, `withOwnJobPlaced`): beside another of its own jobs,
-for a job split out of that one, or off the ladder, to carry an off switch it used to keep itself.
+is on now (`withPlacements`, read by `jobOnLadder` in `src/state/fixes/job-on-ladder.ts`), and the daemon starts an extension's
+job on a problem it found without a press only while that says one
+([`extensions/problems/`](../../_sandbox/sandbox/src/extensions/problems), which holds the rule and its bounds). A job
+under "Not assigned" waits for a press. That covers Issues & PRs, Product health and a branch failure on the Pipelines
+board; main's CI repair, a second job of Pipelines that was a setting of the extension's until then, starts by its own
+policy and reads the same switch. An extension may arrange a job it declares itself, and no other
+(`POST /settings/model-roles/own`, `withOwnJobPlaced`): beside another of its own jobs, for a job split out of that one,
+or off the ladder, to carry an off switch it used to keep itself.
 (2026-12-14) An entry (`ModelPinSchema`) may name the `account` that pays; absent, as in every list written before, it
 runs on the account with the most room. `readyChain` drops an entry whose account is gone wherever the caller read the
 provider's accounts (`ModelSource.accounts`), and its capacity is judged on that account alone (`rungAccounts`), so a
@@ -321,7 +332,7 @@ before their turn ended, including nested calls and cards recovered after a rest
 Import a name from the module that declares it: `@intentic/sandbox-contract/<path under src, without the extension>`,
 for example `import { AgentSchema } from "@intentic/sandbox-contract/schemas/agents"`. The package's `./*` export maps
 every such path to `src/` under the `@intentic/src` condition and to `dist/` otherwise, beside the older named subpaths
-(`./chores`, `./time`, …). The bare `@intentic/sandbox-contract` is for what `src/index.ts` defines itself:
+(`./time`, `./sse`, …). The bare `@intentic/sandbox-contract` is for what `src/index.ts` defines itself:
 `sandboxContract`, the route tables and lookups bound to it, and the container paths it re-exports for extensions.
 (2026-10-16: the barrel re-exported nearly every module and was edited by every change that added one; it is being
 retired, not kept as a convenience.)

@@ -10,8 +10,8 @@ import * as desktopOriginal from "./agent-desktop.js";
 import * as mediaOriginal from "./desktop-media.js";
 
 /* The desktop view's socket closing while its picture is still starting, over the real route: nothing it would have kept
-   for as long as it stays open may begin after that, since the socket's close has already run and ends nothing more. The
-   desktop and castd are stand-ins, the picture's start held until the test lets it go. */
+   for as long as it stays open may be left going after that, since the socket's close has already run and ends nothing
+   more. The desktop and castd are stand-ins, the picture's start held until the test lets it go. */
 
 let watching = 0;
 jest.doMock("./agent-desktop.js", () => ({
@@ -26,15 +26,21 @@ jest.doMock("./agent-desktop.js", () => ({
 }));
 
 let starting = 0;
+let showing = 0;
 let start: () => void = () => undefined;
 jest.doMock("./desktop-media.js", () => ({
     ...mediaOriginal,
-    desktopPicture: async () => {
+    startDesktopMedia: async () => {
         starting += 1;
         await new Promise<void>((resolve) => {
             start = resolve;
         });
-        return { media: undefined, input: undefined };
+        showing += 1;
+        return unstubbed<mediaOriginal.DesktopMedia>("media", {
+            stop: () => {
+                showing -= 1;
+            },
+        });
     },
 }));
 
@@ -42,7 +48,7 @@ const { createDesktopViewRoute } = await import("./desktop-view.js");
 
 const until = (check: () => boolean): Promise<boolean> => pollUntil(check, { intervalMs: 5, timeoutMs: 3_000 });
 
-test("a desktop view left while its picture was starting begins no watch on the desktop's windows", async () => {
+test("a desktop view left while its picture was starting leaves no picture and no watch on the desktop's windows going", async () => {
     const services = unstubbed<Services>("services", { logger: unstubbed<Services["logger"]>("logger", { warn: () => undefined }), auth: undefined });
     const app = new Hono().get("/system/desktop-view", createDesktopViewRoute(services));
     const sockets = new WebSocketServer({ noServer: true });
@@ -53,14 +59,14 @@ test("a desktop view left while its picture was starting begins no watch on the 
     await once(server, "listening");
     const { port } = z.object({ port: z.number() }).parse(server.address());
     try {
-        const socket = new WebSocket(`ws://127.0.0.1:${port}/system/desktop-view`);
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/system/desktop-view?media=1`);
         await once(socket, "open");
         expect(await until(() => starting === 1)).toBe(true);
         socket.close();
         expect(await until(() => sockets.clients.size === 0)).toBe(true);
         start();
         await new Promise((resolve) => setImmediate(resolve));
-        expect(watching).toBe(0);
+        expect([watching, showing]).toEqual([0, 0]);
     } finally {
         server.close();
     }

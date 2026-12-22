@@ -6,26 +6,21 @@ import type { AcpAgentConfig, Capability } from "@intentic/sandbox-contract/sche
 import { endpointIdOf, PI_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     type AgentAdapter,
-    armPlan,
     attemptProbe,
     healthReady,
     healthUnavailable,
     healthUnknown,
-    type TurnArmPlan,
     type TurnContext,
+    type TurnRefusal,
 } from "../../agent/providers/adapter.js";
-import { withAttachments } from "../../sessions/vocabulary/attachment-note.js";
-import { releasingMounts } from "../../agent/tools/turn-mounts.js";
-import { turnToolsOf, type TurnToolsDeps } from "../../agent/tools/turn-tools.js";
+import type { ContainerCredential } from "../../agent/providers/agent-request.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { roleSkillsRoot } from "../../roles/role-kit.js";
 import { skillFolderNames } from "../../skill-file.js";
 import { loadedSkillsRoot } from "../../store/loaded-skills.js";
 import { requireRootAgentExecution } from "../../workload/agent-execution.js";
-import { turnSecretAccess } from "../../agent/run/harness/harness-servers.js";
-import { turnRole } from "../../roles/roles.js";
-import { type DaemonServersDeps, daemonServersFor } from "../daemon-tools/daemon-servers.js";
+import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { profileSettings } from "../../agent/run/decide/harness-profile.js";
 import type { PiEndpointLaunch } from "./pi-agent.js";
 import { PI_MISSING, piLoadsSkills, type PiEndpointDeps, planPiEndpoint } from "./pi-endpoint-plan.js";
@@ -35,15 +30,12 @@ import { PI_MISSING, piLoadsSkills, type PiEndpointDeps, planPiEndpoint } from "
 // endpoint itself (pi-endpoint-plan.ts). A plain adapter rather than a provider module (the ACP reason): Pi is an
 // installed capability, so everything past serving a turn is the capability system's business.
 
-// What the Pi adapter reads: the installed manifest its capability lives in, the daemon's tools it passes through, the
-// loop that spawns it, and for an endpoint turn the endpoint's card, its catalog and the image's Pi.
-export type PiAdapterDeps = TurnToolsDeps &
-    DaemonServersDeps &
-    PiEndpointDeps &
-    Pick<Services, "capabilities" | "piAgent" | "probePiAgent" | "sandboxSettings" | "workspace">;
+// What the Pi adapter reads: the installed manifest its capability lives in, the loop that spawns it, and for an endpoint
+// turn the endpoint's card, its catalog and the image's Pi.
+export type PiAdapterDeps = DoorToolsDeps & PiEndpointDeps & Pick<Services, "capabilities" | "piAgent" | "probePiAgent" | "workspace">;
 
 // What a turn's Pi runs as: the card's own command and sign-in, or for an endpoint turn the endpoint's model.
-type PiLoop = { readonly ok: true; readonly config: AcpAgentConfig; readonly endpoint?: PiEndpointLaunch } | Extract<TurnArmPlan, { ok: false }>;
+type PiLoop = { readonly ok: true; readonly config: AcpAgentConfig; readonly endpoint?: PiEndpointLaunch } | TurnRefusal;
 
 const piLoopOf = async (services: PiAdapterDeps, input: RoutedAgentTurn, context: TurnContext, granted: readonly Capability[]): Promise<PiLoop> => {
     const endpoint = endpointIdOf(input.agent);
@@ -76,65 +68,29 @@ export const piSkillsOf = async (context: Pick<TurnContext, "localCwd" | "effect
 };
 
 // Spawned and driven over Pi's own RPC; harness doesn't apply (Pi is its own loop). Unlike the ACP floor it takes
-// steering (real mid-turn injection) and effort (set_thinking_level), and the turn's remote MCP servers, the daemon's
-// own among them (daemon-servers.ts), ride a fresh lease each turn, since each turn is a fresh process: a Pi too old for
-// built-in MCP says so in the turn (pi-agent.ts). What the Claude Code loop's hooks answer at an edit and at its end
-// (harness-hooks.ts) is bound here too, for the daemon's Pi extension to reach through the turn's hook socket
-// (pi-hooks.ts), with the secrets every result is masked against and every shell line resolves.
-export const planPiTurn = async (
-    services: PiAdapterDeps,
-    input: RoutedAgentTurn,
-    context: TurnContext,
-    granted: readonly Capability[],
-): Promise<TurnArmPlan> => {
+// steering (real mid-turn injection) and effort (set_thinking_level), and the turn's MCP servers ride a fresh lease each
+// turn, since each turn is a fresh process: a Pi too old for built-in MCP says so in the turn (pi-agent.ts). What the
+// Claude Code loop's hooks answer at an edit and at its end (harness-hooks.ts) the daemon's Pi extension reaches through
+// the turn's hook socket, which stands in front of every tool (pi-hooks.ts), with the secrets every result is masked
+// against and every shell line resolves.
+export const planPiTurn = doorServed<PiAdapterDeps, ContainerCredential>(async (services, input, context, granted) => {
     const loop = await piLoopOf(services, input, context, granted);
     if (!loop.ok) {
         return loop;
     }
-    const mounted = await turnToolsOf(services, granted, {
-        conversationId: input.conversationId,
-        anonymousBrowser: context.role?.powers.browser ?? true,
-        shell: context.role?.powers.shell ?? true,
-        extensions: context.role?.powers.extensions,
-    });
     // An endpoint turn on a profile that cuts the skill index is told it instead (pi-endpoint-plan.ts).
     const skills = loop.endpoint !== undefined && !piLoadsSkills(context) ? [] : await piSkillsOf(context, services.config.builtInSkillsDir);
-    const role = context.role ?? turnRole({ roles: [], actsAs: undefined, unattended: false });
-    const settings = context.settings ?? (await services.sandboxSettings.get());
-    // One secret seam for the turn: what its shell lines resolve, its results are masked against, and its typist uses.
-    const secrets = context.base.tools.secrets ?? turnSecretAccess(services, input, context.base.signal);
-    const withSecrets: TurnContext = { ...context, base: { ...context.base, tools: { ...context.base.tools, secrets } } };
-    // Pi's own hook socket stands in front of every tool (pi-hooks.ts), so the gate server would only be three more tools.
-    const daemon = daemonServersFor(services, { input, context: withSecrets, role, granted, settings, mounted, gate: false });
-    const tools = [...mounted.tools, ...daemon.tools];
-    const sealedAtDoor = daemon.tools.map((tool) => tool.name);
-    return armPlan(
-        releasingMounts(
-            (request) =>
-                services.piAgent(loop.config, request, {
-                    skills,
-                    sealedAtDoor,
-                    outputRepair: profileSettings(context.harnessProfile).outputRepair,
-                    ...opt("endpoint", loop.endpoint),
-                }),
-            mounted,
-        ),
-        withAttachments(
-            {
-                ...withSecrets.base,
-                spec: { ...context.base.spec, ...opt("steering", context.steering) },
-                tools: { ...withSecrets.base.tools, ...opt("remote", tools.length > 0 ? tools : undefined), diagnostics: daemon.diagnostics },
-                hooks: { ...context.base.hooks, ...daemon.hooks },
-                credential: { kind: "container" },
-            },
-            context.attachmentPaths,
-        ),
-    );
-};
+    const options = { skills, outputRepair: profileSettings(context.harnessProfile).outputRepair, ...opt("endpoint", loop.endpoint) };
+    return {
+        ok: true,
+        loop: (request) => services.piAgent(loop.config, request, options),
+        request: { ...context.base, credential: { kind: "container" } },
+    };
+});
 
 export const PI_ADAPTER: AgentAdapter<"pi", PiAdapterDeps> = {
     runtime: "pi",
-    preflight: (services, input, context, installed) => planPiTurn(services, input, context, installed),
+    preflight: planPiTurn,
     // The same RPC/auth availability as the capability card; an installed binary alone cannot serve a turn.
     health: async (services) => {
         const installed = await attemptProbe(() => services.capabilities.list());

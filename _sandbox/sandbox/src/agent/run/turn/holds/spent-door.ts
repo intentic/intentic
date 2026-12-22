@@ -1,6 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { Services } from "../../../../composition.js";
-import type { TurnInput } from "../../../../seams/turn-starter.js";
+import type { ConversationTurn, TurnInput } from "../../../../seams/turn-starter.js";
 import { opt } from "../../../../opt.js";
 import { spentRung } from "../../../models/role-model-quota.js";
 import { sendableAt } from "../../../../conversations/actor/limit-booking.js";
@@ -46,10 +46,10 @@ export const HELD_AT_THE_DOOR =
  */
 export const spentDoor = async (
     services: Services,
-    turn: Pick<TurnInput, "resume" | "speaker" | "conversationId" | "model"> & { readonly agent: string },
+    turn: Pick<ConversationTurn, "resume" | "speaker" | "conversationId" | "model"> & { readonly agent: string },
     now: number = Date.now(),
 ): Promise<ErrorFrame | undefined> => {
-    if (turn.conversationId === undefined || !sandboxStarted(turn)) {
+    if (!sandboxStarted(turn)) {
         return undefined;
     }
     const spent = await spentRung(services, { provider: turn.agent, model: turn.model ?? "" }, now);

@@ -139,7 +139,7 @@ if [ "$1" = "chromium" ] && ! command -v chromium >/dev/null 2>&1; then
         set -- "$own" "$@"
     fi
 fi
-# The same names as desktop/desktop-entries.ts `drivableBrowser`, by the command's file name; `chrome` is Playwright's.
+# The same names as desktop/on-screen.ts `drivableBrowser`, by the command's file name; `chrome` is Playwright's.
 browser=""
 case "${1##*/}" in
     chrome | chromium | chromium-browser) browser=chromium ;;

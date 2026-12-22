@@ -3,7 +3,7 @@ import type { RateSummary, Summary } from "./stats.js";
 // What one run measured and what a results file holds: the shape of a baseline, of `--out`, and of what `compare` reads.
 
 export interface RunResult {
-    // `legacy` (today's ffmpeg pipeline) or `castd`.
+    // `castd`, or `legacy` in a file recorded before 2026-12-22: the daemon's ffmpeg pipeline, which castd replaced.
     readonly pipeline: string;
     readonly workload: string;
     readonly link: string;
@@ -11,7 +11,7 @@ export interface RunResult {
     readonly seconds: number;
     // The picture the viewer decoded, in pixels.
     readonly picture: { readonly width: number; readonly height: number } | null;
-    // CPU cores: the encoder (ffmpeg, every one the run started; or castd), the X server, and the workload's Chromium.
+    // CPU cores: the encoder (castd), the X server, and the workload's Chromium.
     readonly encoderCores: number | null;
     readonly xvfbCores: number | null;
     readonly chromiumCores: number | null;
@@ -35,12 +35,10 @@ export interface RunResult {
     readonly pasteMs: Summary;
     // Keystrokes and pastes whose echo never came within their deadline.
     readonly inputMissed: number;
-    // Decoded frames whose marker failed its check (a torn capture), decoder errors, keyframes, and encoder starts (one
-    // per connection, plus one per keyframe restart).
+    // Decoded frames whose marker failed its check (a torn capture), decoder errors and keyframes.
     readonly markerErrors: number;
     readonly decodeErrors: number;
     readonly keyframes: number;
-    readonly encoderStarts: number | null;
     // Which way castd's stream reached the viewer: its socket, or a peer connection (`--peer`). Absent from a run
     // recorded before peers existed, which was the socket.
     readonly carrier?: "socket" | "peer";

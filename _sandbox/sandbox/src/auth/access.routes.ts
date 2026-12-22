@@ -1,9 +1,11 @@
+import { signInContract } from "@intentic/sandbox-contract/contracts/sign-in.contract";
+import { implement } from "@orpc/server";
 import type { Context } from "hono";
 import type { Services } from "../composition.js";
-import type { AppEnv } from "../app-env.js";
+import type { AppEnv, OrpcContext } from "../app-env.js";
 import { bearerFrom, ForbiddenError } from "./auth.js";
 import { listenerOf } from "./proofs/listener.js";
-import { ownerDenied } from "./owner-gates.js";
+import { ensureMaintainer } from "./owner-gates.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
 // What still holds a browser credential to this sandbox, and the three ways to act on it: mint a ticket, sign every
@@ -12,7 +14,7 @@ import { defineRawRoutes } from "../http/raw-route-server.js";
 
 export type AccessRoutesDeps = Pick<Services, "auth" | "wsTickets" | "mediaTickets">;
 
-export const createAccessRoutes = (services: AccessRoutesDeps) => ({
+const createAccessRoutes = (services: AccessRoutesDeps) => ({
     // Mints the one-shot ticket a WebSocket upgrade redeems; this route rides the bearer middleware, so the credential
     // is presented in a header, not the query string.
     // Loopback mode has no identity to bind a ticket to and no gate on the upgrades either, so it 404s and the browser
@@ -23,21 +25,6 @@ export const createAccessRoutes = (services: AccessRoutesDeps) => ({
             return c.json({ error: "no verified identity to mint a ticket for" }, 404);
         }
         return c.json({ ticket: services.wsTickets.mint(identity) });
-    },
-    // Re-keys the session signer so every session minted for this sandbox stops verifying at once, including the
-    // owner's own browser, and drops every ticket a session minted, which would otherwise outlive it.
-    // The owner's browser just re-establishes silently from its Google credential; loopback mode has nothing to rotate,
-    // so it answers ok.
-    revokeSessions: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await ownerDenied(services, c);
-        if (denied !== undefined) {
-            return denied;
-        }
-        await services.auth?.rotateSessions();
-        services.auth?.connections.revoke();
-        services.wsTickets.revoke();
-        services.mediaTickets.revoke();
-        return c.json({ ok: true });
     },
     // Account deletion: permanently refuses future browser authorization before rotating sessions and closing every
     // live transport; a surviving Google token can't re-establish.
@@ -60,13 +47,30 @@ export const createAccessRoutes = (services: AccessRoutesDeps) => ({
     },
 });
 
-// Browser credentials: the one-shot ticket the WebSocket upgrades redeem, minted over HTTP so auth can bind it. Then
-// sign out every browser, and retire access for good; the latter stays repeatable after a partial attempt.
+export const createSignInRoutes = (services: AccessRoutesDeps) => {
+    const i = implement(signInContract).$context<OrpcContext>();
+    return {
+        // Re-keys the session signer so every session minted for this sandbox stops verifying at once, including the
+        // owner's own browser, and drops every ticket a session minted, which would otherwise outlive it.
+        // The owner's browser just re-establishes silently from its Google credential; loopback mode has nothing to
+        // rotate, so it answers ok.
+        revokeSessions: i.revokeSessions.handler(async ({ context }) => {
+            await ensureMaintainer(services, context.headers);
+            await services.auth?.rotateSessions();
+            services.auth?.connections.revoke();
+            services.wsTickets.revoke();
+            services.mediaTickets.revoke();
+            return { ok: true as const };
+        }),
+    };
+};
+
+// Browser credentials: the one-shot ticket the WebSocket upgrades redeem, minted over HTTP so auth can bind it, and
+// retiring access for good, which stays repeatable after a partial attempt.
 export const accessRawRoutes = defineRawRoutes((services: AccessRoutesDeps) => {
     const access = createAccessRoutes(services);
     return {
         "POST /system/ws-ticket": access.wsTicket,
-        "POST /system/sessions/revoke": access.revokeSessions,
         "POST /system/access/disable": access.disable,
     };
 });

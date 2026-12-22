@@ -1,11 +1,12 @@
 import { noticeFrom } from "@intentic/ui/async";
 import { shallowReactive, toRaw } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
-import { beginHubWork } from "../hub/hubWork";
 import { type OperationKey, type ReattachLook, reattachLooks } from "./operationKeys";
 import { type Claimed, LedgerRecords, OWN, outcomeOf, type RecordDoors, type RunSeed } from "./operationRecords";
+import { mirrorRestart } from "./operationRestarts";
 import {
     announce,
+    factsAfter,
     folds,
     type Operation,
     type OperationFailure,
@@ -38,6 +39,8 @@ export interface LedgerEntry extends Operation<unknown, OperationFailure, unknow
     readonly id: string;
     /** The sandbox's record of the work (operationRecords.ts) this run holds or follows, by its id there. */
     readonly record: string | undefined;
+    /** The hub row it marks while it runs (StartContext.hub). */
+    readonly hub: string | undefined;
 }
 
 /** A run as it travels between windows; its `seen` is the sender's, which no receiver reads. */
@@ -76,18 +79,21 @@ const accountKey = (key: string): boolean => key === ACCOUNT_SCOPE || key.starts
 /** Where `key` is filed for `sandboxId`, by default the sandbox on screen. */
 export const placeOf = (
     key: string,
-    // allow(sandbox-scope): a run is stamped with the sandbox the reader started it on, unless its starter names one
+    // A run is stamped with the sandbox the reader started it on, unless its starter names one
     sandboxId: string | undefined = activeSandboxId.value,
 ): Place => {
     const stamp = accountKey(key) ? ACCOUNT_STAMP : sandboxId;
     return { stamp, key, address: `${stamp ?? ``}${SEPARATOR}${key}` };
 };
 
+/** Whether a run stamped `stamp` is `sandboxId`'s to show: begun on it, or the account's, which is on every sandbox. */
+export const showsOn = (stamp: string | undefined, sandboxId: string): boolean => stamp === sandboxId || stamp === ACCOUNT_STAMP;
+
 /** Whether `address` is `scope` or under it. */
 export const within = (scope: string, address: string): boolean => address === scope || address.startsWith(`${scope}/`);
 
 // The sandbox to look in for the work a run stands for: an account run's is whichever the reader is on.
-// allow(sandbox-scope): an account-wide run belongs to no sandbox, so its work is looked for on the one on screen
+// An account-wide run belongs to no sandbox, so its work is looked for on the one on screen
 const sandboxOf = (stamp: string | undefined): string | undefined => (stamp === ACCOUNT_STAMP ? activeSandboxId.value : stamp);
 // The sandbox that keeps the record of a run stamped so: its own. An account's run belongs to no sandbox, and has none.
 const recordSandbox = (stamp: string | undefined): string | undefined => (stamp === ACCOUNT_STAMP ? undefined : stamp);
@@ -133,7 +139,7 @@ type Answer<T, F extends OperationFailure, P, R> = (start: OperationStart<T, F, 
 type Behind = `queue` | `coalesce` | `follow`;
 
 // A run as it is first filed: from now, or on from where work found again had got (`seed`).
-const firstEntry = <T, F extends OperationFailure, P>(place: Place, options: RunOptions<T, F, P>, owner: string, order: number, seed: RunSeed): LedgerEntry => ({
+const firstEntry = <T, F extends OperationFailure, P>(place: Place, options: RunOptions<T, F, P>, hub: string | undefined, owner: string, order: number, seed: RunSeed): LedgerEntry => ({
     key: place.key,
     what: options.what,
     tag: options.tag,
@@ -153,6 +159,9 @@ const firstEntry = <T, F extends OperationFailure, P>(place: Place, options: Run
     owner,
     id: `${owner}:${order}`,
     record: seed.record,
+    hub,
+    machines: options.machines,
+    endsInRestart: options.endsInRestart,
 });
 
 // SAFETY: a start's answer names a run filed under the key its starter named, whose types that starter's key fixes.
@@ -291,6 +300,10 @@ export class OperationLedger {
         this.order = Math.max(this.order, run.order);
         this.adopting.delete(address);
         const seen = here?.id === run.id && here.seen;
+        // The owner mirrors its run's restart; what this window keeps of it is only one left expected as the run ended.
+        if (here?.state === `running` && run.state !== `running`) {
+            mirrorRestart(here, run, false);
+        }
         this.entries.set(address, { ...run, seen });
         if (run.state !== `running` && !seen && this.watchedHere(address)) {
             this.markSeen(address, run);
@@ -347,6 +360,10 @@ export class OperationLedger {
     // Every change to what a run is goes through here: filed, told to the other windows if it is this window's, and
     // whatever waits on its address moved on if it is no longer running.
     private file(address: string, entry: LedgerEntry, urgent: boolean): void {
+        const before = this.entries.get(address);
+        if (before?.endsInRestart !== entry.endsInRestart || before?.state !== entry.state) {
+            mirrorRestart(before, entry, entry.state === `running`);
+        }
         this.entries.set(address, entry);
         if (entry.owner === this.window) {
             this.talk?.ran({ ...entry, address }, urgent);
@@ -463,7 +480,7 @@ export class OperationLedger {
     ): Promise<void> {
         const { address } = place;
         this.order += 1;
-        let entry = firstEntry(place, options, this.window, this.order, seed ?? {});
+        let entry = firstEntry(place, options, context.hub, this.window, this.order, seed ?? {});
         this.file(address, entry, true);
         // Writes land only while this run is still the one filed there; one put away by a test seam writes nowhere.
         const update = (patch: Partial<LedgerEntry>, urgent = false): void => {
@@ -498,27 +515,28 @@ export class OperationLedger {
                 held?.progressed(entry.progress);
             },
             lines: () => entry.lines,
+            facts: (next) => update(next),
             signal: abort.signal,
             undertaking: held?.undertaking,
         };
-        const unmark = context.hub === undefined ? undefined : beginHubWork(context.hub, own.what);
         // The task's own promise is awaited here, so its end is filed in the microtask it settles in.
         // A task that throws before its first step answers fails the run like one that rejects.
         let race: TaskRace<T> | undefined;
         let outcome: TaskOutcome<T>;
+        let thrown: unknown;
         try {
             race = raceTask(own, report, abort);
             outcome = { state: `done`, value: await race.run };
         } catch (error) {
+            thrown = error;
             outcome = { state: `failed`, failure: sentence(own.failed) ? noticeFrom(error, own.failed) : own.failed(error, entry.lines) };
         } finally {
             race?.clear();
-            unmark?.();
         }
         void held?.settle(outcomeOf(outcome));
         // Seen where a view here shows it; a receipt only where no view in any window does.
         const here = this.watchedHere(address);
-        update({ ...outcome, endedAt: Date.now(), seen: here }, true);
+        update({ ...outcome, ...factsAfter(entry, thrown), endedAt: Date.now(), seen: here }, true);
         if (here) {
             this.talk?.seen(address, entry.id);
         } else if (!this.elsewhere(address) && own.quiet !== true) {

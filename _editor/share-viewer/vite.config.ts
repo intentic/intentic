@@ -2,8 +2,7 @@ import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { repoRoot } from "@intentic/constants/node";
-import { defineConfig } from "vite";
-import { sourceAliases } from "../web/source-aliases.ts";
+import { defaultClientConditions, defineConfig } from "vite";
 import { sharePageEnvironment } from "../share-view/vite.app-environment.ts";
 
 // Builds the page a shared link opens on the share host: index.html, the viewer, which holds the link's key, at the
@@ -18,15 +17,15 @@ export default defineConfig({
     plugins: [sharePageEnvironment(), vue(), tailwindcss()],
     resolve: {
         alias: {
-            // Listed before the workspace aliases, since a string alias also matches `<key>/…`.
             "@intentic/share-view/mount": fromRoot("_editor/share-view/src/mount.ts"),
             // The viewer's routes alone, not the ingress barrel: that one carries every machine route's schemas, a
             // quarter of a megabyte a recipient's phone has no use for.
             "@intentic/api-contract/ingress/share-schemas": fromRoot("_shared/api-contract/src/ingress/share-schemas.ts"),
             "@intentic/web": fromRoot("_editor/web/src"),
             "@intentic/ui/src": fromRoot("_editor/ui/src"),
-            ...sourceAliases(),
         },
+        // Every workspace package at its source, as the app's own build reads them (../web/vite.shared.ts).
+        conditions: [`@intentic/src`, ...defaultClientConditions],
     },
     optimizeDeps: {
         include: [`shiki/core`, `shiki/engine/javascript`, `@shikijs/themes/light-plus`, `@shikijs/themes/dark-plus`],

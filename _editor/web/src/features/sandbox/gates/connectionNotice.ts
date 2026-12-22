@@ -1,7 +1,8 @@
 import { SANDBOX_RECOVERY_DAYS } from "@intentic/api-contract";
 import { DETACHED_AFTER_MS } from "../overview/availability";
 import type { ConnectionFailure } from "../../../client/sandbox/connection";
-import { RESTART_PATIENCE_MS, type RestartQuiet } from "../../../models/sandbox/live/sandboxRestart";
+import { RESTART_PATIENCE_MS } from "../../../models/sandbox/live/sandboxRestart";
+import type { RestartQuiet } from "../../../workbench/operations/operations";
 import { t } from "@intentic/ui/i18n";
 import type { Progress } from "../../../components/progress/progress";
 

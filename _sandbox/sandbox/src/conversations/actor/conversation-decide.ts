@@ -5,7 +5,7 @@ import type { AgentNeed } from "@intentic/sandbox-contract/schemas/needs";
 import type { AgentOrigin, ForkedFrom, FreshSession, TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { KeepWarmEnd } from "@intentic/sandbox-contract/schemas/keep-warm";
-import { type LimitPolicy, RETRY_LADDER_TRIES } from "@intentic/sandbox-contract/schemas/turn-break";
+import type { LimitPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { PARK_KINDS, type ParkKind, type ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { TodoItem } from "@intentic/sandbox-contract/events/requests";
 import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
@@ -17,8 +17,9 @@ import type { FailedEnding, PersistedAgent, PriorEnding } from "../registry/agen
 import { keptHold, type StoredLimitHold, storedLimitHold } from "./limit-hold.js";
 import type { HeldReading } from "./limit-booking.js";
 import { answers, comingBackNow, endingSetAside, failureOf, onReturned, sanitizeFailure, withdrawRefusal } from "./turn-failure.js";
-import { BROADCAST, queueWrites, unchanged, withQueue, withResume } from "./decision-parts.js";
-import { onDropped, onHandoffChosen, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed } from "./held-decide.js";
+import { BROADCAST, queueWrites, unchanged, withQueue, withResume } from "./decide/decision-parts.js";
+import { onClaim, onRewindLeased, onRewindReleased, onRunEnded, refusesArchived, settledPhase } from "./decide/holder-decide.js";
+import { onDropped, onHandoffChosen, onHeldFired, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed } from "./decide/held-decide.js";
 import {
     type Booking,
     edited,
@@ -92,6 +93,8 @@ export type BeginRefusal = "busy" | "archived";
 
 export type BeginOutcome = "begun" | BeginRefusal;
 
+export type ClaimOutcome = "claimed" | BeginRefusal;
+
 // How the settling turn ended, read before the settle resets what says so. A turn that ran to its own end speaks for
 // the whole checklist; one cut short learned nothing about what it did not see; `none` is a settle with no turn.
 export type TurnCompletion = "clean" | "cut" | "none";
@@ -121,7 +124,12 @@ export interface SettleFlush {
 }
 
 export type ConversationEvent =
-    // Claims the conversation for a turn unless it is archived, or a turn or a rewind holds it.
+    // Claims the conversation for a run, ahead of the `begin` its turn makes several awaits later, unless it is archived,
+    // or a turn or a rewind holds it.
+    | { readonly kind: "claim"; readonly run: string }
+    // The claimed run is over, its turn settled or never begun: the conversation is free for the next.
+    | { readonly kind: "run-ended"; readonly run: string }
+    // The turn begins: the claimed run's, or one no run carries, which claims the conversation here on the same terms.
     | { readonly kind: "begin"; readonly turn: BeginTurn }
     // The in-flight record of the run that holds, or is about to hold, this conversation's turn, whole as of now: held
     // for the `begin` that writes it with its entry, then written through as it changes. `run` names the run filing it.
@@ -176,8 +184,6 @@ export type ConversationEvent =
     | { readonly kind: "held-read"; readonly judged: HeldRecord; readonly reading: HeldReading }
     // A person picked how a spent allowance's held turn continues once it is sent again; answers whether the hold took it.
     | { readonly kind: "handoff-chosen"; readonly handoff: HandoffMode }
-    // A turn took the conversation's steering seam; it starts unwatched, whatever the last one was.
-    | { readonly kind: "turn-registered" }
     // A person's words reached the live turn.
     | { readonly kind: "person-steered" }
     // A steered message's checkpoint box, reserved before its capture starts; answers the box's id.
@@ -282,6 +288,7 @@ export type ConversationEffect =
 
 // What each event answers; every other event answers nothing.
 interface Replies {
+    readonly claim: ClaimOutcome;
     readonly begin: BeginOutcome;
     readonly "resume-superseded": HeldRecord | undefined;
     readonly "held-fired": boolean;
@@ -456,17 +463,13 @@ const onFrame = (state: ConversationState, frame: AgentEvent, now: number): Deci
     return handler === undefined ? unchanged({ ...state, turn }, undefined) : handler(state, turn, frame);
 };
 
-// An archived conversation refuses every turn. A person reopens it at the door that carries their words
-// (`agents.clearArchived` before the turn starts), so the engine never has to know who is speaking.
-export const refusesArchived = (entry: PersistedAgent | undefined): boolean => entry?.archivedAt !== undefined;
-
-// Both holders of the mutex are read together, and the claim is this one synchronous step. The prompt is filed under
-// the session the conversation resumes at once, else held for the frame that mints one.
+// The prompt is filed under the session the conversation resumes at once, else held for the frame that mints one. The
+// turn starts unwatched, whatever the last one was.
 const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: PersistedAgent | undefined): Decision<BeginOutcome> => {
     if (refusesArchived(entry)) {
         return unchanged(state, "archived");
     }
-    if (state.phase.kind !== "idle") {
+    if (state.phase.kind !== "idle" && state.phase.kind !== "starting") {
         return unchanged(state, "busy");
     }
     const session = entry?.sessionId;
@@ -475,7 +478,8 @@ const onBegin = (state: ConversationState, turn: BeginTurn, now: number, entry: 
     return {
         state: {
             ...state,
-            phase: { kind: "running", startedAt: now, parked: [], stopping: undefined },
+            phase: { kind: "running", ...opt("run", state.phase.kind === "starting" ? state.phase.run : undefined), startedAt: now, parked: [], stopping: undefined },
+            steered: false,
             turn: {
                 ...freshRuntime(),
                 lastAt: now,
@@ -524,11 +528,11 @@ const onStop = (state: ConversationState, ending: StopEnding): Decision<undefine
 const settledResume = (state: ConversationState, ranTurn: boolean): ConversationState =>
     !ranTurn && state.resume.held !== undefined && !state.resume.held.fired ? withResume(state, { held: undefined }) : state;
 
-// The turn's books go into the entry and are zeroed; the readings a card keeps showing stay. A settle on a rewinding
-// conversation leaves the rewind holding it, and one whose entry is gone writes nothing and keeps the books.
+// The turn's books go into the entry and are zeroed; the readings a card keeps showing stay. One whose entry is gone
+// writes nothing and keeps the books.
 const onSettle = (state: ConversationState, entry: PersistedAgent | undefined, keepsEnding: boolean): Decision<undefined> => {
     const running = runningPhase(state);
-    const phase = running === undefined ? state.phase : { kind: "idle" as const };
+    const phase = settledPhase(state.phase);
     if (entry === undefined) {
         return { state: { ...state, phase }, effects: [{ kind: "reprobe" }, { kind: "broadcast" }], reply: undefined };
     }
@@ -619,14 +623,6 @@ const onLandReleased = (state: ConversationState): Decision<undefined> => {
     };
 };
 
-// A rewind shares the turn mutex: refused under a live turn or another rewind, and holding off every `begin` until
-// released. One holder at a time is what lets the release free the conversation outright.
-const onRewindLeased = (state: ConversationState): Decision<boolean> =>
-    state.phase.kind === "idle" ? { state: { ...state, phase: { kind: "rewinding" } }, effects: [], reply: true } : unchanged(state, false);
-
-const onRewindReleased = (state: ConversationState): Decision<undefined> =>
-    unchanged(state.phase.kind === "rewinding" ? { ...state, phase: { kind: "idle" } } : state, undefined);
-
 // A stopped hold inherits the ladder's count; an outage or a refused credential says nothing of a stall, so restarts it.
 const onHeld = (state: ConversationState, held: HeldTurn, now: number): Decision<undefined> => {
     const tries = held.reason === "stopped" ? state.resume.stopTries : 0;
@@ -635,24 +631,6 @@ const onHeld = (state: ConversationState, held: HeldTurn, now: number): Decision
         withResume(state, { held: { ...held, recordedAt: now, fired: false, tries }, ...(provider ? { stopTries: 0 } : {}) }),
         undefined,
     );
-};
-
-// The one dispatch a hold gets, stamped before the fire so it holds even if starting conflicts. A ladder rung also
-// spends one try, and a spent ladder fires no more whatever the pass asks.
-// Only the record the dispatcher judged fires. A record is immutable and every change to a hold makes a new one (a new
-// refusal replaces it, a pick re-points it, a hand-off choice or a fire stamps it), so identity is exactly "nothing
-// changed since it was read". The resume pass snapshots every hold and awaits each re-run's start in turn: a hold
-// replaced or re-pointed meanwhile was once stamped fired while the pass ran the copy it had read, so the superseded
-// words went out, on the account the person had moved them off, and the new hold's own booking never fired
-// (2026-10-10). Refused, the pass judges the hold as it now stands on its next round.
-// Told to every window: the card's `next` and `press` read this hold, and the start the fire leads to can take several
-// awaits to begin, or never begin at all.
-const onHeldFired = (state: ConversationState, ladder: boolean, judged: HeldRecord): Decision<boolean> => {
-    const { held } = state.resume;
-    if (held === undefined || held !== judged || held.fired || (ladder && held.tries >= RETRY_LADDER_TRIES)) {
-        return unchanged(state, false);
-    }
-    return { state: withResume(state, { held: { ...held, fired: true }, ...(ladder ? { stopTries: held.tries + 1 } : {}) }), effects: BROADCAST, reply: true };
 };
 
 // Bounds runaway steering per conversation; a settling turn empties the boxes, this guards one that never does. Only
@@ -702,6 +680,8 @@ type Handler<K extends ConversationEvent["kind"]> = (
 ) => Decision<ReplyOf<Extract<ConversationEvent, { kind: K }>>>;
 
 const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
+    claim: (state, event, _now, entry) => onClaim(state, event.run, entry),
+    "run-ended": (state, event) => onRunEnded(state, event.run),
     begin: (state, event, now, entry) => onBegin(state, event.turn, now, entry),
     journalled: (state, event) => onJournalled(state, event.run, event.entry),
     unjournalled: (state, event) => onUnjournalled(state, event.run),
@@ -732,7 +712,6 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
     "handoff-chosen": (state, event) => onHandoffChosen(state, event),
     "ladder-spent": (state) =>
         unchanged(withResume(state, { held: state.resume.held && { ...state.resume.held, fired: true }, stopTries: 0 }), undefined),
-    "turn-registered": (state) => unchanged({ ...state, steered: false }, undefined),
     "person-steered": (state) => unchanged({ ...state, steered: true }, undefined),
     "steer-reserved": onSteerReserved,
     "steer-captured": (state, event) => onSteerCaptured(state, event.slot, event.checkpoint),

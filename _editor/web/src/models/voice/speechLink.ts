@@ -3,6 +3,7 @@ import { sleep } from "@intentic/base/async";
 import { type SpeechClientMessage, SpeechServerMessageSchema, type SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { liveSocket, type LiveTiming, webSocketChannel } from "../../client/session/liveSocket";
 import { socketUrl } from "../../client/sandbox/streams/wsTicket";
 import { type PhraseEncoder, phraseEncoder, voiceOpus } from "./opusVoice";
@@ -65,6 +66,7 @@ type LinkState =
 export interface SpeechLinkDeps {
     readonly socketUrl: (path: string, extra: Record<string, string>) => Promise<string | undefined>;
     readonly openSocket: (url: string) => WebSocket;
+    readonly status: typeof sandboxRpc.speech.status;
     readonly raw: typeof sandboxRaw;
     readonly pollMs: number;
     // The live socket's clock. Someone is speaking while it redials, so its first rung is short.
@@ -77,6 +79,7 @@ export interface SpeechLinkDeps {
 const DEFAULT_DEPS: SpeechLinkDeps = {
     socketUrl,
     openSocket: (url) => new WebSocket(url),
+    status: (...call) => sandboxRpc.speech.status(...call),
     raw: sandboxRaw,
     pollMs: 2500,
     timing: { retryMs: 250, maxRetryMs: 8000 },
@@ -256,7 +259,7 @@ const httpTransport = (lang: string, events: SpeechLinkEvents, deps: SpeechLinkD
         try {
             // allow(product-polling): the WAV transport hears no readiness, so the model's status is asked until it is loaded; ends with the press
             while (!signal.aborted && !ready) {
-                const status = await deps.raw(`GET /speech/status`, { query: { lang }, signal });
+                const status = await deps.status({ lang }, { signal });
                 if (signal.aborted) {
                     return;
                 }
@@ -477,6 +480,6 @@ export const openSpeechLink = (
 };
 
 /** Fetch and load the model for this language ahead of the press, where the daemon knows how; quietly nothing elsewhere. */
-export const prepareSpeech = (lang: string, ask: typeof sandboxRaw = sandboxRaw): Promise<SpeechStatus | undefined> =>
+export const prepareSpeech = (lang: string): Promise<SpeechStatus | undefined> =>
     // allow(silent-catch): Preparing ahead is only a head start; a refusal leaves the first press to load the model itself.
-    ask(`POST /speech/prepare`, { query: { lang } }).catch(() => undefined);
+    sandboxRpc.speech.prepare({ query: { lang } }).catch(() => undefined);

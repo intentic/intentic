@@ -263,7 +263,7 @@ const startablesIn = async (dir: string): Promise<string[]> => {
 const idFor = (name: string): string => `${name.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 40) || "app"}-${randomBytes(3).toString("hex")}`;
 
 // A program already on this machine started with these arguments is a command by another door, so it answers to the
-// same switches run_command does, reading the same command line (the contract's one table of what carries a program):
+// same switches run_command does, reading the same command line (the contract's catalogue says which tools carry one):
 // "Run destructive commands" for `rm -rf ~/x`, or a shell handed one, and "Manage sandboxes on this device" for
 // `ic sandbox restart work`.
 const assertAsCommand = (program: string, args: readonly string[], scopes: DeviceScopes): void => {

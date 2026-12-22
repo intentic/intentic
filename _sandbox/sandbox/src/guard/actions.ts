@@ -96,18 +96,15 @@ export interface OutboundSendInput {
     // (`message.send`).
     readonly provider: string;
     readonly type: string;
-    // The owner's guardrail for `outward.actions` on it, resolved by the caller (guard/outward-gate.ts outwardRule): the
+    // The owner's guardrail for `outward.actions` on it, resolved by the caller (guard/outbound-guard.ts outwardRule): the
     // item `<provider>.<type>`, then `<provider>.*`, then the use case and the posture, a stricter settings.json
     // `actionRules` key, and `outside.risky` in a turn that took in outside content.
     readonly rule: GuardrailRule;
 }
 
-// Consulted before a declared outward action runs: an extension's command in a turn, a request through the credential
-// gateway, an agent's message to a contact, or an action an extension's backend carries out with a card's credential
-// (the outward-action door). A hold is a queue or an ask: in a live turn a queued call answers at once and waits for the
-// owner as a need (guard/queue/queued-asks.ts), and an asked one raises its card and waits; where neither can go up it
-// becomes a refusal pointing at the approvals queue, or, at the backend's door, an approvals-queue item the extension
-// carries out once a person says yes.
+// Consulted at the outward-action door (capabilities/broker/outward-door.ts), for an action an extension's backend carries
+// out with a card's credential: a hold there is an approvals-queue item the extension carries out once a person says yes.
+// Every other outward action is asked about in its call's live turn (guard/outbound-guard.ts).
 export const outboundSend = defineGuardedAction<OutboundSendInput>({
     action: "outbound.send",
     decide: ({ provider, type, rule }) => {
@@ -145,81 +142,6 @@ export const commandRun = defineGuardedAction<CommandRunInput>({
         return hardRuleClasses(locus).has(commandClass)
             ? HOLD(`this command would ${COMMAND_CLASS_LABELS[commandClass]}, and nothing here undoes that`)
             : ALLOW(`the ${locus} hard rule does not cover ${commandClass}`);
-    },
-});
-
-export interface CredentialUseInput {
-    // Whether the owner gated this credential at all; false for most uses, so ALLOW is the common, cheap path.
-    readonly gated: boolean;
-    // Whether this conversation already holds a release for it, looked up by the caller and passed in as a fact.
-    readonly granted: boolean;
-    // Whether a card can be raised at all: there is a live conversation to draw it in.
-    readonly canPark: boolean;
-}
-
-// Consulted at every exit a credential can leave through. A hold asks a named approver, not whoever is looking, and
-// waits for them however long that takes, whoever started the turn; the only DENY is no conversation to ask in, never
-// a policy refusal. 2026-09-30: an unattended turn used to be denied here; rejected, a question nobody has answered
-// yet waits.
-export const credentialUse = defineGuardedAction<CredentialUseInput>({
-    action: "credential.use",
-    decide: ({ gated, granted, canPark }) => {
-        if (!gated) {
-            return ALLOW("no gate covers this credential");
-        }
-        if (granted) {
-            return ALLOW("this conversation already holds a release for it");
-        }
-        if (!canPark) {
-            return DENY("there is no live conversation to raise the release card in");
-        }
-        return HOLD("a named approver has to release this credential");
-    },
-});
-
-export interface SecretSendInput {
-    // Whether any secret this use spends has its host guard on; false for most, so ALLOW is the common, cheap path. A
-    // secret whose guard is off never reaches the rest of this table, whatever a judge said or could not say.
-    readonly guarded: boolean;
-    // What the use's own text says of where it goes, read by secrets/secret-destinations.ts: every host it names is on
-    // every list, one is not, or the text cannot say.
-    readonly destination: "inside" | "outside" | "unreadable";
-    // The owner's guardrail for `secrets.newHost` over the secrets this use sends off their lists, the strictest of them
-    // (secrets/gates/host-guard-gate.ts): allow reads every guard as off, ask is the card, queue a need for the owner with
-    // the call answered at once, never a refusal. A keyring's own list asks whatever the guardrails say. Weighed only off the list.
-    readonly rule: GuardrailRule;
-    // Whether a card can be raised at all: there is a live conversation to draw it in.
-    readonly canPark: boolean;
-}
-
-// Consulted where a secret's reference becomes its value. No judge in the input on purpose: the guard is the owner's
-// per-secret rule, not an opinion, so a judge that allowed the command, was switched off, or could not be reached changes
-// nothing here either way. On, nothing here allows because a judge was missing; off, nothing here asks because one was.
-// Past the list, the owner's guardrails decide; the only other DENY is no conversation to ask in: an unattended turn's
-// card waits for the owner like any other.
-export const secretSend = defineGuardedAction<SecretSendInput>({
-    action: "secret.send",
-    decide: ({ guarded, destination, rule, canPark }) => {
-        if (!guarded) {
-            return ALLOW("no secret this spends has its host guard on");
-        }
-        if (destination === "inside") {
-            return ALLOW("every host this names is on the secret's list");
-        }
-        const why =
-            destination === "outside"
-                ? "this sends a host-guarded secret to a host off its list"
-                : "where this sends a host-guarded secret cannot be read from it";
-        if (rule === "allow") {
-            return ALLOW(`${why}, and the owner's guardrails let it go`);
-        }
-        if (rule === "never") {
-            return DENY(`${why}, and the owner's guardrails refuse that`);
-        }
-        if (!canPark) {
-            return DENY(`${why}, and there is no live conversation to ask in`);
-        }
-        return HOLD(rule === "queue" ? `${why}, so it is queued for a person` : `${why}, so a person has to approve it`);
     },
 });
 

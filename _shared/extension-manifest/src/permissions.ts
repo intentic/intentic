@@ -109,6 +109,10 @@ export const EXTENSION_OWN_ROUTES: readonly string[] = [
     "POST /extension/jobs/*",
     // (2026-11-26) A row in the sandbox's activity feed, written as the extension's own.
     "POST /extension/activity",
+    // (2026-12-21) An agent on a problem it found, and its word that the problems owed one moved, each refused by the door
+    // unless `permissions.daemon` holds `POST /agent`.
+    "POST /extension/problems/attempts",
+    "POST /extension/problems/owed",
     // (2026-11-27) Hosted sleep: its own `wakes` routes' URLs, what this boot follows, and the before-sleep watch.
     "POST /extension/sleep/wake-url",
     "GET /extension/sleep/boot",

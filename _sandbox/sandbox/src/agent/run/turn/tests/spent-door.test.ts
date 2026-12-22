@@ -71,8 +71,4 @@ describe(`the door a sandbox-started turn passes`, () => {
     it(`lets it through when the spent allowance names no reopening`, async () => {
         await expect(spentDoor(claude(fiveHour(100), refusedUntil()), { ...turn, resume: `restart` }, NOW)).resolves.toBeUndefined();
     });
-
-    it(`holds nothing that is not a conversation's`, async () => {
-        await expect(spentDoor(claude(fiveHour(100, IN_AN_HOUR), refusedUntil(IN_AN_HOUR)), { agent: `claude`, resume: `restart` }, NOW)).resolves.toBeUndefined();
-    });
 });

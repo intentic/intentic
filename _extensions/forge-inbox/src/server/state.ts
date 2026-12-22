@@ -17,7 +17,7 @@ export const StateSchema = z.object({
     seen: z.record(z.string(), z.number()).default({}),
     // The head commit a pull request's checks were last heard failing on, so a wake fires once per failing head.
     failing: z.record(z.string(), z.string()).default({}),
-    // The conversation an automation's wake on an item opened (wake.ts): its agent, when no press started one.
+    // The conversation an automation's wake on an item opened (service.ts): its agent, when no press started one.
     woken: z.record(z.string(), z.string()).default({}),
     // Items closed from here, as they stood, with when (ms).
     closed: z.record(z.string(), ItemSchema).default({}),

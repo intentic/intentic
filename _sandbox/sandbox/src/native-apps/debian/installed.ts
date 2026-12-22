@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { AppMark, AppOpens, InstalledApp } from "@intentic/sandbox-contract/schemas/native-apps";
 import { APP_KEY_PATTERN, SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
-import type { DesktopEntry } from "../../desktop/desktop-entries.js";
+import type { DesktopEntry } from "@intentic/desktop-automation/desktop-entries";
 import { opt } from "../../opt.js";
 import type { CatalogApp } from "./linux-catalog.js";
 import type { PackageFacts, ProcessInfo } from "./system.js";

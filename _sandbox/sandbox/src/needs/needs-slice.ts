@@ -1,11 +1,17 @@
 import { askedAudience, OPERATORS } from "../push/push-audience.js";
+import { gateYeses, type GateYeses, ledgerOf } from "../approvals/approval-decisions.js";
+import { opt } from "../opt.js";
 import { childActor } from "../auth/principal.js";
 import { existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
-import { grantSite } from "@intentic/sandbox-contract/schemas/needs";
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { REQUEST_FIELDS } from "@intentic/sandbox-contract/events/transcript";
+import { gateCardOf, settledCardFrames } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
+import { grantSite, isOpenNeed, type Need } from "@intentic/sandbox-contract/schemas/needs";
+import { isGateNeed } from "@intentic/sandbox-contract/schemas/queued-need";
 import type { Logger } from "pino";
 import { capabilityCtx } from "../capabilities/capability.js";
 import { contributionEnv, contributionFor, contributionRegistry, contributionSecretFields } from "../capabilities/contributions.js";
@@ -24,7 +30,7 @@ import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { versionedRepoWrite } from "../seams/config-commits/settings-versions.js";
 import { deliverWake } from "../seams/wake-delivery.js";
 import { oweToListenerChannel } from "../extensions/listener/listener-outbox.js";
-import { needRaised, needResolved } from "../push/notifications.js";
+import { awaitingResolved, needRaised, needResolved } from "../push/notifications.js";
 import { defineSlice } from "../seams/slice.js";
 import { capabilityNeed } from "./kinds/capability-need.js";
 import { automationNeed } from "./kinds/automation-need.js";
@@ -56,10 +62,11 @@ import { startGuard } from "../secrets/guards/host-guards.js";
 import { noteStored } from "../secrets/notes/note-stored.js";
 import { needChannelOf, needChannelText } from "./need-channel.js";
 import { strangersOf } from "../automations/fire/wake-source.js";
+import type { NeedKinds } from "./need-kinds.js";
 import { createNeeds, type Needs, type NeedsDeps } from "./needs.js";
-import { queuedNeed, queuedNeedsOver } from "./queued/queued-need.js";
-import { queuedAnswered } from "./queued/queued-calls.js";
-import type { QueuedNeeds } from "../guard/queue/queued-asks.js";
+import { gateNeedsOver, queuedNeed } from "./queued/queued-need.js";
+import { askAnswered, standingOver } from "../conversations/asks/ask-calls.js";
+import type { GateNeeds } from "../guard/queue/queued-asks.js";
 import { fileNeedsStore, needsDocument } from "./needs-store.js";
 import { guardrailsNeedSeams } from "./unasked.js";
 
@@ -75,12 +82,13 @@ const POWER_REFRESH_MS = 8_000;
 
 export interface NeedsSlice {
     readonly needs: Needs;
-    // The needs as the gates that queue read and write them (guard/queue/queued-asks.ts), over the same store.
-    readonly queuedNeeds: QueuedNeeds;
+    // The needs as the gates that ask a person read and write them (guard/queue/queued-asks.ts), over the same store.
+    readonly gateNeeds: GateNeeds;
 }
 
 interface NeedsSliceDeps {
     readonly workspaceRoot: string;
+    readonly historyRoot: string;
     readonly logger: Logger;
     readonly whole: () => Services;
 }
@@ -130,7 +138,7 @@ const mainTreeFiles = (workspaceRoot: string, whole: NeedsSliceDeps["whole"]): I
         write: async (file, text, subject) => {
             const at = await within(file);
             const { repo, path } = repoOfFile(workspaceRoot, file);
-            return (await versionedRepoWrite(whole(), repo, [path], subject, () => writeFile(at, text))).committed;
+            return versionedRepoWrite(whole(), repo, path, subject, () => writeFile(at, text));
         },
         // The root itself is no path inside it (resolveWithin), so it is named here.
         folder: async (file) => {
@@ -202,14 +210,54 @@ const wslMemoryNeedOf = (whole: NeedsSliceDeps["whole"]) =>
         refresh: (device) => whole().hostHub.refresh(device, POWER_REFRESH_MS),
     });
 
-// A queued call's need over the gates' own records, and the bound owner a payment waits on (only where people sign in:
-// a loopback daemon's one person answers).
-const queuedNeedOf = (whole: NeedsSliceDeps["whole"], logger: NeedsSliceDeps["logger"]) =>
-    queuedNeed({
-        answered: (subject, answer, why, conversationId) => queuedAnswered(whole(), subject, answer, why, conversationId),
+// A gate's need over the gates' own records, and the bound owner a payment waits on (only where people sign in: a loopback
+// daemon's one person answers).
+const gateNeedsOf = (whole: NeedsSliceDeps["whole"], logger: NeedsSliceDeps["logger"], yeses: GateYeses): Pick<NeedKinds, "queued" | "asked"> => {
+    const handler = queuedNeed({
+        yeses,
+        answered: (need, outcome) => askAnswered(whole(), need, outcome),
         ownerEmail: async () => (whole().auth === undefined ? undefined : await whole().ownerEmail()),
         logger,
     });
+    return { queued: handler, asked: handler };
+};
+
+// A frame raised outside the turn's own pump, for its run and, by hand, its actor.
+const pushFrame =
+    (whole: NeedsSliceDeps["whole"]) =>
+    (conversationId: string, frame: AgentEvent): void => {
+        liveRunOf(whole().conversations, conversationId)?.push(frame);
+        void whole().conversations.send(conversationId, { kind: "frame", frame });
+    };
+
+// Draws a need in its conversation's live turn: a gate's ask as its card, once per run, so a turn that finds it open again
+// shows it too; any other as itself.
+const drawNeed =
+    (whole: NeedsSliceDeps["whole"]) =>
+    (need: Need): void => {
+        const card = gateCardOf(need);
+        const rows = liveRunOf(whole().conversations, need.conversationId)?.rows ?? [];
+        if (card === undefined || !rows.some((row) => REQUEST_FIELDS.some((field) => row[field]?.requestId === need.id))) {
+            pushFrame(whole)(need.conversationId, card ?? { kind: "need", need });
+        }
+    };
+
+// A need stopped waiting, however: its ask's card settles, whoever waits on the conversation's cards is told as of any other
+// (domain event `card.settled`), and its lock-screen ask is replaced on the devices it showed on (push.ts `withdraw`).
+const needSettled =
+    (whole: NeedsSliceDeps["whole"]): NeedsDeps["settled"] =>
+    (need) => {
+        const { id: requestId, conversationId } = need;
+        if (gateCardOf(need) === undefined) {
+            void whole().pushSender.withdraw(needResolved(need));
+            return;
+        }
+        for (const frame of settledCardFrames(need)) {
+            pushFrame(whole)(conversationId, frame);
+        }
+        whole().events.publish("card.settled", { conversationId, requestId });
+        void whole().pushSender.withdraw(awaitingResolved(conversationId, `awaiting-${requestId}`));
+    };
 
 // A raised need's push, to the people the conversation's asks wait on (push/push-audience.ts), and its words in the
 // channel the conversation came from, where its person may be the only place it reaches them.
@@ -217,10 +265,18 @@ const queuedNeedOf = (whole: NeedsSliceDeps["whole"], logger: NeedsSliceDeps["lo
 // (kinds/host-power-need.ts `mayAnswer`): it goes to the sandbox's operators, never to the conversation's other people,
 // and never into the channel it came from, where nobody could act on it. (2026-11-26) A wsl-memory card is the same: the
 // owner's PC, a maintainer's answer.
+// A gate's ask is told as the card it is drawn as, as every card a turn raises is (push/awaiting-detail.ts).
 const notifyNeed =
     (whole: NeedsSliceDeps["whole"], logger: NeedsSliceDeps["logger"]): NeedsDeps["notify"] =>
     (need) => {
         const services = whole();
+        const card = gateCardOf(need);
+        if (card !== undefined) {
+            const { conversationId, subject } = need;
+            const insist = subject.kind === "asked" ? subject.insist : undefined;
+            services.events.publish("turn.awaiting", { conversationId, awaiting: card.kind, requestId: need.id, ...opt("insist", insist) });
+            return;
+        }
         const entry = services.agents.entry(need.conversationId);
         const raised = needRaised(need, entry?.social.title?.text);
         if (need.subject.kind === "host-power" || need.subject.kind === "wsl-memory") {
@@ -238,12 +294,6 @@ const notifyNeed =
             logger.warn({ err: error, conversationId: need.conversationId, provider: origin?.provider }, "needs: the ask could not be journalled for its channel"),
         );
     };
-
-// A settled need's lock-screen ask is replaced on the devices it showed on (push.ts `withdraw`).
-const withdrawNeedPush =
-    (whole: NeedsSliceDeps["whole"]): NeedsDeps["withdrawNotification"] =>
-    (need) =>
-        void whole().pushSender.withdraw(needResolved(need));
 
 // Whether any of the person's browsers allows `site`, by the facts the hub holds (a sleeping one answers what it said
 // last). `fresh` asks each one again first, each within the site-check timeout.
@@ -303,11 +353,12 @@ const worldChangesOf =
         };
     };
 
-const createNeedsSlice = ({ workspaceRoot, logger, whole }: NeedsSliceDeps): NeedsSlice => {
+const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSliceDeps): NeedsSlice => {
     const capabilities = (): Promise<readonly Capability[]> => whole().capabilities.list();
     const secret = secretNeedOf(whole);
     const sites = passSiteChecks(whole);
     const store = fileNeedsStore(join(workspaceRoot, needsDocument.path));
+    const yeses = gateYeses(ledgerOf(historyRoot));
     const needs = createNeeds({
         store,
         kinds: {
@@ -373,21 +424,18 @@ const createNeedsSlice = ({ workspaceRoot, logger, whole }: NeedsSliceDeps): Nee
                 grantFor: (ref) => whole().stackGrants.forStack(ref),
                 grant: (ref, secrets, by) => whole().stackGrants.add(ref, secrets, by),
             }),
-            queued: queuedNeedOf(whole, logger),
+            ...gateNeedsOf(whole, logger, yeses),
         },
         logger,
         raisingConversation: (named) => liveRequestRun(whole().conversations)(named)?.conversationId,
         standingOf: (conversationId) => turnStandingOf(whole().conversations, conversationId),
         isLive: (conversationId) => liveRunOf(whole().conversations, conversationId) !== undefined,
-        draw: (conversationId, need) => {
-            const frame = { kind: "need" as const, need };
-            liveRunOf(whole().conversations, conversationId)?.push(frame);
-            // Frames raised outside the turn's own pump reach its actor by hand, as every card raised this way does.
-            void whole().conversations.send(conversationId, { kind: "frame", frame });
-        },
+        draw: drawNeed(whole),
         show: (conversationId, shown) => void whole().conversations.send(conversationId, { kind: "needs-shown", needs: shown }),
         notify: notifyNeed(whole, logger),
-        withdrawNotification: withdrawNeedPush(whole),
+        settled: needSettled(whole),
+        // compat(state<1.468.0): the calls the guardrails queued there, pinned as they are found.
+        adopt: () => yeses.adopt(async () => (await store.all()).filter(isGateNeed).filter(isOpenNeed)),
         steer: async (conversationId, prompt) => (await whole().turns.steer(conversationId, { text: prompt, voice: "sandbox" })) === true,
         wake: async (conversationId, prompt) => {
             const services = whole();
@@ -412,10 +460,10 @@ const createNeedsSlice = ({ workspaceRoot, logger, whole }: NeedsSliceDeps): Nee
         beginCheckPass: sites.begin,
         subscribeWorldChanges: worldChangesOf(whole, logger),
     });
-    return { needs, queuedNeeds: queuedNeedsOver(store, needs) };
+    return { needs, gateNeeds: gateNeedsOver({ store, needs, yeses, standing: standingOver(whole), push: pushFrame(whole), draw: drawNeed(whole) }) };
 };
 
 export const needsSlice = defineSlice<NeedsSlice>({
-    build: ({ workspace, logger, whole }: Pick<CompositionCore, "workspace" | "logger" | "whole">) =>
-        createNeedsSlice({ workspaceRoot: workspace.root, logger, whole }),
+    build: ({ config, workspace, logger, whole }: Pick<CompositionCore, "config" | "workspace" | "logger" | "whole">) =>
+        createNeedsSlice({ workspaceRoot: workspace.root, historyRoot: config.historyRoot, logger, whole }),
 });

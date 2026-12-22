@@ -1,6 +1,6 @@
 import { pictureRect, viewportCoords } from "./viewportCoords";
 
-// The remote viewport both screencast surfaces map onto (screencast.ts VIEW_WIDTH/VIEW_HEIGHT): 8:5.
+// A remote viewport, 8:5.
 const WIDTH = 1280;
 const HEIGHT = 800;
 

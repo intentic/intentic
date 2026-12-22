@@ -4,7 +4,6 @@ import { createCredentialGrants } from "../../../../secrets/credential-grants.js
 import { ACCOUNTS_ALL, REACH_ALL } from "../../../../secrets/credential-reach.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
@@ -20,6 +19,7 @@ import { SETUP_NOTICE_HEADER, STALE_NOTICE_HEADER, workspaceSetup } from "../../
 import { LANDING_CHECKS_NOTE } from "../../../prompt/checks-note.js";
 import { declareAdoptedChecks } from "../../../../rules/repo-checks.testing.js";
 import type { AgentRequest } from "../../../providers/agent-request.js";
+import type { ConversationTurn } from "../../../../seams/turn-starter.js";
 import { composeWirePrompt, sharedTreeNote } from "../../../prompt/turn-preamble.js";
 import type { TurnContext } from "../../../providers/adapter.js";
 import { planTurn } from "../turn-plan.js";
@@ -95,6 +95,7 @@ const servicesIn = (root: string, overrides: Partial<Services> = {}): Services =
         accountReach: async () => ACCOUNTS_ALL,
         toolCeiling: async () => undefined,
         // Where planning records what the turn reaches (turn-standing.ts), for the needs door to read.
+        agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         conversations: memoryFleet().conversations,
         // No conversation-level grants: what a conversation nobody has widened reads.
         conversationGrants: unstubbed<Services["conversationGrants"]>("conversationGrants", { of: async () => undefined }),
@@ -134,7 +135,7 @@ const servicesIn = (root: string, overrides: Partial<Services> = {}): Services =
 
 // What the model actually reads: the plan's notes serialized in front of the prompt, via the same function dispatch
 // uses (composeWirePrompt).
-const promptOf = async (services: Services, agentTurn: AgentTurn, turnContext: TurnContext): Promise<string> => {
+const promptOf = async (services: Services, agentTurn: ConversationTurn, turnContext: TurnContext): Promise<string> => {
     const plan = await planTurn(services, agentTurn, turnContext);
     expect(plan).toMatchObject({ ok: true });
     const request = (plan as { request: AgentRequest }).request;
@@ -153,7 +154,7 @@ test("a Claude turn gets the readiness tools instead of the paragraph, however f
         async *agent() {},
     });
 
-    const plan = await planTurn(services, { prompt: "do the thing" } as AgentTurn, contextIn(root));
+    const plan = await planTurn(services, { prompt: "do the thing", conversationId: "conv-planned" }, contextIn(root));
     expect(plan).toMatchObject({ ok: true });
     const request = (plan as { request: AgentRequest }).request;
 
@@ -179,7 +180,7 @@ test("a role whose access allows no file reads does not get the diagnostic tools
         toolCeiling: async (_conversation, _people, _services, role) => (role?.id === "reader" ? { files: "none", shell: false } : undefined),
     });
 
-    const plan = await planTurn(services, { prompt: "do the thing", actsAs: "reader" } as AgentTurn, contextIn(root));
+    const plan = await planTurn(services, { prompt: "do the thing", actsAs: "reader", conversationId: "conv-planned" }, contextIn(root));
     expect(plan).toMatchObject({ ok: true });
     expect((plan as { request: AgentRequest }).request.tools.sdkServers?.["diagnostics"]).toBeUndefined();
 });
@@ -199,7 +200,7 @@ test("a role starting in a nested folder is told the workspace's rules and that 
         }),
     });
 
-    const plan = await planTurn(services, { prompt: "do the thing", actsAs: "shopkeeper" } as AgentTurn, contextIn(root));
+    const plan = await planTurn(services, { prompt: "do the thing", actsAs: "shopkeeper", conversationId: "conv-planned" }, contextIn(root));
     expect(plan).toMatchObject({ ok: true });
     const request = (plan as { request: AgentRequest }).request;
 
@@ -217,7 +218,7 @@ test("a native Codex turn is told the tree's dependencies are missing, exactly a
         }),
     });
 
-    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex" } as AgentTurn, contextIn(root));
+    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex", conversationId: "conv-planned" }, contextIn(root));
 
     expect(prompt).toContain(SETUP_NOTICE_HEADER);
     // A main-tree turn whose role may install is told what its own install would do, not sent to the owner.
@@ -241,7 +242,7 @@ test("a resumed native session is not charged the same dependency paragraph on e
         agents: unstubbed<Services["agents"]>("agents", { entry: () => conversationAfter(2) }),
     });
     const resumed = contextIn(root);
-    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex", conversationId: "c-resumed" } as AgentTurn, {
+    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex", conversationId: "c-resumed" }, {
         ...resumed,
         base: { ...resumed.base, spec: { ...resumed.base.spec, sessionId: "codex-session-1" } },
     });
@@ -259,7 +260,7 @@ test("a native Grok turn hears it too: the note belongs to the tree, not to the 
         }),
     });
 
-    const prompt = await promptOf(services, { prompt: "do the thing", agent: "grok" } as AgentTurn, contextIn(root));
+    const prompt = await promptOf(services, { prompt: "do the thing", agent: "grok", conversationId: "conv-planned" }, contextIn(root));
 
     expect(prompt).toContain(SETUP_NOTICE_HEADER);
 });
@@ -276,7 +277,7 @@ test("an installed tree earns no notice, so an opening turn is the user's messag
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => settings }),
     });
 
-    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex" } as AgentTurn, contextIn(root));
+    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex", conversationId: "conv-planned" }, contextIn(root));
 
     // Where its files live and what runs after the work lands are every opening message's to hear; nothing about the
     // tree's dependencies joins them.
@@ -293,7 +294,7 @@ test("an opening turn in a workspace whose repositories declare no end-of-turn c
     });
 
     // SAFETY: promptOf reads only the prompt and the agent of a turn, the two fields given here.
-    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex" } as AgentTurn, contextIn(root));
+    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex", conversationId: "conv-planned" }, contextIn(root));
 
     expect(prompt).toBe(composeWirePrompt([sharedTreeNote(root)], "do the thing"));
 });
@@ -309,7 +310,7 @@ test("an isolated turn is not told its dependencies are missing just because the
         }),
     });
 
-    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex" } as AgentTurn, contextIn(main, await daemonSideWorktree()));
+    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex", conversationId: "conv-planned" }, contextIn(main, await daemonSideWorktree()));
 
     // Neither fires here: the worktree read daemon-side has the marker, so at most STALE applies, never
     // never-installed.

@@ -37,8 +37,13 @@ export type MachineIdentity = z.infer<typeof MachineIdentitySchema>;
 // this the route took no body and the id was learned only at the agent's first connect, which left a freshly paired
 // computer as two machine cards until then. An agent older than it sends none, and the daemon reads one it cannot parse
 // as none. Kept here rather than beside the answer (peer-enrollment.ts), which the browser extension bundles.
-export const PeerEnrollmentRequestSchema = MachineIdentitySchema;
-export type PeerEnrollmentRequest = MachineIdentity;
+// (2026-12-21) `key` asks for this sandbox's files as well, which was a second enrollment through a door of its own (POST
+// /system/authorized-key): granted when the pairing is good for them, and answered in HostEnrollmentAnswerSchema.
+export const PeerEnrollmentRequestSchema = MachineIdentitySchema.extend({
+    // One authorized_keys line; its comment names the computer while it has no card of its own.
+    key: z.string().optional(),
+});
+export type PeerEnrollmentRequest = z.infer<typeof PeerEnrollmentRequestSchema>;
 
 // How many skipped lines an agent sends in its upkeep summary at most; the counts cover the rest.
 export const UPKEEP_SKIPPED_SHOWN = 10;
@@ -212,7 +217,7 @@ export type HostMemory = z.infer<typeof HostMemorySchema>;
    Windows' own record of such events (the event log: a GPU timeout or reset, a bluescreen, an unexpected power-off) and
    answers each heartbeat with those of the last day; the daemon keeps every one it has not seen, names them where it
    explains a restart, and pauses GPU work after a GPU reset that came while it was using the GPU, until the owner
-   resumes it (`gpu.pausedFor` in settings). */
+   resumes it (the daemon's hosts/gpu/gpu-pause.ts). */
 export const HostCrashEventSchema = z.object({
     // Stable across heartbeats, so the daemon keeps each once: the log and its record id (`System:48213`), or a WER
     // report's own id (`WER:<guid>`), since Windows logs a queued report again every few minutes.
@@ -361,6 +366,9 @@ export const DeviceFeatureSchema = z.enum([
     // package manager (schemas/device-apps.ts), for the Apps view's dock and Get apps. Advertised where the agent reads
     // them: Windows, Linux and macOS.
     "apps",
+    // (2026-12-21) The ic the agent drives says what it does as events (`INTENTIC_EVENTS`, _hosts/ic/ic-client), so a
+    // flow's lines carry an `event` beside their text. Nothing waits on it: an older ic's lines are read as text.
+    "events",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";

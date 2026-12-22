@@ -15,7 +15,7 @@ import { vuePackageOf } from "./vue-project.js";
 //   lsp diag <file...> print diagnostics for the given files (`diagnostics` is the same verb)
 //   lsp diag --changed  the same for every file changed since the branch left main, untracked ones included
 //   lsp diag --from <package dir> <file...>  files of other packages, checked through that Vue package's own files
-//                       that import them (the end-of-turn check's dependents, _tools/scripts/verify/reach-typecheck.mjs)
+//                       that import them
 //   lsp --help | -h | help the usage, exit 0
 // A file of a Vue package (one whose typecheck is vue-tsc) is checked by that package's own vue-tsc over the files the
 // change touches and their direct importers (vue-diag.ts); every other file by the native compiler, over its project.

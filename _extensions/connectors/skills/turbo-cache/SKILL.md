@@ -16,11 +16,7 @@ TURBO_API="$TURBO_CACHE_URL" TURBO_TOKEN="$TURBO_CACHE_TOKEN" TURBO_TEAM="${TURB
 ```
 
 - Reads replay anything CI cached for the same inputs: a typecheck or build of an untouched package is a hit.
-- Writes are task logs only. A cache server like the intentic repo's `_tools/turbo-cache` refuses an entry holding a
-  build output with a 403, which turbo prints as a warning, and that is expected: the build's result is still yours.
+- Writes are task logs only. A cache server may refuse an entry holding a build output with a 403,
+  which turbo prints as a warning, and that is expected: the build's result is still yours.
 - Is the cache up? `curl -s -H "Authorization: Bearer $TURBO_CACHE_TOKEN" "$TURBO_CACHE_URL/v8/artifacts/status"`
   answers `{"status":"enabled"}`.
-
-In the intentic repository, `node _tools/turbo-cache/warm.mjs` sends a checkout's typecheck passes to the cache for
-CI's import step to replay. It is no longer run at every turn's end (taken out of `.intentic/checks.json` on 2026-12-15,
-since each Stop would wait up to 90 s on it); run it by hand after a typecheck you want CI to reuse.

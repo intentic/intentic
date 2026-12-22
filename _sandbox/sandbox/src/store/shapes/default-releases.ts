@@ -1,9 +1,10 @@
 import type { JsonValue } from "@intentic/base/json";
+import { sameJson } from "@intentic/sandbox-contract/documents";
 import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import { z } from "zod";
 import type { Conversion } from "../evolution/conversions.js";
 import { type DocumentSpec, documentKey } from "../evolution/documents.js";
-import { type AbsentKeys, absentKeys, canonical, sameValue } from "./absent-keys.js";
+import { type AbsentKeys, absentKeys, canonical } from "../evolution/absent-keys.js";
 import { isRelease, type Release, UNRELEASED } from "./shape-releases.js";
 
 // The defaults record (state-defaults.json, written beside state-shapes.json by `write-state-shapes.ts --freeze`): for
@@ -34,7 +35,7 @@ export type Defaults = Record<string, Record<string, FrozenDefault[]>>;
 
 const settled = (list: readonly FrozenDefault[]): FrozenDefault | undefined => list.findLast((entry) => entry.since !== UNRELEASED);
 
-const sameEntry = (a: FrozenDefault | undefined, b: FrozenDefault): boolean => a !== undefined && sameValue(a.value, b.value);
+const sameEntry = (a: FrozenDefault | undefined, b: FrozenDefault): boolean => a !== undefined && sameJson(a.value, b.value);
 
 const entryOf = (value: JsonValue | undefined, since: string): FrozenDefault => (value === undefined ? { since } : { value: canonical(value), since });
 
@@ -73,7 +74,7 @@ const stamped = (
 const withCurrent = (list: readonly FrozenDefault[], value: JsonValue | undefined, seedDay: string | undefined): FrozenDefault[] => {
     const shipped = list.filter((entry) => entry.since !== UNRELEASED);
     const newest = shipped.at(-1);
-    if (newest === undefined ? value === undefined : sameValue(newest.value, value)) {
+    if (newest === undefined ? value === undefined : sameJson(newest.value, value)) {
         return shipped;
     }
     return [...shipped, entryOf(value, newest === undefined ? (seedDay ?? UNRELEASED) : UNRELEASED)];
@@ -159,18 +160,20 @@ export interface UnpinnedDefault {
 
 // Every key whose value moved from its newest released one with no conversion keeping the old value: a key no longer in
 // the schema is the shape checks' (a `drop` or a `rename`), and one that never had a released value has nothing to keep.
+// A document of choices (DocumentSpec `sparse`) is no part of this: what its file leaves out is what nobody chose, which
+// a new default is meant to reach.
 export const unpinnedDefaults = (documents: readonly DocumentSpec[], record: Defaults): UnpinnedDefault[] =>
     documents.flatMap((spec) => {
         const keys = absentKeys(spec);
         const lists = record[documentKey(spec)];
-        if (keys === undefined || lists === undefined) {
+        if (spec.sparse || keys === undefined || lists === undefined) {
             return [];
         }
         const named = new Set(spec.history.flatMap(namedKeys));
         return Object.entries(lists).flatMap(([key, list]) => {
             const released = settled(list);
             const now = keys[key];
-            if (released?.value === undefined || !Object.hasOwn(keys, key) || sameValue(released.value, now) || named.has(key)) {
+            if (released?.value === undefined || !Object.hasOwn(keys, key) || sameJson(released.value, now) || named.has(key)) {
                 return [];
             }
             return [{ document: documentKey(spec), key, was: released.value, since: released.since, now }];

@@ -61,7 +61,7 @@ const make = async (services: Services, envelope: ConnectionEnvelope, before: Hu
     const held = await services.capabilities.list();
     const id = before?.type === "card" ? before.id : freeCardId(item.id, item.kind, new Set(held.map((capability) => capability.id)));
     const entry = CapabilitySchema.parse({ id, kind: item.kind, config: item.config });
-    for await (const frame of applyAndStore(services, capabilityCtx(services), entry, `connection ${id} from your computer`)) {
+    for await (const frame of applyAndStore(services, capabilityCtx(services), entry)) {
         void frame;
     }
     await convergeAfterConnectionChange(services, entry.kind);
@@ -75,7 +75,7 @@ const unmake = async (services: Services, target: HubTarget): Promise<void> => {
     }
     const capability = await services.capabilities.get(target.id);
     if (capability !== undefined) {
-        await uninstallConnection(services, capabilityCtx(services), capability, `removed connection ${target.id}, no longer shared from your computer`);
+        await uninstallConnection(services, capabilityCtx(services), capability);
     }
 };
 

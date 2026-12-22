@@ -2,8 +2,9 @@ import { lstat, readFile, rename } from "node:fs/promises";
 import { basename } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { queueOnFile, writeFileAtomic } from "@intentic/base/fs";
-import { type DocumentParse, type DocumentRead, readDocument } from "@intentic/sandbox-contract/documents";
+import { type DocumentParse, type DocumentRead, isJsonObject, type JsonObject, readDocument, withoutDefaults } from "@intentic/sandbox-contract/documents";
 import { CHECK_SETTLES } from "./evolution/conversions.js";
+import { announcing } from "./evolution/document-writes.js";
 import type { DocumentSpec } from "./evolution/documents.js";
 import { type ManifestProblem, recordManifestProblems } from "./manifest/manifest-problems.js";
 import { type ManifestEdit, registerManifestEditor } from "./manifest/manifest-repair.js";
@@ -23,6 +24,8 @@ import { deepFreeze, heldAfterWrite, type MemoCell, readThrough } from "./memo/f
 // - downgrades: an update over content this build could not read sets it aside first (`<name>.corrupt`), or refuses
 //   outright when the file is one the owner maintains (`onUnreadable`) or a newer build has run this workspace
 // - silence: every read reports its outcome to the manifest-problems registry, so a clean read clears a prior complaint
+// - choices: a document of choices (`defaults`) is written without the keys that say what leaving them out says
+// - consequences: a write to a document the workspace's git tracks is announced (evolution/document-writes.ts)
 // - memo: a handle holds what its file last read as while the file provably has not changed (memo/file-memo.ts), so an
 //   unchanged file is read, converted and parsed once; its own writes refill it. What a read or an update is handed is
 //   that held value, frozen: a reader that wants to change it builds a new one, as `update` already requires
@@ -63,11 +66,14 @@ export interface JsonFileOptions<T> {
     readonly onUnreadable?: "setAside" | "refuse";
     // The document this file holds, whose conversions run over the raw JSON before `parse`.
     readonly document?: DocumentSpec;
+    // For a document of choices (DocumentSpec `sparse`): what each key left out of the file reads as. A write leaves out
+    // every key that says the same.
+    readonly defaults?: JsonObject | undefined;
     readonly atRestPurpose?: string;
 }
 
 // What `jsonEntries` needs instead of a whole-file parse: how to read one entry, undefined for one this build cannot.
-export interface JsonEntriesOptions<E> extends Omit<JsonFileOptions<E[]>, "parse" | "fallback"> {
+export interface JsonEntriesOptions<E> extends Omit<JsonFileOptions<E[]>, "parse" | "fallback" | "defaults"> {
     readonly entry: (raw: unknown, report: Report) => E | undefined;
     // The keys that name an entry, for pairing a rebuilt entry with the one it replaces; `id` unless the entries use
     // another (a workflow run's `runId`).
@@ -115,6 +121,7 @@ interface Store<T> {
     readonly mode: number | undefined;
     readonly onUnreadable: "setAside" | "refuse";
     readonly document: DocumentSpec | undefined;
+    readonly defaults: JsonObject | undefined;
     readonly strict: boolean;
     readonly atRestPurpose: string | undefined;
 }
@@ -155,7 +162,7 @@ const ioUnreadable = <T>(reason: string): Reading<T> => {
 };
 
 const openJsonFile = <T>(path: string, store: Store<T>): JsonFile<T> => {
-    const { fallback, mode, onUnreadable, atRestPurpose } = store;
+    const { fallback, mode, onUnreadable, document, defaults, atRestPurpose } = store;
     const interpret = interpreter(path, store);
     // The last reading and the file identity it was made at; reads skip the file while it stands (memo/file-memo.ts).
     const cell: MemoCell<Reading<T>> = { memo: undefined };
@@ -182,10 +189,10 @@ const openJsonFile = <T>(path: string, store: Store<T>): JsonFile<T> => {
             : { state: { value: fallback(), unreadable: true, detail: reading.unreadable } };
     };
 
-    // Writes the file whole and holds what it wrote as the memo, so the next read parses nothing it did not have to.
+    // Writes the file and holds what it wrote as the memo, so the next read parses nothing it did not have to.
     const write = async (value: JsonValueOf): Promise<void> => {
         cell.memo = undefined;
-        const bytes = await jsonBytes(value, atRestPurpose);
+        const bytes = await jsonBytes(defaults !== undefined && isJsonObject(value) ? withoutDefaults(value, defaults) : value, atRestPurpose);
         await writeFileAtomic(path, bytes, mode, { durable: onUnreadable === "refuse" });
         await heldAfterWrite(cell, path, bytes, interpret);
     };
@@ -213,7 +220,7 @@ const openJsonFile = <T>(path: string, store: Store<T>): JsonFile<T> => {
                 return false;
             }
             // As durable as `update` writes the same file: a repair is no reason to risk an owner's file.
-            await writeJsonFile(path, updated, mode, onUnreadable === "refuse", atRestPurpose);
+            await announcing(document, path, () => writeJsonFile(path, updated, mode, onUnreadable === "refuse", atRestPurpose));
             cell.memo = undefined;
             return true;
         });
@@ -231,32 +238,31 @@ const openJsonFile = <T>(path: string, store: Store<T>): JsonFile<T> => {
                 if (updated === state.value) {
                     return updated;
                 }
-                if (carry !== undefined) {
-                    await write(carry(updated));
-                    return updated;
-                }
                 // Content this build could not read is never overwritten: refused, or set aside where a later
                 // roll-forward or a hand can recover it. A newer build's file is always refused, since setting it aside
                 // would hand the owner a reset the moment they roll forward again.
-                if (state.unreadable) {
-                    if (onUnreadable === "refuse" || newerBuildRan()) {
-                        throw new ManifestUnreadableError(path, newerBuildRan() ? `${state.detail}; a newer intentic wrote it` : state.detail);
-                    }
-                    await rename(path, await asideOf(path)).catch(undefinedIfMissing);
+                if (state.unreadable && (onUnreadable === "refuse" || newerBuildRan())) {
+                    throw new ManifestUnreadableError(path, newerBuildRan() ? `${state.detail}; a newer intentic wrote it` : state.detail);
                 }
-                await write(updated);
-                return updated;
+                return announcing(document, path, async () => {
+                    if (state.unreadable) {
+                        await rename(path, await asideOf(path)).catch(undefinedIfMissing);
+                    }
+                    await write(carry === undefined ? updated : carry(updated));
+                    return updated;
+                });
             }),
     };
 };
 
-export const jsonFile = <T>(path: string, { parse, fallback, mode, onUnreadable = "setAside", document, atRestPurpose }: JsonFileOptions<T>): JsonFile<T> =>
+export const jsonFile = <T>(path: string, { parse, fallback, mode, onUnreadable = "setAside", document, defaults, atRestPurpose }: JsonFileOptions<T>): JsonFile<T> =>
     openJsonFile(path, {
         how: { kind: "whole", parse },
         fallback,
         mode,
         onUnreadable,
         document,
+        defaults,
         strict: false,
         atRestPurpose,
     });
@@ -271,6 +277,7 @@ export const jsonEntries = <E>(path: string, { entry, mode, onUnreadable = "setA
         mode,
         onUnreadable,
         document,
+        defaults: undefined,
         strict: strict === true,
         atRestPurpose,
     });

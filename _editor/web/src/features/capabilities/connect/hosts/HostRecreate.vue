@@ -9,7 +9,6 @@ import {
     type CommandOs,
 } from "@intentic/ui";
 import { computed, ref, type VNode, watch } from "vue";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import { useHostRunning } from "../../../../models/sandbox/devices/useDevices";
 import { useOperation } from "../../../../workbench/operations/operations";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
@@ -130,7 +129,7 @@ const runningAction = computed<Action>(() => {
     return busy.value && isAction(tag) ? tag : props.action;
 });
 // The device's stream is still being read: the download and build before the cutover, which the button names.
-const streaming = computed(() => busy.value && swap.progress.value?.streaming === true);
+const streaming = computed(() => busy.value && swap.progress.value?.work === `heard`);
 // The device answered in words: nothing was swapped out from under this page, or it says why not.
 const done = computed(() => {
     const end = swap.value.value;
@@ -154,7 +153,6 @@ watch(landed, (now) => {
 // held, so nothing afterwards can run it again with one press (agent.resume answers NOT_FOUND); instead the owner says so
 // here, before the restart, and the sandbox resumes what it cut on its next boot (resumeTurns). A rebuild can also wait
 // for them instead: the sandbox holds it until nobody is mid-turn (useRebuildWhenIdle).
-const scope = useSandboxScope();
 const agents = useAgents();
 const { fleet } = agents;
 const { settings } = useSandboxSettings();
@@ -217,7 +215,7 @@ const confirmHeader = computed(() =>
 // The spinner line is the cutover's, not the build's before it: once the stream has ended or the sandbox gone quiet.
 const awaiting = computed(() => {
     const now = busy.value ? swap.progress.value : undefined;
-    return now !== undefined && (now.severed || now.wentDown);
+    return now !== undefined && (now.work === `over` || now.wentDown);
 });
 const failure = computed(() => (idleWait.value?.phase === `failed` ? undefined : swap.failure.value) ?? whenIdle.failure.value);
 
@@ -235,7 +233,7 @@ const execute = async (): Promise<void> => {
     const resumeTurns = offerResume.value && resumeAfter.value;
     const withdraw = idleWait.value !== undefined && idleWait.value.phase !== `rebuilding` ? idle.cancel : undefined;
     whenIdle.dismiss();
-    await swap.run(swapRequest({ scope, id, slug, action, hash, resumeTurns, withdraw, refresh: agents.refresh }));
+    await swap.run(swapRequest({ id, slug, action, hash, resumeTurns, withdraw, refresh: agents.refresh }));
 };
 
 // One verb per mode, each the same recreate script underneath: rollback, rebuild onto a hash, or update. An argument no

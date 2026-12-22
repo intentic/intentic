@@ -59,7 +59,7 @@ const cardClashes = (card: LinkCard, wanted: string, rows: readonly ContactRow[]
  * or its server's name) only while the name is no one else's: when it also names a contact of another sandbox (another
  * key), or a link card, the hand-over is refused as ambiguous, so no contact can name itself into another's place. Among
  * one sandbox's contacts, a hand-over as the person takes their own before the sandbox's. Undefined for none, which falls
- * back to a person route and the link cards.
+ * back to the person's contact in the sandbox they mean and the link cards.
  */
 const contactNamed = async (
     sends: ContactSends,
@@ -124,7 +124,7 @@ const contactChild = (engine: ContactEngine, childId: string, contactId: string)
 
 /**
  * Where a hand-over goes when it is a contact's: one this conversation may use, by its id (`via: "contact"`, its tool
- * server) or by a name it goes by. Undefined when no contact is named, so a person route or a link card is looked for;
+ * server) or by a name it goes by. Undefined when no contact is named, so a link card or the person's contact in the sandbox they mean is looked for;
  * a contact asked for by id and not usable goes nowhere.
  */
 export const contactDestination = async (
@@ -132,7 +132,7 @@ export const contactDestination = async (
     capabilities: () => Promise<readonly Capability[]>,
     conversationId: string,
     ask: { readonly to: string; readonly via?: "person" | "contact" | undefined },
-): Promise<{ readonly contact: ContactRow; readonly sends: ContactSends } | Refused | undefined> => {
+): Promise<{ readonly contact: ContactRow } | Refused | undefined> => {
     const cards = async (): Promise<readonly LinkCard[]> => (await capabilities()).filter(isLinkCard);
     const row =
         sends === undefined
@@ -143,8 +143,8 @@ export const contactDestination = async (
     if (row !== undefined && "refused" in row) {
         return row;
     }
-    if (row !== undefined && sends !== undefined) {
-        return { contact: row, sends };
+    if (row !== undefined) {
+        return { contact: row };
     }
     return ask.via === "contact"
         ? { refused: `No contact "${ask.to}" that gives this sandbox tasks is this conversation's to hand work to: \`contacts\` lists the contacts it may use.` }
@@ -381,7 +381,7 @@ export const resumeContact = async (engine: ContactEngine, entry: StoredChild): 
 };
 
 /**
- * A link card being upgraded into a contact (links/upgrade/): every unsettled task handed over through it, by the card's
+ * compat(daemon<1.437.0): a link card being upgraded into a contact (links/upgrade/): every unsettled task handed over through it, by the card's
  * id or address. `upgrade` asks the far side and answers the contact's id, or undefined when it did not become one.
  */
 export type MoveToContact = (card: { readonly id: string; readonly url?: string | undefined }, upgrade: () => Promise<string | undefined>) => Promise<number>;

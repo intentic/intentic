@@ -22,13 +22,7 @@ const declaredBy = (extension: string): DeclaredCommand[] => {
         card.kind === "cli" ? (card.commandActions ?? []).map((action) => ({ ...action, provider: card.id })) : [],
     );
 };
-// The linked-number extension ships separately. Keep its command shapes here to exercise chat and content argument positions.
-const WHATSAPP: readonly DeclaredCommand[] = [
-    { provider: "whatsapp", action: "message.send", command: ["whatsapp", "send"], channel: { arg: 0 }, content: { arg: 1, rest: true } },
-    { provider: "whatsapp", action: "message.send", command: ["whatsapp", "send-file"], channel: { arg: 0 }, content: { arg: 1 } },
-    { provider: "whatsapp", action: "message.send", command: ["whatsapp", "reply"], channel: { arg: 0 }, content: { arg: 2, rest: true } },
-    { provider: "whatsapp", action: "reaction.add", command: ["whatsapp", "react"], channel: { arg: 0 }, content: { arg: 2 } },
-];
+const WHATSAPP = declaredBy("whatsapp");
 
 // Only stubs activity/logger, which is all the sniffer touches; append pushes synchronously so assertions can follow
 // observe() directly.
@@ -121,6 +115,19 @@ test("an undeclared command, a read, the words in ordinary text and a non-Bash t
 
 test("nothing is recognised when no enabled extension declares the command", () => {
     expect(classifyCommand([], SEND)).toBeUndefined();
+});
+
+test("Google Workspace's sends are recognised, with the account flags its CLI takes before the command", () => {
+    const google = declaredBy("google-workspace");
+    const typeOf = (command: string) => classifyCommand(google, command)?.type;
+    expect(typeOf(`gw mail send --to a@example.com --subject Hi --body Hello`)).toBe("mail.send");
+    expect(typeOf(`gw --account work --json mail reply 18f2 --body Thanks`)).toBe("mail.send");
+    expect(typeOf(`gw --as anna@example.com cal create --title Review`)).toBe("calendar.write");
+    expect(classifyCommand(google, `gw --account work drive share 1AbC --email b@example.com`)).toMatchObject({ type: "files.share", endpoint: "/drive/share", content: "1AbC" });
+    // Reading, drafting and words that only look like one of them.
+    for (const other of [`gw mail search "mail send"`, `gw mail draft --to a@example.com`, `gw --account work`, `gw work mail send`]) {
+        expect(typeOf(other)).toBeUndefined();
+    }
 });
 
 test("a command whose tool gates itself is neither recognised nor recorded", () => {

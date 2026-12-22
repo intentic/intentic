@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { repoRoot } from "../../constants/src/node.mjs";
-import { baseOf, checksAt, checksFor, indexWithNewFiles, LINES_PER_CHECK, renamesSince, run, runGuarded, SCOPED_FILES_MAX, turnReport } from "./verify-turn.mjs";
+import { movedSince } from "../../checks/lib/tree.mjs";
+import { baseOf, checksAt, checksFor, indexWithNewFiles, LINES_PER_CHECK, run, runGuarded, SCOPED_FILES_MAX, turnReport } from "./verify-turn.mjs";
 
 // A run keeps its base checkouts under the temp dir for the next run (check-snapshot.mjs); this file's repositories, and
 // the checkouts kept for them, go under a temp dir of its own, removed when it ends.
@@ -50,7 +51,7 @@ test("each finding the change added is one line under its check, capped, with th
         `✗ layout: src/dir${LINES_PER_CHECK - 1}/: 31 readable files, the limit is 30`,
         "✗ layout: … and 2 more",
         "✗ i18n-keys: web/src/A.vue: sandbox.gone is in no catalog",
-        `verify-turn: ${LINES_PER_CHECK + 3} finding(s) this change added against ${AT}. Each check's whole report, main's own findings included: node _tools/checks/run.mjs --only layout,i18n-keys`,
+        `verify-turn: ${LINES_PER_CHECK + 3} finding(s) this change added against ${AT}. Each check's whole report, a whole-tree check's with main's own findings: node _tools/checks/run.mjs --only layout,i18n-keys --base ${AT}`,
     ]);
     // A tidy finding can stand with a reason; how to give one is said once, after the list.
     assert.match(out.at(-1), /^A tidy finding that is right where it stands is declared, with its reason, by an `Allow: <check> — <reason>` line/);
@@ -61,7 +62,7 @@ test("a code finding is listed with no word about declaring it: no trailer excus
     const keys = verdict("i18n-keys", "code");
     const { out, code } = turnReport({ base: BASE, verdicts: [keys], judged: { ...NOTHING, mine: [{ verdict: keys, added: ["  - a.vue: x.y"] }] } });
     assert.equal(code, 1);
-    assert.deepEqual(out, ["✗ i18n-keys: a.vue: x.y", `verify-turn: 1 finding(s) this change added against ${AT}. Each check's whole report, main's own findings included: node _tools/checks/run.mjs --only i18n-keys`]);
+    assert.deepEqual(out, ["✗ i18n-keys: a.vue: x.y", `verify-turn: 1 finding(s) this change added against ${AT}. Each check's whole report, a whole-tree check's with main's own findings: node _tools/checks/run.mjs --only i18n-keys --base ${AT}`]);
 });
 
 // THE POINT OF THE CHECK. Many conversations run at once; a failure main already carries, charged to each of them,
@@ -181,12 +182,12 @@ test("the files the change moved are paired with where the base had them, commit
         mkdirSync(join(root, "sub"));
         // Moved without `git mv`: a deletion and an untracked file to git until the index lists the new one.
         execFileSync("mv", [join(root, "a.txt"), join(root, "sub/a.txt")]);
-        assert.deepEqual([...renamesSince(root, cut)], []);
+        assert.deepEqual([...movedSince(root, cut).renames], []);
         const index = indexWithNewFiles(root, scratch);
-        assert.deepEqual([...renamesSince(root, cut, { ...process.env, GIT_INDEX_FILE: index })], [["sub/a.txt", "a.txt"]]);
+        assert.deepEqual(movedSince(root, cut, { ...process.env, GIT_INDEX_FILE: index }), { renames: new Map([["sub/a.txt", "a.txt"]]), touched: ["a.txt"] });
         git("mv", "b.txt", "sub/b.txt");
         commit("moved");
-        assert.deepEqual([...renamesSince(root, cut)].toSorted(), [["sub/a.txt", "a.txt"], ["sub/b.txt", "b.txt"]].toSorted());
+        assert.deepEqual([...movedSince(root, cut).renames].toSorted(), [["sub/a.txt", "a.txt"], ["sub/b.txt", "b.txt"]].toSorted());
     } finally {
         rmSync(root, { recursive: true, force: true });
         rmSync(scratch, { recursive: true, force: true });
@@ -269,39 +270,40 @@ process.stdout.write(JSON.stringify([{ id: "smell", gate: "tidy", measured: true
     }
 });
 
-// Which checks a turn's end asks (checksFor): the scoped ones about the changed files alone, the whole-tree ones whose
-// `reads` meets a changed path or that declare none, and every check over the whole tree when the change reaches the
-// checks themselves, what decides which files the tree holds, or more files than a list is worth.
+// Which checks a turn's end asks (checksFor): every rule over one file about the changed files alone, and the whole-tree
+// checks whose `reads` meets a changed path or that declare none, all of them when the change reaches the checks
+// themselves or what decides which files the tree holds.
 const MANIFEST = [
     { id: "any-file", scoped: true },
-    { id: "vue-only", scoped: true, applies: /\.vue$/u },
+    { id: "vue-only", scoped: true },
     { id: "graph", reads: /\.ts$/u },
     { id: "always" },
 ];
+const RULES = ["any-file", "vue-only"];
 const isThere = (path) => !path.startsWith("gone/");
 
-test("a docs-only change asks the scoped checks about its files and only the whole-tree checks that read anything", () => {
-    assert.deepEqual(checksFor(MANIFEST, ["README.md"], isThere), { paths: ["README.md"], scoped: ["any-file"], whole: ["always"], skipped: ["graph"] });
+test("a docs-only change asks the rules about its files and only the whole-tree checks that read anything", () => {
+    assert.deepEqual(checksFor(MANIFEST, ["README.md"], isThere), { rules: RULES, paths: ["README.md"], whole: ["always"], skipped: ["graph"] });
 });
 
-test("a whole-tree check is asked when a path it reads changed, a deleted one included, which no scoped check is asked about", () => {
-    assert.deepEqual(checksFor(MANIFEST, ["gone/old.ts", "src/View.vue"], isThere), {
-        paths: ["src/View.vue"],
-        scoped: ["any-file", "vue-only"],
-        whole: ["graph", "always"],
-        skipped: [],
-    });
+test("a whole-tree check is asked when a path it reads changed, a deleted one included, which no rule is asked about", () => {
+    assert.deepEqual(checksFor(MANIFEST, ["gone/old.ts", "src/View.vue"], isThere), { rules: RULES, paths: ["src/View.vue"], whole: ["graph", "always"], skipped: [] });
 });
 
-test("the checks' own code, a .gitignore, an unanswered diff or a very large change asks every check about the whole tree", () => {
-    assert.equal(checksFor(MANIFEST, ["_tools/checks/lib/repo.mjs"], isThere), undefined);
-    assert.equal(checksFor(MANIFEST, ["sub/.gitignore"], isThere), undefined);
-    assert.equal(checksFor(MANIFEST, undefined, isThere), undefined);
-    assert.equal(checksFor(MANIFEST, Array.from({ length: SCOPED_FILES_MAX + 1 }, (_, at) => `f${at}.md`), isThere), undefined);
+test("a change to the checks' own code or a .gitignore asks every whole-tree check, and the rules about its files still", () => {
+    for (const path of ["_tools/checks/lib/repo.mjs", "sub/.gitignore"]) {
+        assert.deepEqual(checksFor(MANIFEST, [path], isThere), { rules: RULES, paths: [path], whole: ["graph", "always"], skipped: [] });
+    }
+});
+
+test("an unanswered diff asks everything about the whole tree, and a very large change the rules", () => {
+    assert.deepEqual(checksFor(MANIFEST, undefined, isThere), { rules: RULES, paths: undefined, whole: ["graph", "always"], skipped: [] });
+    const large = Array.from({ length: SCOPED_FILES_MAX + 1 }, (_, at) => `f${at}.md`);
+    assert.deepEqual(checksFor(MANIFEST, large, isThere), { rules: RULES, paths: undefined, whole: ["always"], skipped: ["graph"] });
 });
 
 // The whole run over a checkout of its own, with a runner that records how it was asked: a change to one file asks the
-// scoped check about that file alone and leaves out the whole-tree check that reads none of it; `--all` asks everything.
+// rule about that file alone, against the base, and leaves out the whole-tree check that reads none of it; `--all` asks everything.
 test("a turn's end hands the runner the changed files and the checks they can move, and --all the whole tree", async () => {
     const { root, commit } = repo();
     const errWrite = process.stderr.write;
@@ -309,7 +311,7 @@ test("a turn's end hands the runner the changed files and the checks they can mo
         mkdirSync(join(root, "_tools/checks"), { recursive: true });
         writeFileSync(
             join(root, "_tools/checks/manifest.mjs"),
-            `export const CHECKS = [{ id: "smell", gate: "tidy", scoped: true, applies: /\\.bad$/u }, { id: "graph", gate: "tidy", reads: /\\.ts$/u }];\n`,
+            `export const CHECKS = [{ id: "smell", gate: "tidy", scoped: true }, { id: "graph", gate: "tidy", reads: /\\.ts$/u }];\n`,
         );
         writeFileSync(
             join(root, "_tools/checks/run.mjs"),
@@ -318,15 +320,15 @@ appendFileSync(${JSON.stringify(join(root, "asked.log"))}, process.argv.slice(2)
 process.stdout.write("[]");\n`,
         );
         writeFileSync(join(root, ".gitignore"), "asked.log\n");
-        commit("checks");
+        const base = commit("checks");
         writeFileSync(join(root, "new.bad"), "x\n");
         process.stderr.write = () => true;
         assert.equal(await run(root, []), 0);
         assert.equal(await run(root, ["--all"]), 0);
         process.stderr.write = errWrite;
         assert.deepEqual(readFileSync(join(root, "asked.log"), "utf8").trim().split("\n"), [
-            "--tidy=warn --json --only smell --paths new.bad",
-            "--tidy=warn --json",
+            `--tidy=warn --json --only smell --base ${base} --paths new.bad`,
+            `--tidy=warn --json --base ${base}`,
         ]);
     } finally {
         process.stderr.write = errWrite;

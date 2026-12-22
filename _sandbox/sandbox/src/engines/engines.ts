@@ -185,8 +185,8 @@ const selectedNow = async (id: EngineId): Promise<EngineApplied> => {
 };
 
 export interface EnginesUpdated {
-    readonly updated: readonly EngineId[];
-    readonly failed: readonly { readonly id: EngineId; readonly error: string }[];
+    readonly updated: EngineId[];
+    readonly failed: { readonly id: EngineId; readonly error: string }[];
 }
 
 // The batch going now: a second "Update all" (another window, a page reloaded mid-batch) is answered with its end.

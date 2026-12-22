@@ -1,7 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import { narrate } from "@intentic/base/async";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { AgentHarnessSchema, AgentProviderSchema, type AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
+import { AgentHarnessSchema, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
 import {
     type RunnerAttach,
     type RunnerCommandAttach,
@@ -23,6 +23,7 @@ import { createRunnerCommands, type RunningCommands } from "./runner-command.js"
 import { offloadRootOf } from "./runners-slice.js";
 import { materializeFiles } from "./files/runner-files.js";
 import { opt } from "../opt.js";
+import type { ConversationTurn } from "../seams/turn-starter.js";
 import { machineFacts } from "./machine-facts.js";
 import { createNixCatchUp } from "../environment/nix/nix-catch-up.js";
 import { holdTurnGrowth, type TurnGrowthDeps } from "./held-turns/turn-growth.js";
@@ -74,9 +75,9 @@ async function* narrated(run: (say: SyncSay) => Promise<void>): AsyncGenerator<R
     }
 }
 
-// Translates a dispatched turn into this daemon's AgentTurn; an unknown provider/harness or an escaping attachment path
+// Translates a dispatched turn into this daemon's own; an unknown provider/harness or an escaping attachment path
 // is refused, not thrown.
-export const turnOf = (input: RunnerTurn): { turn?: AgentTurn; refusal?: string } => {
+export const turnOf = (input: RunnerTurn): { turn?: ConversationTurn; refusal?: string } => {
     const provider = AgentProviderSchema.safeParse(input.provider);
     const harness = AgentHarnessSchema.safeParse(input.harness);
     if (!provider.success || !harness.success) {

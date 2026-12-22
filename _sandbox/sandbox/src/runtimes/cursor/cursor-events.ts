@@ -9,6 +9,7 @@ import { runningOutputs } from "../decorators/running-output.js";
 import { toolCard, type TurnCapture, usageTotals, type VendorEventMapper } from "../decorators/vendor-events.js";
 import { opt } from "../../opt.js";
 import { unshieldedCommand } from "./cursor-hook-script.js";
+import { mcpToolName } from "./turn/cursor-tool-list.js";
 
 // Pure mapping of Cursor's InteractionUpdate onto AgentEvent frames; drops updates with no UI meaning instead of
 // passing them through. Reads only the delta stream (`send({ onDelta })`), the richer of two overlapping views of a
@@ -40,7 +41,7 @@ const canonicalOf = (call: ToolCall): string => {
         const args = call.args as { providerIdentifier?: unknown; toolName?: unknown };
         const tool = typeof args.toolName === "string" ? args.toolName : "call";
         const provider = typeof args.providerIdentifier === "string" ? args.providerIdentifier : "mcp";
-        return `mcp__${provider}__${tool}`;
+        return mcpToolName(provider, tool);
     }
     return CURSOR_TOOL_NAMES[call.type] ?? call.type;
 };

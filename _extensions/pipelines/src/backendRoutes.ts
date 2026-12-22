@@ -1,7 +1,7 @@
 // The routes this extension's backend answers (src/server/board.ts), named once for both halves. Each answer is a shape of
-// the wire contract's `schemas/ci`, which the extension API versions, so a newer browser half reads an older backend's
-// answer and the other way round. Until 2026-11-26 the daemon answered each of these itself (`GET /ci/runs` with main's
-// failures, `POST /ci/runs/jobs` with the graph drawn, `POST /ci/failures/forget`, `POST /ci/fix`), which a daemon older
+// the wire contract's `schemas/ci`, which only grows, so a newer browser half reads an older backend's answer and the
+// other way round. Until 2026-11-26 the daemon answered each of these itself (`GET /ci/runs` with main's failures,
+// `POST /ci/runs/jobs` with the graph drawn, `POST /ci/failures/forget`, `POST /ci/fix`), which a daemon older
 // than this backend still does (backendRead.ts).
 
 // GET runs: what the forges report, with main's failures and the steps fix agents ended on (`CiRunsResponse`).

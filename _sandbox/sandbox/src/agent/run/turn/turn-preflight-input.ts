@@ -31,10 +31,10 @@ export const sessionToResume = async (services: Services, input: RoutedTurn, exe
 // Resuming no session is a runtime handoff, seeded from the record read before this turn appends its own, less the
 // runs the door turned away before this turn sent their words again: the model never saw those rows.
 export const handoffOf = async (services: Services, input: RoutedTurn, resumed: string | undefined): Promise<readonly TranscriptRow[]> => {
-    if (resumed !== undefined || input.conversationId === undefined) {
+    if (resumed !== undefined) {
         return [];
     }
-    const rows = await handoffHistory(services, { ...input, conversationId: input.conversationId });
+    const rows = await handoffHistory(services, input);
     const unseen = new Set(input.unseenRuns ?? []);
     return unseen.size === 0 ? rows : rows.filter((row) => row.run === undefined || !unseen.has(row.run));
 };

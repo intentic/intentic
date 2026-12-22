@@ -13,15 +13,15 @@ import { formatDayMonthTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
-import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import type { ShareSource } from "../../models/share-links/shareHow";
 import { howOf, type SharedAlready, sharedAlready } from "../../models/share-links/sharedAlready";
+import { rpcKey } from "../../lib/queryKeys";
 import { useShareLinks } from "../../models/share-links/useShareLinks";
 import { accessWord, HOW_GLYPH, howWord } from "../../models/share-links/shareLinkWords";
 
 const t = useT();
-const scope = useSandboxScope();
 const queryClient = useQueryClient();
 
 const { source } = defineProps<{ source: ShareSource | undefined }>();
@@ -29,23 +29,23 @@ const { source } = defineProps<{ source: ShareSource | undefined }>();
 const { list, invalidate } = useShareLinks();
 // Each Live read only where it can hold this source, keyed as the Shared tab's lists are, so a share stopped here leaves
 // them too: a conversation's pages, a file's or folder's copy in `public/`, an app's forwarded port.
-const keys = { pages: scope.key(`share.list`), outbox: scope.key(`public.list`), ports: scope.key(`ports.list`) };
+const keys = { pages: rpcKey(`share.list`), outbox: rpcKey(`public.list`), ports: rpcKey(`ports.list`) };
 const { query: pages } = useSandboxQuery<ShareList>({
     queryKey: keys.pages,
-    queryFn: () => scope.rpc.share.list(),
+    queryFn: () => sandboxRpc.share.list(),
     staleTime: 0,
     retry: false,
     enabled: computed(() => source?.kind === `conversation`),
 });
 const { query: outbox } = useSandboxQuery<PublicList>({
     queryKey: keys.outbox,
-    queryFn: () => scope.rpc.public.list(),
+    queryFn: () => sandboxRpc.public.list(),
     retry: false,
     enabled: computed(() => source?.kind === `file` || source?.kind === `folder`),
 });
 const { query: ports } = useSandboxQuery<PortsList>({
     queryKey: keys.ports,
-    queryFn: () => scope.rpc.ports.list(),
+    queryFn: () => sandboxRpc.ports.list(),
     retry: false,
     enabled: computed(() => source?.kind === `app` && source.port !== undefined),
 });
@@ -94,16 +94,16 @@ const stop = (row: SharedAlready): Promise<void> =>
     act(row, t(`shareLinks.shareAlready.couldNotStop`), async () => {
         switch (row.kind) {
             case `link`:
-                await scope.rpc.shareLinks.remove({ id: row.id });
+                await sandboxRpc.shareLinks.remove({ id: row.id });
                 return invalidate();
             case `page`:
-                await scope.rpc.share.remove({ id: row.id });
+                await sandboxRpc.share.remove({ id: row.id });
                 return refresh(keys.pages);
             case `outbox`:
-                await scope.rpc.public.unpublish({ path: row.id });
+                await sandboxRpc.public.unpublish({ path: row.id });
                 return refresh(keys.outbox);
             default:
-                await scope.rpc.ports.unforward({ port: Number(row.id) });
+                await sandboxRpc.ports.unforward({ port: Number(row.id) });
                 return refresh(keys.ports);
         }
     });
@@ -113,15 +113,15 @@ const stop = (row: SharedAlready): Promise<void> =>
 const update = (row: SharedAlready): Promise<void> =>
     act(row, t(`shareLinks.shareAlready.couldNotUpdate`), async () => {
         if (row.kind === `link`) {
-            await scope.rpc.shareLinks.update({ id: row.id });
+            await sandboxRpc.shareLinks.update({ id: row.id });
             return invalidate();
         }
         if (row.kind === `page`) {
-            await scope.rpc.share.update({ id: row.id });
+            await sandboxRpc.share.update({ id: row.id });
             return refresh(keys.pages);
         }
         if (source !== undefined && `path` in source) {
-            await scope.rpc.public.publish({ path: source.path });
+            await sandboxRpc.public.publish({ path: source.path });
             await refresh(keys.outbox);
         }
     });

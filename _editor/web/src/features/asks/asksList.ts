@@ -25,6 +25,7 @@ const NEED_FACETS = {
     grant: `connections`,
     deploy: `connections`,
     queued: `queued`,
+    asked: `actions`,
     contact: `people`,
     route: `people`,
     redirect: `people`,

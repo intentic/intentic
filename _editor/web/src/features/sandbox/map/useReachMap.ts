@@ -6,7 +6,7 @@ import { allLoaded } from "@intentic/extension-api";
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useMembers } from "../../../client/sandbox/useMembers";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -129,7 +129,7 @@ export function useReachMap(models: () => readonly ModelSource[]) {
 
     const tokens = useSandboxQuery({
         queryKey: CONTROL_TOKENS.of(),
-        queryFn: async () => (await sandboxRaw(`GET /system/control/tokens`)).tokens,
+        queryFn: async () => (await sandboxRpc.controlTokens.list()).tokens,
         enabled: canShip,
     });
     const inbound = useInboundLinks(canShip);

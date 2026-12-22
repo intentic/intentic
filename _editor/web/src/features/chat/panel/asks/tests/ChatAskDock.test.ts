@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { IconStub } from "@intentic/ui/testing";
-import { NeedSchema } from "@intentic/sandbox-contract/schemas/needs";
+import { type Need, NeedSchema } from "@intentic/sandbox-contract/schemas/needs";
 import { computed, createApp, defineComponent, h, inject, nextTick, ref } from "vue";
 import { CARD_HEADER_TAIL, CARD_TITLE_PRESS } from "../../../../../components/ChatCard.vue";
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
@@ -16,7 +16,8 @@ import * as sessionsOriginal from "../../../../../models/conversations/run/useCh
 
 const retryHydrate = jest.fn();
 jest.doMock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, retryHydrate }));
-jest.doMock("../../../../../models/needs/useNeeds", () => ({ useNeeds: () => ({ openFor: () => computed(() => []), byId: () => undefined }) }));
+const gateAsks = ref<readonly Need[]>([]);
+jest.doMock("../../../../../models/needs/useNeeds", () => ({ useNeeds: () => ({ asks: gateAsks, openFor: () => computed(() => []), byId: () => undefined }) }));
 // Who may answer a need is its own suite's: here nobody may, so a need's card draws its title and whom it waits on.
 jest.doMock("../../../../needs/needReach", () => ({ useNeedReach: () => ({ mayAnswer: () => false, waiter: () => `maintainer` }) }));
 const fleet = ref<FleetAgent[]>([]);
@@ -144,6 +145,7 @@ afterEach(() => {
     unmount = undefined;
     retryHydrate.mockClear();
     fleet.value = [];
+    gateAsks.value = [];
     resetSandboxScope();
 });
 
@@ -255,6 +257,48 @@ describe(`a need the chat raised`, () => {
         await nextTick();
 
         expect(dock.body()).toContain(`Add NPM_TOKEN for the publish step?`);
+    });
+});
+
+describe(`a card a gate asked with`, () => {
+    const COMMAND = { toolName: `Bash`, displayName: `Run a command` };
+    const WORDS = { doing: `running this`, notYet: `It has not run yet`, again: `Run it again.`, declinedSo: `it did not run` };
+    const asked = (requestId: string, id: number): ChatMessage => ({ id, role: `assistant`, text: ``, permission: { ...COMMAND, requestId, status: `pending` } });
+    const need = (id: string, told: Partial<Need>): Need =>
+        NeedSchema.parse({
+            id,
+            conversationId: `c1`,
+            subject: { kind: `asked`, gate: `command`, source: `posture`, standing: `any`, words: WORDS, card: { kind: `permission`, requestId: id, ...COMMAND }, key: `k-${id}` },
+            title: `Run a command`,
+            status: `open`,
+            createdAt: 1,
+            updatedAt: 1,
+            ...told,
+        });
+
+    // Its turn is over, so no stream tells this window: the need is what every window hears.
+    it(`reads as it was answered in another window, and leaves the ones still open`, async () => {
+        const chat = new Conversation(`c1`);
+        chat.transcript.adopt([asked(`need-a`, 1), asked(`need-b`, 2)]);
+        const dock = mountDock(chat);
+        gateAsks.value = [need(`need-a`, {}), need(`need-b`, {})];
+        await nextTick();
+        expect(dock.lines()).toHaveLength(2);
+
+        gateAsks.value = [need(`need-a`, { status: `met`, answeredBy: `owner@corp.com` }), need(`need-b`, {})];
+        await nextTick();
+        await nextTick();
+
+        expect(chat.transcript.messages.value.map((message) => message.permission?.status)).toEqual([`allowed`, `pending`]);
+        expect(dock.lines()).toEqual([`Answer need-b`]);
+    });
+
+    it(`is one line where a later turn drew it again`, async () => {
+        const chat = new Conversation(`c1`);
+        chat.transcript.adopt([asked(`need-a`, 1), asked(`need-a`, 2)]);
+        const dock = mountDock(chat);
+        await nextTick();
+        expect(dock.lines()).toEqual([`Answer need-a`]);
     });
 });
 

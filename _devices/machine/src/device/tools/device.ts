@@ -1,33 +1,16 @@
-import {
-    DesktopError,
-    describeInput,
-    type Desktop,
-    desktopPointing,
-    type InputAction,
-    type InputCall,
-    keyboardText,
-    MAX_WAIT_MS,
-    parseChord,
-    perform,
-    type Pointing,
-    SETTLE_MS,
-} from "@intentic/desktop-automation";
-import { sleep } from "@intentic/base/async";
+import { type Desktop, DesktopError, ElementRefs, FrameLog, parseChord } from "@intentic/desktop-automation";
+import { type ScreenGate, screenTools } from "@intentic/desktop-automation/screen-tools";
 import { COMMAND_CLASS_LABELS } from "@intentic/sandbox-contract/policy/command-classes";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { calling, type Indicator, machineIndicator } from "../indicator.js";
 import { assertScope, ScopeError } from "../policy.js";
 import { assertNoDeviceGrant, assertNoSandboxPower, assertNoScreenTrust, destructiveClasses } from "./shell.js";
 
-// GUI work for what has no command-line way in. The mechanics live in @intentic/desktop-automation (`perform`
-// carries an action out, view.ts reads its coordinates); this file decides whether an action is allowed: `screenshot`
-// needs `screen`, every action here needs `control`, and neither implies the other. Coordinates are pixels of the
-// screenshot they were read off; out-of-frame ones are refused rather than clamped.
+// GUI work for what has no command-line way in. The tools are @intentic/desktop-automation's (screen-tools.ts), shared with
+// the sandbox's own desktop; this file decides what of them this device allows. Looking (a screenshot, the windows, a
+// window's controls, how much the clipboard holds) needs `screen`, everything that moves, types or changes needs
+// `control`, and neither implies the other.
 
-export type DeviceAction = InputAction;
-export type DeviceInput = InputCall;
-
-export const describeAction = describeInput;
 /* What no agent may press, whatever its switches: each leaves the desktop for one nothing here can reach again until
    a person signs back in (the lock screen, the secure attention screen, a text console), so the agent that pressed
    it can neither see nor undo what it did. Matched on the parsed chord, so "win+l", "super+L" and "cmd+l" are one. */
@@ -38,7 +21,7 @@ const LOCKOUT_CHORDS: readonly { readonly modifiers: readonly string[]; readonly
     { modifiers: ["ctrl", "alt"], key: /^F([1-9]|1[0-2])$/, why: "switches to a text console" },
 ];
 
-export const assertNotLockout = (combo: string): void => {
+const assertNotLockout = (combo: string): void => {
     const chord = parseChord(combo);
     const held = [...chord.modifiers].sort().join("+");
     const blocked = LOCKOUT_CHORDS.find((rule) => [...rule.modifiers].sort().join("+") === held && rule.key.test(chord.key));
@@ -69,32 +52,33 @@ export const assertTypable = (text: string, scopes: DeviceScopes): void => {
         );
     }
 };
-// Perform one action. Answers the desktop's caveat on a typed text it could not vouch for in full (characters a
-// Wayland keyboard layout may lack), else nothing; the caller reports describeAction, that caveat, and, when it may
-// look, a fresh screenshot. Every action but `wait` is judged, then put on the machine's own screen, and refused while its person
-// pauses. `pointing` reads the agent's coordinates; without one they are desktop pixels, which is what a test means.
-export const act = async (
-    screen: Desktop,
-    input: DeviceInput,
-    scopes: DeviceScopes,
-    indicator: Indicator = machineIndicator(),
-    pointing: Pointing = desktopPointing(screen),
-): Promise<string | undefined> => {
-    assertScope(scopes, "control");
-    if (input.action === "wait") {
-        await sleep(Math.min(Math.max(0, input.ms ?? SETTLE_MS), MAX_WAIT_MS));
-        return undefined;
-    }
-    if (input.action === "key") {
-        assertNotLockout(keyboardText("key", input.text));
-    }
-    if (input.action === "type") {
-        assertTypable(keyboardText("type", input.text), scopes);
-    }
-    await indicator.control(calling.getStore());
-    return await perform(screen, input, pointing);
-};
 
-// The settle the confirming screenshot needs. Separate from `act` so a caller that does not want the frame (a
-// test, a batch of moves) does not pay for it.
-export { settle } from "@intentic/desktop-automation";
+// What the device's switches and the person at it allow. Every action but `wait` is judged, then put on the machine's own
+// screen, and refused while its person pauses.
+const deviceGate = (indicator: () => Indicator): ScreenGate<DeviceScopes> => ({
+    look: (scopes) => assertScope(scopes, "screen"),
+    drive: (scopes) => assertScope(scopes, "control"),
+    typed: assertTypable,
+    pressed: assertNotLockout,
+    acting: async () => await indicator().control(calling.getStore()),
+    // The confirming frame needs the `screen` grant too; a device driven but not watched gets this sentence instead.
+    unseen: (scopes) => (scopes.screen === "on" ? undefined : `(No screenshot: "See the screen" is off for this device.)`),
+});
+
+// The screen tools over this machine's desktop. What the agent has been shown of it (every screenshot's frame, the refs of
+// the newest element listing) is kept for the process's life, one record since every link drives the same one screen.
+export const deviceScreen = (screen: () => Desktop, indicator: () => Indicator = machineIndicator) =>
+    screenTools(
+        {
+            open: async () => ({ screen: screen() }),
+            frames: new FrameLog(),
+            refs: new ElementRefs(),
+            pointerTool: "device",
+            place: "this device",
+            displays: true,
+            // How much, not what: a clipboard routinely holds a password the user copied a minute ago, and the answer travels
+            // back into a transcript. (2026-11-24: the comment said so while the code returned the whole text.)
+            readsClipboard: false,
+        },
+        deviceGate(indicator),
+    );

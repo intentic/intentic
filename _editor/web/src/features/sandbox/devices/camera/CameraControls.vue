@@ -13,14 +13,13 @@ import { noticeOf } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, shallowRef, useId, watch } from "vue";
-import { useCameraApi } from "../../../../models/sandbox/camera/cameraApi";
+import { cameraApi } from "../../../../models/sandbox/camera/cameraApi";
 import { useCameraControls } from "../../../../models/sandbox/camera/cameraList";
 import { controlWords, rangeFill, resetSet } from "../../../../models/sandbox/camera/seeing";
 
 const { camera } = defineProps<{ camera: Camera }>();
 
 const t = useT();
-const api = useCameraApi();
 const uid = useId();
 const query = useCameraControls(() => camera.ref, true);
 
@@ -47,7 +46,7 @@ const apply = async (set: Record<string, number | `auto`>): Promise<void> => {
     failure.value = undefined;
     applying.value = new Set([...applying.value, ...ids]);
     try {
-        controls.value = (await api.setControls({ camera: camera.ref, set })).controls;
+        controls.value = (await cameraApi.setControls({ camera: camera.ref, set })).controls;
     } catch (error) {
         failure.value = errorMessage(error);
     } finally {

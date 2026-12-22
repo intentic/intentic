@@ -46,8 +46,8 @@ export function useSkills() {
         switchOwn: async (input) => {
             await sandboxRpc.skills.switch(input);
         },
-        saveSettings: async (next) => {
-            await saveSettings.mutateAsync(next);
+        saveSkills: async (named) => {
+            await saveSettings.mutateAsync({ skills: named });
         },
         client: sharedClient,
     });

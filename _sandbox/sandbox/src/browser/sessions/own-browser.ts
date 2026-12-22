@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import type { OpenBrowserResult } from "@intentic/sandbox-contract/schemas/terminal";
-import { chromiumWindowArgs, ensureDisplay, releaseDisplay } from "../cast/display.js";
+import { CHROMIUM_WINDOW_ARGS, ensureDisplay, releaseDisplay } from "../cast/display.js";
 import { armDownloads, onDownloadsChanged } from "../downloads/browser-downloads.js";
 import { windowChanged } from "../state/window-feed.js";
 import { adoptBrowserSession, browserSessionBlankPage, browserSessionNewTab, browserSessionRunning, browserWindowRecord } from "./browser-sessions.js";
@@ -70,7 +70,7 @@ const start = async (deps: OwnBrowserDeps): Promise<string | undefined> => {
             userDataDir: await launchSessionDir(deps.root, OWN_BROWSER_SERVER),
             display: display.name,
             fingerprint,
-            windowArgs: chromiumWindowArgs(display),
+            windowArgs: CHROMIUM_WINDOW_ARGS,
             extensions: await helperFiles(deps),
             log: deps.info,
         });

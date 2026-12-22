@@ -291,7 +291,7 @@ if (allow !== undefined) {
     const count = (found === "fanOut" ? fanOut : collisions).get(allow);
     allowOne("layout", RATCHETS[found], allow, count);
     console.log(
-        `layout: recorded ${allow} at ${count} with its reason. The entry rides the change that needs it, and a change that shrinks ${allow} lowers it again (--tighten)`,
+        `layout: recorded ${allow} at ${count} with its reason. The entry rides the change that needs it, and once ${allow} shrinks CI lowers it again`,
     );
     process.exit(0);
 }

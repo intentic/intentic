@@ -1,6 +1,7 @@
 // Protocol version matched by engines.intentic at load and reported as IntenticApi.apiVersion.
-// Bump with the published package: additive surface changes require a minor, breaking changes a major.
-// Keep published names compatible within a major; surface.json and the surface checks record API and UI-kit changes.
+// It moves when the API's own members change, an addition in a minor and a removal in a major, and surface.json dates each
+// member to its version (README, "Recording a version"). A change to @intentic/sandbox-contract alone needs none: until
+// 2.89.0 one did, so the entries below also cover the wire (`wireExports`).
 // 2.35.0 lets a command declare its shortcut as a Mac spells it: `mac` beside `keybinding` in `contributes.commands`,
 // approved at install as a power of its own (a second chord the extension claims). Without one a Mac uses `keybinding`,
 // as before; with one, a Mac binds `mac` instead. Whichever is declared, a Mac's text field keeps the chords it answers
@@ -357,4 +358,12 @@
 // `@intentic/sandbox-contract/schemas/agents` that embed it move with it. The trial's names in `models/agent-catalog`
 // stay exported, since conversations that ran on it still carry its id. Nothing an extension sends changes; a reader
 // parsing an older daemon's queue drops the field. The recorded surface re-records the agent and agents wire digests.
-export const extensionApiVersion = "2.91.0";
+// 2.92.0 (2026-12-21) lets a backend put an agent on a problem it found and follow it: `api.problems.source({ job, owed })`
+// (problems.ts), one source for each job of its own, hands back a desk whose `start` opens, continues or leaves alone an
+// attempt as whoever pressed, whose `owed` problems the sandbox starts agents on without a press within bounds every source
+// shares, and whose `wake` hands a problem to the automations on the extension's own listener and answers the conversation
+// it opened. The rule 2.89.0 put on the wire for it (`state/fixes/auto-fix`) is the sandbox's own now and left the wire,
+// save `jobOnLadder` (`state/fixes/job-on-ladder`), for a job an extension starts by its own policy: nothing outside this
+// repository had imported it. `fakeExtensionApi` keeps every attempt asked for (`attempts`) and asks what is owed under a
+// job (`owed`, `openOwed`).
+export const extensionApiVersion = "2.92.0";

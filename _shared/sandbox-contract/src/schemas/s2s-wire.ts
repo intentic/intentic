@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DROP_BYTES_MAX, DROP_FILES_MAX, DropFileSchema } from "./account-routes.js";
+import { DROP_BYTES_MAX, DROP_FILES_MAX, DropFileSchema, DropWakeSchema } from "./account-routes.js";
 import { ConversationBundleSchema, DiagnosticsAnswerSchema, DiagnosticsQuerySchema } from "./diagnostics.js";
 import { AccountReportSchema } from "./issues.js";
 import {
@@ -215,6 +215,10 @@ export const S2sMessagePayloadSchema = z.object({
     task: taskRef
         .optional()
         .describe("The task it answers, when a task's own conversation sent it to the sandbox that handed that task over: the receiver's request id for it."),
+    // (2026-12-21) What a drop's `?wake=` asked for. A build from before files the message and wakes nothing.
+    wake: DropWakeSchema.optional().describe(
+        "Over a person's contact: also say it into this conversation of theirs in the receiving sandbox, while a turn of it runs. It never starts one.",
+    ),
 });
 // A problem report, the account report's own fields (schemas/issues.ts), handed to the issues extension as before, and the
 // project it is about, which a pass used to carry.

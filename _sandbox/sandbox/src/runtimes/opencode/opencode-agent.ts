@@ -28,8 +28,9 @@ import { openCodeBackendLabel, type OpenCodeLease, type OpenCodeService } from "
 import { OPENCODE_AGENTS } from "./opencode-config.js";
 import { sessionRulesOf } from "./allowlist/opencode-session-rules.js";
 import { type ShellRoute, shellPaneOf, shellRouteOf } from "./shell/opencode-shell.js";
+import { type CallAsk, EACH_CALL, type Person, personOfTurn } from "../../agent/person/person.js";
 import { doorJobSeed, tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
-import type { ApprovalVerdict, PermissionAsk, SessionJudge, SessionJudges } from "./opencode-permissions.js";
+import type { PermissionAsk, SessionJudge, SessionJudges } from "./opencode-permissions.js";
 import { isToolEvent, sessionNotice, sessionOf, stepTokens, tokensOf, toolCards, type TurnView, unreportedTokens } from "./opencode-frames.js";
 import { errorDetail, executionErrorFrame, type FailureTarget, isModelInvalid } from "./opencode-failures.js";
 import { mcpServersOf, mcpToolNameOf, openCodeMounts, type OpenCodeMounts } from "./opencode-mcp.js";
@@ -55,7 +56,6 @@ import {
     sendSteer,
     SETTLED,
     settling,
-    type TurnAsk,
     type TurnProgress,
     turnProgress,
     turnQueue,
@@ -63,7 +63,7 @@ import {
     type TurnReading,
 } from "./opencode-turn.js";
 
-export type { RaisedFrame, TurnAsk } from "./opencode-turn.js";
+export type { RaisedFrame } from "./opencode-turn.js";
 
 // The OpenCode loop Grok and Gemini both run on: AgentRequest in, AgentEvent frames out, over one shared `opencode serve`.
 
@@ -72,10 +72,6 @@ export interface PromptFile {
     readonly uri: string;
     readonly name?: string;
 }
-
-// What a turn in `default` mode puts a per-tool card up for: one ask the rulebook let through, the card's frames going
-// to `push` in order with the turn's own.
-export type TurnApprove = (ask: PermissionAsk, push: (frame: AgentEvent) => void) => Promise<ApprovalVerdict>;
 
 // One OpenCode turn: the runner creates or resumes its session and yields its events; injected so tests drive a fake stream.
 export interface OpenCodeTurn {
@@ -99,8 +95,10 @@ export interface OpenCodeTurn {
     // Command-rulebook gate for this turn, registered against the session id once it exists; absent means every
     // permission gets the standing yes.
     readonly gate?: CommandGuard;
-    // A turn in `default` mode: who answers the per-tool card for an edit, a fetch or a command the rulebook let through.
-    readonly approve?: TurnApprove;
+    // Who answers the turn's cards: a form a session raises (OpenCode's `question` tool), and with `approves` (a turn in
+    // `default` mode) each edit, fetch or command the rulebook let through. Absent cancels every form.
+    readonly person?: Person;
+    readonly approves?: boolean;
     // The turn's tool list (TurnPolicy.allowedTools): its session offered only the listed tools (allowlist/opencode-allowlist.ts),
     // and every command its shell runs checked against the list's shell entries. A lean profile's turn has a list of its own.
     readonly allowedTools?: readonly string[];
@@ -109,8 +107,6 @@ export interface OpenCodeTurn {
     // How a command its sessions' shell runs is routed (shell/opencode-shell.ts), for the session it is created on, a card for
     // the panel going to `push`: in the conversation's terminal pane, its secret references resolved, its output masked.
     readonly shell?: (sessionId: string, push: (frame: AgentEvent) => void) => ShellRoute;
-    // Who answers a form the session raises (OpenCode's `question` tool); absent cancels every form.
-    readonly ask?: TurnAsk;
     // A notice on the turn's own record, for the person: a background shell the turn stopped as it ended.
     readonly say?: (text: string) => void;
     // The daemon's own servers' late half (turn-relay.ts): attached once this message's queue and watchdog exist, so a
@@ -489,27 +485,15 @@ const judgeOf = (turn: OpenCodeTurn, sessionId: string, queue: TurnQueue, clock:
         return undefined;
     }
     const push = (frame: AgentEvent): void => queue.push({ type: "intentic.frame", frame });
-    const approve = turn.approve;
+    const via = { push, hold: clock.hold };
+    const { person } = turn;
     return {
         gate: turn.gate,
-        push,
-        hold: clock.hold,
+        ...via,
         ...opt("allowedTools", turn.allowedTools),
         ...opt("role", turn.role),
         ...opt("shell", turn.shell?.(sessionId, push)),
-        ...opt(
-            "approve",
-            approve === undefined
-                ? undefined
-                : async (ask: PermissionAsk): Promise<ApprovalVerdict> => {
-                      const release = clock.hold();
-                      try {
-                          return await approve(ask, push);
-                      } finally {
-                          release();
-                      }
-                  },
-        ),
+        ...opt("approve", person === undefined || turn.approves !== true ? undefined : (ask: PermissionAsk) => person.approve(callAskOf(ask), via)),
     };
 };
 
@@ -583,7 +567,7 @@ async function* runOpenCodeTurn(
         steering = pumpSteering(turn, queue);
         yield* consumeTurn({
             turn,
-            reading: { client: c, sessionId, queue, clock, ask: turn.ask, members: own.members, signal: turn.signal },
+            reading: { client: c, sessionId, queue, clock, person: turn.person, members: own.members, signal: turn.signal },
             progress,
             family: own,
             handBack: () => handBack(route),
@@ -849,64 +833,14 @@ const turnEnv = async (request: AgentRequest): Promise<Record<string, string>> =
     return { ...base, ...(await vendorShellEnv(request.tools, base)) };
 };
 
-// Who answers a turn's forms: its card registry, a question card per form, frozen with its answer.
-const askVia =
-    (request: AgentRequest): TurnAsk =>
-    async (questions, push) => {
-        // OpenCode's own clarifying question, so night hours may answer it while the owner sleeps (agent/night).
-        const { id, wait } = request.hooks.cards.create("question", { kind: "question", requestId: "", cancelled: true }, request.spec.conversationId, {
-            night: { questions },
-        });
-        push({ kind: "question", requestId: id, questions: [...questions] });
-        const { reply, resolved } = await wait(request.signal);
-        push(resolved);
-        return reply;
-    };
-
-// The per-tool card a `default`-mode turn raises for an ask the rulebook let through, as the Claude loop's is raised.
-// "Always" holds for the rest of this turn only: OpenCode would keep an always as a rule for the whole project, which
-// every later ask there would skip, the owner's rulebook included, so it is never passed on.
-const approveVia = (request: AgentRequest): TurnApprove => {
-    const always = new Set<string>();
-    return async (ask, push) => {
-        if (always.has(ask.kind)) {
-            return { allow: true };
-        }
-        const tool = displayNameOf(ask.kind);
-        const { id, wait } = request.hooks.cards.create("permission", {
-            kind: "permission",
-            requestId: "",
-            decision: "deny",
-            feedback: "The turn was cancelled before you answered.",
-        });
-        push({
-            kind: "permission",
-            requestId: id,
-            toolName: tool,
-            displayName: tool,
-            reason: "mode",
-            ...opt("description", ask.resources.length === 0 ? undefined : ask.resources.join("\n")),
-            alwaysLabel: `Don't ask again for ${tool} this turn`,
-        });
-        const { reply, resolved } = await wait(request.signal);
-        push(resolved);
-        if (reply.decision === "deny") {
-            // Feedback redirects and the turn goes on; a bare no stops it, as the Claude loop's card does.
-            const reason = reply.feedback?.trim() ?? "";
-            return {
-                allow: false,
-                reason:
-                    reason === ""
-                        ? `The user declined ${tool} and stopped the turn. STOP what you are doing and wait for them to say how to proceed.`
-                        : reason,
-            };
-        }
-        if (reply.decision === "always") {
-            always.add(ask.kind);
-        }
-        return { allow: true };
-    };
-};
+// An ask the rulebook let through, as a person reads it on the per-tool card. "Always" holds for the rest of this turn
+// only: OpenCode would keep one as a rule for the whole project, which every later ask there would skip, the owner's
+// rulebook included, so it is never passed on.
+const callAskOf = (ask: PermissionAsk): CallAsk => ({
+    toolName: displayNameOf(ask.kind),
+    reason: EACH_CALL,
+    description: ask.resources.length === 0 ? undefined : ask.resources.join("\n"),
+});
 
 // What every message of one turn shares: everything but its words, pictures, session and agent.
 interface TurnBase {
@@ -914,6 +848,8 @@ interface TurnBase {
     readonly provider: string;
     readonly gate: CommandGuard;
     readonly taint: TurnTaint;
+    // Who answers the turn's cards, one person for every message of it.
+    readonly person: Person;
     readonly mounts: OpenCodeMounts;
     readonly env?: Readonly<Record<string, string>>;
     readonly shell?: OpenCodeTurn["shell"];
@@ -952,12 +888,12 @@ const openCodeTurnOf =
             gate: base.gate,
             ...opt("relay", sealed ? undefined : request.hooks.relay),
             taint: base.taint,
-            ...opt("approve", !sealed && request.policy.permissionMode === "default" ? approveVia(request) : undefined),
+            ...opt("person", sealed ? undefined : base.person),
+            ...opt("approves", request.policy.permissionMode === "default" ? true : undefined),
             ...opt("allowedTools", request.policy.allowedTools),
             ...opt("harnessProfile", request.spec.harnessProfile),
             ...opt("role", roleLimitsOf(request.policy)),
             ...opt("shell", sealed ? undefined : base.shell),
-            ...opt("ask", sealed ? undefined : askVia(request)),
             ...opt("say", noticeVia(request.hooks.backgroundJobs)),
             ...opt("steering", channel?.steering),
             ...opt(
@@ -1067,6 +1003,7 @@ const turnBaseOf = async (
         request,
         provider,
         ...gate,
+        person: personOfTurn(request),
         mounts,
         ...opt("env", env),
         ...opt("shell", request.policy.sealed === true ? undefined : shellOf(request, env)),

@@ -29,6 +29,7 @@ const git = (dir: string, args: readonly string[]): Promise<string> =>
 export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const service = createService({
         daemon: daemonOf(api.daemon),
+        problems: api.problems,
         state: api.document(STATE_FILE, stateOptions),
         git,
         dirOf: (repo) => (repo === `root` ? api.workspaceRoot : join(api.workspaceRoot, repo)),

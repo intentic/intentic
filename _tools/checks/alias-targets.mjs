@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { finish } from "./lib/report.mjs";
 import { root, trackedFiles } from "./lib/repo.mjs";
 
-const CONFIG = /(?:\.config\.(?:ts|mts|mjs)|source-aliases\.ts)$/;
+const CONFIG = /\.config\.(?:ts|mts|mjs)$/;
 // `fromRoot("_editor/ui/src/x.ts")` — repo-relative; `here("../../_shared/x")` — relative to the config.
 const FROM_ROOT = /\bfromRoot\(\s*[`"']([^`"']+)[`"']\s*\)/g;
 const HERE = /\bhere\(\s*[`"']([^`"']+)[`"']\s*\)/g;

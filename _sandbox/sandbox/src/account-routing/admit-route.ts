@@ -29,9 +29,10 @@ import { filePairingsStore, type PairingsStore } from "./pairings-store.js";
  * 4. any other scope, the person as this sandbox sees them: on the roster now (`callerOf`, so a removal takes at once),
  *    above the scope's floor (member-reach.ts scopeRefusal, the editor's forecast of the same answer), and holding the
  *    pairing secret they minted here for the sender (pairings-store.ts), compared in constant time. The platform's word
- *    alone opens nothing but an inbox.
- * Each refusal says what to do in words an agent can act on, with a `code` the sending side branches on: `pairing` is the
- * one it turns into the person's `route` card (needs/kinds/route-need.ts). */
+ *    alone opens nothing by itself.
+ * Each refusal says what to do in words an agent can act on, with a `code` the sending side branches on.
+ * Every door but the two a contact is made at (messages/contact-bootstrap.routes.ts, and messages/pairing-upgrade.ts until
+ * the last pairing is one) is for a sandbox from before contacts, and carries its own compat tag. */
 
 // How long to wait for the platform's key on a sandbox that has not announced yet, before refusing as "try again".
 const KEY_WAIT_MS = 3_000;
@@ -137,7 +138,7 @@ export const createRouteAdmission = (deps: RouteAdmissionDeps) => {
                 c,
                 403,
                 "pairing",
-                `${email} has not allowed ${pass.fromName} to ${scope} here as them, or took it back: they allow it on the card ${pass.fromName} raises, signed in to both sandboxes`,
+                `${email} has not allowed ${pass.fromName} to ${scope} here as them, and a sandbox from before contacts can no longer be allowed to: update ${pass.fromName}, whose next ask is for their contact here`,
             );
         }
         return { pass, person };

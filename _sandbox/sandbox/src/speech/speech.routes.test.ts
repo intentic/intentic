@@ -4,14 +4,19 @@ import { createPerfTracker } from "../system/resources/perf.js";
 import { testConfig } from "../env.config.testing.js";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
+import { serveProcedures } from "../harness/route-client.testing.js";
 import { serveRawRoutes } from "../http/raw-route-server.js";
-import { createSpeechRoute, createWakeClaims, type SpeechRoutesDeps, WAKE_CLAIM_MS } from "./speech.routes.js";
+import { createSpeechRoutes, createTranscribeRoute, createWakeClaims, type SpeechRoutesDeps, WAKE_CLAIM_MS } from "./speech.routes.js";
 import { MAX_UTTERANCE_WAV_BYTES, type Speech, SpeechModelNotReadyError, SpeechUnprovisionedError } from "@intentic/speech/transcribe";
 import { WavFormatError } from "@intentic/speech/wav";
 
 /* The speech routes over their two seams (perf, speech). */
 
-const speechApp = (...args: Parameters<typeof createSpeechRoute>): Hono<AppEnv> => serveRawRoutes(new Hono<AppEnv>(), createSpeechRoute(...args));
+const speechApp = (services: SpeechRoutesDeps, wakeClaims?: ReturnType<typeof createWakeClaims>): Hono<AppEnv> =>
+    serveProcedures(
+        serveRawRoutes(new Hono<AppEnv>(), createTranscribeRoute(services)),
+        createSpeechRoutes({ speech: services.speech, voice: unstubbed("voice", {}) }, wakeClaims),
+    );
 
 const speechDeps = (speech: Partial<Speech>): SpeechRoutesDeps => ({
     perf: createPerfTracker(createLogger(testConfig)),

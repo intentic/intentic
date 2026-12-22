@@ -1,0 +1,44 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { createApp } from "../app.js";
+import { clientFor } from "../harness/route-client.testing.js";
+import { inertAudit, services } from "../harness/route-services.testing.js";
+import { memorySettingsStore } from "../harness/route-stores.testing.js";
+import { fileGpuPause } from "../hosts/gpu/gpu-pause.js";
+
+const REASON = "rog reported a GPU reset at 2026-11-02T19:30:49Z (LiveKernelEvent 141).";
+
+const sandbox = async (pausedFor?: string) => {
+    const gpuPause = fileGpuPause(mkdtempSync(join(tmpdir(), "settings-routes-")));
+    await gpuPause.set(pausedFor);
+    const sandboxSettings = memorySettingsStore({ chatPages: false });
+    const audit = inertAudit();
+    const client = clientFor(createApp(services({ gpuPause, sandboxSettings, audit })));
+    return { client, gpuPause, sandboxSettings, changed: () => audit.recorded.map((event) => event.details?.["changed"]) };
+};
+
+test("a change is sent as its fields: the others stay, and the audit trail names what changed", async () => {
+    const { client, sandboxSettings, changed } = await sandbox();
+    await client.settings.patch({ agentRetentionDays: 7 });
+    expect(await sandboxSettings.get()).toEqual(SandboxSettingsSchema.parse({ chatPages: false, agentRetentionDays: 7 }));
+    expect(changed()).toEqual([[{ key: "agentRetentionDays", from: SandboxSettingsSchema.parse({}).agentRetentionDays, to: 7 }]]);
+});
+
+// (2026-12-21) The pause is no setting any more, and every editor and phone still reads and clears it as one.
+test("a GPU pause is read with the settings, stands through a save that says it or says nothing of the GPU, and ends with one that leaves it out", async () => {
+    const { client, gpuPause, sandboxSettings } = await sandbox(REASON);
+    const read = await client.settings.get();
+    expect(read.gpu).toEqual({ shells: "on-request", pausedFor: REASON });
+
+    await client.settings.set({ ...read, chatPages: true });
+    await client.settings.patch({ agentRetentionDays: 7 });
+    await client.settings.patch({ gpu: { shells: "all", pausedFor: REASON } });
+    expect(await gpuPause.reason()).toBe(REASON);
+    expect((await sandboxSettings.get()).gpu).toEqual({ shells: "all" });
+
+    await client.settings.patch({ gpu: { shells: "all" } });
+    expect(await gpuPause.reason()).toBeUndefined();
+    expect((await client.settings.get()).gpu).toEqual({ shells: "all" });
+});

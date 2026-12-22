@@ -8,22 +8,12 @@ import { type Desktop, DesktopError, type DisplayInfo, type Point, type Rect, ty
    (a person's own machine, the sandbox's virtual one); nothing here decides what is allowed, the tools that call it
    do. A caller keeps one FrameLog and one ElementRefs for as long as its agent's screenshots stay meaningful. */
 
-// How a point the agent gives becomes a desktop pixel: through the frame it was read off, or, for a caller that has
-// never been shown one (a test), taken as desktop pixels already and only checked against the screen.
+// How a point the agent gives becomes a desktop pixel: through the frame it was read off.
 export interface Pointing {
-    readonly point: (at: Point, name: string) => Promise<Point>;
+    readonly point: (at: Point) => Promise<Point>;
     // The centre of an element ref as it stands now, in desktop pixels.
     readonly element: (ref: string) => Promise<Point>;
 }
-
-const within = (at: Point, size: { width: number; height: number }, name: string): Point => {
-    if (at.x < 0 || at.y < 0 || at.x >= size.width || at.y >= size.height) {
-        throw new DesktopError(
-            `${name} (${at.x}, ${at.y}) is outside the screen, which is ${size.width}×${size.height}. Take a screenshot and read the coordinates off it.`,
-        );
-    }
-    return at;
-};
 
 const centre = (bounds: Rect): Point => ({ x: Math.floor(bounds.x + bounds.width / 2), y: Math.floor(bounds.y + bounds.height / 2) });
 
@@ -97,12 +87,6 @@ export const pointingFor = (screen: Desktop, log: FrameLog, named: string | unde
         },
     };
 };
-
-// Desktop pixels as they are: what a caller with no frame means, checked against the screen's own size.
-export const desktopPointing = (screen: Desktop, refs: ElementRefs = new ElementRefs()): Pointing => ({
-    point: async (at, name) => within(at, await screen.frame(), name),
-    element: async (ref) => centre((await elementNow(screen, refs, ref)).element.bounds),
-});
 
 // What a screenshot shows: the whole desktop, one display, one window, or a region of the newest frame.
 export type ScreenshotTarget =

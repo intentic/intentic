@@ -9,6 +9,7 @@ import { automationsDocument, fileAutomationsStore } from "../automations/automa
 import type { Services } from "../composition.js";
 import { fakeFiles } from "../workspace/workspace-slice.testing.js";
 import { services } from "../harness/route-services.testing.js";
+import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { memoryCapabilitiesStore } from "../capabilities/capabilities-slice.testing.js";
 import { testConfig } from "../env.config.testing.js";
 import { workspacePaths } from "../workspace/workspace.js";
@@ -201,15 +202,10 @@ test("plan → apply lands every piece through the native paths, and a re-plan m
     const upstreamDir = await makeRepo(upstream.work, "app");
 
     const target = await makeRoots();
-    let settings = SandboxSettingsSchema.parse({});
+    const sandboxSettings = memorySettingsStore();
     const targetServices = servicesFor(target, {
         git: { clone: gitClone },
-        sandboxSettings: {
-            get: async () => settings,
-            set: async (next: typeof settings) => {
-                settings = next;
-            },
-        },
+        sandboxSettings,
     });
     const arrivals = createArrivals(targetServices);
 
@@ -263,7 +259,7 @@ test("plan → apply lands every piece through the native paths, and a re-plan m
     expect(existsSync(join(target.work, ".intentic/config/environment.custom.Dockerfile"))).toBe(false);
     // A landed capability is the manifest entry only, unauthenticated; settings merge over the defaults.
     expect((await targetServices.capabilities.get("linear"))?.kind).toBe("mcp");
-    expect(settings.workspaceMap).toBe(true);
+    expect((await sandboxSettings.get()).workspaceMap).toBe(true);
 
     // Re-planning the same document marks already-landed items inapplicable; it never lands over them.
     const replan = await arrivals.plan(streamOf(toml), LIMIT);

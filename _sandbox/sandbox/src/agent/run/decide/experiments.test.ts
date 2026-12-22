@@ -35,9 +35,8 @@ test("the lever names experiments by share, `*` for the rest, and ignores what i
     expect(holdoutOverrides(undefined).size).toBe(0);
 });
 
-test("a conversation is held out only where a share is held, and never without an id", () => {
+test("a conversation is held out only where a share is held", () => {
     expect(armOf(EXPERIMENTS.meterLine, SETTINGS, "c-1", holdoutOverrides("*=0"))).toBeUndefined();
-    expect(armOf(EXPERIMENTS.meterLine, SETTINGS, undefined, holdoutOverrides("*=0.5"))).toBeUndefined();
     const arms = Array.from({ length: 64 }, (_, index) => armOf(EXPERIMENTS.meterLine, SETTINGS, `c-${index}`, holdoutOverrides("meterLine=0.5")));
     expect(arms).toContain(true);
     expect(arms).toContain(false);

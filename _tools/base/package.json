@@ -380,6 +380,17 @@
                 "@intentic/src": "./src/json.ts",
                 "default": "./dist/json.js"
             }
+        },
+        "./timer": {
+            "types": "./dist/time/timer.d.ts",
+            "import": {
+                "@intentic/src": "./src/time/timer.ts",
+                "default": "./dist/time/timer.js"
+            },
+            "require": {
+                "@intentic/src": "./src/time/timer.ts",
+                "default": "./dist/time/timer.js"
+            }
         }
     },
     "scripts": {

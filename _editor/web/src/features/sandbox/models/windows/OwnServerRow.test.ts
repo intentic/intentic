@@ -12,17 +12,20 @@ import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
 jest.doMock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
 
+// The sandbox on screen, with a daemon that answers the one call the press makes. No daemon is reachable here, so the
+// server's list is never fetched: the row reads what the editor's cache already holds for it, as it does on a page
+// opened a second time.
+const largerWindow = jest.fn(async (_ask: { id: string; model: string; tokens: number }): Promise<LargerWindow> => ({ model: ``, catalog: { models: [], default: `` } }));
+const realSandboxRpc = { ...(await import("../../../../client/sandbox/sandboxRpc")) };
+// allow(editor-module-mock): the row presses through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ endpoints: { largerWindow } }) }));
+
 const { queryClient } = await import("../../../../lib/queryPersistence");
-const { activeSandboxScope, SANDBOX_SCOPE } = await import("../../../../client/sandbox/scope/useSandboxScope");
+const { rpcKey } = await import("../../../../lib/queryKeys");
 const { default: OwnServerRow } = await import("./OwnServerRow.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
 
-// The sandbox the row stands in, with a daemon that answers the one call the press makes. No daemon is reachable here,
-// so the server's list is never fetched: the row reads what the editor's cache already holds for it, as it does on a
-// page opened a second time.
-const largerWindow = jest.fn(async (_ask: { id: string; model: string; tokens: number }): Promise<LargerWindow> => ({ model: ``, catalog: { models: [], default: `` } }));
-const scope = { ...activeSandboxScope, rpc: fakeSandboxRpc({ endpoints: { largerWindow } }) };
-const KEY = scope.key(`endpoints.models`, { id: `ollama` });
+const KEY = rpcKey(`endpoints.models`, { id: `ollama` });
 
 const row = (id: string, contextWindow: number, contextWindowMax: number): Model => ({
     id,
@@ -54,7 +57,6 @@ const mounted = (models: readonly Model[], ownServer = true): HTMLElement => {
     });
     app.use(PrimeVue);
     app.use(VueQueryPlugin, { queryClient });
-    app.provide(SANDBOX_SCOPE, scope);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.mount(el);

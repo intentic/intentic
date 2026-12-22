@@ -195,11 +195,8 @@ const gatesOf = (deps: Pick<Services, "credentialGates" | "logger">): Promise<re
     });
 
 // A copy of the releases this conversation holds for the gated subjects, so the decision reads a value.
-const releasesOf = (grants: CredentialGrants, gates: readonly CredentialGate[], conversationId: string | undefined): CredentialGrants => {
+const releasesOf = (grants: CredentialGrants, gates: readonly CredentialGate[], conversationId: string): CredentialGrants => {
     const held = createCredentialGrants();
-    if (conversationId === undefined) {
-        return held;
-    }
     for (const { subject } of gates) {
         const grant = grants.has(conversationId, subject);
         if (grant !== undefined) {
@@ -238,8 +235,8 @@ const childNoteOf = (services: TurnFactsDeps, input: RoutedTurn, context: TurnCo
 
 // Whether the cache the conversation's next turn would read has expired (account-placement.ts cacheCold), as its actor
 // last heard: undefined state (a conversation this daemon has not run since it started) counts as cold.
-const conversationCold = (services: Pick<TurnFactsDeps, "conversations">, conversationId: string | undefined): boolean => {
-    const turn = conversationId === undefined ? undefined : services.conversations.state(conversationId)?.turn;
+const conversationCold = (services: Pick<TurnFactsDeps, "conversations">, conversationId: string): boolean => {
+    const turn = services.conversations.state(conversationId)?.turn;
     return cacheCold(turn?.promptCache, turn?.lastAt, Date.now());
 };
 
@@ -343,7 +340,7 @@ const reachedRouteOf = async (
  * there, where none of this sandbox's accounts are, so the very route gatherTurnFacts reads for a local turn is read here
  * on its own, over the same conversation record and the same installs.
  */
-export const accountRouteFor = async (services: TurnFactsDeps, input: RoutedTurn & { readonly conversationId: string }): Promise<ReachedRoute> =>
+export const accountRouteFor = async (services: TurnFactsDeps, input: RoutedTurn): Promise<ReachedRoute> =>
     reachedRouteOf(
         services,
         input,
@@ -400,7 +397,7 @@ const goneEndpoint = (provider: TurnRuntime["provider"], installed: readonly Cap
 
 // Asked of every turn, since a policy can change between two of them: the shield's verdict on the route the turn's runtime
 // reaches its provider by (privacy-trust.ts runtimeRoute).
-const privacyRefusalOf = (services: Pick<Services, "privacyShield" | "perf">, runtime: TurnRuntime, conversationId: string | undefined): Promise<PrivacyRefusal | undefined> =>
+const privacyRefusalOf = (services: Pick<Services, "privacyShield" | "perf">, runtime: TurnRuntime, conversationId: string): Promise<PrivacyRefusal | undefined> =>
     services.perf.track("turn.plan.privacy", { provider: runtime.provider }, () =>
         services.privacyShield.refusal({ provider: runtime.provider, conversationId, route: runtimeRoute(runtime.provider, runtime.harness) }),
     );
@@ -445,7 +442,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
     if (admission.verdict !== "run") {
         return { held: { message: admission.message, ...(admission.verdict === "refuse" && admission.memory !== undefined ? { memory: admission.memory } : {}) } };
     }
-    const entry = input.conversationId === undefined ? undefined : services.agents.entry(input.conversationId);
+    const entry = services.agents.entry(input.conversationId);
     const runtime = turnRuntime(input, entry);
     // One read of the served model answers what the turn may compose, whether what it composed fits, and whether the
     // model may run a turn at all.
@@ -513,7 +510,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         ...opt("fresh", fresh),
         ...opt("homeNote", homeNote),
         // Read off the index in memory, no git: who else is changing what this conversation already changed.
-        ...opt("inFlightNote", input.conversationId === undefined ? undefined : services.inFlight?.turnNote(input.conversationId)),
+        ...opt("inFlightNote", services.inFlight?.turnNote(input.conversationId)),
         ...opt("childNote", childNote),
         gates,
         releases: releasesOf(services.credentialGrants, gates, input.conversationId),

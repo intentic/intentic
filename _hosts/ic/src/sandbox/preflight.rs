@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use intentic_ic_client::UpdateStage;
+
 use crate::docker;
 use crate::logfile::Log;
 use crate::sandbox::target_probe::{
@@ -99,10 +101,12 @@ pub fn check(
     if_broken: IfBroken,
     log: &Log,
 ) -> Result<()> {
-    // The plain sentence is a stage mark the desktop app reads (deviceUpdateStages.ts): its opening words are frozen.
-    crate::ui::note(&format!(
-        "pre-flighting the state conversions of {image} on this sandbox's data (read-only)…"
-    ));
+    crate::ui::stage(
+        UpdateStage::Check,
+        &format!(
+            "pre-flighting the state conversions of {image} on this sandbox's data (read-only)…"
+        ),
+    );
     let (plan, _) = probe(container, slug, image, extra, log);
     log.line(&format!("state pre-flight: {plan:?}"));
     report(plan, image, verb, if_broken)

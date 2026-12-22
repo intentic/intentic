@@ -20,16 +20,13 @@ import { runnerViewOf } from "./browsersQuery";
 import { useLineWithElapsed } from "../../components/progress/useProgress";
 import { viewAsks, type PointQuestions } from "./pointing/viewAsks";
 
-// One live view of the agent's browser over /system/browser-view, with clicks/keys going back. `ready` picks video
-// (H.264 of the page's viewport off the browser's own X display into a canvas, with a sharp still laid over it once
-// the page settles) or frames (CDP's page-only compositor surface into an img); where castd serves the window, `media`
-// moves the picture, sound and input to castd's media socket (useScreencast's media path), and this socket keeps the
-// tabs, addresses, dialogs and the phone. Kind and geometry always come off the wire. The chrome around the picture
+// One live view of the agent's browser over /system/browser-view. Its `media` names castd's media socket, which carries
+// the picture, sound and input (useScreencast.ts, which also reads the picture an older daemon sends here), and this
+// socket keeps the tabs, addresses, dialogs and the phone. Kind and geometry always come off the wire. The chrome around the picture
 // is the pane's own, steered by the verbs below. No scrollback to preserve like a terminal, so this is plain reactive
 // state, and nothing is sent to the page until the user takes control.
 
-// Mirrors the daemon's SelectMenu (screencast.ts); the browser package can't import that contract, so it's
-// re-declared here, and read as the daemon's word rather than trusted.
+// compat(daemon<1.468.0): an open <select> a browser without a display reported, since no picture of the page shows it.
 const SelectMenuSchema = z.object({
     options: z.array(z.object({ label: z.string(), disabled: z.boolean() })).readonly(),
     selected: z.number(),
@@ -41,7 +38,7 @@ export interface BrowserView {
     // The window whole (its tabs, the one in front, a dialog), as its own socket last sent it: newer than the browsers
     // list whenever its `seq` is higher. Undefined until the socket says, and from a sandbox too old to.
     readonly session: Ref<BrowserSession | undefined>;
-    // Which picture this is, so the pane mounts canvases or an img; undefined until `ready` (or castd's `hello`).
+    // Which picture this is, so the pane mounts its canvas; undefined until castd's `hello` (or an older `ready`).
     readonly kind: Ref<"video" | "frames" | "media" | undefined>;
     // The media path: its canvas, sound, stats and cursor, while `kind` is `media`.
     readonly media: MediaPicture | undefined;
@@ -57,8 +54,6 @@ export interface BrowserView {
     // Where the video and its still paint; the pane hands its canvases over on mount, nothing else uses them. Null is
     // the pane's canvases going away, which is how a template ref reads once unmounted.
     readonly attachCanvases: (video: HTMLCanvasElement | null, still: HTMLCanvasElement | null) => void;
-    // The current frame as an object URL, frames path only; undefined until the first lands, always undefined on video.
-    readonly frame: Ref<string | undefined>;
     // What to say while there's no picture: connecting, reconnecting, or why there never will be one.
     readonly status: Ref<string | undefined>;
     // When the current wait for a picture began (connecting, the first frame, a reconnect, a retried session); undefined
@@ -281,14 +276,13 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
     const onError = (reason: string | undefined): void => {
         cast.live.end();
         say(reason ?? t(`browsers.browserView.sessionGone`), false);
-        cast.frame.value = undefined;
     };
 
     // Everything on this socket besides a picture and `ready`, kept separate so each message type is one branch.
     const onMessage = (message: ScreencastMessage): void => {
         switch (message.type) {
             case `cursor`:
-                // What the remote page shows under the pointer, sent only on change (see `cursor` in the interface).
+                // compat(daemon<1.468.0): castd's is on the media socket. What the remote page shows under the pointer, sent only on change (see `cursor` in the interface).
                 cursor.value = message.cursor ?? `default`;
                 break;
             case `selection`:
@@ -319,8 +313,7 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
         }
     };
 
-    // `ready` picks the picture (video, or the frames path's img) and its geometry; the daemon pongs every ping, and a
-    // still page sends no frames, so its silence clock is the plain one.
+    // The daemon pongs every ping, and a still page sends no frames, so the silence clock is the plain one.
     const cast = useScreencast({
         mint: async () => {
             const session = name.value;
@@ -328,7 +321,6 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
             return session === undefined ? undefined : runner === undefined ? socketUrl(session) : (options.runnerUrl ?? runnerSocketUrl)(runner);
         },
         pointer: pointerFrame,
-        frames: true,
         media: true,
         onMediaDrop: () => say(t(`browsers.browserView.reconnecting`), true),
         visible: options.visible,
@@ -412,8 +404,8 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
         if (!driving.value) {
             return;
         }
-        // Undefined while the picture has no box (a frames <img> before its first src): sending would aim at the
-        // remote origin instead of where the user pointed.
+        // Undefined while the picture has no box: sending would aim at the remote origin instead of where the user
+        // pointed.
         const pointer = cast.pointerAt(action, event, element);
         if (pointer !== undefined) {
             input.pointer(pointer);
@@ -429,13 +421,11 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
         viewScale: cast.scale,
         picture: cast.picture,
         attachCanvases: cast.video.attach,
-        frame: cast.frame,
         ...line,
         driving,
         cursor: computed(() => (cast.kind.value === `media` ? (cast.media?.cursor.value ?? `default`) : cursor.value)),
         bindPage: (pageId) => {
-            // Another tab: the still over the picture is of the one being left (the frames path's img is replaced by
-            // the next frame anyway).
+            // Another tab: the still over the picture is of the one being left.
             if (pinned !== pageId) {
                 cast.video.dropStill();
                 cast.media?.showPage(`${name.value ?? ``}\n${pageId}`, true);

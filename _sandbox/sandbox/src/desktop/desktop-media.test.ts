@@ -5,7 +5,7 @@ import type { Display } from "../browser/cast/display.js";
 import { castdOf, configureCastd, stopCastd } from "../browser/media/castd.js";
 import { answering, castAnswer, FAKE_KEY, fakeCastd, GEOMETRY_SCREEN } from "../browser/media/castd.testing.js";
 import { DESKTOP_KEY } from "./agent-desktop.js";
-import { desktopPicture } from "./desktop-media.js";
+import { startDesktopMedia } from "./desktop-media.js";
 
 // The desktop's picture on castd: a read-only token until the view takes the desktop, and at each change of hands castd
 // first ends the read-write sockets and refuses the read-write tokens minted before it, then the view gets its new one.
@@ -35,58 +35,88 @@ describe("the desktop's picture on castd changing hands", () => {
             sent.push(text);
             askedAt.push(fake.asked.filter((asked) => asked.path.startsWith("/viewers/drop")).length);
         };
-        const { media } = await desktopPicture(DISPLAY, undefined, true, async () => WHOLE, send, () => false);
-        expect(media).not.toBeUndefined();
+        let driving = false;
+        const media = await startDesktopMedia(DISPLAY, undefined, WHOLE, send, () => driving);
+        if ("refusal" in media) {
+            throw new Error(media.refusal);
+        }
         expect(readOnlyOf(sent[0] ?? "")).toBe(true);
 
-        media?.hand(true);
+        driving = true;
+        media.changeHands("another view took control of the desktop");
         expect(await pollUntil(() => sent.length === 2, { intervalMs: 5, timeoutMs: 2_000 })).toBe(true);
         expect(readOnlyOf(sent[1] ?? "")).toBe(false);
-        media?.hand(false);
+        driving = false;
+        media.changeHands("control of the desktop was handed back");
         expect(await pollUntil(() => sent.length === 3, { intervalMs: 5, timeoutMs: 2_000 })).toBe(true);
         expect(readOnlyOf(sent[2] ?? "")).toBe(true);
         // Each token after a change of hands went out once castd had cut the read-write sockets.
         expect(askedAt).toEqual([0, 1, 2]);
         const drops = fake.asked.filter((asked) => asked.path.startsWith("/viewers/drop"));
         expect(drops.every((asked) => asked.path.includes("read_write=1"))).toBe(true);
-        media?.stop();
+        media.stop();
         stopCastd(DESKTOP_KEY);
+    });
+
+    test("one window's castd ends with the last view of it, and is refused in words where there is no castd", async () => {
+        const fake = fakeCastd();
+        answering(fake, { ...GEOMETRY_SCREEN, crop: { x: 10, y: 10, w: 300, h: 100 }, resizable: false });
+        configureCastd(fake.deps);
+        const place = { x: 10, y: 10, width: 300, height: 100, scale: 1 };
+        const views = await Promise.all([0, 1].map(() => startDesktopMedia(DISPLAY, "0x400024", place, () => undefined, () => false)));
+        expect(fake.children).toHaveLength(1);
+        for (const [index, view] of views.entries()) {
+            expect(fake.live.size).toBe(1);
+            if ("refusal" in view) {
+                throw new Error(`view ${index}: ${view.refusal}`);
+            }
+            view.stop();
+        }
+        expect(fake.live.size).toBe(0);
+        configureCastd(fakeCastd({ binary: () => undefined }).deps);
+        expect(await startDesktopMedia(DISPLAY, undefined, WHOLE, () => undefined, () => false)).toMatchObject({ refusal: expect.stringContaining("castd") });
     });
 });
 
 const PLACE = { x: 100, y: 50, width: 640, height: 480, scale: 1 };
 
 describe("one window's castd, which ends with the last view of it", () => {
-    test("is let go of when it never answers, rather than started again and again for a view that went to video", async () => {
-        const fake = fakeCastd({ startMs: 50 });
-        configureCastd(fake.deps);
-        const { media } = await desktopPicture(DISPLAY, "0x2a", true, async () => PLACE, () => undefined, () => true);
-        expect(media).toBeUndefined();
-        expect(castdOf(`${DESKTOP_KEY}-window-0x2a`)).toBeUndefined();
-        expect(fake.live.size).toBe(0);
-    });
-
-    test("outlives a view that closes while the next one waits for it", async () => {
+    // The window's castd shown by one view, with the next one waiting on whether it answers.
+    const waitedOn = async (only: string) => {
         const fake = fakeCastd();
         answering(fake, { ...GEOMETRY_SCREEN, crop: { x: 100, y: 50, w: 640, h: 480 }, resizable: false });
         configureCastd(fake.deps);
-        const key = `${DESKTOP_KEY}-window-0x2b`;
-        const open = () => desktopPicture(DISPLAY, "0x2b", true, async () => PLACE, () => undefined, () => false);
-        const { media: first } = await open();
+        const key = `${DESKTOP_KEY}-window-${only}`;
+        const open = async () => {
+            const view = await startDesktopMedia(DISPLAY, only, PLACE, () => undefined, () => false);
+            return "refusal" in view ? undefined : view;
+        };
+        const first = await open();
         const castd = castdOf(key);
         expect(castd).not.toBeUndefined();
-        let answers: (up: boolean) => void = () => undefined;
-        const waiting = new Promise<boolean>((resolve) => {
-            answers = resolve;
-        });
-        const ready = jest.spyOn(castd!, "ready").mockReturnValue(waiting);
+        const answer = Promise.withResolvers<boolean>();
+        const waits = jest.spyOn(castd!, "comesUp").mockReturnValue(answer.promise);
         const second = open();
-        expect(await pollUntil(() => ready.mock.calls.length === 1, { intervalMs: 1, timeoutMs: 2_000 })).toBe(true);
+        expect(await pollUntil(() => waits.mock.calls.length === 1, { intervalMs: 1, timeoutMs: 2_000 })).toBe(true);
+        return { first, second, castd, answer: answer.resolve, now: () => castdOf(key) };
+    };
+
+    test("is let go of by a view it never answered, which leaves it to the one showing it", async () => {
+        const { first, second, castd, answer, now } = await waitedOn("0x2a");
+        answer(false);
+        expect(await second).toBeUndefined();
+        expect(now()).toBe(castd);
         first?.stop();
-        answers(true);
-        const { media } = await second;
-        expect(castdOf(key)).toBe(castd);
-        media?.stop();
-        expect(castdOf(key)).toBeUndefined();
+        expect(now()).toBeUndefined();
+    });
+
+    test("outlives a view that closes while the next one waits for it", async () => {
+        const { first, second, castd, answer, now } = await waitedOn("0x2b");
+        first?.stop();
+        answer(true);
+        const view = await second;
+        expect(now()).toBe(castd);
+        view?.stop();
+        expect(now()).toBeUndefined();
     });
 });

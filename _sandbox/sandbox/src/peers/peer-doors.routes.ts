@@ -8,9 +8,7 @@ import { createJobLanes } from "../agent/tools/jobs/daemon/job-lanes.js";
 import { judgeIndependentCommand } from "../agent/tools/command-judge.js";
 import { workingNames } from "../bootstrap/working-now.js";
 import type { Services } from "../composition.js";
-import { cardDeps } from "../conversations/actor/card-deps.js";
-import { turnRunOf } from "../conversations/actor/conversation-holdings.js";
-import { queueDepsOf } from "../needs/queued/queued-calls.js";
+import { askDepsOf } from "../conversations/asks/ask-calls.js";
 import { createExtensionMcpEndpoint, createExtensionToolsEndpoint } from "../extensions/backend/extension-mcp.js";
 import { createInboxEndpoint } from "../extensions/turn/inbox-mcp.js";
 import { turnTickets } from "../extensions/turn/tool-grants.js";
@@ -23,7 +21,7 @@ import type { HostGuardDeps } from "../hosts/host-guard-deps.js";
 import { createDevicesEndpoint, hostDevicesDeps } from "../hosts/devices/devices-server.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { createPhonePasswordsRoutes } from "../phones/phone-passwords.routes.js";
-import { createPhoneWakeRoute, PHONE_PEER, phonePeerRoutes } from "../phones/phone-peer.js";
+import { PHONE_PEER, phonePeerRoutes } from "../phones/phone-peer.js";
 import { RUNNER_PEER, runnerPeerRoutes } from "../runners/runner-peer.js";
 import { WEBEXT_PEER, webextPeerRoutes } from "../webext/webext-peer.js";
 import { peerRouteTable } from "./peer-routes.js";
@@ -36,19 +34,16 @@ import { outputHoldout } from "../agent/run/decide/experiments.js";
 // out the caller's own turn (hosts/host-guard-deps.ts). The one answer to "is it busy?" is bootstrap/working-now.ts.
 const restartWorkOf = (services: Services) => (except: string | undefined) => workingNames(services, "restart", except);
 
-// A device gate's turn, cards and judge, which come from above hosts/: handed to the MCP door here and to the `devices`
+// How a device gate asks a person, and its judge, which come from above hosts/: handed to the MCP door here and to the `devices`
 // command's app start (hosts/device-door.routes.ts), so both doors onto a computer meet the same gate.
 export const hostGuardsOf = (services: Services): HostGuardDeps => ({
-    cards: cardDeps(services),
-    held: services.heldCards,
-    queue: queueDepsOf(() => services),
-    turnRun: (conversationId) => turnRunOf(services.conversations, conversationId),
+    asks: askDepsOf(() => services),
     working: restartWorkOf(services),
     judge: (input, signal) => judgeIndependentCommand(services, input, signal),
     resumeAfterRestart: (at) => fileRestartResume(services.config.historyRoot).ask(at),
 });
 
-// The peer doors: each device, browser, phone and runner gets pairing, enrollment, roster, revoke and socket, and the
+// The peer doors: each device, browser, phone and runner enrolls and dials in by its own two routes, and the
 // one MCP door a turn reaches the bridged ones through, so each door's routes are built once for both.
 export const peerDoorRawRoutes = defineRawRoutes((services: Services) => {
     const hostRoutes = hostPeerRoutes(services, hostGuardsOf(services));
@@ -63,8 +58,6 @@ export const peerDoorRawRoutes = defineRawRoutes((services: Services) => {
         ...peerRouteTable(HOST_PEER, hostRoutes),
         ...peerRouteTable(WEBEXT_PEER, webextRoutes),
         ...peerRouteTable(PHONE_PEER, phoneRoutes),
-        // The editor hands over the push-relay channel it registered for a phone, which is what lets a call wake it.
-        "POST /system/phones/{id}/wake": createPhoneWakeRoute(services),
         // The phone's autofill, saving to and filling from the owner's keyrings, on its own enrollment token.
         ...createPhonePasswordsRoutes({ phones: services.phones, link: services.keyringLink, pairings: services.phonePairings }),
         ...peerRouteTable(RUNNER_PEER, runnerPeerRoutes(services)),

@@ -12,7 +12,6 @@ import { defaultClientConditions, type Plugin, type ResolvedConfig, searchForWor
 // Vite loads this config before applying source aliases, so bring in the helper directly from source.
 import { errnoCode } from "../../_tools/base/src/errors.ts";
 import { shikiLangDeps } from "../../_tools/code-read/src/langs.ts";
-import { sourceAliases } from "./source-aliases.ts";
 
 // Config shared between the app's own build (vite.config.ts) and the interactive demo's (@intentic/demo, via its
 // ./vite-shared export); only entry, base, outDir and dev server differ. Its own module, not an export off
@@ -65,10 +64,15 @@ export const buildStamp = (): Plugin => ({
 
 const DEV_STYLES = `virtual:intentic-dev-styles`;
 const RESOLVED_DEV_STYLES = `\0${DEV_STYLES}`;
+const EXTENSIONS = fileURLToPath(new URL(`../../_extensions`, import.meta.url));
+// Each extension's delivery: a `registry` one is no part of this bundle, and brings its styles in its own.
+const deliveries = JSON.parse(readFileSync(join(EXTENSIONS, `delivery.json`), `utf8`)) as Record<string, string>;
 const sourceRoots = [
     fileURLToPath(new URL(`./src`, import.meta.url)),
     fileURLToPath(new URL(`../ui/src`, import.meta.url)),
-    fileURLToPath(new URL(`../../_extensions`, import.meta.url)),
+    ...readdirSync(EXTENSIONS, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && deliveries[entry.name] !== `registry`)
+        .map((entry) => join(EXTENSIONS, entry.name)),
 ];
 
 const filesBelow = (root: string): string[] =>
@@ -124,7 +128,9 @@ const devStyleSource = async (
         }
     }
     // Drops identical style rewrites Tailwind re-pushes on every save (lib/styleStability.ts).
-    statements.push(`import { stabilizeStyleWrites } from "@intentic/ui/style-stability";`);
+    // By file, as the imports above: this module has no folder of its own, so a bare name would resolve from the app
+    // serving it, and the demo names no @intentic/ui.
+    statements.push(`import { stabilizeStyleWrites } from ${JSON.stringify(join(repoRoot(import.meta.url), `_editor/ui/src/lib/styleStability.ts`))};`);
     statements.push(`export const installDevStyles = () => stabilizeStyleWrites("style[data-vite-dev-id]");`);
     return statements.join(`\n`);
 };
@@ -251,7 +257,7 @@ interface CacheInputs {
     // The config modules whose text shapes the optimizer's output: the app's own config and this file, at least.
     readonly files: readonly string[];
     readonly optimizeDeps: { readonly include: readonly string[] };
-    readonly resolve: { readonly alias: unknown; readonly conditions: readonly string[] };
+    readonly resolve: { readonly alias?: unknown; readonly conditions: readonly string[] };
 }
 
 /** The content key of a cache: 16 hex digits of a hash over everything listed in CacheInputs. */
@@ -437,10 +443,10 @@ export const shared = {
         "import.meta.env.RELEASE": JSON.stringify(RELEASE),
     },
     resolve: {
-        // Source-first workspace aliases shared with bun.setup.ts; see source-aliases.ts.
-        alias: sourceAliases(),
-        // Every other workspace library at the source its `@intentic/src` export condition names, as tsc reads it
-        // (tsconfig.base.json's customConditions) and the site's build does. Through a library's `dist` a build is only
+        // Every workspace package at the source its `@intentic/src` export condition names, as tsc reads it
+        // (tsconfig.base.json's customConditions), `suites` runs tests (`--conditions`) and the site's build does: the
+        // package's own `exports` is the one list of its subpaths. For @intentic/extension-ui this is no convenience: its
+        // published dist is the host bridge, which would have the app ask itself for components it has not provided yet. Through a library's `dist` a build is only
         // as fresh as whatever last compiled it: CI's self-hosted runners keep `dist` between jobs, the desktop job
         // builds no library first, and run 38135375327 failed on exports _tools/constants/dist did not have yet.
         conditions: [`@intentic/src`, ...defaultClientConditions],

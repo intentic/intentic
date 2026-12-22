@@ -4,7 +4,7 @@ import { collect } from "../../../../harness/route-client.testing.js";
 import { recordingTurnStores, services } from "../../../../harness/route-services.testing.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { recordProviderSuccess } from "../../../providers/provider-health.js";
-import type { TurnInput } from "../../../../seams/turn-starter.js";
+import type { ConversationTurn } from "../../../../seams/turn-starter.js";
 import type { AgentRequest } from "../../../providers/agent-request.js";
 import { streamAgent } from "../../stream-agent.js";
 
@@ -37,7 +37,7 @@ const conversation = (scripts: readonly (readonly AgentEvent[])[]) => {
             yield* scripts[turn++] ?? [{ kind: "done" }];
         },
     });
-    const send = async (prompt: string, over: Partial<TurnInput> = {}): Promise<void> => {
+    const send = async (prompt: string, over: Partial<ConversationTurn> = {}): Promise<void> => {
         await collect(streamAgent(s, { prompt, conversationId: CONVERSATION, ...ADA, ...over }, undefined));
     };
     return { requests, send, held: () => s.conversations.state(CONVERSATION)?.resume.held };

@@ -1,6 +1,7 @@
 import { type AdminDigestLine, sendAdminDigest } from "./admin/admin-digest.js";
 import { convergenceDigestLines, recentHostReports, upkeepConvergence } from "./admin/upkeep-convergence.js";
 import { rollupAdminDaily } from "./admin/admin-rollup.js";
+import { NEXT_DAEMON_FLOOR } from "@intentic/sandbox-contract/state/daemon-floor";
 import { activeVersionedSandboxes, nextFloorDigestLines, rollupVersionDay } from "./admin/admin-versions.js";
 import { JOB_RETENTION, runExclusive } from "./jobs-lock.js";
 import { reapOrphanDnsRecords } from "./sandbox/cloudflare.js";
@@ -236,7 +237,7 @@ export const startRetention = (prisma: PrismaClient, config: Config, logger: Log
             const at = new Date();
             const utcDay = utcDayOf(at.getTime() - DAY_MS);
             const { sandboxes, internalLeftOut } = await activeVersionedSandboxes(prisma, config, at);
-            findings.push(...nextFloorDigestLines(sandboxes));
+            findings.push(...nextFloorDigestLines(sandboxes, NEXT_DAEMON_FLOOR));
             return { day: utcDay, sandboxes: sandboxes.length, internalLeftOut, rows: await rollupVersionDay(prisma, utcDay, sandboxes) };
         });
         // Last, so the day it rolls up reflects the sweeps above; the digest latches to once per day on that row.

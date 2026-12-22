@@ -3,7 +3,6 @@ import type { QueuedFix } from "@intentic/sandbox-contract/schemas/queued-fix";
 import { t } from "@intentic/ui/i18n";
 import { computed, effectScope, type EffectScope, onScopeDispose, type Ref, watch } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { turnInFlight } from "../../../models/agent-status/agentStatus-standing";
 import { agentWork, type ResolveAsk } from "../../../models/fleet/agentActions";
 import { askedAgents, askedOf, forgetAsk, handBackConflict } from "../../../models/fleet/presses/handBack";
@@ -164,8 +163,8 @@ const refusalOf = (fix: QueuedFix): string | undefined => {
 // A fix the sandbox held that ended without asking, filed under the review's own key as its queued ask was in this page:
 // a refusal heard while nobody has the review open is a receipt, and the review opened again shows it; a clash that had
 // gone says the agent is ready to land. Then put away, so the next window to connect does not say it again.
-const tellFix = (at: string | undefined, fix: QueuedFix): void => {
-    void dropHeldFix(at, fix.agent, fix.id);
+const tellFix = (fix: QueuedFix): void => {
+    void dropHeldFix(undefined, fix.agent, fix.id);
     // Discarded, or no longer working on a branch of its own: nothing to say about a review that is gone.
     if (fix.why === `gone`) {
         return;
@@ -188,9 +187,7 @@ const tellFix = (at: string | undefined, fix: QueuedFix): void => {
 
 // What became of the fixes the sandbox held, said once in this window, and only to the person who pressed.
 const followHeldFixes = (): void => {
-    // The sandbox this runner was started for, which it follows until the next switch starts it again.
-    const scope = useSandboxScope();
-    const held = useHeldFixes(scope.at);
+    const held = useHeldFixes(() => undefined);
     const heard = new Set<string>();
     watch(
         held,
@@ -199,7 +196,7 @@ const followHeldFixes = (): void => {
             for (const fix of fixes) {
                 if (fixEnded(fix) && !heard.has(fix.id) && (fix.by === undefined || fix.by.toLowerCase() === me)) {
                     heard.add(fix.id);
-                    tellFix(scope.at(), fix);
+                    tellFix(fix);
                 }
             }
         },

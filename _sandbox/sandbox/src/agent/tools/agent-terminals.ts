@@ -36,6 +36,7 @@ import { writeRunFile } from "./jobs/run-files.js";
 import { opt } from "../../opt.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import type { TurnHooks, TurnTools } from "../providers/agent-request.js";
+import { mountedServers } from "./agent-tools.js";
 
 // Rewrites every Bash tool command through bin/tmux-run so it runs visibly in the `agent-<sdk session>` tmux session
 // the terminal panel attaches to; subagent Bash calls land in the same session as extra windows.
@@ -229,10 +230,10 @@ export const withTerminalHandoff = (
 const DOOR_TERMINAL_SERVER = "terminal";
 
 /** A door loop's job seed (Codex, Pi, OpenCode): told of the hand-off where the door mounted it, as that loop spells it. */
-export const doorJobSeed = (request: { readonly hooks: Pick<TurnHooks, "backgroundJobs">; readonly tools: Pick<TurnTools, "remote" | "mcpToolPrefix"> }): BackgroundJobSeed | undefined =>
+export const doorJobSeed = (request: { readonly hooks: Pick<TurnHooks, "backgroundJobs">; readonly tools: Pick<TurnTools, "remote" | "inProcess" | "mcpToolPrefix"> }): BackgroundJobSeed | undefined =>
     withTerminalHandoff(
         request.hooks.backgroundJobs,
-        (request.tools.remote ?? []).some((tool) => tool.name === DOOR_TERMINAL_SERVER),
+        mountedServers(request.tools).has(DOOR_TERMINAL_SERVER),
         false,
         request.tools.mcpToolPrefix,
     );

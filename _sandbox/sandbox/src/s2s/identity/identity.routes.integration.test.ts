@@ -23,10 +23,13 @@ import {
     type SandboxIdentityV2,
     SandboxIdentityV2Schema,
 } from "@intentic/sandbox-contract/schemas/s2s";
+import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import type { AppEnv } from "../../app-env.js";
+import { serveProcedures } from "../../harness/route-client.testing.js";
 import { serveRawRoutes } from "../../http/raw-route-server.js";
-import { identityRoutesOf } from "./identity.routes.js";
+import type { S2s } from "../s2s-service.js";
+import { createIdentityRoutes, s2sIdentityRawRoutes } from "./identity.routes.js";
 import { openIdentityKeys, storedOf } from "./identity-keys.js";
 import { openIdentityDomains } from "./identity-domains.js";
 import { createS2sIdentity, type S2sRotation } from "./s2s-identity.js";
@@ -70,7 +73,7 @@ const setup = (root = mkdtempSync(join(tmpdir(), `s2s-identity-`)), name?: () =>
         warn: () => undefined,
     });
     identity.onRotated((rotation) => rotations.push(rotation));
-    const app = serveRawRoutes(new Hono<AppEnv>(), identityRoutesOf(identity));
+    const app = serveProcedures(serveRawRoutes(new Hono<AppEnv>(), s2sIdentityRawRoutes({ s2sIdentity: identity })), createIdentityRoutes({ s2s: unstubbed<S2s>("s2s", {}), s2sIdentity: identity }));
     const call = async (method: string, path: string, body?: object) => {
         const response = await app.request(path, { method, headers: { "content-type": `application/json` }, body: body === undefined ? null : JSON.stringify(body) });
         return { status: response.status, body: await response.json() };
@@ -159,10 +162,10 @@ test(`refuses what is no domain, a check or removal of one never claimed, and re
     const { call, me } = setup();
     expect(await call(`POST`, `/s2s/me/domains`, { domain: `ops.acme.example:8443` })).toEqual({
         status: 400,
-        body: { error: `"ops.acme.example:8443" is no domain: give it as ops.example.com, without a port` },
+        body: expect.objectContaining({ message: `"ops.acme.example:8443" is no domain: give it as ops.example.com, without a port` }),
     });
     expect((await call(`POST`, `/s2s/me/domains`, {})).status).toBe(400);
-    expect(await call(`POST`, `/s2s/me/domains/${DOMAIN}/check`)).toEqual({ status: 404, body: { error: `${DOMAIN} is not claimed here` } });
+    expect(await call(`POST`, `/s2s/me/domains/${DOMAIN}/check`)).toEqual({ status: 404, body: expect.objectContaining({ message: `${DOMAIN} is not claimed here` }) });
     await call(`POST`, `/s2s/me/domains`, { domain: DOMAIN });
     expect((await call(`DELETE`, `/s2s/me/domains/${DOMAIN}`)).status).toBe(200);
     expect((await me()).domains).toEqual([]);
@@ -239,7 +242,7 @@ test(`refuses a recovery key that is not one, or not this sandbox's`, async () =
     const { secret } = S2sRecoveryMintedSchema.parse((await other.call(`POST`, `/s2s/me/recovery`)).body);
     expect(await one.call(`POST`, `/s2s/me/recover`, { secret: `hello` })).toEqual({
         status: 400,
-        body: { error: `that is no recovery key: one starts isrs2. (or isrs1., for one made before December 2026)` },
+        body: expect.objectContaining({ message: `that is no recovery key: one starts isrs2. (or isrs1., for one made before December 2026)` }),
     });
     expect((await one.call(`POST`, `/s2s/me/recover`, { secret })).status).toBe(409);
     expect((await one.call(`POST`, `/s2s/me/recover`, {})).status).toBe(400);
@@ -328,7 +331,7 @@ test(`carries a vouch a person added while it holds, signs again without it once
     ]);
 
     expect(await call(`DELETE`, `/s2s/me/attestations/${id}`)).toEqual({ status: 200, body: { attestations: [] } });
-    expect(await call(`DELETE`, `/s2s/me/attestations/${id}`)).toEqual({ status: 404, body: { error: `no attestation ${id} is held here` } });
+    expect(await call(`DELETE`, `/s2s/me/attestations/${id}`)).toEqual({ status: 404, body: expect.objectContaining({ message: `no attestation ${id} is held here` }) });
 });
 
 test(`refuses a vouch about another sandbox or key, keeps one per issuer, holds at most four, and keeps one through one rotation only`, async () => {

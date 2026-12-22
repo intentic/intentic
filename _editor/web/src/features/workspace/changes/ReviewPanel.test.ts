@@ -952,14 +952,14 @@ it(`queues a Commit pressed while the lit chip's message is written with the san
     const press = (): HTMLButtonElement | undefined => buttonNamed(el, `Commit 1`) ?? buttonNamed(el, `Queued`);
     press()?.click();
     await settle();
-    expect(queueCommit).toHaveBeenCalledWith({ origin: `a1`, repos: [`root`] }, { context: { at: undefined, gitView: {} } });
+    expect(queueCommit).toHaveBeenCalledWith({ origin: `a1`, repos: [`root`] }, { context: { gitView: {} } });
     expect(press()?.textContent).toContain(`Queued`);
     expect(el.textContent).toContain(`Commits as soon as the message is written`);
 
     // Pressed again it is taken back in the sandbox, and pressed once more it queues there again.
     press()?.click();
     await settle();
-    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` }, { context: { at: undefined } });
+    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` });
     expect(press()?.textContent).toContain(`Commit`);
     press()?.click();
     await settle();
@@ -987,7 +987,7 @@ it(`clears the box after a commit the sandbox made, and says on the panel's line
     queryClient.setQueryData(rpcKey(`git.queuedCommits`), [{ ...ended, id: `queued-2`, state: `refused`, why: `conflicts` }]);
     await settle();
     expect(el.textContent).toContain(`Resolve the conflicts first: git cannot commit while a path is unmerged.`);
-    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-2` }, { context: { at: undefined } });
+    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-2` });
 });
 
 // Only this window knows the reader typed over the box since the press: it takes the sandbox's queue back, and a queue the
@@ -1008,7 +1008,7 @@ it(`takes a queue back from the sandbox when the reader types their own message,
 
     commitMessage.value = `my own words`;
     await settle();
-    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` }, { context: { at: undefined } });
+    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` });
     expect(buttonNamed(el, `Queued`)).toBeUndefined();
 
     commitMessage.value = ``;

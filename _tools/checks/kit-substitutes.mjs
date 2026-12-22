@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // A kit primitive drawn by hand. Each of these was hand-drawn in views before the kit had it, and drawn by hand again
 // after, by a view that did not know: so the copy, not the primitive, decided how it looked and behaved there. Refuses:
 // - `label`: the section label's look (uppercase, tracked) on any element but a table's column head. A label over a
@@ -13,22 +12,16 @@
 // The rules are lib/kit-decisions.mjs's `substituteFindings`, where their tests read them. A place whose own shape the
 // primitive cannot draw says why with `<!-- allow(substitutes): <reason> -->` above the tag.
 import { substituteFindings } from "../../_shared/extension-ui/check/kit-decisions.mjs";
-import { at, blank, excusedAt, finishFindings, templateSource, templatesUnder } from "./lib/templates.mjs";
+import { blank } from "./lib/templates.mjs";
 
-const tracked = templatesUnder(`_editor/web/src`, `_editor/desktop-app/src`, `_editor/ui/src`, `_shared/extension-ui/src`, `_extensions`);
-const findings = [];
-for (const path of tracked) {
-    const source = templateSource(path);
-    const scan = blank(source);
-    for (const { index, why } of substituteFindings(path, scan)) {
-        if (!excusedAt(source, scan, index, `substitutes`)) {
-            findings.push({ at: at(path, scan, index), why });
-        }
-    }
-}
+const TEMPLATES = /^_(?:editor\/(?:web|desktop-app|ui)\/src|shared\/extension-ui\/src|extensions)\/.*\.vue$/u;
 
-finishFindings(
-    findings,
-    `with kit substitutes. A section label, a tab strip, a search field and an open row are each the kit's, drawn by one primitive.`,
-    `${tracked.length} templates: every section label, tab strip, search field and open row is the kit's own`,
-);
+export const rules = [
+    {
+        id: "substitutes",
+        subjects: (path) => TEMPLATES.test(path),
+        tagged: /\.vue$/u,
+        find: (text, path) => substituteFindings(path, blank(text)),
+        heading: `a kit primitive drawn by hand. A section label, a tab strip, a search field and an open row are each the kit's, drawn by one primitive`,
+    },
+];

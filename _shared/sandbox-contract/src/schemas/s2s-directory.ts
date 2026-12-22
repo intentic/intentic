@@ -115,7 +115,7 @@ export const S2sDirectoryQuerySchema = z.object({
     keyword: S2sCardKeywordSchema.optional().describe("A keyword the card must carry."),
     lang: S2sCardLanguageSchema.optional().describe("A language the card must list."),
     offer: S2sCardOfferSchema.optional().describe("A grant the card must offer."),
-    limit: z.coerce.number().int().min(1).max(S2S_DIRECTORY_LIMIT_MAX).default(10),
+    limit: z.coerce.number<number>().int().min(1).max(S2S_DIRECTORY_LIMIT_MAX).default(10),
 });
 export type S2sDirectoryQuery = z.infer<typeof S2sDirectoryQuerySchema>;
 

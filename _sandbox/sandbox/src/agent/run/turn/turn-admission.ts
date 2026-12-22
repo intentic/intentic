@@ -336,7 +336,7 @@ export const createAdmission = (
         if (head.continues === true) {
             return continueQueued(daemon, head);
         }
-        if (live !== undefined || daemon.conversations.state(conversationId)?.phase.kind === "running") {
+        if (daemon.conversations.turnInFlight(conversationId)) {
             if (!takesWords(daemon, conversationId) || (await steerItem(daemon, head)) !== true) {
                 return undefined;
             }
@@ -409,7 +409,7 @@ export const createAdmission = (
             return undefined;
         }
         const live = liveRunOf(daemon.conversations, conversationId);
-        if (live !== undefined || daemon.conversations.state(conversationId)?.phase.kind === "running") {
+        if (daemon.conversations.turnInFlight(conversationId)) {
             return intoLive(item, live);
         }
         if (heldBehindLimit(daemon.conversations, conversationId, [item.voice])) {

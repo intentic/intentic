@@ -1,9 +1,7 @@
-import { RunnerLabelSchema, runnerTitle } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { runnerTitle } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { ORPCError } from "@orpc/client";
-import type { Context } from "hono";
-import type { AppEnv } from "../../app-env.js";
-import { ownerDenied } from "../../auth/owner-gates.js";
 import type { Services } from "../../composition.js";
+import { refusedWith } from "../../http/refusal.js";
 import { opt } from "../../opt.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 
@@ -42,27 +40,13 @@ export const pushRunnerPresentation = async (services: Pick<Services, "runners" 
 
 // A runner's name for people (runner-protocol.ts RunnerLabelSchema): kept beside its enrollment, so it holds while the
 // runner is away, and told to the runner now when it is connected (otherwise on its next connect). Empty clears it.
-export const createRunnerLabelRoute =
-    (services: Services) =>
-    async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await ownerDenied(services, c);
-        if (denied !== undefined) {
-            return denied;
-        }
-        const id = c.req.param("id") ?? "";
-        if (!(await services.runners.enrolled(id))) {
-            return c.json({ error: "this sandbox has no runner with that id" }, 404);
-        }
-        // allow(silent-catch): a body that is not JSON is answered as the 400 just below
-        const parsed = RunnerLabelSchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ error: "expected { label } of at most 64 characters" }, 400);
-        }
-        // A label the same as the id is no label: the runner already reads by its id.
-        const label = parsed.data.label === "" || parsed.data.label === id ? undefined : parsed.data.label;
-        await services.runners.amend(id, { label });
-        // Every open tab's runner list (Devices, the composer's placement menu, offload) reads it again.
-        publishRuntimeChange("runners");
-        await pushRunnerPresentation(services, id);
-        return c.json({ ok: true });
-    };
+export const labelRunner = async (services: Services, id: string, given: string): Promise<void> => {
+    if (!(await services.runners.enrolled(id))) {
+        throw refusedWith(404, "this sandbox has no runner with that id");
+    }
+    // A label the same as the id is no label: the runner already reads by its id.
+    await services.runners.amend(id, { label: given === "" || given === id ? undefined : given });
+    // Every open tab's runner list (Devices, the composer's placement menu, offload) reads it again.
+    publishRuntimeChange("runners");
+    await pushRunnerPresentation(services, id);
+};

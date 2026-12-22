@@ -1,4 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
+import { ExtensionOwedAskSchema } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
 import { ExtensionAppsRequestSchema } from "@intentic/sandbox-contract/schemas/native-apps";
 import { type ApprovedActionOutcome, answerAppsRequest, type ServerApiSlots } from "@intentic/extension-api/runtime";
 import { approvalIn } from "./backend-approvals.js";
@@ -131,7 +132,28 @@ const answerApps: Door = async (slots, id, request) => {
     return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
 };
 
-const DOORS = { tools: answerTools, approvals: answerApproval, fires: answerFire, checks: answerCheck, apps: answerApps } as const satisfies Record<string, Door>;
+// POST /problems/<id> (2026-12-21): the problems one of the extension's sources, by its job, is owed an agent on
+// (`api.problems.source`), or the one an agent is about to start on, reached only from the daemon's pass over every source
+// (problems/problems.routes.ts). 404 means it serves none (not yet, or not at all); a throw answers 500 with its message,
+// which the daemon logs.
+const answerProblems: Door = async (slots, id, request) => {
+    // allow(silent-catch): a body that is not JSON is no ask, which is answered as the 400 just below
+    const asked = ExtensionOwedAskSchema.safeParse(await request.json().catch(() => undefined)).data;
+    if (asked === undefined) {
+        return json({ error: "a problems ask carries { job, open? }" }, 400);
+    }
+    const owed = slots?.owedProblems(asked);
+    if (owed === undefined) {
+        return json({ error: `the "${id}" backend is owed no agent on anything under "${asked.job}"` }, 404);
+    }
+    try {
+        return Response.json(await owed);
+    } catch (error) {
+        return json({ error: errorMessage(error) }, 500);
+    }
+};
+
+const DOORS = { tools: answerTools, approvals: answerApproval, fires: answerFire, checks: answerCheck, apps: answerApps, problems: answerProblems } as const satisfies Record<string, Door>;
 const isDoor = (name: string): name is keyof typeof DOORS => Object.hasOwn(DOORS, name);
 
 /**
@@ -143,7 +165,7 @@ export const answerHostDoor = (
     pathname: string,
     loadedOr: (id: string) => { readonly slots?: ServerApiSlots | undefined } | Response,
 ): Promise<Response> | undefined => {
-    const [, name = "", encoded = ""] = /^\/(tools|approvals|fires|checks|apps)\/([^/]+)$/.exec(pathname) ?? [];
+    const [, name = "", encoded = ""] = /^\/(tools|approvals|fires|checks|apps|problems)\/([^/]+)$/.exec(pathname) ?? [];
     if (request.method !== "POST" || !isDoor(name)) {
         return undefined;
     }

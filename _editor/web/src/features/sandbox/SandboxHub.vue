@@ -84,7 +84,6 @@ import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { useExtensions } from "../../models/extensions/useExtensions";
 import { usePanels } from "../../models/extensions/usePanels";
 import { useRegistry } from "../extensions/useRegistry";
-import { useHostedBuild } from "./secrets/useHostedBuild";
 import { useWants } from "./secrets/useWants";
 import { useAccess } from "../../client/sandbox/access/useAccess";
 import type { AccessReason } from "../../client/sandbox/access/accessReason";
@@ -96,7 +95,8 @@ import { type ActiveExtension, activationBadge, detectActivations } from "../../
 import ExtensionView from "../../core-views/ExtensionView.vue";
 import HubLayout from "../../workbench/hub/HubLayout.vue";
 import { type HubTab, hubRowSections } from "../../workbench/hub/hubNav";
-import { hubWorkKey, hubWorkRunning } from "../../workbench/hub/hubWork";
+import { hubWorkKey } from "../../workbench/operations/hubSection";
+import { hubWorkRunning } from "../../workbench/hub/hubWork";
 import { useSectionWarmup } from "../../workbench/hub/lazySection";
 import { useHubSearchPanel } from "../../workbench/hub/useHubSearchPanel";
 import { sourcesNeedingSomeone } from "./models/modelSources";
@@ -229,14 +229,10 @@ const secretsOpen = computed(() => {
 const { needs: wantNeeds } = useWants(secretsOpen);
 const wantsWaiting = computed(() => wantNeeds.value.filter((need) => need.state === `pending`).length);
 
-// The environment build the platform runs for a hosted sandbox: minutes long, server-side, and followed here rather
-// than by the section, since the row has to keep saying so while the section is closed. Everything else a section
-// starts reports itself through the ledger as it runs (hubWork.ts).
-const hosted = computed(() => (sandbox.active.value?.hosted ? sandbox.active.value.id : undefined));
-const { build: hostedBuild } = useHostedBuild(() => hosted.value);
+// What a section started reports itself through the ledger as it runs (hubWork.ts), the environment build the platform
+// runs for a hosted sandbox included.
 const runningIn = (slug: string): string | undefined =>
     hubWorkRunning(hubWorkKey(HUB, slug), sandbox.activeSandboxId.value) ??
-    (slug === `environment` && hostedBuild.value?.state === `building` ? t(`sandbox.useHostedBuild.buildingEnvironment`) : undefined) ??
     (slug === `models` && liveSignIn.value !== undefined
         ? t(`connect.modelSources.signingInTo`, { provider: providerDisplayLabel(liveSignIn.value.provider) })
         : undefined);

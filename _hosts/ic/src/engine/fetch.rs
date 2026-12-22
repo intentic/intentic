@@ -2,20 +2,20 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use intentic_ic_client::Event;
 use sha2::{Digest, Sha256};
 
 use super::paths;
 use super::pins;
 use crate::fetch as http_fetch;
 
-/// `intentic-prefetch:` line shape shared with `ic image prefetch`.
-pub fn prefetch_line(state: &str, done: u64, total: u64) -> String {
-    serde_json::json!({ "state": state, "done": done, "total": total }).to_string()
-}
-
+/// Where a fetch ahead of a setup is, the engine's or the image's (`ic image prefetch`), for the desktop app's bar.
 pub fn say_prefetch(state: &str, done: u64, total: u64) {
-    // allow(terminal-output): a column-0 marker the desktop app parses (prefetch.rs, onboarding.rs).
-    println!("intentic-prefetch: {}", prefetch_line(state, done, total));
+    crate::ui::tell(&Event::Prefetch {
+        state: state.to_string(),
+        done,
+        total,
+    });
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -319,15 +319,6 @@ pub fn tarball_url() -> String {
 mod tests {
     use super::*;
     use crate::fetch as http_fetch;
-
-    #[test]
-    fn prefetch_line_matches_image_cache_shape() {
-        let line = prefetch_line("fetching", 100, 1000);
-        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(value["state"], "fetching");
-        assert_eq!(value["done"], 100);
-        assert_eq!(value["total"], 1000);
-    }
 
     #[test]
     fn range_resume_matches_fetch_crate() {

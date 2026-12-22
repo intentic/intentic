@@ -27,7 +27,7 @@ jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
 
 const { useSelfResources } = await import("./useSelfResources");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
-const { forgetRestarts, restartExpected } = await import("../live/sandboxRestart");
+const { restartExpected } = await import("../live/sandboxRestart");
 
 const SHAPE = { memoryGib: 20, cpus: null, privileged: false, gpu: false };
 
@@ -62,7 +62,6 @@ beforeEach(() => {
 
 afterEach(() => {
     forgetOperations();
-    forgetRestarts();
     activeSandboxId.value = sandboxBefore;
 });
 
@@ -98,7 +97,8 @@ it(`says the silence an apply causes is the reshape, until the sandbox answers a
     const view = mount(() => useSelfResources());
     await view.view.apply(SHAPE);
     expect(sent[0]?.payload?.severing).toBe(true);
-    expect(restartExpected(`sbx-1`)?.untilAnswered).toBe(true);
+    // Not from the press any more: a swap that never drops the sandbox must not leave the card standing.
+    expect(restartExpected(`sbx-1`)).toMatchObject({ fromPress: false });
     view.scope.stop();
 });
 

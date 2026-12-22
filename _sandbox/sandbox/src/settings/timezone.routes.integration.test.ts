@@ -1,9 +1,10 @@
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { ZoneSchema } from "@intentic/sandbox-contract/time/zone";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
+import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { createSettingsRoutes } from "./settings.routes.js";
 
 // `adoptTimezone` is the one settings write that must refuse to overwrite. Every browser that opens a workspace calls
@@ -11,19 +12,11 @@ import { createSettingsRoutes } from "./settings.routes.js";
 
 const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/settings/timezone" };
 
-// A store that behaves like the real one for this route's purposes: `set` replaces whole, `get` returns what was set.
-const settingsServices = (initial: Partial<SandboxSettings> = {}): Services => {
-    let stored = SandboxSettingsSchema.parse(initial);
-    return unstubbed<Services>("services", {
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-            get: async () => stored,
-            set: async (next: SandboxSettings) => {
-                stored = next;
-            },
-        }),
+const settingsServices = (initial: Partial<SandboxSettings> = {}): Services =>
+    unstubbed<Services>("services", {
+        sandboxSettings: memorySettingsStore(initial),
         logger: unstubbed<Services["logger"]>("logger", { info: () => {} }),
     });
-};
 
 test("a sandbox with no clock takes the one the browser offers", async () => {
     const services = settingsServices();

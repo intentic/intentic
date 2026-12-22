@@ -5,8 +5,7 @@ import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import { type DeclaringCard, outwardActionsFrom } from "./outward-actions.js";
 
 // What Guardrails and the public-office preset offer a rule for comes from the extensions' manifests: here, every
-// extension in this repository enabled, the way a sandbox with all of them switched on reads them, and the whatsapp
-// extension's, which installs from the registry since 2026-12-14 (a copy of its manifest under __fixtures__).
+// extension in this repository enabled, the way a sandbox with all of them installed and switched on reads them.
 
 const extensions = join(repoRoot(import.meta.url), "_extensions");
 const cardsOf = (dir: string): DeclaringCard[] => {
@@ -20,10 +19,7 @@ const cardsOf = (dir: string): DeclaringCard[] => {
     const manifest = ExtensionManifestSchema.parse(JSON.parse(text));
     return (manifest.contributes?.capabilities ?? []).map((spec) => ({ spec, extension: { id: `${manifest.publisher}.${manifest.name}` } }));
 };
-const cards: DeclaringCard[] = [
-    ...readdirSync(extensions).flatMap((name) => cardsOf(join(extensions, name))),
-    ...cardsOf(join(import.meta.dirname, "..", "__fixtures__", "whatsapp-extension")),
-];
+const cards: DeclaringCard[] = readdirSync(extensions).flatMap((name) => cardsOf(join(extensions, name)));
 const declared = outwardActionsFrom(cards);
 const keys = declared.offered.map((action) => action.key);
 
@@ -46,6 +42,10 @@ test("offers every outward action the chat and mail extensions declare, under th
             "microsoft365.mail.send",
             "microsoft365.calendar.write",
             "microsoft365.files.upload",
+            "google.mail.send",
+            "google.calendar.write",
+            "google.files.upload",
+            "google.files.share",
         ]),
     );
     expect(new Set(keys).size).toBe(keys.length);

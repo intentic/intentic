@@ -1,20 +1,19 @@
+import { join } from "node:path";
+import { parseJsonOr } from "@intentic/base/json";
 import { z } from "zod";
-import { filedTask, type LinkTaskMove, movedTask, type NewLinkTask, pruned, type StoredLinkTask, StoredLinkTaskSchema } from "../inbound-links.js";
-import { wakeLinkTaskStatus } from "../link-task-status-wait.js";
 import { defineDocument } from "../../store/evolution/documents.js";
+import { defineStep } from "../../store/evolution/state-steps.js";
 import { openDocument } from "../../store/open-document.js";
+import { personTasksDocument } from "../person-tasks-store.js";
+import { StoredLinkTaskSchema, type TaskBook, taskBookOf, withAdopted } from "../task-book.js";
 
-/* THE TASKS SANDBOX-SCOPED CONTACTS HANDED THIS ONE (2026-11-27): what a link keeps
- * for its own tasks (links/inbound-links.ts), keyed by the contact instead of by a link token. A contact's list is the
- * whole of what its `task.*` messages reach here, so one contact never reaches another's task. Each task is a link task's
- * record, moved by the same rules (`filedTask`, `movedTask`, `pruned`), so a status reads the same whichever way it came.
- * A person-scoped contact's tasks are a person's routed tasks instead (links/person-tasks-store.ts, keyed
- * `contact:<id>`), since what runs there is that person's own work. */
+/* THE TASKS CONTACTS HANDED THIS ONE (2026-11-27), one list per contact, by its id here (contacts-store.ts): this sandbox's
+ * own contact's and, since 2026-12-21, a person's contact's too, whose tasks sat beside the ones older sandboxes route
+ * here as that person until then (contactTasksStep moves them). */
 
 const ContactTasksSchema = z.object({
     contacts: z.array(
         z.object({
-            // The contact's id here (contacts-store.ts).
             contact: z.string(),
             tasks: z.array(StoredLinkTaskSchema),
         }),
@@ -32,98 +31,51 @@ export const contactTasksDocument = defineDocument({
     schema: ContactTasksSchema,
 });
 
-export interface ContactTasksStore {
-    // The task this contact opened under that request id or conversation id; undefined for any other: its whole reach.
-    readonly task: (contactId: string, key: { readonly requestId?: string; readonly conversationId?: string }) => Promise<StoredLinkTask | undefined>;
-    // Asked twice under one request id, the first ask stands and nothing is filed again.
-    readonly addTask: (contactId: string, task: NewLinkTask, now?: number) => Promise<StoredLinkTask>;
-    readonly moveTask: (contactId: string, conversationId: string, move: LinkTaskMove, now?: number) => Promise<StoredLinkTask | undefined>;
-    // A link's tasks, whole, once the link became this contact (links/upgrade/): each keeps its state and version, and one
-    // already filed under its request id stands.
-    readonly adopt: (contactId: string, tasks: readonly StoredLinkTask[]) => Promise<void>;
-    // Every task filed to run whose first turn was never said: the daemon stopped between filing it and starting it.
-    readonly unstarted: () => Promise<readonly { readonly contact: string; readonly task: StoredLinkTask }[]>;
-    // Which contact opened this conversation, under the name the link task code reads (`linkId`); undefined for any other.
-    readonly linkOf: (conversationId: string) => Promise<{ readonly linkId: string; readonly task: StoredLinkTask } | undefined>;
-    readonly list: () => Promise<readonly { readonly contact: string; readonly tasks: readonly StoredLinkTask[] }[]>;
-}
-
-const matches = (task: StoredLinkTask, key: { readonly requestId?: string; readonly conversationId?: string }): boolean =>
-    (key.requestId !== undefined && task.requestId === key.requestId) || (key.conversationId !== undefined && task.conversationId === key.conversationId);
-
-export const fileContactTasks = (path: string): ContactTasksStore => {
+export const fileContactTasks = (path: string): TaskBook => {
     // Refused rather than set aside when this build cannot read it: setting it aside would orphan every task a contact
     // waits on.
     const file = openDocument<typeof contactTasksDocument, ContactTasks>(contactTasksDocument, path, { fallback: () => ({ contacts: [] }), onUnreadable: "refuse" });
-    return {
-        task: async (contactId, key) =>
-            (await file.read()).contacts.find((entry) => entry.contact === contactId)?.tasks.find((task) => matches(task, key)),
-        addTask: async (contactId, task, now = Date.now()) => {
-            let added = filedTask(task, now);
-            await file.update((stored) => {
-                const entry = stored.contacts.find((candidate) => candidate.contact === contactId);
-                const earlier = entry?.tasks.find((candidate) => candidate.requestId === task.requestId);
-                if (earlier !== undefined) {
-                    added = earlier;
+    return taskBookOf({
+        lists: async () => (await file.read()).contacts.map(({ contact, tasks }) => ({ id: contact, tasks })),
+        change: async ({ id }, edit) =>
+            void (await file.update((stored) => {
+                const held = stored.contacts.find((entry) => entry.contact === id);
+                const entry = { contact: id, tasks: [...edit(held?.tasks ?? [])] };
+                if (held === undefined && entry.tasks.length === 0) {
                     return stored;
                 }
-                if (entry === undefined) {
-                    return { contacts: [...stored.contacts, { contact: contactId, tasks: [added] }] };
-                }
-                const grown = { ...entry, tasks: pruned([...entry.tasks, added]) };
-                return { contacts: stored.contacts.map((candidate) => (candidate === entry ? grown : candidate)) };
-            });
-            return added;
-        },
-        moveTask: async (contactId, conversationId, move, now = Date.now()) => {
-            let moved: StoredLinkTask | undefined;
-            await file.update((stored) => ({
-                contacts: stored.contacts.map((entry) =>
-                    entry.contact !== contactId
-                        ? entry
-                        : {
-                              ...entry,
-                              tasks: entry.tasks.map((task) => {
-                                  if (task.conversationId !== conversationId) {
-                                      return task;
-                                  }
-                                  moved = movedTask(task, move, now);
-                                  return moved;
-                              }),
-                          },
-                ),
-            }));
-            if (moved !== undefined) {
-                wakeLinkTaskStatus(conversationId);
-            }
-            return moved;
-        },
-        adopt: async (contactId, tasks) => {
-            if (tasks.length === 0) {
-                return;
-            }
-            await file.update((stored) => {
-                const entry = stored.contacts.find((candidate) => candidate.contact === contactId);
-                const held = new Set(entry?.tasks.map((task) => task.requestId));
-                const grown = pruned([...(entry?.tasks ?? []), ...tasks.filter((task) => !held.has(task.requestId))]);
-                return entry === undefined
-                    ? { contacts: [...stored.contacts, { contact: contactId, tasks: grown }] }
-                    : { contacts: stored.contacts.map((candidate) => (candidate === entry ? { ...entry, tasks: grown } : candidate)) };
-            });
-        },
-        unstarted: async () =>
-            (await file.read()).contacts.flatMap((entry) =>
-                entry.tasks.filter((task) => task.state === "running" && task.task !== undefined).map((task) => ({ contact: entry.contact, task })),
-            ),
-        linkOf: async (conversationId) => {
-            for (const entry of (await file.read()).contacts) {
-                const task = entry.tasks.find((candidate) => candidate.conversationId === conversationId);
-                if (task !== undefined) {
-                    return { linkId: entry.contact, task };
-                }
-            }
-            return undefined;
-        },
-        list: async () => (await file.read()).contacts,
-    };
+                return { contacts: held === undefined ? [...stored.contacts, entry] : stored.contacts.map((each) => (each === held ? entry : each)) };
+            })),
+    });
 };
+
+// What a person's contact's tasks were keyed under in the person tasks' book, before its id.
+const CONTACT_FROM = "contact:";
+
+export const contactTasksStep = defineStep({
+    id: "person-contact-tasks-into-contact-tasks",
+    describe: "moves the tasks a person's contact handed this sandbox from links/person-tasks.json to s2s/contact-tasks.json",
+    plan: async ({ roots, read }) => {
+        const [routedAt, contactsAt] = [join(roots.history, personTasksDocument.path), join(roots.history, contactTasksDocument.path)];
+        const routed = personTasksDocument.schema.safeParse(parseJsonOr((await read(routedAt)) ?? "", undefined));
+        const moving = routed.success ? routed.data.routes.filter((route) => route.from.startsWith(CONTACT_FROM)) : [];
+        const text = await read(contactsAt);
+        const stored = ContactTasksSchema.safeParse(text === undefined ? { contacts: [] } : parseJsonOr(text, undefined));
+        if (!routed.success || moving.length === 0 || !stored.success) {
+            return undefined;
+        }
+        const contacts = new Map(stored.data.contacts.map(({ contact, tasks }) => [contact, tasks]));
+        for (const { from, tasks } of moving) {
+            const contact = from.slice(CONTACT_FROM.length);
+            contacts.set(contact, withAdopted(contacts.get(contact) ?? [], tasks));
+        }
+        const written = (body: object): string => `${JSON.stringify(body, undefined, 2)}\n`;
+        return {
+            changes: [`moves ${moving.reduce((sum, { tasks }) => sum + tasks.length, 0)} task(s) of ${moving.length} person's contact(s) to ${contactTasksDocument.path}`],
+            writes: new Map([
+                [contactsAt, written({ contacts: [...contacts].map(([contact, tasks]) => ({ contact, tasks })) })],
+                [routedAt, written({ routes: routed.data.routes.filter((route) => !route.from.startsWith(CONTACT_FROM)) })],
+            ]),
+        };
+    },
+});

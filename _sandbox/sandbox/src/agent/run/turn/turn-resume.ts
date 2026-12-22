@@ -9,20 +9,19 @@ import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/h
 import { errorMessage } from "@intentic/base/errors";
 import { planApproval, planRevision } from "../../prompt/plan-revision.js";
 import type { Services } from "../../../composition.js";
-import { openingRows, openTurnTranscript, recordInterruptedTurn, recordTurnTranscript, recordUnrecordedRuns, runLogFor } from "../../../sessions/turn-transcript.js";
+import { recordInterruptedTurn } from "../../../sessions/turn-transcript.js";
 import { carriedRun, drawnOf, dropRunLog, saidMidTurn } from "./recovery/cut-turn-rows.js";
 import { anotherRerunEarned, rerunsSpentWhy } from "./recovery/rerun-budget.js";
-import { offerAnswerWords, permissionAnswer, restoreParkedCard } from "./recovery/restored-offers.js";
-import type { Caller } from "../../../auth/auth.js";
+import { pageWords, permissionAnswer, restoreParkedCard } from "./recovery/restored-offers.js";
 import { POST_PLAN_MODE } from "../harness/claude-code-runner.js";
 import { formatAnswers } from "../../../sessions/vocabulary/question-answers.js";
 import { OUTAGE_MAX_ATTEMPTS, outageRetryDue, outageRetryFired, providerOutage } from "../../providers/provider-health.js";
 import { sessionFor } from "../../../conversations/registry/routing.js";
 import { handoffFor, pressed, sameRuntime } from "./holds/handoff-way.js";
 import { consumeEntry, type JournalledTurn, parkedRestoreSpent, resumeBars, spendAttempt } from "../../../store/journals/turn-journal.js";
-import type { StartedRun, StartOptions, TurnInput, TurnStarter } from "../../../seams/turn-starter.js";
+import type { ConversationTurn, StartedRun, StartOptions, TurnStarter } from "../../../seams/turn-starter.js";
 import { refusedBegin } from "../placement/turn-placement.js";
-import { routeTurn } from "./turn-routing.js";
+import { conversationRun } from "./conversation-run.js";
 import { type RunOptions, startTurnRun, type TurnRun } from "./turn-runs.js";
 import type { BeginRefusal } from "../../../conversations/actor/conversation-decide.js";
 import { waitingOf } from "../../../conversations/actor/conversation-queue.js";
@@ -38,7 +37,7 @@ import { restartCost } from "../../../system/boot/restarts/restart-record.js";
 import { notResumedReason, type RestartResume } from "./recovery/restart-resume-policy.js";
 import { spentUntil } from "./holds/allowance-gate.js";
 import { releaseRoomHolds } from "./holds/room-holds.js";
-import { offRefusedKey, releaseKeyHolds } from "./holds/key-move.js";
+import { releaseKeyHolds } from "./holds/key-move.js";
 import { releaseAccountHolds } from "./holds/account-refusal-release.js";
 import { memoryRerunsOf, memoryTail } from "./holds/memory-kill.js";
 import { holdCutForMemory } from "./recovery/memory-restart.js";
@@ -62,7 +61,7 @@ import { type AuthWatches, runAuthHold } from "./holds/auth-hold.js";
 // this press's own word or nobody's: the held copy's (`accountPicked`) is the word of the press that was refused, and
 // carried into the re-run it would send a plain Continue straight back onto the account that had just refused it
 // (turn-facts.ts accountRouteOf), so only a press naming the account by hand forces it again.
-const reroutedInput = (input: TurnInput & { conversationId: string }, routing: ResumeRouting | undefined): TurnInput & { conversationId: string } => {
+const reroutedInput = (input: ConversationTurn, routing: ResumeRouting | undefined): ConversationTurn => {
     const { accountPicked: _picked, ...held } = input;
     if (routing === undefined) {
         return held;
@@ -162,7 +161,7 @@ const rerunNote = (held: HeldTurn, routing: ResumeRouting | undefined): RerunNot
 // A held turn sent again where `routing` points, by whoever sends it now; a door refusal's run joins those whose rows the
 // model never saw, and a memory kill's re-run carries how many times memory has had it sent again (memory-kill.ts
 // memoryRerunsOf), which the journal keeps for a restart that cuts it.
-const rerunOf = (actors: Pick<Services["conversations"], "holdings">, held: HeldTurn, routing?: ResumeRouting): TurnInput & { conversationId: string } => {
+const rerunOf = (actors: Pick<Services["conversations"], "holdings">, held: HeldTurn, routing?: ResumeRouting): ConversationTurn => {
     const turn = resumedTurn({ input: reroutedInput(held.input, routing), sessionId: held.sessionId }, rerunNote(held, routing));
     const cut = turn.sessionId === undefined || held.resumeAt === undefined ? turn : { ...turn, resumeAt: held.resumeAt };
     const counted = { ...cut, ...opt("memoryReruns", memoryRerunsOf(actors, held)) };
@@ -192,7 +191,7 @@ export const fireHeldResume = async (
 // next press runs it again. Undefined when a turn already holds the conversation; the caller reopens an archived one.
 export const carryOnTurn = async (
     services: Pick<Services, "agents" | "conversations" | "turns">,
-    turn: TurnInput & { readonly conversationId: string },
+    turn: ConversationTurn,
 ): Promise<StartedRun | undefined> => {
     const { conversationId } = turn;
     const held = services.conversations.state(conversationId)?.resume.held;
@@ -212,9 +211,9 @@ export const carryOnTurn = async (
 // `fresh` drops a session that holds only one unanswered message, for a record-seeded handoff instead of replaying
 // provider filler. A note already on the prompt stays unless `restate` replaces it, and `resume` names the one it keeps.
 const resumedTurn = (
-    failure: { readonly input: TurnInput & { conversationId: string }; readonly sessionId?: string | undefined },
+    failure: { readonly input: ConversationTurn; readonly sessionId?: string | undefined },
     { reason, fresh, restate, tail }: RerunNote,
-): TurnInput & { conversationId: string } => {
+): ConversationTurn => {
     // Drop the carried session for `fresh`, and the old cut, which named the session before the work since.
     const { sessionId: carried, resumeAt: _cut, ...rest } = failure.input;
     const sessionId = fresh === true ? undefined : (failure.sessionId ?? carried);
@@ -231,31 +230,18 @@ const resumedTurn = (
     };
 };
 
-// The one path every detached turn starts through, so the announcements and the journal entry live here once, not at
-// each call site; `body` is the turn itself. A refusal names why no run was made.
+// The one path every detached turn the daemon announces starts through, so the announcements and the journal entry live
+// here once, not at each call site; `body` is the turn itself. A refusal names why no run was made.
 export const startConversationTurn = async (
     services: Services,
     body: TurnStarter["stream"],
-    sent: TurnInput & { readonly conversationId: string },
+    sent: ConversationTurn,
     { attempts = 0, senderKeeps = false, continues }: StartOptions & Pick<RunOptions, "continues"> = {},
 ): Promise<TurnRun | BeginRefusal> => {
-    // Routed on the way in (idempotent): the one path every detached turn starts through names its provider and loop,
-    // after the run role or role pin had the chance to, since a pin fills only what the turn left unnamed. Then off an
-    // API key its conversation's last turn was refused on, onto the sign-in the key is filed under (key-move.ts); a
-    // parked run carried across a restart goes on as itself.
-    const routed = await routeTurn(services, sent);
-    const turn = continues === undefined ? await offRefusedKey(services, routed) : routed;
-    const { conversationId, prompt } = turn;
-    // The record is copied now; the pump waits for it before invoking the provider.
-    const transcriptOpen = openTurnTranscript(services, turn);
-    const run = startTurnRun(services, body, turn, {
+    const { conversationId, prompt } = sent;
+    const run = startTurnRun(services, body, sent, {
+        ...conversationRun(services, sent, { ...opt("continues", continues) }),
         journalled: true,
-        before: transcriptOpen,
-        opening: (startedAt) => openingRows(turn, services.workspace.root, startedAt),
-        ...opt("continues", continues),
-        log: runLogFor(services, conversationId),
-        // Whatever an earlier run of this conversation could not write goes first, so the record keeps turns in order.
-        transcript: async (rows, steerRows) => (await recordUnrecordedRuns(services, conversationId)) && recordTurnTranscript(services, turn, rows, steerRows),
         attempts,
         observer: {
             awaiting: (awaiting, requestId) => services.events.publish("turn.awaiting", { conversationId, awaiting, requestId }),
@@ -270,12 +256,12 @@ export const startConversationTurn = async (
               }),
     });
     if (run === "archived") {
-        services.logger.info({ conversationId, resume: turn.resume }, "turn not started: the conversation is archived, and only a person reopens it");
+        services.logger.info({ conversationId, resume: sent.resume }, "turn not started: the conversation is archived, and only a person reopens it");
     }
     if (run !== "archived" && run !== "busy") {
         // Whoever supervises this conversation hears that it is busy, and why (a spawned child's parent, children.ts).
-        const started = { conversationId, speaker: turn.speaker, prompt, resume: turn.resume, errand: turn.errand };
-        services.events.publish("run.started", { ...started, ...opt("attachments", turn.attachments?.length) });
+        const started = { conversationId, speaker: sent.speaker, prompt, resume: sent.resume, errand: sent.errand };
+        services.events.publish("run.started", { ...started, ...opt("attachments", sent.attachments?.length) });
     }
     return run;
 };
@@ -347,18 +333,17 @@ const rerun = async (services: Services, held: HeldTurn, turn = rerunOf(services
     return started;
 };
 
-// The hold's one dispatch, stamped before the start so it holds even if starting conflicts; a ladder rung spends a try.
-// The stamp names the record judged, and the actor refuses it unless that record is still the one held (onHeldFired),
-// so a pass that read a hold before awaiting other conversations' starts never fires a copy since superseded.
-// The stamp ends the booking the card stated (`next`), so the re-run is a turn on its way from it until it begins
-// (conversation-holdings.ts), or the card reads its old ending, in Attention, for the moment the start takes.
+// The hold's one dispatch; a ladder rung spends a try. The stamp names the record judged, and the actor refuses it unless
+// that very record is still held and the conversation is free (onHeldFired), so neither a copy since superseded nor a
+// start sure to be refused spends it. It ends the booking the card stated (`next`), so the re-run is a turn on its way
+// until it begins (conversation-holdings.ts), or the card reads its old ending, in Attention, while the start takes.
 const dispatch =
     (ladder: boolean): Rung["fire"] =>
     async (services, held, routing) => {
         await fireBooking(services, held, rerunOf(services.conversations, held, routing), ladder);
     };
 
-const fireBooking = async (services: Services, held: HeldRecord, turn: TurnInput & { conversationId: string }, ladder: boolean): Promise<boolean> => {
+const fireBooking = async (services: Services, held: HeldRecord, turn: ConversationTurn, ladder: boolean): Promise<boolean> => {
     const { conversationId } = turn;
     return carryingOn(services.conversations, conversationId, "held-rerun", async () => {
         if (!services.conversations.send(conversationId, { kind: "held-fired", ladder, judged: held }).reply) {
@@ -398,13 +383,14 @@ const RUNGS: { readonly [R in HeldReason]?: Rung } = {
         // Counted and dropped at dispatch, so the breaker's window closes even if starting conflicts; a turn on its way
         // from the drop, which takes the card's `resuming` with it (held-decide.ts onDropped), until the re-run begins.
         fire: async (services, held, _routing, now) => {
-            if (stillHeld(services, held.input.conversationId, held)) {
-                await carryingOn(services.conversations, held.input.conversationId, "held-rerun", async () => {
+            const { conversationId } = held.input;
+            await carryingOn(services.conversations, conversationId, "held-rerun", async () => {
+                if (services.conversations.send(conversationId, { kind: "held-fired", ladder: false, judged: held }).reply) {
                     outageRetryFired(providerOf(held), now);
-                    services.conversations.send(held.input.conversationId, { kind: "resume-dropped" });
+                    services.conversations.send(conversationId, { kind: "resume-dropped" });
                     await rerun(services, held);
-                });
-            }
+                }
+            });
         },
     },
     // A bounded ladder, since it fires repeatedly: spent, it stands down and says so, leaving the hold for a press. A hold
@@ -658,7 +644,7 @@ const rehydrateParkedTurn = async (services: Services, entry: JournalledTurn, dr
     // Unlike resumedTurn (which repeats the original prompt), this turn's prompt is the user's answer itself: a message of
     // its own, so it leaves the prompt's id behind, which names the parked run's opening row and nothing else.
     const { messageId: _prompt, ...asked } = entry.turn;
-    const resumed = (answer: string, mode?: AgentTurn["permissionMode"]): TurnInput & { conversationId: string } => ({
+    const resumed = (answer: string, mode?: AgentTurn["permissionMode"]): ConversationTurn => ({
         ...asked,
         prompt: withResumeNote(answer, resumeNoteWith(RESUME_NOTES.answered, RESTART_LOSSES)),
         resume: "answered",
@@ -667,7 +653,7 @@ const rehydrateParkedTurn = async (services: Services, entry: JournalledTurn, dr
     });
     // Maps an answered request to the turn that runs next; undefined is the quiet ending live behaviour has too (a
     // dismissed question or a bare permission deny already ends the turn without one).
-    const settlementOf = (request: ParkedRequest, reply: AgentReply, caller: Caller | undefined): (AgentTurn & { conversationId: string }) | undefined => {
+    const settlementOf = (request: ParkedRequest, reply: AgentReply): (AgentTurn & { conversationId: string }) | undefined => {
         if (request.kind === "plan" && reply.kind === "plan") {
             // Approval runs in POST_PLAN_MODE as a live approval would; rejection returns to plan mode with the
             // feedback, framed as the live gate frames it, so notes that read like consent are never leave to execute.
@@ -683,13 +669,10 @@ const rehydrateParkedTurn = async (services: Services, entry: JournalledTurn, dr
             }
             return words === undefined ? undefined : resumed(words);
         }
-        // A page ask or a gate's offer: its call died with the daemon, so the answer is told in the words it would have
-        // answered with (restored-offers.ts).
-        const words = request.kind === "plan" || request.kind === "question" || request.kind === "permission" ? undefined : offerAnswerWords(request, reply, caller);
-        return words === undefined ? undefined : resumed(words);
+        return request.kind === "page_ask" && reply.kind === "page_ask" ? resumed(pageWords(request, reply)) : undefined;
     };
-    // Matches what the live raiser registers, so an abort reads identically on either side of a restart.
-    const restore = (request: ParkedRequest) => restoreParkedCard(services.cards, request, conversationId);
+    // Who a card put back is addressed to, where that is the owner, as its live raiser had it.
+    const owner = services.auth === undefined ? undefined : await services.ownerEmail();
     const placeholder: TurnStarter["stream"] = async function* (input) {
         // Skips the real-turn setup a tool-less placeholder doesn't need (worktree ensure, sync, naming, checkpoint);
         // the resumed turn that follows does all of that at its own start.
@@ -716,7 +699,7 @@ const rehydrateParkedTurn = async (services: Services, entry: JournalledTurn, dr
         };
         const controller = new AbortController();
         // Abort freezes every request cancelled, as a live stop does; there is no steering queue here.
-        const unregister = services.conversations.registerTurn(conversationId, { abort: () => controller.abort() });
+        services.conversations.registerTurn(conversationId, { abort: () => controller.abort() });
         try {
             // Session frame first, rebinding to the partial work; without it a second restart rehydrates with no
             // session.
@@ -724,7 +707,7 @@ const rehydrateParkedTurn = async (services: Services, entry: JournalledTurn, dr
                 yield see({ kind: "session", sessionId, ...sessionAccount(services, conversationId) });
             }
             // Waiters go up before their frames go out, so a reply racing the replay can't land in the gap and 404.
-            const raised = requests.map((request) => ({ request, outcome: restore(request).wait(controller.signal) }));
+            const raised = requests.map((request) => ({ request, outcome: restoreParkedCard(services.cards, request, conversationId, owner).wait(controller.signal) }));
             for (const { request } of raised) {
                 yield see(request);
             }
@@ -736,7 +719,7 @@ const rehydrateParkedTurn = async (services: Services, entry: JournalledTurn, dr
             }
             // A resolved frame with a reply is the user's settlement; without one it's just the abort's stand-in.
             if (winner.resolved.reply !== undefined) {
-                followUp = settlementOf(winner.request, winner.reply, winner.caller);
+                followUp = settlementOf(winner.request, winner.reply);
                 if (followUp !== undefined) {
                     // Moves the mode as the live gate does, so an attached window's mode chip follows the turn out of
                     // planning.
@@ -749,7 +732,6 @@ const rehydrateParkedTurn = async (services: Services, entry: JournalledTurn, dr
             }
             yield see({ kind: "done" });
         } finally {
-            unregister();
             await services.conversations.send(conversationId, { kind: "settle" }).settled;
         }
     };
@@ -981,7 +963,7 @@ const restartCutTurn = async (
 };
 
 // Uses resumedTurn's own rules for the prompt and session; the journal just renames the fields a failure record uses.
-const restartTurnOf = (entry: JournalledTurn, tail: string): TurnInput & { conversationId: string } =>
+const restartTurnOf = (entry: JournalledTurn, tail: string): ConversationTurn =>
     resumedTurn({ input: entry.turn, sessionId: entry.sessionId }, { reason: "restart", tail: tail === "" ? undefined : tail });
 
 // What the restart this boot follows cost, once the boot marker has said how the previous run ended; undefined before.

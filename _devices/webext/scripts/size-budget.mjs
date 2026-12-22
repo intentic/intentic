@@ -11,7 +11,7 @@ const BUDGETS = {
     // ~200 kB today: zod's runtime, @orpc's client/server, the page driver, the tools and Passwords' native port.
     // 2026-11-11: up 2 kB for the in-page overlays' stylesheet and mark (page/overlay.ts), the popup's own materials.
     // 2026-11-12: up 9 kB (260.6 to 269.2) for actions that say what became of them (tools/page.ts) and fill's steps
-    // into rich editors (page/typing.ts), injected as source and worded for the agent.
+    // into rich editors (@intentic/browser's in-page/typing.ts), injected as source and worded for the agent.
     // 2026-11-12: up 24 kB for site kits (src/background/kits/): ChatGPT's chatgpt_image is 23.4 kB minified, nearly all
     // of it its in-page steps and the sentences it answers an agent with.
     // 2026-11-12: up 8 kB for wait_for's long waits, the in-page watch (page/waiting.ts) and the rounds and the answers

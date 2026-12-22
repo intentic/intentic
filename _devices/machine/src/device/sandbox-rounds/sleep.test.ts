@@ -1,6 +1,6 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { fakeKeeper, fixRun, linkView } from "../../testing.js";
-import type { IcRun } from "../tools/sandboxes.js";
+import type { IcRun } from "../tools/ic-run.js";
 import { newKeeperState, runKeeperRound } from "./keeper.js";
 import {
     DEFAULT_SLEEP_MINUTES,

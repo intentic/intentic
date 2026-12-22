@@ -91,7 +91,7 @@ test("a hosted endpoint nothing is known about is planned standard: everything m
     expect(spec.guidanceOnDemand).toBe(true);
     expect(spec.stablePrompt).toBe(true);
     expect(policy.toolSearch).toBe(false);
-    expect(mounted(plan)).toEqual(["deps", "diagnostics", "subagents"]);
+    expect(mounted(plan)).toEqual(["deps", "diagnostics", "subagents", "watch"]);
     expect(tools.diagnostics).toBe(true);
     expect(Object.keys(tools)).toContain("pages");
     expect(browserServers.mock.calls.map((call) => call[3])).toEqual([true]);
@@ -107,7 +107,7 @@ test("a first-party Claude turn is planned as it always was: the full profile, n
     expect(spec.systemPrompt).toBeUndefined();
     expect(spec.contextTrim).toBeUndefined();
     expect(plan.contextTrim).toBeUndefined();
-    expect(mounted(plan)).toEqual(["deps", "diagnostics", "subagents"]);
+    expect(mounted(plan)).toEqual(["deps", "diagnostics", "subagents", "watch"]);
     expect(Object.keys(tools)).toContain("pages");
 });
 

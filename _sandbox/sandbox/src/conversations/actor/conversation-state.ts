@@ -29,17 +29,38 @@ export interface ParkedCard {
     readonly program?: ProgramAsk;
 }
 
+/* ONE RECORD OF A TURN, FROM ITS CLAIM TO THE END OF ITS RUN. A turn was once told four ways, each with a start and an
+   end of its own (its run, its begun phase, the stop and steering lent for it, a mark that it was on its way), so readers
+   asked two or three of them, and a card between two of them jumped lanes. The phase is that record now: `starting` once
+   a run (agent/run/turn/turn-runs.ts) is claimed for the conversation, `running` from its turn's `begin` to its `settle`,
+   `closing` while the settled turn's run still unwinds. The run itself is held beside the state under the conversation's
+   id (conversation-holdings.ts RUNS), and so is what the turn lent to be stopped and steered by, which goes as the
+   phase ends. A turn a runner was sent has no run, its caller folding the frames: it is `running`, then idle. */
+
+// A run is claimed and its turn has not begun: its record is opened, what it runs on is decided, its preflight passed.
+export interface StartingPhase {
+    readonly kind: "starting";
+    readonly run: string;
+}
+
+// The turn has settled and its run is still unwinding: it changes nothing here any more, and the next one waits for it.
+export interface ClosingPhase {
+    readonly kind: "closing";
+    readonly run: string;
+}
+
 // A live turn. Cards park only here, and each leaves by its own `resolved` frame, a stop, or the settle.
 export interface RunningPhase {
     readonly kind: "running";
+    readonly run?: string;
     readonly startedAt: number;
     readonly parked: readonly ParkedCard[];
     // Set the instant a stop or a dismissal lands, while the turn is still unwinding; a chosen ending outranks a park.
     readonly stopping: StopEnding | undefined;
 }
 
-// The turn mutex's two holders: a live turn, or a rewind restoring files, never both; `idle` is neither.
-export type ConversationPhase = { readonly kind: "idle" } | { readonly kind: "rewinding" } | RunningPhase;
+// The turn mutex's two holders: a turn, or a rewind restoring files, never both; `idle` is neither.
+export type ConversationPhase = { readonly kind: "idle" } | { readonly kind: "rewinding" } | StartingPhase | RunningPhase | ClosingPhase;
 
 // What a turn spent, folded into the entry once at the settle rather than per frame.
 export interface TurnUsage {
@@ -273,6 +294,13 @@ export const idleConversation = (queue: TurnQueue = NO_QUEUE): ConversationState
 });
 
 export const runningPhase = (state: ConversationState): RunningPhase | undefined => (state.phase.kind === "running" ? state.phase : undefined);
+
+/** Whether a turn is in flight: claimed, begun, or settled with its run still unwinding. */
+export const turnInFlight = (state: ConversationState | undefined): boolean =>
+    state !== undefined && state.phase.kind !== "idle" && state.phase.kind !== "rewinding";
+
+/** Whether nothing holds the conversation that could still change its work: at rest, or a settled turn's run unwinding. */
+export const resting = (state: ConversationState): boolean => state.phase.kind === "idle" || state.phase.kind === "closing";
 
 // Mid-sentence rather than merely alive: a park or a chosen ending already counts as quiet enough to rebase under.
 export const writing = (state: ConversationState): boolean => {

@@ -12,6 +12,7 @@ import {
     type DeviceCommandResult,
 } from "@intentic/sandbox-contract/schemas/devices";
 import type { EnvironmentLocalImage } from "@intentic/sandbox-contract/schemas/environment";
+import { DEMO_SANDBOX } from "../../world/account";
 
 // A SANDBOX BUILT FROM ITS CHECKOUT, and the rebuild of it a developer starts from the Sandbox overview's "Built from your
 // checkout" group (@intentic/web SandboxUpdateCard.vue: VersionDrift.vue and DevRebuild.vue). No mode shows it: every other
@@ -543,39 +544,46 @@ export const devRebuildCommand = (command: string): DeviceCommandResult | undefi
 /* ---- what this browser remembers of the last rebuild ---- */
 
 // The card times each step against the last run this browser watched end to end (@intentic/web rebuildHistory.ts), and
-// follows a run it started before a reload from its marker (useDevRebuild.ts). Both seeded for the state: a past run of
-// this repo's usual lengths, and a marker dated where the state's rebuild began, so its clock counts from there.
+// follows a run it started before a reload from what that page kept with its restart (useDevRebuild.ts `KeptSchema`).
+// Both seeded for the state: a past run of this repo's usual lengths, and a run dated where the state's rebuild began,
+// so its clock counts from there.
 //
 // A page dates each step when it first sees it, so a state met on load is the card of a page reloaded mid-run: whatever
 // ran before its first read counts to the step it last knew of. Two seeds keep that from reading as nonsense. A state
-// still before the swap gets a marker one usual compile back, so the compile reads its usual length and the step the
-// state is on counts from the load. A state past the gate gets the record a page keeps of the restart step across the
-// reload the swap usually causes (useDevRebuild.ts `restartKey`), so every step reads as the page saw it. `building`
+// still before the swap gets a start one usual compile back, so the compile reads its usual length and the step the
+// state is on counts from the load. A state past the gate gets the restart step as a page keeps it across the reload the
+// swap usually causes, so every step reads as the page saw it. `building`
 // is the one run met from its start: wait on it for a card that watched every step (the gate is about two minutes on).
-const MARKER_KEY = `intentic.devRebuild.${SLUG}`;
+const TOOK_KEY = `intentic.devRebuild.${SLUG}.took`;
+const RUN = `sandbox/${SLUG}/checkout-rebuild`;
+const KEPT_KEY = `intentic.restart.${DEMO_SANDBOX.id}.${RUN}`;
 const seedBrowser = (): void => {
     if (demoCheckout === undefined) {
         return;
     }
     const now = Date.now();
     window.localStorage.setItem(
-        `${MARKER_KEY}.took`,
+        TOOK_KEY,
         JSON.stringify({ v: 2, ms: { compile: COMPILE_MS, image: GATE_AT - COMPILE_MS, swap: SWAP_MS }, tasks: PACKAGES.length, at: now - 3 * HOUR }),
     );
-    window.localStorage.removeItem(`${MARKER_KEY}.restart`);
     if (preset === undefined) {
-        window.localStorage.removeItem(MARKER_KEY);
+        window.localStorage.removeItem(KEPT_KEY);
         return;
     }
     const pastGate = preset.held !== true && preset.offset > GATE_AT;
     const startedAt = now - (pastGate ? preset.offset : Math.min(preset.offset, COMPILE_MS));
-    window.localStorage.setItem(MARKER_KEY, String(startedAt));
-    if (pastGate) {
-        window.localStorage.setItem(
-            `${MARKER_KEY}.restart`,
-            JSON.stringify({ heardAt: now, stageAt: { image: startedAt + COMPILE_MS, swap: startedAt + GATE_AT }, assumed: false }),
-        );
-    }
+    const stageAt = { compile: startedAt, image: startedAt + COMPILE_MS, swap: startedAt + GATE_AT };
+    window.localStorage.setItem(
+        KEPT_KEY,
+        JSON.stringify({
+            sandbox: DEMO_SANDBOX.id,
+            id: RUN,
+            what: `Rebuilding from your checkout`,
+            quiet: { title: `Restarting onto your new build`, detail: `About half a minute, then this page reconnects.` },
+            startedAt: now,
+            follow: { startedAt, restart: pastGate ? { heardAt: now, stageAt, assumed: false } : undefined },
+        }),
+    );
 };
 seedBrowser();
 

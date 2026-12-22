@@ -1,11 +1,10 @@
 // SIX TESTING RULES, held here and nowhere else: five read off a test file's code the moment it is written, and one off
-// a package's manifest, about the script that runs its tests. Each entry is a door rule (lib/doors.mjs runs it:
-// subjects, `find`, the `allow(<id>)` comment that excuses a site, a baseline where one is kept, the report), and its
-// <id>.mjs only names it. The code rules read code, never prose: every finder works on the file with its comments and
+// a package's manifest, about the script that runs its tests. lib/file-rules.mjs says what a rule holds and runs them.
+// The code rules read code, never prose: every finder works on the file with its comments and
 // the insides of its literals blanked (lib/code-mask.mjs), so a suite quoting the very shape it is about is not a site,
 // and reads a literal back from the file only where the masked code found its call.
 import { closeOf, codeOf } from "./code-mask.mjs";
-import { packages, TEST_FILE } from "./repo.mjs";
+import { EXCLUDED, TEST_FILE } from "./repo.mjs";
 
 // This directory's own suites spell every shape the rules look for, and the `allow(<id>)` comments that excuse them.
 const OWN = /^_tools\/checks\//u;
@@ -221,7 +220,7 @@ export const OWN_RUNNERS = {
     "_tools/testing": `suites' own home runs it by path (node ./bin/suites.mjs): a package's bin is linked into its dependents, never into itself`,
 };
 const MANIFEST = `/package.json`;
-const MANIFESTS = new Set(packages.map(({ name }) => `${name}${MANIFEST}`));
+const PACKAGE = /^_[^/]+\/[^/]+\/package\.json$/u;
 const RUNS_SUITES = /(?:^|[\s;&|(])suites(?:\s|$)/u;
 
 /** The `test` script of the manifest at `path` when it runs no `suites` and OWN_RUNNERS does not say why, as `{ index, why }`. */
@@ -240,85 +239,54 @@ const suitesBypass = (path, text) => {
     ];
 };
 
-const TEST_RULES = {
-    "skip-if-requires": {
-        roots: [],
+/** The testing rules, by the manifest's ids (lib/file-rules.mjs). */
+export const rules = [
+    {
+        id: "skip-if-requires",
         subjects: isTest,
-        ratchet: true,
-        comments: `none`,
-        find: (code, path, text) => bareSkips(text),
+        standing: true,
+        find: bareSkips,
         sort: true,
-        report: {
-            heading: `a test that stands down on a bare condition: use requires(condition, why) from @intentic/testing/requires and pass !<it>.runs to the skip (it stands down with the reason in its title locally and fails on CI, which provides the condition on purpose), or say at the site why it must stay with \`// allow(skip-if-requires): <reason>\``,
-            baseline: (key, count, allowed) => [`${key}: ${count} bare stand-down(s), the baseline (_tools/checks/baselines/skip-if-requires.json) allows ${allowed}`],
-            vouched: ({ files, standing }) => `${files} test files read: every new stand-down asks through requires() (${standing} standing, held by the baseline)`,
-        },
+        heading: `a test that stands down on a bare condition: use requires(condition, why) from @intentic/testing/requires and pass !<it>.runs to the skip (it stands down with the reason in its title locally and fails on CI, which provides the condition on purpose), or say at the site why it must stay with \`// allow(skip-if-requires): <reason>\``,
     },
-    "test-dynamic-import": {
-        roots: [],
+    {
+        id: "test-dynamic-import",
         subjects: isTest,
-        ratchet: true,
-        comments: `none`,
-        find: (code, path, text) => inTestImports(text),
+        standing: true,
+        find: inTestImports,
         sort: true,
-        report: {
-            heading: `a module loaded inside a test or a hook, which charges its loading to the test's timeout: import it statically or at module scope (freshImport from @intentic/testing/bun for a singleton the test resets), or say at the site why it must stay with \`// allow(test-dynamic-import): <reason>\``,
-            baseline: (key, count, allowed) => [`${key}: ${count} in-test import(s), the baseline (_tools/checks/baselines/test-dynamic-import.json) allows ${allowed}`],
-            vouched: ({ files, standing }) => `${files} test files read: no new import inside a test or a hook (${standing} standing, held by the baseline)`,
-        },
+        heading: `a module loaded inside a test or a hook, which charges its loading to the test's timeout: import it statically or at module scope (freshImport from @intentic/testing/bun for a singleton the test resets), or say at the site why it must stay with \`// allow(test-dynamic-import): <reason>\``,
     },
-    "unstubbed-home": {
-        roots: [],
+    {
+        id: "unstubbed-home",
         subjects: (path) => CODE.test(path) && path !== UNSTUBBED_HOME && !OWN.test(path),
-        comments: `none`,
-        find: (code, path, text) => unstubbedCopies(path, text),
+        find: (text, path) => unstubbedCopies(path, text),
         sort: true,
-        report: {
-            heading: `unstubbed defined or re-exported outside its one home (${UNSTUBBED_HOME}, exported as @intentic/testing): import it from @intentic/testing where it is used, or say at the site why with \`// allow(unstubbed-home): <reason>\``,
-            vouched: ({ files }) => `${files} source files read: unstubbed has one definition, in @intentic/testing, and no package re-exports it`,
-        },
+        heading: `unstubbed defined or re-exported outside its one home (${UNSTUBBED_HOME}, exported as @intentic/testing): import it from @intentic/testing where it is used, or say at the site why with \`// allow(unstubbed-home): <reason>\``,
     },
-    "editor-module-mock": {
-        roots: [`_editor/web/src`],
+    {
+        id: "editor-module-mock",
         subjects: (path) => EDITOR_TESTS.test(path),
-        ratchet: true,
-        comments: `none`,
-        find: (code, path, text) => appModuleMocks(text),
+        standing: true,
+        find: appModuleMocks,
         sort: true,
-        report: {
-            heading: `an editor suite replacing the app's own module by path: hand the composable its seam (an argument, or an InjectionKey with the real module as default) and run it with inSetup(use, { provides: [provided(KEY, fake)] }) from _editor/web/src/testing/inSetup.ts; jest.mock stays for third-party modules and browser globals. Or say at the site why with \`// allow(editor-module-mock): <reason>\``,
-            baseline: (key, count, allowed) => [`${key}: ${count} app-module mock(s), the baseline (_tools/checks/baselines/editor-module-mock.json) allows ${allowed}`],
-            vouched: ({ files, standing }) => `${files} editor test files read: no new jest.mock of an app module (${standing} standing, held by the baseline)`,
-        },
+        heading: `an editor suite replacing the app's own module by path: hand the composable its seam (an argument, or an InjectionKey with the real module as default) and run it with inSetup(use, { provides: [provided(KEY, fake)] }) from _editor/web/src/testing/inSetup.ts; jest.mock stays for third-party modules and browser globals. Or say at the site why with \`// allow(editor-module-mock): <reason>\``,
     },
-    "real-failures": {
-        roots: [],
+    {
+        id: "real-failures",
         subjects: isTest,
-        ratchet: true,
-        comments: `none`,
-        find: (code, path, text) => handWrittenFailures(text),
+        standing: true,
+        find: handWrittenFailures,
         sort: true,
-        report: {
-            heading: `a test that fakes a refused connection or a missing program by hand, in one runtime's words or shape: take refusedFetchError() or missingProgramError() from @intentic/testing/real-failures, which the running runtime throws, so the code under test meets the shape production meets on Node and Bun alike; a fixture that must stay hand-written says where it was captured with \`// allow(real-failures): <reason>\``,
-            baseline: (key, count, allowed) => [`${key}: ${count} hand-written failure(s), the baseline (_tools/checks/baselines/real-failures.json) allows ${allowed}`],
-            vouched: ({ files, standing }) => `${files} test files read: no new hand-written refused connection or missing program (${standing} standing, held by the baseline)`,
-        },
+        heading: `a test that fakes a refused connection or a missing program by hand, in one runtime's words or shape: take refusedFetchError() or missingProgramError() from @intentic/testing/real-failures, which the running runtime throws, so the code under test meets the shape production meets on Node and Bun alike; a fixture that must stay hand-written says where it was captured with \`// allow(real-failures): <reason>\``,
     },
-    "suites-script": {
-        roots: [],
-        subjects: (path) => MANIFESTS.has(path),
-        ratchet: true,
+    {
+        id: "suites-script",
+        subjects: (path) => PACKAGE.test(path) && !EXCLUDED.has(path.slice(0, -MANIFEST.length)),
+        standing: true,
         // A manifest holds no comment to excuse a site with: OWN_RUNNERS says why instead.
         allow: false,
-        comments: `none`,
-        find: (code, path, text) => suitesBypass(path, text),
-        report: {
-            heading: `a package's test script that runs no suites: run its tests through suites from @intentic/testing (unit and integration suites budgeted apart, its bunfig preloaded, evals kept out, stood-down requirements counted), or name the package in OWN_RUNNERS (_tools/checks/lib/test-rules.mjs) with the reason it runs them another way`,
-            baseline: (key, count, allowed) => [`${key}: its test script runs no suites, the baseline (_tools/checks/baselines/suites-script.json) allows ${allowed}`],
-            vouched: ({ files, standing }) => `${files} package manifests read: every test script runs suites or says in OWN_RUNNERS why not (${standing} standing, held by the baseline)`,
-        },
+        find: (text, path) => suitesBypass(path, text),
+        heading: `a package's test script that runs no suites: run its tests through suites from @intentic/testing (unit and integration suites budgeted apart, its bunfig preloaded, evals kept out, stood-down requirements counted), or name the package in OWN_RUNNERS (_tools/checks/lib/test-rules.mjs) with the reason it runs them another way`,
     },
-};
-
-/** The test rule `id`, ready for lib/doors.mjs's `runDoorRule` and `findSites`. */
-export const testRule = (id) => ({ allow: id, ...TEST_RULES[id], id });
+].map((rule) => ({ ...rule, idle: true }));

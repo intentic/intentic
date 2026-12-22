@@ -19,9 +19,13 @@ import {
 import { armPlan, type TurnContext } from "../providers/adapter.js";
 import type { AgentRequest } from "../providers/agent-request.js";
 import { briefingOf } from "../prompt/turn-briefing.js";
-import type { TurnInput } from "../../seams/turn-starter.js";
+import type { ConversationTurn } from "../../seams/turn-starter.js";
+import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
+import { CHILDREN } from "../subagents/child-records.js";
+import { childRecordOf } from "../subagents/child-spec.js";
 
-// Root-mode, conversationless main-tree turns only. The real stream owns real issued admissions and leases; its
+// Root-mode main-tree turns of a spawned child only, which asks for no title of its own, so the one lease here is the
+// turn's. The real stream owns real issued admissions and leases; its
 // opaque environment, repo-sync and planning collaborators supply data without discovering files or launching a
 // runtime. Successful planning normally reads workspace memory, and even an empty environment reads extension
 // settings, so a route-services fake alone would not make these tests pure. No namespace/process APIs are mocked.
@@ -58,7 +62,7 @@ jest.doMock("../../workspace/layout/sync-repos.js", () => ({
 }));
 jest.doMock("./turn/turn-plan.js", () => ({
     ...originalPlanning,
-    planTurn: async (services: Services, _input: TurnInput, context: TurnContext) => {
+    planTurn: async (services: Services, _input: ConversationTurn, context: TurnContext) => {
         const turn = pureTurn(services);
         turn.operations.push("plan");
         return turn.plan(context);
@@ -80,7 +84,7 @@ const ROOT = "/pure-stream-workspace";
 const RELEASED = "Agent execution context is not registered or has been released.";
 const CLOSED = "Agent execution admission is not registered or has been closed.";
 const NOTE: TurnNote = { title: "Synthetic preamble", text: "A data-only opening note." };
-const input: TurnInput = { prompt: "answer the synthetic turn" };
+const input: ConversationTurn = { prompt: "answer the synthetic turn", conversationId: "pure-stream" };
 
 interface FixtureOptions {
     readonly policy?: () => Promise<AgentDomainPolicy>;
@@ -88,6 +92,7 @@ interface FixtureOptions {
     readonly rollout?: (policy: AgentDomainPolicy) => void;
     // Whether this sandbox can build namespaces, as turnIsolation answers it.
     readonly namespaces?: boolean;
+    // The preflight's reading, once the context is acquired; the opening's own is always the defaults.
     readonly settings?: () => Promise<SandboxSettings>;
     readonly plan?: (context: TurnContext) => Promise<turnPlanning.TurnPlan>;
     readonly runtime?: (request: AgentRequest) => AsyncGenerator<AgentEvent>;
@@ -147,6 +152,8 @@ const fixture = (options: FixtureOptions = {}) => {
             return options.probe === undefined ? true : options.probe(sessionId, execution);
         },
     });
+    const { agents, conversations } = memoryFleet();
+    conversations.holdings(CHILDREN).hold("lead", input.conversationId, childRecordOf({ prompt: input.prompt, provider: "claude", model: "claude-opus-5-5" }, 1), input.conversationId);
     const services = unstubbed<Services>("services", {
         agentDomainPolicy: policy,
         agentExecution: executionService,
@@ -158,20 +165,29 @@ const fixture = (options: FixtureOptions = {}) => {
             },
         }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root: ROOT }),
-        // No image skills folder, so the turn links no workspace skills into one (home-skill-links.ts).
-        config: unstubbed<Services["config"]>("config", { builtInSkillsDir: "" }),
+        // No image skills folder, so the turn links no workspace skills into one (home-skill-links.ts); and a history
+        // root that is not there, so the conversation has no jail store left behind to put away (jail-placement.ts).
+        config: unstubbed<Services["config"]>("config", { builtInSkillsDir: "", historyRoot: "/pure-stream-history" }),
         ...appStateSliceFake(),
+        // No connector whose card a turn's outward work could be read against (agent-reach.ts).
+        capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [] }),
         // The house rule unset and nothing private, as on every existing sandbox: no turn here is jailed (jail-placement.ts).
         sealHouse: unstubbed<Services["sealHouse"]>("sealHouse", { read: async () => ({ defaults: {} }) }),
         orgPolicy: unstubbed<Services["orgPolicy"]>("orgPolicy", { current: async () => undefined }),
-        agents: unstubbed<Services["agents"]>("agents", { list: () => [], listArchived: () => [] }),
+        agents,
+        conversations,
+        transcripts: unstubbed<Services["transcripts"]>("transcripts", { count: async () => 0, read: async () => [] }),
+        turnCheckpoints: unstubbed<Services["turnCheckpoints"]>("turnCheckpoints", { record: async () => {} }),
         cards: unstubbed<Services["cards"]>("cards", {}),
         adapters: unstubbed<Services["adapters"]>("adapters", { for: () => adapter }),
         perf: unstubbed<Services["perf"]>("perf", { track: async (_op, _fields, run) => run() }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
+            // Read twice: as the turn opens, beside the environment, for whether the main tree's changes are to be
+            // versioned as this turn's (main-turn-version.ts), then by the preflight.
             get: async () => {
-                operations.push("settings");
-                return options.settings === undefined ? SandboxSettingsSchema.parse({}) : options.settings();
+                const opening = contexts.length === 0;
+                operations.push(opening ? "opening-settings" : "settings");
+                return opening || options.settings === undefined ? SandboxSettingsSchema.parse({}) : options.settings();
             },
         }),
         history: unstubbed<Services["history"]>("history", {
@@ -291,7 +307,7 @@ test("a preflight refusal before acquisition still closes the real admission", a
         { kind: "error", message: "invalid attachment path: ../outside", own: true },
         { kind: "done" },
     ]);
-    expect(turn.operations).toEqual(["policy", "environment"]);
+    expect(turn.operations).toEqual(["policy", "opening-settings", "environment"]);
     expect(turn.lifecycle).toEqual(["admit", "close"]);
     expect(turn.contexts).toEqual([]);
     expect(() => turn.issuer.acquire(turn.admission(), { localCwd: ROOT })).toThrow(CLOSED);
@@ -304,7 +320,7 @@ test("acquisition precedes late preflight, and a settings failure releases the l
         throw failure;
     } });
     await expect(collect(streamAgent(turn.services, input, undefined))).rejects.toBe(failure);
-    expect(turn.operations).toEqual(["policy", "environment", "repo-sync", "settings"]);
+    expect(turn.operations).toEqual(["policy", "opening-settings", "environment", "repo-sync", "settings"]);
     expect(turn.planned).toEqual([]);
     expect(turn.ran).toEqual([]);
     expectReleased(turn);
@@ -355,7 +371,7 @@ test("generator return during the preamble releases ownership before checkpoint 
 test("generator return at the checkpoint releases ownership before runtime setup", async () => {
     const turn = fixture({ snapshot: "synthetic-checkpoint" });
     const stream = streamAgent(turn.services, input, undefined);
-    expect(await stream.next()).toEqual({ done: false, value: { kind: "checkpoint", id: "synthetic-checkpoint" } });
+    expect(await stream.next()).toEqual({ done: false, value: { kind: "checkpoint", id: "synthetic-checkpoint", index: 0 } });
     expectLive(turn);
     expect(turn.ran).toEqual([]);
     expect(await stream.return(undefined)).toEqual({ done: true, value: undefined });
@@ -431,7 +447,7 @@ test("a coded session-probe refusal is not swallowed as permission to resume", a
         { kind: "done" },
     ]);
     // Settings come before the probe: whether a cold follow-up resumes a trimmed copy is decided first (turn/cold-trim.ts).
-    expect(turn.operations).toEqual(["policy", "environment", "repo-sync", "settings", "session-probe"]);
+    expect(turn.operations).toEqual(["policy", "opening-settings", "environment", "repo-sync", "settings", "session-probe"]);
     expect(turn.planned).toEqual([]);
     expect(turn.ran).toEqual([]);
     // Only the refusal's own line (stream-agent.ts runTurn), never the probe-failure warning an ordinary failure gets.
@@ -469,7 +485,7 @@ test("unprivileged mode refuses a runtime the domain cannot hold yet, before pro
         { kind: "error", message: "Only Claude Code runs inside the unprivileged agent domain so far. Switch this conversation to a Claude model, or set the agent domain back to root.", own: true },
         { kind: "done" },
     ]);
-    expect(turn.operations).toEqual(["policy", "environment"]);
+    expect(turn.operations).toEqual(["policy", "opening-settings", "environment"]);
     expect(turn.lifecycle).toEqual(["admit", "close"]);
     expect(turn.contexts).toEqual([]);
 });
@@ -480,7 +496,7 @@ test("unprivileged mode refuses a sandbox that cannot build namespaces rather th
         { kind: "error", message: "This sandbox cannot build namespaces (it has no CAP_SYS_ADMIN), so the unprivileged agent domain cannot run here. Set the agent domain back to root, or recreate the sandbox with it.", own: true },
         { kind: "done" },
     ]);
-    expect(turn.operations).toEqual(["policy", "environment", "namespace-probe"]);
+    expect(turn.operations).toEqual(["policy", "opening-settings", "environment", "namespace-probe"]);
     expect(turn.lifecycle).toEqual(["admit", "close"]);
     expect(turn.planned).toEqual([]);
     expect(turn.ran).toEqual([]);

@@ -118,5 +118,5 @@ test("releasing the gate settles a card still open, though the request's own sig
 
     release();
 
-    expect(await consulted).toEqual({ allow: false, reason: "The turn ended before you answered." });
+    expect(await consulted).toEqual({ allow: false, reason: "The turn ended before anyone answered about running this command, so it did not run." });
 });

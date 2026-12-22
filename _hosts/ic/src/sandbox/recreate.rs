@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use intentic_ic_client::UpdateStage;
+
 use crate::checks;
 use crate::contract::{self, RunRequest};
 use crate::docker;
@@ -460,7 +462,7 @@ fn recreate(
             /* A staged entry that no longer fits is DROPPED here — from the record AND from the sandbox, in one call. */
             if !prepared && reach == Reach::Applied {
                 if saved.staged.is_some() {
-                    ui::note("the prepared update no longer fits this sandbox — updating the ordinary way.");
+                    ui::stage(UpdateStage::Download, "the prepared update no longer fits this sandbox — updating the ordinary way.");
                 }
                 clear_staged(&slug, &container, &saved);
             }
@@ -475,19 +477,22 @@ fn recreate(
                         .as_deref()
                         .is_some_and(|staged| staged != now)
                     {
-                        ui::note(&format!("{registry_image} has moved since the update was downloaded — updating the ordinary way."));
+                        ui::stage(UpdateStage::Download, &format!("{registry_image} has moved since the update was downloaded — updating the ordinary way."));
                         clear_staged(&slug, &container, &saved);
                         prepared = false;
                     }
                 }
             }
             if prepared {
-                ui::note("using the update prepared earlier — nothing to download.");
+                ui::stage(
+                    UpdateStage::Download,
+                    "using the update prepared earlier — nothing to download.",
+                );
             } else {
                 // Pull the latest base up front — a moved tag is exactly what makes an update available, and
                 // `docker run` reuses a cached tag without re-pulling. A no-op is reported honestly, not
                 // recreated into the same image and claimed as success.
-                ui::note(&format!("pulling {registry_image}…"));
+                ui::stage(UpdateStage::Download, &format!("pulling {registry_image}…"));
                 let pull = docker::pull(&registry_image, &log);
                 let pulled = docker::image_id(&registry_image);
                 if pulled.is_none() {
@@ -578,7 +583,7 @@ fn recreate(
                 },
             };
             if target != pin.image {
-                said(
+                ui::stage(UpdateStage::Check, worded(
                     &format!(
                         "{} is gone from this machine — going back to the release it was, {target}.",
                         pin.image
@@ -587,7 +592,7 @@ fn recreate(
                         "{} is gone from this device, so the release it was, {target}, is downloaded instead.",
                         pin.image
                     ),
-                );
+                ));
                 gone_pin = Some(pin.image.clone());
             }
             registry_image = target;
@@ -596,15 +601,21 @@ fn recreate(
             // protected tag. (A registry ref here is an older record; for those the pull attempt below is
             // still the only chance.)
             if !docker::image_exists(&registry_image) {
-                said(
-                    &format!("{registry_image} is not on this machine any more — pulling it…"),
-                    &format!(
-                        "{registry_image} is not on this device any more, so it is downloaded…"
+                ui::stage(
+                    UpdateStage::Check,
+                    worded(
+                        &format!("{registry_image} is not on this machine any more — pulling it…"),
+                        &format!(
+                            "{registry_image} is not on this device any more, so it is downloaded…"
+                        ),
                     ),
                 );
                 let _ = docker::pull(&registry_image, &log);
             }
-            ui::note(&format!("rolling back to {registry_image}…"));
+            ui::stage(
+                UpdateStage::Check,
+                &format!("rolling back to {registry_image}…"),
+            );
             stage_overlay(&container, &overlay_path)?;
             let approved = std::fs::read_to_string(&overlay_path)?;
             /* THE ENVIRONMENT BUILD THE SANDBOX RAN ON THAT BASE, kept beside its pin, runs as it is: nothing is rebuilt, so a recipe that no longer builds cannot block the way back (versions.rs). The recipe, rebased onto the target, still gives the run its runtime directives. */
@@ -615,7 +626,7 @@ fn recreate(
                 &|image| docker::image_exists(image),
             );
             if let Some((image, hash)) = &kept_env {
-                ui::note(&format!("using {image}, the environment build this sandbox ran on that version — nothing to rebuild."));
+                ui::stage(UpdateStage::Download, &format!("using {image}, the environment build this sandbox ran on that version — nothing to rebuild."));
                 env_hash = Some(hash.clone());
                 if !approved.is_empty() {
                     std::fs::write(&overlay_path, rewrite_from(&approved, &registry_image))?;
@@ -673,7 +684,7 @@ fn recreate(
             // where a dev swap legitimately hands back a bare image is a sandbox that has nothing approved,
             // and it should look different on screen from one that kept its environment.
             if !staged && env_hash.is_none() {
-                ui::note(&format!("no approved environment recipe on this sandbox — recreating it from {DEV_TAG} alone."));
+                ui::stage(UpdateStage::Download, &format!("no approved environment recipe on this sandbox — recreating it from {DEV_TAG} alone."));
             }
         }
     }
@@ -711,9 +722,10 @@ fn recreate(
         Mode::Rebuild { .. } => {
             let hash = env_hash.as_deref().expect("rebuild set the hash");
             target_image = format!("intentic-sandbox-env-{slug}:{}", &hash[..12]);
-            ui::note(&format!(
-                "building {target_image} from the approved overlay…"
-            ));
+            ui::stage(
+                UpdateStage::Download,
+                &format!("building {target_image} from the approved overlay…"),
+            );
             build_overlay(
                 &target_image,
                 &slug,
@@ -745,10 +757,13 @@ fn recreate(
             } else if let Some((image, _)) = &kept_env {
                 target_image = image.clone();
             } else if !overlay.is_empty() {
-                ui::note(&format!(
-                    "rebuilding your environment overlay on the {} base…",
-                    if fresh { "new" } else { "rollback" }
-                ));
+                ui::stage(
+                    UpdateStage::Download,
+                    &format!(
+                        "rebuilding your environment overlay on the {} base…",
+                        if fresh { "new" } else { "rollback" }
+                    ),
+                );
                 if let Some(announcing) = &announcing {
                     announcing.enter(preparing::Phase::Build);
                 }
@@ -768,9 +783,12 @@ fn recreate(
             if !overlay.is_empty() {
                 let hash = env_hash.as_deref().expect("dev set the hash");
                 target_image = format!("intentic-sandbox-dev-env-{slug}:{}", &hash[..12]);
-                ui::note(&format!(
-                    "building {target_image} — the overlay's tooling on top of {DEV_TAG}…"
-                ));
+                ui::stage(
+                    UpdateStage::Download,
+                    &format!(
+                        "building {target_image} — the overlay's tooling on top of {DEV_TAG}…"
+                    ),
+                );
                 build_overlay(&target_image, &slug, &overlay_path, false, DEV_TAG, &log)?;
             }
         }
@@ -886,9 +904,10 @@ fn recreate(
             },
             &log,
         )?,
-        Some(Preflight::Skip) => {
-            ui::note("skipping the state-conversion pre-flight (--skip-preflight).")
-        }
+        Some(Preflight::Skip) => ui::stage(
+            UpdateStage::Check,
+            "skipping the state-conversion pre-flight (--skip-preflight).",
+        ),
         // A check changes nothing it would have to convert.
         None => {}
     }
@@ -1014,10 +1033,13 @@ fn recreate(
         _ => saved.desired.clone(),
     };
     if let (Some(waiting), Reach::Applied) = (&saved.desired, reach) {
-        ui::note(&format!(
-            "applying the shape saved for this restart — {}.",
-            waiting.describe()
-        ));
+        ui::stage(
+            UpdateStage::Check,
+            &format!(
+                "applying the shape saved for this restart — {}.",
+                waiting.describe()
+            ),
+        );
     }
     let (host_runtime, seeds) = match &target {
         None => (carried_runtime, Vec::new()),
@@ -1223,9 +1245,15 @@ fn recreate(
     let left_reach = health::reach_state(&container);
 
     if live.is_some() {
-        ui::note(&format!("updating the running sandbox to {target_image}…"));
+        ui::stage(
+            UpdateStage::Swap,
+            &format!("updating the running sandbox to {target_image}…"),
+        );
     } else {
-        ui::note(&format!("recreating the sandbox from {target_image}…"));
+        ui::stage(
+            UpdateStage::Swap,
+            &format!("recreating the sandbox from {target_image}…"),
+        );
     }
     log.section(&format!("previous container logs ({container})"));
     docker::logs_into(&container, "5000", &log);
@@ -1309,7 +1337,8 @@ fn recreate(
     intent::leave(&container, action, &reason);
     // The turns this cutover cuts are picked up by whichever version boots next, the new one or the old one put back.
     if resume::ask(&container) {
-        ui::note(
+        ui::stage(
+            UpdateStage::Swap,
             "the agents' turns this restart cuts are picked up again once the sandbox is back.",
         );
     }
@@ -1417,14 +1446,17 @@ fn recreate(
                 restored_line(&restored, matches!(mode, Mode::Dev), &slug)
             );
         }
-        ui::note("recreated without the local shortcut (its port is taken) — this browser reaches the sandbox over its tunnel.");
+        ui::stage(UpdateStage::Swap, "recreated without the local shortcut (its port is taken) — this browser reaches the sandbox over its tunnel.");
         took = retried.ok().map(|said| (said, retry_argv));
     }
     if let Some((said, ran)) = &took {
         crate::sandbox::containment::after_launch(&slug, ran, said);
     }
 
-    ui::note("waiting for the sandbox daemon to come up…");
+    ui::stage(
+        UpdateStage::Swap,
+        "waiting for the sandbox daemon to come up…",
+    );
     let answered = match health::wait_answering(&container, &log, "") {
         Ok(answered) => answered,
         Err(err) => {
@@ -1501,8 +1533,8 @@ fn recreate(
         },
     );
 
-    // The plain sentences are what the desktop app reads (deviceUpdateStages.ts): "sandbox updated to" and "sandbox
-    // rolled back to" end the run, so their openings are frozen; the indented lines under them continue them.
+    // A page reading an `ic` without events knows the end by "sandbox updated to" and "sandbox rolled back to"
+    // (deviceUpdateStages.ts), so those openings are frozen; the indented lines under them continue them.
     let mut footnotes: Vec<(String, String)> = Vec::new();
     match &mode {
         Mode::Rebuild { .. } => {
@@ -1723,7 +1755,6 @@ fn update_live(
             keep_until: None,
         },
     );
-    // The plain sentence ends the run for the desktop app (deviceUpdateStages.ts): its opening is frozen.
     ui::done(&format!(
         "sandbox updated to {target_image} (channel {channel})."
     ));
@@ -1756,12 +1787,17 @@ fn update_live(
     Ok(())
 }
 
-/// One narration line in two wordings: the frozen sentence a log has always carried (the desktop app reads these lines,
-/// deviceUpdateStages.ts), and the one a person reads on a screen.
+/// One narration line in two wordings: the frozen sentence a log has always carried, and the one a person reads on a
+/// screen.
 fn said(frozen: &str, rich: &str) {
-    ui::plain(&format!("intentic: {frozen}"));
+    ui::note(worded(frozen, rich));
+}
+
+fn worded<'a>(frozen: &'a str, rich: &'a str) -> &'a str {
     if ui::is_rich() {
-        ui::note(rich);
+        rich
+    } else {
+        frozen
     }
 }
 
@@ -2507,7 +2543,10 @@ pub(crate) fn restore_parked(
         return Restored::NotPut;
     }
     docker::quiet(&["start", container]);
-    ui::note("the previous sandbox container was restored; waiting for it to answer…");
+    ui::stage(
+        UpdateStage::Swap,
+        "the previous sandbox container was restored; waiting for it to answer…",
+    );
     match health::first_answer(container) {
         Ok(_) => Restored::Answering,
         Err(silent) => {

@@ -21,7 +21,6 @@ import { turnInFlight } from "../../../../models/agent-status/agentStatus-standi
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
-import { expectRestart, type RestartQuiet } from "../../../../models/sandbox/live/sandboxRestart";
 import HostedRollbackDialog from "./HostedRollbackDialog.vue";
 import RunCommand from "../../../../components/RunCommand.vue";
 import UpdateDownloadProgress from "./download/UpdateDownloadProgress.vue";
@@ -38,7 +37,7 @@ import { updateCardPlan } from "./updateOutcome";
 import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion";
 import { UPDATE_ACTION_ANCHOR } from "../../../../models/sandbox/updateAnchor";
 import { apiClient } from "../../../../lib/useApi";
-import { useOperation } from "../../../../workbench/operations/operations";
+import { type RestartQuiet, useOperation } from "../../../../workbench/operations/operations";
 import { daemonBehind, daemonDrifted, driftScope } from "../../../../client/sandbox/useDaemonRoutes";
 import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
 import VersionDrift from "./VersionDrift.vue";
@@ -117,22 +116,11 @@ const restartHosted = async (): Promise<void> => {
         failed: t(`sandbox.sandboxUpdateCard.couldntRestart`),
         // Its end is this page reconnecting onto the new image, which says so by itself.
         quiet: true,
+        // From the ask: the platform can take the sandbox down before this promise settles, and nothing here is told when.
+        // A refused ask ends it; otherwise the sandbox's own return does.
+        endsInRestart: { quiet: RESTART_QUIET.value, untilAnswered: true },
         task: async () => {
-            // Armed before the ask: the platform can take the sandbox down before this promise settles, and nothing
-            // here is told when. A refused ask ends it; otherwise the sandbox's own return does.
-            const settled = expectRestart({
-                sandbox,
-                id: `update`,
-                what: t(`sandbox.sandboxUpdateCard.restartingSandbox`),
-                quiet: RESTART_QUIET.value,
-                untilAnswered: true,
-            });
-            try {
-                await apiClient.sandbox.hostedRestart({ sandboxId: sandbox });
-            } catch (error) {
-                settled();
-                throw error;
-            }
+            await apiClient.sandbox.hostedRestart({ sandboxId: sandbox });
         },
     });
 };

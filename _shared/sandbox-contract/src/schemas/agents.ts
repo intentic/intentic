@@ -2,6 +2,7 @@
 import { LandingDeliverySchema } from "./project-delivery.js";
 import { AgentNextSchema } from "./agent-next.js";
 import { AgentPressSchema } from "./agent-press.js";
+import { BoardPlaceSchema } from "./agent-board.js";
 import { z } from "zod";
 import { AgentHarnessSchema, AgentOriginSchema, AgentProviderSchema, ConversationQueueSchema, ForkedFromSchema, FreshSessionSchema } from "./agent.js";
 import { OpeningExtensionSchema } from "./opening-extension.js";
@@ -342,6 +343,11 @@ export const AgentSummarySchema = z.object({
     // And what a press does instead (agent-press.ts): the daemon's one reading, which every chat window's strip follows.
     press: AgentPressSchema.optional().describe(
         "The daemon's one reading of what a person's Continue does now: carry on from how the last turn ended, or nothing. Every summary a sandbox that knows it writes carries it, `none` included, so its absence means a sandbox older than it.",
+    ),
+    // Where the board puts its card (agent-board.ts): the lane, the card it rides under and what it asks of it, worked out
+    // over the whole roster, so no client folds the board by rules of its own.
+    board: BoardPlaceSchema.optional().describe(
+        "Where its card belongs on the board, as the sandbox reads it: which lane, and whose card it rides under. Absent on an archived conversation, on the answer to a press made while nobody follows the roster, and from a sandbox older than it.",
     ),
     provider: AgentProviderSchema.describe("Which model provider it runs on."),
     harness: AgentHarnessSchema.describe("Which agentic loop it runs on."),

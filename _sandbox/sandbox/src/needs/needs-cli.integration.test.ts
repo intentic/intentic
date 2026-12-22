@@ -1292,7 +1292,7 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
     const answers = (seen: Seen): { status: number; body: unknown } => {
         const route = `${seen.method} ${seen.path}`;
         if (route === "GET /s2s/contacts") {
-            return { status: 200, body: S2sContactsListSchema.parse({ contacts: [OPS] }) };
+            return { status: 200, body: S2sContactsListSchema.parse({ contacts: [OPS, { ...OPS, id: "c-ada", name: "ada-ops", scope: { kind: "person", person: "ada@acme.test" } }] }) };
         }
         if (route === "POST /s2s/messages") {
             return { status: 200, body: S2sMessageSendOutcomeSchema.parse({ state: "queued", id: MESSAGE_ID, thread: "t-1", first: { state: "sent" } }) };
@@ -1336,11 +1336,13 @@ describe("the contacts command speaks the s2s, drop, report and delegate routes,
         expect(DropSendSchema.parse(server.seen[1]?.body)).toEqual({ sandbox: "billing", files: [], note: "Here is the log." });
     });
 
-    it("send --wake always goes as a drop, which takes no thread, and nothing is sent without words or files", async () => {
+    it("send --wake goes over a person's contact by that name, else as the person, and nothing is sent without words or files", async () => {
+        // "ops" is this sandbox's own contact, which speaks for nobody: the platform's word finds the person's.
         await run(server.port, "contacts", ["send", "ops", "--text", "Look now.", "--wake", "conv-there"]);
         expect(DropSendSchema.parse(server.seen.at(-1)?.body)).toEqual({ sandbox: "ops", files: [], note: "Look now.", wake: "conv-there" });
+        await run(server.port, "contacts", ["send", "ada-ops", "--text", "Look now.", "--wake", "conv-there", "--thread", "t-1"]);
+        expect(S2sMessageSendSchema.parse(server.seen.at(-1)?.body)).toEqual({ to: "c-ada", files: [], text: "Look now.", wake: "conv-there", thread: "t-1" });
         server.seen.length = 0;
-        expect((await run(server.port, "contacts", ["send", "ops", "--text", "x", "--wake", "conv-there", "--thread", "t-1"])).code).toBe(2);
         expect((await run(server.port, "contacts", ["send", "ops", "--text", " "])).code).toBe(2);
         expect((await run(server.port, "contacts", ["send", "nobody", "--text", "x", "--thread", "t-1"])).code).toBe(2);
         expect(routes()).toEqual(["GET /s2s/contacts"]);

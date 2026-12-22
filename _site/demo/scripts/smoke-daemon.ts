@@ -47,6 +47,8 @@ const ENTRIES = {
     loops: `src/fixture/loops.ts`,
     devices: `src/fixture/devices.ts`,
     approvals: `src/fixture/approvals.ts`,
+    sandbox: `src/fixture/sandbox.ts`,
+    s2s: `src/daemon/s2s/s2sIdentity.ts`,
     contract: `@intentic/sandbox-contract`,
     routes: `@intentic/sandbox-contract/protocol/routes`,
 } as const;
@@ -61,7 +63,20 @@ const fixturesOf = async (out: string) => ({
     loops: await loaded<typeof import("../src/fixture/loops.ts")>(out, `loops`),
     devices: await loaded<typeof import("../src/fixture/devices.ts")>(out, `devices`),
     approvals: await loaded<typeof import("../src/fixture/approvals.ts")>(out, `approvals`),
+    sandbox: await loaded<typeof import("../src/fixture/sandbox.ts")>(out, `sandbox`),
+    s2s: await loaded<typeof import("../src/daemon/s2s/s2sIdentity.ts")>(out, `s2s`),
 });
+
+// `body` as JSON, or no body at all when there is none.
+const jsonRequest = (url: URL, method: string, body: unknown): Request =>
+    new Request(url, body === undefined ? { method } : { method, headers: { "content-type": `application/json` }, body: JSON.stringify(body) });
+
+// The request of a procedure that keeps its parts apart (`inputStructure: "detailed"`): its query and its body as its
+// input names them.
+const detailedRequestFor = (route: ContractRoute, input: unknown): Request => {
+    const { query, body } = input as { readonly query?: Readonly<Record<string, string>>; readonly body?: unknown };
+    return jsonRequest(new URL(`${route.path}?${new URLSearchParams(query).toString()}`, ORIGIN), route.method, body);
+};
 
 // A request as the editor's OpenAPILink sends it (oRPC's compact structure): each `{param}` filled into the path, the
 // remaining fields as a GET's query or as any other method's JSON body, and nothing at all when none remain.
@@ -81,9 +96,7 @@ const requestFor = (contract: Contract, route: ContractRoute, input: unknown): R
         }
         return new Request(url);
     }
-    return rest === undefined
-        ? new Request(url, { method: route.method })
-        : new Request(url, { method: route.method, headers: { "content-type": `application/json` }, body: JSON.stringify(rest) });
+    return jsonRequest(url, route.method, rest);
 };
 
 // Nothing when the value parses; the schema's own words when it does not.
@@ -156,33 +169,50 @@ const verdictOf = async (response: Response, output: Schema): Promise<Verdict> =
     return response.headers.get(`content-type`) === `text/event-stream` ? streamVerdict(response, output) : answered(output, [await response.json()]);
 };
 
-const outputSchemaOf = (contract: Contract, name: string): Schema | undefined => {
+interface Declared {
+    readonly outputSchema?: Schema;
+    readonly route: { readonly inputStructure?: string };
+}
+const declaredAs = (contract: Contract, name: string): Declared | undefined => {
     const [group = ``, procedure = ``] = name.split(`.`);
-    const procedures = contract.sandboxContract as unknown as Readonly<
-        Record<string, Readonly<Record<string, { readonly "~orpc": { readonly outputSchema?: Schema } }>>>
-    >;
-    return procedures[group]?.[procedure]?.[`~orpc`].outputSchema;
+    const procedures = contract.sandboxContract as unknown as Readonly<Record<string, Readonly<Record<string, { readonly "~orpc": Declared }>>>>;
+    return procedures[group]?.[procedure]?.[`~orpc`];
+};
+
+// The refusals a sample can only get, since what it would need is minted while the run goes: each is checked by its
+// status and the words it starts with.
+const ONLY_REFUSED: Readonly<Record<string, readonly [status: number, words: string]>> = {
+    // The recording has no embedded repository.
+    "git.stopTracking": [400, `not an embedded repository's gitlink: `],
+    // The demo keeps no batch past its own stream.
+    "deviceBatches.follow": [404, `The demo keeps no batch`],
+    // No sample can hold the lease a claim answers with.
+    "undertakings.report": [409, `that claim of `],
+    "undertakings.settle": [409, `that claim of `],
+    // An export is named by the second it started and packs longer than the run, and a plan is held under a fresh token.
+    "bundles.remove": [404, `no export by that name`],
+    "bundles.ticket": [404, `that export is not ready`],
+    "arrivals.apply": [409, `that plan is no longer held`],
+    // A phone pairs seconds after its code is shown, and the recording's reader is the owner.
+    "peers.wakePhone": [404, `no phone by that id is paired`],
+    "members.ask": [400, `the owner already holds every access here`],
+    // A message's id is minted with the threads.
+    "identity.acceptAttestation": [404, `No message here is called`],
+    "messages.take": [404, `No message here is called`],
 };
 
 const verdictFor = async (contract: Contract, daemon: Daemon["daemon"], name: string, input: unknown): Promise<Verdict> => {
     const route = contract.SANDBOX_ROUTES.find((candidate) => candidate.name === name);
-    const output = outputSchemaOf(contract, name);
+    const declared = declaredAs(contract, name);
+    const output = declared?.outputSchema;
     if (route === undefined || output === undefined) {
         return { kind: `failed`, why: `not a procedure the contract declares` };
     }
-    const request = requestFor(contract, route, input);
+    const request = declared?.route.inputStructure === `detailed` ? detailedRequestFor(route, input) : requestFor(contract, route, input);
     const response = await daemon(request, new URL(request.url));
-    // The recording has no embedded repository, so this sample checks the route's refusal.
-    if (name === `git.stopTracking` && response.status === 400) {
-        return refusalVerdict(await response.json(), `not an embedded repository's gitlink: `);
-    }
-    // The demo keeps no batch past its own stream, so following one is always its refusal.
-    if (name === `deviceBatches.follow` && response.status === 404) {
-        return refusalVerdict(await response.json(), `The demo keeps no batch`);
-    }
-    // A sample cannot hold the lease a claim answers with, so these check the refusal of one that no longer holds.
-    if ((name === `undertakings.report` || name === `undertakings.settle`) && response.status === 409) {
-        return refusalVerdict(await response.json(), `that claim of `);
+    const [status, words] = ONLY_REFUSED[name] ?? [];
+    if (response.status === status) {
+        return refusalVerdict(await response.json(), words);
     }
     return verdictOf(response, output);
 };

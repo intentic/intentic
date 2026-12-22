@@ -5,7 +5,7 @@ import type { DemoSession, DemoSocket } from "./transport";
 import { answerPoint } from "./browserPoint";
 
 // Recorded browser session for the demo. `/system/browser-view` carries binary frames (one format byte, then the
-// image); a stream of drawn SVGs looks like a real screencast to the <img> view. `bind` from the view plays that page's
+// image); a stream of drawn SVGs plays in the editor's videoSink.ts. `bind` from the view plays that page's
 // loop; an unbound stream follows the agent.
 
 const FRAME_MS = 900;

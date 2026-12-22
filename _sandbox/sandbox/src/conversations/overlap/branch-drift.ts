@@ -5,7 +5,7 @@ import { CONVERSATION_TRAILER } from "../../git-identity.js";
 import { agentBranchTips, type AgentTips, branchSha } from "../../git/agent-refs.js";
 import { mainLineSha } from "../../git/main-line-tip.js";
 import { opt } from "../../opt.js";
-import { awaitingWake, type ConversationState } from "../actor/conversation-state.js";
+import { awaitingWake, resting, type ConversationState } from "../actor/conversation-state.js";
 import { agentRepoAnchor } from "../land/agent-changes.js";
 import { branchOf } from "../land/branch/branch-repos.js";
 import { recordedTargetOf, upstreamOf } from "../land/land-target.js";
@@ -95,7 +95,7 @@ export const landedBy = async (dir: string, from: string, upstream: string, path
 // At rest: no turn, no land, no wake it waits on (whose turn opens on the moved line anyway). A conversation this daemon
 // has not run since it started is at rest.
 const atRest = (state: ConversationState | undefined): boolean =>
-    state === undefined || (state.phase.kind === "idle" && !state.turn.landing && !state.turn.resuming && !awaitingWake(state));
+    state === undefined || (resting(state) && !state.turn.landing && !state.turn.resuming && !awaitingWake(state));
 
 // Whose branch a pass tries: work of its own on a branch here, live, not already refused at a land (that clash is on its
 // card already, with its own Resolve), and at rest.

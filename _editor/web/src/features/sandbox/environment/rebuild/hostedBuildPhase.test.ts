@@ -1,4 +1,5 @@
-import { hostedBuildPhase, SWAP_WINDOW_MS } from "./hostedBuildPhase";
+import { SWAP_WINDOW_MS } from "../../../../models/sandbox/environment/hostedBuildKey";
+import { hostedBuildPhase } from "./hostedBuildPhase";
 
 // Where a hosted build stands for the recipe waiting to be built. The one that matters: a swap is given a window, after
 // which a build the sandbox never came back on is `stalled`, and something can be pressed again.

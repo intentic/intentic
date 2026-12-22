@@ -1,0 +1,16 @@
+/* Type-checking only: vite bundles the gateway (vite.gateway.config.ts) and the CLI (vite.cli.config.ts). */
+{
+    "compilerOptions": {
+        "types": ["node", "bun", "@intentic/testing/globals"],
+        "composite": false,
+        "declaration": false,
+        "declarationMap": false,
+        "module": "ESNext",
+        "moduleResolution": "bundler",
+        "noEmit": true,
+        "resolveJsonModule": true,
+        "tsBuildInfoFile": "./.cache/tsbuildinfo"
+    },
+    "include": ["./src/**/*.ts", "./intentic-extension.json", "./vite*.config.ts"],
+    "extends": "@intentic/tsconfig/tsconfig.base.json"
+}

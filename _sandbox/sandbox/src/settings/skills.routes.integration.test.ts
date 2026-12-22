@@ -2,21 +2,19 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { unstubbed } from "@intentic/testing";
 import { createApp } from "../app.js";
-import type { Services } from "../composition.js";
 import { clientFor, errorCode } from "../harness/route-client.testing.js";
 import { tempWorkspace } from "../harness/route-fakes.testing.js";
 import { fakeFiles } from "../workspace/workspace-slice.testing.js";
 import { services } from "../harness/route-services.testing.js";
+import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { memoryCapabilitiesStore } from "../capabilities/capabilities-slice.testing.js";
 
 // Drives the skills routes over the real HTTP surface, with real files and a real settings store, since the point is
 // that one save call leaves the text and the loaded folder in agreement, and the settings list to the baked tools.
 const withStore = (capabilities: Capability[] = []) => {
     const workspace = tempWorkspace([]);
-    let stored: SandboxSettings = SandboxSettingsSchema.parse({});
+    const settings = memorySettingsStore();
     const app = createApp(
         services({
             workspace,
@@ -29,18 +27,13 @@ const withStore = (capabilities: Capability[] = []) => {
                 },
                 remove: (path) => rm(path, { recursive: true, force: true }),
             }),
-            sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-                get: async () => stored,
-                set: async (next) => {
-                    stored = next;
-                },
-            }),
+            sandboxSettings: settings,
         }),
     );
     return {
         client: clientFor(app),
         root: workspace.root,
-        enabled: (): readonly string[] => stored.skills,
+        enabled: async (): Promise<readonly string[]> => (await settings.get()).skills,
         // What the agent's loader would actually find, the only account of a skill being on that matters.
         loaded: (name: string): string | undefined => {
             try {
@@ -59,7 +52,7 @@ test("saving a skill writes it, loads it, and leaves the settings list alone: al
     expect(loaded("release-notes")).toContain("description: Use when drafting release notes.");
     expect(loaded("release-notes")).toContain("Run git log.");
     // The list names baked tools; an own skill's switch is its loaded copy.
-    expect(enabled()).not.toContain("release-notes");
+    expect(await enabled()).not.toContain("release-notes");
 
     const row = (await client.skills.list()).find((skill) => skill.id === "release-notes");
     expect(row).toMatchObject({ origin: "own", enabled: true, editable: true, removable: true, switchable: true });

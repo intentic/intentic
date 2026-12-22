@@ -2,7 +2,8 @@ import type { Log } from "@intentic/local-agent";
 import type { DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { readMachineConfig } from "../../environments/machine.js";
 import { type IcRun, lastLine, newRoundState, type RoundState, type Rounds, runRound, startRounds, ticksToSkip } from "./ic-rounds.js";
-import { fleet, icBackgroundPrepareArgs, icInFlight, runIc } from "../tools/sandboxes.js";
+import { runIc } from "../tools/ic-run.js";
+import { fleet, icBackgroundPrepareArgs, icInFlight } from "../tools/sandboxes.js";
 
 // Keeps the next sandbox update downloaded by running `ic sandbox prepare <slug> --auto` on a timer, letting `ic`
 // decide everything (disk checks, pinned/dev images, no-ops). Lives on the machine, not the sandbox, since the

@@ -952,7 +952,7 @@ test("a wake runs on the account its conversation is on now, not the one the wat
     expect(await daemon.turns.say({ voice: "sandbox", turn: { prompt: "The watch fired.", conversationId: "conv-wake", account: "acct-a" } })).toMatchObject({
         delivered: "started",
     });
-    await waitFor(() => expect(daemon.conversations.running("conv-wake")).toBe(false), SETTLES);
+    await waitFor(() => expect(daemon.conversations.turnInFlight("conv-wake")).toBe(false), SETTLES);
 
     expect(tokens).toEqual(["tok-acct-a", "tok-acct-b", "tok-acct-b"]);
     expect(daemon.agents.entry("conv-wake")?.profile.account).toBe("acct-b");

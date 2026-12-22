@@ -2,7 +2,7 @@ import type { AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
 import type { ProgramAsk } from "@intentic/sandbox-contract/events/requests";
 import { awaitingWake, type ConversationState, idleConversation, type ParkedCard } from "./conversation-state.js";
 import { type QueuedItem, scheduled } from "./conversation-queue.js";
-import { conversationStatus, permissionAskOf } from "./conversation-status.js";
+import { conversationStatus, needsUndrawn, permissionAskOf } from "./conversation-status.js";
 
 // A settled conversation's status, read from its state and branch: `ready` claims the work is finished and awaits a
 // land, which a conversation that armed its own next turn has not. What wakes it is read from what it holds.
@@ -39,6 +39,13 @@ describe("waking itself leaves every other reading as it is", () => {
     });
 });
 
+// A run claimed for a conversation answers what its last turn left; a settled turn's run still unwinding answers nothing.
+test("a turn on its way reads resuming over the last ending, and one that has settled leaves its own", () => {
+    const starting: ConversationState = { ...idleConversation(), phase: { kind: "starting", run: "run-1" } };
+    expect(conversationStatus(starting, "error", "ready")).toBe("resuming");
+    expect(conversationStatus({ ...idleConversation(), phase: { kind: "closing", run: "run-1" } }, "error", "ready")).toBe("error");
+});
+
 describe("awaiting a wake", () => {
     test("is an armed watch, or the sandbox's or an agent's words waiting in a queue nothing holds", () => {
         expect(awaitingWake(idleConversation())).toBe(false);
@@ -61,6 +68,20 @@ describe("awaiting a wake", () => {
         expect(awaitingWake({ ...sandbox, queue: booked })).toBe(true);
         expect(awaitingWake({ ...sandbox, queue: { ...booked, items: booked.items.filter((item) => item.id === "b1") } })).toBe(false);
     });
+});
+
+// A gate's ask drawn in its live turn waits in that card's own lane; once the turn is over, the need is what is left of it.
+test("a need its live turn draws as a card is not flagged beside it, and is once that turn has ended", () => {
+    const needs: ConversationState["needs"] = [{ id: "need-a", kind: "asked", title: "Run it?", status: "open" }];
+    const live = (requestId: string): ConversationState => ({
+        ...idleConversation(),
+        needs,
+        phase: { kind: "running", startedAt: 1, parked: [{ requestId, kind: "permission" }], stopping: undefined } as ConversationState["phase"],
+    });
+    expect(needsUndrawn(live("need-a"))).toBe(false);
+    expect(needsUndrawn(live("p1"))).toBe(true);
+    expect(needsUndrawn({ ...idleConversation(), needs })).toBe(true);
+    expect(needsUndrawn(idleConversation())).toBe(false);
 });
 
 // What a card offers to answer: the oldest permission a live turn waits on, and nothing a stop is taking down with it.

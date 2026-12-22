@@ -1,7 +1,5 @@
 import { familyRootOf } from "../../auth/principal.js";
-import type { PersonTasksStore } from "../person-tasks-store.js";
-import type { ContactTasksStore } from "./contact-tasks-store.js";
-import { CONTACT_ROUTE_PREFIX } from "./taking.js";
+import type { TaskBook } from "../task-book.js";
 
 /* WHICH CONTACT'S TASK A TURN WORKS ON (2026-12-20): a message a task's own conversation sends to the contact that
  * handed it the task is bound to that task (`task` on the message), so the asking side files its files under the task and
@@ -10,8 +8,7 @@ import { CONTACT_ROUTE_PREFIX } from "./taking.js";
  * link, a public folder and a send from an operating shell had each failed. */
 
 export interface TaskOfTurnDeps {
-    readonly contactTasks: Pick<ContactTasksStore, "linkOf">;
-    readonly personTasks: Pick<PersonTasksStore, "ownerOf">;
+    readonly contactTasks: Pick<TaskBook, "ownerOf">;
     // Who started a conversation (its entry's `startedBy`): how a subagent names the conversation that spawned it.
     readonly startedBy: (conversationId: string) => string | undefined;
 }
@@ -22,19 +19,8 @@ export interface TurnTask {
     readonly requestId: string;
 }
 
-/**
- * The contact's task a turn works on: its conversation's own, or, for a subagent the task spawned, its family root's. A
- * sandbox-scoped contact's task is in the contacts' task book, a person-scoped one's in the person tasks', keyed
- * `contact:<id>`. Undefined for any other conversation.
- */
+/** The contact's task a turn works on: its conversation's own, or, for a subagent the task spawned, its family root's. */
 export const taskOfTurn = async (deps: TaskOfTurnDeps, conversationId: string): Promise<TurnTask | undefined> => {
-    const at = familyRootOf(deps.startedBy, conversationId);
-    const sandbox = await deps.contactTasks.linkOf(at);
-    if (sandbox !== undefined) {
-        return { contact: sandbox.linkId, requestId: sandbox.task.requestId };
-    }
-    const person = await deps.personTasks.ownerOf(at);
-    return person?.key.from.startsWith(CONTACT_ROUTE_PREFIX) === true
-        ? { contact: person.key.from.slice(CONTACT_ROUTE_PREFIX.length), requestId: person.task.requestId }
-        : undefined;
+    const owned = await deps.contactTasks.ownerOf(familyRootOf(deps.startedBy, conversationId));
+    return owned === undefined ? undefined : { contact: owned.id, requestId: owned.task.requestId };
 };

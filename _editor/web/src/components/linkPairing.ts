@@ -10,6 +10,7 @@ import { z } from "zod";
 import { sandboxJsonAt } from "../client/sandbox/sandboxClient";
 import { SandboxHttpError } from "../client/sandbox/sandboxHttpError";
 
+// compat(daemon<1.437.0): the link itself (pairWith, PairedLink); the pickers' own reads here serve contacts too.
 // PAIRING TWO OF THE READER'S SANDBOXES, done by this editor because it is the one party signed in to both: it mints the
 // link on the sandbox that will take the tasks, under the reader's own session there, and hands the token to the form of
 // the card on this one. The platform never sees the token; the far daemon keeps only its hash.

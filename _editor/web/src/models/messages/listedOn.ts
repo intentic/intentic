@@ -28,10 +28,10 @@ import { listingApiAt, useMessagesApi } from "./messagesApi";
 // attach lane probed gets in (features/setup/add/useAddAttach.ts), and by a press in Settings ▸ Messages ▸ Directory
 // (ListedOnRows.vue), which also lists the other platforms it is listed on and removes one.
 
-const LIST_HERE = `POST /s2s/me/listing/platforms`;
+const LIST_HERE = `directory.addPlatform`;
 
 /** Whether the daemon keeps a list of other platforms: an older one leaves the rows out. */
-export const listedOnServed = (): boolean => supportsRoute(`GET /s2s/me/listing/platforms`);
+export const listedOnServed = (): boolean => supportsRoute(`directory.platforms`);
 /** Whether the daemon signs a consent to be listed here: an older one offers no press. */
 export const listHereServed = (): boolean => supportsRoute(LIST_HERE);
 
@@ -151,7 +151,7 @@ export const listHereQuietly = async (sandboxId: string): Promise<ListHereOutcom
     return outcome;
 };
 
-const WITHDRAW = `DELETE /s2s/me/listing/platforms/{host}`;
+const WITHDRAW = `directory.removePlatform`;
 // A disconnect waits this long for the sandbox, then goes on without it: one that does not answer must not hold its row.
 const WITHDRAW_WAIT_MS = 5000;
 

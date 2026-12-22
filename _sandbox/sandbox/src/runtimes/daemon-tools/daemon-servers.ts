@@ -12,7 +12,7 @@ import type { TurnRole } from "../../roles/roles.js";
 import type { SecretAccess } from "../../secrets/secret-access.js";
 import type { TurnContext } from "../../agent/providers/adapter.js";
 import { checkHooksOf, type HarnessHooksDeps } from "../../agent/run/harness/harness-hooks.js";
-import type { TurnHooks } from "../../agent/providers/agent-request.js";
+import type { TurnHooks, TurnTools } from "../../agent/providers/agent-request.js";
 import {
     accountsFactoryFor,
     audioServerFor,
@@ -47,7 +47,7 @@ import { outputHoldout } from "../../agent/run/decide/experiments.js";
 // (harness-servers.ts, agent.ts), built for this turn, held to the same role decisions, and served through the MCP door
 // on the turn's own lease (sdk-door.ts), so Codex, OpenCode, an ACP agent, Devin or Pi reach them as the HTTP MCP servers
 // they already read. What only exists once the loop runs (its stream, its watchdog, its gate) arrives through the turn's
-// relay (turn-relay.ts). DAEMON-TOOLS-WIRING.md is how a runtime takes them.
+// relay (turn-relay.ts). A runtime's adapter takes them by stating its arm (door-tools.ts `doorServed`).
 
 export type DaemonServersDeps = HarnessServersDeps & HarnessHooksDeps & Pick<Services, "turns">;
 
@@ -66,22 +66,26 @@ export interface DaemonServersTurn {
     // Mount the policy gate server (runtimes/daemon-tools/policy-gate-server.ts) for a runtime whose own hooks call it. Off by default:
     // a runtime that consults the gate in-process gains nothing from offering its model three more tools.
     readonly gate?: boolean;
-    // Servers the loop serves through a seam of its own instead (Cursor's custom tools: `ask`, `code`, the subagent
-    // tools), left out here so its model is offered each tool once.
-    readonly served?: ReadonlySet<string>;
+    // The longest the runtime's MCP client waits on one call, where nothing can tell it longer (Cursor: 60 s). A server whose
+    // calls outlast it is handed to the loop to serve itself (`inProcess`), so its model is offered each tool once.
+    readonly clientCeilingMs?: number | undefined;
 }
 
 export interface DaemonServers {
     // The mounts to add to the request's `tools.remote`, after turnToolsOf's own.
     readonly tools: readonly AgentTool[];
+    // The ones its client could not wait out, for the request's `tools.inProcess`; on the lease like the rest, and closed
+    // with it.
+    readonly inProcess: NonNullable<TurnTools["inProcess"]>;
     // Set on the request's `hooks.relay`; the loop attaches to it when it starts.
     readonly relay: TurnRelay;
     // Whether the diagnostics server is among them, for the prompt (TurnTools.diagnostics).
     readonly diagnostics: boolean;
-    // The request's hooks every arm spreads over its own: the relay, the owner's per-edit checks and the repositories'
-    // turn checks, the same ones a Claude Code turn is planned with (harness-hooks.ts), which each loop says where it can
-    // (its own hook after an edit, or runtimes/decorators/ending-checks.ts as the turn ends).
-    readonly hooks: Pick<TurnHooks, "relay" | "editReviewers" | "turnChecks">;
+    // The request's hooks every arm spreads over its own: the relay, the door for words an answer has no other way to
+    // carry, the owner's per-edit checks and the repositories' turn checks, the same ones a Claude Code turn is planned
+    // with (harness-hooks.ts), which each loop says where it can (its own hook after an edit, or
+    // runtimes/decorators/ending-checks.ts as the turn ends).
+    readonly hooks: Pick<TurnHooks, "relay" | "tell" | "editReviewers" | "turnChecks">;
 }
 
 // How long a client should wait on one call, where its runtime takes a per-server timeout. A card waits on a person, a
@@ -116,14 +120,15 @@ const heldDoor = (server: InProcessServer, relay: TurnRelay): InProcessServer =>
     close: server.close,
 });
 
-// An answer that came after its call stopped waiting, said into the conversation by the one door for the sandbox's own
-// words: into the live turn as a steer, else as the opening of a turn of its own, else queued behind what runs.
+// What a person said that no call can hand over (an answer after its call stopped waiting, a note beside a no on a
+// protocol with no room for one), said into the conversation by the one door for the sandbox's own words: into the live
+// turn as a steer, else as the opening of a turn of its own, else queued behind what runs.
 const lateAnswers =
     (deps: Pick<DaemonServersDeps, "agents" | "turns" | "logger">, conversationId: string | undefined) =>
     async (prompt: string): Promise<void> => {
         const entry = conversationId === undefined ? undefined : deps.agents.entry(conversationId);
         if (conversationId === undefined || entry === undefined) {
-            deps.logger.warn({ conversationId }, "card: an answer came after its call ended, and no conversation is on record to tell");
+            deps.logger.warn({ conversationId }, "card: a person's words had no call to go back on, and no conversation is on record to tell");
             return;
         }
         try {
@@ -132,10 +137,10 @@ const lateAnswers =
                 { conversationId, prompt, voice: "sandbox", source: "late-answer", profile: conversationProfile(entry) },
             );
             if (!("delivered" in receipt)) {
-                deps.logger.warn({ conversationId, receipt }, "card: an answer came after its call ended, and the conversation took nothing");
+                deps.logger.warn({ conversationId, receipt }, "card: a person's words had no call to go back on, and the conversation took nothing");
             }
         } catch (error) {
-            deps.logger.warn({ err: error, conversationId }, "card: an answer came after its call ended, and could not be said into the conversation");
+            deps.logger.warn({ err: error, conversationId }, "card: a person's words had no call to go back on, and could not be said into the conversation");
         }
     };
 
@@ -240,24 +245,27 @@ export const daemonServersFor = (deps: DaemonServersDeps, turn: DaemonServersTur
                   })
                 : undefined,
     } satisfies Record<string, McpSdkServerConfigWithInstance | undefined>;
-    const tools = Object.entries(servers).flatMap(([name, config]) =>
-        config === undefined || turn.served?.has(name) === true
-            ? []
-            : [
-                  turn.mounted.lease.open({
-                      name,
-                      target: {
-                          kind: "daemon",
-                          server: sealedDoor(heldDoor(sdkServerDoor(config), relay), name, relay.mark, {
-                              logsDir: join(deps.config.historyRoot, "logs"),
-                              spec: turn.settings.outputCleaners,
-                              holdout: outputHoldout(),
-                              conversationId: input.conversationId,
-                          }),
-                      },
-                      ...opt("timeoutMs", TIMEOUTS.get(name)),
-                  }),
-              ],
-    );
-    return { tools, relay, diagnostics: servers.diagnostics !== undefined, hooks: { relay, ...checks } };
+    const ceiling = turn.clientCeilingMs ?? Number.POSITIVE_INFINITY;
+    const tools: AgentTool[] = [];
+    const inProcess: { readonly name: string; readonly server: InProcessServer }[] = [];
+    for (const [name, config] of Object.entries(servers)) {
+        if (config === undefined) {
+            continue;
+        }
+        const timeoutMs = TIMEOUTS.get(name);
+        const server = sealedDoor(heldDoor(sdkServerDoor(config), relay), name, relay.mark, {
+            logsDir: join(deps.config.historyRoot, "logs"),
+            spec: turn.settings.outputCleaners,
+            holdout: outputHoldout(),
+            conversationId: input.conversationId,
+        });
+        const tool = turn.mounted.lease.open({ name, target: { kind: "daemon", server }, ...opt("timeoutMs", timeoutMs) });
+        if ((timeoutMs ?? 0) > ceiling) {
+            inProcess.push({ name, server });
+        } else {
+            tools.push(tool);
+        }
+    }
+    const tell = lateAnswers(deps, input.conversationId);
+    return { tools, inProcess, relay, diagnostics: servers.diagnostics !== undefined, hooks: { relay, tell, ...checks } };
 };

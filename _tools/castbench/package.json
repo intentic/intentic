@@ -1,7 +1,7 @@
 {
     "name": "@intentic/castbench",
     "version": "0.0.0",
-    "description": "End-to-end benchmark of the in-editor browser's stream: real Chromium workloads on Xvfb, today's ffmpeg pipeline or castd, decoded by WebCodecs in a headless Chromium, over direct and shaped links, judged against a checked-in baseline and the stream's budgets",
+    "description": "End-to-end benchmark of the in-editor browser's stream: real Chromium workloads on Xvfb, streamed by castd, decoded by WebCodecs in a headless Chromium, over direct and shaped links, judged against a checked-in baseline and the stream's budgets",
     "license": "MIT",
     "private": true,
     "type": "module",
@@ -12,7 +12,6 @@
     },
     "dependencies": {
         "@intentic/base": "workspace:*",
-        "@intentic/constants": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
         "playwright": "catalog:",
         "ws": "catalog:"

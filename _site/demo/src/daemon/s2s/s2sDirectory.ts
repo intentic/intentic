@@ -119,8 +119,8 @@ export const saveListing = (at: URL, saved: S2sListing): S2sListingView => {
     return listingAt(at);
 };
 
-export const searchDirectory = (url: URL): S2sDirectoryResults => {
-    const words = (url.searchParams.get(`q`) ?? ``).trim().toLowerCase();
+export const searchDirectory = (typed: string): S2sDirectoryResults => {
+    const words = typed.trim().toLowerCase();
     const hits = LISTED.filter(({ card }) =>
         words === `` ? true : [card.name, card.description, ...card.keywords].some((text) => text.toLowerCase().includes(words)),
     );

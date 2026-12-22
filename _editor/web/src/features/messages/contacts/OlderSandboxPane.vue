@@ -8,11 +8,12 @@ import { grantsOfTerms, type OlderSandbox, termsUpdateOf } from "../../../models
 import { useOlderWrite } from "../../../models/messages/useOlderSandboxes";
 import GrantsEditor from "./GrantsEditor.vue";
 
+// compat(daemon<1.437.0): the whole component; every sandbox is a contact then.
 // AN OLDER SANDBOX, opened from the contact list's Older sandboxes (docs/architecture/links.md): one on a build from before
 // contacts, reached by a link, so there is no conversation to show. A link minted here lets it hand this sandbox tasks: its
 // waiting tasks answered first, then what it may do here, drawn as a contact's grants are (the three a link carries), and
 // its revoke. A link card here hands it tasks: whether it answers, and its removal. Either retires by itself once both
-// sandboxes speak s2s/1, when the other one is a contact like any other.
+// sandboxes take contacts, when the other one is a contact like any other.
 
 const props = defineProps<{
     older: OlderSandbox;

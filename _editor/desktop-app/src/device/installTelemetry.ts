@@ -1,5 +1,5 @@
-import { EXIT_NEEDS_CONSENT, EXIT_NEEDS_RESTART, parseStep, readMarker, type RequirementProgress, type RunEvent } from "../desktop";
-import { parseLayer, type Progress, type ProgressView } from "../setupPlan";
+import { EXIT_NEEDS_CONSENT, EXIT_NEEDS_RESTART, type RequirementProgress, type RunEvent } from "../desktop";
+import { type Progress, type ProgressView } from "../setupPlan";
 import type { RunOutcome } from "./runs";
 
 // WHERE A SETUP'S TIME GOES, as the funnel hears it (setup.ts sends it): how long each step of the plan ran, how long
@@ -191,60 +191,23 @@ const requirementEnding = (ending: StepOutcome): RequirementOutcome => (ending =
 export const endRequirements = (clocks: RequirementClocks, ending: StepOutcome, at: number): RequirementTime[] =>
     Object.entries(clocks).map(([id, clock]) => timeOf(id, clock, requirementEnding(ending), at));
 
-/* WHY A RUN FAILED, in its own last words. */
+/* WHY A RUN FAILED, in its own last words, as the app read them off the run (scripts.rs). */
 
-// How the run's own tools say they failed: `ic`'s error line (its ui.rs, plain when piped), a fatal one, and the app's
-// "Command failed," for a child that answered nothing.
-const ERROR_LINE = /^(?:error|fatal)\b|^Command failed\b/i;
+const exitOf = (events: readonly RunEvent[]) => events.findLast((event) => event.kind === `exit`);
 
-// A line that says something: not blank, and not the progress the bar is drawn from or a marker for the card.
-const says = (text: string): boolean => text !== `` && parseStep(text) === undefined && parseLayer(text) === undefined && readMarker(text) === undefined;
-
-/** The line a failed run ended on: its last error line, else the last thing it said on stderr; none when it said none. */
+/** The line a failed run ended on: its stop's headline, else the last thing it said on stderr; none when it said none. */
 export const failureLine = (events: readonly RunEvent[]): string | undefined => {
-    const lines = events.flatMap((event) => (event.kind === `line` ? [{ stream: event.stream, text: event.text.trim() }] : []));
-    return (
-        lines.findLast((line) => ERROR_LINE.test(line.text))?.text ?? lines.findLast((line) => line.stream === `stderr` && says(line.text))?.text
-    );
+    const exit = exitOf(events);
+    const line = exit?.why?.split(`\n`, 1)[0];
+    return line !== undefined && exit?.stopped === true ? `error: ${line}` : line;
 };
-
-// The lines of a stop block under its headline (ic's ui.rs `explain`, the scripts' Stop-Intentic): what went wrong and
-// what to do about it, under a numbered item each where the block is a list (prepare's `explain`, checks.rs).
-const STOP_DETAIL = /^(?:problem|fix):/;
-// An item of a stop block that is a list ("1 thing is in the way:", "found 2 problems — …:"), each with its own pair.
-const STOP_ITEM = /^\d+\.\s/;
-// The most a process report's `failure` carries: the workspace drops a longer one whole (processReport.ts `text(600)`).
-const STOP_BLOCK_CHARS = 600;
-const capped = (text: string): string => (text.length > STOP_BLOCK_CHARS ? `${text.slice(0, STOP_BLOCK_CHARS - 1)}…` : text);
 
 /**
- * Why a failed run failed, for the person who ran it: its last stop block, the headline without its `error:` and the
- * `problem:` and `fix:` lines under it (each under its numbered title where the block is a list), else its last stderr
- * line; none when it said none. What the workspace shows in place of the bare "exited with status 1" (sandboxes.ts), so
- * it is not scrubbed: it goes to the owner's own sandbox.
+ * Why a failed run failed, for the person who ran it: its stop whole, else its last stderr line; none when it said none.
+ * What the workspace shows in place of the bare "exited with status 1" (sandboxes.ts), so it is not scrubbed: it goes to
+ * the owner's own sandbox.
  */
-export const stopBlock = (events: readonly RunEvent[]): string | undefined => {
-    const lines = events.flatMap((event) => (event.kind === `line` ? [event.text.trim()] : []));
-    const at = lines.findLastIndex((line) => ERROR_LINE.test(line));
-    if (at === -1) {
-        const said = failureLine(events);
-        return said === undefined ? undefined : capped(said);
-    }
-    const detail: string[] = [];
-    for (const line of lines.slice(at + 1)) {
-        if (line === `` || STOP_DETAIL.test(line) || STOP_ITEM.test(line)) {
-            if (line !== ``) {
-                detail.push(line);
-            }
-            continue;
-        }
-        // A list's item may carry its long form under its fix (prepare's `explain`): skipped, so the next item is kept.
-        if (!detail.some((kept) => STOP_ITEM.test(kept))) {
-            break;
-        }
-    }
-    return capped([lines[at]?.replace(/^error:\s*/i, ``) ?? ``, ...detail].join(`\n`));
-};
+export const stopBlock = (events: readonly RunEvent[]): string | undefined => exitOf(events)?.why;
 
 /**
  * Why a failed run failed, as an event may carry it: its failure line, scrubbed (`scrubReason`) of the home folder and

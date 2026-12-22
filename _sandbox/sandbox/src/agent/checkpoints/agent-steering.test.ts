@@ -10,6 +10,13 @@ import type { Steer } from "../../seams/turn-starter.js";
 
 // Each conversation's live turn is lent to its actor; one fleet per test, so no registration leaks between them.
 const actors = () => memoryFleet().conversations;
+type Actors = ReturnType<typeof actors>;
+const begin = (conversations: Actors, conversationId: string): void => {
+    conversations.send(conversationId, { kind: "begin", turn: { conversationId, isolated: false, prompt: "go", profile: {} } });
+};
+const settle = (conversations: Actors, conversationId: string): void => {
+    conversations.send(conversationId, { kind: "settle" });
+};
 // Whether a person has steered the conversation's live turn, the fact the gates read.
 const watched = (conversations: ReturnType<typeof actors>, conversationId: string): boolean => conversations.state(conversationId)?.steered === true;
 
@@ -100,16 +107,17 @@ test("a message typed during the pause waits for the next phase rather than reac
     expect(executing).toEqual(["actually, skip the tests"]);
 });
 
-test("steer and stop reach the registered turn; unknown conversations report false", () => {
+test("steer and stop reach the registered turn until it settles; unknown conversations report false", () => {
     const conversations = actors();
+    begin(conversations, "conv-1");
     const queue = new SteeringQueue();
     let aborted = false;
-    const unregister = conversations.registerTurn("conv-1", { abort: () => (aborted = true), steering: queue });
+    conversations.registerTurn("conv-1", { abort: () => (aborted = true), steering: queue });
     expect(steerTurn(conversations, "conv-1", person("go left"))).toBe(true);
     expect(steerTurn(conversations, "conv-2", person("nobody home"))).toBe(false);
     expect(conversations.abort("conv-1")).toBe(true);
     expect(aborted).toBe(true);
-    unregister();
+    settle(conversations, "conv-1");
     expect(steerTurn(conversations, "conv-1", person("gone"))).toBe(false);
     expect(conversations.abort("conv-1")).toBe(false);
 });
@@ -117,22 +125,10 @@ test("steer and stop reach the registered turn; unknown conversations report fal
 test("a turn without a steering queue can be stopped but not steered", () => {
     const conversations = actors();
     let aborted = false;
-    const unregister = conversations.registerTurn("conv-native", { abort: () => (aborted = true) });
-    expect(conversations.turnActive("conv-native")).toBe(true);
+    conversations.registerTurn("conv-native", { abort: () => (aborted = true) });
     expect(steerTurn(conversations, "conv-native", person("text"))).toBe(false);
     expect(conversations.abort("conv-native")).toBe(true);
     expect(aborted).toBe(true);
-    unregister();
-    expect(conversations.turnActive("conv-native")).toBe(false);
-});
-
-test("a stale entry's unregister cannot clobber its successor's registration", () => {
-    const conversations = actors();
-    const first = conversations.registerTurn("conv-x", { abort: () => {} });
-    const successorQueue = new SteeringQueue();
-    conversations.registerTurn("conv-x", { abort: () => {}, steering: successorQueue });
-    first();
-    expect(steerTurn(conversations, "conv-x", person("still here"))).toBe(true);
 });
 
 // Attendance, which is the one fact about a turn that can arrive after it starts
@@ -140,14 +136,15 @@ test("a stale entry's unregister cannot clobber its successor's registration", (
 test("a delivered steer marks the turn as watched, and a new turn starts unwatched again", () => {
     const conversations = actors();
     const queue = new SteeringQueue();
-    const unregister = conversations.registerTurn("c1", { abort: () => {}, steering: queue });
+    begin(conversations, "c1");
+    conversations.registerTurn("c1", { abort: () => {}, steering: queue });
     expect(watched(conversations, "c1")).toBe(false);
     expect(steerTurn(conversations, "c1", person("actually, do it this way"))).toBe(true);
     expect(watched(conversations, "c1")).toBe(true);
     // The next turn in the same conversation is its own turn: a wake hours later must not inherit an audience that
     // typed once and left.
-    unregister();
-    conversations.registerTurn("c1", { abort: () => {}, steering: new SteeringQueue() });
+    settle(conversations, "c1");
+    begin(conversations, "c1");
     expect(watched(conversations, "c1")).toBe(false);
 });
 

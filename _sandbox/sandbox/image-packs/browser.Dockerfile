@@ -8,11 +8,10 @@
 # leaving CJK to an owner's overlay, which no owner knew to add).
 # libxkbcommon-x11-0: winit (Bevy, most Rust games and GUIs) dlopens it for keyboard input on X11, and exits without it
 # before opening a window, so a repo's Start that opens a window on this desktop needs it.
-# For castd, the media daemon the castd pack bakes (_sandbox/castd): the stock libraries it links (libyuv0, libopus0,
+# For castd, the media daemon every image carries (_sandbox/castd): the stock libraries it links (libyuv0, libopus0,
 # libpulse0, and libx264-164, the fallback for its patched x264), PulseAudio for each window's sound (a null sink per
 # display, browser/media/cast-audio.ts) and xsettingsd for the window's pixel ratio (browser/media/screen-fit.ts). Here
-# rather than in the castd pack, which is bake-only, so a browser added by an overlay is ready for castd when an image
-# brings it, and runs as before without.
+# rather than beside castd, since only an image with a browser has a window for it to show.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     --mount=type=cache,target=/root/.npm \

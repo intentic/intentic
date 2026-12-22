@@ -112,50 +112,38 @@ describe("waitForWork", () => {
     // A runtime reads steered words only between tool calls, so a wait parked for half an hour would sit on the owner's
     // message, a watch that fired or a land for that long.
     it("words said into the waiting turn hand it back with outcome `message`, leaving the child it waited on unreported", async () => {
-        const unregister = actors.registerTurn("conv-w7", { abort: () => {}, steering: new SteeringQueue() });
+        actors.registerTurn("conv-w7", { abort: () => {}, steering: new SteeringQueue() });
         openSpawnedChild(
             { conversationId: "conv-w7", conversations: actors, subagentsDir: undefined },
             { id: "sub-w7", description: "port it" },
         );
-        try {
-            const wait = waitForWork(actors, "conv-w7", { until: ["finished"], timeoutMs: 10_000 });
-            expect(actors.steer("conv-w7", "Stop after this phase, I need to review it.")).toBe(true);
-            expect(await wait).toEqual({ outcome: "message" });
-            settleSpawnedChild(actors, "sub-w7", { status: "completed", report: "ported" });
-            expect(await waitForWork(actors, "conv-w7", { until: ["finished"], timeoutMs: 5_000 })).toMatchObject({ outcome: "finished", agent: { id: "sub-w7" } });
-        } finally {
-            unregister();
-        }
+        const wait = waitForWork(actors, "conv-w7", { until: ["finished"], timeoutMs: 10_000 });
+        expect(actors.steer("conv-w7", "Stop after this phase, I need to review it.")).toBe(true);
+        expect(await wait).toEqual({ outcome: "message" });
+        settleSpawnedChild(actors, "sub-w7", { status: "completed", report: "ported" });
+        expect(await waitForWork(actors, "conv-w7", { until: ["finished"], timeoutMs: 5_000 })).toMatchObject({ outcome: "finished", agent: { id: "sub-w7" } });
     });
 
     // 2026-11-17, the shinobi-society audit: `wait all` came back `message` with `agents: []`, which read as nothing waited on.
     it("a wait on all that words hand back still names the children it waited on, as they stand", async () => {
-        const unregister = actors.registerTurn("conv-w7b", { abort: () => {}, steering: new SteeringQueue() });
+        actors.registerTurn("conv-w7b", { abort: () => {}, steering: new SteeringQueue() });
         openSpawnedChild({ conversationId: "conv-w7b", conversations: actors, subagentsDir: undefined }, { id: "sub-w7b", description: "port it" });
-        try {
-            const wait = waitForChildren(actors, "conv-w7b", { timeoutMs: 10_000 });
-            expect(actors.steer("conv-w7b", "How far along is it?")).toBe(true);
-            const answered = await wait;
-            expect(answered.outcome).toBe("message");
-            expect(answered.agents.map((agent) => [agent.id, agent.status])).toEqual([["sub-w7b", "running"]]);
-        } finally {
-            unregister();
-        }
+        const wait = waitForChildren(actors, "conv-w7b", { timeoutMs: 10_000 });
+        expect(actors.steer("conv-w7b", "How far along is it?")).toBe(true);
+        const answered = await wait;
+        expect(answered.outcome).toBe("message");
+        expect(answered.agents.map((agent) => [agent.id, agent.status])).toEqual([["sub-w7b", "running"]]);
     });
 
     it("words said into another conversation's turn leave the wait parked", async () => {
-        const unregister = actors.registerTurn("conv-w8-other", { abort: () => {}, steering: new SteeringQueue() });
+        actors.registerTurn("conv-w8-other", { abort: () => {}, steering: new SteeringQueue() });
         openSpawnedChild(
             { conversationId: "conv-w8", conversations: actors, subagentsDir: undefined },
             { id: "sub-w8", description: "port it" },
         );
-        try {
-            const wait = waitForWork(actors, "conv-w8", { until: ["finished"], timeoutMs: 2_500 });
-            expect(actors.steer("conv-w8-other", "Not for you.")).toBe(true);
-            expect(await wait).toMatchObject({ outcome: "timeout" });
-        } finally {
-            unregister();
-        }
+        const wait = waitForWork(actors, "conv-w8", { until: ["finished"], timeoutMs: 2_500 });
+        expect(actors.steer("conv-w8-other", "Not for you.")).toBe(true);
+        expect(await wait).toMatchObject({ outcome: "timeout" });
     });
 
     it("the turn's abort settles a wait on a command", async () => {

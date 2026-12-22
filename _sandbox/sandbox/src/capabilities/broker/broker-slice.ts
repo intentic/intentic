@@ -4,8 +4,7 @@ import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
 import { contributionFor, contributionRegistry, type ResolvedContribution } from "../contributions.js";
 import type { ExtensionHost } from "../extension-inventory/installed-extensions.js";
 import { outwardActionsOf, type OutwardActions } from "./outward-actions.js";
-import type { CardDeps } from "../../guard/card-offers.js";
-import type { HoldDeps } from "../../guard/held-asks.js";
+import type { AskDeps } from "../../guard/ask-person.js";
 import { createOutwardGate, type OutwardGate, type OutwardGateDeps } from "../../guard/outbound-guard.js";
 import type { ConversationGrants } from "../../roles/conversation-grants.js";
 import type { CredentialGate } from "../../secrets/gates/credential-gate.js";
@@ -47,8 +46,8 @@ export interface BrokerSlice {
     // The outward actions the enabled extensions declare (outward-actions.ts): what the guardrails are offered for, and
     // the commands the command guard and the turn's record recognise. Read off the cached inventory, so every turn may ask.
     readonly outwardActions: () => Promise<OutwardActions>;
-    // The owner's guardrail on an outward action (guard/outbound-guard.ts), one for the daemon since it holds the cards a
-    // call left up: what the command guard, the gateway and the messages door ask before something leaves.
+    // The owner's guardrail on an outward action (guard/outbound-guard.ts): what the command guard, the gateway and the
+    // messages door ask before something leaves.
     readonly outwardGate: OutwardGate;
     // The gateway's git rewrites for the git the daemon runs by itself (daemon-git-env.ts): a remote follow, the
     // turn-start sync, Fetch, Pull, Back up. Never throws; none when it cannot be read.
@@ -57,9 +56,8 @@ export interface BrokerSlice {
 
 export interface BrokerDeps {
     readonly authRoot: string;
-    readonly cards: CardDeps;
-    // Where a card whose request stopped waiting is held for the turn's close (guard/held-asks.ts).
-    readonly hold: HoldDeps;
+    // How a gate asks a person (guard/ask-person.ts).
+    readonly asks: AskDeps;
     // Where an `ask` rule's "allow requests like this in this conversation" is kept, listed and taken back.
     readonly conversationGrants: Pick<ConversationGrants, "all" | "of" | "allowRule" | "onChange">;
     // The installed connectors and connected cards, read live.
@@ -111,7 +109,7 @@ const signRecorder = (secretUses: Pick<SecretUsesStore, "record">, warn: BrokerD
 const serviceNameIn = (registry: ReadonlyMap<string, ResolvedContribution>, provider: string): string | undefined =>
     [...registry.values()].find(({ spec }) => spec.kind === "cli" && spec.id === provider)?.spec.catalog.name;
 
-export const createBrokerSlice = ({ authRoot, cards, hold, conversationGrants, host, credentialGate, secretUses, outward, warn, sshAgentDir }: BrokerDeps): BrokerSlice => {
+export const createBrokerSlice = ({ authRoot, asks, conversationGrants, host, credentialGate, secretUses, outward, warn, sshAgentDir }: BrokerDeps): BrokerSlice => {
     const credentialPolicy = fileCredentialPolicy(join(authRoot, credentialPolicyDocument.path));
     const sessions = brokerSessions(join(authRoot, BROKER_KEY_FILE));
     const sshKeys = fileSshKeyStore(join(authRoot, SSH_KEYS_DIR));
@@ -157,9 +155,9 @@ export const createBrokerSlice = ({ authRoot, cards, hold, conversationGrants, h
         }),
         brokerSessions: sessions,
         outwardActions: () => outwardActionsOf(host),
-        outwardGate: createOutwardGate({ ...outward, cards, hold, serviceName: async (provider) => serviceNameIn(await contributionRegistry(host), provider) }),
+        outwardGate: createOutwardGate({ ...outward, asks, serviceName: async (provider) => serviceNameIn(await contributionRegistry(host), provider) }),
         credentialPolicy,
-        rulePrompts: createRulePrompts({ ...cards, grants: conversationGrants, hold, warn }),
+        rulePrompts: createRulePrompts({ asks, grants: conversationGrants, warn }),
         gatewayOrigin,
         sshKeys,
         sshAgent: createSshAgentSockets({

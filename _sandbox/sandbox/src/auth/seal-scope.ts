@@ -1,3 +1,4 @@
+import { placeShown } from "@intentic/sandbox-contract/models/board/places";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { Seal, SealAsk, SealGrant, SealOpen, SealPerson, SealVia, SealView } from "@intentic/sandbox-contract/schemas/seal";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
@@ -143,5 +144,7 @@ export const sealedCard = (summary: AgentSummary, caller: Caller | undefined): A
         view.readers = [asPerson(author)];
     }
     const attention = { ...NO_ATTENTION, conflict: summary.attention.conflict };
-    return { ...pick(summary), id: summary.id, status: summary.status, provider: summary.provider, harness: summary.harness, updatedAt: summary.updatedAt, attention, seal: view };
+    const card: AgentSummary = { ...pick(summary), id: summary.id, status: summary.status, provider: summary.provider, harness: summary.harness, updatedAt: summary.updatedAt, attention, seal: view };
+    // Placed by what it shows: a lane read off its need, or off work it left undone, would say what the card does not.
+    return summary.board === undefined ? card : { ...card, board: placeShown(card, summary.board) };
 };

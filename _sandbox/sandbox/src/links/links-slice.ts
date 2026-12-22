@@ -10,13 +10,14 @@ import { defineSlice } from "../seams/slice.js";
 import { fileInboundLinks, type InboundLinks, inboundLinksDocument } from "./inbound-links.js";
 import { createLinkedChildren, type LinkedChildren } from "./linked-children.js";
 import { linkedChildrenDocument } from "./linked-children-store.js";
-import { filePersonTasks, type PersonTasksStore, personTasksDocument } from "./person-tasks-store.js";
+import { filePersonTasks, personTasksDocument } from "./person-tasks-store.js";
 import { linkMountsOf } from "./link-mounts.js";
+import type { TaskBook } from "./task-book.js";
 import { personRoutesOf } from "./person-routes.js";
 import { askerDepsOf } from "../s2s/s2s-wiring.js";
 import { contactSendsOf, type ContactSendsHub } from "../s2s/tasks/asking.js";
 import { contactMountsOf } from "../s2s/contacts/contact-mounts.js";
-import { type ContactTasksStore, contactTasksDocument, fileContactTasks } from "./contacts/contact-tasks-store.js";
+import { contactTasksDocument, fileContactTasks } from "./contacts/contact-tasks-store.js";
 import { supervisorFor } from "../agent/subagents/children.js";
 import { sdkServerDoor } from "../runtimes/daemon-tools/sdk-door.js";
 import { noteLinkCardUsed } from "./upgrade/upgrade-sweep.js";
@@ -26,10 +27,10 @@ import { noteLinkCardUsed } from "./upgrade/upgrade-sweep.js";
 export interface LinksSlice {
     // Inbound: links this sandbox's owner minted for other sandboxes, each with the terms its tasks run under here.
     readonly inboundLinks: InboundLinks;
-    // Inbound too: the tasks other sandboxes routed here as one of their people (person-tasks.ts), keyed by (sandbox, person).
-    readonly personTasks: PersonTasksStore;
-    // Inbound too: the tasks sandbox-scoped contacts handed this one as messages (links/contacts/), keyed by contact.
-    readonly contactTasks: ContactTasksStore;
+    // Inbound too: the tasks older sandboxes routed here as one of their people, keyed by (sandbox, person).
+    readonly personTasks: TaskBook;
+    // Inbound too: the tasks contacts handed this one as messages (links/contacts/), keyed by contact.
+    readonly contactTasks: TaskBook;
     // Outbound to contacts: the `task.*` messages this sandbox's agents send, each one's first attempt waited on.
     readonly contactSends: ContactSendsHub;
     // Outbound: tasks this sandbox's agents handed over through `link` cards, followed until they settle.
@@ -72,11 +73,11 @@ const createLinksSlice = ({
         },
         // Over a link, routed as a person, or handed by a contact alike: each counts toward LINK_MAX_HOPS (2026-11-24, 11-27).
         inboundHops: async (conversationId) =>
-            ((await inboundLinks.linkOf(conversationId)) ?? (await contactTasks.linkOf(conversationId)) ?? (await personTasks.ownerOf(conversationId)))?.task.hops,
+            ((await contactTasks.ownerOf(conversationId)) ?? (await inboundLinks.ownerOf(conversationId)) ?? (await personTasks.ownerOf(conversationId)))?.task.hops,
         doors: { turns: { say: (said) => whole().turns.say(said) } },
         logger,
         historyPath: join(historyRoot, linkedChildrenDocument.path),
-        personRoutes: personRoutesOf(whole),
+        reachAsPerson: personRoutesOf(whole),
         contacts: contactSends,
     });
     const linkMounts: LinksSlice["linkMounts"] = (granted, lease, conversationId) => {

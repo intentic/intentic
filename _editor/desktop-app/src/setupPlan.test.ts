@@ -1,6 +1,6 @@
 import { setupSteps } from "@intentic/sandbox-run/setup-progress";
 import type { RunEvent } from "./desktop";
-import { advance, approach, parseDownload, progressView, setupPlan, startProgress, tick, type Progress } from "./setupPlan";
+import { advance, approach, progressView, setupPlan, startProgress, tick, type Progress } from "./setupPlan";
 
 // No catalog is registered here, so a step's label reads back as its key; only the numbers are asserted.
 const PLAN = setupPlan({ dockerReady: false, syncing: false, os: `windows` });
@@ -67,14 +67,6 @@ const pulling = (at = 0): Progress =>
     advance(advance(startProgress(PULL_PLAN, 0), line(`intentic: [claiming-code] redeeming`), 0), line(`intentic: [pulling-image] using the image`), at);
 
 describe(`the pull's bytes`, () => {
-    it(`are read off ic's line, its megabytes being 1024 × 1024 bytes, and nothing else is`, () => {
-        expect(parseDownload(`      downloading the sandbox image: 812 of 2140 MB (11.2 MB/s)`)).toEqual({ done: 812 * MIB, total: 2140 * MIB });
-        expect(parseDownload(`downloading the sandbox image: 0 of 2140 MB`)).toEqual({ done: 0, total: 2140 * MIB });
-        expect(parseDownload(`downloading the sandbox image: 5 of 0 MB`)).toBeUndefined();
-        expect(parseDownload(`intentic: [pulling-image] pulling sandbox image ghcr.io/intentic/sandbox:stable`)).toBeUndefined();
-        expect(parseDownload(`a1f1879bd7bf: Downloading [====>    ]  12.3MB/45.6MB`)).toBeUndefined();
-    });
-
     it(`move the bar with every reading, even one that comes after the clock had moved it on`, () => {
         // Three minutes of the clock alone, well past where the weight said the pull would be over.
         let state = tick(pulling(1_000), 181_000);

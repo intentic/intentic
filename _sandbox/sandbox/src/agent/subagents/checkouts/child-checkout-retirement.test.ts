@@ -1,9 +1,9 @@
 import { createHoldingsIndex, type Share } from "../../../conversations/actor/conversation-holdings.js";
 import { ROSTER } from "../../../conversations/actor/subagent-roster.js";
 import { isolatedAgent } from "../../../conversations/registry/agents-store.testing.js";
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { ChildRecord } from "../children.js";
 import { CHILDREN } from "../child-records.js";
+import { drivenTurn } from "../child-spec.js";
 import { retireIdleChildCheckouts } from "./child-checkout-retirement.js";
 
 const NOW = 10_000_000;
@@ -24,17 +24,11 @@ afterEach(() => {
 const makeKid = (overrides: Partial<ChildRecord> = {}): ChildRecord =>
     // SAFETY: the retirement tests exercise only the fields it reads; all other child state is irrelevant here.
     ({
-        parent: "parent",
         spec: { prompt: "task", provider: "claude", model: "sonnet" },
         depth: 1,
-        cwd: WORKSPACE_ROOT,
         startedAt: 0,
-        running: false,
-        queued: false,
-        held: undefined,
-        startHold: undefined,
-        paused: undefined,
-        pending: undefined,
+        turn: undefined,
+        messageHeld: false,
         ...overrides,
     }) as ChildRecord;
 
@@ -79,12 +73,11 @@ describe("idle child checkout retirement", () => {
         expect(retired).toEqual(["older", "newer"]);
     });
 
-    it("leaves a live, queued, questioned, running, or unlanded child checkout alone", async () => {
-        const { services, retired } = servicesFor(["live", "queued", "question", "running", "unlanded", "eligible"], { running: ["running"], standing: { unlanded: "ready" } });
-        holdings(CHILDREN).get("live")!.running = true;
-        holdings(CHILDREN).get("queued")!.queued = true;
-        // SAFETY: the truthy discriminant is all this fixture needs to exercise the pending-question guard.
-        holdings(CHILDREN).get("question")!.pending = { kind: "question" } as never;
+    it("leaves a live, waiting, asking, running, or unlanded child checkout alone", async () => {
+        const { services, retired } = servicesFor(["live", "waiting", "asking", "running", "unlanded", "eligible"], { running: ["running"], standing: { unlanded: "ready" } });
+        holdings(CHILDREN).get("live")!.turn = drivenTurn(true);
+        holdings(CHILDREN).get("waiting")!.startHold = { kind: "seat", order: 1 };
+        holdings(CHILDREN).get("asking")!.messageHeld = true;
         expect(await retireIdleChildCheckouts(services, { now: NOW, graceMs: 0 })).toBe(1);
         expect(retired).toEqual(["eligible"]);
     });

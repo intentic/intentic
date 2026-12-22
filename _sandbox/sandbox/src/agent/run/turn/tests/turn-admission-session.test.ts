@@ -4,6 +4,7 @@ import type { QueuedItem } from "../../../../conversations/actor/conversation-qu
 import { createDomainEvents } from "../../../../seams/domain-events.js";
 import type { TurnInput } from "../../../../seams/turn-starter.js";
 import { beginTurn } from "../../../../conversations/actor/conversation-actors.testing.js";
+import { turnRunOf } from "../../../../conversations/actor/conversation-holdings.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { turnDoors } from "../turn-doors.js";
 
@@ -44,29 +45,34 @@ const doorsOver = (fleet: Awaited<ReturnType<typeof onCodex>>) => {
             yield { kind: "done" };
         },
     );
-    return { turns, seen };
+    // A door answers once its run is claimed; the turn is routed and sent by the run itself.
+    const sent = async (conversationId: string): Promise<void> => turnRunOf(fleet.conversations, conversationId)?.waitUntilFinished();
+    return { turns, seen, sent };
 };
 
 // What the watch captured when it was armed: a routing and a session the conversation has left behind.
 const STALE = { conversationId: "c1", prompt: "Watch fired: …", agent: "claude", harness: "native", model: "opus", sessionId: "sess-stale" } as const;
 
 test("a wake that goes out at once continues the conversation's session on the routing the conversation has now", async () => {
-    const { turns, seen } = doorsOver(await onCodex());
+    const { turns, seen, sent } = doorsOver(await onCodex());
     expect(await turns.say({ voice: "sandbox", turn: STALE })).toMatchObject({ delivered: "started" });
+    await sent("c1");
     expect(seen.map((turn) => [turn.agent, turn.model, turn.sessionId])).toEqual([["codex", "gpt-5.6", "sess-codex"]]);
 });
 
 test("a wake the queue lets out later continues the same session on the same routing", async () => {
     const fleet = await onCodex();
-    const { turns, seen } = doorsOver(fleet);
+    const { turns, seen, sent } = doorsOver(fleet);
     const waiting: QueuedItem = { id: "w1", voice: "sandbox", queuedAt: 0, revision: 1, turn: { ...STALE, messageId: "w1" } };
     await fleet.conversations.send("c1", { kind: "queue-joined", item: waiting }).settled;
     await turns.drain("c1");
+    await sent("c1");
     expect(seen.map((turn) => [turn.agent, turn.model, turn.sessionId])).toEqual([["codex", "gpt-5.6", "sess-codex"]]);
 });
 
 test("a wake into a conversation not on record keeps the session it names", async () => {
-    const { turns, seen } = doorsOver(await onCodex());
+    const { turns, seen, sent } = doorsOver(await onCodex());
     await turns.say({ voice: "sandbox", turn: { ...STALE, conversationId: "c2" } });
+    await sent("c2");
     expect(seen.map((turn) => [turn.conversationId, turn.agent, turn.sessionId])).toEqual([["c2", "claude", "sess-stale"]]);
 });

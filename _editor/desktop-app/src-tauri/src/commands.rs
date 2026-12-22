@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
+use intentic_ic_client::{Stop, EVENTS_ENV};
+
 use crate::scripts::{self, Host, ScriptRun};
 use crate::setup_link::{RecreateArgs, SetupArgs, SyncArgs};
 use crate::state::{AppState, Face, SessionEnd, Settings};
@@ -55,6 +57,14 @@ pub(crate) fn app_env(version: &str) -> Vec<(String, String)> {
     app_env_with(version, bundled_ic())
 }
 
+/// [`app_env`] for a run that starts the machine agent and no `ic`: an agent from before the events would hand the ask on
+/// to every `ic` it starts from then on.
+pub(crate) fn agent_env(version: &str) -> Vec<(String, String)> {
+    let mut env = app_env(version);
+    env.retain(|(name, _)| name != EVENTS_ENV);
+    env
+}
+
 /// [`app_env`] with the bundled `ic` given rather than looked for, so the tests decide whether there is one.
 fn app_env_with(version: &str, ic: Option<std::path::PathBuf>) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = vec![("INTENTIC_NO_PROMPT".into(), "1".into())];
@@ -65,6 +75,8 @@ fn app_env_with(version: &str, ic: Option<std::path::PathBuf>) -> Vec<(String, S
         // up without asking the release channel and every WSL side first, which held a folder's setup 30 s once.
         env.push(("INTENTIC_AGENT_FLOOR".into(), version.to_string()));
     }
+    // Whatever `ic` the run starts says what it does in events, which every reader here takes (scripts.rs `follow`).
+    env.push((EVENTS_ENV.into(), "1".into()));
     if let Some(ic) = ic {
         env.push(("INTENTIC_IC_PATH".into(), ic.to_string_lossy().into_owned()));
     }
@@ -779,8 +791,8 @@ fn ic_trash_empty() -> Option<bool> {
 /// #48, 2026-11-20), and only when that cannot be done yet does ic answer 3 with its own words for it.
 const EXIT_MOVING: i32 = 3;
 
-/// What a sandbox verb run through recreate.ps1/.sh answers when it did not finish. `said` is ic's own stop block from the
-/// run's transcript, when it ended on one. _(2026-11-20) An update pressed while the installer's move was still copying
+/// What a sandbox verb run through recreate.ps1/.sh answers when it did not finish. `said` is ic's own stop, when the
+/// run ended on one. _(2026-11-20) An update pressed while the installer's move was still copying
 /// came back as "recreate.ps1 exited with status 3", in 3 s with no step: a refusal that changed nothing, read as a
 /// failure with no word of why. ic's words win over this app's on a 3, since an interrupted move it could not undo yet
 /// is a 3 too, and "try again once the move has finished" would send the reader to wait for a move nobody is running._
@@ -801,17 +813,10 @@ pub(crate) fn run_sandbox_verb(app: &AppHandle, id: &str, run: ScriptRun) -> Res
     if ended.success {
         return Ok(());
     }
-    let said = ended
-        .log
-        .as_deref()
-        .and_then(|log| std::fs::read_to_string(log).ok())
-        .and_then(|transcript| {
-            crate::setup_progress::stop_block(crate::setup_progress::transcript_lines(&transcript))
-        });
     Err(sandbox_verb_failure(
         file,
         ended.code.filter(|_| !ended.timed_out),
-        said,
+        ended.said.stop().map(Stop::words),
     ))
 }
 
@@ -1055,7 +1060,7 @@ pub async fn sandbox_remove(app: AppHandle, slug: String) -> CommandResult<()> {
 
 /* THE DESKTOP SYNC ENROLLMENT, as an argument vector: sync.sh / sync.ps1 with the pairing the SPA minted. */
 pub fn sync_script(args: &SyncArgs, dir: Option<&str>, host: Host, version: &str) -> ScriptRun {
-    let mut env = app_env(version);
+    let mut env = agent_env(version);
     env.push(("SANDBOX_URL".into(), args.url.clone()));
     env.push(("PAIR_TOKEN".into(), args.pair.clone()));
     if let Some(dir) = dir.filter(|dir| !dir.is_empty() && !args.mirror) {
@@ -1315,11 +1320,12 @@ mod tests {
 
     #[test]
     fn a_sandbox_verb_refused_for_an_interrupted_move_says_ics_own_words() {
-        let transcript = "intentic: [running-ic] handing over to ic...\n\
-            ! error: Nothing was changed: a move between engines on this device was interrupted part-way, and is not undone yet.\n\
-            !    fix:     run `ic engine move --abort` (or the desktop app's Prepare this PC) to put every sandbox back, then run the same command again.\n";
-        let said =
-            crate::setup_progress::stop_block(crate::setup_progress::transcript_lines(transcript));
+        let said = Some(
+            Stop::of(
+                "Nothing was changed: a move between engines on this device was interrupted part-way, and is not undone yet.\n   fix:     run `ic engine move --abort` (or the desktop app's Prepare this PC) to put every sandbox back, then run the same command again.",
+            )
+            .words(),
+        );
         let failure = sandbox_verb_failure("recreate.ps1", Some(3), said);
         assert!(failure.starts_with(
             "Nothing was changed: a move between engines on this device was interrupted"

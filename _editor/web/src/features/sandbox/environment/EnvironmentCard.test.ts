@@ -3,6 +3,7 @@
 // where its one next step goes: first, above the contents and the runtime installs, never trailing them.
 import "@intentic/testing/dom";
 import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
+import { namedSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import type { ContentsGroup } from "./useEnvironmentContents";
 import PrimeVue from "primevue/config";
@@ -89,10 +90,11 @@ jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
 const vueQuery = { ...(await import(`@tanstack/vue-query`)) };
 jest.doMock(`@tanstack/vue-query`, () => ({ ...vueQuery, useQueryClient: () => ({ setQueryData: () => {}, invalidateQueries: async () => {} }) }));
 // Every decision the card posts is refused, so a test can see where the refusal is said.
-const sandboxJson = jest.fn(async (..._request: unknown[]): Promise<Environment> => {
+const rpc = jest.fn(async (_procedure: string, _input?: unknown): Promise<Environment> => {
     throw new Error(`the daemon said no`);
 });
-jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (...request: unknown[]) => sandboxJson(...request) }));
+// allow(editor-module-mock): the card posts its decisions through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: namedSandboxRpc(rpc) }));
 // Mocked as a module: agentActions reaches the shared query client and chat broadcast singletons, which
 // are out of this suite's subject and fail at import if left real.
 // The brief a "Move to Nix" press opens an agent with is read back off this.
@@ -152,7 +154,7 @@ afterEach(() => {
     contentsReadAt.value = 0;
     state.value = environment;
     contentsGroups.value = [];
-    sandboxJson.mockClear();
+    rpc.mockClear();
     startAgent.mockClear();
     applied.value = environment.approved;
     recurring.value = [];
@@ -498,10 +500,10 @@ it(`says a refusal beside the button that drew it`, async () => {
     expect(refusal()?.compareDocumentPosition(runtime())).toBe(Node.DOCUMENT_POSITION_PRECEDING);
     // Other mounted queries in the worker can finish or retry through the shared HTTP module. Pin both decisions,
     // including their bodies, without counting those unrelated reads as another press on this card.
-    const decisions = sandboxJson.mock.calls.filter(([path]) => path === `/environment/approve` || path === `/environment/runtime-install`);
+    const decisions = rpc.mock.calls.filter(([procedure]) => procedure === `environment.approve` || procedure === `environment.decideRuntimeInstall`);
     expect(decisions).toEqual([
-        [`/environment/approve`, expect.objectContaining({ method: `POST`, body: JSON.stringify({ hash: `proposed` }) })],
-        [`/environment/runtime-install`, expect.objectContaining({ method: `POST`, body: JSON.stringify({ tool: `chromium-headless-shell`, decision: `dismiss` }) })],
+        [`environment.approve`, { hash: `proposed` }],
+        [`environment.decideRuntimeInstall`, { tool: `chromium-headless-shell`, decision: `dismiss` }],
     ]);
 });
 
@@ -548,12 +550,12 @@ it(`takes one agent-added tool out, after a confirmation that names it`, async (
     await nextTick();
     expect(document.body.textContent).toContain(`Remove Zcode from the environment?`);
     expect(document.body.textContent).toContain(`Zcode stays installed until this sandbox is next rebuilt, and is gone after that.`);
-    expect(sandboxJson).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
 
     bodyButton(`Remove`)?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
-    expect(sandboxJson).toHaveBeenCalledWith(`/environment/remove`, expect.objectContaining({ method: `POST`, body: JSON.stringify({ block: `zcode` }) }));
+    expect(rpc).toHaveBeenCalledWith(`environment.remove`, { block: `zcode` });
     // The refusal is said under the list it was pressed in, not at the card's first row.
     expect([...el.querySelectorAll(`[role="alert"]`)].map((alert) => alert.textContent)).toEqual([expect.stringContaining(`the daemon said no`)]);
 });
@@ -562,8 +564,8 @@ it(`takes one agent-added tool out, after a confirmation that names it`, async (
 it(`takes several tools out in turn, after one confirmation that names them all`, async () => {
     let finishFirst: (value: Environment) => void = () => {};
     const firstRemoval = new Promise<Environment>((resolve) => { finishFirst = resolve; });
-    sandboxJson.mockImplementation(async (path, init) =>
-        path === `/environment/remove` && (init as RequestInit).body === JSON.stringify({ block: `zcode` }) ? firstRemoval : environment,
+    rpc.mockImplementation(async (procedure, input) =>
+        procedure === `environment.remove` && (input as { block: string }).block === `zcode` ? firstRemoval : environment,
     );
     contentsGroups.value = [
         {
@@ -588,20 +590,20 @@ it(`takes several tools out in turn, after one confirmation that names them all`
         expect(document.body.textContent).toContain(`Remove 2 tools from the environment?`);
         expect(document.body.textContent).toContain(`Zcode and sox leave the recipe.`);
 
-        sandboxJson.mockClear();
+        rpc.mockClear();
         bodyButton(`Remove`)?.click();
         await new Promise((resolve) => setTimeout(resolve, 0));
-        const removals = (): unknown[][] => sandboxJson.mock.calls.filter(([path]) => path === `/environment/remove`);
-        expect(removals()).toEqual([[`/environment/remove`, expect.objectContaining({ method: `POST`, body: JSON.stringify({ block: `zcode` }) })]]);
+        const removals = (): unknown[][] => rpc.mock.calls.filter(([procedure]) => procedure === `environment.remove`);
+        expect(removals()).toEqual([[`environment.remove`, { block: `zcode` }]]);
         finishFirst(environment);
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(removals()).toEqual([
-            [`/environment/remove`, expect.objectContaining({ method: `POST`, body: JSON.stringify({ block: `zcode` }) })],
-            [`/environment/remove`, expect.objectContaining({ method: `POST`, body: JSON.stringify({ block: `sox` }) })],
+            [`environment.remove`, { block: `zcode` }],
+            [`environment.remove`, { block: `sox` }],
         ]);
     } finally {
         finishFirst(environment);
-        sandboxJson.mockImplementation(async () => {
+        rpc.mockImplementation(async () => {
             throw new Error(`the daemon said no`);
         });
     }

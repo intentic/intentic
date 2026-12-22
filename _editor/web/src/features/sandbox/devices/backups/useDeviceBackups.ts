@@ -5,12 +5,12 @@ import { formatBinaryBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, reactive } from "vue";
 import { backupFolderKey, storedValue, storeValue } from "../../../../app/storage/browserStorage";
-import { type SandboxScope, useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { rpcKey } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { acquireStreamSlot } from "../../../../lib/streamBudget";
 import { type BackupDoor, backupDoorOf, type BackupRun, foldRunLine, runCounts, startRun } from "../../../../models/sandbox/devices/backups/deviceBackups";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
-import { beginDeviceWork } from "../../../../models/sandbox/devices/deviceWork";
 import { type OperationReport, type OperationView, useOperation, useOperations } from "../../../../workbench/operations/operations";
 
 // A COMPUTER'S BACKUPS, PRESSED FROM ITS PAGE (2026-12-15): each act is one route of `sandboxBackups`, sent through the
@@ -35,7 +35,7 @@ export type BackupRunView = OperationView<BackupRun, NoticeModel, BackupRun>;
 // allow(module-state): a press outliving the page that made it, until the computer's own reading catches up
 const dailyAsked = reactive(new Map<string, boolean>());
 
-const refreshDevices = (scope: SandboxScope): Promise<void> => queryClient.invalidateQueries({ queryKey: scope.key(`system.devices`) });
+const refreshDevices = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcKey(`system.devices`) });
 
 /** The kit as a file the browser saves: sealed under the passphrase, so safe to hand it. */
 const saveFile = (fileName: string, content: string): void => {
@@ -85,7 +85,6 @@ export interface DeviceBackups {
 
 /** What one run of backups or restores goes by: the computer, the side it is sent through, the folder and its sandboxes. */
 interface RunAsk {
-    readonly scope: SandboxScope;
     readonly machine: MachineRow;
     readonly hostId: () => string;
     readonly folder: string;
@@ -106,38 +105,26 @@ const follow = async (lines: AsyncIterable<SandboxBackupLine>, report: Operation
 // Every chosen sandbox onto the folder, as one stream the computer runs one after another.
 const backUp = async (ask: RunAsk, report: OperationReport<BackupRun>, started: BackupRun): Promise<BackupRun> => {
     const slugs = ask.sandboxes.map((sandbox) => sandbox.slug);
-    const end = beginDeviceWork({
-        machine: ask.machine.key,
-        sandboxes: slugs,
-        doing: t(`sandbox.deviceBackups.run.doing`),
-        what: t(`sandbox.deviceBackups.run.backingUp`, { name: ask.machine.label }),
-    });
     const run = { current: started };
     const slot = await acquireStreamSlot(`attach`);
     try {
-        await follow(await ask.scope.rpc.sandboxBackups.toFolder({ hostId: ask.hostId(), folder: ask.folder, slugs }), report, run);
+        await follow(await sandboxRpc.sandboxBackups.toFolder({ hostId: ask.hostId(), folder: ask.folder, slugs }), report, run);
     } finally {
         slot?.();
-        end();
         // Each sandbox's newest backup is on its row: read again, whatever became of the run.
-        void refreshDevices(ask.scope);
+        void refreshDevices();
     }
     return run.current;
 };
 
 // The chosen ones one after another, each its own stream: one that fails does not stop the rest.
 const restoreAll = async (ask: RunAsk, report: OperationReport<BackupRun>, started: BackupRun): Promise<BackupRun> => {
-    const end = beginDeviceWork({
-        machine: ask.machine.key,
-        doing: t(`sandbox.deviceBackups.run.restoringHere`),
-        what: t(`sandbox.deviceBackups.run.restoring`, { name: ask.machine.label }),
-    });
     const run = { current: started };
     const slot = await acquireStreamSlot(`attach`);
     try {
         for (const sandbox of ask.sandboxes) {
             try {
-                await follow(await ask.scope.rpc.sandboxBackups.restore({ hostId: ask.hostId(), folder: ask.folder, slug: sandbox.slug }), report, run);
+                await follow(await sandboxRpc.sandboxBackups.restore({ hostId: ask.hostId(), folder: ask.folder, slug: sandbox.slug }), report, run);
             } catch (error) {
                 // Said on its own line; the run goes on to the next.
                 run.current = foldRunLine(
@@ -147,11 +134,10 @@ const restoreAll = async (ask: RunAsk, report: OperationReport<BackupRun>, start
                 report.progress(run.current);
             }
             // A restored sandbox is a new row on this computer: read it in as each one lands.
-            void refreshDevices(ask.scope);
+            void refreshDevices();
         }
     } finally {
         slot?.();
-        end();
     }
     return run.current;
 };
@@ -165,7 +151,7 @@ interface DailySwitch {
 // The daily round's switch: what was last pressed here until the computer's facts agree, then the facts. The press is a
 // run of its own per computer, so a page closed before the computer answers still has the answer said, and a press
 // from another window while it is out is refused rather than sent beside it.
-const useDailySwitch = (scope: SandboxScope, machine: () => MachineRow, door: ComputedRef<BackupDoor | undefined>, hostId: () => string): DailySwitch => {
+const useDailySwitch = (machine: () => MachineRow, door: ComputedRef<BackupDoor | undefined>, hostId: () => string): DailySwitch => {
     const said = (): boolean | undefined => door.value?.device.facts?.sandboxBackups;
     const daily = computed(() => dailyAsked.get(machine().key) ?? said());
     const dailyRun = useOperation<void>(() => `devices/${machine().key}/backups/daily`);
@@ -179,8 +165,8 @@ const useDailySwitch = (scope: SandboxScope, machine: () => MachineRow, door: Co
             task: async () => {
                 dailyAsked.set(key, on);
                 try {
-                    await scope.rpc.sandboxBackups.daily({ hostId: hostId(), on });
-                    await refreshDevices(scope);
+                    await sandboxRpc.sandboxBackups.daily({ hostId: hostId(), on });
+                    await refreshDevices();
                     // Once the computer says what was asked, its own reading speaks again.
                     if (dailyAsked.get(key) === said()) {
                         dailyAsked.delete(key);
@@ -197,7 +183,7 @@ const useDailySwitch = (scope: SandboxScope, machine: () => MachineRow, door: Co
 
 // Deleting one sandbox's backup on the computer's disk, a run per sandbox under the computer: the dialog that asked may
 // be closed and the page left by the time the computer answers.
-const useBackupDeletes = (scope: SandboxScope, machine: () => MachineRow, hostId: () => string): { deleteHere: (ask: DeleteAsk) => Promise<void>; deletes: BackupDeletes } => {
+const useBackupDeletes = (machine: () => MachineRow, hostId: () => string): { deleteHere: (ask: DeleteAsk) => Promise<void>; deletes: BackupDeletes } => {
     const under = (): string => `devices/${machine().key}/backups/delete`;
     const runs = useOperations<string | undefined>(under);
     const newest = computed(() => runs.all.value.at(-1));
@@ -217,11 +203,11 @@ const useBackupDeletes = (scope: SandboxScope, machine: () => MachineRow, hostId
             done: (sentence) => sentence,
             task: async () => {
                 try {
-                    const answer = await scope.rpc.sandboxBackups.deleteHere({ hostId: hostId(), slug });
+                    const answer = await sandboxRpc.sandboxBackups.deleteHere({ hostId: hostId(), slug });
                     return answer.result === `deleted` ? t(`sandbox.deviceBackups.delete.done`, { name, size: formatBinaryBytes(answer.bytes) }) : undefined;
                 } finally {
                     // Its row says what is left there either way: a refusal may still have taken part of it.
-                    await refreshDevices(scope);
+                    await refreshDevices();
                 }
             },
         });
@@ -230,7 +216,6 @@ const useBackupDeletes = (scope: SandboxScope, machine: () => MachineRow, hostId
 };
 
 export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
-    const scope = useSandboxScope();
     const door = computed(() => backupDoorOf(machine()));
     const backups = useOperation<BackupRun, NoticeModel, BackupRun>(() => `devices/${machine().key}/backups`);
     const restores = useOperation<BackupRun, NoticeModel, BackupRun>(() => `devices/${machine().key}/restores`);
@@ -251,7 +236,7 @@ export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
     const lastFolder = computed(() => remembered.get(machine().key) ?? storedValue(backupFolderKey(machine().key)));
     const askOf = (folder: string, sandboxes: readonly RunEntry[]): RunAsk => {
         remember(folder);
-        return { scope, machine: machine(), hostId, folder, sandboxes };
+        return { machine: machine(), hostId, folder, sandboxes };
     };
 
     const toFolder = (folder: string, sandboxes: readonly RunEntry[]): void => {
@@ -260,6 +245,7 @@ export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
         void backups.run({
             what: t(`sandbox.deviceBackups.run.backingUp`, { name: ask.machine.label }),
             progress: started,
+            machines: { on: [ask.machine.key], sandboxes: sandboxes.map((sandbox) => sandbox.slug), doing: t(`sandbox.deviceBackups.run.doing`) },
             failed: (error) => noticeFrom(error, t(`sandbox.deviceBackups.run.backupFailed`, { name: ask.machine.label })),
             done: (run) => t(`sandbox.deviceBackups.run.backedUp`, { done: runCounts(run).done, total: runCounts(run).total, folder: run.folder }),
             task: (report) => backUp(ask, report, started),
@@ -272,6 +258,7 @@ export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
         void restores.run({
             what: t(`sandbox.deviceBackups.run.restoring`, { name: ask.machine.label }),
             progress: started,
+            machines: { on: [ask.machine.key], doing: t(`sandbox.deviceBackups.run.restoringHere`) },
             failed: (error) => noticeFrom(error, t(`sandbox.deviceBackups.run.restoreFailed`, { name: ask.machine.label })),
             done: (run) => t(`sandbox.deviceBackups.run.restored`, { done: runCounts(run).done, total: runCounts(run).total, name: ask.machine.label }),
             task: (report) => restoreAll(ask, report, started),
@@ -280,22 +267,22 @@ export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
 
     return {
         door,
-        ...useDailySwitch(scope, machine, door, hostId),
+        ...useDailySwitch(machine, door, hostId),
         backups,
         restores,
         toFolder,
         restore,
         inFolder: async (folder) => {
             remember(folder);
-            return (await scope.rpc.sandboxBackups.inFolder({ hostId: hostId(), folder })).backups;
+            return (await sandboxRpc.sandboxBackups.inFolder({ hostId: hostId(), folder })).backups;
         },
         saveKit: async (passphrase) => {
-            const kit = await scope.rpc.sandboxBackups.kit({ hostId: hostId(), passphrase });
+            const kit = await sandboxRpc.sandboxBackups.kit({ hostId: hostId(), passphrase });
             saveFile(kit.fileName, kit.content);
             return kit.fileName;
         },
-        openKit: (content, passphrase) => scope.rpc.sandboxBackups.openKit({ hostId: hostId(), content, passphrase }),
-        ...useBackupDeletes(scope, machine, hostId),
+        openKit: (content, passphrase) => sandboxRpc.sandboxBackups.openKit({ hostId: hostId(), content, passphrase }),
+        ...useBackupDeletes(machine, hostId),
         lastFolder,
     };
 }

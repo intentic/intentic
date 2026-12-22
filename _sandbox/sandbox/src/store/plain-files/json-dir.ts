@@ -1,9 +1,10 @@
 import { readdir, readFile, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { errnoCode, errorMessage, isMissing, undefinedIfMissing } from "@intentic/base/errors";
+import { errnoCode, errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { queueOnFile } from "@intentic/base/fs";
 import { readDocument } from "@intentic/sandbox-contract/documents";
 import { CHECK_SETTLES } from "../evolution/conversions.js";
+import { announcing } from "../evolution/document-writes.js";
 import type { DocumentSpec } from "../evolution/documents.js";
 import { asideOf, ManifestUnreadableError, writeJsonFile } from "../json-file.js";
 import { newerBuildRan } from "../newest-run.js";
@@ -109,29 +110,23 @@ export const jsonDir = <T>(dir: string, parse: (raw: unknown) => T | undefined, 
             queueOnFile(entryPath(id), async () => {
                 const path = entryPath(id);
                 const before = await load(path);
-                if (before.kind === "unreadable") {
-                    // Never written over: a newer build's entry is refused (setting it aside would hand the owner a reset
-                    // the moment they roll forward), anything else is moved aside where a hand can recover it.
-                    if (newerBuildRan()) {
-                        throw new ManifestUnreadableError(path, `${before.detail}; a newer intentic wrote it`);
-                    }
-                    await rename(path, await asideOf(path)).catch(undefinedIfMissing);
+                // Never written over: a newer build's entry is refused (setting it aside would hand the owner a reset
+                // the moment they roll forward), anything else is moved aside where a hand can recover it.
+                if (before.kind === "unreadable" && newerBuildRan()) {
+                    throw new ManifestUnreadableError(path, `${before.detail}; a newer intentic wrote it`);
                 }
-                await writeJsonFile(path, before.kind === "read" ? before.carry(body) : body);
+                await announcing(document, path, async () => {
+                    if (before.kind === "unreadable") {
+                        await rename(path, await asideOf(path)).catch(undefinedIfMissing);
+                    }
+                    await writeJsonFile(path, before.kind === "read" ? before.carry(body) : body);
+                });
             }),
         // On the entry's write queue too: a removal that overtook a write already reading the entry would be undone
         // the moment that write landed.
         remove: (id) =>
             queueOnFile(entryPath(id), () =>
-                unlink(entryPath(id)).then(
-                    () => true,
-                    (error: unknown) => {
-                        if (isMissing(error)) {
-                            return false;
-                        }
-                        throw error;
-                    },
-                ),
+                announcing(document, entryPath(id), async () => (await unlink(entryPath(id)).then(() => true, undefinedIfMissing)) ?? false),
             ),
         setAside: async (id) => rename(entryPath(id), await asideOf(entryPath(id))),
     };

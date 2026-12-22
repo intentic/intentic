@@ -12,7 +12,7 @@ import { activeLocale, useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, useId } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
-import { sandboxRaw } from "../../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { SPEECH_VOICES } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
@@ -52,7 +52,7 @@ const ready = computed(() => settings.value !== undefined);
 
 const { query: voicesRead, error: voicesError } = useSandboxQuery({
     queryKey: SPEECH_VOICES.of(),
-    queryFn: () => sandboxRaw(`GET /speech/voices`),
+    queryFn: () => sandboxRpc.speech.voices(),
 });
 const view = computed(() => voicesRead.data.value);
 const refreshVoices = (): void => void queryClient.invalidateQueries({ queryKey: SPEECH_VOICES.of() });
@@ -61,11 +61,10 @@ const refreshVoices = (): void => void queryClient.invalidateQueries({ queryKey:
 // own save rather than `patch`, for the one thing patch cannot say: when the write has landed, which is when the
 // voices read can tell whether the provider's key resolves.
 const saveVoice = (next: VoiceSettings): void => {
-    const current = settings.value;
-    if (current === undefined || next === voice.value) {
+    if (settings.value === undefined || next === voice.value) {
         return;
     }
-    save.mutate({ ...current, voice: next }, { onSettled: refreshVoices });
+    save.mutate({ voice: next }, { onSettled: refreshVoices });
 };
 
 const selectValue = (event: Event): string | undefined => (event.target instanceof HTMLSelectElement ? event.target.value : undefined);

@@ -17,7 +17,7 @@ import type { BrowserBackendSpec } from "./backend/browser-backend.js";
 import { type BrowserRouterFactory, createSchemaCache, type McpToolSchema, type RouterManifest } from "./browser-router.js";
 import { browserConfigDir, sweepBrowserScratch } from "./backend/browser-scratch.js";
 import { type ProfileExit, resolveProfileExit } from "../sessions/browser-exit.js";
-import { agentWindowArgs, type Display, displayAnswers, ensureDisplay, holdDisplay } from "../cast/display.js";
+import { AGENT_WINDOW_ARGS, type Display, displayAnswers, ensureDisplay, holdDisplay } from "../cast/display.js";
 import { acceptLanguage, browserFingerprint, type BrowserFingerprint } from "../sessions/fingerprint.js";
 import { claimProfile, holdProfile } from "../sessions/sharing/agent-browsers.js";
 import type { AgentBrowser } from "../sessions/sharing/running-browsers.js";
@@ -113,13 +113,13 @@ export const writeBrowserConfig = async (
                   extraHTTPHeaders: { "Accept-Language": acceptLanguage(fingerprint.languages) },
               };
     // contextOptions carries clock/language, read before JS runs; Accept-Language is explicit to match languages.
-    // viewport: null fills the window instead of CDP emulating a size; window-position pins it for Xvfb.
+    // viewport: null fills the window instead of CDP emulating a size.
     const config = {
         browser: {
             launchOptions: {
                 args: [
                     `--remote-debugging-port=${port}`,
-                    ...(display === undefined ? [] : agentWindowArgs(display)),
+                    ...(display === undefined ? [] : AGENT_WINDOW_ARGS),
                     ...SOFTWARE_GL_ARGS,
                     INSTANT_SCROLL_ARG,
                     ...extraArgs,

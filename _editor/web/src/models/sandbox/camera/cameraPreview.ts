@@ -1,9 +1,8 @@
 import { errorMessage } from "@intentic/base/errors";
 import { t } from "@intentic/ui/i18n";
 import { type MaybeRefOrGetter, onScopeDispose, readonly, shallowRef, type ShallowRef, toValue, watch } from "vue";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { acquireStreamSlot } from "../../../lib/streamBudget";
-import { cameraApiOf, type FrameAsk } from "./cameraApi";
+import { cameraApi, type FrameAsk } from "./cameraApi";
 import { boundaryOf, type MjpegFrame, mjpegFrames } from "./mjpeg";
 import type { OwnPreview } from "./seeing";
 
@@ -75,8 +74,6 @@ export const ownPreviews: Readonly<ShallowRef<readonly Running[]>> = readonly(ru
 
 /** Camera `ref`'s preview, held by the calling component: off until `start`, and stopped when the component goes. */
 export const useCameraPreview = (ref: MaybeRefOrGetter<string>, label: MaybeRefOrGetter<string>) => {
-    const scope = useSandboxScope();
-    const api = cameraApiOf(scope);
     const view = shallowRef<PreviewView>({ kind: `off` });
     let run: { readonly controller: AbortController; readonly entry: Running } | undefined;
     // The frame on screen and the one before it, which an `<img>` may still be decoding when the next arrives.
@@ -125,7 +122,7 @@ export const useCameraPreview = (ref: MaybeRefOrGetter<string>, label: MaybeRefO
         running.value = [...running.value, entry];
         view.value = { kind: `opening` };
         const seams: PreviewSeams = {
-            open: (signal) => api.stream(camera, PREVIEW_ASK, signal),
+            open: (signal) => cameraApi.stream(camera, PREVIEW_ASK, signal),
             // Somebody is looking at it for as long as it runs: a full pool serves it before a stream nobody watches.
             permit: (signal) => acquireStreamSlot(`attach`, signal, { wanted: () => true, giveUp: stop }),
         };

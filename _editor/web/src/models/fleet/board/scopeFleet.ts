@@ -1,6 +1,6 @@
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
-import { attentionCards } from "../../agent-status/agentStatus-lanes";
+import { attentionCards } from "@intentic/sandbox-contract/models/board/places";
 import { unregistered } from "../../agent-status/agentStatus-standing";
 import { ownedBy, sameAddress } from "../../agent-status/ownership";
 import type { FleetAgent } from "../useAgents-fleet";

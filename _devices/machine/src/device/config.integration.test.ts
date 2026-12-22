@@ -206,3 +206,16 @@ test("a stamp caught half-written reads as no answer, since the next one is seco
 
     expect(await config.readLinkStates()).toBeUndefined();
 });
+
+// A sandbox's setup hands one pairing to `sync setup`, which redeems it for both grants, and then to `device setup`, whose
+// own redemption would find it spent.
+test("the link a pairing made is found again by that pairing, for its own sandbox, until another replaces it", async () => {
+    const url = "https://paired.example";
+    await config.addLink(url, { id: "laptop", token: "iht_first" }, "setup-pairing");
+    expect(await config.linkMadeBy(url, "setup-pairing")).toMatchObject({ id: "laptop", token: "iht_first" });
+    expect(await config.linkMadeBy("https://other.example", "setup-pairing")).toBeUndefined();
+    await config.addLink(url, { id: "laptop", token: "iht_second" }, "connect-pairing");
+    expect(await config.linkMadeBy(url, "setup-pairing")).toBeUndefined();
+    // The pairing itself is not kept.
+    expect(await readFile(config.configPath, "utf8")).not.toContain("connect-pairing");
+});

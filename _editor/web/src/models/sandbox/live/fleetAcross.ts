@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
-import { fleetAttention } from "../../agent-status/agentStatus-lanes";
+import { fleetAttention } from "@intentic/sandbox-contract/models/board/places";
 import { withNext } from "../../agent-status/agentStatus-standing";
 import { queryClient } from "../../../lib/queryPersistence";
 import { rpcKeyAt } from "../../../lib/queryKeys";

@@ -31,7 +31,7 @@ const withAccount = (pins: readonly ModelPin[], account: string | undefined): Mo
         ? [...pins]
         : pins.map((pin) => (pin.account === undefined ? { ...pin, account } : pin));
 
-/** The settings fields a save writes, whole, since settings are written whole. */
+/** The settings fields a save writes, each whole. */
 export interface RungWrite {
     readonly modelSetups: ModelSetup[];
     readonly roleSetups: Record<string, string>;

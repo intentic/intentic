@@ -13,6 +13,8 @@ use super::update_decide::{
 };
 use super::whiteout::{self, Protected};
 use super::{check_tools, env_entries, exec_args, export, inspect_image};
+use intentic_ic_client::UpdateStage;
+
 use crate::contract::{self, RunRequest, Seed};
 use crate::docker;
 use crate::health;
@@ -215,7 +217,7 @@ pub(crate) fn prepare(ask: &Ask) -> std::result::Result<Ready, String> {
     let previous_marker = exec_text(container, &format!("cat {MARKER_PATH} 2>/dev/null; true"))
         .filter(|text| !text.trim().is_empty());
     let stage = format!("{STAGE_PREFIX}{}", now_ms());
-    ui::note("copying the new release's files into the sandbox beside the ones it runs (it keeps running meanwhile)…");
+    ui::stage(UpdateStage::Check, "copying the new release's files into the sandbox beside the ones it runs (it keeps running meanwhile)…");
     stage_paths(container, &new.id, &stage, &plan.roots, ask.log)
         .map_err(|why| format!("the new release's files could not be unpacked beside it: {why}"))?;
     let restart = match restart_needed(container, &stage, &new, &plan.roots) {
@@ -591,7 +593,10 @@ fn put_back(ready: &Ready, commit: &Commit) -> std::result::Result<(), String> {
 /// whole release: the new one, or the previous one put back (`Failed::Restored`), unless putting it back failed too.
 pub(crate) fn carry_out(ready: &Ready, commit: &Commit) -> std::result::Result<(), Failed> {
     let container = commit.container;
-    ui::note("putting the new release's files in place…");
+    ui::stage(
+        UpdateStage::Swap,
+        "putting the new release's files in place…",
+    );
     let script = switch_script(
         &ready.stage,
         &ready.plan.roots,
@@ -626,13 +631,20 @@ pub(crate) fn carry_out(ready: &Ready, commit: &Commit) -> std::result::Result<(
         ));
     }
     match &ready.restart {
-        Restart::Daemon => ui::note("restarting the sandbox's daemon onto the new release…"),
-        Restart::Container(why) => ui::note(&format!(
-            "restarting the sandbox's container onto the new release: {why}…"
-        )),
+        Restart::Daemon => ui::stage(
+            UpdateStage::Swap,
+            "restarting the sandbox's daemon onto the new release…",
+        ),
+        Restart::Container(why) => ui::stage(
+            UpdateStage::Swap,
+            &format!("restarting the sandbox's container onto the new release: {why}…"),
+        ),
     }
     restart(container, &ready.restart, frozen, commit.log);
-    ui::note("waiting for the sandbox daemon to come up…");
+    ui::stage(
+        UpdateStage::Swap,
+        "waiting for the sandbox daemon to come up…",
+    );
     if let Err(crate::util::Fail(why)) = wait_up(container, &ready.restart, frozen, commit.log) {
         commit.log.section(&format!("container logs ({container})"));
         docker::logs_into(container, "500", commit.log);

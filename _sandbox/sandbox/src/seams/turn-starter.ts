@@ -34,8 +34,8 @@ import type { QueueChange, TurnQueue } from "../conversations/actor/conversation
 /* WHO ASKED FOR THIS TURN, as the daemon verified it, never as the client said it. */
 export type TurnInput = AgentTurn & {
     // Who is speaking (seams/turn-speaker.ts); `actor` and `owner` are derived from it at the door that built it. One
-    // door sets an owner a program speaker does not give: a task another sandbox routed here as a person
-    // (links/person-tasks.ts, 2026-11-24) is drawn as that sandbox's words and belongs to the person it acts for.
+    // door sets an owner a program speaker does not give: a task another sandbox handed over as a person
+    // (links/link-tasks.ts, 2026-11-24) is drawn as that sandbox's words and belongs to the person it acts for.
     readonly speaker?: TurnSpeaker;
     readonly actor?: string;
     // The member the conversation belongs to if this turn is its first; `since` is the registry's to stamp.
@@ -90,9 +90,13 @@ export type TurnInput = AgentTurn & {
    costs an answer, so a credential that never serves cannot spin. */
 export const remintEarned = (turn: Pick<TurnInput, "resume">, answered: boolean): boolean => turn.resume !== "auth" || answered;
 
+// A turn as the doors take it: every one belongs to a conversation. Only the wire's shape leaves the id out, and a sealed
+// request (agent/run/sealed), which reaches a runtime's adapter without the engine.
+export type ConversationTurn = TurnInput & { readonly conversationId: string };
+
 // A turn as the engine takes it: provider and loop named, by the port it came in through (routeTurn), so
 // nothing past the door defaults them again.
-export type RoutedTurn<T extends TurnInput = TurnInput> = T & { readonly agent: AgentProvider; readonly harness: AgentHarness };
+export type RoutedTurn<T extends TurnInput = ConversationTurn> = T & { readonly agent: AgentProvider; readonly harness: AgentHarness };
 
 // Who is speaking into a live turn; only a person proves somebody is at the composer.
 export type SteerVoice = "person" | "sandbox" | "agent";
@@ -140,7 +144,7 @@ export type ContinueBooked = "booked" | "started" | "busy" | "unknown" | { reado
 // Words for a conversation from whoever speaks, and the turn they start should they start one.
 export interface Said {
     // The words and who serves their turn, as the sender named them; `messageId` is theirs, or the sandbox names one.
-    readonly turn: TurnInput & { readonly conversationId: string };
+    readonly turn: ConversationTurn;
     readonly voice: MessageVoice;
     // The source of outside content in the words; whatever turn they reach is tainted by it.
     readonly outside?: string | undefined;
@@ -174,7 +178,7 @@ export interface TurnStarter {
     // The detached start every daemon-started turn takes: journalled, recorded, announced; the refusal instead while a
     // turn already runs on the conversation, or while it is archived. Whoever starts a turn on a person's say-so reopens
     // an archived conversation first (`agents.clearArchived`), at the door that carries their words.
-    readonly start: (turn: TurnInput & { readonly conversationId: string }, options?: StartOptions) => Promise<StartedRun | BeginRefusal>;
+    readonly start: (turn: ConversationTurn, options?: StartOptions) => Promise<StartedRun | BeginRefusal>;
     // Re-runs the turn a wall holds for the conversation, re-routed where `routing` names it; undefined when none is held
     // or its start was refused.
     readonly resume: (conversationId: string, routing?: ResumeRouting) => Promise<StartedRun | undefined>;
@@ -183,12 +187,12 @@ export interface TurnStarter {
     // Unjournalled unless `journalled`: a loop and an automation's fire keep those books themselves (the run is marked
     // so, and the journal invariant does not count it); a spawned child's turn is journalled, since its parent keeps
     // waiting on it across a container recreate.
-    readonly run: (turn: TurnInput & { readonly conversationId: string }, options?: DetachedRunOptions) => StartedRun | BeginRefusal;
+    readonly run: (turn: ConversationTurn, options?: DetachedRunOptions) => StartedRun | BeginRefusal;
     // The turn itself, for a caller folding its own frames (a runner's dispatched turn). Nothing holds it as the
     // conversation's run, so no window can attach to it while it runs: a conversation's own turn takes `run`. Routed like
     // the other two doors (a role or run role names a model the turn left unnamed), and left alone where it already
     // names one, which a caller that walked its own model ladder does.
-    readonly stream: (turn: TurnInput, signal: AbortSignal | undefined) => AsyncGenerator<AgentEvent>;
+    readonly stream: (turn: ConversationTurn, signal: AbortSignal | undefined) => AsyncGenerator<AgentEvent>;
     // Words into the live turn: `invalid` names a reference escaping the workspace, false means no steerable turn.
     readonly steer: (conversationId: string, steer: Steer) => Promise<boolean | { readonly invalid: string }>;
     // Words said into the live turn, a turn of their own, or queued for the next; one message id twice gets the first

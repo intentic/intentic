@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:sy="http://purl.org/rss/1.0/modules/syndication/" xmlns:slash="http://purl.org/rss/1.0/modules/slash/" xmlns:media="http://search.yahoo.com/mrss/" >
+    <channel>
+        <title>Ars Technica</title>
+        <atom:link href="https://arstechnica.com/feed/" rel="self" type="application/rss+xml" />
+        <link>https://arstechnica.com</link>
+        <description>Serving the Technologist since 1998. News, reviews, and analysis.</description>
+        <lastBuildDate>Tue, 01 Dec 2026 21:35:11 +0000</lastBuildDate>
+        <language>en-US</language>
+        <sy:updatePeriod>
+            hourly        </sy:updatePeriod>
+        <sy:updateFrequency>
+            1        </sy:updateFrequency>
+        
+<image>
+	<url>https://cdn.arstechnica.net/wp-content/uploads/2016/10/cropped-ars-logo-512_480-60x60.png</url>
+	<title>Ars Technica</title>
+	<link>https://arstechnica.com</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+            <item>
+                <title>German company sets its sights on super heavy rocket after historic launch</title>
+                <link>https://arstechnica.com/space/2026/12/germanys-isar-aerospace-unveils-plan-for-europes-first-super-heavy-rocket/</link>
+                                    <comments>https://arstechnica.com/space/2026/12/germanys-isar-aerospace-unveils-plan-for-europes-first-super-heavy-rocket/#comments</comments>
+                
+                <dc:creator>
+                    <![CDATA[Stephen Clark]]>
+                </dc:creator>
+                <pubDate>Tue, 01 Dec 2026 21:21:33 +0000</pubDate>
+                		<category><![CDATA[Space]]></category>
+		<category><![CDATA[Commercial space]]></category>
+		<category><![CDATA[germany]]></category>
+		<category><![CDATA[isar aerospace]]></category>
+		<category><![CDATA[launch]]></category>
+		<category><![CDATA[spectrum heavy]]></category>
+		<category><![CDATA[spectrum rocket]]></category>
+                <guid isPermaLink="true">https://arstechnica.com/space/2026/12/germanys-isar-aerospace-unveils-plan-for-europes-first-super-heavy-rocket/</guid>
+
+                                    <description>
+                        <![CDATA[European VC firms must break free of restraints for Isar's Spectrum Super Heavy to reach the launch pad.]]>
+                    </description>
+                                                                <content:encoded>
+                            <![CDATA[<p>Isar Aerospace, the Munich-based startup that achieved Europe's first fully commercial orbital launch three months ago, announced Monday it is developing a significantly larger rocket designed to loft 50 metric tons of payload mass to low-Earth orbit.</p>
+<p>The new rocket's specs place it near the threshold of heavy-lift and super heavy-lift launch vehicles, with a lift capacity just above that of Blue Origin's New Glenn 7x2 rocket and double the performance of the most powerful variant of Europe's flagship Ariane 64 rocket.</p>
+<p>Isar has named its new vehicle the Spectrum Super Heavy, continuing the Spectrum name used by the company's existing 1-metric-ton-class rocket. Spectrum was successful on its second launch attempt in September, becoming the first privately funded European rocket to reach orbit and beating a slew of other European startups to the mark.</p><p><a href="https://arstechnica.com/space/2026/12/germanys-isar-aerospace-unveils-plan-for-europes-first-super-heavy-rocket/">Read full article</a></p>
+<p><a href="https://arstechnica.com/space/2026/12/germanys-isar-aerospace-unveils-plan-for-europes-first-super-heavy-rocket/#comments">Comments</a></p>
+]]>
+                        </content:encoded>
+                                    
+                                    <slash:comments>1</slash:comments>
+                
+                
+                <media:content url="https://cdn.arstechnica.net/wp-content/uploads/2026/12/Spectrum-Super-Heavy-2-C-Isar-Aerospace-1152x648-1796158205.jpg" type="image/jpeg" medium="image" width="1152" height="648">
+<media:thumbnail url="https://cdn.arstechnica.net/wp-content/uploads/2026/12/Spectrum-Super-Heavy-2-C-Isar-Aerospace-500x500.jpg" width="500" height="500" />
+<media:credit>Isar Aerospace</media:credit><media:text>Artist's illustration of the Spectrum Super Heavy rocket on Isar Aerospace's launch pad in Norway.</media:text></media:content>
+            </item>
+<item>
+                <title>Xerox printers’ QR codes send UK users to Chinese porn</title>
+                <link>https://arstechnica.com/gadgets/2026/12/xerox-printers-qr-codes-send-uk-users-to-chinese-porn/</link>
+                                    <comments>https://arstechnica.com/gadgets/2026/12/xerox-printers-qr-codes-send-uk-users-to-chinese-porn/#comments</comments>
+                
+                <dc:creator>
+                    <![CDATA[Scharon Harding]]>
+                </dc:creator>
+                <pubDate>Tue, 01 Dec 2026 21:10:04 +0000</pubDate>
+                		<category><![CDATA[Tech]]></category>
+		<category><![CDATA[printers]]></category>
+		<category><![CDATA[Xerox]]></category>
+                <guid isPermaLink="true">https://arstechnica.com/gadgets/2026/12/xerox-printers-qr-codes-send-uk-users-to-chinese-porn/</guid>
+
+                                    <description>
+                        <![CDATA[Xerox is making new QR code stickers for the affected devices in the UK.]]>
+                    </description>
+                                                                <content:encoded>
+                            <![CDATA[<p>Xerox is warning customers that the QR codes on stickers placed on some of its printers in the United Kingdom started sending users to Chinese-language pornography.</p>
+<p>The QR codes in question originally linked to a support website run by Arena Group, which Xerox bought in 2020. But <a href="https://www.bleepingcomputer.com/news/security/xerox-replacing-uk-printer-qr-labels-after-old-domain-serves-porn/">BleepingComputer</a> reported today receiving emails from multiple people, including one who said their firm has "a couple hundred" Xerox printers, saying that the QR codes on their printers lead to a porn site now.</p>
+<p>Additionally, an Arena Group support website that’s in the PDF manuals of “several” printers now leads to porn, BleepingComputer reported.</p><p><a href="https://arstechnica.com/gadgets/2026/12/xerox-printers-qr-codes-send-uk-users-to-chinese-porn/">Read full article</a></p>
+<p><a href="https://arstechnica.com/gadgets/2026/12/xerox-printers-qr-codes-send-uk-users-to-chinese-porn/#comments">Comments</a></p>
+]]>
+                        </content:encoded>
+                                    
+                                    <slash:comments>22</slash:comments>
+                
+                
+                <media:content url="https://cdn.arstechnica.net/wp-content/uploads/2026/05/GettyImages-137777046-1024x648.jpg" type="image/jpeg" medium="image" width="1024" height="648">
+<media:thumbnail url="https://cdn.arstechnica.net/wp-content/uploads/2026/05/GettyImages-137777046-500x500-1778701441.jpg" width="500" height="500" />
+<media:credit>Tony Avelar/Bloomberg via Getty Images</media:credit></media:content>
+            </item>
+</channel>
+</rss>

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { requires } from "@intentic/testing/requires";
 import { z } from "zod";
 import { releaseDisplay } from "../browser/cast/display.js";
-import { DESKTOP_KEY, desktopAvailable, ownerDriving, ownerHandedBack } from "./agent-desktop.js";
+import { DESKTOP_KEY, desktopAvailable, ownerHoldOpen } from "./agent-desktop.js";
 import type { TurnLease } from "../agent/tools/turn-mounts.js";
 import { desktopRouter, desktopServersOf } from "./desktop-tools.js";
 
@@ -32,7 +32,6 @@ const call = async (name: string, args: Record<string, string | number | readonl
 const text = (result: CallResult): string => result.content.flatMap((part) => (part.text === undefined ? [] : [part.text])).join("\n");
 
 afterAll(() => {
-    ownerHandedBack();
     releaseDisplay(DESKTOP_KEY);
 });
 
@@ -66,7 +65,7 @@ describe.skipIf(!x11.runs)(x11.title("the sandbox's desktop"), () => {
     });
 
     test("while the owner drives, actions are refused and looking is not", async () => {
-        ownerDriving(60_000);
+        const handBack = ownerHoldOpen();
         try {
             const refused = await call("input", { action: "left_click", coordinate: [10, 10] });
             expect(refused.isError).toBe(true);
@@ -74,7 +73,7 @@ describe.skipIf(!x11.runs)(x11.title("the sandbox's desktop"), () => {
             expect((await call("screenshot")).isError).toBe(false);
             expect((await call("input", { action: "wait", ms: 1 })).isError).toBe(false);
         } finally {
-            ownerHandedBack();
+            handBack();
         }
     });
 

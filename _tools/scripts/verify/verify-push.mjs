@@ -124,7 +124,7 @@ const lockfileRewriteOnly = () => {
 // Measuring the merged result catches limits exceeded by individually valid branches without charging existing problems to the push.
 // turn-findings.mjs and measure-change.mjs share attribution; honor Allow: trailers from the pushed range.
 {
-    const verdicts = checkVerdicts(root);
+    const verdicts = checkVerdicts(root, undefined, { base });
     if (verdicts === undefined) {
         fail("checkout gates", "could not be measured · node _tools/checks/run.mjs");
     } else {

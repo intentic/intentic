@@ -45,8 +45,9 @@ export interface Chore {
     // Whether now is a good time; absent is always. Read at every tick, so a chore held back runs at the first one that
     // passes.
     readonly when?: () => boolean;
-    // Logs what it did itself; a throw is logged here and spends the interval.
-    readonly run: () => Promise<void>;
+    // Logs what it did itself; a throw is logged here and spends the interval. `sinceMs` is how long ago it last started,
+    // undefined on its first run: more than its interval says the sandbox was off meanwhile.
+    readonly run: (sinceMs?: number) => Promise<void>;
 }
 
 export interface ChoreClockDeps {
@@ -75,9 +76,13 @@ export const startChoreClock = (deps: ChoreClockDeps, chores: readonly Chore[]):
         running.add(chore.name);
         try {
             const at = now();
-            await file.update((current) => ({ ran: { ...current.ran, [chore.name]: at } }));
+            let last: number | undefined;
+            await file.update((current) => {
+                last = current.ran[chore.name];
+                return { ran: { ...current.ran, [chore.name]: at } };
+            });
             // Its git counted as `bg chore.<name>`: a chore's name is a word the code spells, like every caller's.
-            await inBackground(`chore.${chore.name}`, chore.run);
+            await inBackground(`chore.${chore.name}`, () => chore.run(last === undefined ? undefined : at - last));
         } catch (error) {
             deps.logger.warn({ err: error, chore: chore.name }, "housekeeping: a chore failed, it runs again after its interval");
         } finally {

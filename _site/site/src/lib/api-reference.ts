@@ -247,16 +247,12 @@ const curlFor = (operation: { method: string; path: string; params: RefParam[]; 
 };
 
 // Same call through the typed client, so the two ways of reaching a route sit side by side; the client mirrors the
-// contract exactly (group, then route, then input).
-const typescriptFor = (operationId: string, params: RefParam[], body: Record<string, unknown> | undefined): string => {
+// contract exactly (group, then route, then input). A write that reads its address's query keeps query and body apart.
+const typescriptFor = (method: string, operationId: string, params: RefParam[], body: Record<string, unknown> | undefined): string => {
     const [group = "", route = ""] = operationId.split(".");
-    const input: Record<string, unknown> = {};
-    for (const param of params) {
-        if (param.required) {
-            input[param.name] = param.example;
-        }
-    }
-    Object.assign(input, body ?? {});
+    const required = Object.fromEntries(params.filter((param) => param.required).map((param) => [param.name, param.example]));
+    const apart = method !== "get" && params.some((param) => param.in === "query");
+    const input: Record<string, unknown> = apart ? { query: required, ...(body === undefined ? {} : { body }) } : { ...required, ...body };
     const argument = Object.keys(input).length === 0 ? "" : pretty(input);
     return `import { sandbox } from "@intentic/sandbox-client";\n\nconst result = await sandbox.${group}.${route}(${argument});`;
 };
@@ -329,7 +325,7 @@ export const groupOperations = async (group: string): Promise<RefOperation[]> =>
                 },
                 streams,
                 curl: curlFor({ method, path, params, body: bodyExample, streams }),
-                typescript: typescriptFor(operationId, params, bodyExample),
+                typescript: typescriptFor(method, operationId, params, bodyExample),
             });
         }
     }

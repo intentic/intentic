@@ -1,8 +1,10 @@
 // Compares failing checks in the working tree with a base snapshot (check-snapshot.mjs) to report only added findings.
+// Only the checks over the whole tree need it: a rule over one file says what is new itself (checks/lib/file-rules.mjs).
 // The caller chooses the base, so this works for both a conversation's change and a pushed commit range.
 // Kept side-effect-free so turn-findings.test.mjs can pin attribution without running checks or creating snapshots.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { noWorseThan } from "../../checks/lib/added.mjs";
 import { CHECKS } from "../../checks/manifest.mjs";
 
 // WHAT A CHECK SAID, FINDING BY FINDING, so a change can be held to its own problems rather than to the tree's.
@@ -69,20 +71,6 @@ export const findingCounts = (verdict, root, renames = new Map()) => {
 export const blindAtBase = (verdict, lentModules) =>
     verdict.measured === false || (!lentModules && CHECKS.find((check) => check.id === verdict.id)?.needs === "node_modules");
 
-// A count a finding states, standing alone between spaces or brackets: "31 files", "2 silent catch(es), the baseline
-// allows 0". A number inside a path or a name (`file2.ts`, `TS2307`) is part of what the finding names, never a count.
-const COUNT = /(?<=^|[\s(])\d+(?=$|[\s),;%])/g;
-const uncounted = (key) => key.replace(COUNT, "#");
-const countsIn = (key) => [...key.matchAll(COUNT)].map(([count]) => Number(count));
-
-/** Whether a finding is one the base printed, at counts no higher: a directory that went from 32 files to 31 still
- *  holds too many, and that is the base's finding, made smaller, not the change's. A count that rose is the change's. */
-export const noWorseThan = (key, baseKey) => {
-    const now = countsIn(key);
-    const before = countsIn(baseKey);
-    return uncounted(key) === uncounted(baseKey) && now.length === before.length && now.every((count, index) => count <= (before[index] ?? -1));
-};
-
 // The live lines past what the base printed under their key, less those that are a base finding the base no longer
 // matches only because its count fell: each base line the live run printed fewer of can stand for one such line, once.
 const unmatchedLines = (live, held) => {
@@ -101,10 +89,14 @@ const unmatchedLines = (live, held) => {
 };
 
 /** Attribute failing lines as existing, added (refused for either gate), or unmeasurable at the base (reported without blame).
+ * A file rule's verdict says which it added itself (`added`), and is taken at its word.
  * If before is undefined, no snapshot was possible: conservatively charge every finding to the caller.
  * renames maps new paths to base paths so moved files retain their existing findings. */
 export const judgeAgainstBase = (failed, before, root, renames) =>
     failed.map((verdict) => {
+        if (verdict.added !== undefined) {
+            return { verdict, added: verdict.added, unsure: [] };
+        }
         const standing = before?.get(verdict.id);
         // Each key's lines past as many as the base had: a finding the base printed as often is standing, one more is new.
         // A base read without source (no `findings`) is compared by its lines' keys alone, as it was taken.

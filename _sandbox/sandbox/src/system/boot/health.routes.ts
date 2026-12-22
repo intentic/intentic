@@ -6,7 +6,7 @@ import { signInProofs } from "../../auth/auth-enabled.js";
 import { LOOPBACK_LISTENER, listenerOf } from "../../auth/proofs/listener.js";
 import type { Services } from "../../composition.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
-import { proveSyncHolder } from "../../peers/desktop-sync.js";
+import { proveInstall } from "../../hosts/enrollment/file-access.js";
 import { AT_REST_ACCOUNT_STORE, AT_REST_S2S_STORE, AT_REST_STORES, atRestActive } from "../../store/encryption/at-rest.js";
 import { stateStatus } from "../../store/evolution/state-convergence.js";
 import { reachPosture } from "../listeners/reach-posture.js";
@@ -33,7 +33,7 @@ const proofFor = async (services: HealthDeps, c: Context, sandboxId: string | un
         return undefined;
     }
     try {
-        return (await services.hosts.prove(key, sandboxId, challenge)) ?? (await proveSyncHolder(services.config.historyRoot, key, sandboxId, challenge));
+        return await proveInstall(services, key, sandboxId, challenge);
     } catch {
         // allow(silent-catch): an unproven answer sends the agent to the public address, which is what an unreadable manifest should do
         return undefined;

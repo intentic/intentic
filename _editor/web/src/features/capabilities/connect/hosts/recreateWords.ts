@@ -1,6 +1,6 @@
 import { t } from "@intentic/ui/i18n";
 import type { RecreateMode } from "../../../../app/environments/processes/processReport";
-import type { RestartQuiet } from "../../../../models/sandbox/live/sandboxRestart";
+import type { RestartQuiet } from "../../../../workbench/operations/operations";
 
 // THE THREE SWAPS IN WORDS, shared by every lane that runs one (HostRecreate.vue, AppRecreateButton.vue). `Action` is the
 // enum those switch on and the script they run, so its members are not the words on screen: every label takes these.

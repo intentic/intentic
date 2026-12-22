@@ -54,7 +54,7 @@ pub fn args_of(url: Option<String>, pair: Option<String>) -> Option<DevicePairAr
 
 /// The run: the device script with the pairing, as the user, as the one-liner would run it. Pure.
 pub fn script(args: &DevicePairArgs, host: Host, version: &str) -> ScriptRun {
-    let mut env = crate::commands::app_env(version);
+    let mut env = crate::commands::agent_env(version);
     env.push(("SANDBOX_URL".into(), args.url.clone()));
     env.push(("PAIR_TOKEN".into(), args.pair.clone()));
     ScriptRun {

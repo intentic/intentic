@@ -2,8 +2,11 @@
 // once a comment quotes it or the site says why it must stay.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clipboardCalls } from "./lib/clipboard-calls.mjs";
+import { rules } from "./doors.rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
 
+const rule = rules.find((each) => each.id === `clipboard-tiers`);
+const clipboardCalls = (text) => findSites(rule, `src/a.ts`, text).sites;
 const lines = (text) => clipboardCalls(text).map(({ line }) => line);
 
 test("the browser's clipboard is judged however it is reached", () => {

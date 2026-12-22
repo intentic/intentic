@@ -96,7 +96,7 @@ it(`leaves out what an organisation hides`, () => {
 // Settings ▸ Messages keeps what is a maintainer's (the identity, the blocked contacts) since the conversations moved to the
 // rail's Messages page; it is drawn from the threads route, which a daemon from before contacts does not serve.
 it(`files Messages under Reach for maintainers, drawn from the threads route`, () => {
-    expect(sandboxSectionOf(`messages`)).toMatchObject({ slug: `messages`, icon: `envelope`, maintainer: true, route: `GET /s2s/threads` });
+    expect(sandboxSectionOf(`messages`)).toMatchObject({ slug: `messages`, icon: `envelope`, maintainer: true, route: `messages.threads` });
     expect(sandboxKeyAllowed(`messages`)).toBe(false);
 });
 

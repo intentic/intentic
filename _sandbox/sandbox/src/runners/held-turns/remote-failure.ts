@@ -73,7 +73,7 @@ export const unbooked = (frame: ErrorFrame): ErrorFrame => {
 // What one failure frame from the runner becomes here: held for a re-mint, or offered for a press.
 const failureHere = (
     deps: RemoteFailureDeps,
-    turn: RoutedTurn & { readonly conversationId: string },
+    turn: RoutedTurn,
     runnerId: string,
     frame: ErrorFrame,
     seen: { readonly sessionId: string | undefined; readonly answered: boolean },
@@ -109,7 +109,7 @@ const failureHere = (
 /** The runner's frames as this sandbox relays them, every failure decided here (see above). */
 export async function* remoteFailuresHere(
     deps: RemoteFailureDeps,
-    turn: RoutedTurn & { readonly conversationId: string },
+    turn: RoutedTurn,
     runnerId: string,
     frames: AsyncIterable<AgentEvent>,
 ): AsyncGenerator<AgentEvent> {

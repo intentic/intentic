@@ -6,6 +6,7 @@ import { defineSlice } from "../seams/slice.js";
 import { nodeTxtResolver } from "./identity/identity-domains.js";
 import { h2Pool } from "./h2-pool.js";
 import { createS2s, type S2s } from "./s2s-service.js";
+import { messageWakeOf } from "./messages/message-wake.js";
 import { fileMirrorStore } from "./files/mirror-store.js";
 import { type ContactMirrors, createContactMirrors } from "./files/mirrors.js";
 import { publicAddressOf } from "../env.config.js";
@@ -74,6 +75,7 @@ export const s2sSlice = defineSlice<S2sSlice>({
                     contactMirrors.reconcile();
                 },
                 warm: kept.warm,
+                wake: messageWakeOf(whole),
                 mirrorOf: contactMirrors.status,
             }),
         };

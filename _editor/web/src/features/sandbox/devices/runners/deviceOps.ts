@@ -4,14 +4,14 @@ import { runningShape } from "@intentic/ui/sandbox-resources";
 import { rollbackToPrompt, sandboxVerbPrompt, VERB_LABEL } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { computed, type ComputedRef, type Ref, ref } from "vue";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
-import { type Operation, useOperations } from "../../../../workbench/operations/operations";
+import { type MachineWork, type Operation, useOperations } from "../../../../workbench/operations/operations";
 import { batchPressed } from "../batch/deviceBatchRun";
 import { LIST, listKeyOf, opsScope, ROW } from "./deviceOpKeys";
 import { agentFallback, sandboxFallback, syncFallback } from "./deviceFallback";
 import { agentRefusal, type AgentRun, agentRunAsked, agentRunDoing, type LinksAsked } from "../../../../models/sandbox/devices/agentRun";
 import { type DeviceUpdateRun, foldUpdateLine, isStagedVerb, settleUpdateRun, startUpdateRun } from "./deviceUpdateStages";
-import { agentInFlight, agentRunOf, beginDeviceWork, dismissAgentRun, machineCalling, pressAgent, sandboxesWorking } from "../../../../models/sandbox/devices/deviceWork";
+import { agentInFlight, agentRunOf, dismissAgentRun, pressAgent } from "../../../../models/sandbox/devices/work/agentPress";
+import { machineCalling, sandboxesWorking } from "../../../../models/sandbox/devices/work/deviceWork";
 import { canSetShape, type ShapeIntent, shapeFlow, shapeSevers, tooOldToSave } from "../../../../models/sandbox/devices/shapeFlow";
 import {
     type BatchAction,
@@ -24,7 +24,7 @@ import {
     removableHere,
     rowRemoval,
 } from "../../../../models/sandbox/devices/deviceRows";
-import { type DeviceSandboxPayload, manageDeviceSandbox, revokeSyncDevice, runDeviceAgentFlow, runDeviceCommand } from "../../../../models/sandbox/devices/useDevices";
+import { type DeviceSandboxPayload, type FlowSink, manageDeviceSandbox, revokeSyncDevice, runDeviceAgentFlow, runDeviceCommand } from "../../../../models/sandbox/devices/useDevices";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { t } from "@intentic/ui/i18n";
 import { type OpOutcome, syncSaid, verdictSaid } from "./opSaid";
@@ -34,12 +34,11 @@ import { type OpOutcome, syncSaid, verdictSaid } from "./opSaid";
 // container verb on the same pairing would be two answers about the same ports. A machine with several
 // environments (Windows and the distros on it) is still one page and one lock: container verbs go through
 // whichever door is open, and the ops that belong to one environment's agent or enrollment name it.
-// Everything that runs is entered in the device-work ledger (deviceWork.ts) for as long as it runs, which is what the
-// board's cards, the hub's Devices row and the rail's tile turn for, and what holds the lock across a remount: the page
-// is gone the moment the reader goes back to the board, and the work is not. What the run says (its log, its stage
-// card, how far a batch got, its answer or its refusal) is the machine's too, kept in the operations ledger under the
-// machine's key, so the page the reader comes back to is still reading it. Only the questions (the dialogs) are the
-// page's own.
+// Everything that runs is a run of the operations ledger that says it works on this machine (`machines`), which is what
+// the board's cards, the hub's Devices row and the rail's tile turn for (deviceWork.ts), and what holds the lock across a
+// remount: the page is gone the moment the reader goes back to the board, and the work is not. What the run says (its
+// log, its stage card, how far a batch got, its answer or its refusal) is kept there too, under the machine's key, so the
+// page the reader comes back to is still reading it. Only the questions (the dialogs) are the page's own.
 
 // Which machine op each verb sends; only `resources` differs from its verb name (the kit's word for the
 // form vs. the machine's word for what Apply does).
@@ -172,7 +171,7 @@ const removalSettled = (containers: number, pairings: number): string[] => [
 const actPayload = (
     flow: { readonly payload: DeviceSandboxPayload } | undefined,
     to: string | undefined,
-    onLine: (line: string) => void,
+    onLine: FlowSink,
     severing: boolean,
 ): DeviceSandboxPayload => {
     const payload: DeviceSandboxPayload = { ...flow?.payload, onLine, severing };
@@ -182,18 +181,9 @@ const actPayload = (
     return payload;
 };
 
-/** The machine's mark for a verb that does something, and an inert end for one that only reads. */
-const markVerb = (machine: MachineRow, group: DeviceSandboxGroup, verb: SandboxVerb): (() => void) => {
-    const doing = verbWorking(verb, group.title);
-    if (doing === undefined) {
-        return (): void => {};
-    }
-    return beginDeviceWork({ machine: machine.key, sandboxes: [group.sandboxId], doing, what: doingOn(doing, machine.label) });
-};
-
-/** One mark over every row a run was asked for, said with and without the machine's name. */
-const markRun = (machine: MachineRow, groups: readonly DeviceSandboxGroup[], doing: string, what: string): (() => void) =>
-    beginDeviceWork({ machine: machine.key, sandboxes: groups.map((group) => group.sandboxId), doing, what });
+/** What a run over these rows does to the machine; undefined for a verb that only reads. */
+const workOn = (machine: MachineRow, groups: readonly DeviceSandboxGroup[], doing: string | undefined): MachineWork | undefined =>
+    doing === undefined ? undefined : { on: [machine.key], sandboxes: groups.map((group) => group.sandboxId), doing };
 
 /** The question a removal asks, over one row or several. */
 export interface RemovalPrompt {
@@ -344,7 +334,6 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
     // The sandbox serving this page, by its container slug on the machine: the daemon's own hostname, same
     // derivation the switcher and setup CLI use.
     const { daemonUrl } = useSandbox();
-    const sandbox = useSandboxScope();
     const ownSlug = computed(() => (daemonUrl.value === undefined ? undefined : new URL(daemonUrl.value).hostname.split(`.`)[0]));
 
     const switchKey = (environment: DeviceRow): string => `${environment.device.key}:switches`;
@@ -480,12 +469,14 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
         const settle = (ok: boolean) => (previous: DeviceProgress | undefined): DeviceProgress =>
             previous?.staged === undefined ? { ...previous } : { ...previous, staged: settleUpdateRun(previous.staged, ok, severing, Date.now()) };
         const label = machine().label;
+        const doing = verbWorking(verb, group.title);
         await ops.run(ROW(group), {
-            what: doingOn(verbWorking(verb, group.title) ?? VERB_LABEL[verb as Exclude<SandboxVerb, `logs`>] ?? verb, label),
+            what: doingOn(doing ?? VERB_LABEL[verb as Exclude<SandboxVerb, `logs`>] ?? verb, label),
             tag: verb,
             progress: staged === undefined ? {} : { staged },
             // A log tail is a read: its end is the pane, and nobody wants a receipt for one.
             quiet: verb === `logs`,
+            machines: workOn(machine(), [group], doing),
             failed: (error) => ({
                 key,
                 notice: noticeFrom(error, t(`sandbox.deviceOps.didntWorkOnDevice`)),
@@ -493,14 +484,15 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
             }),
             done: (answer) => answer?.message,
             task: async (report) => {
-                const endMark = markVerb(machine(), group, verb);
                 const payload = actPayload(
                     flow,
                     to,
-                    (line) => {
-                        report.line(line);
+                    (text, event) => {
+                        report.line(text);
                         report.progress((previous) =>
-                            previous?.staged === undefined ? { ...previous } : { ...previous, staged: foldUpdateLine(previous.staged, line, Date.now()) },
+                            previous?.staged === undefined
+                                ? { ...previous }
+                                : { ...previous, staged: foldUpdateLine(previous.staged, { text, event }, Date.now()) },
                         );
                     },
                     severing,
@@ -514,7 +506,6 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
                     report.progress(settle(false));
                     throw error;
                 } finally {
-                    endMark();
                     // Always, including after failure: a flow that stopped halfway still changed the machine, so the
                     // row must reflect what's there now.
                     if (verb !== `logs`) {
@@ -693,8 +684,8 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
             progress: { batch: { verb: `remove`, done: 0, total: groups.length } },
             failed: refusedAs(listKey, t(`sandbox.deviceOps.didntWorkOnDevice`)),
             done: (answer) => answer?.message,
+            machines: workOn(machine(), groups, removingWords),
             task: async (report) => {
-                const endMark = markRun(machine(), groups, removingWords, what);
                 let containers = 0;
                 let pairings = 0;
                 const refused: string[] = [];
@@ -711,7 +702,6 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
                         report.progress((previous) => ({ ...previous, batch: { verb: `remove`, done: index + 1, total: groups.length } }));
                     }
                 } finally {
-                    endMark();
                     // Always, including after a refusal: a run that stopped halfway still changed the machine.
                     refetch();
                 }
@@ -735,7 +725,7 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
         if (hostId === undefined || working.value || groups.length === 0) {
             return;
         }
-        await ops.run(LIST, batchPressed({ scope: sandbox, machine: machine(), hostId, verb, groups, refetch }));
+        await ops.run(LIST, batchPressed({ machine: machine(), hostId, verb, groups, refetch }));
     };
 
     // Remove asks with its own dialog (both halves, named per effect), Update asks because each sandbox goes offline
@@ -816,13 +806,8 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
             progress: { port: about?.port },
             failed: refusedAs(key, commandUnreached(command), fallback),
             done: (answer) => answer?.message,
+            machines: { on: [machine().key], sandboxes: sandboxId === undefined ? [] : [sandboxId], doing: syncWorking(command) },
             task: async () => {
-                const endMark = beginDeviceWork({
-                    machine: machine().key,
-                    sandboxes: sandboxId === undefined ? [] : [sandboxId],
-                    doing: syncWorking(command),
-                    what,
-                });
                 try {
                     const result = await runDeviceCommand(hostId, command, { sandboxId, ...about });
                     // A refusal names the switch to flip rather than throwing; an answer is the app's line over the machine's (opSaid.ts).
@@ -831,7 +816,6 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
                     }
                     return { key, ...syncSaid(command, result.message) };
                 } finally {
-                    endMark();
                     // Blocks on a fresh read rather than serving the pre-click list, since the daemon dropped its
                     // cached reading as the command ran.
                     refetch();
@@ -866,9 +850,8 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
         return op === `forget-unreachable` && links !== undefined ? { total: links.total, unreachable: links.unreachable } : undefined;
     };
 
-    // The run lives in the ledger rather than here: the call ending is not the answer (the agent coming back is), and
-    // the page that pressed is usually gone by the time it arrives. Each side the press moved waits for its own agent;
-    // the shell's watcher (watchDeviceReturns) reads the machine back and answers each wait as it does.
+    // The call ending is not the answer (the agent coming back is), and the page that pressed is usually gone by the time
+    // it arrives: the press is a run that waits for each side it moved (agentPress.ts).
     const runAgent = async (environment: DeviceRow, op: DeviceAgentOp): Promise<void> => {
         const hostId = environment.device.hostId;
         const moved = movedBy(environment, op);
@@ -876,7 +859,7 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
         if (hostId === undefined || working.value || moved.some((side) => agentInFlight(side.device.key) !== undefined)) {
             return;
         }
-        const press = pressAgent({
+        await pressAgent({
             machine: machine().key,
             what: doingOn(agentRunDoing(op), machine().label),
             op,
@@ -884,21 +867,18 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
             moved: moved.map((side) => side.device),
             waiting: agentRunAsked(op),
             links: linksAsked(environment, op),
-        });
-        try {
-            const { message } = await runDeviceAgentFlow(hostId, op, { onLine: press.line });
-            // Only the device's own sentence, and only if it managed to send one; no fallback text.
-            if (message !== undefined) {
-                press.answered(message);
-            }
-        } catch (error) {
+            // Only the device's own sentence, and only if it managed to send one; no fallback text. The version is the
+            // answer, so it is asked for as the call ends; the tab's own poll picks it up as the loop comes back.
+            call: async (onLine) => {
+                try {
+                    return (await runDeviceAgentFlow(hostId, op, { onLine })).message;
+                } finally {
+                    refetch();
+                }
+            },
             // A refusal, not a lost connection: the client only throws for a frame the device actually sent.
-            press.refused({ notice: noticeFrom(error, agentRefusal(op)), command: agentFallback(op) });
-        } finally {
-            press.ended();
-            // The version is the answer, so ask for it; the tab's own poll picks it up as the loop comes back.
-            refetch();
-        }
+            refused: (error) => ({ notice: noticeFrom(error, agentRefusal(op)), command: agentFallback(op) }),
+        });
     };
 
     // Drops the key from the sandbox rather than asking the device to clean up (Unpair does that): the only

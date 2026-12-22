@@ -132,7 +132,7 @@ const world = (): World => {
         draw: () => undefined,
         show: () => undefined,
         notify: () => undefined,
-        withdrawNotification: () => undefined,
+        settled: () => undefined,
         steer: async (conversationId, prompt) => {
             told.push({ conversationId, prompt });
             return true;

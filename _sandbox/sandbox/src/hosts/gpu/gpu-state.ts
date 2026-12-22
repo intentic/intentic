@@ -2,7 +2,9 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { writeFileAtomicSync } from "@intentic/base/fs";
-import type { GpuSettings, SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
+import type { SandboxSettings, ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
+import { opt } from "../../opt.js";
+import type { GpuPause } from "./gpu-pause.js";
 
 /* THE HOST GPU, ON REQUEST (2026-11-03). On a Windows PC a GPU sandbox's GPU is the owner's display GPU, shared through
    WSL: /dev/dxg, and the driver's user-mode libraries in /usr/lib/wsl/lib. The engine used to put those libraries on the
@@ -12,7 +14,7 @@ import type { GpuSettings, SandboxSettings } from "@intentic/sandbox-contract/sc
    `gpu-run` (bin/gpu-run), or every agent command does where the owner chose `gpu.shells: "all"`.
 
    gpu-run is a shell script, so what it must know from the daemon (GPU work paused after a GPU reset, the wall limit,
-   the shells mode) is a small `key=value` file this module writes at boot and on every settings write. */
+   the shells mode) is a small `key=value` file this module writes at boot and on every settings write, pause and resume. */
 
 // Where the WSL GPU driver libraries are mounted (the engine's CDI spec, and Docker Desktop's).
 export const WSL_GPU_LIBRARY_PATH = "/usr/lib/wsl/lib";
@@ -59,8 +61,11 @@ export const gpuHere = (exists: (path: string) => boolean = existsSync): boolean
 // One line per key; a value never carries a line break, so gpu-run's `read` takes each whole.
 const flat = (text: string): string => text.replaceAll(/[\r\n]+/gu, " ").trim();
 
-/** The state file's text, from the settings' `gpu` part. */
-export const gpuStateText = (gpu: GpuSettings): string =>
+// The settings' `gpu` part, with why GPU work is paused while it is.
+type GpuNow = ServedSettings["gpu"];
+
+/** The state file's text. */
+export const gpuStateText = (gpu: GpuNow): string =>
     [`shells=${gpu.shells}`, `paused=${flat(gpu.pausedFor ?? "")}`, ""].join("\n");
 
 // The shells mode as last read, for the prefix every agent command is built with (agent-terminals.ts), which is built
@@ -78,7 +83,7 @@ export const gpuShellsAll = (): boolean => shellsAll;
 export const gpuShellPrefix = (here: () => boolean = gpuHere): string => (shellsAll && here() ? `${GPU_RUN_BIN} --if-available -- ` : "");
 
 /** Writes the state file whole (a reader never sees half of one) and remembers the shells mode. Never throws. */
-export const writeGpuState = (gpu: GpuSettings, warn: (message: string) => void, path: string = gpuStateFile()): void => {
+export const writeGpuState = (gpu: GpuNow, warn: (message: string) => void, path: string = gpuStateFile()): void => {
     shellsAll = gpu.shells === "all";
     try {
         mkdirSync(dirname(path), { recursive: true });
@@ -93,14 +98,19 @@ export interface GpuSettingsSource {
     readonly onSet: (listener: () => void) => () => void;
 }
 
-/** Keeps the state file in step with the settings from now on: written once now, and again after every settings write. */
-export const keepGpuState = (settings: GpuSettingsSource, warn: (message: string) => void): (() => void) => {
+/** Keeps the state file in step from now on: written once now, and again after every settings write, pause and resume. */
+export const keepGpuState = (settings: GpuSettingsSource, pause: Pick<GpuPause, "reason" | "onSet">, warn: (message: string) => void): (() => void) => {
     const write = (): void => {
-        void settings.get().then(
-            (current) => writeGpuState(current.gpu, warn),
+        void Promise.all([settings.get(), pause.reason()]).then(
+            ([current, pausedFor]) => writeGpuState({ ...current.gpu, ...opt("pausedFor", pausedFor) }, warn),
             (error: Error) => warn(`gpu: settings could not be read for the GPU state: ${error.message}`),
         );
     };
     write();
-    return settings.onSet(write);
+    const stops = [settings.onSet(write), pause.onSet(write)];
+    return () => {
+        for (const stop of stops) {
+            stop();
+        }
+    };
 };

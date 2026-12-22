@@ -8,7 +8,7 @@ import { answerCovers, type ServiceFacts, usageEventGroups } from "@intentic/san
 import type { Services } from "../../../composition.js";
 import { recordProviderSuccess } from "../../providers/provider-health.js";
 import { opt } from "../../../opt.js";
-import type { TurnInput } from "../../../seams/turn-starter.js";
+import type { ConversationTurn } from "../../../seams/turn-starter.js";
 import type { FailureWrite } from "./classify-failure.js";
 import type { Attribution } from "./frame-decorators.js";
 import { accountFactsOf } from "../../../usage/serviceability/serviceability.js";
@@ -53,7 +53,7 @@ export const turnActivity =
     (
         deps: Pick<Services, "activity" | "agents" | "logger">,
         turn: {
-            readonly input: TurnInput;
+            readonly input: ConversationTurn;
             readonly provider: string;
             readonly turnId: string;
             readonly attribution: Attribution;
@@ -63,7 +63,7 @@ export const turnActivity =
     (event: TurnActivity): void => {
         const { input } = turn;
         // Read per row, not captured once: the title namer runs concurrently, mid-turn.
-        const title = input.conversationId === undefined ? undefined : deps.agents.entry(input.conversationId)?.social.title?.text;
+        const title = deps.agents.entry(input.conversationId)?.social.title?.text;
         void deps.activity
             .append({
                 provider: turn.provider,

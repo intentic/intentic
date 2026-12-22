@@ -2,8 +2,9 @@ import { getEventIteratorSchemaDetails, isContractProcedure } from "@orpc/contra
 import type { z } from "zod";
 import { RAW_JSON_ROUTES } from "./protocol/raw/raw-json-routes.js";
 import { RAW_ROUTE_LIST } from "./protocol/raw/raw-routes.js";
-import { type ContractRoute,contractRoutes,rawRouteFingerprintsOf,requestPathFor,routeForProcedure,routeNameForRequest,routePrintsOf,type RoutePrints,routeShapes,routeSurfaceOf,type RouteSurface,servedRoute } from "./protocol/routes.js";
+import { type ContractRoute,contractRoutes,rawRouteFingerprintsOf,requestPathFor,routeAddress,routeForProcedure,routeNameForRequest,routePrintsOf,type RoutePrints,routeShapes,routeSurfaceOf,type RouteSurface,servedRoute } from "./protocol/routes.js";
 import { accessProfilesContract } from "./contracts/access-profiles.contract.js";
+import { accountContract } from "./contracts/account.contract.js";
 import { accountsContract } from "./contracts/accounts.contract.js";
 import { activityContract } from "./contracts/activity.contract.js";
 import { agentContract } from "./contracts/agent.contract.js";
@@ -12,19 +13,28 @@ import { alertsContract } from "./contracts/alerts.contract.js";
 import { appStateContract } from "./contracts/app-state.contract.js";
 import { approvalsContract } from "./contracts/approvals.contract.js";
 import { areasContract } from "./contracts/areas.contract.js";
+import { arrivalsContract } from "./contracts/arrivals.contract.js";
 import { audioContract } from "./contracts/audio.contract.js";
 import { auditContract } from "./contracts/audit.contract.js";
 import { automationsContract } from "./contracts/automations.contract.js";
 import { basesContract } from "./contracts/bases.contract.js";
 import { bookmarksContract } from "./contracts/bookmarks.contract.js";
 import { browserContract } from "./contracts/browser.contract.js";
+import { bundlesContract } from "./contracts/bundles.contract.js";
 import { cameraContract } from "./contracts/camera.contract.js";
 import { capabilitiesContract } from "./contracts/capabilities.contract.js";
 import { ciContract } from "./contracts/ci.contract.js";
 import { complianceContract } from "./contracts/compliance.contract.js";
+import { contactsContract } from "./contracts/contacts.contract.js";
+import { controlTokensContract } from "./contracts/control-tokens.contract.js";
+import { definitionContract } from "./contracts/definition.contract.js";
+import { desktopSyncContract } from "./contracts/desktop-sync.contract.js";
 import { deviceBatchesContract } from "./contracts/device-batches.contract.js";
 import { diffContract } from "./contracts/diff.contract.js";
+import { directoryContract } from "./contracts/directory.contract.js";
 import { endpointsContract } from "./contracts/endpoints.contract.js";
+import { enginesContract } from "./contracts/engines.contract.js";
+import { environmentContract } from "./contracts/environment.contract.js";
 import { exitContract } from "./contracts/exit.contract.js";
 import { extensionsContract } from "./contracts/extensions.contract.js";
 import { forgeContract } from "./contracts/forge.contract.js";
@@ -32,8 +42,11 @@ import { gitContract } from "./contracts/git.contract.js";
 import { guardrailsContract } from "./contracts/guardrails.contract.js";
 import { historyContract } from "./contracts/history.contract.js";
 import { hubContract } from "./contracts/hub.contract.js";
+import { identityContract } from "./contracts/identity.contract.js";
 import { logsContract } from "./contracts/logs.contract.js";
 import { loopsContract } from "./contracts/loops.contract.js";
+import { membersContract } from "./contracts/members.contract.js";
+import { messagesContract } from "./contracts/messages.contract.js";
 import { nativeAppsContract } from "./contracts/native-apps.contract.js";
 import { needsContract } from "./contracts/needs.contract.js";
 import { netdiskContract } from "./contracts/netdisk.contract.js";
@@ -41,6 +54,8 @@ import { offloadContract } from "./contracts/offload.contract.js";
 import { orgContract } from "./contracts/org.contract.js";
 import { pagesContract } from "./contracts/pages.contract.js";
 import { panelsContract } from "./contracts/panels.contract.js";
+import { passkeysContract } from "./contracts/passkeys.contract.js";
+import { peersContract } from "./contracts/peers.contract.js";
 import { portsContract } from "./contracts/ports.contract.js";
 import { privacyContract } from "./contracts/privacy.contract.js";
 import { providersContract } from "./contracts/providers.contract.js";
@@ -60,7 +75,9 @@ import { sessionsContract } from "./contracts/sessions.contract.js";
 import { settingsContract } from "./contracts/settings.contract.js";
 import { shareContract } from "./contracts/share.contract.js";
 import { shareLinksContract } from "./contracts/share-links.contract.js";
+import { signInContract } from "./contracts/sign-in.contract.js";
 import { skillsContract } from "./contracts/skills.contract.js";
+import { speechContract } from "./contracts/speech.contract.js";
 import { stackGrantsContract } from "./contracts/stack-grants.contract.js";
 import { systemContract } from "./contracts/system.contract.js";
 import { translatorContract } from "./contracts/translator.contract.js";
@@ -77,6 +94,7 @@ export { HISTORY_ROOT, HOST_STATE_ROOT, STATE_DIR, WORKSPACE_ROOT } from "@inten
 // client. Mounted at the sandbox root, alongside plain Hono routes like /health and /workspace/raw.
 export const sandboxContract: {
     accessProfiles: typeof accessProfilesContract;
+    account: typeof accountContract;
     accounts: typeof accountsContract;
     activity: typeof activityContract;
     agent: typeof agentContract;
@@ -85,19 +103,28 @@ export const sandboxContract: {
     appState: typeof appStateContract;
     approvals: typeof approvalsContract;
     areas: typeof areasContract;
+    arrivals: typeof arrivalsContract;
     audio: typeof audioContract;
     audit: typeof auditContract;
     automations: typeof automationsContract;
     bases: typeof basesContract;
     bookmarks: typeof bookmarksContract;
     browser: typeof browserContract;
+    bundles: typeof bundlesContract;
     camera: typeof cameraContract;
     capabilities: typeof capabilitiesContract;
     ci: typeof ciContract;
     compliance: typeof complianceContract;
+    contacts: typeof contactsContract;
+    controlTokens: typeof controlTokensContract;
+    definition: typeof definitionContract;
+    desktopSync: typeof desktopSyncContract;
     deviceBatches: typeof deviceBatchesContract;
     diff: typeof diffContract;
+    directory: typeof directoryContract;
     endpoints: typeof endpointsContract;
+    engines: typeof enginesContract;
+    environment: typeof environmentContract;
     exit: typeof exitContract;
     extensions: typeof extensionsContract;
     forge: typeof forgeContract;
@@ -105,8 +132,11 @@ export const sandboxContract: {
     guardrails: typeof guardrailsContract;
     history: typeof historyContract;
     hub: typeof hubContract;
+    identity: typeof identityContract;
     logs: typeof logsContract;
     loops: typeof loopsContract;
+    members: typeof membersContract;
+    messages: typeof messagesContract;
     nativeApps: typeof nativeAppsContract;
     needs: typeof needsContract;
     netdisk: typeof netdiskContract;
@@ -114,6 +144,8 @@ export const sandboxContract: {
     org: typeof orgContract;
     pages: typeof pagesContract;
     panels: typeof panelsContract;
+    passkeys: typeof passkeysContract;
+    peers: typeof peersContract;
     ports: typeof portsContract;
     privacy: typeof privacyContract;
     providers: typeof providersContract;
@@ -133,7 +165,9 @@ export const sandboxContract: {
     settings: typeof settingsContract;
     share: typeof shareContract;
     shareLinks: typeof shareLinksContract;
+    signIn: typeof signInContract;
     skills: typeof skillsContract;
+    speech: typeof speechContract;
     stackGrants: typeof stackGrantsContract;
     system: typeof systemContract;
     translator: typeof translatorContract;
@@ -144,6 +178,7 @@ export const sandboxContract: {
     workspace: typeof workspaceContract;
 } = {
     accessProfiles: accessProfilesContract,
+    account: accountContract,
     accounts: accountsContract,
     activity: activityContract,
     agent: agentContract,
@@ -152,19 +187,28 @@ export const sandboxContract: {
     appState: appStateContract,
     approvals: approvalsContract,
     areas: areasContract,
+    arrivals: arrivalsContract,
     audio: audioContract,
     audit: auditContract,
     automations: automationsContract,
     bases: basesContract,
     bookmarks: bookmarksContract,
     browser: browserContract,
+    bundles: bundlesContract,
     camera: cameraContract,
     capabilities: capabilitiesContract,
     ci: ciContract,
     compliance: complianceContract,
+    contacts: contactsContract,
+    controlTokens: controlTokensContract,
+    definition: definitionContract,
+    desktopSync: desktopSyncContract,
     deviceBatches: deviceBatchesContract,
     diff: diffContract,
+    directory: directoryContract,
     endpoints: endpointsContract,
+    engines: enginesContract,
+    environment: environmentContract,
     exit: exitContract,
     extensions: extensionsContract,
     forge: forgeContract,
@@ -172,8 +216,11 @@ export const sandboxContract: {
     guardrails: guardrailsContract,
     history: historyContract,
     hub: hubContract,
+    identity: identityContract,
     logs: logsContract,
     loops: loopsContract,
+    members: membersContract,
+    messages: messagesContract,
     nativeApps: nativeAppsContract,
     needs: needsContract,
     netdisk: netdiskContract,
@@ -181,6 +228,8 @@ export const sandboxContract: {
     org: orgContract,
     pages: pagesContract,
     panels: panelsContract,
+    passkeys: passkeysContract,
+    peers: peersContract,
     ports: portsContract,
     privacy: privacyContract,
     providers: providersContract,
@@ -200,7 +249,9 @@ export const sandboxContract: {
     settings: settingsContract,
     share: shareContract,
     shareLinks: shareLinksContract,
+    signIn: signInContract,
     skills: skillsContract,
+    speech: speechContract,
     stackGrants: stackGrantsContract,
     system: systemContract,
     translator: translatorContract,
@@ -224,11 +275,16 @@ export const SANDBOX_ROUTE_NAMES: readonly string[] = SANDBOX_ROUTES.map((route)
 let fingerprints: Readonly<Record<string, string>> | undefined;
 export const sandboxRouteFingerprints = (): Readonly<Record<string, string>> => (fingerprints ??= routeShapes(sandboxContract));
 
-// The hand-written routes beside the procedures, advertised on their own field of the hello frame rather than mixed
-// into `routes`: a browser older than this build reads an unknown name in `routes` as evidence that IT is the stale
-// side, and every raw name arriving there at once would have had it say so on every connection. Absent, as from every
-// daemon before the field, means no evidence — the same "assume it answers" an unknown route surface gets.
+// The hand-written routes beside the procedures, each named by its address.
 export const RAW_ROUTE_NAMES: readonly string[] = RAW_ROUTE_LIST.map((route) => route.name);
+
+// Every address this build answers, `METHOD /path`, a procedure's as well as a hand-written route's: the hello's
+// `rawRoutes`. An address outlives the name a route goes by, so a hand-written route that became a procedure is still
+// found by an app or a phone that knows it by its address, and a procedure by an app whose daemon served that address by
+// hand. On a field of its own rather than mixed into `routes`: a browser older than this build reads an unknown name
+// there as evidence that IT is the stale side. Absent, as from every daemon before the field, means no evidence, the
+// same "assume it answers" an unknown route surface gets.
+export const ROUTE_ADDRESSES: readonly string[] = [...RAW_ROUTE_NAMES, ...SANDBOX_ROUTES.map(routeAddress)];
 
 // Each raw JSON route's shape, memoised like the procedures' for the same reason: the walk turns every schema into JSON
 // Schema, which is startup time a browser should only spend when it has a disagreement to explain. The routes that

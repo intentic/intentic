@@ -5,10 +5,10 @@ import { z } from "zod";
 import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { sdk } from "../../engines/claude-sdk.js";
+import { personOf } from "../person/person.js";
 import { pageTools, type PageToolsDeps } from "./page-tools.js";
 import { imageBlock, loadAttachments } from "../prompt/attachment-images.js";
 import { answerFiles, formatAnswers } from "../../sessions/vocabulary/question-answers.js";
-import { opt } from "../../opt.js";
 import { loadedTools, type ToolLoading } from "../../engines/tool-loading.js";
 
 // The `ui` server: `ask`, a question card the turn parks on until a person answers it, beside the page tools where the
@@ -68,18 +68,8 @@ export const askTool = (deps: AskToolDeps) =>
             // SAFETY: the schema above is AskQuestion's own shape, multiSelect defaulted; zod spells an absent preview
             // `string | undefined` where AskQuestion leaves it out.
             const questions = args.questions as AskQuestion[];
-            // Named with its conversation: dismissing this ends the turn immediately, not on a second request. The agent's
-            // own question, so night hours may answer it while the owner sleeps (agent/night).
-            const { id, wait } = deps.cards.create("question", { kind: "question", requestId: "", cancelled: true }, deps.conversationId, {
-                night: { questions },
-            });
             // The turn's latest write-up rides along, already in hand, since a question about it needs it.
-            const document = deps.document?.();
-            deps.push({ kind: "question", requestId: id, questions, ...opt("document", document) });
-            const { reply, resolved } = await wait(deps.signal);
-            // Picks belong in the frame log too, not just the tool result: a replayed transcript freezes the card with
-            // them.
-            deps.push(resolved);
+            const reply = await personOf(deps).ask({ questions, document: deps.document?.() }, deps);
             // Rebase happens before the model acts on the answer, announced to the transcript, not folded into what it
             // reads.
             await deps.answered?.(!reply.cancelled && reply.answers !== undefined);

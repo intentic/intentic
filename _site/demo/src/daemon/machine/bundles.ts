@@ -1,5 +1,5 @@
 import type { BundleExport } from "@intentic/sandbox-contract/schemas/environment";
-import type { RawJsonOutput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
+import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { refuse } from "@intentic/contract-serve";
 import { gzipSync, strToU8 } from "fflate";
 import { DEMO_SANDBOX_NAME } from "./definition";
@@ -54,7 +54,7 @@ export const bundleExports = (): BundleExport[] => {
 const stamp = (at: number): string => new Date(at).toISOString().replace(/[-:]/g, ``).replace(/\.\d+Z$/, `Z`);
 
 /** Starts an export, refused while another is packing as the daemon refuses a second one. */
-export const startBundle = (secrets: boolean): RawJsonOutput<`POST /bundles`> => {
+export const startBundle = (secrets: boolean): SandboxHandlerOutput<`bundles`, `start`> => {
     settle(Date.now());
     if (packing.size > 0) {
         return refuse(`an export is already being packed; wait for it to finish`, 409);
@@ -67,7 +67,7 @@ export const startBundle = (secrets: boolean): RawJsonOutput<`POST /bundles`> =>
 
 const known = (name: string): boolean => packing.has(name) || ready.some((entry) => entry.name === name);
 
-export const removeBundle = (name: string): RawJsonOutput<`DELETE /bundles`> => {
+export const removeBundle = (name: string): SandboxHandlerOutput<`bundles`, `remove`> => {
     if (!known(name)) {
         return refuse(`no export by that name`, 404);
     }
@@ -79,7 +79,7 @@ export const removeBundle = (name: string): RawJsonOutput<`DELETE /bundles`> => 
     return { ok: true };
 };
 
-export const bundleTicket = (name: string): RawJsonOutput<`POST /bundles/ticket`> => {
+export const bundleTicket = (name: string): SandboxHandlerOutput<`bundles`, `ticket`> => {
     settle(Date.now());
     if (!ready.some((entry) => entry.name === name)) {
         return refuse(`that export is not ready to download`, 404);

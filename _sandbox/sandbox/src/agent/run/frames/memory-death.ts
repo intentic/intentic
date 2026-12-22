@@ -1,6 +1,6 @@
 import { breakArmed, MEMORY_KILL_RERUNS } from "@intentic/sandbox-contract/schemas/turn-break";
 import { opt } from "../../../opt.js";
-import type { RoutedTurn } from "../../../seams/turn-starter.js";
+import type { RoutedTurn, TurnInput } from "../../../seams/turn-starter.js";
 import { killSentence } from "../../../system/resources/memory-kill-words.js";
 import type { MemoryKill } from "../../../system/resources/memory-records.js";
 import { type KillCause, runtimeKilled } from "../../subagents/child-death.js";
@@ -33,7 +33,7 @@ export interface MemoryDeath {
 // What the failure frame knew of the turn that died, and the stopped hold it would make of it.
 interface Dying {
     readonly conversationId: string;
-    readonly turn: RoutedTurn;
+    readonly turn: RoutedTurn<TurnInput>;
     readonly now: number;
     readonly contextTokens: number | undefined;
     readonly base: HeldOf<"stopped">;

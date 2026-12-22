@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withoutDefaults } from "../documents/choices.js";
 import { at, drop, dropAll, fold, isJsonObject, type JsonObject, mapValue, rename, retype, transform } from "../documents/conversions.js";
 import { type ModelRole, ROLES_BEFORE_CONTRIBUTIONS } from "../models/model-roles.js";
 import { setupsFromRoleLists } from "../models/model-setups.js";
@@ -203,6 +204,69 @@ const daysKept = <const From extends string, const Into extends string>(from: Fr
         },
     });
 
+// SETTINGS HOLD ONLY WHAT WAS CHOSEN (2026-12-21). Until then every save wrote every setting, so a file named the default
+// of the day whether the owner chose it or never went near it, and a default could change only by retiring its key. A file
+// such a save wrote is told by naming settings that have been there from the start and that nobody names to leave empty;
+// what it holds at the default those builds shared is dropped, and reads as the default from then on. It runs on every
+// read, so a file an older build rewrote after a rollback, or one a bundle brought, comes through the same way.
+//
+// The defaults are those builds' own, frozen: a default changed later must not be compared with here, or a file written
+// before it would keep the old one as if it had been chosen. `workspaceMap` is left out, the one key a stored default is
+// told apart from no choice by: settings.json reads it as off where the file does not name it (settings-store.ts), so a
+// stored `true` is kept.
+const WHOLE_SAVES_NAMED = ["systemPrompt", "outputCleaners", "changelogRepos", "actionRules"] as const;
+const WHOLE_SAVES_DEFAULTS: JsonObject = {
+    mode: "hands-on",
+    timezone: "",
+    skills: ["lsp", "fileq"],
+    roleRouting: true,
+    chatPages: true,
+    documentSearch: true,
+    sleepWhenUnused: true,
+    systemPromptMode: "intentic",
+    systemPrompt: "",
+    outputCleaners: "",
+    modelSetups: [],
+    autoModelGuidance: "",
+    changelogRepos: [],
+    agentRetentionDays: 3,
+    heldCheckoutDays: 7,
+    commitAttribution: "trailer",
+    turnBreaks: {},
+    memoryPolicy: "resend",
+    memoryKillPolicy: "resume",
+    limitHandoff: "suggested",
+    followOrigin: true,
+    backupDestination: "branch",
+    offload: { commands: {}, sessions: "suggest" },
+    contextContinues: 0,
+    continueWhenNeedMet: true,
+    autoResumeOnRestart: true,
+    nightHours: { daily: true, from: "23:00", to: "07:00", questions: "decide" },
+    adoptedChecks: {},
+    rules: [],
+    automationFailureLimit: 0,
+    gpu: { shells: "on-request" },
+    audio: { engine: "auto", diarize: false },
+    voice: { replies: true, interrupt: false, speed: 1, voices: {}, wake: { word: "Leon" } },
+    retention: { transcriptDays: 0, restorePointKeepDays: 30, privacyVaultDays: 0, cacheKeepDays: 30, rawOutputKeepDays: 14 },
+    audit: { retentionDays: 365, recordReads: false, forwardUrl: "", forwardSecret: "" },
+    productAnalytics: true,
+    searchEngine: "brave",
+    recordAgentBrowsing: false,
+    aiNotice: { show: false, text: "" },
+    admission: { schedule: "allow", event: "allow", listener: "allow", workspace: "allow", workflow: "allow" },
+    actionRules: {},
+    contacts: { agentMayAccept: false },
+};
+const chosenOnly = (settings: JsonObject): JsonObject => withoutDefaults(settings, WHOLE_SAVES_DEFAULTS);
+const wholeSavesPruned = transform(
+    "drops the settings a whole save wrote at their default",
+    (settings): settings is JsonObject =>
+        WHOLE_SAVES_NAMED.every((key) => Object.hasOwn(settings, key)) && Object.keys(chosenOnly(settings)).length < Object.keys(settings).length,
+    chosenOnly,
+);
+
 export const SETTINGS_HISTORY = [
     // Every setting a release since 2026-08-10 had and this one does not (read off the contract lock's history):
     // retired, so passthrough stops carrying them, a definition naming one still applies, and no later setting may
@@ -341,4 +405,8 @@ export const SETTINGS_HISTORY = [
     at("nightHours", nightHoursDaily),
     at("retention", daysKept("cacheDays", "cacheKeepDays", CACHE_KEEP_DAYS_DEFAULT)),
     at("retention", daysKept("rawOutputDays", "rawOutputKeepDays", RAW_OUTPUT_KEEP_DAYS_DEFAULT)),
+    // A GPU pause is what the sandbox found, not what the owner chose (2026-12-21): kept on the history volume since
+    // (the daemon's hosts/gpu/gpu-pause.ts, whose boot step takes one still written here).
+    at("gpu", drop("pausedFor")),
+    wholeSavesPruned,
 ] as const;

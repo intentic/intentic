@@ -18,7 +18,12 @@ flowchart LR
   start. A browser is reused only when the endpoint on that port answers with that very target (`ownEndpoint`);
   whatever else answers on a debugging port, 9222 included, may be somebody's own Chrome and is never adopted. Edge
   ranks below any Chromium browser someone installed by choice (`pickBrowser`).
-- A snapshot (`SNAPSHOT_SCRIPT`) lists visible interactive elements as refs `e0`, `e1`, … A ref lives until the next
+- What runs inside the page ([`src/in-page/`](src/in-page): the snapshot's walk, click, select, and filling a field) is
+  one set of functions for this driver and the browser extension ([webext](../webext)). The extension injects them with
+  `executeScript`; this driver sends their source text through `Runtime.evaluate`, so each stands alone, its helpers
+  inside it. (2026-12-21: each had its own copy, and this one still returned a password field's value in a snapshot, and
+  set a field in a way React and rich editors do not hear.)
+- A snapshot lists visible interactive elements as refs `e0`, `e1`, … A ref lives until the next
   snapshot, and a stale one fails with a message instead of clicking whatever sits there now. Every action takes a
   `target`, as the sandbox's browser tools do: a ref, or a CSS selector that matches exactly one element
   ([`src/actions.ts`](src/actions.ts)).
@@ -47,14 +52,14 @@ flowchart LR
   `--disable-backgrounding-occluded-windows` and `--disable-renderer-backgrounding`, so a window behind the owner's
   own keeps drawing; no flag touches the GPU.
 - The `./page` entry point has no DOM or Node imports, so the [browser extension](../webext) renders pages with
-  the same `renderPage`. An element may carry a `size` ("1672×941"), which the extension sets on the pictures and videos
-  it lists so its `save_media` has a ref to aim at; this package's own snapshot lists none.
+  the same `renderPage`. An element may carry a `size` ("1672×941"), set on the pictures and videos listed, so the
+  extension's `save_media` has a ref to aim at.
 
 ## Key files
 
 - [src/index.ts](src/index.ts) — `browser()`: every page action, over the one tab and session of [src/tab.ts](src/tab.ts).
 - [src/launch.ts](src/launch.ts) — which binary to start, its flags, its profile directory and how its endpoint is recognised.
-- [src/snapshot.ts](src/snapshot.ts) — the in-page script that numbers the elements.
+- [src/in-page/](src/in-page) — what runs inside the page, here and in the extension: numbering the elements, click, select, fill.
 - [src/page.ts](src/page.ts) — `PageState`, `renderPage` and ref parsing, shared with the extension.
 - [src/cdp.ts](src/cdp.ts) — the DevTools protocol subset: find tabs, attach, send, hear events.
 - [src/measure.ts](src/measure.ts) — screenshots from the GPU's surface, scripts with deadlines, frame timing.

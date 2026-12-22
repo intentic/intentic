@@ -1,4 +1,4 @@
-import { readDesktopEntry } from "../../desktop/desktop-entries.js";
+import { readDesktopEntry } from "@intentic/desktop-automation/desktop-entries";
 import { appImageEntry, appImageEntryPath, slugOf } from "./appimage.js";
 import { appImageFolderOf } from "./installed.js";
 

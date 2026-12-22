@@ -15,7 +15,7 @@ import { hostUrl, identityFetcher } from "../s2s-wiring.js";
 import { createListing } from "./directory-listing.js";
 import type { DirectoryPlatform, ListedPlatform } from "./directory-platform.js";
 import { createDirectorySearch } from "./directory-search.js";
-import { directoryRoutesOf } from "./directory.routes.js";
+import { createDirectoryRoutes, s2sDirectoryRawRoutes } from "./directory.routes.js";
 import type { S2sDirectory } from "./directory-slice.js";
 import { createListedOn } from "./listed-on.js";
 
@@ -55,25 +55,18 @@ interface Built {
 // A daemon serving the directory's routes over a directory built once it exists (its identity and contacts are its own).
 const listedDaemon = async (name: string, roster: Readonly<Record<string, Caller>>, platform: DirectoryPlatform | undefined): Promise<S2sDaemon> => {
     const built: Built = {};
+    const services = {
+        get s2sDirectory(): S2sDirectory {
+            if (built.directory === undefined) {
+                throw new Error(`${name}'s directory is not built yet`);
+            }
+            return built.directory;
+        },
+    };
     const made = await s2sDaemon(name, {
         roster,
-        routes: () => {
-            const need = (): S2sDirectory => {
-                if (built.directory === undefined) {
-                    throw new Error(`${name}'s directory is not built yet`);
-                }
-                return built.directory;
-            };
-            return {
-                "GET /s2s/card": async (c) => directoryRoutesOf(need(), askersOf(roster))["GET /s2s/card"](c),
-                "GET /s2s/me/listing": async (c) => directoryRoutesOf(need(), askersOf(roster))["GET /s2s/me/listing"](c),
-                "PUT /s2s/me/listing": async (c) => directoryRoutesOf(need(), askersOf(roster))["PUT /s2s/me/listing"](c),
-                "GET /s2s/directory": async (c) => directoryRoutesOf(need(), askersOf(roster))["GET /s2s/directory"](c),
-                "GET /s2s/me/listing/platforms": async (c) => directoryRoutesOf(need(), askersOf(roster))["GET /s2s/me/listing/platforms"](c),
-                "POST /s2s/me/listing/platforms": async (c) => directoryRoutesOf(need(), askersOf(roster))["POST /s2s/me/listing/platforms"](c),
-                "DELETE /s2s/me/listing/platforms/{host}": async (c) => directoryRoutesOf(need(), askersOf(roster))["DELETE /s2s/me/listing/platforms/{host}"](c),
-            };
-        },
+        routes: () => s2sDirectoryRawRoutes(services),
+        procedures: () => ({ directory: createDirectoryRoutes(services, askersOf(roster)) }),
     });
     open.push(made);
     const search = createDirectorySearch({
@@ -175,7 +168,7 @@ test("a search on a daemon with no platform says there is no directory", async (
     const lone = await listedDaemon("lone", { [OWNER_A]: { email: OWNER_A, tier: "owner" } }, undefined);
     expect(await lone.http(OWNER_A, "GET", "/s2s/directory")).toEqual({
         status: 503,
-        body: { error: "this sandbox has no platform, so no directory to search" },
+        body: expect.objectContaining({ message: "this sandbox has no platform, so no directory to search" }),
     });
 });
 
@@ -184,7 +177,7 @@ test("a consent names the signed-in person's account, never the body's; the home
     expect((await ann.http(OWNER_A, "POST", "/s2s/me/listing/platforms", { platform: `${OTHER}/api` })).status).toBe(400);
     expect(await ann.http(OWNER_A, "POST", "/s2s/me/listing/platforms", { platform: HOME })).toEqual({
         status: 409,
-        body: { error: "api.home.example is this sandbox's home platform, which lists it through its own connect token: no consent is needed there" },
+        body: expect.objectContaining({ message: "api.home.example is this sandbox's home platform, which lists it through its own connect token: no consent is needed there" }),
     });
     expect((await ann.http(undefined, "POST", "/s2s/me/listing/platforms", { platform: OTHER })).status).toBe(403);
 

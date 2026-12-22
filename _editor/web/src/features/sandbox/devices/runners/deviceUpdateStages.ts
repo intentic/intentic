@@ -1,13 +1,14 @@
+import { eventOf, type IcEvent, type IcLine, sentenceOf, type UpdateStage } from "@intentic/sandbox-run/ic-events";
 import { type ProgressStep, stepStart, stepWeight } from "../../../../components/progress/stagedSteps";
 import { t } from "@intentic/ui/i18n";
 
-// WHAT AN UPDATE OR A ROLLBACK IS DOING, READ OFF THE LINES `ic` STREAMS. Unlike the checkout rebuild's log tail, a
+// WHAT AN UPDATE OR A ROLLBACK IS DOING, READ OFF WHAT `ic` STREAMS. Unlike the checkout rebuild's log tail, a
 // device op's stream arrives whole and in order, one line at a time, so this is a fold: each line moves the run on,
-// and the moment a step's first line lands is the moment that step began. Every step is recognised by what `ic` itself
-// prints (recreate.rs, preflight.rs, backup.rs) and by docker's own pull output, which `ic` passes through verbatim.
+// and the moment a step's first line lands is the moment that step began. ic names the step a line is about (its
+// `stage` events); one from before them is read by the words its sentences open with.
 
 /** The three things `ic sandbox update` does, in the order it does them. A rollback skips the first. */
-export type DeviceUpdateStage = "download" | "check" | "swap";
+export type DeviceUpdateStage = UpdateStage;
 
 /** The two verbs drawn as steps: the ones that recreate a sandbox onto another image and take minutes doing it. */
 export type StagedVerb = "update" | "rollback";
@@ -38,20 +39,9 @@ export const isStagedVerb = (verb: string): verb is StagedVerb => verb === `upda
 
 const RANK: Record<DeviceUpdateStage, number> = { download: 0, check: 1, swap: 2 };
 
-// `ic` narrates under one prefix; a line indented under it continues the sentence above and says nothing new.
-const NARRATION = /^intentic: (?! )(.*)$/;
-// Docker's non-interactive pull: one line per layer per state, each opening with the layer's short id.
-const LAYER_LINE = /^([0-9a-f]{12}): (.+)$/;
-const LAYER_DONE = /^(Pull complete|Already exists)$/;
-// The lines docker prints for every layer up front, before any of them moves: until one says something else, the
-// list is still being announced, and a count over it would leap ahead on the first layer that already exists.
-const LAYER_ANNOUNCED = /^(Pulling fs layer|Already exists|Waiting)$/;
-// The pull's own frame around the layers, which says which step this is even when no layer had to move.
-const PULL_FRAME = /^(\S+: Pulling from |Digest: sha256:|Status: )/;
-// BuildKit's step lines, from an approved environment overlay rebuilt onto the new base.
-const BUILD_LINE = /^#\d+(?:\s|$)/;
-
-// Each of `ic`'s own sentences that marks a step, by the words it opens with.
+// AN ic THAT SENDS NO EVENTS (before 2026-12-21, on a machine that has not updated yet), told by its sentences. Nothing is
+// added here for a new one: ic says its own stage.
+// Each sentence that marks a step, by the words it opens with.
 const MARKS: readonly (readonly [RegExp, DeviceUpdateStage])[] = [
     [
         /^(pulling |using the update prepared earlier|the prepared update no longer fits|.* has moved since the update was downloaded|building .* (from the approved overlay|the overlay's tooling)|using .*, the environment build|no approved environment recipe)/,
@@ -110,15 +100,11 @@ export const startUpdateRun = (verb: StagedVerb, at: number): DeviceUpdateRun =>
 };
 
 /** The step a line is evidence of, or undefined for one that says nothing about where the run is. */
-const stageOfLine = (line: string): DeviceUpdateStage | undefined => {
-    const narrated = NARRATION.exec(line);
-    if (narrated !== null) {
-        return MARKS.find(([pattern]) => pattern.test(narrated[1]!))?.[1];
+const stageOf = (line: IcLine, event: IcEvent | undefined, sentence: string | undefined): DeviceUpdateStage | undefined => {
+    if (event?.event === `stage`) {
+        return event.stage;
     }
-    if (LAYER_LINE.test(line) || PULL_FRAME.test(line) || BUILD_LINE.test(line)) {
-        return `download`;
-    }
-    return undefined;
+    return line.event !== undefined || sentence === undefined ? undefined : MARKS.find(([pattern]) => pattern.test(sentence))?.[1];
 };
 
 const pulled = (layers: Readonly<Record<string, boolean>>): { done: number; total: number } => {
@@ -133,35 +119,45 @@ const fractionOf = (run: Pick<DeviceUpdateRun, `verb` | `stage` | `layers` | `mo
     return Math.min(1, stepStart(steps, run.stage) + stepWeight(steps, run.stage) * within);
 };
 
+/** Whether a line ends the run, whatever the stream does next. */
+const ends = (line: IcLine, event: IcEvent | undefined, sentence: string | undefined): boolean =>
+    line.event === undefined ? sentence !== undefined && FINISHED.test(sentence) : event?.event === `result`;
+
+/** The pull after one more of docker's lines about a layer of it. */
+const foldLayer = (
+    { layers, moving }: DeviceUpdateRun,
+    { id, share }: { readonly id: string; readonly share: number },
+): Pick<DeviceUpdateRun, `layers` | `moving`> => ({
+    layers: { ...layers, [id]: layers[id] === true || share === 1 },
+    // Docker first says a line for every layer (to fetch, or already here), before any of them moves: until one says
+    // more, the list is still being announced, and a count over it would leap ahead on the first layer already here.
+    moving: moving || (share > 0 && (share < 1 || layers[id] !== undefined)),
+});
+
 /** One more line from the machine: where it moves the run, and what the running step says now. */
-export const foldUpdateLine = (run: DeviceUpdateRun, line: string, at: number): DeviceUpdateRun => {
+export const foldUpdateLine = (run: DeviceUpdateRun, line: IcLine, at: number): DeviceUpdateRun => {
     const steps = stagedSteps(run.verb);
-    const lines = [...run.lines, line];
-    const found = stageOfLine(line);
+    const lines = [...run.lines, line.text];
+    const event = eventOf(line);
+    const sentence = sentenceOf(event);
+    const found = stageOf(line, event, sentence);
     // A step this verb does not have (a rollback that has to pull its image back) counts as its first.
     const stage = found === undefined ? undefined : steps.some((each) => each.key === found) ? found : steps[0]!.key;
     // A lower step after a higher one is the swap's own docker work or a health line, never the run going back.
     const advances = stage !== undefined && RANK[stage] > RANK[run.stage];
     const current = advances ? stage : run.stage;
-    const narrated = NARRATION.exec(line)?.[1]?.trim();
     // Any of `ic`'s own sentences about the running step is its latest word, recognised or not ("another ic run is
     // working on it — waiting…"); one about an earlier step is not, and a step just begun has said nothing yet.
-    const fresh = narrated !== undefined && narrated !== `` && (stage === undefined || stage === current);
-    const said = fresh ? narrated : advances ? undefined : run.said;
-    const layer = LAYER_LINE.exec(line);
-    const layers =
-        layer === null || current !== `download`
-            ? run.layers
-            : { ...run.layers, [layer[1]!]: run.layers[layer[1]!] === true || LAYER_DONE.test(layer[2]!.trim()) };
+    const fresh = sentence !== undefined && (stage === undefined || stage === current);
+    const said = fresh ? sentence : advances ? undefined : run.said;
     const next = {
         ...run,
+        ...(event?.event === `layer` && current === `download` ? foldLayer(run, event) : {}),
         lines,
         stage: current,
         stageAt: advances && run.stageAt[current] === undefined ? { ...run.stageAt, [current]: at } : run.stageAt,
         said,
-        layers,
-        moving: run.moving || (layer !== null && current === `download` && !LAYER_ANNOUNCED.test(layer[2]!.trim())),
-        finished: run.finished || (narrated !== undefined && FINISHED.test(narrated)),
+        finished: run.finished || ends(line, event, sentence),
     };
     return { ...next, fraction: Math.max(run.fraction, fractionOf(next)) };
 };

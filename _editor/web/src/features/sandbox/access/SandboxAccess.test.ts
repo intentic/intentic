@@ -26,28 +26,32 @@ type StandingConversation = StandingGrants["conversations"][number];
 
 // Import chain touches the API client and a media query (UI barrel's useDevice) at module eval; hence jsdom.
 
-// What the daemon answers a read nobody in the test cares about: the empty version of each answer the tab parses with the
-// route's own schema, so an unanswered read is a quiet section and not a refusal of its shape.
-const quiet = (path: unknown) => {
-    switch (path) {
-        case `/system/passkeys`:
+// What the daemon answers a call nobody in the test cares about: the empty version of each answer, so an unanswered read
+// is a quiet section.
+const quiet = (procedure: string) => {
+    switch (procedure) {
+        case `passkeys.list`:
             return { passkeys: [], required: false };
-        case `/system/control/tokens`:
+        case `controlTokens.list`:
             return { tokens: [] };
-        case `/system/sessions/revoke`:
+        case `signIn.revokeSessions`:
             return { ok: true };
-        case `/system/runners`:
+        case `peers.runners`:
             return { runners: [] };
-        case `/system/links`:
-            return { links: [] };
         default:
             return { members: [] };
     }
 };
-const sandboxJson = jest.fn(async (...args: unknown[]): Promise<unknown> => quiet(args[0]));
-jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (...args: unknown[]) => sandboxJson(...(args as [])) }));
+// The calls the tab's own sections make, answered by the procedure's name.
+const rpc = jest.fn(async (procedure: string, _input?: unknown): Promise<unknown> => quiet(procedure));
+const asked =
+    (procedure: string) =>
+    async (input?: unknown): Promise<never> =>
+        // SAFETY: a test answers each procedure as its contract would; the fake is typed by the client either way.
+        (await rpc(procedure, input)) as never;
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: async () => ({ links: [] }) }));
 // The door inventory's reads (automations, workflows, CI, devices) fail unless a test answers them, so a door counts as
-// unknown by default; runners ride sandboxJson, whose default answer does not parse as a runner list.
+// unknown by default.
 const unread = async (): Promise<never> => {
     throw new Error(`not answered in this test`);
 };
@@ -91,6 +95,18 @@ const connected = {
 };
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
     sandboxRpc: fakeSandboxRpc({
+        members: {
+            list: asked(`members.list`),
+            grant: asked(`members.grant`),
+            revoke: asked(`members.revoke`),
+            self: asked(`members.self`),
+            requests: asked(`members.requests`),
+            dismissRequest: asked(`members.dismissRequest`),
+        },
+        passkeys: { list: asked(`passkeys.list`) },
+        controlTokens: { list: asked(`controlTokens.list`), mint: asked(`controlTokens.mint`) },
+        signIn: { revokeSessions: asked(`signIn.revokeSessions`) },
+        peers: { runners: asked(`peers.runners`) },
         accessProfiles: { list: async () => ({ profiles: profileList.value }), save: (profile: unknown) => saveProfile(profile) },
         services: {
             list: async () => ({ services: serviceList.value }),
@@ -317,8 +333,8 @@ const settle = async (): Promise<void> => {
 const daemonMembers = jest.fn((): unknown[] => []);
 
 afterEach(() => {
-    sandboxJson.mockReset();
-    sandboxJson.mockImplementation(async (...args: unknown[]) => quiet(args[0]));
+    rpc.mockReset();
+    rpc.mockImplementation(async (procedure) => quiet(procedure));
     queryClient.clear();
     for (const read of Object.values(doorReads)) {
         read.mockReset();
@@ -348,7 +364,7 @@ afterEach(() => {
 });
 
 it(`blames the sandbox only when the sandbox is what failed`, async () => {
-    sandboxJson.mockRejectedValue(new Error(`Request failed (500).`));
+    rpc.mockRejectedValue(new Error(`Request failed (500).`));
     mount();
     await addPerson(`guest@example.com`);
 
@@ -446,7 +462,7 @@ it(`arms sign-out-everywhere before firing it, and says who it hits`, async () =
 
     buttonLabelled(`Sign out all browsers`)?.click();
     await nextTick();
-    expect((sandboxJson.mock.calls as unknown[][]).some(([, init]) => (init as { method?: string } | undefined)?.method === `POST`)).toBe(false);
+    expect(rpc.mock.calls.some(([procedure]) => procedure === `signIn.revokeSessions`)).toBe(false);
     expect(shown()).toContain(`has to sign in again`);
 
     buttonLabelled(`Cancel`)?.click();
@@ -465,23 +481,23 @@ it(`revokes only on the confirming click, then reports it`, async () => {
     confirm?.click();
     await settle();
 
-    expect(sandboxJson).toHaveBeenCalledWith(`/system/sessions/revoke`, { method: `POST` });
+    expect(rpc.mock.calls.some(([procedure]) => procedure === `signIn.revokeSessions`)).toBe(true);
     expect(shown()).toContain(`Every browser has been signed out`);
 });
 
 it(`mints an API token as the owner and shows it once with its snippet`, async () => {
-    sandboxJson.mockImplementation(async (path: unknown, init?: unknown) => {
-        if (path === `/system/control/tokens` && (init as { method?: string } | undefined)?.method === `POST`) {
+    rpc.mockImplementation(async (procedure) => {
+        if (procedure === `controlTokens.mint`) {
             return { id: `ct-1`, token: `ict_shown-once` };
         }
-        if (path === `/system/control/tokens`) {
+        if (procedure === `controlTokens.list`) {
             return {
                 tokens: [
                     { id: `ct-1`, label: `nightly CI`, scope: `read`, createdAt: Date.parse(`2026-09-01T00:00:00Z`), createdBy: `owner@example.com` },
                 ],
             };
         }
-        return quiet(path);
+        return quiet(procedure);
     });
     mount();
     await openPart(`Programs`);
@@ -496,13 +512,11 @@ it(`mints an API token as the owner and shows it once with its snippet`, async (
     buttonLabelled(`Mint token`)?.click();
     await waitFor(() => expect(shown()).toContain(`ict_shown-once`));
     expect(shown()).toContain(`Shown once`);
-    const mintCall = (sandboxJson.mock.calls as unknown[][]).find(
-        ([path, init]) => path === `/system/control/tokens` && (init as { method?: string } | undefined)?.method === `POST`,
-    );
+    const mintCall = rpc.mock.calls.find(([procedure]) => procedure === `controlTokens.mint`);
     if (mintCall === undefined) {
         throw new Error(`no mint request reached the sandbox`);
     }
-    const body = JSON.parse((mintCall[1] as { body: string }).body) as { scope: string; expiresAt?: number };
+    const body = mintCall[1] as { scope: string; expiresAt?: number };
     expect(body.scope).toBe(`read`);
     expect(body.expiresAt).toBeGreaterThan(Date.now());
     // Minted, the form gives way to the value it made, and New token is offered again.
@@ -522,19 +536,15 @@ it(`says what a token is for when there is none, rather than drawing an empty ca
     expect(buttonLabelled(`Mint token`)).toBeUndefined();
 });
 
-// The daemon's POST /members bodies, in order.
-const grantsSent = (): unknown[] =>
-    // SAFETY: sandboxJson is called as (path, init) by sandboxRaw, and a POST's init carries its JSON body as a string.
-    (sandboxJson.mock.calls as unknown[][])
-        .filter(([path, init]) => path === `/members` && (init as { method?: string } | undefined)?.method === `POST`)
-        .map(([, init]) => JSON.parse((init as { body: string }).body) as unknown);
+// The grants the daemon was sent, in order.
+const grantsSent = (): unknown[] => rpc.mock.calls.filter(([procedure]) => procedure === `members.grant`).map(([, grant]) => grant);
 
 const accepted = (tier: string) => ({ email: `guest@example.com`, tier, status: `accepted`, invitedAt: `2026-08-18T00:00:00.000Z` });
 // A member the platform and the daemon both know, the daemon answering whatever `daemonMembers` holds.
 const withMember = (tier: string, row: Record<string, unknown> = {}): void => {
     list.mockResolvedValue({ members: [accepted(tier)] });
     daemonMembers.mockReturnValue([{ email: `guest@example.com`, tier, ...row }]);
-    sandboxJson.mockImplementation(async (path: unknown) => (path === `/members` ? { members: daemonMembers() } : quiet(path)));
+    rpc.mockImplementation(async (procedure) => (procedure === `members.list` || procedure === `members.grant` ? { members: daemonMembers() } : quiet(procedure)));
 };
 
 /* ADDING A PERSON: an address alone, and they start able to see and nothing more. */
@@ -775,11 +785,11 @@ it(`tells the owner up front when no role starts in a folder to chat with`, asyn
 // row holds and widen what the person gets; the tab says so and opens nobody to rewrite.
 it(`opens nobody while it cannot read what each person may do`, async () => {
     list.mockResolvedValue({ members: [accepted(`collaborator`)] });
-    sandboxJson.mockImplementation(async (path: unknown, init?: unknown) => {
-        if (path === `/members` && init === undefined) {
+    rpc.mockImplementation(async (procedure) => {
+        if (procedure === `members.list`) {
             throw new Error(`Request failed (503).`);
         }
-        return quiet(path);
+        return quiet(procedure);
     });
     mount();
     await settle();
@@ -848,7 +858,7 @@ it(`leaves out the other ways in when no door is in use`, async () => {
     doorReads.workflows.mockResolvedValue({ workflows: [] });
     doorReads.ci.mockResolvedValue({ repos: [], runs: [] });
     doorReads.devices.mockResolvedValue({ devices: [] });
-    sandboxJson.mockImplementation(async (path: unknown) => quiet(path));
+    rpc.mockImplementation(async (procedure) => quiet(procedure));
     mount();
     await openPart(`Programs`);
     await settle();
@@ -863,7 +873,7 @@ it(`lists only the doors in use, with paired machines counted`, async () => {
     doorReads.automations.mockResolvedValue({ automations: [] });
     doorReads.ci.mockResolvedValue({ repos: [], runs: [] });
     doorReads.devices.mockResolvedValue({ devices: [{ key: `laptop`, label: `laptop` }, { key: `desk`, label: `desk` }] });
-    sandboxJson.mockImplementation(async (path: unknown) => quiet(path));
+    rpc.mockImplementation(async (procedure) => quiet(procedure));
     mount();
     await openPart(`Programs`);
     await settle();
@@ -1029,25 +1039,23 @@ it(`keeps what another manager changed in an open person's access when this pane
 });
 
 // A grant names the revision of the row the panel's draft stands on. The daemon refuses one made from a row since
-// replaced with the row as it now stands (409, as the raw route answers it); the draft is moved onto that row and sent
+// replaced with the row as it now stands (409); the draft is moved onto that row and sent
 // once more, naming it, and the next grant names the revision that one left.
 const refusingOnceAsStale = (current: JsonObject): void => {
     let refused = false;
-    sandboxJson.mockImplementation(async (path: unknown, init?: unknown) => {
-        // SAFETY: sandboxRaw calls sandboxJson as (path, init), and a POST's init carries its JSON body as a string.
-        const sent = init as { method?: string; body?: string } | undefined;
-        if (path === `/members` && sent?.method === `POST`) {
+    rpc.mockImplementation(async (procedure, grant) => {
+        if (procedure === `members.grant`) {
             if (!refused) {
                 refused = true;
                 throw new SandboxHttpError(409, `their access changed since it was read`, {}, { reason: `stale`, current });
             }
             // The row the grant makes, as the daemon stores one: every AI account and every credential as no list at all.
-            // SAFETY: the body is the grant useRosterWrites sent, a JSON object.
-            const { revision: _named, credentials, aiAccounts, ...row } = JSON.parse(sent.body ?? `{}`) as Record<string, unknown>;
+            // SAFETY: the grant is the one useRosterWrites sent, an object.
+            const { revision: _named, credentials, aiAccounts, ...row } = grant as Record<string, unknown>;
             const kept = Object.entries({ credentials, aiAccounts }).filter(([, value]) => value !== `all`);
             daemonMembers.mockReturnValue([{ ...row, ...Object.fromEntries(kept), revision: `r3` }]);
         }
-        return path === `/members` ? { members: daemonMembers() } : quiet(path);
+        return procedure === `members.list` || procedure === `members.grant` ? { members: daemonMembers() } : quiet(procedure);
     });
 };
 
@@ -1218,8 +1226,8 @@ it(`keeps a profile's id when it is renamed, and drops the purpose it carried`, 
 it(`names a new service, and derives the id automations run as from that name`, async () => {
     saveService.mockClear();
     // A service acts for a steward, the owner unless one is picked, so the roster names one.
-    sandboxJson.mockImplementation(async (path: unknown) => {
-        const answer = quiet(path);
+    rpc.mockImplementation(async (procedure) => {
+        const answer = quiet(procedure);
         return `members` in answer ? { ...answer, owner: `owner@example.com` } : answer;
     });
     mount();
@@ -1353,11 +1361,11 @@ const asPeopleHolder = (): void => {
         { email: `max@example.com`, tier: `maintainer` },
         { email: `owner@example.com`, tier: `collaborator`, manages: [`people`] },
     ]);
-    sandboxJson.mockImplementation(async (path: unknown) => {
-        if (path === `/members/self`) {
+    rpc.mockImplementation(async (procedure) => {
+        if (procedure === `members.self`) {
             return PEOPLE_HOLDER;
         }
-        return path === `/members` ? { members: daemonMembers() } : quiet(path);
+        return procedure === `members.list` || procedure === `members.grant` ? { members: daemonMembers() } : quiet(procedure);
     });
 };
 

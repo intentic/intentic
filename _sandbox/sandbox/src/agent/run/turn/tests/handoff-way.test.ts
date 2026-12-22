@@ -139,11 +139,6 @@ describe("a turn replacing the held one", () => {
         expect(replaced.held).toMatchObject({ input: { prompt: HELD_INPUT.prompt }, handoff: { chosen: "summary" } });
         expect(conversations.state("c1")?.resume.held).toBeUndefined();
     });
-
-    test("supersedes nothing for a turn with no conversation", () => {
-        const conversations = unstubbed<Services["conversations"]>("conversations", {});
-        expect(replaceHeld({ conversations }, turn({ conversationId: undefined }))).toStrictEqual({ held: undefined, way: undefined });
-    });
 });
 
 /* Gap 6, 2026-11-03: a person's turn a spent allowance refused before the model answered stays drawn in the chat under

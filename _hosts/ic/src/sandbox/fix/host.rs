@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use intentic_docker_host::desktop_app;
+use intentic_ic_client::engine::{hold_kind, EngineRecord, HoldKind};
 
 use super::clock;
 use super::model::{Check, Fix, Repair, DISK, DOCKER, DOCKER_APP, NETWORK, PREREQUISITES, WSL};
@@ -825,10 +826,8 @@ fn engine_down(
     windowsish: bool,
     tried: &dyn Fn(&Repair) -> bool,
 ) -> Check {
-    if facts.os == Os::Windows
-        && crate::engine::EngineRecord::load().is_some_and(|record| record.is_active())
-    {
-        return intentic_engine_down(engine, crate::engine::hold_kind(), tried);
+    if facts.os == Os::Windows && EngineRecord::load().is_some_and(|record| record.is_active()) {
+        return intentic_engine_down(engine, hold_kind(), tried);
     }
     if matches!(engine, Engine::Silent) {
         return Check::fail(
@@ -871,10 +870,9 @@ fn engine_down(
 /// itself restarted next, and after that the person. Pure.
 pub fn intentic_engine_down(
     engine: &Engine,
-    hold: Option<crate::engine::background::HoldKind>,
+    hold: Option<HoldKind>,
     tried: &dyn Fn(&Repair) -> bool,
 ) -> Check {
-    use crate::engine::background::HoldKind;
     if matches!(engine, Engine::Erroring(reason) if crate::engine::wsl_errors::broken_disk_attachment(reason))
         && !tried(&Repair::ShutdownWsl)
     {
@@ -1348,17 +1346,12 @@ mod tests {
         assert_eq!(repair_of(&first), Some(Repair::RestartIntenticEngine));
         assert_eq!(first.who(), Some(Who::Consent));
         // A hold is about a stopped engine; one that is up and stuck is still put right.
-        let held = intentic_engine_down(
-            &Engine::Silent,
-            Some(crate::engine::background::HoldKind::Stopped),
-            &never,
-        );
+        let held = intentic_engine_down(&Engine::Silent, Some(HoldKind::Stopped), &never);
         assert_eq!(repair_of(&held), Some(Repair::RestartIntenticEngine));
     }
 
     #[test]
     fn our_engine_stopped_on_purpose_is_left_to_the_person_who_stopped_it() {
-        use crate::engine::background::HoldKind;
         let down = Engine::Down("cannot connect".to_string());
         let held = intentic_engine_down(&down, Some(HoldKind::Stopped), &never);
         assert_eq!(held.who(), Some(Who::You));

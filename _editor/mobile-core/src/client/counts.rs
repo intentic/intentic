@@ -302,6 +302,7 @@ pub(super) fn for_domains(domains: &[String]) -> u32 {
                 "hosts" => reads::HOSTS | reads::SYNC,
                 "sync" => reads::SYNC,
                 "backup" => reads::BACKUP,
+                "gpu-pause" => reads::SETTINGS,
                 "environment" => reads::ENVIRONMENT,
                 "grants" => reads::EXTENSIONS,
                 "access-requests" => reads::ACCESS,

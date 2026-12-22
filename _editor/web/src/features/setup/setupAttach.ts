@@ -1,5 +1,7 @@
 import { t } from "@intentic/ui/i18n";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
+import { procedurePath } from "@intentic/sandbox-contract/protocol/routes";
+import { loadContract } from "../../client/sandbox/daemon/contract";
 import { normalizeDaemonUrl } from "../../lib/daemonUrl";
 
 // One-step alternative to provision+run+wait: nothing is provisioned, so the browser itself verifies the pasted
@@ -68,9 +70,10 @@ export const probeDaemon = async (args: {
         headers.set(`x-intentic-connect`, args.connectToken);
     }
     // Any read behind the session check proves the bearer; this one is the sandbox's own address being probed, before it is
-    // registered, so it goes by plain fetch with the path from the route table.
-    // allow(daemon-doors): same address, same moment: the bearer it carries is the one being proved.
-    const authorized = await probeFetch(`${args.daemonUrl}${rawRouteUrl(`GET /environment`)}`, { headers });
+    // registered, so it goes by plain fetch to `environment.view`'s path: same address, same moment, and the bearer it
+    // carries is the one being proved.
+    const { environment } = (await loadContract()).sandboxContract;
+    const authorized = await probeFetch(`${args.daemonUrl}${procedurePath(environment.view)}`, { headers });
     if (typeof authorized === `string`) {
         return { kind: authorized };
     }

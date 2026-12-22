@@ -2,7 +2,7 @@ import { isIsolated, worktreeOf } from "../../../conversations/registry/agents-s
 import type { Services } from "../../../composition.js";
 import { runningJobsOf } from "../../tools/jobs/background-jobs.js";
 import { CHILDREN } from "../child-records.js";
-import { ROSTER } from "../../../conversations/actor/subagent-roster.js";
+import { childBusy, ROSTER } from "../../../conversations/actor/subagent-roster.js";
 import type { PressureRelief } from "../../../system/resources/storage/disk-pressure.js";
 import { boardCard } from "../../../conversations/registry/board-card.js";
 
@@ -23,12 +23,7 @@ const stillSafe = (services: RetirementServices, id: string): boolean => {
     if (
         kid === undefined ||
         (row !== undefined && !settled.has(row.status)) ||
-        kid.running ||
-        kid.queued ||
-        kid.held !== undefined ||
-        kid.startHold !== undefined ||
-        kid.paused !== undefined ||
-        kid.pending !== undefined ||
+        childBusy(services.conversations, id, kid) ||
         services.conversations.running(id) ||
         runningJobsOf(services.conversations, id).length > 0 ||
         (card?.queue?.items.length ?? 0) > 0 ||

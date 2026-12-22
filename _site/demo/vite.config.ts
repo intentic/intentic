@@ -114,7 +114,6 @@ const previewKeeper = (): Plugin => ({
 });
 
 const alias = {
-    ...shared.resolve.alias,
     // App's entry, source-first; no dist between an app edit and the demo showing it.
     "@intentic/web/main": fromRoot(`_editor/web/src/main.ts`),
     // Extensions this build compiled in; read from the app so the fixture's list can't drift out of sync.
@@ -132,7 +131,7 @@ const optimizeDeps = {
 const cache = sharedCacheConfig(
     `demo`,
     {
-        files: [here(`vite.config.ts`), fromRoot(`_editor/web/vite.shared.ts`), fromRoot(`_editor/web/source-aliases.ts`)],
+        files: [here(`vite.config.ts`), fromRoot(`_editor/web/vite.shared.ts`)],
         optimizeDeps,
         resolve: { alias, conditions: shared.resolve.conditions },
     },

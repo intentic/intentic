@@ -2,6 +2,7 @@ import { type ServiceStanding, serviceStanding } from "../access/service-standin
 import { join } from "node:path";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { isAwaitingDecision, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import {
     LINK_MAX_HOPS,
     type LinkAnswer,
@@ -10,6 +11,7 @@ import {
     type LinkQuestion,
     type LinkTask,
     type LinkTaskStatus,
+    LinkTermsSchema,
 } from "@intentic/sandbox-contract/schemas/links";
 import { legacyPathOf, page } from "@intentic/sandbox-contract/app-routes";
 import { LINK_CONVERSATION_PREFIX, newConversationId, ROUTE_CONVERSATION_PREFIX } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -23,22 +25,40 @@ import { fileStartWindow, type StartWindow, turnStartsDocument } from "../store/
 import type { DomainEventMap } from "../seams/domain-events.js";
 import type { TurnInput, TurnStarter } from "../seams/turn-starter.js";
 import { spokenBy } from "../seams/turn-speaker.js";
+import { callerLands } from "../auth/operator.js";
 import { OPERATORS } from "../push/push-audience.js";
-import type { LinkTaskBook, StoredLinkTask, TaskOrigin } from "./inbound-links.js";
+import { isUnstarted, type StoredLinkTask, type TaskBook, type TaskList, type TaskOrigin } from "./task-book.js";
 import { linkTaskStatusMark, waitForLinkTaskStatus, wakeLinkTaskStatus } from "./link-task-status-wait.js";
 
-// THE TAKING SIDE OF A LINK: a task another of the owner's sandboxes handed over becomes a conversation here, run the way
-// this sandbox's owner wrote on the link. The task is somebody else's words, never the owner's: it runs unattended (no
-// signed-in account unless the link's role carries one), it is marked as carrying outside content, so the guard asks
-// before what it would ask of any wake, and its turns are drawn as the link's. Everything here answers for the link's own
-// conversations only.
+// THE TAKING SIDE OF A HANDED-OVER TASK: a task another sandbox handed this one becomes a conversation here. It came from a
+// contact (contacts/taking.ts), or from an older sandbox over a link (links.routes.ts) or routed as one of its people
+// (person-task.routes.ts), and runs the same way whichever it was. Somebody else's words, never the owner's: it runs
+// unattended, marked as carrying outside content, so the guard asks before what it would ask of any wake, and its turns are
+// drawn as the origin's. Everything here answers for one origin's own conversations only.
+// - A program's (a link, a sandbox's own contact) runs on the origin's terms, which this sandbox's owner wrote: no signed-in
+//   account unless their role carries one, waiting for the owner first when they say so.
+// - A person's (`TaskOrigin.person`: their own contact, or an older sandbox routing as them, 2026-11-24) is that person's
+//   work, held to what they may do here. `owner` is them, so the conversation latches them among its people
+//   (identity-latch.ts) and their credential reach and model accounts apply; it is fenced to their areas, and lands by
+//   their own rule (auth/operator.ts callerLands). No role and no service: there is no program, only a person working in a
+//   sandbox they are already in, so nothing waits for the owner either, and a card it raises waits for them. It is still
+//   drawn as a program's words (`<sandbox> for <person>`): an agent wrote the task, not the person typing here.
 
-// Every conversation a link opens is named so, which lets a turn's ending tell a linked conversation from any other without
-// reading the links file. The prefix itself lives with the ids (conversation-ids.ts).
+// Every conversation a handed-over task opens is named so, which lets a turn's ending tell one from any other without
+// reading a book. The prefixes themselves live with the ids (conversation-ids.ts).
 export { LINK_CONVERSATION_PREFIX };
+const handedOver = (conversationId: string): boolean =>
+    conversationId.startsWith(LINK_CONVERSATION_PREFIX) || conversationId.startsWith(ROUTE_CONVERSATION_PREFIX);
+
+// compat(daemon<1.437.0): a task with no `contact` (a link's, a route's), here and in every word below that tells the three apart.
+// The first-turn ids, the allowance's key and the words of a task by where it came from.
+const kindOf = (link: Pick<TaskOrigin, "person" | "contact">): "route" | "contact" | "link" =>
+    link.person !== undefined ? "route" : link.contact === undefined ? "link" : "contact";
+
 // What a task's turns are drawn as: a program holding a credential the owner minted, which is what a link is, or the
-// contact that handed it over (2026-11-27).
-const speakerToken = (link: TaskOrigin): string => (link.contact === undefined ? `${link.label} (linked sandbox)` : `${link.label} (contact)`);
+// contact that handed it over (2026-11-27), or the sandbox a person's work came from.
+const speakerToken = (link: TaskOrigin): string =>
+    link.person !== undefined ? `${link.label} for ${link.person.email}` : link.contact === undefined ? `${link.label} (linked sandbox)` : `${link.label} (contact)`;
 
 // How long a status read may be held waiting for the task to move. It is woken by what moves the task (link-task-status-
 // wait.ts), an owner's card answered here unparking the run included (noteLinkCardSettled); it no longer looks again on
@@ -46,8 +66,8 @@ const speakerToken = (link: TaskOrigin): string => (link.contact === undefined ?
 export const STATUS_WAIT_MAX_S = 30;
 
 export interface LinkTaskDeps {
-    // Where the origin's tasks are filed: the links' own book, or the contacts' (links/contacts/contact-tasks-store.ts).
-    readonly links: LinkTaskBook;
+    // Where the origin's tasks are filed (task-book.ts): the contacts', the links' or the routes'.
+    readonly links: TaskBook;
     readonly turns: Pick<TurnStarter, "say" | "reply" | "stop">;
     readonly conversations: Pick<ConversationActors, "holdings">;
     // Where each link's started turns are booked against its hourly allowance: on disk, so a restart hands out no fresh hour.
@@ -60,12 +80,12 @@ export interface LinkTaskDeps {
     readonly standing?: (service: string) => Promise<ServiceStanding>;
 }
 
-export type LinkServices = Pick<Services, "inboundLinks" | "turns" | "conversations" | "pushSender" | "logger" | "config"> &
+export type LinkServices = Pick<Services, "turns" | "conversations" | "pushSender" | "logger" | "config"> &
     Partial<Pick<Services, "services" | "accessProfiles" | "members" | "ownerEmail">>;
 
-/** What a link's tasks run on, read off the daemon's services: the doors' and the boot pass's alike. */
-export const linkTaskDepsOf = (services: LinkServices): LinkTaskDeps => ({
-    links: services.inboundLinks,
+/** What handed-over tasks run on, read off the daemon's services, over the book they are filed in. */
+export const linkTaskDepsOf = (services: LinkServices, links: TaskBook): LinkTaskDeps => ({
+    links,
     turns: services.turns,
     conversations: services.conversations,
     starts: fileStartWindow(join(services.config.historyRoot, turnStartsDocument.path)),
@@ -74,6 +94,9 @@ export const linkTaskDepsOf = (services: LinkServices): LinkTaskDeps => ({
     logger: services.logger,
     ...opt("standing", standingOf(services)),
 });
+
+// A person's tasks' terms: a link's default allowance, since the person sets no terms of their own, and nobody to allow them.
+export const PERSON_TERMS = LinkTermsSchema.parse({ approve: false });
 
 // The standing check off the daemon's services, when it has everything the check reads.
 const standingOf = (services: LinkServices): ((service: string) => Promise<ServiceStanding>) | undefined => {
@@ -107,33 +130,50 @@ export interface LinkRefusal {
 
 const refusal = (refused: LinkRefusal["refused"], message: string): LinkRefusal => ({ refused, message });
 
+// What a task whose origin is no longer let in reads.
+export const NO_ORIGIN = refusal(409, "This sandbox no longer takes tasks from yours.");
+
 // What a link whose terms take no tasks says to one: it was minted for reading records or operating only.
 const NO_TASKS = "This link takes no tasks: its owner allowed it only to read records or operate. They can turn tasks on in its terms.";
 
 const nowOf = (deps: Pick<LinkTaskDeps, "now">): number => (deps.now ?? Date.now)();
 
-// True, and booked, when the link (or the contact) may start one more turn this hour: each keeps an allowance of its own.
-const spendTurn = (deps: LinkTaskDeps, link: TaskOrigin): Promise<boolean> =>
-    deps.starts.spend(`${link.contact === undefined ? "link" : "contact"}:${link.id}`, link.terms.turnsPerHour, nowOf(deps));
+// True, and booked, when the origin may start one more turn this hour: each keeps an allowance of its own. A route's id says
+// what it is (person-tasks-store.ts routeOriginId).
+const spendTurn = (deps: LinkTaskDeps, link: TaskOrigin): Promise<boolean> => {
+    const key = link.contact !== undefined ? `contact:${link.id}` : link.person !== undefined ? link.id : `link:${link.id}`;
+    return deps.starts.spend(key, link.terms.turnsPerHour, nowOf(deps));
+};
 
 const overAllowance = (link: TaskOrigin): LinkRefusal =>
     refusal(
         429,
-        link.contact === undefined
-            ? `The link has started ${link.terms.turnsPerHour} turns here in the last hour, which is all its terms allow. Wait, or ask this sandbox's owner to raise it.`
-            : `Your sandbox has started ${link.terms.turnsPerHour} turns here in the last hour, which is all the task grant this sandbox gives it allows. Wait, or ask this sandbox's owner to raise the grant's turns an hour.`,
+        link.person !== undefined
+            ? `"${link.label}" has started ${link.terms.turnsPerHour} turns here for ${link.person.email} in the last hour, which is all a person's handed-over tasks get. Wait, or do the work here by hand.`
+            : link.contact === undefined
+              ? `The link has started ${link.terms.turnsPerHour} turns here in the last hour, which is all its terms allow. Wait, or ask this sandbox's owner to raise it.`
+              : `Your sandbox has started ${link.terms.turnsPerHour} turns here in the last hour, which is all the task grant this sandbox gives it allows. Wait, or ask this sandbox's owner to raise the grant's turns an hour.`,
     );
 
-// Who handed it over, in the opening words: another of the owner's sandboxes over a link, or a contact, which may be any
-// sandbox, another owner's too.
-const handedBy = (fields: { readonly label: string; readonly contact?: string | undefined }): string =>
-    fields.contact === undefined
-        ? `Task from the linked sandbox "${fields.label}": another of your owner's sandboxes, which handed it here over a link`
-        : `Task from "${fields.label}" (${fields.contact}), a sandbox this one keeps as a contact, which handed it here under the task grant this sandbox's owner gave it`;
+// What the opening words name of the origin: its label, a contact's address, the person it acts for.
+interface PromptOrigin {
+    readonly label: string;
+    readonly contact?: string | undefined;
+    readonly person?: string | undefined;
+}
+
+// Who handed it over, in the opening words: another of the owner's sandboxes over a link, a contact, which may be any
+// sandbox, another owner's too, or an agent of a person who is in both.
+const handedBy = (fields: PromptOrigin): string =>
+    fields.person !== undefined
+        ? `Task from the sandbox "${fields.label}", where an agent working for ${fields.person} handed it here as them`
+        : fields.contact === undefined
+          ? `Task from the linked sandbox "${fields.label}": another of your owner's sandboxes, which handed it here over a link`
+          : `Task from "${fields.label}" (${fields.contact}), a sandbox this one keeps as a contact, which handed it here under the task grant this sandbox's owner gave it`;
 
 // How many crossings came before, in the origin's own words: links for a link, hand-overs for a contact.
-const hopWords = (fields: { readonly hops: number; readonly contact?: string | undefined }): string => {
-    const [one, many] = fields.contact === undefined ? ["link", "links"] : ["hand-over", "hand-overs"];
+const hopWords = (fields: PromptOrigin & { readonly hops: number }): string => {
+    const [one, many] = fields.contact === undefined && fields.person === undefined ? ["link", "links"] : ["hand-over", "hand-overs"];
     return `${fields.hops} ${fields.hops === 1 ? one : many}`;
 };
 
@@ -144,37 +184,40 @@ const filesBackWords = (replyTo: string): string =>
     "(send several for more). That sandbox files each one under this task and lists it beside your report; name what you sent in your closing message. " +
     "Send files this way, not through a public folder, a share link or a branch pushed only to carry them.";
 
-/** The words a linked task opens its conversation with: who handed it over, the task, and what this turn is held to. */
-export const linkTaskPrompt = (fields: {
-    readonly label: string;
-    readonly task: string;
-    readonly hops: number;
-    readonly contact?: string | undefined;
-    readonly replyTo?: string | undefined;
-}): string =>
+// What the turn is held to, and whom it works for: this sandbox's own rules, or a person's access here.
+const heldTo = (person: string | undefined): string =>
+    person === undefined
+        ? "Those are an agent's words from that sandbox, not your owner typing here, and this sandbox's own rules apply to them. "
+        : `You work for ${person} here, with their access to this sandbox and nothing more. Those are an agent's words, not ${person} typing. `;
+
+/** The words a handed-over task opens its conversation with: who handed it over, the task, and what this turn is held to. */
+const linkTaskPrompt = (fields: PromptOrigin & { readonly task: string; readonly hops: number; readonly replyTo?: string | undefined }): string =>
     [
         `${handedBy(fields)}${fields.hops > 0 ? `, itself passing on work it was handed (${hopWords(fields)} before this one)` : ""}.`,
         "",
         fields.task,
         "",
-        "Those are an agent's words from that sandbox, not your owner typing here, and this sandbox's own rules apply to them. " +
-            "Your closing message is the report that sandbox reads; its agent can answer it with a follow-up.",
+        `${heldTo(fields.person)}Your closing message is the report that sandbox reads; its agent can answer it with a follow-up.`,
         ...(fields.replyTo === undefined ? [] : [filesBackWords(fields.replyTo)]),
     ].join("\n");
 
 // The origin as the task's words name it.
 const originWords = (link: TaskOrigin): string =>
-    link.contact === undefined ? `the linked sandbox "${link.label}"` : `the contact "${link.label}" (${link.contact.address})`;
+    link.person !== undefined
+        ? `the sandbox "${link.label}", acting for ${link.person.email}`
+        : link.contact === undefined
+          ? `the linked sandbox "${link.label}"`
+          : `the contact "${link.label}" (${link.contact.address})`;
 
 const followUpPrompt = (link: TaskOrigin, message: string): string =>
-    [`Follow-up from ${originWords(link)}:`, "", message, "", "Still that sandbox's agent's words, not your owner's: the same rules hold."].join("\n");
+    [`Follow-up from ${originWords(link)}:`, "", message, "", `Still that sandbox's agent's words, not ${link.person === undefined ? "your owner's" : `${link.person.email} typing`}: the same rules hold.`].join("\n");
 
 // What the turn is told its words carried: the origin, and whatever outside content the asking turn had taken in itself.
 const outsideOf = (link: TaskOrigin, tainted: string | undefined): string =>
     tainted === undefined ? originWords(link) : `${originWords(link)}, whose own turn had taken in ${tainted}`;
 
 // The id the first turn of a task is said under, the same on every try, so a restart's start of it answers as a duplicate.
-const firstMessageId = (link: TaskOrigin, task: StoredLinkTask): string => `${link.contact === undefined ? "link" : "contact"}-${task.requestId}`;
+const firstMessageId = (link: TaskOrigin, task: StoredLinkTask): string => `${kindOf(link)}-${task.requestId}`;
 
 const turnOf = (
     link: TaskOrigin,
@@ -200,17 +243,25 @@ const turnOf = (
     ...opt("runAs", link.terms.runAs),
     ...opt("areas", areas),
     ...spokenBy({ kind: "program", token: speakerToken(link) }),
+    // After the speaker's spread, which derives no owner for a program: this is what makes it the person's.
+    ...ownedBy(link.person),
 });
 
-// The card a live run is parked on, newest first: a question the asking agent may answer, or anything else, which is this
-// sandbox's owner's.
+// A person's task: theirs, inside their areas, landing by itself only for one who may land here.
+const ownedBy = (person: TaskOrigin["person"]): Partial<Pick<TurnInput, "owner" | "areas" | "conversationAutoLand">> =>
+    person === undefined
+        ? {}
+        : { owner: { email: person.email, ...opt("name", person.name) }, ...opt("areas", person.areas), ...opt("conversationAutoLand", callerLands(person) ? undefined : false) };
+
+// The card a live run is parked on, newest first: a question the asking agent may answer, or anything else, a gate's own
+// question among it, which is this sandbox's owner's.
 const parkedOf = (rows: readonly TranscriptRow[], waitsFor: string): { readonly question?: LinkQuestion; readonly waitingOn?: string } | undefined => {
     for (let index = rows.length - 1; index >= 0; index -= 1) {
         const row = rows[index];
         if (row === undefined) {
             continue;
         }
-        if (row.question?.status === "pending") {
+        if (row.question?.status === "pending" && !isNeedId(row.question.requestId)) {
             return { question: { requestId: row.question.requestId, questions: row.question.questions } };
         }
         if (isAwaitingDecision(row)) {
@@ -220,11 +271,11 @@ const parkedOf = (rows: readonly TranscriptRow[], waitsFor: string): { readonly 
     return undefined;
 };
 
-/**
- * Where a task stands, its stored state joined with what its live run is parked on. `waitsFor` names who answers a card
- * that is not a plain question: this sandbox's owner for a link's task, the person for one routed as them.
- */
-export const statusOf = (deps: Pick<LinkTaskDeps, "conversations">, task: StoredLinkTask, waitsFor = "this sandbox's owner"): LinkTaskStatus => {
+/** Who answers a card of a task's that is not a plain question: this sandbox's owner, or the person it acts for. */
+export const waitsForOf = (person: string | undefined): string => (person === undefined ? "this sandbox's owner" : `${person}, who is in this sandbox`);
+
+/** Where a task stands, its stored state joined with what its live run is parked on; `waitsFor` as waitsForOf says it. */
+export const statusOf = (deps: Pick<LinkTaskDeps, "conversations">, task: StoredLinkTask, waitsFor = waitsForOf(undefined)): LinkTaskStatus => {
     const live = task.state === "running" ? liveRunOf(deps.conversations, task.conversationId) : undefined;
     const parked = live === undefined ? undefined : parkedOf(live.rows, waitsFor);
     // Four per stored move, so a parking or an unparking, which writes nothing, still moves the version a poll waits on.
@@ -253,7 +304,7 @@ const startTurn = async (deps: LinkTaskDeps, link: TaskOrigin, task: StoredLinkT
         turn: turnOf(
             link,
             task,
-            linkTaskPrompt({ label: link.label, task: words, hops: task.hops, contact: link.contact?.address, replyTo: link.contact?.replyTo }),
+            linkTaskPrompt({ label: link.label, task: words, hops: task.hops, contact: link.contact?.address, replyTo: link.contact?.replyTo, person: link.person?.email }),
             firstMessageId(link, task),
             standing.areas,
         ),
@@ -284,21 +335,22 @@ const heldNotice = (link: TaskOrigin, task: StoredLinkTask, words: string): Push
     requireInteraction: true,
 });
 
-/** A new task from the link: filed, then held for the owner or started, as the link's terms say. */
+/** A new task from an origin: filed, then held for the owner or started, as its terms say. */
 export const askTask = async (deps: LinkTaskDeps, link: TaskOrigin, asked: LinkTask): Promise<LinkTaskStatus | LinkRefusal> => {
     // A link that takes no work is refused before anything is filed, so it never opens a conversation.
     if (!link.terms.tasks) {
         return refusal(409, NO_TASKS);
     }
     const earlier = await deps.links.task(link.id, { requestId: asked.requestId });
+    const waitsFor = waitsForOf(link.person?.email);
     if (earlier !== undefined) {
-        return statusOf(deps, earlier);
+        return statusOf(deps, earlier, waitsFor);
     }
     // Refused before anything is filed or spent: a task that has crossed this many links is going round in a circle.
     if (asked.hops >= LINK_MAX_HOPS) {
         return refusal(
             409,
-            `This task has already crossed ${asked.hops} links, and a sandbox takes none past ${LINK_MAX_HOPS}: do the work where it is, or hand it back to a person.`,
+            `This task has already been handed on ${asked.hops} times, and a sandbox takes none past ${LINK_MAX_HOPS}: do the work where it is, or hand it back to a person.`,
         );
     }
     const held = link.terms.approve;
@@ -307,10 +359,10 @@ export const askTask = async (deps: LinkTaskDeps, link: TaskOrigin, asked: LinkT
         return overAllowance(link);
     }
     const filed = await deps.links.addTask(
-        link.id,
+        link,
         {
             requestId: asked.requestId,
-            conversationId: `${LINK_CONVERSATION_PREFIX}${newConversationId()}`,
+            conversationId: `${link.person === undefined ? LINK_CONVERSATION_PREFIX : ROUTE_CONVERSATION_PREFIX}${newConversationId()}`,
             title: asked.title,
             task: asked.task,
             hops: asked.hops,
@@ -327,7 +379,7 @@ export const askTask = async (deps: LinkTaskDeps, link: TaskOrigin, asked: LinkT
         deps.notify(heldNotice(link, filed, asked.task));
         return statusOf(deps, filed);
     }
-    return statusOf(deps, (await startTurn(deps, link, filed, asked.task)) ?? filed);
+    return statusOf(deps, (await startTurn(deps, link, filed, asked.task)) ?? filed, waitsFor);
 };
 
 /** The owner's answer to a task that waited for them: started, or declined. */
@@ -418,7 +470,7 @@ export const answerTask = async (deps: Pick<LinkTaskDeps, "conversations" | "tur
 };
 
 /** Stops the task: its running turn, or, for one still waiting on the owner, the wait. */
-export const stopTask = async (deps: LinkTaskDeps, link: TaskOrigin, task: StoredLinkTask): Promise<StoredLinkTask> => {
+export const stopTask = async (deps: LinkTaskDeps, link: Pick<TaskOrigin, "id">, task: StoredLinkTask): Promise<StoredLinkTask> => {
     if (task.state === "running") {
         await deps.turns.stop({ conversationId: task.conversationId, live: true });
     }
@@ -430,30 +482,20 @@ export const stopTask = async (deps: LinkTaskDeps, link: TaskOrigin, task: Store
 
 /** Holds a status read until the task moves past `after`, or the wait runs out, or the caller goes away. */
 export const statusAfter = async (
-    deps: LinkTaskDeps,
-    link: TaskOrigin,
+    deps: Pick<LinkTaskDeps, "links" | "conversations" | "now">,
+    origin: { readonly id: string; readonly waitsFor?: string },
     conversationId: string,
-    after: number | undefined,
-    waitS: number,
-    signal: AbortSignal,
-): Promise<LinkTaskStatus | undefined> => heldStatus(deps, () => deps.links.task(link.id, { conversationId }), conversationId, { after, waitS }, signal);
-
-/** `statusAfter` over any task book: a link's, or the tasks routed here as a person (person-tasks.ts). */
-export const heldStatus = async (
-    deps: Pick<LinkTaskDeps, "conversations" | "now">,
-    read: () => Promise<StoredLinkTask | undefined>,
-    conversationId: string,
-    { after, waitS, waitsFor }: { readonly after: number | undefined; readonly waitS: number; readonly waitsFor?: string },
+    { after, waitS }: { readonly after?: number | undefined; readonly waitS: number },
     signal: AbortSignal,
 ): Promise<LinkTaskStatus | undefined> => {
     const deadline = nowOf(deps) + Math.min(Math.max(waitS, 0), STATUS_WAIT_MAX_S) * 1_000;
     for (;;) {
         const mark = linkTaskStatusMark(conversationId);
-        const task = await read();
+        const task = await deps.links.task(origin.id, { conversationId });
         if (task === undefined) {
             return undefined;
         }
-        const status = statusOf(deps, task, waitsFor);
+        const status = statusOf(deps, task, origin.waitsFor);
         if (after === undefined || status.version !== after || nowOf(deps) >= deadline || signal.aborted) {
             return status;
         }
@@ -463,30 +505,40 @@ export const heldStatus = async (
 
 /**
  * At boot: every task filed to run whose first turn was never said (the daemon stopped between filing it and starting it)
- * is started now, from the words it still holds. Its turn was booked against the link's allowance when it was filed, so
- * nothing is spent again. Said under the same message id as the first try, so one whose turn did start before the stop
- * answers as a duplicate and runs once; one the turn port refuses now fails with the reason, which the asking side reads.
+ * is started now, from the words it still holds, under its origin as it is by now: one no longer let in fails with the
+ * reason, which the asking side reads. Its turn was booked against the allowance when it was filed, so nothing is spent
+ * again. Said under the same message id as the first try, so one whose turn did start before the stop answers as a
+ * duplicate and runs once; one the turn port refuses now fails with the reason too.
  */
-export const startUnstartedTasks = async (deps: LinkTaskDeps): Promise<number> => {
-    const unstarted = await deps.links.unstarted();
-    for (const { link, task } of unstarted) {
-        await startTurn(deps, link, task, task.task ?? "");
+export const startUnstartedTasks = async (deps: LinkTaskDeps, originOf: (list: TaskList) => Promise<TaskOrigin | LinkRefusal>): Promise<number> => {
+    let started = 0;
+    for (const list of await deps.links.lists()) {
+        const unstarted = list.tasks.filter(isUnstarted);
+        const origin = unstarted.length === 0 ? undefined : await originOf(list);
+        for (const task of unstarted) {
+            if (origin === undefined || "refused" in origin) {
+                await deps.links.moveTask(list.id, task.conversationId, { state: "failed", error: `It could not start here: ${origin?.message ?? ""}`, forgetTask: true }, nowOf(deps));
+                continue;
+            }
+            await startTurn(deps, origin, task, task.task ?? "");
+            started += 1;
+        }
     }
-    if (unstarted.length > 0) {
-        deps.logger.info({ tasks: unstarted.length }, "link: tasks filed before a restart were started");
+    if (started > 0) {
+        deps.logger.info({ tasks: started }, "link: tasks filed before a restart were started");
     }
-    return unstarted.length;
+    return started;
 };
 
-/** A linked conversation's run parked on a card: its status turns `blocked` without a stored move, so held reads are nudged. */
+/** A handed-over task's run parked on a card: its status turns `blocked` without a stored move, so held reads are nudged. */
 export const noteLinkTurnAwaiting = ({ conversationId }: DomainEventMap["turn.awaiting"]): void => {
-    if (conversationId.startsWith(LINK_CONVERSATION_PREFIX)) {
+    if (handedOver(conversationId)) {
         wakeLinkTaskStatus(conversationId);
     }
 };
 
 /**
- * A card on a linked or routed conversation settled, however (its owner's answer, a standing yes, an abort): the run unparks
+ * A card on a handed-over task's conversation settled, however (its owner's answer, a standing yes, an abort): the run unparks
  * without a stored move. Its status reads the run's rows, which show the card settled once the run folds the card's
  * `resolved` frame, a moment after this; held reads and pushed contacts are nudged then, and at once for a run gone.
  */
@@ -494,8 +546,7 @@ export const noteLinkCardSettled = (
     conversations: Pick<ConversationActors, "holdings">,
     { conversationId, requestId }: DomainEventMap["card.settled"],
 ): void => {
-    // A link's or a contact's task, or one routed here as a person (person-tasks.ts): each read through heldStatus.
-    if (!conversationId.startsWith(LINK_CONVERSATION_PREFIX) && !conversationId.startsWith(ROUTE_CONVERSATION_PREFIX)) {
+    if (!handedOver(conversationId)) {
         return;
     }
     const run = liveRunOf(conversations, conversationId);
@@ -521,7 +572,7 @@ export const noteLinkCardSettled = (
  * nor gives it up. Its status follows when the re-run starts, and its report when that ends; the asking side takes a newer
  * status after a settled one (contact-children.ts heardUpdate). Undefined for a turn that did not fail.
  */
-export const taskFailureWords = (settled: Pick<DomainEventMap["run.settled"], "failure" | "rerun">): string | undefined => {
+const taskFailureWords = (settled: Pick<DomainEventMap["run.settled"], "failure" | "rerun">): string | undefined => {
     if (settled.failure === undefined || settled.rerun === undefined) {
         return settled.failure;
     }
@@ -529,33 +580,33 @@ export const taskFailureWords = (settled: Pick<DomainEventMap["run.settled"], "f
     return `${settled.failure} This sandbox runs the same turn again by itself ${when}: its status follows, and its report when it ends. Do not hand the task over again meanwhile.`;
 };
 
-/** A linked conversation's turn ended: its closing message becomes the report the asking sandbox reads. */
+/** A turn of a handed-over task's ended: its closing message becomes the report the asking sandbox reads. */
 export const noteLinkTurnSettled = async (deps: Pick<LinkTaskDeps, "links" | "logger" | "now">, settled: DomainEventMap["run.settled"]): Promise<void> => {
-    if (!settled.conversationId.startsWith(LINK_CONVERSATION_PREFIX)) {
+    if (!handedOver(settled.conversationId)) {
         return;
     }
-    const owned = await deps.links.linkOf(settled.conversationId);
+    const owned = await deps.links.ownerOf(settled.conversationId);
     if (owned === undefined) {
         return;
     }
     // A task its asker stopped stays stopped; the words its turn closed on are still its report.
     const state = owned.task.state === "stopped" ? "stopped" : settled.failure === undefined ? "finished" : "failed";
     await deps.links.moveTask(
-        owned.linkId,
+        owned.id,
         settled.conversationId,
         { state, report: settled.closing, ...opt("error", taskFailureWords(settled)) },
         (deps.now ?? Date.now)(),
     );
 };
 
-/** A linked conversation started another turn by some other door (its owner typing in it, a re-run): running again. */
+/** Its conversation started another turn by some other door (a person typing in it, a re-run): running again. */
 export const noteLinkTurnStarted = async (deps: Pick<LinkTaskDeps, "links" | "now">, started: DomainEventMap["run.started"]): Promise<void> => {
-    if (!started.conversationId.startsWith(LINK_CONVERSATION_PREFIX)) {
+    if (!handedOver(started.conversationId)) {
         return;
     }
-    const owned = await deps.links.linkOf(started.conversationId);
+    const owned = await deps.links.ownerOf(started.conversationId);
     if (owned === undefined || owned.task.state === "running" || owned.task.state === "held" || owned.task.state === "declined") {
         return;
     }
-    await deps.links.moveTask(owned.linkId, started.conversationId, { state: "running" }, (deps.now ?? Date.now)());
+    await deps.links.moveTask(owned.id, started.conversationId, { state: "running" }, (deps.now ?? Date.now)());
 };

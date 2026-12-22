@@ -64,7 +64,7 @@ const followedBase = (services: Services, conversationId: string): DispatchedChi
 
 // What a spawned child's turn is sent with: its note, its parent's result schema, and where it is pinned, each where it
 // has one. Read after the pull, so the pin is where following the parent left the branch.
-const dispatchedChild = async (services: Services, input: RoutedTurn & { conversationId: string }, worktree: ConversationWorktree): Promise<DispatchedChild> => ({
+const dispatchedChild = async (services: Services, input: RoutedTurn, worktree: ConversationWorktree): Promise<DispatchedChild> => ({
     ...opt("note", await runnerChildNote(services, input, input.conversationId, worktree)),
     ...opt("resultSchema", services.conversations.holdings(CHILDREN).get(input.conversationId)?.spec.result?.schema),
     ...opt("worktreeBase", followedBase(services, input.conversationId)),
@@ -88,7 +88,7 @@ const followedLine = (services: Services, conversationId: string, runner: string
  */
 export const dispatchToRunner = (
     services: Services,
-    input: RoutedTurn & { conversationId: string },
+    input: RoutedTurn,
     runner: string,
     worktree: ConversationWorktree,
     signal: AbortSignal | undefined,

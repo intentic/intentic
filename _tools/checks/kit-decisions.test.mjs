@@ -143,10 +143,11 @@ test(`a chip's or a pill's box restated at its call site is refused; layout, wei
 
 // ── What an extension built outside this repository must change (the kit's published `intentic-kit-check`) ─────────
 const SURFACE = {
-    "2.20.0": {},
-    "2.31.0": { uiKitExports: [`Row`, `SkeletonSnapshot`], moduleExports: [`sandboxPoll`] },
-    "2.33.0": { uiKitExports: [`Await`, `Row`, `SkeletonSnapshot`], moduleExports: [`sandboxPoll`, `useLoaded`] },
-    "2.34.0": { uiKitExports: [`Await`, `Row`, `Section`, `SkeletonSnapshot`], moduleExports: [`sandboxPoll`, `useLoaded`] },
+    version: `2.34.0`,
+    since: {
+        uiKitExports: { Await: `2.33.0`, Row: `2.31.0`, Section: `2.34.0`, SkeletonSnapshot: `2.31.0` },
+        moduleExports: { sandboxPoll: `2.31.0`, useLoaded: `2.33.0` },
+    },
 };
 const judge = (text, engines = `^2.34.0`, path = `src/View.vue`) =>
     extensionFindings({ files: [{ path, text }], manifest: { engines: { intentic: engines } }, surface: SURFACE });
@@ -172,7 +173,7 @@ test(`an engines floor below the version that brought an imported name asks for 
     assert.equal(found.length, 1);
     assert.match(found[0], /admits hosts from 2\.20\.0, which lack `Await`.*`Section` \(src\/View\.vue:2, from 2\.34\.0\).*raise it to "\^2\.34\.0"/u);
     assert.deepEqual(judge(view(`import { Await, Section } from "@intentic/extension-ui";`), `^2.34.0`), []);
-    // A name already there when the grain was first recorded may be older than the record: no floor below it is judged.
+    // A name already there when its group was first recorded may be older than the record: no floor below it is judged.
     assert.deepEqual(judge(view(`import { Row } from "@intentic/extension-ui";\nimport { sandboxPoll } from "@intentic/extension-api";`), `^2.20.0`), []);
 });
 
@@ -181,6 +182,10 @@ test(`a range the host cannot read, a name the kit lacks and an unreadable surfa
     assert.match(why(judge(view(`import { Nope } from "@intentic/extension-ui";`)))[0], /not a name the kit exports/u);
     const blind = extensionFindings({ files: [{ path: `src/a.ts`, text: `import { Row } from "@intentic/extension-ui";\n` }], manifest: { engines: { intentic: `^2.34.0` } }, surface: undefined });
     assert.match(why(blind)[0], /could not be read/u);
+    // The record as an extension-api older than this kit published it, one entry per version.
+    const older = extensionFindings({ files: [{ path: `src/a.ts`, text: `import { Row } from "@intentic/extension-ui";\n` }], manifest: { engines: { intentic: `^2.34.0` } }, surface: { "2.34.0": { uiKitExports: [`Row`] } } });
+    assert.match(why(older)[0], /could not be read.*@intentic\/extension-api at the release of @intentic\/extension-ui or newer/u);
+    assert.match(why(judge(view(`import { Row } from "@intentic/extension-ui";`), `^2.35.0`))[0], /newer than the @intentic\/extension-api installed here records/u);
     assert.deepEqual(extensionFindings({ files: [{ path: `src/a.ts`, text: `export const a = 1;\n` }], manifest: { engines: { intentic: `^2.0.0` } }, surface: undefined }), []);
 });
 
@@ -188,8 +193,8 @@ test(`a finding that is right to keep says so in place`, () => {
     assert.deepEqual(judge(view(`// allow(kit-check): kept for the desktop entry\nimport { SkeletonSnapshot } from "@intentic/extension-ui";`)), []);
 });
 
-test(`a sandbox-contract subpath the extension API does not version is refused, once a record lists the wire`, () => {
-    const wired = { ...SURFACE, "2.44.0": { ...SURFACE["2.34.0"], wireExports: { "@intentic/sandbox-contract": {}, "@intentic/sandbox-contract/time": {} } } };
+test(`a sandbox-contract subpath not kept for extensions is refused, once an API lists which are`, () => {
+    const wire = [`@intentic/sandbox-contract`, `@intentic/sandbox-contract/time`];
     const source = [
         `import { STATE_DIR } from "@intentic/sandbox-contract";`,
         `import type { Zone } from "@intentic/sandbox-contract/time";`,
@@ -197,16 +202,16 @@ test(`a sandbox-contract subpath the extension API does not version is refused, 
         `export { x } from "@intentic/sandbox-contract/policy/agent-tools";`,
         `const late = await import("@intentic/sandbox-contract/state/x");`,
     ].join(`\n`);
-    const found = extensionFindings({ files: [{ path: `src/a.ts`, text: source }], manifest: { engines: { intentic: `^2.34.0` } }, surface: wired });
+    const found = extensionFindings({ files: [{ path: `src/a.ts`, text: source }], manifest: { engines: { intentic: `^2.34.0` } }, surface: SURFACE, wire });
     assert.deepEqual(
         found.map((finding) => finding.at),
         [`src/a.ts:3`, `src/a.ts:4`, `src/a.ts:5`],
     );
-    assert.match(found[0].why, /`@intentic\/sandbox-contract\/schemas\/internal` is a part of @intentic\/sandbox-contract the extension API does not version/u);
-    // An API from before the wire was versioned holds an extension to nothing.
+    assert.match(found[0].why, /`@intentic\/sandbox-contract\/schemas\/internal` is a part of @intentic\/sandbox-contract not kept for extensions/u);
+    // An API from before the list holds an extension to nothing.
     assert.deepEqual(extensionFindings({ files: [{ path: `src/a.ts`, text: source }], manifest: { engines: { intentic: `^2.34.0` } }, surface: SURFACE }), []);
     assert.deepEqual(
-        extensionFindings({ files: [{ path: `src/a.ts`, text: `// allow(kit-check): read once at boot\nimport { y } from "@intentic/sandbox-contract/schemas/internal";\n` }], manifest: undefined, surface: wired }),
+        extensionFindings({ files: [{ path: `src/a.ts`, text: `// allow(kit-check): read once at boot\nimport { y } from "@intentic/sandbox-contract/schemas/internal";\n` }], manifest: undefined, surface: SURFACE, wire }),
         [],
     );
 });

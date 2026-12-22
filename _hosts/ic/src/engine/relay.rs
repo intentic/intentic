@@ -13,12 +13,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use intentic_docker_host::engine_pipe;
+use intentic_ic_client::engine::{self, EngineRecord};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore};
 
 use super::paths;
-use super::record::EngineRecord;
 
 /// How often a relay looks whether it is still the one named in `relay/current`, where its folder cannot be watched for
 /// the change (see [`Watch`]); a watched folder wakes it the moment the file changes, and nothing else does.
@@ -40,7 +40,7 @@ const PIPE_BUFFER: u32 = 1 << 20;
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 fn relay_dir() -> Option<PathBuf> {
-    paths::home().map(|home| home.join(".intentic").join("engine").join("relay"))
+    engine::dir().map(|dir| dir.join("relay"))
 }
 
 fn current_path() -> Option<PathBuf> {

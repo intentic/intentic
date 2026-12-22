@@ -37,7 +37,7 @@ describe("org locks", () => {
 
     it("leaves a person's own exits open whatever the policy", () => {
         const everything = policy({ access: "hidden", agent: "hidden" });
-        expect(orgLockRefusal(everything, "DELETE /members/self")).toBeUndefined();
+        expect(orgLockRefusal(everything, "members.leave")).toBeUndefined();
         expect(orgLockRefusal(everything, "settings.confirmAiLiteracy")).toBeUndefined();
         expect(orgLockRefusal(everything, "secrets.request")).toBeUndefined();
     });

@@ -2,10 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-    entryKeys,
-    expandFieldCodes,
     flatpakRunOf,
-    notShownBecause,
     parseDpkgOwners,
     parseDpkgVersions,
     parseFlatpakList,
@@ -13,7 +10,6 @@ import {
     readDesktopEntries,
     readLinuxApps,
     readLinuxRunning,
-    splitExec,
 } from "./linux-apps.js";
 
 // A Linux computer's apps are what its launcher shows: the desktop entries, read by the rules a launcher reads them by.
@@ -27,36 +23,6 @@ const place = async (dir: string, name: string, text: string): Promise<void> => 
     await mkdir(join(dir, "applications", ...name.split("/").slice(0, -1)), { recursive: true });
     await writeFile(join(dir, "applications", name), text);
 };
-
-test("Exec is split as the spec quotes it, and an unclosed quote is no command", () => {
-    expect(splitExec('"/opt/My App/app" --name "say \\"hi\\"" %U')).toEqual(["/opt/My App/app", "--name", 'say "hi"', "%U"]);
-    expect(splitExec('app "unclosed')).toBeUndefined();
-});
-
-test("field codes for files go, %i becomes --icon, %c the name, %% a percent", () => {
-    expect(expandFieldCodes(["app", "%U", "%i", "--title=%c", "100%%"], { name: "Gimp", icon: "gimp", file: "/x.desktop" })).toEqual([
-        "app",
-        "--icon",
-        "gimp",
-        "--title=Gimp",
-        "100%",
-    ]);
-});
-
-test("only the Desktop Entry group's keys are the app's", () => {
-    expect(entryKeys(entry({ Name: "Gimp", Exec: "gimp" })).get("Exec")).toBe("gimp");
-});
-
-test("an entry a launcher would not show is not an app", () => {
-    const keys = (more: Record<string, string>): ReadonlyMap<string, string> => entryKeys(entry({ Name: "A", Exec: "a", ...more }));
-    expect(notShownBecause(keys({}), ["GNOME"])).toBeUndefined();
-    expect(notShownBecause(keys({ NoDisplay: "true" }), ["GNOME"])).toBe("hidden from launchers");
-    expect(notShownBecause(keys({ Terminal: "true" }), ["GNOME"])).toBe("a terminal program");
-    expect(notShownBecause(keys({ OnlyShowIn: "KDE;" }), ["GNOME"])).toBe("made for another desktop");
-    expect(notShownBecause(keys({ OnlyShowIn: "KDE;GNOME;" }), ["ubuntu", "GNOME"])).toBeUndefined();
-    expect(notShownBecause(keys({ NotShowIn: "GNOME;" }), ["GNOME"])).toBe("kept off this desktop");
-    expect(notShownBecause(entryKeys("[Desktop Entry]\nType=Link\nName=A\nURL=x"), [])).toBe("not an application");
-});
 
 test("the program an entry starts is past env and its assignments, and a Flatpak's is its app id", () => {
     expect(programOf(["env", "GDK_BACKEND=x11", "-u", "/usr/bin/app", "--flag"])).toBe("/usr/bin/app");

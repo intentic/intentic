@@ -4,7 +4,6 @@ import { Avatar, basePx, Button, Notice, Picker, type PickerOption, Row, RowGrou
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { useTier } from "../../../client/sandbox/useTier";
 import { farSandboxNote, pairableSandboxes } from "../../../components/linkPairing";
 import { pairContact } from "../../../components/contactPairing";
@@ -29,17 +28,16 @@ const emit = defineEmits<{ open: [contact: string] }>();
 
 const t = useT();
 const api = useMessagesApi();
-const { sandboxes } = useSandbox();
+const { sandboxes, activeSandboxId } = useSandbox();
 // The sandbox this list stands in, which is never offered as the other side.
-const here = useSandboxScope();
 const { canShip } = useTier();
 const { contacts } = useContacts();
 
-const pairable = computed(() => pairableSandboxes(sandboxes.value, here.id.value));
+const pairable = computed(() => pairableSandboxes(sandboxes.value, activeSandboxId.value));
 const rows = computed(() => ownSandboxRows(pairable.value, contacts.value, props.query));
 // Others the account holds that cannot be paired from here (one the reader does not manage, or with no address yet):
 // what the empty list owes an explanation for.
-const othersHeld = computed(() => sandboxes.value.some((sandbox) => sandbox.id !== here.id.value));
+const othersHeld = computed(() => sandboxes.value.some((sandbox) => sandbox.id !== activeSandboxId.value));
 
 type Scope = `sandbox` | `person`;
 const scope = ref<Scope>(canShip.value ? `sandbox` : `person`);

@@ -227,7 +227,8 @@ export const pendingAsksReader = (): ((messages: readonly ChatMessage[], sources
         const asks: PendingAsk[] = [];
         for (const found of scan(messages)) {
             if (`card` in found) {
-                if (!sources.ended) {
+                // A gate's card is drawn again in the next turn that meets it open, one ask either way.
+                if (!sources.ended && !asks.some((ask) => ask.key === found.card.key)) {
                     asks.push(found.card);
                 }
                 continue;

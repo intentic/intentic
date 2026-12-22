@@ -102,7 +102,7 @@ const decline = async (): Promise<void> => {
                 @cancel="declining = false"
         /></template>
     </NeedQueuedBody>
-    <NeedEnvironmentBody v-else :need="need" :subject="need.subject">
+    <NeedEnvironmentBody v-else-if="need.subject.kind === `environment`" :need="need" :subject="need.subject">
         <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
     </NeedEnvironmentBody>
 

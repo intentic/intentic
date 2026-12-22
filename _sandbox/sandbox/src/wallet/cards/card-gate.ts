@@ -12,13 +12,13 @@ import {
 import type { WalletConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { atomicToUsd, usdToAtomic } from "@intentic/sandbox-contract/x402";
 import type { WalletCardRails } from "@intentic/api-contract/ingress";
+import type { AskDeps } from "../../guard/ask-person.js";
 import { cardRun } from "../../guard/card-offers.js";
 import type { GuardrailsService } from "../../guardrails/guardrails-service.js";
-import { guardrailSourceWords } from "../../guardrails/guardrail-gates.js";
 import { type CliAnswer, refusalAnswer } from "../../http/cli-answer.js";
 import { type PaymentRow, spentTodayAtomic } from "../wallet-ledger.js";
 import { toldCard, issueApproved, type IssueDeps } from "./card-issue.js";
-import { type AskedPurchase, type CardAskDeps, isCardApproved, ownersCardApproval } from "./card-offer.js";
+import { type AskedPurchase, isCardApproved, ownersCardApproval } from "./card-offer.js";
 import { type CardPurchaseRow, usdCardCentsToday } from "./card-store.js";
 
 /* `wallet card` (2026-12-21): one card for one purchase at an ordinary merchant, the owner approving each. In order:
@@ -45,7 +45,7 @@ export interface CardRequest {
     readonly signal: AbortSignal;
 }
 
-export interface CardGateDeps extends CardAskDeps, IssueDeps {
+export interface CardGateDeps extends AskDeps, IssueDeps {
     readonly wallet: () => Promise<WalletConfig | undefined>;
     readonly guardrails: Pick<GuardrailsService, "rule" | "read">;
     // Today's x402 payments, which the dollar caps count with card purchases.
@@ -215,11 +215,7 @@ export const gatedCard = async (deps: CardGateDeps, request: CardRequest): Promi
         return refused("over_cap", over);
     }
     const decision = deps.guardrails.rule("payments", purchase.currency === "usd" ? { amountUsd: purchase.amount } : {});
-    if (decision.rule === "never") {
-        return refused("refused_by_guardrails", `The owner's guardrails refuse payments from this sandbox. ${NOTHING} Do not look for another way to pay.`);
-    }
-    const because = decision.rule === "queue" ? `the owner's guardrails hold payments for them ${guardrailSourceWords(decision)}` : "every card purchase is the owner's to approve";
-    const approval = await ownersCardApproval(deps, purchase, decision, because, request.signal);
+    const approval = await ownersCardApproval(deps, purchase, decision, () => refused("refused_by_guardrails", NOTHING), request.signal);
     if (!isCardApproved(approval)) {
         return approval;
     }

@@ -3,25 +3,15 @@ import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-
 import { adminGrantHolds, SignedAdminRunGrantSchema } from "@intentic/sandbox-contract/policy/admin/admin-grant";
 import { newSealKeyPair, newSignKeyPair, signPqPublicKey } from "@intentic/sandbox-contract/keyring-seal";
 import type { AdminRunsFacts, DeviceFacts, DeviceFeature } from "@intentic/sandbox-contract/schemas/hosts";
-import { ConversationGrantSchema } from "@intentic/sandbox-contract/schemas/needs";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
-import { startTurnRun } from "../../agent/run/turn/turn-runs.js";
 import type { Services } from "../../composition.js";
-import { cardDeps } from "../../conversations/actor/card-deps.js";
-import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
-import { parkedCards } from "../../conversations/actor/parked-cards.js";
-import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { createHeldCards } from "../../guard/held-cards.js";
-import { unqueued } from "../../guard/queue/queued-needs.testing.js";
-import { clearTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
+import { ASKED_IN, askHarness, noTo, raisedCard, yesTo } from "../../guard/person-gate.testing.js";
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { SafetyLogEntry } from "@intentic/sandbox-contract/policy/safety-policy";
 import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
 import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
-import { grantsStanding } from "../../roles/standing-answer.js";
-import { createDomainEvents } from "../../seams/domain-events.js";
 import { type HostJudges, hostCallGate } from "../host-call-gate.js";
 import { judgeHostCommand } from "../host-command-guard.js";
 import type { HostGuardDeps } from "../host-guard-deps.js";
@@ -29,31 +19,12 @@ import type { HostGuardDeps } from "../host-guard-deps.js";
 // run_command's `admin` (2026-11-23): an administrator run on the owner's Windows PC, with no UAC prompt there, asks the
 // owner on a card in chat every time. The card is answered by a press in chat, or by nothing at all when the conversation
 // carries the auto-approve mark; "allow everything in this conversation" does not reach it. It is refused with no card
-// where no yes could make it run. The cards and the standing answers are the real registry's, as app.ts wires them. The
-// owner's guardrails ask about admin runs (Secure) unless a test says otherwise.
+// where no yes could make it run. The owner's guardrails ask about admin runs (Secure) unless a test says otherwise.
 
 const MACHINE = "rog";
-const CONVERSATION = "conv-admin";
-const ADMIN = { machine: MACHINE, command: "Optimize-VHD -Path D:\\docker.vhdx -Mode Full", conversationId: CONVERSATION, kind: "command", admin: { why: "Free 40 GB on C:" } } as const;
+const ADMIN = { machine: MACHINE, command: "Optimize-VHD -Path D:\\docker.vhdx -Mode Full", conversationId: ASKED_IN, kind: "command", admin: { why: "Free 40 GB on C:" } } as const;
 
-const fleet = memoryFleet();
-// What stands in the conversation: nothing, the auto-approve mark, or "allow everything".
-let stands: "nothing" | "mark" | "everything" = "nothing";
-const cards = parkedCards(
-    fleet.conversations,
-    grantsStanding(
-        () => ({
-            all: async () => ({
-                [CONVERSATION]: ConversationGrantSchema.parse({ autoApprove: stands === "mark", everything: stands === "everything", updatedAt: 0 }),
-            }),
-            allowEverything: async () => {},
-        }),
-        () => undefined,
-        (cause) => {
-            throw cause;
-        },
-    ),
-);
+const h = askHarness();
 
 // Secure, with the judge reading what a class matched.
 const SECURE: Partial<Guardrails> = { posture: "secure" };
@@ -68,7 +39,6 @@ let features: DeviceFeature[] = ["admin-run"];
 // What the device said of its lock screen and admin prompts service (undefined: an agent too old to say).
 let adminRuns: AdminRunsFacts | undefined;
 const services = unstubbed<Services>("services", {
-    conversations: fleet.conversations,
     hosts: unstubbed<Services["hosts"]>("hosts", { cardFor: (id: string) => id }),
     hostHub: unstubbed<Services["hostHub"]>("hostHub", {
         state: () =>
@@ -81,8 +51,6 @@ const services = unstubbed<Services>("services", {
     capabilities: unstubbed<Services["capabilities"]>("capabilities", {
         list: async (): Promise<Capability[]> => [{ id: MACHINE, kind: "device", config: DeviceConfigSchema.parse({ platform: "windows", admin: adminSwitch }) }],
     }),
-    cards,
-    events: createDomainEvents(() => {}),
     guardrails,
     safetyPolicy: unstubbed<Services["safetyPolicy"]>("safetyPolicy", { text: async () => DEFAULT_SAFETY_POLICY }),
     sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
@@ -97,10 +65,7 @@ const services = unstubbed<Services>("services", {
 
 const judged: string[] = [];
 const guards: HostGuardDeps = {
-    cards: cardDeps(services),
-    held: createHeldCards(async () => {}),
-    queue: unqueued,
-    turnRun: (conversationId) => turnRunOf(fleet.conversations, conversationId),
+    asks: h.deps,
     working: () => [],
     resumeAfterRestart: async () => {
         throw new Error("an admin run is not a restart");
@@ -112,49 +77,23 @@ const guards: HostGuardDeps = {
     },
 };
 
-let endTurn = (): void => {};
-const liveTurn = (): void => {
-    const held = new Promise<void>((resolve) => {
-        endTurn = resolve;
-    });
-    startTurnRun(
-        { conversations: fleet.conversations, events: createDomainEvents(() => {}) },
-        async function* pump() {
-            await held;
-            yield { kind: "done" } as const;
-        },
-        { conversationId: CONVERSATION, prompt: "free some disk on rog" },
-    );
-    publishTurnTaint(CONVERSATION, NO_TAINT);
-};
-
-const permissions = () => (turnRunOf(fleet.conversations, CONVERSATION)?.rows ?? []).flatMap((row) => (row.permission === undefined ? [] : [row.permission]));
+// The card the gate raised, once it is up.
 const cardUp = async () => {
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-        const card = permissions().find((permission) => permission.status === "pending");
-        if (card !== undefined) {
-            return card;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 5));
+    const card = await raisedCard(h);
+    if (card.kind !== "permission") {
+        throw new Error(`the gate raised a ${card.kind}, not a permission card`);
     }
-    throw new Error("no card went up");
+    return card;
 };
 
 beforeEach(async () => {
     await setGuardrails(SECURE);
+    h.reset();
     recorded.length = 0;
-    stands = "nothing";
     adminSwitch = "on";
     features = ["admin-run"];
     adminRuns = undefined;
     judged.length = 0;
-    liveTurn();
-});
-
-afterEach(async () => {
-    endTurn();
-    await turnRunOf(fleet.conversations, CONVERSATION)?.waitUntilFinished();
-    clearTurnTaint(CONVERSATION);
 });
 
 describe("the owner answers in chat", () => {
@@ -168,33 +107,33 @@ describe("the owner answers in chat", () => {
             description: "It runs with administrator rights, with no Windows prompt at that computer. The agent says: Free 40 GB on C:",
         });
         expect(judged).toEqual([]);
-        expect(cards.resolve({ kind: "permission", requestId: card.requestId, decision: "once" })).toBe("settled");
+        expect(await h.reply(yesTo(card))).toBe("settled");
         expect(await call).toBeUndefined();
     });
 
     it("keeps the run on the PC when the owner declines", async () => {
         const call = judgeHostCommand(services, guards, ADMIN);
-        expect(cards.resolve({ kind: "permission", requestId: (await cardUp()).requestId, decision: "deny" })).toBe("settled");
-        expect(await call).toMatchObject({ refusal: expect.stringContaining("The user declined this") });
+        expect(await h.reply(noTo(await cardUp()))).toBe("settled");
+        expect(await call).toMatchObject({ refusal: expect.stringContaining("The owner declined running this as administrator on \"rog\", so it did not run.") });
     });
 
     it("asks about the admin run alone: the same command without admin goes through untouched", async () => {
-        const plain = { machine: MACHINE, command: ADMIN.command, conversationId: CONVERSATION, kind: "command" } as const;
+        const plain = { machine: MACHINE, command: ADMIN.command, conversationId: ASKED_IN, kind: "command" } as const;
         expect(await judgeHostCommand(services, guards, plain)).toBeUndefined();
-        expect(permissions()).toEqual([]);
-        expect(await judgeHostCommand(services, guards, ADMIN, 20)).toMatchObject({ refusal: expect.stringContaining("approve running this as administrator") });
+        expect(h.raised()).toEqual([]);
+        expect(await judgeHostCommand(services, guards, ADMIN, 20)).toMatchObject({ refusal: expect.stringMatching(/^Still waiting for the owner: a card asks them to allow running this as administrator on "rog".*raise Windows' own prompt/) });
     });
 });
 
 describe("what stands in the conversation", () => {
     it("runs it with no card at all while the conversation carries the auto-approve mark", async () => {
-        stands = "mark";
+        h.stands = "mark";
         expect(await judgeHostCommand(services, guards, ADMIN)).toBeUndefined();
-        expect(permissions().every((permission) => permission.status !== "pending")).toBe(true);
+        expect(await h.all()).toEqual([]);
     });
 
     it("still asks when only 'allow everything in this conversation' stands", async () => {
-        stands = "everything";
+        h.stands = "everything";
         expect(await judgeHostCommand(services, guards, ADMIN, 20)).toMatchObject({ refusal: expect.stringMatching(/^Still waiting/) });
         expect((await cardUp()).alwaysAsks).toBe(true);
     });
@@ -206,7 +145,7 @@ describe("where no yes could make it run", () => {
         const answer = await judgeHostCommand(services, guards, ADMIN);
         expect(answer?.refusal).toContain('"Run commands as administrator" is switched off for "rog"');
         expect(answer?.refusal).toContain("capabilities request rog --set admin=on");
-        expect(permissions()).toEqual([]);
+        expect(h.raised()).toEqual([]);
     });
 
     // (2026-12-08) Six owners approved a card in two weeks only for the device to refuse the run a minute later.
@@ -215,7 +154,7 @@ describe("where no yes could make it run", () => {
         adminRuns = { available: false, reason: "not-installed", text: step };
         const answer = await judgeHostCommand(services, guards, ADMIN);
         expect(answer?.refusal).toBe(`Refused before asking the owner: an administrator run cannot happen on "rog" whatever they answer, so it was not run and no card went up. ${step}`);
-        expect(permissions()).toEqual([]);
+        expect(h.raised()).toEqual([]);
         // With the switch off too, both owner steps at once.
         adminSwitch = "off";
         expect((await judgeHostCommand(services, guards, ADMIN))?.refusal).toMatch(/not set up on this computer\. "Run commands as administrator" is switched off for "rog" as well/u);
@@ -236,7 +175,7 @@ describe("where no yes could make it run", () => {
     it("refuses with no card on an agent too old to know admin, which would run it unelevated", async () => {
         features = ["remote", "remote-service"];
         expect((await judgeHostCommand(services, guards, ADMIN))?.refusal).toContain("cannot run commands as administrator");
-        expect(permissions()).toEqual([]);
+        expect(h.raised()).toEqual([]);
     });
 });
 
@@ -246,7 +185,7 @@ describe("the owner's guardrails", () => {
     it("Comfort runs it as administrator with no card, and the safety log says which rule let it", async () => {
         await setGuardrails({});
         expect(await judgeHostCommand(services, guards, ADMIN)).toBeUndefined();
-        expect(permissions()).toEqual([]);
+        expect(h.raised()).toEqual([]);
         expect(recorded).toEqual([
             expect.objectContaining({ outcome: "allowed", sentence: expect.stringContaining("Run without asking: devices.admin allows it on rog, by the sandbox's guardrail posture.") }),
         ]);
@@ -262,7 +201,7 @@ describe("the owner's guardrails", () => {
         await setGuardrails({});
         adminSwitch = "off";
         expect((await judgeHostCommand(services, guards, ADMIN))?.refusal).toContain('"Run commands as administrator" is switched off for "rog"');
-        expect(permissions()).toEqual([]);
+        expect(h.raised()).toEqual([]);
     });
 });
 
@@ -283,7 +222,7 @@ describe("the call gate", () => {
     };
     const gate = hostCallGate(gateServices, guards, judges);
     const call = (args: Record<string, unknown>) =>
-        gate({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "run_command", arguments: args } }, { id: MACHINE, conversationId: CONVERSATION });
+        gate({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "run_command", arguments: args } }, { id: MACHINE, conversationId: ASKED_IN });
     beforeEach(() => {
         asked.length = 0;
         answer = undefined;

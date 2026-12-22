@@ -85,10 +85,6 @@ runs:
         export pnpm_config_cache_dir="${PNPM_METADATA:-$RUNNER_TEMP/pnpm-metadata}"
         mkdir -p "$pnpm_config_cache_dir"
         export TMPDIR="$install_tmp" RUNNER_TEMP="$install_tmp"
-        # Remove pnpm's state shortcut so injected workspace copies are refreshed after checkout replaces source inodes.
-        # Source-consumed packages have no build script to resync them; unchanged manifests/lockfile otherwise leave stale code in the store.
-        # Even --force can take that shortcut. Persistent node_modules needs this invalidation before every install.
-        rm -f node_modules/.pnpm-workspace-state-v1.json
         # BUN'S POSTINSTALL EMPTIES ITS OWN PLATFORM PACKAGE. install.js RENAMES @oven/bun-<platform>/bin/bun into
         # bun/bin/bun.exe, so on a retained node_modules the platform package is left without its binary, and every
         # later run of that postinstall falls back to a network `npm install` of it. When that fails quietly (a slow

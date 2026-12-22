@@ -7,7 +7,7 @@ import { ContactsSettingsSchema } from "./contacts-settings.js";
 import { commitAttributionSetting } from "./commit-attribution.js";
 import { autoResumeOnRestartSetting, contextContinuesSetting, continueWhenNeedMetSetting } from "./context-continues.js";
 import { audioSetting } from "./audio.js";
-import { gpuSetting } from "./gpu-settings.js";
+import { gpuSetting, servedGpuSetting } from "./gpu-settings.js";
 import { NightHoursSchema } from "./night-hours.js";
 import { LimitHandoffSchema } from "./providers/handoff.js";
 import { SessionsPlacementSchema } from "./offload.js";
@@ -16,6 +16,7 @@ import { ZoneSchema } from "../time/zone.js";
 import { DEFAULT_SEARCH_ENGINE, RecordAgentBrowsingSchema, SearchEngineSchema } from "./browsing.js";
 import { DEFAULT_SANDBOX_MODE, SandboxModeSchema } from "./sandbox-mode.js";
 import { BackupDestinationSchema } from "./git/backup.js";
+import { givenFields } from "./given-fields.js";
 import { voiceSetting } from "./voice.js";
 import {
     AiNoticeSchema,
@@ -272,7 +273,7 @@ export {
     type GitPerson,
     GitPersonSchema,
 } from "./commit-attribution.js";
-export { type GpuSettings, GpuSettingsSchema, GpuShellsSchema } from "./gpu-settings.js";
+export { GPU_PAUSE_MAX, type GpuSettings, GpuSettingsSchema, GpuShellsSchema } from "./gpu-settings.js";
 
 // Who the editor's screens are written for: `developer` reads git's own words (branch, land, commit), `maker` plain ones
 // (draft, accept, save) over the same mechanisms. The editor's vocabulary, never anything an agent does. Decided by the
@@ -559,13 +560,23 @@ export const SandboxSettingsSchema = z.object({
     // .intentic/config/safety.md, and which model judges is the `safety-judge` job's setup (`roleSetups`).
 });
 export type SandboxSettings = z.infer<typeof SandboxSettingsSchema>;
+// What the routes serve: the choices, plus the one thing the sandbox itself says beside them, a GPU pause.
+export const ServedSettingsSchema = SandboxSettingsSchema.extend({ gpu: servedGpuSetting });
+export type ServedSettings = z.infer<typeof ServedSettingsSchema>;
 // What a save takes: the settings as read, less what is only read. `turn.ending` holds only the checks a repository
 // declares, which the daemon adds to a turn's rules and never saves, and the `verify-ui-edits` built-in is retired; a
 // file written before still parses (and its conversion drops such rules), but no save may stand a new one.
-export const SandboxSettingsWriteSchema = SandboxSettingsSchema.refine((settings) => !settings.rules.some(isRetiredMomentRule), {
+export const SandboxSettingsWriteSchema = ServedSettingsSchema.refine((settings) => !settings.rules.some(isRetiredMomentRule), {
     message: "turn.ending runs only the checks a repository declares in its own .intentic/checks.json, so a rule cannot stand there",
     path: ["rules"],
 });
+// What a change takes (`settings.patch`): only the settings to change, each whole and each as a save would take it.
+export const SettingsPatchSchema = z.object(givenFields(ServedSettingsSchema.shape)).superRefine((fields, context) => {
+    for (const issue of SandboxSettingsWriteSchema.safeParse(fields).error?.issues ?? []) {
+        context.addIssue({ code: "custom", message: issue.message, path: [...issue.path] });
+    }
+});
+export type SettingsPatch = z.infer<typeof SettingsPatchSchema>;
 
 // A person's own choice of words on this sandbox, or null to follow its mode again. `offer` is what a browser from before
 // the mode sends: the answer it kept on its own, handed to every sandbox it opened. The sandbox declines every offer now

@@ -5,7 +5,7 @@ import type { NativeProvider } from "@intentic/sandbox-contract/models/provider-
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { LoginStart } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { t } from "@intentic/ui/i18n";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { computerHarness, computerHarnesses, noteHarnessAccountsRead, noteHarnessRefused } from "../../providers/computer/computerHarnesses";
 import { defaultModelFor } from "../../providers/providerCatalog";
 import { conversations } from "../tabs/useChat-tabs";
@@ -29,8 +29,7 @@ export const harnessAttempts = sandboxRef<Readonly<Record<string, HarnessAttempt
 
 const POLL_MS = 1500;
 
-// The folder this window shows is the one "sandbox" it has: every call here goes to its sidecar, by its own scope.
-const rpc = () => useSandboxScope().rpc;
+// The folder this window shows is the one "sandbox" it has: every call here goes to its sidecar.
 
 // The computer could not be told to stop waiting: the attempt times out there by itself, so this is only worth a line.
 const cancelFailed = (cause: unknown): void => console.warn(`[agents here] a sign-in could not be cancelled`, cause);
@@ -112,7 +111,7 @@ const watchAttempt = async (id: AgentProvider, ticket: number, start: LoginStart
             put(id, { phase: `failed`, error: t(`chat.computer.harness.timedOut`) });
             return;
         }
-        const status = await rpc().accounts.status({ provider: routed(id), handshake: start.handshake });
+        const status = await sandboxRpc.accounts.status({ provider: routed(id), handshake: start.handshake });
         if (!live(id, ticket)) {
             return;
         }
@@ -137,10 +136,10 @@ export const startHarness = async (id: AgentProvider): Promise<void> => {
     put(id, { phase: `starting`, since });
     try {
         // No deadline: the answer comes once the harness is on this computer, however long the download takes.
-        const start = await rpc().accounts.start({ provider: routed(id) }, { context: { deadline: false } });
+        const start = await sandboxRpc.accounts.start({ provider: routed(id) }, { context: { deadline: false } });
         if (!live(id, ticket)) {
             // Given up while it was still being fetched: nobody waits on this attempt any more.
-            void rpc().accounts.cancel({ provider: routed(id), handshake: start.handshake }).catch(cancelFailed);
+            void sandboxRpc.accounts.cancel({ provider: routed(id), handshake: start.handshake }).catch(cancelFailed);
             return;
         }
         put(id, { phase: `waiting`, since, handshake: start.handshake, url: start.url });
@@ -158,7 +157,7 @@ export const cancelHarness = (id: AgentProvider): void => {
     tickets.delete(id);
     put(id, undefined);
     if (attempt?.phase === `waiting`) {
-        void rpc().accounts.cancel({ provider: routed(id), handshake: attempt.handshake }).catch(cancelFailed);
+        void sandboxRpc.accounts.cancel({ provider: routed(id), handshake: attempt.handshake }).catch(cancelFailed);
     }
 };
 
@@ -185,7 +184,7 @@ export const signOutHarness = async (id: AgentProvider): Promise<void> => {
     const current = sandboxScopeGuard();
     putSignOut(id, { phase: `busy` });
     try {
-        await rpc().accounts.disconnect({ provider: routed(id), id: account.id });
+        await sandboxRpc.accounts.disconnect({ provider: routed(id), id: account.id });
     } catch (error) {
         if (current()) {
             putSignOut(id, { phase: `failed`, error: errorMessage(error) });

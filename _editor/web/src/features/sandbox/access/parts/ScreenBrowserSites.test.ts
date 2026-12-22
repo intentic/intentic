@@ -7,39 +7,40 @@ import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick } from "vue";
-import { activeSandboxScope, SANDBOX_SCOPE, type SandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import * as actualSandboxRpc from "../../../../client/sandbox/sandboxRpc";
+import { rpcKey } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
-import ScreenBrowserSites from "./ScreenBrowserSites.vue";
-import { siteToAdd, writeOf } from "./useScreenBrowserAccess";
 
 const written: ScreenBrowserAccessWrite[] = [];
 let refusal: Error | undefined;
 const ADDED = `2026-12-01T10:00:00.000Z`;
-const KEY = activeSandboxScope.key(`system.screenBrowserAccess`);
+const KEY = rpcKey(`system.screenBrowserAccess`);
 const stored = (): ScreenBrowserAccess | undefined => queryClient.getQueryData<ScreenBrowserAccess>(KEY);
 // The list as the editor's cache already holds it: no daemon answers the read here.
 const answer = (access: ScreenBrowserAccess): void => {
     queryClient.setQueryData(KEY, access);
 };
 
-// The sandbox the card stands in, its daemon answering the write as the route does: each write stored whole, a site kept
-// with when it was first allowed.
-const scope: SandboxScope = {
-    ...activeSandboxScope,
-    rpc: fakeSandboxRpc({
-        system: {
-            setScreenBrowserAccess: async (write) => {
-                written.push(write);
-                if (refusal !== undefined) {
-                    throw refusal;
-                }
-                const kept = new Map((stored()?.sites ?? []).map((entry) => [entry.site, entry.addedAt]));
-                return { paused: write.paused, sites: write.sites.map((site) => ({ site, addedAt: kept.get(site) ?? new Date().toISOString() })) };
-            },
+// The sandbox on screen, its daemon answering the write as the route does: each write stored whole, a site kept with when
+// it was first allowed.
+const fakeRpc = fakeSandboxRpc({
+    system: {
+        setScreenBrowserAccess: async (write) => {
+            written.push(write);
+            if (refusal !== undefined) {
+                throw refusal;
+            }
+            const kept = new Map((stored()?.sites ?? []).map((entry) => [entry.site, entry.addedAt]));
+            return { paused: write.paused, sites: write.sites.map((site) => ({ site, addedAt: kept.get(site) ?? new Date().toISOString() })) };
         },
-    }),
-};
+    },
+});
+const realSandboxRpc = { ...actualSandboxRpc };
+// allow(editor-module-mock): the card writes through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeRpc }));
+const { default: ScreenBrowserSites } = await import("./ScreenBrowserSites.vue");
+const { siteToAdd, writeOf } = await import("./useScreenBrowserAccess");
 
 let app: App | undefined;
 const settle = async (): Promise<void> => {
@@ -54,7 +55,6 @@ const mount = async (): Promise<void> => {
     document.body.append(el);
     app = createApp({ render: () => h(ScreenBrowserSites) });
     app.use(VueQueryPlugin, { queryClient });
-    app.provide(SANDBOX_SCOPE, scope);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.use(PrimeVue);

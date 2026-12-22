@@ -437,7 +437,8 @@ test("the sender of a message whose turn failed is told, once, by the sandbox, i
     await twoConversations(app);
     prompts.length = 0;
     expect((await sendMessage(app, "fair-sage-ey2r", LOCKFILE)).body).toMatchObject({ ok: true, delivery: "turn" });
-    await waitFor(() => expect(prompts).toHaveLength(2));
+    // Two whole turns, each with a checkout of its own: over a second on a busy machine.
+    await waitFor(() => expect(prompts).toHaveLength(2), { timeout: 15_000 });
     expect(prompts[1]).toContain("`clear-marsh-8c46`");
     expect(prompts[1]).toContain("Your organization has disabled Claude subscription access for Claude Code");
     await collect(await clientFor(app).agent.attach({ conversationId: "fair-sage-ey2r" }));

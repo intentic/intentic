@@ -2,7 +2,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { NoticeModel } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
-import { useAudioApi } from "../../../models/sandbox/audio/audioApi";
+import { audioApi } from "../../../models/sandbox/audio/audioApi";
 import { useOperations } from "../../../workbench/operations/operations";
 
 // A LISTENING OR WATCHING SESSION'S STOP, as every surface that offers it presses it: one ledger run per session under
@@ -43,7 +43,4 @@ export const useSessionStops = <T>(scope: string, call: (id: string) => Promise<
 
 // A listening session's Stop, for anyone who sees the sandbox: one ledger run per session (`audio/stop/<id>`), and the
 // daemon's refusal in its own words.
-export const useSessionStop = (): SessionStop => {
-    const api = useAudioApi();
-    return useSessionStops(`audio/stop`, (id) => api.stop(id), () => t(`sandbox.listening.stopping`));
-};
+export const useSessionStop = (): SessionStop => useSessionStops(`audio/stop`, (id) => audioApi.stop(id), () => t(`sandbox.listening.stopping`));

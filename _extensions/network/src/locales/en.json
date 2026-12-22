@@ -1,0 +1,452 @@
+{
+    "title": "Network",
+    "feedTitle": "Feed",
+    "tabs": {
+        "sources": "Sources",
+        "peers": "Peers",
+        "published": "Published",
+        "roles": "Roles",
+        "curation": "Curation"
+    },
+    "view": {
+        "refresh": "Read all now",
+        "sources": "Sources",
+        "couldNotRead": "Couldn't read the Network.",
+        "pressFailed": "That didn't go through.",
+        "failing": "{count} source can't be read | {count} sources can't be read",
+        "failingOne": "{name} can't be read",
+        "seeWhy": "See why"
+    },
+    "rail": {
+        "label": "What the feed shows",
+        "show": "Show",
+        "all": "Everything",
+        "posts": "Posts",
+        "articles": "Articles",
+        "signed": "Signed",
+        "sources": "Sources",
+        "topics": "Topics",
+        "failing": "Unreadable",
+        "off": "Off"
+    },
+    "toolbar": {
+        "order": "Order",
+        "top": "For you",
+        "latest": "Latest",
+        "topHint": "Best first",
+        "latestHint": "Newest first",
+        "search": "Search the feed"
+    },
+    "stream": {
+        "fresh": "{count} new | {count} new",
+        "unranked": "{count} new item isn't ranked yet. | {count} new items aren't ranked yet.",
+        "rank": "Rank them",
+        "more": "{count} more from {name} | {count} more from {name}",
+        "reading": "Reading {count} source… | Reading {count} sources…",
+        "noSources": "Nothing to read yet.",
+        "empty": "Nothing read yet. Your sources may be off or failing.",
+        "noMatch": "Nothing here matches.",
+        "clear": "Show everything",
+        "chooseSources": "Choose sources",
+        "end": "That's everything kept."
+    },
+    "card": {
+        "reposted": "{name} reposted",
+        "showMore": "Show more",
+        "showLess": "Show less",
+        "readHere": "Read here",
+        "fold": "Fold",
+        "minutes": "{count} min read | {count} min read",
+        "discussion": "Discussion",
+        "curator": "Curator's summary",
+        "open": "Open original",
+        "copyLink": "Copy link",
+        "envelope": "Envelope",
+        "more": "More",
+        "failedStrip": "Its signature doesn't match the key it names. This may not be from {name}.",
+        "sensitive": "Sensitive media",
+        "showMedia": "Show",
+        "alt": "ALT",
+        "image": "Image {index}"
+    },
+    "proof": {
+        "seal": {
+            "verified": "Signed",
+            "failed": "Signature failed",
+            "pending": "Not checked yet"
+        },
+        "scheme": {
+            "nostr-schnorr": "Nostr (Schnorr)",
+            "atlas-falcon1024": "Atlas (Falcon-1024)",
+            "atproto-repo": "ATProto repository",
+            "intentic-log": "Sandbox log",
+            "intentic-envelope": "Signed envelope",
+            "https": "HTTPS only"
+        },
+        "binding": {
+            "key": "Its own key",
+            "domain": "Domain",
+            "handle": "Handle",
+            "sandbox": "Sandbox"
+        },
+        "key": "Key",
+        "verdict": {
+            "verified": "Signed by {who}",
+            "failed": "Signature failed",
+            "pending": "Signed, not checked yet",
+            "unsigned": "Unsigned"
+        },
+        "unsignedNote": "Read over HTTPS from {host}. Nothing proves who wrote it beyond that site.",
+        "pendingNote": "It is checked on the next read, or now with Verify again.",
+        "claimed": "claimed, not verified",
+        "check": {
+            "content-hash": "Content hash",
+            "signature": "Signature",
+            "repo-inclusion": "In the author's repository",
+            "log-inclusion": "In the sandbox's log",
+            "key-log": "Author's key log",
+            "key-set": "Author's key set",
+            "witnesses": "Witnesses",
+            "handle": "Handle points back",
+            "domain": "Domain vouches for the key"
+        },
+        "level": "L{level}"
+    },
+    "envelope": {
+        "title": "Envelope",
+        "verify": "Verify again",
+        "verifyFailed": "Couldn't check it again.",
+        "checks": "Checks",
+        "facts": "Facts",
+        "type": "Type",
+        "hash": "Hash",
+        "signer": "Signer",
+        "scheme": "Scheme",
+        "binding": "Name bound by",
+        "via": "Relayed by",
+        "source": "Source",
+        "published": "Published",
+        "read": "Read",
+        "checked": "Checked",
+        "original": "Original",
+        "signedOriginal": "Signed original",
+        "record": "Normalized record",
+        "noOriginal": "No signed original: this source signs nothing.",
+        "types": {
+            "SocialMediaPosting": "Post",
+            "Article": "Article",
+            "BlogPosting": "Blog post",
+            "Comment": "Comment",
+            "CreativeWork": "Work"
+        }
+    },
+    "sources": {
+        "add": "Add a source",
+        "kindLabel": "Kind of source",
+        "title": "Sources",
+        "unreadable": "Can't be read",
+        "kind": {
+            "rss": "Feed",
+            "bluesky": "Bluesky",
+            "nostr": "Nostr",
+            "atlas": "Atlas",
+            "intentic": "Sandbox",
+            "intentic2": "Sandbox (v2)",
+            "intentic3": "Sandbox (v3, waiting)",
+            "intentic4": "Author (v4)"
+        },
+        "placeholder": {
+            "rss": "https://example.com/feed.xml",
+            "bluesky": "handle.bsky.social or did:plc:…",
+            "nostr": "npub1… or hex public key",
+            "atlas": "https://registry.example"
+        },
+        "trust": {
+            "rss": "RSS, Atom or JSON Feed. Read over HTTPS; nothing in a feed is signed.",
+            "bluesky": "A public author feed, read without signing in. The AppView's answer is trusted as is.",
+            "nostr": "Each event's id and Schnorr signature are checked against the author's key.",
+            "atlas": "Each envelope's Falcon-1024 signature is checked, by Atlas's published docs."
+        },
+        "labelPlaceholder": "Name (optional)",
+        "addButton": "Add and read",
+        "failing": "failing ({count}×): {error}",
+        "cantRead": "can't be read",
+        "attempts": "failed {count} time in a row | failed {count} times in a row",
+        "nextTry": "tries again {when}",
+        "notRead": "not read yet",
+        "read": "read {when}",
+        "off": "off",
+        "readNow": "Read now",
+        "enabled": "Read this source",
+        "remove": "Remove with its items",
+        "tryAgain": "Try again",
+        "turnOff": "Turn off",
+        "empty": "No sources yet.",
+        "starter": "Add starter sources",
+        "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, a Nostr author and a few more, to start from.",
+        "relays": "Nostr relays",
+        "relaysHint": "One wss:// address per line. Every Nostr source is read from these."
+    },
+    "diagnosis": {
+        "gone": {
+            "reason": "The address no longer has a feed.",
+            "step": "If the site moved its feed, remove this source and add the new address. If the feed is gone for good, remove it."
+        },
+        "refused": {
+            "reason": "The site refused to hand it over.",
+            "step": "It may need a sign-in, or turn away automated readers. Turn it off or remove it."
+        },
+        "busy": {
+            "reason": "The site asked to be read less often.",
+            "step": "Nothing to do: it's read again later by itself."
+        },
+        "down": {
+            "reason": "The site is having trouble right now.",
+            "step": "Nothing to do: it's read again later by itself. Remove it if this goes on for days."
+        },
+        "unreachable": {
+            "reason": "The site didn't answer.",
+            "step": "Check that the address is spelled right. If it is, the site may be down and it's read again by itself."
+        },
+        "address": {
+            "reason": "This address can't be read from here.",
+            "step": "Only public https addresses are read. Remove this source and add its public https address."
+        },
+        "tooBig": {
+            "reason": "The feed is too large to read.",
+            "step": "Look on the site for a smaller feed, such as one for a single topic or author."
+        },
+        "relays": {
+            "reason": "No Nostr relay answered.",
+            "step": "Check the Nostr relays below, or add one more. It's read again by itself."
+        },
+        "unknown": {
+            "reason": "What came back couldn't be read as a feed.",
+            "step": "Check that the address points at a feed, not a web page, then try again."
+        }
+    },
+    "published": {
+        "compose": "Write",
+        "kind": "Kind",
+        "post": "Post",
+        "article": "Article",
+        "headline": "Title",
+        "text": "What you want to publish, exactly as it should read",
+        "keywords": "Topics, comma-separated (optional)",
+        "submit": "Send for approval",
+        "approvalNote": "Nothing is published until it is approved in Approvals, with your passkey if you like.",
+        "waiting": "Waiting for approval",
+        "waitingPublish": "to publish · filed {when}",
+        "waitingWithdraw": "to withdraw · filed {when}",
+        "passkeyRequired": "passkey required",
+        "title": "Published ({count}) | Published ({count})",
+        "publicLink": "public catalog",
+        "author": "Others follow this sandbox by its author id: {author}",
+        "withdrawn": "(withdrawn)",
+        "tombstone": "(withdrawal)",
+        "deleteAction": "(withdrawal)",
+        "huskWithdrawn": "(withdrawn; content removed)",
+        "huskReplaced": "(replaced; content removed)",
+        "withdrawNote": "withdrew #{seq} · {when}",
+        "cosigned": "approved with a passkey",
+        "withdraw": "Withdraw",
+        "empty": "Nothing published yet. Everything here is signed with this sandbox's key and readable by anyone.",
+        "blogPost": "Blog post",
+        "removedNote": "took back {key} · {when}",
+        "replaced": "replaced since",
+        "earlier": {
+            "v3": {
+                "label": "Earlier v3 author ({count}) | Earlier v3 author ({count})",
+                "title": "The intentic-network/3 author",
+                "author": "Its intentic-network/3 author id: {author}"
+            },
+            "v2": {
+                "label": "Earlier v2 log ({count}) | Earlier v2 log ({count})",
+                "title": "The intentic-network/2 log"
+            },
+            "v1": {
+                "label": "Earlier v1 log ({count}) | Earlier v1 log ({count})",
+                "title": "The intentic-network/1 log"
+            },
+            "explainer": {
+                "thisLog": "this log",
+                "thisAuthor": "this author",
+                "now": "now",
+                "still": "Still",
+                "noLonger": "No longer",
+                "listed": "Listed here",
+                "served": "Served to readers",
+                "servedVerifiable": "Served, verifiable",
+                "withdraw": "Withdraw an entry",
+                "write": "New posts"
+            }
+        },
+        "shelters": {
+            "label": "Shelters",
+            "explainer": {
+                "title": "Readable while this sandbox sleeps",
+                "others": "Others",
+                "posts": "Posts",
+                "held": "Held",
+                "read": "Read",
+                "onWake": "On wake",
+                "waits": "Waits",
+                "sent": "Sent",
+                "naming": "Naming them",
+                "profile": "Profile",
+                "approvals": "Approvals"
+            },
+            "holds": "holds {held} of {known}",
+            "notPushed": "not pushed yet",
+            "pushed": "pushed {when}",
+            "pulled": "{count} delivery pulled {when} | {count} deliveries pulled {when}",
+            "upToDate": "up to date",
+            "behind": "behind",
+            "none": "No shelter: readers reach this author only while the sandbox is awake.",
+            "placeholder": "shelter hosts, first preferred",
+            "set": "Set shelters"
+        }
+    },
+    "peers": {
+        "follow": "Follow a sandbox",
+        "addressPlaceholder": "its address: a sandbox host or its own domain",
+        "authorPlaceholder": "an author id (ia…), a sandbox host or its own domain",
+        "followButton": "Follow",
+        "title": "Followed sandboxes",
+        "completeness": "{verified} of {declared} entries verified",
+        "holds": "holds {held} of {known} envelopes",
+        "witnessed": "{count} of {of} witnesses cosigned",
+        "passkeyShare": "{percent}% approved with a passkey",
+        "synced": "read {when}",
+        "holders": "read from {holders}",
+        "keyCoverage": "key {key}: holds {held} of {max}",
+        "level": {
+            "0": "L0 key",
+            "1": "L1 domain",
+            "2": "L2 passkey",
+            "3": "L3 vouched"
+        },
+        "equivocation": "history rewritten",
+        "held": "held",
+        "flagged": "key signed twice",
+        "keyFlagged": "two envelopes at one count: the key was cloned or stolen; both are kept",
+        "release": "Trust again",
+        "evidenceKept": "Both signed checkpoints are kept as evidence.",
+        "empty": "Not following any sandbox yet.",
+        "protocolLabel": "Which version",
+        "protocol": {
+            "1": "v1 log (older)",
+            "4": "v4"
+        },
+        "protocolHint": {
+            "1": "For a sandbox that has only published to the older log. Its key is pinned on first contact; every entry and checkpoint after is checked against it, and a rewritten history is caught.",
+            "4": "Its author's envelopes are read from its own node and the holders it names, each checked against the author's key set."
+        },
+        "version": {
+            "1": "v1",
+            "2": "v2 log",
+            "3": "v3, waiting",
+            "4": "v4"
+        },
+        "rankedHeld": "holds {held} of {known}",
+        "rankedVia": "named by {guide}",
+        "rankedSilent": "did not answer",
+        "rankedLabel": "Holders, best coverage first",
+        "rankedUsed": "read from",
+        "checkPassed": "spot check passed",
+        "checkFailed": "spot check failed: {counts}"
+    },
+    "discover": {
+        "title": "Discover through guides",
+        "anyType": "Any type",
+        "keyword": "Topic",
+        "search": "Search",
+        "hint": "Asks the guides in Settings (guides). Each answer is verified against the sandbox it names.",
+        "via": "via {guide}",
+        "none": "No guide knows a match.",
+        "types": {
+            "posts": "Posts",
+            "articles": "Articles",
+            "blogPosts": "Blog posts"
+        }
+    },
+    "roles": {
+        "title": "Roles for others",
+        "explainer": {
+            "title": "Keep and serve other authors' envelopes",
+            "thisSandbox": "This sandbox",
+            "shelterFrom": "Authors you admit",
+            "shelterGives": "Read while they sleep",
+            "registryFrom": "Authors, from any holder",
+            "guideFrom": "Holders' catalogs",
+            "guideGives": "Who holds what",
+            "switches": "Each off until you turn it on; any mix at once",
+            "awake": "A shelter should stay awake"
+        },
+        "catalog": "Signed catalog",
+        "never": "not yet",
+        "failedCheck": "failed a spot check",
+        "runNow": "Run now",
+        "awakeNote": "Roles run in the scheduled read and every few minutes while this sandbox is awake.",
+        "guides": "Guides this sandbox asks when it reads (hosts or door addresses)",
+        "refused": "Refused (one per line: author id or inp: reference, a label word, a note)",
+        "refusedPlaceholder": "ia… spam posts the same link everywhere",
+        "shelter": {
+            "name": "Shelter",
+            "what": "takes pushes from the authors it admits and holds their inbox while they sleep",
+            "authors": "Authors it admits (author ids, hosts or domains)",
+            "held": "Sheltered ({count}) | Sheltered ({count})",
+            "row": "{held} envelopes, {mib} of {max} MiB · {author}",
+            "waiting": "{count} delivery waiting | {count} deliveries waiting",
+            "unresolved": "{named} could not be resolved: {problem}",
+            "empty": "No author is admitted yet."
+        },
+        "registry": {
+            "name": "Registry",
+            "what": "keeps the authors in its scope, read from wherever they are held, and signs what it holds",
+            "authors": "Authors it keeps beside those this sandbox follows and shelters (author ids, hosts or domains)",
+            "types": "Record types, found through the guides",
+            "typesPlaceholder": "Article BlogPosting",
+            "languages": "Languages, found through the guides",
+            "languagesPlaceholder": "en pl",
+            "held": "Kept ({count}) | Kept ({count})",
+            "row": "holds {held} of {known} · synced {when}",
+            "gaps": "gaps",
+            "missing": "missing: {gaps}",
+            "holders": "read from: {holders}",
+            "empty": "No author is in scope yet."
+        },
+        "guide": {
+            "name": "Guide",
+            "what": "reads holders' signed catalogs and answers who holds an author or a type",
+            "seeds": "Holders to start from (hosts or door addresses)",
+            "held": "Holders ({holders}) · {authors} authors",
+            "row": "{authors} authors · {roles} · read {when}",
+            "empty": "No holder is known yet: add a seed, or wait for an announcement."
+        },
+        "why": {
+            "follows": "followed",
+            "named": "named",
+            "sheltered": "sheltered",
+            "type": "by type",
+            "language": "by language"
+        },
+        "via": {
+            "seed": "seed",
+            "announce": "announced",
+            "gossip": "gossip"
+        },
+        "holderRole": {
+            "own": "own node",
+            "shelter": "shelter",
+            "registry": "registry",
+            "other": "other"
+        }
+    },
+    "curation": {
+        "rules": "Curation rules",
+        "rulesHint": "In your own words: what matters to you, what to drop, how to label. The curator agent reads these.",
+        "autoCurate": "Curate new items after each scheduled read"
+    },
+    "save": "Save"
+}

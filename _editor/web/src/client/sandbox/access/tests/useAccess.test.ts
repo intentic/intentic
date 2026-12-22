@@ -40,13 +40,13 @@ describe(`useAccess`, () => {
         expect(access.refusal(`capabilities.list`)).toEqual({ kind: `tier`, floor: `maintainer` });
         expect(access.refusal(`capabilities.marketplace`)).toEqual({ kind: `tier`, floor: `maintainer` });
         expect(access.refusal(`agent.reply`)).toEqual({ kind: `tier`, floor: `collaborator` });
-        expect(access.refusal(`GET /members/self`)).toBeUndefined();
+        expect(access.refusal(`members.self`)).toBeUndefined();
         expect(access.can(`agents.list`)).toBe(true);
     });
 
     it(`reads a raw route by its key and a path parameter from what it is given`, () => {
         platformTier.value = `collaborator`;
-        expect(access.refusal(`GET /members`)).toEqual({ kind: `tier`, floor: `maintainer` });
+        expect(access.refusal(`members.list`)).toEqual({ kind: `tier`, floor: `maintainer` });
         expect(access.refusal(`agents.land`, { id: `abc` })).toEqual({ kind: `tier`, floor: `maintainer` });
         expect(access.can(`agents.requestLand`, { id: `abc` })).toBe(true);
     });
@@ -71,7 +71,7 @@ describe(`useAccess`, () => {
     it(`opens the routes of a right the person was given, and no others`, () => {
         platformTier.value = `collaborator`;
         daemonSays.value = { tier: `collaborator`, agents: `run`, edit: `none`, manages: [`people`] };
-        expect(access.can(`GET /members`)).toBe(true);
+        expect(access.can(`members.list`)).toBe(true);
         expect(access.can(`accessProfiles.list`)).toBe(true);
         expect(access.refusal(`secrets.setGate`)).toEqual({ kind: `tier`, floor: `maintainer` });
         expect(access.holds(`people`)).toBe(true);

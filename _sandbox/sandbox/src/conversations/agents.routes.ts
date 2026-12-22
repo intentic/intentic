@@ -44,7 +44,7 @@ import { cancelFamily, familyOf } from "../agent/subagents/family/child-cancel.j
 import { draftRoutes } from "./drafts/drafts.routes.js";
 import { notifyRoutes } from "./people/notify.routes.js";
 import { readerOf } from "../auth/scope/read-markers.js";
-import { autoApproveRoutes } from "./auto-approve.routes.js";
+import { autoApproveRoutes } from "./asks/auto-approve.routes.js";
 import { cardStopRoutes } from "./card-stops.routes.js";
 import { createAgentQueuedFixes, queuedFixRoutes } from "./land/settle/queued-fixes.routes.js";
 
@@ -52,7 +52,7 @@ import { moveConversationHere, moveHereDeps } from "../runners/move/move-here.js
 import { setAside } from "./left-open/left-open.js";
 // Fleet routes: list/get the registry, review a worktree's delta against its recorded bases, land it, archive it, or
 // discard it. Unknown id is NOT_FOUND; land/discard/archive on a running turn is CONFLICT, but an archive waits out a stop.
-// The card as a press left it, for the press to answer with; missing only once the conversation was deleted meanwhile.
+// The card as a press left it, for the press to answer with, or as it stands for a read of it alone.
 const summaryAfter = (services: Pick<Services, "agents">, id: string): NonNullable<ReturnType<Services["agents"]["get"]>> => {
     const summary = services.agents.get(id);
     if (summary === undefined) {
@@ -172,11 +172,10 @@ export const createAgentsRoutes = (services: Services) => {
             return { matches, scanned: entries.length, indexing: services.saidIndex.indexing() };
         }),
         get: i.get.handler(({ input, context }) => {
-            const summary = services.agents.get(input.id);
-            if (summary === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-            }
-            return framed(context, summary);
+            const summary = summaryAfter(services, input.id);
+            // Placed even while nobody follows the roster: a phone draws a notification from this card alone.
+            const placed = summary.board ?? services.agents.list().find((card) => card.id === input.id)?.board;
+            return framed(context, { ...summary, ...opt("board", placed) });
         }),
         // Root-scoped: the workspace root is the working dir every turn saw, so restored paths match what streamed.
         // Answers for every agent from the daemon's own record (sessions/transcript-record.ts), not only ones a harness

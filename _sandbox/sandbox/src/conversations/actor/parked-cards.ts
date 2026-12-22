@@ -45,9 +45,6 @@ export interface RequestOptions {
     // A card that asks every time (an owner's hard rule, a restart other conversations feel): "allow everything" never
     // answers it, and only a conversation's auto-approve mark may.
     readonly alwaysAsks?: boolean;
-    // What a yes does reaches other conversations (a sandbox restart stops their turns too): nothing standing in this
-    // one answers it, not even its auto-approve mark.
-    readonly reachesOthers?: boolean;
     // What night hours may answer this card with, where they may answer it at all (NightCard below): set only by an
     // agent's own clarifying question and a plan the agent chose to make.
     readonly night?: NightCard;
@@ -195,7 +192,7 @@ export const cardsParkedOn = (conversations: Pick<ConversationActors, "holdings"
 // Where a standing answer may reach this card, or undefined where none may.
 const standingAt = (kind: AgentReply["kind"], conversationId: string | undefined, options: RequestOptions | undefined): StandingAt | undefined => {
     const at = conversationId ?? options?.standingFor;
-    if (kind !== "permission" || at === undefined || options?.mayAnswer !== undefined || options?.reachesOthers === true) {
+    if (kind !== "permission" || at === undefined || options?.mayAnswer !== undefined) {
         return undefined;
     }
     return { conversationId: at, hardRule: options?.alwaysAsks === true };
@@ -203,14 +200,11 @@ const standingAt = (kind: AgentReply["kind"], conversationId: string | undefined
 
 // The turn's own handle on the registry: a card it raises without naming a conversation may still be answered by this
 // conversation's standing yes, while it stays held where it always was.
-export const standingOn = (cards: ParkedCards, conversationId: string | undefined): ParkedCards =>
-    conversationId === undefined
-        ? cards
-        : {
-              ...cards,
-              create: (kind, onAbort, cardConversation, options) =>
-                  cards.create(kind, onAbort, cardConversation, cardConversation === undefined ? { ...options, standingFor: conversationId } : options),
-          };
+export const standingOn = (cards: ParkedCards, conversationId: string): ParkedCards => ({
+    ...cards,
+    create: (kind, onAbort, cardConversation, options) =>
+        cards.create(kind, onAbort, cardConversation, cardConversation === undefined ? { ...options, standingFor: conversationId } : options),
+});
 
 /* WHICH CARDS NIGHT HOURS MAY ANSWER, AND HOW THE CARD REGISTRY ASKS THEM (below).
 

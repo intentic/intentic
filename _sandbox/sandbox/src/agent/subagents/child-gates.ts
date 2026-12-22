@@ -91,31 +91,32 @@ export const refusedByRules = (services: Pick<Services, "guardrails">, parent: s
 
 // Why a message cannot go to the child yet, whatever the owner's rules say; undefined when it can.
 export const notYet = (kid: ChildRecord): string | undefined => {
-    if (kid.held === "lane") {
+    const start = kid.startHold?.kind;
+    if (start === "lane") {
         return "It has not started: it waits for a sibling on its provider to be answered first, or for a seat on it to free. Wait for it, then send again.";
     }
-    if (kid.held === "seat") {
+    if (start === "seat") {
         return "It has not started: it waits for one of your running children to end, since you are at the most that may run at once. Wait for it, then send again.";
     }
-    if (kid.held === "start") {
+    if (start === "start") {
         return "It has not started: the owner has not allowed its start yet. Wait for it, then send again.";
     }
     // Reached only by a move, or in the moment a restart has not re-armed its wait yet: a plain message starts it.
-    if (kid.held === "after") {
+    if (start === "after") {
         return "It has not started: it waits for the subagents its spawn named in `after`. Send it a message naming no provider to start it now, or wait for it.";
     }
-    if (kid.held === "message") {
+    if (kid.messageHeld) {
         return "Your last message to it still waits for the owner's approval: wait for that, then send again.";
     }
-    if (kid.queued) {
+    if (kid.turn?.waits === "memory") {
         return "It is waiting for memory and has not started: it starts by itself, on its task, as soon as there is room (wait covers that). Send again once it has started, if there is more to say.";
     }
-    return kid.behind ? "Your last message is still waiting for the turn already running on it to end: wait for it, then send again." : undefined;
+    return kid.turn?.waits === "turn" ? "Your last message is still waiting for the turn already running on it to end: wait for it, then send again." : undefined;
 };
 
 // Why a child cannot move now; undefined when it can. Between turns only: a turn under way stays where it runs.
 export const unmovable = (kid: ChildRecord): string | undefined =>
-    kid.running
+    kid.turn !== undefined
         ? "It is mid-turn: a child moves between turns only. Cancel it (its work stays in its worktree), then send again naming the provider and model."
         : notYet(kid);
 
@@ -281,57 +282,47 @@ export const askOwner = async (services: Services, parent: string, run: LiveRun,
     const settled = raiseRequest(
         cardDeps(services),
         { conversationId: parent, push: (event) => run.push(event) },
-        {
-            kind: "permission",
-            onAbort: { kind: "permission", requestId: "", decision: "deny", feedback: "The turn ended before you answered." },
-            raised: (requestId) => {
-                // Filed as the card goes up, which is the one moment its id is known before the answer.
-                held = requestId;
-                const kid = childId === undefined ? undefined : services.conversations.holdings(CHILDREN).get(childId);
-                if (kid?.startHold !== undefined) {
-                    kid.startHold = { ...kid.startHold, requestId };
-                    kid.persist?.();
-                }
-                services.conversations.holdings(HELD_MOVES).hold(parent, requestId, { requestId, run: run.id, provider });
-                return {
-                    kind: "permission",
-                    requestId,
-                    toolName: "agents.spawn",
-                    title: `${MOVE_TITLE[move]} on ${labelOf(provider)}?`,
-                    displayName: MOVE_BUTTON[move],
-                    reason,
-                    ...opt("outside", outside),
-                    alwaysLabel: ALWAYS_LABEL,
-                    child: ask,
-                };
-            },
-            approves: (answer) => answer.decision !== "deny",
-            signal: ended.signal,
+        (requestId) => {
+            // Filed as the card goes up, which is the one moment its id is known before the answer.
+            held = requestId;
+            const kid = childId === undefined ? undefined : services.conversations.holdings(CHILDREN).get(childId);
+            if (kid?.startHold !== undefined) {
+                kid.startHold = { ...kid.startHold, requestId };
+                kid.persist?.();
+            }
+            services.conversations.holdings(HELD_MOVES).hold(parent, requestId, { requestId, run: run.id, provider });
+            return {
+                kind: "permission",
+                requestId,
+                toolName: "agents.spawn",
+                title: `${MOVE_TITLE[move]} on ${labelOf(provider)}?`,
+                displayName: MOVE_BUTTON[move],
+                reason,
+                ...opt("outside", outside),
+                alwaysLabel: ALWAYS_LABEL,
+                child: ask,
+            };
         },
+        ended.signal,
     );
-    const { decision, reply, caller } = await settled.finally(() => {
+    const { reply, caller } = await settled.finally(() => {
         if (held !== undefined) {
             services.conversations.holdings(HELD_MOVES).drop(held);
         }
     });
-    switch (decision) {
-        case "approved": {
-            if (reply.decision === "always") {
-                grantTurn(services.conversations, parent, run.id, provider);
-                releaseHeldMoves(services, parent, run.id, provider, caller);
-            }
-            // Only a start can be re-pointed: a child already running keeps the run it was started on (childProfile).
-            const picked = move === "spawn" ? reply.child : undefined;
-            return picked !== undefined && !sameChildRun(ask, picked) ? { ok: true, run: childRunOf(picked) } : { ok: true };
-        }
-        case "unanswered":
-            return { ok: false, message: unansweredWords(move, reason) };
-        case "declined":
-            return {
-                ok: false,
-                message: `The owner declined this.`,
-            };
+    if (reply === undefined) {
+        return { ok: false, message: unansweredWords(move, reason) };
     }
+    if (reply.decision === "deny") {
+        return { ok: false, message: `The owner declined this.` };
+    }
+    if (reply.decision === "always") {
+        grantTurn(services.conversations, parent, run.id, provider);
+        releaseHeldMoves(services, parent, run.id, provider, caller);
+    }
+    // Only a start can be re-pointed: a child already running keeps the run it was started on (childProfile).
+    const picked = move === "spawn" ? reply.child : undefined;
+    return picked !== undefined && !sameChildRun(ask, picked) ? { ok: true, run: childRunOf(picked) } : { ok: true };
 };
 
 // The turn journal may already have put the original card back. Follow its resolution instead of drawing a second

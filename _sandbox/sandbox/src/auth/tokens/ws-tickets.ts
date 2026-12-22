@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
+import type { Logger } from "pino";
 import type { Caller } from "../auth.js";
+import type { AuthConnections } from "../connections.js";
 
 // One-shot tickets for the WebSocket upgrades (/system/terminal, /system/browser-profile, /system/browser-view): minted
 // over bearer-authenticated HTTP since a WS can't carry an Authorization header. Good for exactly one upgrade, for
@@ -37,6 +39,27 @@ export const redeemTicket = (
         throw new Error(`${floor} access required`);
     }
     return caller;
+};
+
+// A window's upgrade: redeems the ticket and holds the socket to its caller's access, closed the moment that is revoked.
+// Answers what ends that watch, for when the socket goes; undefined for a refused ticket, whose reason is logged under
+// `name` and whose socket is closed already. Watching a window is operating it, hence the tier: a browser may be signed
+// in as the owner, signing in adds a credential, and the desktop is the sandbox's own.
+export const admitWindow = (
+    services: { readonly auth: { readonly connections: AuthConnections } | undefined; readonly wsTickets: WsTickets; readonly logger: Pick<Logger, "warn"> },
+    query: URLSearchParams,
+    ws: { readonly close: (code: number, reason: string) => void },
+    name: string,
+): (() => void) | undefined => {
+    try {
+        const caller = redeemTicket(services, query, "maintainer");
+        const unregister = caller === undefined ? undefined : services.auth?.connections.register(caller, () => ws.close(1008, "authorization revoked"));
+        return unregister ?? (() => undefined);
+    } catch (err) {
+        services.logger.warn({ err }, `${name} ticket rejected`);
+        ws.close(1008, "unauthorized");
+        return undefined;
+    }
 };
 
 export const createWsTickets = (): WsTickets => {

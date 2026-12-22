@@ -20,7 +20,7 @@ flowchart LR
 1. **Every public-key use is hybrid.** A classical algorithm alone is broken by a quantum computer, and a
    post-quantum one alone rests on younger assumptions; both together hold while either does. New code takes one of
    the suites ([`suites.ts`](../../_shared/sandbox-contract/src/protocol/crypto/suites.ts)) rather than a curve. The
-   [`crypto-primitives`](../../_tools/checks/crypto-primitives.mjs) check holds it there: a raw curve, RSA or
+   [`crypto-primitives`](../../_tools/checks/doors.rules.mjs) check holds it there: a raw curve, RSA or
    post-quantum primitive outside the suites' homes (`protocol/crypto`, `pq-suite`, the phone's `Hkem.kt`), the golden
    writer and tests is a finding unless the site says why, as a version-1 form an older peer still reads (rules 4 and
    5) or as one of rule 7's.

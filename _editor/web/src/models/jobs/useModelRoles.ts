@@ -1,6 +1,7 @@
 import type { ModelRoleEntry } from "@intentic/sandbox-contract/models/model-roles";
 import { computed, type ComputedRef } from "vue";
-import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import { rpcQuery } from "../../client/sandbox/rpcQuery";
+import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { rolesBeforeContributions } from "./modelRoles";
 
@@ -10,13 +11,11 @@ export interface ModelRolesState {
 }
 
 /**
- * The jobs a model setup can be chosen for: what the sandbox in scope serves (the active one outside any `<InSandbox>`,
- * so a run button resolving its job outside a page reads the same list), or, from a daemon older than that route, the
- * table it held (modelRoles.ts).
+ * The jobs a model setup can be chosen for: what the sandbox serves, or, from a daemon older than that route, the table
+ * it held (modelRoles.ts).
  */
 export function useModelRoles(): ModelRolesState {
-    const scope = useSandboxScope();
-    const served = computed(() => scope.supportsRoute(`settings.modelRoles`));
-    const { query } = useSandboxQuery({ ...scope.query(`settings.modelRoles`), enabled: served }, scope.at);
+    const served = computed(() => supportsRoute(`settings.modelRoles`));
+    const { query } = useSandboxQuery({ ...rpcQuery(`settings.modelRoles`), enabled: served });
     return { roles: computed(() => (served.value ? query.data.value?.roles : rolesBeforeContributions())) };
 }

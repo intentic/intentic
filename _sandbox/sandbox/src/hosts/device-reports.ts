@@ -24,11 +24,12 @@ import { commandingCards, withHostShell } from "./egress/host-shell.js";
 import { withEgressOwnerKeys } from "./egress/owner-keys.js";
 import { runnerUpFlow } from "./flows/runner-up-flow.js";
 import type { Services } from "../composition.js";
-import type { SyncEnrollmentRow } from "../peers/desktop-sync.js";
+import { opt } from "../opt.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { type HostClient, type HostFiles, hostConnections, hostSummaries, readHostFiles } from "./host-peer.js";
 import { hostIdFrom, setupHostCard } from "./host-seed.js";
 import { machineOfHost, platformOf, pulledHost } from "./devices/pulled-host.js";
+import { type FileInstall, fileInstalls } from "./enrollment/file-access.js";
 import { factsDue, factsTakenAtHello, refreshFactsBeside, refreshFactsNow, refreshFactsUntilSettled } from "./device-facts-refresh.js";
 import { type AnswerMemory, type DescribedHalf, heard, keepLastAnswer, landLateHalf, type LateHalves, type LateLandings, lateReason, LIST_SANDBOXES_ARGS, type ListedHalf, listedOf, noteReading, type Reading, readHalf, silenceOf, whenLanded, worthAnnouncing } from "./device-listing.js";
 
@@ -295,122 +296,65 @@ export const warmPull = (services: Services, id: string): void => {
     }
 };
 
-// The one join between the two doors: the same computer, and the same OS install on it. Both halves must have said:
-// an agent too old to carry a machine id leaves its rows apart, which is honest, where the hostname this replaced
-// joined a PC to a distro inside it, or two machines that shared a name.
-const sameEnvironment = (
-    left: { readonly machineId: string | undefined; readonly environment: string | undefined },
-    right: { readonly machineId: string | undefined; readonly environment: string | undefined },
-): boolean => left.machineId !== undefined && left.machineId === right.machineId && left.environment !== undefined && left.environment === right.environment;
+// An install let at the files alone, as the devices view lists it: a row of its own, addressed by its record's name.
+const syncOnlyRow = ({ sync, report }: FileInstall): Device => ({
+    key: report?.hostname ?? sync.machine,
+    label: sync.machine,
+    sync,
+    ...opt("machineId", sync.machineId ?? report?.machineId),
+    ...opt("platform", platformOf(undefined, report)),
+    ...(report === undefined ? { gap: "unreported" } : { report }),
+});
 
-// The environment a connection was enrolled as; the native one when nothing names another.
-const connectionEnvironment = (host: HostSummary): string => host.environments[0]?.key ?? HOST_NATIVE_ENVIRONMENT;
+// SETUP'S CARD, PLACED BY THE NAME SETUP GAVE IT, for a computer set up before one pairing carried both grants (2026-12-21).
+// The installer syncs the machine it runs on and connects it as a device, the card named after that machine (hostIdFrom).
+// When the device half never says which machine it is (the connect step failed, or its agent predates machine ids and the
+// PC later lost the link), the PC read as two devices: one syncing, one offline for good. Only this card, only its native
+// connection while it has said nothing, and only beside the one native install syncing under that name: a WSL distro shares
+// the PC's hostname, so the environment must agree, and two of that name place neither. A view alone: a name proves no
+// identity, so nothing is revoked by it.
+const setupInstall = (host: HostSummary, syncOnly: readonly FileInstall[], setupCard: string | undefined): FileInstall | undefined => {
+    const native = (host.environments[0]?.key ?? HOST_NATIVE_ENVIRONMENT) === HOST_NATIVE_ENVIRONMENT;
+    if ((host.card ?? host.id) !== setupCard || machineOfHost(host) !== undefined || !native) {
+        return undefined;
+    }
+    const named = syncOnly.filter(({ sync, report }) => (sync.environment ?? environmentOf(undefined, report)) === HOST_NATIVE_ENVIRONMENT && hostIdFrom(sync.machine) === setupCard);
+    return named.length === 1 ? named[0] : undefined;
+};
 
-// Pure reconciliation of enrollments, volunteered reports and host pulls into rows, testable without IO. A sync
-// enrollment and a host connection fold into one row when both name the same machine and environment. The one other
-// fold is setup's own card (`setupCard` below).
-export const mergeDevices = (
-    // Full enrollments, not names: a row must say which half of sync a machine holds and address it to revoke.
-    enrolled: readonly SyncEnrollmentRow[],
-    volunteered: readonly { machine: string; report: DeviceReport }[],
+// One row per install, testable without IO: every connection with what its machine answered and the file access its record
+// also holds, then the installs that hold only that.
+export const deviceRows = (
     // Full host summary, not just id/liveness: connect-time facts are the only description a report-less row has.
     hosts: readonly { host: HostSummary; result: PullResult }[],
+    installs: readonly FileInstall[],
     // The card setup made for the machine that ran it (host-seed.ts's setupHostCard), when it made one.
     setupCard?: string,
 ): Device[] => {
-    // Driven by the enrollment list, not the report list, so a machine that never posted still gets a row.
-    const rows: Device[] = enrolled.map((enrollment) => {
-        const report = volunteered.find((entry) => entry.machine === enrollment.machine)?.report;
-        const platform = platformOf(undefined, report);
+    const syncOnly = installs.filter(({ card }) => card === "");
+    const placed = new Set<FileInstall>();
+    const rows = hosts.map(({ host, result }): Device => {
+        const install = installs.find(({ id }) => id === host.id) ?? setupInstall(host, syncOnly, setupCard);
+        if (install !== undefined) {
+            placed.add(install);
+        }
+        const pull = pulledHost(host, result);
+        // The pulled report wins over the volunteered one; a shut door removes nothing, only sets online:false.
+        const report = pull.report ?? install?.report;
         return {
-            key: report?.hostname ?? enrollment.machine,
-            label: enrollment.machine,
-            sync: enrollment,
-            ...(enrollment.machineId === undefined ? {} : { machineId: enrollment.machineId }),
-            ...(platform === undefined ? {} : { platform }),
-            ...(report === undefined ? {} : { report }),
+            key: report?.hostname ?? host.id,
+            label: host.id,
+            ...pull.known,
+            ...opt("sync", install?.sync),
+            ...(report === undefined ? { gap: pull.gap } : { report }),
         };
     });
-
-    // A sync row's own say about which computer and install it is: its enrollment's record, else the report it posted.
-    const syncIdentity = (row: Device) => ({
-        machineId: row.sync?.machineId ?? row.report?.machineId,
-        environment: row.sync?.environment ?? environmentOf(undefined, row.report),
-    });
-    // Which sync row each host connection folds into, settled before any row is built. No rule may steal an occupied
-    // row, and every connection that said which machine it is claims before setup's card is placed by its name.
-    const claims = new Map<number, Device>();
-    const free = (row: Device): boolean => ![...claims.values()].includes(row);
-    const claim = (host: HostSummary): Device | undefined => {
-        // The environment the enrollment names (the connection's own), which no report can contradict.
-        const identity = { machineId: machineOfHost(host), environment: connectionEnvironment(host) };
-        return rows.find((row) => free(row) && sameEnvironment(syncIdentity(row), identity));
-    };
-    // SETUP'S CARD, PLACED BY THE NAME SETUP GAVE IT. The installer syncs the machine it runs on and connects it as a
-    // device, the card named after that machine (hostIdFrom). When the device half never says which machine it is (the
-    // connect step failed, or its agent predates machine ids and the PC later lost the link), the PC read as two devices:
-    // one syncing, one offline for good. Only this card, only its native connection while it has said nothing, and only
-    // into the one native sync row enrolled under that name: a WSL distro shares the PC's hostname, so the environment
-    // must agree, and two rows of that name fold neither.
-    const claimSetupMachine = (host: HostSummary): Device | undefined => {
-        if (
-            setupCard === undefined ||
-            (host.card ?? host.id) !== setupCard ||
-            machineOfHost(host) !== undefined ||
-            connectionEnvironment(host) !== HOST_NATIVE_ENVIRONMENT
-        ) {
-            return undefined;
-        }
-        const named = rows.filter(
-            (row) =>
-                free(row) &&
-                row.sync !== undefined &&
-                syncIdentity(row).environment === HOST_NATIVE_ENVIRONMENT &&
-                hostIdFrom(row.sync.machine) === setupCard,
-        );
-        return named.length === 1 ? named[0] : undefined;
-    };
-    for (const [index, { host }] of hosts.entries()) {
-        const row = claim(host);
-        if (row !== undefined) {
-            claims.set(index, row);
-        }
-    }
-    for (const [index, { host }] of hosts.entries()) {
-        const row = claims.has(index) ? undefined : claimSetupMachine(host);
-        if (row !== undefined) {
-            claims.set(index, row);
-        }
-    }
-
-    // Row keys must be unique, a shared key is a rendering fault; the capability id always works as a fallback.
-    const taken = new Set(rows.map((row) => row.key));
-    const distinct = (preferred: string, id: string): string =>
-        [preferred, id, `${preferred}:${id}`].find((candidate) => !taken.has(candidate)) ?? `${preferred}:${id}:${rows.length}`;
-
-    for (const [index, { host, result }] of hosts.entries()) {
-        const { report, known, gap } = pulledHost(host, result);
-        const existing = claims.get(index);
-        if (existing !== undefined) {
-            // Pulled report wins; a shut door removes nothing, only sets online:false. gap only when nothing else
-            // shows.
-            Object.assign(existing, {
-                ...known,
-                ...(report === undefined ? {} : { report }),
-                ...(report === undefined && existing.report === undefined ? { gap } : {}),
-            });
-            continue;
-        }
-        const key = distinct(report?.hostname ?? host.id, host.id);
-        taken.add(key);
-        rows.push({ key, label: host.id, ...known, ...(report === undefined ? { gap } : { report }) });
-    }
-
-    // No report reads as "unreported", not as empty folders/ports, which a too-old agent would also look like.
+    rows.push(...syncOnly.filter((install) => !placed.has(install)).map(syncOnlyRow));
+    // Row keys must be unique, a shared key is a rendering fault: a hostname two rows answer to goes to the first.
+    const taken = new Set<string>();
     for (const row of rows) {
-        if (row.report === undefined && row.gap === undefined) {
-            row.gap = "unreported";
-        }
+        row.key = [row.key, row.label, `${row.key}:${row.label}`].find((candidate) => !taken.has(candidate)) ?? `${row.key}:${row.label}:${taken.size}`;
+        taken.add(row.key);
     }
     return rows;
 };
@@ -425,7 +369,7 @@ interface DevicesAsk {
     readonly held?: boolean | undefined;
 }
 
-// IO half: reads both doors and every up host, feeding mergeDevices. Timed as its own perf span (devices.read vs
+// IO half: reads the records and every up host, feeding deviceRows. Timed as its own perf span (devices.read vs
 // devices.pull) so a slow tab is attributable to the daemon or to a machine. A held read (2026-12-22) starts no pull: the
 // Deployments watch looks at this list every minute with nobody watching, and each look had every connected computer
 // describe itself and list its containers (10,080 of the 10,824 pulls of a day with seven computers connected).
@@ -443,24 +387,22 @@ export const devices = async (services: Services, { files: given, held = false }
                 result: !host.online ? ({ gap: "offline" } as const) : held ? heldReading(host) : await served(services, host.id),
             })),
         );
-        const fleet = await services.syncFleet();
+        const rows = deviceRows(answered, await fileInstalls(services), setupHostCard(services.config));
         // Whether this sandbox runs commands on its own machine, which only this daemon knows (egress/host-shell.ts).
-        const merged = mergeDevices(fleet.machines, fleet.reports, answered, setupHostCard(services.config));
-        return withHostShell(merged, sandboxSlugOf(services.config.sandbox.name), commandingCards(files.cards));
+        return withHostShell(rows, sandboxSlugOf(services.config.sandbox.name), commandingCards(files.cards));
     });
 
 // The host-capability devices as the readings ALREADY IN HAND describe them: `devices` without the asking, for callers
 // that must not spend a round trip on a laptop (composing a turn's prompt, deciding whether a route can act at all).
-// Sync enrollments are absent on purpose rather than for cheapness: a volunteered report carries no `hostId`, so it
+// File access is absent on purpose rather than for cheapness: a volunteered report carries no `hostId`, so it
 // could never be the machine a command is sent to.
 export const heldHostDevices = async (services: Services): Promise<Device[]> =>
-    mergeDevices(
-        [],
-        [],
+    deviceRows(
         hostConnections(await hostSummaries(services)).map((host) => ({
             host,
             result: heldReading(host),
         })),
+        [],
     );
 
 // The folders one machine pairs, as its freshest reading says: a connected machine is read as every reader reads it

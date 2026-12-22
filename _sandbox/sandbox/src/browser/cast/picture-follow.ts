@@ -3,7 +3,7 @@ import { startPeriodic } from "@intentic/base/async";
 import { rerunner } from "../events/until-ready.js";
 import { watchXEvents } from "../events/x-events.js";
 
-/* What tells a live view (live-view.ts, media-view.ts) that its picture's place may have changed, or that another tab
+/* What tells a live view (live-view.ts) that its picture's place may have changed, or that another tab
    came in front, as it happens rather than on a clock:
 
    - a top-level window on the view's display moved or resized (xev's ConfigureNotify on the root's children: every one
@@ -21,15 +21,13 @@ const FRONT_MS = 1_000;
 export interface PictureFollow {
     // The view moved onto another page's session: its viewport is watched from now on.
     readonly attached: (session: CDPSession) => void;
-    // Reads where the picture is now (and once more after, for what came in during the read).
-    readonly moved: () => void;
     readonly stop: () => void;
 }
 
 export interface PictureFollowOptions {
     // The view's display: whose windows are watched.
     readonly display: string;
-    // Re-reads where the picture is, restarting or moving it there.
+    // Puts the window back over its screen where it left it.
     readonly refit: () => Promise<void>;
     // Re-reads which tab is in front, following it.
     readonly followFront: () => Promise<void>;
@@ -37,7 +35,7 @@ export interface PictureFollowOptions {
     readonly watchFront?: ((changed: () => void) => () => void) | undefined;
     // The DevTools endpoint asked for a window with no `watchFront`.
     readonly endpoint?: string | undefined;
-    // False while the view is paused or stopped: nothing is read then.
+    // False once the view is stopped: nothing is read then.
     readonly active: () => boolean;
 }
 
@@ -78,7 +76,6 @@ export const followPicture = (options: PictureFollowOptions): PictureFollow => {
             : undefined;
     return {
         attached: (session) => watchViewport(session, moved),
-        moved,
         stop: () => {
             ticker?.dispose();
             unwatchWindows?.();

@@ -4,8 +4,7 @@ import { join } from "node:path";
 import type { SecretHostGuard } from "@intentic/sandbox-contract/schemas/secrets";
 import type { Logger } from "pino";
 import type { SecretVault } from "../capabilities/credentials/secret-vault.js";
-import type { CardDeps } from "../guard/card-offers.js";
-import type { HoldDeps } from "../guard/held-asks.js";
+import type { AskDeps } from "../guard/ask-person.js";
 import type { HostHub } from "../hosts/host-peer.js";
 import type { ConversationGrants } from "../roles/conversation-grants.js";
 import type { WorkspacePaths } from "../workspace/workspace.js";
@@ -33,7 +32,6 @@ import { type CredentialGatesStore, fileCredentialGates } from "./credential-gat
 import { type CredentialGrants, credentialReleasesDocument, fileCredentialGrants } from "./credential-grants.js";
 import { createHostGuardGate, type HostGuardGate } from "./gates/host-guard-gate.js";
 import {
-    addGuardHosts,
     effectiveHostGuards,
     fileSecretHostGuards,
     type SecretHostGuardsStore,
@@ -119,18 +117,16 @@ export interface SecretsDeps {
     readonly authRoot: string;
     // The capabilities' credential vault, the one the registry names every secret out of.
     readonly secretVault: SecretVault;
-    // How a gate parks a turn on a release card and says so.
-    readonly cards: CardDeps;
-    // Where a card whose caller stopped waiting is held for the turn's close (guard/held-asks.ts).
-    readonly hold: HoldDeps;
+    // How a gate asks a person (guard/ask-person.ts).
+    readonly asks: AskDeps;
     // Hears the conversation whose releases a card answer or a take-back changed, so the Allowed list reads again.
     readonly releasesChanged?: (conversationId: string) => void;
     // Where a host guard card's "anywhere in this conversation" is kept, and read at every later use.
-    readonly conversationGrants: Pick<ConversationGrants, "of" | "add">;
+    readonly conversationGrants: Pick<ConversationGrants, "of">;
     // The hosts each connected capability's connector declares for its credential (host-guards.ts connectorHostDefaults).
     readonly connectorHosts: () => Promise<ReadonlyMap<string, readonly string[]>>;
     readonly connectorHostMetadata?: () => Promise<ReadonlyMap<string, readonly string[]>>;
-    // Who may loosen a guard on a card the agent raised, and the one person no reach ever limits.
+    // The one person no reach ever limits.
     readonly ownerEmail: () => Promise<string | undefined>;
     // The owner's guardrails, for `secrets.newHost`: what a guarded secret going off its list comes to. Composed after this
     // slice, so read at each call.
@@ -206,11 +202,9 @@ const hostGuardParts = (
         connectorHosts,
         connectorHostMetadata,
         conversationGrants,
-        ownerEmail,
         guardrails,
-        cards,
-        hold,
-    }: Pick<SecretsDeps, "authRoot" | "connectorHosts" | "conversationGrants" | "ownerEmail" | "guardrails" | "cards" | "hold"> &
+        asks,
+    }: Pick<SecretsDeps, "authRoot" | "connectorHosts" | "conversationGrants" | "guardrails" | "asks"> &
         Required<Pick<SecretsDeps, "connectorHostMetadata">>,
     deviceSecrets: Pick<DeviceSecretsService, "guards">,
 ): Pick<SecretsSlice, "secretHostGuards" | "hostGuards" | "hostGuardsInForce" | "hostGuardGate"> => {
@@ -228,18 +222,8 @@ const hostGuardParts = (
             // each against the guardrails per use, outside content included.
             guards: async () => [...(await deviceSecrets.guards()), ...(await hostGuards())],
             guardrails,
-            ownerEmail,
-            grants: {
-                of: async (conversationId) => (await conversationGrants.of(conversationId))?.secrets ?? [],
-                add: async (conversationId, names, by) => {
-                    for (const name of names) {
-                        await conversationGrants.add(conversationId, { subject: "secret", what: name }, by);
-                    }
-                },
-            },
-            widenHosts: (names, hosts) => addGuardHosts(secretHostGuards, hostGuards, names, hosts),
-            ...cards,
-            hold,
+            ...asks,
+            grants: { of: async (conversationId) => (await conversationGrants.of(conversationId))?.secrets ?? [] },
         }),
     };
 };
@@ -249,8 +233,7 @@ export const createSecretsSlice = ({
     workspace,
     authRoot,
     secretVault,
-    cards,
-    hold,
+    asks,
     releasesChanged,
     conversationGrants,
     connectorHosts,
@@ -302,7 +285,7 @@ export const createSecretsSlice = ({
     });
     const secretProgramGuards = fileSecretProgramGuards(join(authRoot, secretProgramGuardsDocument.path));
     return {
-        ...hostGuardParts({ authRoot, connectorHosts, connectorHostMetadata, conversationGrants, ownerEmail, guardrails, cards, hold }, deviceSecrets),
+        ...hostGuardParts({ authRoot, connectorHosts, connectorHostMetadata, conversationGrants, guardrails, asks }, deviceSecrets),
         keyringLink: keyrings.keyringLink,
         keyringCopies: keyrings.keyringCopies,
         keyringSync: keyrings.keyringSync,
@@ -311,7 +294,7 @@ export const createSecretsSlice = ({
         keyringNeeds: createKeyringNeeds({ link: keyrings.keyringLink, store: fileKeyringNeeds(join(authRoot, keyringNeedsDocument.path)), logger }),
         secretProgramGuards,
         programGuardFor: (name) => secretProgramGuards.guardFor(name),
-        programGuardGate: createProgramGuardGate({ ownerEmail, ...cards, hold }),
+        programGuardGate: createProgramGuardGate(asks),
         sandboxSecrets,
         cardSecrets,
         stackGrants: fileStackGrants(join(authRoot, stackGrantsDocument.path)),
@@ -330,7 +313,7 @@ export const createSecretsSlice = ({
         accountReach,
         toolCeiling,
         // Grants must be one map: a release clicked at the shell exit must be the release the browser reads next turn.
-        credentialGate: createCredentialGate({ gates: credentialGates, grants: credentialGrants, reach: credentialReach, ...cards, hold }),
+        credentialGate: createCredentialGate({ gates: credentialGates, grants: credentialGrants, reach: credentialReach, ...asks }),
     };
 };
 

@@ -1,6 +1,7 @@
 import type { AgentEvent, AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { ConversationActors, ConversationObserver } from "./conversation-actors.js";
+import type { ClaimOutcome } from "./conversation-decide.js";
 
 // What conversations hold beside their state, by kind: each conversation's share sits on its actor, every item's id is
 // indexed to its holder, and what no conversation holds waits in a bucket of its own. The actors registry lends each
@@ -216,6 +217,26 @@ export interface LiveRun {
 // Held by its conversation under the conversation's own id: one run at a time, the newest replacing the last.
 export const RUNS: Holding<LiveRun> = { name: "turn runs" };
 
+/**
+ * Takes the conversation for `run` from this instant, ahead of all its turn awaits before its own `begin` (its record
+ * opened, what it runs on decided, its preflight passed), so of two starts in one moment the second is told `busy` and
+ * the card reads the turn as on its way; else names why it may not.
+ */
+export const claimRun = (actors: Pick<ConversationActors, "holdings" | "send">, conversationId: string, run: LiveRun): ClaimOutcome => {
+    const { reply } = actors.send(conversationId, { kind: "claim", run: run.id });
+    if (reply === "claimed") {
+        actors.holdings(RUNS).hold(conversationId, conversationId, run);
+    }
+    return reply;
+};
+
+/** The run has unwound: its conversation is free. One disposed under its run has nothing to free, and a send would make it an actor again. */
+export const freeRun = (actors: Pick<ConversationActors, "send" | "state">, conversationId: string, run: LiveRun): void => {
+    if (actors.state(conversationId) !== undefined) {
+        actors.send(conversationId, { kind: "run-ended", run: run.id });
+    }
+};
+
 // Who hears that words were said into a conversation's live turn: a parked `wait` in that turn, which hands the turn back
 // since a runtime reads steered words only between tool calls. Held by the conversation, under an id of the listener's.
 export const STEER_HEARD: Holding<() => void> = { name: "steer listeners" };
@@ -275,6 +296,21 @@ export const liveRunOf = (actors: Pick<HoldingsIndex, "holdings">, conversationI
     return run === undefined || run.done ? undefined : run;
 };
 
+/** Waits for a claimed run's turn to begin, or to end without one; answers at once where no turn is starting. */
+export const turnBegun = async (actors: Pick<ConversationActors, "holdings" | "observe" | "state">, conversationId: string): Promise<void> => {
+    const run = liveRunOf(actors, conversationId);
+    if (run === undefined || actors.state(conversationId)?.phase.kind !== "starting") {
+        return;
+    }
+    const { promise: begun, resolve } = Promise.withResolvers<void>();
+    const unobserve = actors.observe((id, _event, _before, after) => {
+        if (id === conversationId && after.phase.kind !== "starting") {
+            resolve();
+        }
+    });
+    await Promise.race([begun, run.waitUntilFinished()]).finally(unobserve);
+};
+
 // The one conversation with a live run, when exactly one exists. Two are an honest "don't know": guessing would park a
 // card in the wrong conversation.
 export const soleLiveConversation = (actors: Pick<HoldingsIndex, "holdings">): string | undefined => {
@@ -305,9 +341,9 @@ export const turnRunMetrics = (actors: Pick<HoldingsIndex, "holdings">): Readonl
 };
 
 /* A TURN ON ITS WAY: one the sandbox has committed to starting on a conversation by itself, from the instant it does
-   until that turn's `begin`. Every mover that carries a conversation on clears its own reason first (the watch that
-   fired, the held turn's booking, the memory hold, the child's turn that ended) and only several awaits later does the
-   turn it starts begin: the wake is journalled and admitted, the turn routed, its run's preflight passed. Each of those
+   until that turn's run is claimed (the actor's `starting` phase). Every mover that carries a conversation on clears its
+   own reason first (the watch that fired, the held turn's booking, the memory hold, the child's turn that ended) and only
+   several awaits later is the turn it starts claimed: the wake is journalled and admitted, the queue read. Each of those
    gaps used to reach the roster as a card at rest with nothing carrying it on: a parent idle beside a child whose turn
    had just failed or clashed read as a stop nobody supervises (sandbox-contract agent-lanes.ts callsOwner), and its
    card flew into Attention for the ~100ms until the child's report woke it, then back (reproduced 2026-10-29). Each
@@ -373,20 +409,3 @@ export const turnsArrive =
             }
         }
     };
-
-/**
- * A run claimed for a conversation at rest is a turn on its way until its own `begin`, which lands several awaits later
- * (the transcript opened, the turn routed, the run's preflight passed): every wake, drain and re-run starts its turn
- * through such a run, and gives back its own mark the moment the run is claimed. One that never begins (refused at
- * the door, archived meanwhile) gives this back as it finishes.
- */
-export const awaitBegin = (
-    actors: Actors & Pick<ConversationActors, "state">,
-    conversationId: string,
-    run: Pick<LiveRun, "waitUntilFinished">,
-): void => {
-    if (actors.state(conversationId)?.phase.kind === "running") {
-        return;
-    }
-    void run.waitUntilFinished().then(expectTurn(actors, conversationId, "run"));
-};

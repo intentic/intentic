@@ -1,6 +1,8 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { once } from "node:events";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { createAdaptorServer, type WebSocketServerLike } from "@hono/node-server";
 import { unstubbed } from "@intentic/testing";
@@ -8,22 +10,24 @@ import { requires } from "@intentic/testing/requires";
 import { Hono } from "hono";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
+import { castdBinary, castdOf, configureCastd, stopCastd } from "../browser/media/castd.js";
+import { ensureMediaKey } from "../browser/media/media-token.js";
 import type { Services } from "../composition.js";
 import { onRuntimeChange } from "../seams/runtime-feed.js";
-import { agentDesktop, desktopAvailable, desktopState, ownerHandedBack } from "./agent-desktop.js";
+import { agentDesktop, DESKTOP_KEY, desktopAvailable, desktopState, ownerHolds } from "./agent-desktop.js";
 import { createDesktopViewRoute } from "./desktop-view.js";
 
-/* One window of the sandbox's desktop over the real socket: a real Xvfb with openbox on it, an xmessage to show, ffmpeg
-   grabbing it and xdotool for the hands. What it pins is what no unit can: that the picture is the window's own inside,
-   that a pointer event in the picture's pixels lands on the window wherever it has moved, that a move or a resize is a
-   fresh `ready`, and that a closed window says `gone` and closes the socket. */
+/* One window of the sandbox's desktop over the real socket: a real Xvfb with openbox on it, an xmessage to show and
+   castd serving it. What it pins is what no unit can: that castd's picture is the window's own inside, that it follows
+   the window as it moves and resizes, that taking over raises the window, and that a closed window says `gone` and closes
+   the socket. The owner's hands are castd's, on the media socket (its input tests, _sandbox/castd). */
 
 const exec = promisify(execFile);
 
 const x11 = requires(
-    desktopAvailable() && ["/usr/bin/xmessage", "/usr/bin/wmctrl", "/usr/bin/xwininfo", "/usr/bin/xprop"].every((path) => existsSync(path)),
-    "the browser pack's Xvfb, ffmpeg and xdotool, with openbox, wmctrl, xwininfo, xprop and xmessage",
-    { absentOnCi: "no CI job that runs the daemon's suites installs the browser pack; the sandbox image carries it" },
+    desktopAvailable() && castdBinary() !== undefined && ["/usr/bin/xmessage", "/usr/bin/wmctrl", "/usr/bin/xwininfo", "/usr/bin/xprop"].every((path) => existsSync(path)),
+    "castd and the browser pack's Xvfb, ffmpeg and xdotool, with openbox, wmctrl, xwininfo, xprop and xmessage",
+    { absentOnCi: "no CI job that runs the daemon's suites installs the browser pack or builds castd; the sandbox image carries both" },
 );
 
 // Polls for a condition rather than sleeping a guess; generous but finite, so a regression fails rather than hangs.
@@ -34,14 +38,18 @@ const settle = async (until: () => boolean | Promise<boolean>, ms = 20_000): Pro
 };
 
 // What the view says, as far as these tests read it; anything else it says is kept but not looked at.
-const SaidSchema = z.looseObject({ type: z.string(), width: z.number().optional(), height: z.number().optional() });
+const SaidSchema = z.looseObject({ type: z.string(), path: z.string().optional() });
 
 interface Wire {
     readonly json: z.infer<typeof SaidSchema>[];
     closed?: number;
 }
 
-const readies = (wire: Wire) => wire.json.filter((message) => message.type === "ready");
+// What the castd behind a window's view is cropped to: the picture its viewers see.
+const cropOf = async (window: string) => {
+    const crop = (await castdOf(`${DESKTOP_KEY}-window-${window}`)?.control.geometry())?.crop;
+    return crop === undefined || crop === null ? undefined : { x: crop.x, y: crop.y, width: crop.w, height: crop.h };
+};
 
 const stand = async () => {
     // No auth: the loopback daemon, which takes no ticket.
@@ -56,7 +64,7 @@ const stand = async () => {
     const { port } = z.object({ port: z.number() }).parse(server.address());
     const open = async (query: string): Promise<{ socket: WebSocket; wire: Wire }> => {
         const wire: Wire = { json: [] };
-        const socket = new WebSocket(`ws://127.0.0.1:${port}/system/desktop-view?${query}`);
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/system/desktop-view?media=1&${query}`);
         socket.on("message", (data, binary) => {
             if (!binary) {
                 wire.json.push(SaidSchema.parse(JSON.parse(String(data))));
@@ -71,13 +79,19 @@ const stand = async () => {
     return { open, close: () => server.close() };
 };
 
+// A cast directory of the test's own, never the sandbox's.
+const dir = mkdtempSync(join(tmpdir(), "desktop-view-"));
+
+beforeAll(() => configureCastd({ dir, mediaKey: () => ensureMediaKey(dir), startMs: 20_000, recordDir: join(dir, "recordings") }));
+
 afterAll(() => {
-    ownerHandedBack();
+    stopCastd(DESKTOP_KEY);
+    rmSync(dir, { recursive: true, force: true });
 });
 
 describe.skipIf(!x11.runs)(x11.title("one window of the sandbox's desktop, over the view's socket"), () => {
     test(
-        "is the window's inside, followed as it moves and resizes, aimed in its own pixels, and gone once it closes",
+        "is the window's inside, followed as it moves and resizes, raised when taken over, and gone once it closes",
         async () => {
             const desk = await agentDesktop();
             const env = { ...process.env, DISPLAY: desk.display.name };
@@ -105,9 +119,17 @@ describe.skipIf(!x11.runs)(x11.title("one window of the sandbox's desktop, over 
 
                 over = spawn("xmessage", ["-title", `${title}-over`, "-geometry", "200x80+600+150", "another window"], { env, stdio: "ignore" });
                 const { socket, wire } = await server.open(`window=${window}`);
-                await settle(() => readies(wire).length > 0);
+                await settle(() => wire.json.some((message) => message.type === "media"));
+                expect(wire.json.find((message) => message.type === "media")?.path).toContain("/system/browser-media/cast-desktop-window-");
+                // The window's inside where it is, even both ways for the encoder.
+                const shown = async () => {
+                    const at = await place();
+                    return { ...at, width: at.width - (at.width % 2), height: at.height - (at.height % 2) };
+                };
+                const follows = async (): Promise<boolean> => JSON.stringify(await cropOf(window)) === JSON.stringify(await shown());
+                await settle(follows);
+                expect(await cropOf(window)).toEqual(await shown());
                 const first = await place();
-                expect(readies(wire)[0]).toMatchObject({ kind: "video", width: first.width - (first.width % 2), height: first.height - (first.height % 2) });
 
                 // Taking over raises the window and gives it the keyboard, away from a window opened over it since.
                 const activeNow = async () => Number((await exec("xdotool", ["getactivewindow"], { env })).stdout.trim());
@@ -120,29 +142,14 @@ describe.skipIf(!x11.runs)(x11.title("one window of the sandbox's desktop, over 
                 await settle(async () => (await activeNow()) === Number(window));
                 expect(await activeNow()).toBe(Number(window));
 
-                // A pointer event in the picture's pixels lands at the window's place plus that point.
-                const pointer = async () => (await exec("xdotool", ["getmouselocation", "--shell"], { env })).stdout;
-                socket.send(JSON.stringify({ type: "mouse", action: "move", x: 7, y: 9 }));
-                await settle(async () => (await pointer()).includes(`X=${first.x + 7}\nY=${first.y + 9}`));
-                expect(await pointer()).toContain(`X=${first.x + 7}\nY=${first.y + 9}`);
-
-                // Moved: a fresh stream at the same size, and the next pointer event follows the window there.
+                // Moved, then resized: castd's crop goes with it.
                 await exec("xdotool", ["windowmove", window, "400", "300"], { env });
-                await settle(() => readies(wire).length > 1);
-                expect(readies(wire).length).toBeGreaterThan(1);
-                const moved = await place();
-                expect(moved.x).not.toBe(first.x);
-                socket.send(JSON.stringify({ type: "mouse", action: "move", x: 3, y: 4 }));
-                await settle(async () => (await pointer()).includes(`X=${moved.x + 3}\nY=${moved.y + 4}`));
-                expect(await pointer()).toContain(`X=${moved.x + 3}\nY=${moved.y + 4}`);
-
-                // Resized: the next `ready` is the new size.
-                const before = readies(wire).length;
+                await settle(async () => (await place()).x !== first.x && (await follows()));
+                expect((await place()).x).not.toBe(first.x);
+                expect(await cropOf(window)).toEqual(await shown());
                 await exec("xdotool", ["windowsize", window, "240", "90"], { env });
-                await settle(() => readies(wire).length > before);
-                const resized = await place();
-                expect(readies(wire).at(-1)).toMatchObject({ width: resized.width - (resized.width % 2), height: resized.height - (resized.height % 2) });
-                expect(resized.width).toBe(240);
+                await settle(async () => (await place()).width === 240 && (await follows()));
+                expect((await cropOf(window))?.width).toBe(240);
 
                 // Retitled: no property of the root changes; the watch an open view keeps on each window's own name says so.
                 const heard: number[] = [];
@@ -176,7 +183,7 @@ describe.skipIf(!x11.runs)(x11.title("one window of the sandbox's desktop, over 
         { timeout: 60_000 },
     );
 
-    test("a view asked for a window that is not there says so and closes", async () => {
+    test("a view asked for a window that is not there says so and closes, and one that took the desktop lets go as it closes", async () => {
         await agentDesktop();
         const server = await stand();
         try {
@@ -188,6 +195,15 @@ describe.skipIf(!x11.runs)(x11.title("one window of the sandbox's desktop, over 
             await settle(() => malformed.wire.closed !== undefined);
             expect(malformed.wire.json).toEqual([{ type: "gone" }]);
             expect(malformed.wire.closed).toBe(1000);
+            // The agent is held out while the view that took the desktop is open, and let back in as it closes.
+            const { socket, wire } = await server.open("");
+            await settle(() => wire.json.some((message) => message.type === "media"));
+            socket.send(JSON.stringify({ type: "control", driving: true }));
+            await settle(() => ownerHolds());
+            expect(ownerHolds()).toBe(true);
+            socket.close();
+            await settle(() => !ownerHolds());
+            expect(ownerHolds()).toBe(false);
         } finally {
             server.close();
         }

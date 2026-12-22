@@ -150,7 +150,7 @@ const workspace = async (): Promise<string> => {
 // A parent with this child, and siblings on its roster as the spawn engine leaves them.
 const family = (brief = BRIEF) => {
     const conversations = memoryFleet().conversations;
-    const kid = childRecordOf({ conversationId: PARENT, cwd: WORKSPACE_ROOT }, { prompt: brief, ...CODEX }, 1);
+    const kid = childRecordOf({ prompt: brief, ...CODEX }, 1);
     conversations.holdings(CHILDREN).hold(PARENT, "sub-kid", kid, "sub-kid");
     const roster = { conversationId: PARENT, conversations, subagentsDir: undefined };
     openSpawnedChild(roster, { id: "sub-kid", description: "Port the renderer", ...CODEX, spawnDepth: 1 });
@@ -164,7 +164,7 @@ const family = (brief = BRIEF) => {
         .hold(
             PARENT,
             "sub-ui",
-            { ...childRecordOf({ conversationId: PARENT, cwd: WORKSPACE_ROOT }, { prompt: "Lobby", ...CODEX }, 1, "after"), after: ["sub-kid"] },
+            { ...childRecordOf({ prompt: "Lobby", ...CODEX }, 1), after: ["sub-kid"] },
             "sub-ui",
         );
     const inFlight = { pathsOf: (id: string) => (id === "sub-net" ? ["game/net/rollback.rs"] : []) };

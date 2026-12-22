@@ -1,8 +1,8 @@
-import { convertDocument } from "../documents/conversions.js";
+import { convertDocument, isJsonObject, type JsonObject } from "../documents/conversions.js";
 import { CORE_MODEL_ROLES, type ModelRole } from "../models/model-roles.js";
 import { rolePins } from "../models/model-setups.js";
 import { SETTINGS_HISTORY } from "./settings-history.js";
-import { RepoChecksFileSchema, RuleSchema, SandboxSettingsSchema, SandboxSettingsWriteSchema } from "./settings.js";
+import { RepoChecksFileSchema, RuleSchema, SandboxSettingsSchema, SandboxSettingsWriteSchema, SettingsPatchSchema } from "./settings.js";
 
 // A rule that saves cleanly and silently does nothing is the failure this schema exists to refuse: an action, and a
 // built-in's name, are checked against the moment they are written at.
@@ -483,5 +483,53 @@ describe(`turn breaks folded into the owner's answers apart from the mode`, () =
 
     test(`a file already past it converts nothing`, () => {
         expect(convertDocument(SETTINGS_HISTORY, `object`, { turnBreaks: { outage: `retry` } }, true).changes).toEqual([]);
+    });
+});
+
+// settings.json holds only what differs from the defaults (documents/choices.ts), a group field by field, so every field
+// of a group has to read as its own default when it alone is left out.
+describe(`settings left out`, () => {
+    const defaults = SandboxSettingsSchema.parse({});
+    const without = (value: JsonObject, defaultsOf: JsonObject): JsonObject[] =>
+        Object.entries(value).flatMap(([key, held]) => {
+            const { [key]: _gone, ...rest } = defaultsOf;
+            const inner = isJsonObject(held) && isJsonObject(defaultsOf[key]) ? without(held, defaultsOf[key]).map((one) => ({ ...defaultsOf, [key]: one })) : [];
+            return [rest, ...inner];
+        });
+
+    test(`each reads as its default, at any depth`, () => {
+        const partials = without(defaults, defaults);
+        expect(partials.length).toBeGreaterThan(Object.keys(defaults).length);
+        for (const partial of partials) {
+            expect(SandboxSettingsSchema.parse(partial)).toEqual(defaults);
+        }
+    });
+
+    test(`a file a save wrote whole keeps what was chosen, and reads as it did`, () => {
+        const chosen = { mode: `hands-off`, workspaceMap: true, nightHours: { from: `22:00` }, retention: { transcriptDays: 90 }, gpu: { shells: `all` } };
+        const whole = JSON.parse(JSON.stringify(SandboxSettingsSchema.parse(chosen)));
+        const pruned = convertDocument(SETTINGS_HISTORY, `object`, whole).value;
+        expect(pruned).toEqual(chosen);
+        expect(SandboxSettingsSchema.parse(pruned)).toEqual(SandboxSettingsSchema.parse(whole));
+    });
+
+    test(`a file that names only some of them keeps each as written, its default included`, () => {
+        const byHand = { followOrigin: true, systemPrompt: ``, skills: [`lsp`, `fileq`] };
+        expect(convertDocument(SETTINGS_HISTORY, `object`, byHand).value).toEqual(byHand);
+    });
+});
+
+describe(`a change to some settings`, () => {
+    test(`holds what was sent and fills in nothing else`, () => {
+        expect(SettingsPatchSchema.parse({ chatPages: false })).toEqual({ chatPages: false });
+        expect(SettingsPatchSchema.parse({ gpu: { shells: `all`, pausedFor: `a reset` }, madeUp: 1 })).toEqual({ gpu: { shells: `all`, pausedFor: `a reset` } });
+    });
+
+    test(`refuses what a whole save refuses`, () => {
+        const command = { id: `lint`, label: `lint`, moment: `file.edited`, action: { kind: `command`, command: `oxlint {file}` } };
+        const retired = { id: `look`, label: `look`, moment: `turn.ending`, action: { kind: `builtin`, name: `verify-ui-edits` } };
+        expect(SettingsPatchSchema.safeParse({ rules: [command] }).success).toBe(false);
+        expect(SettingsPatchSchema.safeParse({ rules: [retired] }).success).toBe(false);
+        expect(SettingsPatchSchema.safeParse({ automationFailureLimit: 99 }).success).toBe(false);
     });
 });

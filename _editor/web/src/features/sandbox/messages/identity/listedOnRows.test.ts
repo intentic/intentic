@@ -10,28 +10,25 @@ import { waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
-import { type App, computed, createApp, h, ref } from "vue";
+import { type App, createApp, h } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { activeSandboxScope, SANDBOX_SCOPE, type SandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
-import { signalConnection } from "../../../../client/sandbox/useSandbox";
+import { signalConnection, useSandbox } from "../../../../client/sandbox/useSandbox";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { PIN_IDENTITY } from "../../../../models/messages/listedOn";
 import { MESSAGES_API, type MessagesApi } from "../../../../models/messages/messagesApi";
 import { sandboxSummary } from "../../../../testing/sandboxSummary";
 import DirectoryListing from "./DirectoryListing.vue";
 
-// The sandbox the page stands in, pinned here once the platform has taken its consent.
-const pinned = ref(false);
+// The sandbox on screen, `s1`, pinned here once the platform has taken its consent.
+const listed = (identityPinned: boolean): void => {
+    useSandbox().sandboxes.value = [sandboxSummary({ id: `s1`, identityPinned })];
+};
 const pinIdentity = jest.fn(async (input: { sandboxId: string }): Promise<SandboxSummary> => {
-    pinned.value = true;
+    listed(true);
     return sandboxSummary({ id: input.sandboxId, identityPinned: true });
 });
-const scope: SandboxScope = {
-    ...activeSandboxScope,
-    id: ref(`s1`),
-    summary: computed(() => sandboxSummary({ id: `s1`, identityPinned: pinned.value })),
-};
 
 const HERE = `https://api.intentic.dev`;
 const LISTED: S2sListingView = {
@@ -106,7 +103,6 @@ const mount = async (api: MessagesApi): Promise<void> => {
     app.use(router);
     app.use(VueQueryPlugin, { queryClient });
     app.provide(MESSAGES_API, api);
-    app.provide(SANDBOX_SCOPE, scope);
     app.provide(PIN_IDENTITY, pinIdentity);
     app.mount(el);
 };
@@ -122,9 +118,10 @@ const field = (selector: string): HTMLElement => {
 beforeEach(() => {
     // This app's own platform, as a deployed build names its api.
     window.env.api.url = HERE;
+    activeSandboxId.value = `s1`;
     // The daemon's stream is live, so the page reads it.
     signalConnection({ kind: `frame`, at: Date.now() });
-    pinned.value = false;
+    listed(false);
     pinIdentity.mockClear();
 });
 afterEach(() => {

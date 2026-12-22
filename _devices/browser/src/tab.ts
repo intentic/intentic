@@ -1,9 +1,9 @@
 import { attach, type CdpSession, listTargets } from "./cdp.js";
 import { ConsoleLog } from "./console.js";
+import { collectPage } from "./in-page/index.js";
 import { ownEndpoint } from "./launch.js";
 import { type PageState, type RawSnapshot, toPageState } from "./page.js";
 import { DIALOG_HELD, type PageAnswer, type RunInPage } from "./settle.js";
-import { SNAPSHOT_SCRIPT } from "./snapshot.js";
 import { BrowserError, DialogOpenError } from "./types.js";
 import { PageWatch } from "./watch.js";
 
@@ -197,6 +197,6 @@ export class Tab {
     }
 
     async snapshot(): Promise<PageState> {
-        return toPageState((await this.ask<RawSnapshot>(SNAPSHOT_SCRIPT)) ?? {});
+        return toPageState((await this.ask<RawSnapshot>(`(${collectPage})()`)) ?? {});
     }
 }

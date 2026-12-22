@@ -1,11 +1,8 @@
-import { assessReport, digestOf, ledgerKey } from "@intentic/sandbox-contract/chores";
 import type { ChoreLedgerEntry, ChoresReport, ProbeResult } from "@intentic/sandbox-contract/schemas/maintenance";
 
 // Evidence the maintenance extension's backend (`GET /x/intentic.maintenance/report`) returns for acme-shop, plus its
 // ledger. It answers only with measurements (probes, package facts, the repo's shape); the app turns them into verdicts.
-// Numbers are chosen so due, snoozed, clear, unavailable and not-applicable each have one example. The digests come from
-// the contract's frozen copy of the chore book (`@intentic/sandbox-contract/chores`, until extension API 3.0.0), which
-// matches the book of the maintenance this demo vendors.
+// Numbers are chosen so due, snoozed, clear, unavailable and not-applicable each have one example.
 
 // Supported Node LTS, so the runtime chore reads `clear`.
 const NODE = `v22.14.0`;
@@ -237,17 +234,16 @@ const apiRepo = (now: number) => ({
 
 const evidence = (now: number): ChoresReport["repos"] => [webRepo(now), apiRepo(now)];
 
-// Digests come from `assessReport` on the evidence above, not hand-typed, so a digest match (the `clean` row, the
-// snooze) can't silently rot.
+// Each `digest` is the fingerprint the maintenance extension's chore book gives the evidence above (`digest` on the
+// verdict its `assessReport` returns, src/chores/verdict.ts there). A run answers only for the evidence it names, so
+// evidence changed above needs its digest taken again, or that row's `clean`, `settled` or past answer stops showing.
 const seedLedger = (now: number): ChoreLedgerEntry[] => {
-    const verdicts = assessReport({ repos: evidence(now), ledger: [], running: [], node: NODE }, now);
-    const digestFor = (repo: string, chore: string): string =>
-        verdicts.find((verdict) => verdict.repo === repo && verdict.chore.id === chore)?.digest ?? ``;
     const entry = (
         repo: string,
         chore: string,
         daysAgo: number,
         outcome: ChoreLedgerEntry["outcome"],
+        digest: string,
         extra: { snoozedUntil?: number } = {},
     ): ChoreLedgerEntry => ({
         repo,
@@ -255,22 +251,22 @@ const seedLedger = (now: number): ChoreLedgerEntry[] => {
         ranAt: now - daysAgo * DAY,
         runId: `r${(now - daysAgo * DAY).toString(36)}`,
         outcome,
-        digest: digestFor(repo, chore),
+        digest,
         ...extra,
     });
     return [
         // Surveys read recently enough to be `reported`: the only honest 'nothing to do' for an unmeasured review.
-        entry(`web`, `standardize-patterns`, 12, `reported`),
-        entry(`web`, `deprecated-apis`, 34, `reported`),
-        entry(`web`, `documentation-drift`, 40, `reported`),
-        entry(`api`, `deprecated-apis`, 20, `reported`),
-        entry(`api`, `ci-hygiene`, 61, `reported`),
+        entry(`web`, `standardize-patterns`, 12, `reported`, `1wholpf`),
+        entry(`web`, `deprecated-apis`, 34, `reported`, `0n9yfvk`),
+        entry(`web`, `documentation-drift`, 40, `reported`, `1ejrgsr`),
+        entry(`api`, `deprecated-apis`, 20, `reported`, `0n9yfvk`),
+        entry(`api`, `ci-hygiene`, 61, `reported`, `192xqog`),
         // Agent judged this duplication as generated/repetitive test code; `clean` holds until evidence changes.
-        entry(`api`, `duplication`, 3, `clean`),
+        entry(`api`, `duplication`, 3, `clean`, `1necxec`),
         // Reported due, still due: react-router 7 needs work; run predates the probe, so it's `settled` not `stale`.
-        entry(`web`, `dependencies-outdated`, 5, `reported`),
+        entry(`web`, `dependencies-outdated`, 5, `reported`, `0xgkru0`),
         // Owner snoozed the drizzle major from the panel: 'not this cycle'.
-        entry(`api`, `dependencies-outdated`, 8, `reported`, { snoozedUntil: now + 22 * DAY }),
+        entry(`api`, `dependencies-outdated`, 8, `reported`, `0cb5bgw`, { snoozedUntil: now + 22 * DAY }),
     ];
 };
 
@@ -309,7 +305,7 @@ export const choresReport = (now: number): ChoresReport => ({
 /** The backend's POST /ledger: record a run, or snooze. One row per repo + chore, newest write wins. */
 export const writeLedger = (now: number, written: ChoreLedgerEntry): void => {
     const rows = (ledger ??= seedLedger(now));
-    const index = rows.findIndex((row) => ledgerKey(row.repo, row.chore) === ledgerKey(written.repo, written.chore));
+    const index = rows.findIndex((row) => row.repo === written.repo && row.chore === written.chore);
     if (index === -1) {
         rows.push(written);
         return;
@@ -332,7 +328,7 @@ export const choreFiles = (now: number): [string, string][] => {
                     createdAt,
                     repo: `web`,
                     chore: `dead-code`,
-                    digest: digestOf(`src/checkout/OldSessionForm.tsx`, `src/lib/legacyPlans.ts`, `exports:4`, `deps:0`),
+                    digest: `0uc076g`,
                     conversationId: `mt-${runId}`,
                     headline: `4 unreferenced files, 14 unused exports, 1 unused dependency`,
                 },

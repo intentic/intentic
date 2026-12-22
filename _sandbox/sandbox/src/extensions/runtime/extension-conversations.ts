@@ -14,7 +14,13 @@ import { openDocument } from "../../store/open-document.js";
 // update and a re-install. Only a conversation the request opened is recorded: words an extension says into somebody
 // else's conversation do not make it the extension's.
 
-const StartedSchema = z.object({ extension: z.string(), at: z.number() });
+const StartedSchema = z.object({
+    extension: z.string(),
+    at: z.number(),
+    // (2026-12-21) Nobody pressed for it: the sandbox started it on a problem the extension found (problems/problems.ts),
+    // whose day's ceiling counts these.
+    unasked: z.literal(true).optional(),
+});
 
 export const extensionConversationsDocument = defineDocument({
     root: "history",
@@ -57,9 +63,20 @@ export const recordExtensionConversation = async (historyRoot: string, conversat
     });
 };
 
+/** Every conversation an extension started, by id. */
+export const extensionConversations = (historyRoot: string): Promise<Started> => fileOf(historyRoot).read();
+
+/** Marks a conversation an extension started as one nobody pressed for. */
+export const noteUnasked = async (historyRoot: string, conversationId: string): Promise<void> => {
+    await fileOf(historyRoot).update((started) => {
+        const entry = started[conversationId];
+        return entry === undefined ? started : { ...started, [conversationId]: { ...entry, unasked: true } };
+    });
+};
+
 /** The extension (publisher.name) that started `conversationId`, or undefined for one no extension started. */
 export const extensionThatStarted = async (historyRoot: string, conversationId: string): Promise<string | undefined> =>
-    (await fileOf(historyRoot).read())[conversationId]?.extension;
+    (await extensionConversations(historyRoot))[conversationId]?.extension;
 
 /**
  * At POST /agent: when the request carries an extension's token and opens a conversation that does not exist yet, records

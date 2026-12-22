@@ -15,8 +15,9 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { computed, type ComputedRef, type InjectionKey, type Ref } from "vue";
 import type { Router } from "vue-router";
 import { sandboxRawUpload } from "../../../client/sandbox/sandboxRawUpload";
-import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { rpcQuery } from "../../../client/sandbox/rpcQuery";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { rpcPrefix } from "../../../lib/queryKeys";
 import { uuid } from "../../../lib/uuid";
@@ -33,11 +34,10 @@ import { useOperations } from "../../../workbench/operations/operations";
    where it was pressed (the dock, the place's row), and a refusal is said once at the top of the view. */
 
 export function useNativeApps(active: Ref<boolean>) {
-    const scope = useSandboxScope();
     // compat(daemon<1.467.0): GET /apps (nativeApps.state). A daemon from before native apps has none: the view then
     // simply has no docks and no Get apps.
-    const available = computed(() => scope.supportsRoute(`nativeApps.state`));
-    const { query, error } = useSandboxQuery({ ...scope.query(`nativeApps.state`), enabled: computed(() => active.value && available.value) }, scope.at);
+    const available = computed(() => supportsRoute(`nativeApps.state`));
+    const { query, error } = useSandboxQuery({ ...rpcQuery(`nativeApps.state`), enabled: computed(() => active.value && available.value) });
     return { state: computed(() => query.data.value), error, available };
 }
 
@@ -73,7 +73,7 @@ type Press = (key: string, what: string, failed: string, task: () => Promise<voi
 
 // The presses that hand a person's step to an agent or take them to it: a failed install, an app that will not open, an
 // installer's question, something the catalog does not have.
-const agentPresses = (router: Router, rpc: SandboxRpc, press: Press) => ({
+const agentPresses = (router: Router, press: Press) => ({
     // An agent on a failed install: the source's own (with its log) where it offers one, else one told the error.
     fixJob: (job: AppJob, place: AppPlaceInfo): void => {
         if (!job.fixable) {
@@ -81,14 +81,14 @@ const agentPresses = (router: Router, rpc: SandboxRpc, press: Press) => ({
             return;
         }
         press(pressKey.fix(`${job.source}/${job.id}`), t(`run.apps.askingFix`, { name: job.name }), t(`run.apps.couldntAskFix`, { name: job.name }), async () => {
-            const { conversation } = await rpc.nativeApps.fix({ job: { id: job.id, source: job.source } });
+            const { conversation } = await sandboxRpc.nativeApps.fix({ job: { id: job.id, source: job.source } });
             openById(conversation);
         });
     },
     // An agent on an installed app whose last open failed.
     fixApp: (app: InstalledApp): void =>
         press(pressKey.fix(app.key), t(`run.apps.askingFix`, { name: app.name }), t(`run.apps.couldntAskFix`, { name: app.name }), async () => {
-            const { conversation } = await rpc.nativeApps.fix({ key: app.key });
+            const { conversation } = await sandboxRpc.nativeApps.fix({ key: app.key });
             openById(conversation);
         }),
     // The window an installer asks its question in: on the sandbox's desktop a Browsers tab of that window, on a
@@ -118,7 +118,6 @@ const agentPresses = (router: Router, rpc: SandboxRpc, press: Press) => ({
 });
 
 export function useAppPresses(router: Router) {
-    const scope = useSandboxScope();
     const presses = useOperations(PRESSES);
     const lifts = useOperations<AppLifted>(`${PRESSES}/${LIFTS}`);
     const queryClient = useQueryClient();
@@ -158,22 +157,22 @@ export function useAppPresses(router: Router) {
         // Starts an installed app; one on the sandbox's desktop opens as a Browsers tab, on its window once it has one.
         open: (app: InstalledApp): void =>
             press(pressKey.open(app), t(`run.apps.opening`, { name: app.name }), t(`run.apps.couldntOpen`, { name: app.name }), async () => {
-                const opened = await scope.rpc.nativeApps.open({ key: app.key });
+                const opened = await sandboxRpc.nativeApps.open({ key: app.key });
                 if (opened.opens === `browsers`) {
                     openBrowsersBeside(router, opened.window === undefined ? { kind: `desktop` } : { kind: `app`, id: opened.window });
                 }
             }),
         install: (fit: AppFit, name: string): void =>
             press(pressKey.install(fit), t(`run.apps.installing`, { name }), t(`run.apps.couldntInstall`, { name }), async () => {
-                await scope.rpc.nativeApps.install({ listing: fit.listing, place: fit.place, source: fit.source, build: fit.build });
+                await sandboxRpc.nativeApps.install({ listing: fit.listing, place: fit.place, source: fit.source, build: fit.build });
             }),
         remove: (app: InstalledApp): void =>
             press(pressKey.remove(app), t(`run.apps.removing`, { name: app.name }), t(`run.apps.couldntRemove`, { name: app.name }), async () => {
-                await scope.rpc.nativeApps.remove({ key: app.key });
+                await sandboxRpc.nativeApps.remove({ key: app.key });
             }),
         cancel: (job: AppJob): void =>
             press(pressKey.cancel(job), t(`run.apps.cancelling`, { name: job.name }), t(`run.apps.couldntCancel`, { name: job.name }), async () => {
-                await scope.rpc.nativeApps.cancel({ id: job.id, source: job.source });
+                await sandboxRpc.nativeApps.cancel({ id: job.id, source: job.source });
             }),
         // The one step that lets a blocked build run here: answered with the need it now waits on, which the row names.
         lift: (fit: AppFit): void => {
@@ -186,19 +185,19 @@ export function useAppPresses(router: Router) {
                 failed: t(`run.apps.couldntLift`),
                 quiet: true,
                 task: async () => {
-                    const lifted = await scope.rpc.nativeApps.lift({ source: fit.source, place: fit.place, lift });
+                    const lifted = await sandboxRpc.nativeApps.lift({ source: fit.source, place: fit.place, lift });
                     await reread();
                     return lifted;
                 },
             });
         },
-        ...agentPresses(router, scope.rpc, press),
+        ...agentPresses(router, press),
         // An installer or package from this computer: into the workspace, then to whichever source takes its kind.
         installFile: (file: File, place: AppPlace): void =>
             press(pressKey.file(place), t(`run.apps.installingFile`, { name: file.name }), t(`run.apps.couldntInstallFile`, { name: file.name }), async () => {
                 const path = uploadPath(file);
-                await sandboxRawUpload(`POST /workspace/upload`, file, { query: { path }, at: scope.at() });
-                await scope.rpc.nativeApps.installFile({ place, path });
+                await sandboxRawUpload(`POST /workspace/upload`, file, { query: { path } });
+                await sandboxRpc.nativeApps.installFile({ place, path });
             }),
     };
 }

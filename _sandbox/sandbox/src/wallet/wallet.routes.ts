@@ -4,12 +4,11 @@ import { documentRule } from "@intentic/sandbox-contract/policy/guardrails/resol
 import type { GuardrailDecision } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { WalletSignerStatus } from "@intentic/api-contract/ingress";
 import type { Context } from "hono";
-import { cardDeps } from "../conversations/actor/card-deps.js";
 import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
 import { answerResponse, cliBody } from "../http/cli-answer.js";
 import { conversationTainted } from "../guard/turn-taint.js";
-import { gateHoldOf } from "../needs/queued/queued-calls.js";
+import { askDepsOf } from "../conversations/asks/ask-calls.js";
 import { opt } from "../opt.js";
 import { outOfReachReason, reachAllows } from "../secrets/credential-reach.js";
 import { gatedPaidFetch, type PaymentGateDeps } from "./payment-offer.js";
@@ -129,8 +128,7 @@ const paymentDeps = (services: Services, entry: WalletEntry | undefined): Paymen
     sign: (request) => services.walletSigner.sign(request),
     signSvm: (request) => services.walletSigner.signSvm(request),
     signer: services.walletSigner,
-    ...cardDeps(services),
-    hold: gateHoldOf(() => services, services.heldCards, services.conversations),
+    ...askDepsOf(() => services),
     tainted: conversationTainted,
     guardrails: services.guardrails,
     // Only where people sign in: a loopback daemon's replies carry nobody, and its one person answers.

@@ -1,21 +1,27 @@
-// THE SLICE OF THE WIRE CONTRACT AN EXTENSION MAY READ. @intentic/sandbox-contract is versioned with the product release
-// (1.3xx), so an extension that takes `^1.x` of it would meet a reshaped schema with nothing saying so. An extension may
-// import the bare package and these subpaths only, and the extension API versions exactly them: surface.json records,
-// per extensionApiVersion, each one's runtime export names and a digest of every zod schema it exports (`wireExports`),
-// and surface-guard.test.ts fails when they move without a new entry.
+// THE PARTS OF THE WIRE CONTRACT AN EXTENSION MAY IMPORT: the bare @intentic/sandbox-contract and these subpaths. The
+// contract is versioned with the product release (1.4xx) and an extension takes `^1.x` of it, so a subpath listed here
+// stays: it may join in any release, and leaves only in a major of the extension API while an extension outside this
+// repository imports it. What the listed schemas say is held elsewhere: contract.lock.json records every one, and
+// _tools/checks/contract-shrink.mjs refuses a narrowed one nobody declared. So a change to the contract, or a subpath
+// joining this list, needs no extension API version.
 //
-// Held to it: the `_extensions/**` lint override in .oxlintrc.json (_tools/checks/lib/extension-deps.mjs keeps the two
-// in step) and the kit's published `intentic-kit-check`, which reads the list off the newest surface record's
-// `wireExports` so it runs in a standalone extension's typecheck with no build and no network.
+// Held to it: the `_extensions/**` lint override in .oxlintrc.json (_tools/checks/extension-deps.test.mjs keeps the two
+// lists equal), and the kit's published `intentic-kit-check`, which reads this module from the extension-api installed
+// beside the extension. _tools/checks/extension-kit.mjs runs the same check over the standalone checkouts beside this
+// repository, so dropping a subpath one of them imports fails there.
 //
-// Taken on 2026-11-23 from what the in-repo `_extensions/*` and the standalone checkouts beside this repository import.
-// A subpath joins with a minor of the extension API; one leaves only in a major.
+// Taken on 2026-11-23 from what the in-repo `_extensions/*` and the standalone checkouts import. `chores` left on
+// 2026-12-21, with no major: the maintenance extension had carried its own copy since 2026-11-26, and no listed
+// extension imported it. `state/fixes/auto-fix` left the same day it joined, for `api.problems` (2.92.0) and
+// `state/fixes/job-on-ladder`.
 export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract",
     "@intentic/sandbox-contract/app-routes",
     "@intentic/sandbox-contract/batch-runs",
     "@intentic/sandbox-contract/capability-env",
-    "@intentic/sandbox-contract/chores",
+    // (2026-12-22) What a script on a stranger's page shares with the reporter's: its script tag, its refusals, its proof of
+    // work. The Visitor chat's widget reads it, with `sse` below, instead of the copies it carried outside this repository.
+    "@intentic/sandbox-contract/embed",
     "@intentic/sandbox-contract/ids/conversation-ids",
     // (2026-12-03, 2.61.0) The face and the three-word name a key wears, so the Network feed draws a signer as the editor
     // draws the same sandbox in Messages.
@@ -63,11 +69,12 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/schemas/workspace/workspace-graph",
     "@intentic/sandbox-contract/schemas/workspace/workspace-repos",
     "@intentic/sandbox-contract/session-names",
+    // (2026-12-22) The incremental parser of a streamed answer, which the Visitor chat's widget reads its replies with.
+    "@intentic/sandbox-contract/sse",
     "@intentic/sandbox-contract/state/fix-attempt-plan",
     "@intentic/sandbox-contract/state/fix-stance",
-    // (2026-12-21, 2.89.0) When a source starts its own fix job without a press (`jobOnLadder`, `autoFixPicks`,
-    // `AUTO_FIX_LIMITS`), so the forge inbox, product health and pipelines share one rule and one set of bounds.
-    "@intentic/sandbox-contract/state/fixes/auto-fix",
+    // (2026-12-21) Whether one of its own jobs is on a rung (`jobOnLadder`), the owner's switch for what it starts by itself.
+    "@intentic/sandbox-contract/state/fixes/job-on-ladder",
     "@intentic/sandbox-contract/time",
     "@intentic/sandbox-contract/workspace-state",
 ] as const;

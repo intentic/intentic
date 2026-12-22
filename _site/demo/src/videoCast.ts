@@ -1,10 +1,10 @@
 import type { DemoSocket } from "./transport";
 
-// A live picture the way the daemon's videocast.ts sends one: a `ready` naming the codec, then one binary message per
-// encoded frame, tagged keyframe (3) or delta (4); or, on another wire (CastWire), the way a connected computer's
-// remoted sends its screen on a media socket (deviceScreen.ts). The daemon encodes its display with ffmpeg; the demo draws its own
+// A live picture on a window's own socket, as the editor's videoSink.ts takes one: a `ready` naming the codec, then one
+// binary message per encoded frame, tagged keyframe (3) or delta (4); or, on another wire (CastWire), the way a connected computer's
+// remoted sends its screen on a media socket (deviceScreen.ts). The demo draws its own
 // picture on a canvas and encodes it with the browser's WebCodecs, VP8, which every browser that can decode the stream
-// can also encode. The editor reads the codec from `ready`, so it decodes this exactly as it decodes a daemon's H.264.
+// can also encode. The editor reads the codec from `ready`, so it decodes this exactly as it decodes an older daemon's H.264.
 
 const TAG_KEY = 3;
 const TAG_DELTA = 4;

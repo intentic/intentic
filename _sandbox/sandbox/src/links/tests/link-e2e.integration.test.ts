@@ -249,7 +249,7 @@ test("the links listing names each linked sandbox with the terms it holds its ta
 
 test("work that already came over a link is handed on once more at most, and never to a card that is not there", async () => {
     dev = devSandbox(await cardFor(), 1);
-    const deep = await dev.linked.delegate({ conversationId: "link-came-in", cwd: WORKSPACE_ROOT }, { to: "ops", task: "Pass it on." });
+    const deep = await dev.linked.delegate({ conversationId: "link-came-in" }, { to: "ops", task: "Pass it on." });
     expect(deep).toMatchObject({ ok: false, message: expect.stringContaining("never handed on past 2") });
     expect(ops.said).toHaveLength(0);
     expect(await dev.linked.delegate(PARENT, { to: "nowhere", task: "x" })).toMatchObject({ ok: false, message: expect.stringContaining("Linked here: ops") });

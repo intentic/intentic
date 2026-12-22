@@ -29,7 +29,6 @@ import { HOME_PATH } from "../../lib/routes/firstScreens";
 import { signInAt } from "../../lib/routes/signIn";
 import { page, routeSandbox, toHome } from "../../lib/routes/links";
 import { masterRail } from "../../models/home/masterRail";
-import InSandbox from "../../components/InSandbox.vue";
 import HomeTileBadge from "./HomeTileBadge.vue";
 import { RUNNING_MARK_CLASS } from "../../workbench/views/viewBadge";
 import TileMark from "../../components/TileMark.vue";
@@ -143,8 +142,7 @@ const openTileMenu = (event: MouseEvent, id: string): void => {
 // Before the first sandbox the + wears getting started's beacon, a quiet second way to the press the page itself leads
 // with (HomeNoSandbox.vue). No coach mark beside it any more: the page says what it would have said, and a popover over
 // a page that already asks for the same press is two voices for one thing.
-// Each tile's badge reads its own sandbox's count through the sandbox it stands in (HomeTileBadge.vue), from the same
-// cache entry these readings fill.
+// Each tile's badge reads its own sandbox's count (HomeTileBadge.vue), from the same cache entry these readings fill.
 const presence = useSandboxPresence();
 // WHETHER EACH IS AWAKE, as a dot in its tile's lower right corner (client/sandbox/wake/sandboxPresence.ts), the same dot
 // Intentic OS's bar wears, so a sandbox reads the same on both. A tile is faded only when it cannot be reached now: one
@@ -258,7 +256,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
                     <SandboxPresenceDot :presence="presenceAt(box)" />
                 </span>
                 <span class="min-w-0 flex-1 truncate" data-select-title>{{ box.name }}</span>
-                <InSandbox :sandbox-id="box.id"><HomeTileBadge class="text-[0.625rem]" /></InSandbox>
+                <HomeTileBadge :sandbox-id="box.id" :name="box.name" class="text-[0.625rem]" />
             </button>
             <button
                 v-if="!homeOnly"
@@ -343,7 +341,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
                 ></span>
                 <SandboxTileFace v-else :image="box.image ?? null" :name="box.name" :presence="presenceAt(box)">
                     <template #count>
-                        <InSandbox :sandbox-id="box.id"><HomeTileBadge class="icon-rail-mark absolute right-0.5 top-0.5" /></InSandbox>
+                        <HomeTileBadge :sandbox-id="box.id" :name="box.name" class="icon-rail-mark absolute right-0.5 top-0.5" />
                     </template>
                     <!-- A run about the sandbox (its setup, a sync) outranks whether it is awake. -->
                     <template v-if="runOf(box.id)" #mark>

@@ -46,8 +46,9 @@ import {
     IntenticOsWifiListSchema,
     IntenticOsXkbNameSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
+import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
+import { deviceTool } from "../../device-tool.js";
 import { assertScope } from "../../policy.js";
 import { answerOf, OS_DEPS, type OsDeps, said } from "./os.js";
 import { clockTools } from "./clock.js";
@@ -353,41 +354,36 @@ const WifiPasswordSchema = z
 // that can take this machine off its network, that the caller's own link goes with it. Grouped by what they change,
 // first Wi-Fi and how the device is online.
 const NETWORK_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
-    tool({
+    deviceTool({
         name: "os_network_status",
         description: `How this device is online right now, as JSON from its \`ic os network status\`: \`connected\`, \`kind\` (wifi, ethernet or none), \`name\` (the Wi-Fi network's or the wired connection's) and \`signal\` (Wi-Fi strength 0-100, null on a wire). Changes nothing: call it before any Wi-Fi change. ${SEEING}`,
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await networkStatus(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_wifi_list",
         description: `The Wi-Fi networks in reach of this device, as JSON from its \`ic os network wifi list\`, after a fresh scan of a few seconds: each network once, strongest first, with its \`signal\` (0-100), whether it asks for a password (\`secured\`), whether this device has joined it before and rejoins it by itself (\`known\`) and whether it is the one in use (\`active\`). \`adapter\` false means this device has no Wi-Fi; \`enabled\` false means Wi-Fi is turned off (os_wifi_radio). Changes nothing. ${SEEING}`,
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await wifiList(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_wifi_connect",
         description: `Join a Wi-Fi network by its name (\`ssid\`, as os_wifi_list gives it) through this device's \`ic os network wifi connect\`. A known network, or one that asks for no password, needs none. One that needs a password this device does not know is refused, saying so: never ask the owner to type a password into chat, where it stays in the transcript. Ask them to join it in System settings on this machine's own screen, or pass \`password\` only when you have it some way that leaves no copy in the conversation. It reaches ic on stdin, never a command line, and this device's audit log keeps only its length. While the device switches networks its connection drops for a moment. ${MANAGING}`,
-        effect: "write",
         input: z.object({
             ssid: IntenticOsSsidSchema.describe("The network's name, exactly as os_wifi_list gives it."),
             password: WifiPasswordSchema.optional().describe("Only for a network that asks for one this device does not know yet."),
         }),
         run: async ({ ssid, password }, scopes) => textResult(await wifiConnect(ssid, password, scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_wifi_forget",
         description: `Forget a Wi-Fi network this device has joined before (\`known\` in os_wifi_list), through its \`ic os network wifi forget\`: it stops rejoining it by itself, and joining it again takes the password. Forgetting the network in use takes this device off it, and when Wi-Fi is how it is online (os_network_status) that cuts every sandbox here off from the internet, your own model included, until someone at the machine joins a network again: get the owner's yes in chat first. ${MANAGING}`,
-        effect: "write",
         input: z.object({ ssid: IntenticOsSsidSchema.describe("The network's name, exactly as os_wifi_list gives it.") }),
         run: async ({ ssid }, scopes) => textResult(await wifiForget(ssid, scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_wifi_radio",
         description: `Turn this device's Wi-Fi on or off, through its \`ic os network wifi on|off\`. Turned on, it rejoins a network it knows by itself. Turned off while Wi-Fi is how this device is online (os_network_status), it cuts every sandbox here off from the internet, your own model included, so nothing on this side could turn it back on: only someone at the machine can. Get the owner's yes in chat before turning it off. ${MANAGING}`,
-        effect: "write",
         input: z.object({ on: z.boolean().describe("true turns Wi-Fi on, false turns it off.") }),
         run: async ({ on }, scopes) => textResult(await wifiRadio(on, scopes, deps)),
     }),
@@ -395,48 +391,42 @@ const NETWORK_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
 
 // How loud this device plays and where, and how loud it hears and through what.
 const SOUND_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
-    tool({
+    deviceTool({
         name: "os_sound_status",
         description: `This device's sound, as JSON from its \`ic os sound status\`: the \`volume\` of what plays now (0-100), whether it is \`muted\`, and the speaker or headphones it plays on (\`output\`, null when there are none). Changes nothing. ${SEEING}`,
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await soundStatus(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_sound_set",
         description: `Set this device's volume, mute or unmute it, or both, through its \`ic os sound set\`, and answer with the sound as it is after (os_sound_status's JSON). ${MANAGING}`,
-        effect: "write",
         input: z.object({
             volume: z.number().min(0).max(100).optional().describe("The volume, 0-100."),
             muted: z.boolean().optional().describe("true mutes, false unmutes."),
         }),
         run: async ({ volume, muted }, scopes) => textResult(await soundSet({ volume, muted }, scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_sound_outputs",
         description: `Every speaker, headphone and screen that can play this device's sound, as JSON from its \`ic os sound outputs\`: each with the \`id\` os_sound_output takes, its \`name\`, and \`default\` on the one in use. An id can change when a device is plugged in again, so list before you switch. Changes nothing. ${SEEING}`,
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await soundOutputs(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_sound_output",
         description: `Play this device's sound on another speaker, headphones or screen, by its \`id\` from os_sound_outputs, through its \`ic os sound output\`. ${MANAGING}`,
-        effect: "write",
         input: z.object({ id: z.number().int().nonnegative().describe("The output's id, from os_sound_outputs.") }),
         run: async ({ id }, scopes) => textResult(await soundOutput(id, scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_sound_inputs",
         description: `This device's microphones, as JSON from its \`ic os sound inputs\`: the \`volume\` the one in use hears at (0-100), whether it is \`muted\`, and each with its \`id\`, its \`name\` and \`default\` on the one in use. Changes nothing, and hears nothing. ${SEEING}`,
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await soundInputs(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_sound_input_set",
         description: `Choose the microphone this device hears through, how loud it hears, or mute it, and answer with the microphones as they are after (os_sound_inputs's JSON). ${MANAGING}`,
-        effect: "write",
         input: z.object({
             id: z.number().int().nonnegative().optional().describe("The microphone's id, from os_sound_inputs. Leave it out for the one in use."),
             volume: z.number().min(0).max(100).optional().describe("How loud it hears, 0-100."),
@@ -448,17 +438,15 @@ const SOUND_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
 
 // The screens and the keyboard (desktop edition).
 const SCREEN_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
-    tool({
+    deviceTool({
         name: "os_display_list",
         description: `This device's screens, as JSON from its \`ic os display list\`: each by its connector \`name\` (\`eDP-1\`, \`HDMI-A-1\`), what it says it is (\`make\`, \`model\`), whether it is \`enabled\`, the mode it shows now (\`current\`: width, height and refresh in Hz), every mode it offers (\`modes\`) and its \`scale\`. The server edition has no screen and says so. Changes nothing. ${SEEING}`,
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await displayList(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_display_set",
         description: `Change one of this device's screens through its \`ic os display set\`: its \`mode\` (one of its \`modes\` in os_display_list, as given there), its \`scale\` (how much bigger everything is drawn, 0.5-4), or both. It changes what the person at the machine sees at once, so say what you are changing. ${MANAGING}`,
-        effect: "write",
         input: z.object({
             output: IntenticOsDisplayNameSchema.describe("The screen's connector name, from os_display_list."),
             mode: IntenticOsDisplayModeSchema.optional().describe("One of the screen's modes, exactly as os_display_list gives it."),
@@ -466,26 +454,23 @@ const SCREEN_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
         }),
         run: async ({ output, mode, scale }, scopes) => textResult(await displaySet(output, { mode, scale }, scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_keyboard_status",
         description: `This device's keyboard layout, as JSON from its \`ic os keyboard status\`: the \`layout\` as xkb names it (\`us\`, \`de\`), its \`variant\` (null for the layout's own) and its \`name\` for a person ("German (no dead keys)"). The server edition has no screen and says so. Changes nothing. ${SEEING}`,
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await keyboardStatus(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_keyboard_layouts",
         description: `The keyboard layouts this device knows, as JSON from its \`ic os keyboard layouts\`, each with its variants. There are about a hundred, so give \`search\`: a language or country ("German", "Swiss") or an xkb code ("de", "ch"), case and accents aside. A layout it matches comes with all its variants, and one only some of whose variants match comes with those. Changes nothing. ${SEEING}`,
-        effect: "read",
         input: z.object({
             search: z.string().max(100).optional().describe("Part of a layout's or variant's name or xkb code. Leave it out for every layout."),
         }),
         run: async ({ search }, scopes) => textResult(await keyboardLayouts(search, scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_keyboard_set",
         description: `Set this device's keyboard layout through its \`ic os keyboard set\`: a \`layout\` and optionally a \`variant\`, each as os_keyboard_layouts names it. It changes what every key the person at the machine presses types, at once and for every program. ${MANAGING}`,
-        effect: "write",
         input: z.object({
             layout: IntenticOsXkbNameSchema.describe("The layout's xkb code, like de."),
             variant: IntenticOsXkbNameSchema.optional().describe("The variant's xkb code, like nodeadkeys. Leave it out for the layout's own."),

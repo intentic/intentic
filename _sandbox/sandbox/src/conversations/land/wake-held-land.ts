@@ -1,6 +1,6 @@
 import type { Services } from "../../composition.js";
 import { decideLanding, performLandingWrites } from "./turn-landing.js";
-import { awaitingWake, type ConversationState } from "../actor/conversation-state.js";
+import { awaitingWake, resting, type ConversationState } from "../actor/conversation-state.js";
 import { isIsolated } from "../registry/agents-store.js";
 import { landByHandLeased, type LandByHandDeps } from "./land-by-hand.js";
 import { landTargetOf } from "./land-target.js";
@@ -20,7 +20,7 @@ export type WakeHeldLandDeps = LandByHandDeps & Pick<Services, "sandboxSettings"
 // Whether the held land is not this moment's to run: a turn or a land is under way, or the conversation still waits on
 // another wake, whose turn's own close decides the land again.
 const notYet = (state: ConversationState | undefined): boolean =>
-    state === undefined || state.phase.kind !== "idle" || state.turn.resuming || state.turn.landing || awaitingWake(state);
+    state === undefined || !resting(state) || state.turn.resuming || state.turn.landing || awaitingWake(state);
 
 // Why a conversation at rest lands nothing of what its last close held, or undefined when it may: a message waiting,
 // whose turn lands its own; a last turn that failed or was stopped, which never lands by itself; a cancel that stopped

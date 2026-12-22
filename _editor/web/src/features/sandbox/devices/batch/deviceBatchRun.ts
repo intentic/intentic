@@ -3,10 +3,10 @@ import type { DeviceSandboxGroup } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { nextRuntimeChange, pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
-import type { SandboxRpc } from "../../../../client/sandbox/sandboxRpc";
-import { type SandboxScope, sandboxScopeOf } from "../../../../client/sandbox/scope/useSandboxScope";
+import { type SandboxScope, sandboxScopeOf } from "../../../../client/sandbox/scope/sandboxScopeOf";
+import { type SandboxRpc, sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { machineRows, type MachineRow } from "../../../../models/sandbox/devices/deviceRows";
-import { beginDeviceWork } from "../../../../models/sandbox/devices/deviceWork";
 import { manageDeviceSandbox } from "../../../../models/sandbox/devices/useDevices";
 import { operationKey, type OperationReport, type ReattachContext, type RunOptions } from "../../../../workbench/operations/operations";
 import { LIST, listKeyOf, opsScope } from "../runners/deviceOpKeys";
@@ -106,14 +106,11 @@ const options = (followed: Followed, task: (report: BatchReport) => Promise<OpOu
                 ? error.failure
                 : { key: listKeyOf(machine.key), notice: noticeFrom(error, t(`sandbox.deviceOps.didntWorkOnDevice`)) },
         done: (answer) => answer?.message,
+        machines: { on: [machine.key], sandboxes: slugs.flatMap((slug) => groupOf(machine, slug)?.sandboxId ?? []), doing: working },
         task: async (report) => {
-            // The board's card, the hub's Devices row and the rail's tile turn for it, wherever the reader is.
-            const sandboxes = slugs.flatMap((slug) => groupOf(machine, slug)?.sandboxId ?? []);
-            const endMark = beginDeviceWork({ machine: machine.key, sandboxes, doing: working, what });
             try {
                 return await task(report);
             } finally {
-                endMark();
                 // Always, including after a refusal: a batch that stopped halfway still changed the machine.
                 followed.settled();
             }
@@ -165,10 +162,10 @@ interface Follower {
 
 // The sandbox on screen has a feed that says when its daemon is back (a reconnect names every domain), and a machine's
 // reading moving is a batch moving too. Another sandbox has no such feed, so its follow ends at the first unanswered ask.
-const followerOf = (scope: Pick<SandboxScope, `rpc` | `at`>): Follower => ({
-    rpc: scope.rpc,
+const followerOf = (rpc: Follower[`rpc`], at?: () => string | undefined): Follower => ({
+    rpc,
     back: async (signal) => {
-        if (scope.at() !== undefined || !pushesDomain(`devices`)) {
+        if (at?.() !== undefined || !pushesDomain(`devices`)) {
             return false;
         }
         await nextRuntimeChange(`devices`, signal);
@@ -220,14 +217,13 @@ const refusalText = (cause: unknown): string => (cause instanceof Error ? cause.
 
 // compat(daemon<1.454.0): the batch as the page's own loop, one sandbox's op after another through the one door, for a
 // daemon without `deviceBatches.start`. A closed tab stops it after the sandbox under way, as it always did.
-const pageLoop = async (scope: Pick<SandboxScope, `at`>, hostId: string, followed: Followed, report: BatchReport): Promise<OpOutcome> => {
+const pageLoop = async (hostId: string, followed: Followed, report: BatchReport): Promise<OpOutcome> => {
     const settled: string[] = [];
     const refused: { slug: string; message: string }[] = [];
     for (const [index, slug] of followed.slugs.entries()) {
         report.progress((previous) => ({ ...previous, slug, batch: { verb: followed.verb, done: index, total: followed.slugs.length } }));
-        const at = scope.at();
         // one sandbox at a time: every op goes through the same door
-        const refusal = await manageDeviceSandbox(hostId, slug, followed.verb, at === undefined ? {} : { at }).then(
+        const refusal = await manageDeviceSandbox(hostId, slug, followed.verb).then(
             () => undefined,
             (cause: unknown) => refusalText(cause),
         );
@@ -247,7 +243,6 @@ const pageLoop = async (scope: Pick<SandboxScope, `at`>, hostId: string, followe
 
 /** One press of the batch bar: the machine, the door its ops go through, the verb and the rows it acts on. */
 export interface BatchPress {
-    readonly scope: Pick<SandboxScope, `rpc` | `supportsRoute` | `at`>;
     readonly machine: MachineRow;
     readonly hostId: string;
     readonly verb: DeviceBatchOp;
@@ -271,11 +266,11 @@ export const batchPressed = (press: BatchPress): BatchRun => {
             return batchEnd(followed, 0, []);
         }
         // compat(daemon<1.454.0): deviceBatches.start, the daemon's own batch
-        if (!press.scope.supportsRoute(`deviceBatches.start`)) {
-            return await pageLoop(press.scope, press.hostId, followed, report);
+        if (!supportsRoute(`deviceBatches.start`)) {
+            return await pageLoop(press.hostId, followed, report);
         }
-        return await followToEnd(followerOf(press.scope), followed, report, () =>
-            press.scope.rpc.deviceBatches.start({ id: press.hostId, op: press.verb, slugs }),
+        return await followToEnd(followerOf(sandboxRpc), followed, report, () =>
+            sandboxRpc.deviceBatches.start({ id: press.hostId, op: press.verb, slugs }),
         );
     });
 };
@@ -308,7 +303,7 @@ export const findDeviceBatches =
         for (const batch of batches) {
             const machine = machines.find((each) => each.environments.some((side) => side.device.hostId === batch.id));
             if (machine !== undefined && !signal.aborted) {
-                follow([machine.key], batchFollowed(followerOf(scope), batch, machine));
+                follow([machine.key], batchFollowed(followerOf(scope.rpc, scope.at), batch, machine));
             }
         }
     };

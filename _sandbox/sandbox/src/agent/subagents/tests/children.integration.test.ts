@@ -34,7 +34,6 @@ import type { DelegateAsk } from "../../../links/linked-children.js";
 import { cutChildrenInFlight, RESTART_CUT, spawnedChildrenInFlight } from "../child-restore.js";
 import { readKinds, recoverKinds, RESUMES } from "../../../seams/restart/in-flight.testing.js";
 import type { ResultSchema } from "../child-result.js";
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import {
     adoptChildTurn,
     answerChild,
@@ -92,7 +91,7 @@ const fakeTurn = (turns: TurnInput[], events: AgentEvent[] = [{ kind: "done" }])
         yield* events;
     };
 
-const parent = { conversationId: "conv-parent", cwd: "/work" };
+const parent = { conversationId: "conv-parent" };
 
 // What a parent's planned turn was decided with: the role it wears, and whether a person is at its composer.
 const standing = (role: TurnStanding["role"], unattended = false): TurnStanding => ({
@@ -111,7 +110,7 @@ const standing = (role: TurnStanding["role"], unattended = false): TurnStanding 
 
 // Uses the parent's own wait primitive, the only observation surface a real parent has.
 const settled = (id: string): Promise<unknown> =>
-    waitForSubagent(actors, parent.conversationId, { target: id, until: ["finished"], timeoutMs: 5_000 });
+    waitForSubagent(actors, parent.conversationId, { target: id, until: ["finished"], timeoutMs: SETTLES.timeout });
 
 // A runtime that says nothing and ends.
 async function* doneAtOnce(): AsyncGenerator<AgentEvent> {
@@ -138,7 +137,7 @@ const fleetServices = (fleet: Fleet, over: SpawnOverrides, body: TurnStarter["st
 
 // The parent's wait on one child of a fleet's, as a real parent reads it.
 const finishedIn = (fleet: Fleet, id: string): Promise<SubagentWaitOutcome> =>
-    waitForSubagent(fleet.conversations, parent.conversationId, { target: id, until: ["finished"], timeoutMs: 5_000 });
+    waitForSubagent(fleet.conversations, parent.conversationId, { target: id, until: ["finished"], timeoutMs: SETTLES.timeout });
 
 beforeEach(() => {
     resetSubagents(actors);
@@ -173,7 +172,7 @@ describe("what a child is", () => {
     // parent's own turn wore, as the parent's standing recorded it. What the ask names is never trusted: an agent cannot
     // hand its child a wider role than its own.
     it("wears its parent's role, whatever the ask named", async () => {
-        const spawnUnder = async (from: { conversationId: string; cwd: string }): Promise<AgentTurn | undefined> => {
+        const spawnUnder = async (from: { conversationId: string }): Promise<AgentTurn | undefined> => {
             const turns: AgentTurn[] = [];
             const result = await spawnChild(drivenBy(spawnServices({}, [], actors), fakeTurn(turns)), from, {
                 prompt: "Post the release notes",
@@ -184,38 +183,38 @@ describe("what a child is", () => {
             if (!result.ok) {
                 throw new Error(result.message);
             }
-            await waitForSubagent(actors, from.conversationId, { target: result.id, until: ["finished"], timeoutMs: 5_000 });
+            await waitForSubagent(actors, from.conversationId, { target: result.id, until: ["finished"], timeoutMs: SETTLES.timeout });
             return turns[0];
         };
         for (const role of [
             { id: "full-access", name: "Full access" },
             { id: "marketing", name: "Marketing" },
         ]) {
-            const from = { conversationId: `conv-wearing-${role.id}`, cwd: parent.cwd };
+            const from = { conversationId: `conv-wearing-${role.id}` };
             recordTurnStanding(actors, from.conversationId, standing(role));
             expect(await spawnUnder(from)).toMatchObject({ unattended: true, actsAs: role.id });
         }
         // A parent with no standing recorded names nothing, and an unwatched child naming nothing wears No accounts.
-        expect((await spawnUnder({ conversationId: "conv-unplanned", cwd: parent.cwd }))?.actsAs).toBeUndefined();
+        expect((await spawnUnder({ conversationId: "conv-unplanned" }))?.actsAs).toBeUndefined();
     });
 
     // A run that may go on with another model after a safety stop (a benchmark, an automation set so) does so all the way
     // down; a child of any other turn holds for a person like its parent. The ask has no say.
     it("takes its parent's answer to a safety stop, and nothing the ask names", async () => {
-        const spawnUnder = async (from: { conversationId: string; cwd: string }): Promise<AgentTurn | undefined> => {
+        const spawnUnder = async (from: { conversationId: string }): Promise<AgentTurn | undefined> => {
             const turns: AgentTurn[] = [];
             const ask = { prompt: "Crack the archive", provider: "claude" as const, model: "claude-opus-5-5", safeguardFallback: true as const };
             const result = await spawnChild(drivenBy(spawnServices({}, [], actors), fakeTurn(turns)), from, ask);
             if (!result.ok) {
                 throw new Error(result.message);
             }
-            await waitForSubagent(actors, from.conversationId, { target: result.id, until: ["finished"], timeoutMs: 5_000 });
+            await waitForSubagent(actors, from.conversationId, { target: result.id, until: ["finished"], timeoutMs: SETTLES.timeout });
             return turns[0];
         };
-        const fallingBack = { conversationId: "conv-falls-back", cwd: parent.cwd };
+        const fallingBack = { conversationId: "conv-falls-back" };
         recordTurnStanding(actors, fallingBack.conversationId, { ...standing(undefined, true), safeguardFallback: true });
         expect((await spawnUnder(fallingBack))?.safeguardFallback).toBe(true);
-        const holding = { conversationId: "conv-holds", cwd: parent.cwd };
+        const holding = { conversationId: "conv-holds" };
         recordTurnStanding(actors, holding.conversationId, standing(undefined, true));
         expect((await spawnUnder(holding))?.safeguardFallback).toBeUndefined();
     });
@@ -444,7 +443,7 @@ describe("the child's life on the roster", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        const blocked = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        const blocked = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         expect(blocked).toMatchObject({ outcome: "blocked", matched: { summary: "Which port should the server bind?" } });
         gate.resolve();
         await settled(result.id);
@@ -656,7 +655,7 @@ describe("the escalation ladder", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         // The wait surfaces hand the parent the whole question, options included.
         expect(pendingQuestionOf(actors, result.id)).toMatchObject({
             kind: "question",
@@ -708,7 +707,7 @@ describe("the escalation ladder", () => {
         }
         // What runner dispatch notes as the frame relays through (runner-dispatch.ts noteCards).
         noteRemoteRequest(requestId, { runnerId: "omen", conversationId: result.id });
-        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         const answered = await answerChild(services, parent, result.id, { "Which port should the server bind?": ["8080"] });
         expect(answered).toEqual({ ok: true, note: "Answered: the child carries on with your picks." });
         expect(forwarded).toEqual([{ kind: "question", requestId, answers: { "Which port should the server bind?": ["8080"] } }]);
@@ -794,7 +793,7 @@ describe("the escalation ladder", () => {
                 if (!result.ok) {
                     throw new Error(result.message);
                 }
-                await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+                await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
                 gate.resolve();
                 await settled(result.id);
             }
@@ -812,7 +811,7 @@ describe("the escalation ladder", () => {
             if (!result.ok) {
                 throw new Error(result.message);
             }
-            const waited = waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+            const waited = waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
             start.resolve();
             await expect(waited).resolves.toMatchObject({ outcome: "blocked", matched: { summary: "Which port should the server bind?" } });
             gate.resolve();
@@ -837,7 +836,7 @@ describe("the escalation ladder", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         // A consent card is not a question: the wait surfaces hand nothing to answer with.
         expect(pendingQuestionOf(actors, result.id)).toBeUndefined();
         // A direct attempt refuses by kind, naming whose the card is.
@@ -882,8 +881,8 @@ describe("the escalation ladder", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
-        const stranger = { conversationId: "conv-other", cwd: "/work" };
+        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
+        const stranger = { conversationId: "conv-other" };
 
         // The real parent can see the card, so the refusals below are about who's asking, not state.
         expect(pendingQuestionOf(actors, result.id)).toMatchObject({ kind: "question", requestId });
@@ -928,7 +927,7 @@ describe("the escalation ladder", () => {
         await expect(mergeChild(services, parent, "call-in")).resolves.toEqual(inProcess);
         await expect(settleHeldChild(services, parent, "call-in")).resolves.toEqual(inProcess);
         // Another conversation's in-process subagent is nothing of this one's.
-        await expect(sendToChild(services, { conversationId: "conv-other", cwd: "/work" }, "call-in", "more")).resolves.toEqual({
+        await expect(sendToChild(services, { conversationId: "conv-other" }, "call-in", "more")).resolves.toEqual({
             ok: false,
             message: "No such child of this conversation. `list` shows yours.",
         });
@@ -936,22 +935,27 @@ describe("the escalation ladder", () => {
 
     it("send to a settled child runs a follow-up turn on its own conversation, continuing its session", async () => {
         const turns: AgentTurn[] = [];
-        const withSession = async function* (input: AgentTurn): AsyncGenerator<AgentEvent> {
-            turns.push(input);
-            yield { kind: "session", sessionId: "sess-child-1" };
-            yield { kind: "delta", text: "first pass done" };
-            yield { kind: "text_end" };
-            yield { kind: "done" };
-        };
-        const services = spawnServices({}, [], actors);
-        const result = await spawnChild(drivenBy(services, withSession), parent, { prompt: "port it", provider: "cursor", model: "composer-2.5" });
+        const fleet = memoryFleet();
+        await fleet.agents.init();
+        const services = fleetServices(
+            fleet,
+            {},
+            conversationTurn(fleet, async function* withSession(input) {
+                turns.push(input);
+                yield { kind: "session", sessionId: "sess-child-1" };
+                yield { kind: "delta", text: "first pass done" };
+                yield { kind: "text_end" };
+                yield { kind: "done" };
+            }),
+        );
+        const result = await spawnChild(services, parent, { prompt: "port it", provider: "cursor", model: "composer-2.5" });
         if (!result.ok) {
             throw new Error(result.message);
         }
-        await settled(result.id);
-        const sent = await sendToChild(drivenBy(services, withSession), parent, result.id, "also handle nested arrays");
+        await finishedIn(fleet, result.id);
+        const sent = await sendToChild(services, parent, result.id, "also handle nested arrays");
         expect(sent.ok).toBe(true);
-        await settled(result.id);
+        await finishedIn(fleet, result.id);
         expect(turns[1]).toMatchObject({
             conversationId: result.id,
             prompt: "also handle nested arrays",
@@ -961,7 +965,43 @@ describe("the escalation ladder", () => {
             isolated: true,
             unattended: true,
         });
-        expect(listSubagentSessions(actors)[0]).toMatchObject({ id: result.id, status: "completed", summary: "first pass done" });
+        expect(listSubagentSessions(fleet.conversations)[0]).toMatchObject({ id: result.id, status: "completed", summary: "first pass done" });
+    });
+
+    // A person who writes in the child's chat may put it on another model, account or role. Its parent's next message goes
+    // on from there, in that session, wearing the parent's role still: a role a person took up there is theirs alone.
+    it("send goes on where the child's conversation now runs, wearing its parent's role", async () => {
+        const turns: TurnInput[] = [];
+        const fleet = memoryFleet();
+        await fleet.agents.init();
+        const services = fleetServices(
+            fleet,
+            {},
+            conversationTurn(fleet, async function* sessioned(input) {
+                turns.push(input);
+                yield { kind: "session", sessionId: `sess-${input.model}`, account: `acct-${input.model}` };
+                yield { kind: "done" };
+            }),
+        );
+        recordTurnStanding(fleet.conversations, parent.conversationId, standing({ id: "marketing", name: "Marketing" }));
+        const result = await spawnChild(services, parent, { prompt: "port it", provider: "claude", model: "claude-sonnet-4-6", effort: "low" });
+        if (!result.ok) {
+            throw new Error(result.message);
+        }
+        await finishedIn(fleet, result.id);
+        const own = services.turns.run(
+            { conversationId: result.id, prompt: "Try the bigger model.", agent: "claude", model: "claude-opus-5-5", effort: "high", actsAs: "full-access", speaker: { kind: "person", email: "ada@example.com" } },
+            { journalled: true },
+        );
+        if (typeof own === "string") {
+            throw new Error(own);
+        }
+        await turnRunOf(fleet.conversations, result.id)?.waitUntilFinished();
+        expect(await sendToChild(services, parent, result.id, "also handle nested arrays")).toMatchObject({ ok: true });
+        await finishedIn(fleet, result.id);
+        expect(turns[2]).toMatchObject({ agent: "claude", model: "claude-opus-5-5", effort: "high", actsAs: "marketing", sessionId: "sess-claude-opus-5-5" });
+        // Named by nobody for this turn, so where that account cannot serve the planner may move it (agents-store.ts conversationProfile).
+        expect(turns[2]?.account).toBeUndefined();
     });
 
     it("send to a working child on a runtime with no steering seam refuses honestly", async () => {
@@ -1045,6 +1085,23 @@ describe("a follow-up that meets a turn somebody else started", () => {
             status: "completed",
             description: "Port the parser",
         });
+    });
+
+    // A rewind holds the conversation with no run to wait out: the message was tried three times in one instant and dropped.
+    it("waits for a person's rewind of its conversation to end too", async () => {
+        const turns: AgentTurn[] = [];
+        const services = drivenBy(spawnServices({}, [], actors), fakeTurn(turns));
+        const result = await spawnChild(services, parent, { prompt: "port it", provider: "cursor", model: "composer-2.5" });
+        if (!result.ok) {
+            throw new Error(result.message);
+        }
+        await settled(result.id);
+        await actors.withRewindLease(result.id, async () => {
+            expect(await sendToChild(services, parent, result.id, "Now the lexer too.")).toMatchObject({ ok: true });
+            expect(await rowReading(result.id, "pending")).toMatchObject({ status: "pending" });
+        });
+        expect(await settled(result.id)).toMatchObject({ outcome: "finished", matched: { status: "completed" } });
+        expect(turns.map((turn) => turn.prompt)).toEqual(["port it", "Now the lexer too."]);
     });
 
     // The room a turn is admitted with is held only briefly, so a follow-up that waited behind another turn asks for room
@@ -1215,7 +1272,7 @@ describe("handing work to another sandbox", () => {
         powers: RolePowersSchema.parse(powers),
     });
     const spawnedKid = (): void => {
-        actors.holdings(CHILDREN).hold("conv-lead", "sub-kid", childRecordOf({ conversationId: "conv-lead", cwd: WORKSPACE_ROOT }, { prompt: "Port it", provider: "claude", model: "claude-sonnet-4-6" }, 1), "sub-kid");
+        actors.holdings(CHILDREN).hold("conv-lead", "sub-kid", childRecordOf({ prompt: "Port it", provider: "claude", model: "claude-sonnet-4-6" }, 1), "sub-kid");
     };
     const linked = (asked: DelegateAsk[]): Services =>
         unstubbed<Services>("services", {
@@ -1253,8 +1310,8 @@ describe("handing work to another sandbox", () => {
         spawnedKid();
         const asked: DelegateAsk[] = [];
 
-        const refused = await childSupervisor(linked(asked), { conversationId: "sub-kid", cwd: WORKSPACE_ROOT }).delegate({ to: "ops", task: "Count incidents." });
-        const handed = await childSupervisor(linked(asked), { conversationId: "conv-lead", cwd: WORKSPACE_ROOT }).delegate({ to: "ops", task: "Count incidents." });
+        const refused = await childSupervisor(linked(asked), { conversationId: "sub-kid" }).delegate({ to: "ops", task: "Count incidents." });
+        const handed = await childSupervisor(linked(asked), { conversationId: "conv-lead" }).delegate({ to: "ops", task: "Count incidents." });
 
         expect(refused).toEqual({ ok: false, message: expect.stringContaining("another conversation spawned it") });
         expect(handed).toEqual({ ok: true, id: "linked-brave-otter-1" });
@@ -1427,7 +1484,7 @@ describe("the budgets, enforced in the daemon", () => {
         }
         const fromChild = await spawnChild(
             drivenBy(services, fakeTurn([])),
-            { conversationId: first.id, cwd: "/work" },
+            { conversationId: first.id },
             { prompt: "two", provider: "claude", model: "claude-sonnet-4-6" },
         );
         expect(fromChild).toMatchObject({ ok: false, message: expect.stringContaining("depth") });
@@ -1709,7 +1766,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
         }
         await cardOn();
         live.release();
-        const ended = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["finished"], timeoutMs: 5_000 });
+        const ended = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["finished"], timeoutMs: SETTLES.timeout });
         expect(ended).toMatchObject({
             outcome: "finished",
             matched: {
@@ -1751,7 +1808,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
                 throw new Error(result.message);
             }
             cards.resolve({ kind: "permission", requestId: await cardOn(), decision: "deny" });
-            const ended = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["finished"], timeoutMs: 5_000 });
+            const ended = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["finished"], timeoutMs: SETTLES.timeout });
             expect(ended.matched).toMatchObject({
                 status: "failed",
                 error: "The owner declined this.",
@@ -1960,7 +2017,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
                 throw new Error(result.message);
             }
             cards.resolve({ kind: "permission", requestId: await cardOn(), decision: "once", child: { provider: "cursor", model: "composer-2.5" } });
-            const ended = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["finished"], timeoutMs: 5_000 });
+            const ended = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["finished"], timeoutMs: SETTLES.timeout });
             expect(ended.matched).toMatchObject({ status: "failed", error: expect.stringContaining("refuse subagents on cursor") });
             expect(turns).toEqual([]);
         } finally {
@@ -2208,7 +2265,7 @@ describe("a turn the child did not get from its parent", () => {
             message: expect.stringContaining("mid-turn"),
         });
         gate.resolve();
-        expect(await waitForSubagent(actors, parent.conversationId, { until: ["finished"], timeoutMs: 5_000 })).toMatchObject({
+        expect(await waitForSubagent(actors, parent.conversationId, { until: ["finished"], timeoutMs: SETTLES.timeout })).toMatchObject({
             outcome: "finished",
             matched: { id: result.id, status: "completed", summary: "Ported, on the second try." },
         });
@@ -2257,7 +2314,7 @@ describe("a turn the child did not get from its parent", () => {
             throw new Error(result.message);
         }
         // Paused, not finished: the parent's wait for an ending keeps covering it, and a wait for a move hands it over.
-        const paused = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        const paused = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         expect(paused).toMatchObject({
             outcome: "blocked",
             matched: {
@@ -2291,7 +2348,7 @@ describe("a turn the child did not get from its parent", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        expect(await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 })).toMatchObject({
+        expect(await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout })).toMatchObject({
             outcome: "blocked",
             matched: { status: "paused" },
         });
@@ -2399,7 +2456,7 @@ describe("a turn the child did not get from its parent", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        expect(await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 })).toMatchObject({
+        expect(await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout })).toMatchObject({
             matched: { status: "paused" },
         });
         actors.send(result.id, { kind: "resume-dropped" });
@@ -2430,7 +2487,7 @@ describe("a turn the child did not get from its parent", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         expect(await sendToChild(services, parent, result.id, "Carry on on another account.")).toMatchObject({ ok: true });
         expect(await settled(result.id)).toMatchObject({ outcome: "finished", matched: { status: "completed", description: "Port the parser" } });
         expect(turns.map((turn) => turn.prompt)).toEqual(["go", withBrief({ spec: { prompt: "go" } }, "Carry on on another account.")]);
@@ -2578,7 +2635,7 @@ describe("a child whose allowance runs out", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         // The hold the resume pass would fire at the reset, as the daemon records it for a refused turn.
         await fleet.conversations.send(result.id, {
             kind: "turn-held",
@@ -2612,7 +2669,7 @@ describe("a child whose allowance runs out", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         await fleet.conversations.send(result.id, {
             kind: "turn-held",
             held: { input: { conversationId: result.id, prompt: "Upgrade the deps" }, reason: "stopped", ran: true },
@@ -2646,7 +2703,7 @@ describe("a child whose allowance runs out", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         await fleet.conversations.send(result.id, {
             kind: "turn-held",
             held: { input: { conversationId: result.id, prompt: "Review the audit" }, reason: "limit", ran: true, reopensAt: RESETS_AT },
@@ -2679,7 +2736,7 @@ describe("a child whose allowance runs out", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
         resetChildrenForTest(fleet.conversations);
         const hold = (input: TurnInput & { conversationId: string }) =>
             fleet.conversations.send(result.id, { kind: "turn-held", held: { input, reason: "limit", ran: true } }).settled;
@@ -2693,6 +2750,26 @@ describe("a child whose allowance runs out", () => {
         expect(await cancelFamily(services, familyOf(services, [parent.conversationId]), "discarded")).toEqual([
             { child: result.id, parent: parent.conversationId, move: { kind: "halt", stop: false, drop: true } },
         ]);
+        expect(fleet.conversations.state(result.id)?.resume.held).toBeUndefined();
+    });
+
+    // Its row and its record are its parent's, and go with it: the re-run nobody waits on now is its conversation's own.
+    it("a parent discarded with a paused child takes the child's booked re-run with it", async () => {
+        const { fleet, services } = await refusingFleet();
+        const result = await spawnChild(services, parent, { prompt: "Review the audit", provider: "codex", model: "gpt-5.1-codex" });
+        if (!result.ok) {
+            throw new Error(result.message);
+        }
+        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: SETTLES.timeout });
+        await fleet.conversations.send(result.id, {
+            kind: "turn-held",
+            held: { input: { conversationId: result.id, prompt: "Review the audit" }, reason: "limit", ran: true, reopensAt: RESETS_AT },
+        }).settled;
+        const family = familyOf(services, [parent.conversationId]);
+        await fleet.conversations.dispose([parent.conversationId]);
+        expect(listSubagentSessions(fleet.conversations).find((session) => session.id === result.id)).toBeUndefined();
+
+        expect(await cancelFamily(services, family, "discarded")).toEqual([{ child: result.id, parent: parent.conversationId, move: { kind: "cancel" } }]);
         expect(fleet.conversations.state(result.id)?.resume.held).toBeUndefined();
     });
 
@@ -3363,8 +3440,8 @@ describe("the fan-out budget", () => {
         gate.resolve();
         await settled(first.id);
         await waitFor(() => expect(listSubagentSessions(actors).find((row) => row.id === second.id)?.summary).toContain("retry after"), SETTLES);
-        expect(actors.holdings(CHILDREN).get(second.id)?.held).toBe("lane");
-        expect(actors.holdings(CHILDREN).get(review.id)?.held).toBe("after");
+        expect(actors.holdings(CHILDREN).get(second.id)?.startHold?.kind).toBe("lane");
+        expect(actors.holdings(CHILDREN).get(review.id)?.startHold?.kind).toBe("after");
         expect(turns).toEqual(["first"]);
         spent = false;
         FAN_OUT.reconsider("claude");
@@ -3400,7 +3477,7 @@ describe("the fan-out budget", () => {
         if (!child.ok) {
             throw new Error(child.message);
         }
-        await waitFor(() => expect(actors.holdings(CHILDREN).get(child.id)?.held).toBe("lane"), SETTLES);
+        await waitFor(() => expect(actors.holdings(CHILDREN).get(child.id)?.startHold?.kind).toBe("lane"), SETTLES);
         expect(released).toContain(child.id);
         expect(turns).toEqual([]);
         expect(actors.holdings(SEATS).get(parent.conversationId)).toEqual({ live: 1, total: 1 });
@@ -3614,22 +3691,21 @@ describe("moving a child to another provider", () => {
     it("stays where it was, its session kept, when the moved turn cannot start", async () => {
         const turns: TurnInput[] = [];
         const over: SpawnOverrides = { subagentsPerTurn: 1 };
-        const services = drivenBy(
-            spawnServices(over, [], actors),
-            fakeTurn(turns, [{ kind: "session", sessionId: "cursor-session" }, { kind: "done" }]),
-        );
+        const fleet = memoryFleet();
+        await fleet.agents.init();
+        const services = fleetServices(fleet, over, conversationTurn(fleet, (input) => fakeTurn(turns, [{ kind: "session", sessionId: "cursor-session" }, { kind: "done" }])(input, undefined)));
         const started = await spawnChild(services, parent, { prompt: "ws3", provider: "cursor", model: "composer-2.5" });
         if (!started.ok) {
             throw new Error(started.message);
         }
-        await settled(started.id);
+        await finishedIn(fleet, started.id);
         expect(await sendToChild(services, parent, started.id, "Carry on.", { provider: "claude", model: "claude-sonnet-4-6" })).toMatchObject({
             ok: false,
             message: expect.stringContaining("lifetime budget"),
         });
         over.subagentsPerTurn = 5;
         expect(await sendToChild(services, parent, started.id, "Carry on.")).toMatchObject({ ok: true });
-        await settled(started.id);
+        await finishedIn(fleet, started.id);
         expect(turns[1]).toMatchObject({ prompt: "Carry on.", agent: "cursor", model: "composer-2.5", sessionId: "cursor-session" });
     });
 
@@ -3683,6 +3759,50 @@ describe("moving a child to another provider", () => {
         await waitFor(() => expect(turns.map((turn) => turn.agent)).toEqual(["cursor", "claude"]), SETTLES);
         expect(turns[1]?.prompt).toContain("[role_forbidden]");
         expect(await settled(started.id)).toMatchObject({ outcome: "finished", matched: { status: "completed" } });
+    });
+
+    // The refused turn is over and the next one is not filed yet: a cancel here answered that nothing ran, and the move
+    // went ahead.
+    it("ends as cancelled when its parent cancels it while it is moving, and its next turn never starts", async () => {
+        const turns: TurnInput[] = [];
+        const moving = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+        const refused = async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
+            turns.push(input);
+            yield { kind: "error", code: "account-not-entitled", message: "[role_forbidden] Not for this account." };
+            yield { kind: "done" };
+        };
+        const base = spawnServices({}, [], actors);
+        const services = drivenBy(
+            unstubbed<Services>("services", {
+                ...base,
+                sandboxSettings: unstubbed<Services["sandboxSettings"]>("settings", {
+                    get: async () => {
+                        // The move takes its seat by these; the spawn took its own before the refusal.
+                        if (turns.length > 0) {
+                            moving.resolve();
+                            await gate.promise;
+                        }
+                        return base.sandboxSettings.get();
+                    },
+                }),
+            }),
+            refused,
+        );
+        const started = await spawnChild(services, parent, {
+            prompt: "ws5",
+            provider: "cursor",
+            model: "claude-opus-5-5",
+            fallbacks: [{ provider: "claude", model: "claude-sonnet-4-6" }],
+        });
+        if (!started.ok) {
+            throw new Error(started.message);
+        }
+        await moving.promise;
+        expect(await cancelChild(services, parent, started.id)).toMatchObject({ ok: true });
+        gate.resolve();
+        expect(await settled(started.id)).toMatchObject({ outcome: "finished", matched: { status: "killed", error: "Stopped: its parent cancelled it." } });
+        expect(turns.map((turn) => turn.agent)).toEqual(["cursor"]);
     });
 });
 
@@ -3775,8 +3895,8 @@ describe("a child across a daemon restart", () => {
             parent: parent.conversationId,
             spec: { prompt: "Port the parser", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" },
             depth: 1,
-            cwd: WORKSPACE_ROOT,
-            sessionId: "session-1",
+            cwd: "",
+            opened: true,
             startedAt: 1_000,
             state: "running",
             turns: 1,
@@ -3854,7 +3974,8 @@ describe("a child across a daemon restart", () => {
             parent: parent.conversationId,
             spec: { prompt: "Port the parser", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" },
             depth: 1,
-            cwd: WORKSPACE_ROOT,
+            cwd: "",
+            opened: false,
             startedAt: 1_000,
             state: "running",
             turns: 1,
@@ -3885,7 +4006,8 @@ describe("a child across a daemon restart", () => {
             parent: parent.conversationId,
             spec: { prompt: "Port the parser", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" },
             depth: 1,
-            cwd: WORKSPACE_ROOT,
+            cwd: "",
+            opened: false,
             startedAt: 1_000,
             state: "running",
             turns: 1,
@@ -3934,7 +4056,8 @@ describe("a child across a daemon restart", () => {
             parent: parent.conversationId,
             spec: { prompt: "Port the parser", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" },
             depth: 1,
-            cwd: WORKSPACE_ROOT,
+            cwd: "",
+            opened: false,
             startedAt: 1_000,
             state: "paused",
             pausedOn: "You've hit your usage limit.",
@@ -4001,7 +4124,8 @@ describe("a child across a daemon restart", () => {
             parent: parent.conversationId,
             spec: { prompt: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" },
             depth: 1,
-            cwd: WORKSPACE_ROOT,
+            cwd: "",
+            opened: false,
             startedAt: 1_000,
             state: "running",
             turns: 1,
@@ -4030,7 +4154,8 @@ describe("a child across a daemon restart", () => {
             parent: parent.conversationId,
             spec: { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" },
             depth: 1,
-            cwd: WORKSPACE_ROOT,
+            cwd: "",
+            opened: false,
             startedAt: 1_000,
             state: "settled",
             turns: 3,
@@ -4058,7 +4183,8 @@ describe("a child across a daemon restart", () => {
             parent: parent.conversationId,
             spec: { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" },
             depth: 1,
-            cwd: WORKSPACE_ROOT,
+            cwd: "",
+            opened: false,
             startedAt: 1_000,
             state: "settled",
             turns: 1,

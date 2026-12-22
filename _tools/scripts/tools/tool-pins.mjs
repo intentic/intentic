@@ -156,9 +156,6 @@ export const TOOL_PINS = [
             site(DOCKERFILE, /^ARG CLOUDFLARED_VERSION=(\S+)$/gm, 1),
             ...[
                 "_tools/selfhost/platform/docker-compose.yml",
-                // Already on 2026.10.0 when the rest were on 2026.9.3: moved by hand, alone, which is the drift this
-                // table exists to stop.
-                "_tools/turbo-cache/docker-compose.yml",
             ].flatMap((file) => [
                 site(file, /cloudflare\/cloudflared:(\d{4}\.\d+\.\d+)@sha256:[a-f0-9]{64}/g, 1),
                 site(file, /cloudflare\/cloudflared:\d{4}\.\d+\.\d+@sha256:([a-f0-9]{64})/g, 1, "digest"),

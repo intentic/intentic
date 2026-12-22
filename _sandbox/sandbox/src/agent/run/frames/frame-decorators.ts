@@ -39,7 +39,6 @@ export const abortSuppresses = (event: AgentEvent, aborted: boolean): boolean =>
 
 // What judging a silent ending reads, gathered at the `done` frame where every field is final.
 export interface TurnSilence {
-    readonly conversationId: string | undefined;
     readonly aborted: boolean;
     readonly failed: boolean;
     // Whether the provider spoke at all: worked-and-told-nobody counts as this; never-started does not.
@@ -54,11 +53,11 @@ export interface TurnSilence {
 // The turn as a silent ending judges it, from its readings and ledgers at the moment it is asked.
 export const silenceOf = (
     frames: Pick<TurnFrames, "readings" | "verification" | "metrics">,
-    turn: { readonly conversationId: string | undefined; readonly aborted: boolean },
+    aborted: boolean,
 ): TurnSilence => {
     const { failure, silence } = frames.readings();
     return {
-        ...turn,
+        aborted,
         failed: failure !== undefined,
         ...silence,
         filesEdited: frames.verification.edited().length,
@@ -72,7 +71,7 @@ const addressedUser = (turn: TurnSilence): boolean => turn.proseChars > 0 || PAR
 // The sentence for a turn that ended with nothing to show for itself, otherwise indistinguishable from a finished one.
 // Excludes an edited turn, one never answered, one the user stopped, and one that already failed.
 export const silentEnding = (turn: TurnSilence): string | undefined => {
-    if (turn.conversationId === undefined || turn.aborted || turn.failed || !turn.answered) {
+    if (turn.aborted || turn.failed || !turn.answered) {
         return undefined;
     }
     if (turn.filesEdited > 0 || addressedUser(turn)) {

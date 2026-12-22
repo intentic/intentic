@@ -225,7 +225,7 @@ fn reason(agent: &AgentSummary) -> Option<Standing> {
         return Some(Standing::NeedsInput);
     }
     // An ending something carries on names no reason: the card is Active, and its corner says when it goes.
-    if agent.next.is_some() && !agent.blocked() {
+    if agent.next.is_some() && agent.lane() != Lane::Attention {
         return None;
     }
     if agent.failure_kind().is_some() {
@@ -237,7 +237,8 @@ fn reason(agent: &AgentSummary) -> Option<Standing> {
         AgentStatus::Stopping => Some(Standing::Stopping),
         AgentStatus::Stopped => Some(Standing::Stopped),
         AgentStatus::Awaiting => Some(Standing::WaitingOn),
-        _ => None,
+        // Filed there by the daemon for a reason this build has no word of its own for: work left undone, or a later rule.
+        _ => (agent.lane() == Lane::Attention).then_some(Standing::NeedsYou),
     }
 }
 
@@ -383,17 +384,6 @@ impl AgentSummary {
             && !self.awaiting_user()
     }
 
-    /// Something below it is at work or will start by itself: a workflow run, or a subagent working.
-    fn family_going(&self) -> bool {
-        self.script_runs
-            .as_ref()
-            .is_some_and(|runs| !runs.is_empty())
-            || self
-                .subagents
-                .as_ref()
-                .is_some_and(|count| count.running > 0.0)
-    }
-
     /// The kind a coded `error` failed with (sandbox-contract `policy/failure-codes.ts`); none for any other status, or
     /// a code this build does not know.
     fn failure_kind(&self) -> Option<FailureKind> {
@@ -503,6 +493,15 @@ mod tests {
             count: 1,
         });
         assert_eq!(one(&idle).standing, Some(Standing::Scheduled));
+        // Filed in Attention for a reason this build has no word for: work its last turn left undone.
+        let mut left = agent("g", "landed");
+        left.board =
+            Some(serde_json::from_value(serde_json::json!({ "lane": "attention" })).unwrap());
+        let card = one(&left);
+        assert_eq!(
+            (card.lane, card.standing),
+            (BoardLane::Attention, Some(Standing::NeedsYou))
+        );
     }
 
     #[test]

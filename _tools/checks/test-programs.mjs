@@ -109,7 +109,7 @@ for (const { name, dir, pkg } of packages) {
         problems.push(`${name}: "typecheck" compiles ${configFor(typecheck)}, which does not exist`);
         continue;
     }
-    const excluded = excludesOf(config).filter((pattern) => TEST_FILE.test(pattern.replace(/\*/g, "x")));
+    const excluded = excludesOf(readFileSync(config, "utf8")).filter((pattern) => TEST_FILE.test(pattern.replace(/\*/g, "x")));
     if (excluded.length > 0) {
         problems.push(
             `${name}: ${configFor(typecheck)} excludes ${excluded.join(", ")}, its tests are in no type-check program. ` +

@@ -1,7 +1,7 @@
 import { DEVICE_FEATURE_KEYRING, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Services } from "../../composition.js";
 import type { SecretKeepOn } from "../need-kinds.js";
-import { NeedRefusal } from "../needs.js";
+import { NeedRefusal } from "../../seams/gates/need-refusal.js";
 
 // "Keep it on my computer": the value goes to that computer's keyring inbox, sealed to its key, and nothing is stored
 // here; this sandbox holds a pointer to it once the keyring takes it in. A computer without a keyring, or not connected,

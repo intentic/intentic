@@ -1,5 +1,5 @@
-import type { RawJsonOutput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
-import type { ArrivalHost, ArrivalItem, ArrivalPlan, ArrivalReport } from "@intentic/sandbox-contract/state/arrival";
+import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
+import type { ArrivalHost, ArrivalItem, ArrivalPlan, ArrivalReport, ProviderKey } from "@intentic/sandbox-contract/state/arrival";
 import { refuse } from "@intentic/contract-serve";
 import { pause } from "./machineKit";
 
@@ -141,8 +141,30 @@ export const applyArrival = async (token: string, ids: readonly string[], includ
 };
 
 /** Puts the held plan away; says whether there was one. */
-export const abandonArrival = (): RawJsonOutput<`DELETE /arrivals`> => {
+export const abandonArrival = (): SandboxHandlerOutput<`arrivals`, `abandon`> => {
     const had = held.plan !== undefined;
     held.plan = undefined;
     return { ok: had };
+};
+
+// The API keys the visitor's laptop holds: the hint and digest only, as the daemon answers. A vendor's (OpenAI, under
+// ChatGPT) and a gateway's (OpenRouter, under Local models), found by Sandbox ▸ Models' Find API keys.
+const DEMO_KEYS = [
+    { id: `key-3f9a2c41d07e8b55`, provider: `openrouter`, label: `OpenRouter`, source: `hermes`, host: `laptop`, hint: `9c2e`, applicable: true },
+    { id: `key-8b1d07e4c95a2f36`, provider: `openai`, label: `OpenAI`, source: `codex`, host: `laptop`, hint: `4f2a`, applicable: true },
+] as const;
+const demoKeysAdded = new Set<string>();
+
+export const providerKeys = (): ProviderKey[] => DEMO_KEYS.map((key) => ({ ...key, added: demoKeysAdded.has(key.id) }));
+
+/** Adds the picked keys: remembered for the tab, though no endpoint joins the picker, since the demo serves no models of its own. */
+export const addProviderKeys = (ids: readonly string[]): SandboxHandlerOutput<`arrivals`, `applyKeys`> => {
+    const known = DEMO_KEYS.filter((key) => ids.includes(key.id));
+    for (const { id } of known) {
+        demoKeysAdded.add(id);
+    }
+    return {
+        added: known.map(({ id, provider }) => ({ id, capability: provider })),
+        failed: ids.filter((id) => known.every((key) => key.id !== id)).map((id) => ({ id, error: `that key is no longer on a connected device` })),
+    };
 };

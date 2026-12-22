@@ -11,7 +11,6 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { emitsDist, packages, root } from "../../checks/lib/repo.mjs";
 import { scopedPackages } from "./emit-scope.mjs";
-import { syncInjected, syncNote } from "./injected-copies.mjs";
 
 // Needs declarations only if `exports` hand a dependent a `dist/` module a compiler reads, not `./src/...`.
 // `_shared/extension-ui` re-exports `@intentic/ui`, which `tsc -b` can't walk; its own `build` emits its declarations.
@@ -54,9 +53,3 @@ const build = spawnSync(tsc, ["-b", ...scope.selected.map(({ name }) => name)], 
 if (build.status !== 0) {
     process.exit(build.status ?? 1);
 }
-
-// Every dependent reads a workspace package through pnpm's installed copy of it, which `tsc -b` does not touch: the
-// copies are brought to the source here, `src` and the manifest as well as the dist just emitted (injected-copies.mjs).
-// It says `N current` when the workspace was already coherent, and names what it refreshed otherwise.
-const synced = syncInjected();
-console.log(syncNote(synced));

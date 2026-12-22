@@ -19,9 +19,10 @@ jest.doMock(`../../../../app/environments/desktop`, () => ({
 // The app's list as this page hears it.
 const list = ref<readonly ProcessReport[]>([]);
 jest.doMock(`../../../../models/processes/faceProcesses`, () => ({ useFaceProcesses: () => ({ list, act: () => undefined }) }));
-jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`sb1`) }) }));
 
-const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
+const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
+const { restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
+const { forgetOperations } = await import("../../../../workbench/operations/operations");
 const { default: AppRecreateButton } = await import("./AppRecreateButton.vue");
 
 let app: App | undefined;
@@ -59,6 +60,7 @@ const buttonNamed = (words: string): HTMLButtonElement | undefined =>
 const shown = (): string => document.body.textContent ?? ``;
 
 beforeEach(() => {
+    activeSandboxId.value = `sb1`;
     jest.useFakeTimers();
 });
 
@@ -70,7 +72,8 @@ afterEach(async () => {
     links.length = 0;
     // Lets any follow a test left pending give up, so the next test starts on a clean slate.
     await advanceTimersByTimeAsync(60_000);
-    forgetRestarts();
+    forgetOperations();
+    activeSandboxId.value = undefined;
     jest.useRealTimers();
 });
 

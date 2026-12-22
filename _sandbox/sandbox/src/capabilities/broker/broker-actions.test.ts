@@ -11,10 +11,7 @@ import { createGateway, type GatewayCard, type GatewayDeps } from "./broker-gate
 import { brokerRoutes, GATEWAY_PLACEHOLDER } from "./broker-routes.js";
 import { brokerSessionsFrom } from "./broker-session.js";
 import { createOutwardGate, type OutwardGate } from "../../guard/outbound-guard.js";
-import { createHeldCards } from "../../guard/held-cards.js";
-import { queuedNeedsHarness } from "../../guard/queue/queued-needs.testing.js";
-import { parkedCards } from "../../conversations/actor/parked-cards.js";
-import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
+import { askHarness, nobodyToAsk } from "../../guard/person-gate.testing.js";
 import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { clearTurnTaint, createTurnTaint, publishTurnTaint } from "../../guard/turn-taint.js";
 
@@ -115,7 +112,7 @@ const harness = (
     // approvals queue.
     guardrails: Partial<Guardrails> = {},
     // The outward gate itself, where a test raises cards and needs.
-    outward: OutwardGate = createOutwardGate({ guardrails: guardrailsAt(guardrails), actionRules: async () => rules }),
+    outward: OutwardGate = createOutwardGate({ asks: nobodyToAsk, guardrails: guardrailsAt(guardrails), actionRules: async () => rules }),
 ): Harness => {
     const sent: Sent[] = [];
     const rows: GatewayOutbound[] = [];
@@ -188,7 +185,7 @@ describe("a brokered send", () => {
         });
     });
 
-    const DENIED = "Slack: slack message.send is refused by the owner's guardrails (by a stricter rule in the workspace's settings). Do not look for another way to send it.";
+    const DENIED = "Slack: The owner's guardrails do not allow the slack message.send action, by a stricter rule in the workspace's settings, so nothing was sent. Do not send it another way.";
 
     test("a settings.json deny tightens Comfort to never: refused before the credential is attached, and the refusal recorded", async () => {
         const card = slack();
@@ -214,7 +211,7 @@ describe("a brokered send", () => {
             const response = await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)));
             expect(response.status).toBe(403);
             const { message } = RefusalSchema.parse(await response.json());
-            expect(message).toStartWith("Slack: slack message.send is queued for the owner's approval. Instead of sending directly");
+            expect(message).toStartWith("Slack: There is nowhere to ask the owner about the slack message.send action from here, so nothing was sent. Instead of sending directly");
             expect(message).toContain(".intentic/config/approvals/");
             expect(sent).toEqual([]);
         }
@@ -281,19 +278,13 @@ describe("a brokered send", () => {
 });
 
 describe("a brokered send the guardrails queue for the owner", () => {
-    const queued = queuedNeedsHarness();
-    beforeEach(() => queued.reset());
+    const h = askHarness({ conversationId: "c1" });
+    beforeEach(() => h.reset());
     const queueing = (): OutwardGate =>
         createOutwardGate({
             guardrails: guardrailsAt({ posture: "secure" }),
             actionRules: async () => ({}),
-            cards: {
-                cards: parkedCards(memoryFleet().conversations),
-                liveRun: (conversationId) => (conversationId === undefined ? undefined : { conversationId, push: () => undefined }),
-                observe: () => {},
-                awaiting: () => {},
-            },
-            hold: { held: createHeldCards(async () => undefined), finished: () => undefined, queue: queued.queue },
+            asks: h.deps,
             serviceName: async (provider) => (provider === "slack" ? "Slack" : undefined),
         });
 
@@ -303,17 +294,17 @@ describe("a brokered send the guardrails queue for the owner", () => {
         const vars = await slackVars(card);
         const command = skillCommand("slack", "chat.postMessage");
         expect((await gateway(curlRequest(command, vars))).status).toBe(403);
-        const [need] = await queued.all();
+        const [need] = await h.all();
         expect(need).toMatchObject({
             title: "Let the agent send a message on Slack?",
             subject: { call: { gate: "outward", provider: "slack", type: "message.send", text: `POST /chat.postMessage\n\n{"channel":"<CHANNEL_ID>","thread_ts":"<THREAD_TS>","text":"hello"}` } },
         });
-        await queued.approve(need?.id ?? "");
+        await h.approve(need?.id ?? "");
         // The same line with another body, or another query, is decided afresh: queued again, and nothing sent.
         expect((await gateway(curlRequest(command.replace("hello", "wire the money"), vars))).status).toBe(403);
         expect((await gateway(curlRequest(command.replace("chat.postMessage", "chat.postMessage?as_user=true"), vars))).status).toBe(403);
         expect(sent).toEqual([]);
-        expect(await queued.all()).toHaveLength(3);
+        expect(await h.all()).toHaveLength(3);
         // The exact request goes once, with its body whole.
         expect((await gateway(curlRequest(command, vars))).status).toBe(200);
         expect(sent).toEqual([expect.objectContaining({ url: "https://slack.com/api/chat.postMessage", body: `{"channel":"<CHANNEL_ID>","thread_ts":"<THREAD_TS>","text":"hello"}` })]);

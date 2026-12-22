@@ -20,7 +20,7 @@ nothing of sandboxes, so a browser, the daemon, an extension or a standalone reg
 a `SuiteVerifier` (the signature suite's verify) and, to write, a `PayloadSigner`; in a sandbox the signer is
 `api.identity.sign`.
 
-The network extension's node (the workspace's `extensions/network`, which vendors a copy of this package) is a host of this package. The daemon never imports the extension.
+The network extension's node ([_extensions/network](../../_extensions/network)) is a host of this package, and its only one.
 
 ## Encoding
 
@@ -538,7 +538,7 @@ relations too. A reference in a nested object is filed under the nearest propert
 over the records that stand: a `DeleteAction` is never one, so it is not listed among what points at a thing.
 
 **The strict log's forms** (`inp://<host>`, `inp://<host>/<seq>/<leaf>`, `inp://<host>/<Type>/<rkey>`, intentic-network/2)
-are read by [src/log-refs.ts](src/log-refs.ts) for the parked ledger. An envelope's record may not use them. Where a
+are read by [src/log-refs.ts](src/log-refs.ts), so that an envelope's record using one is refused. Where a
 URI could be read either way, an `ia…` author id wins.
 
 ## Sealed records
@@ -757,20 +757,22 @@ each reader chooses whose labels to heed.
 | Inbox | `deliver` to the recipient's shelter, held there until acknowledged | replies and messages meant for one author |
 | Direct | today's s2s/2 messages between sandboxes, outside this protocol | contacts, chat, calls: traffic that should not even show as a count |
 
-## The strict log (parked)
+## The strict log (what is kept of it)
 
-[src/merkle.ts](src/merkle.ts) (the RFC 6962 tree), `log-entry.ts`, `log-checkpoint.ts`, `log-verify.ts`,
-`log-state.ts`, `log-refs.ts` and `log-wire.ts` are intentic-network/2's strict log: one append-only, host-addressed log
-per author, under signed checkpoints, with inclusion and consistency proofs. They are unchanged. The parked ledger
-([network-ledger](../network-ledger)) builds on them; the social tier no longer uses them. An entry there still names
-its record's key, so `checkServedEntry` holds the record to that key and asks for no `identifier`.
+intentic-network/2 kept one append-only, host-addressed log per author, under signed checkpoints, with inclusion and
+consistency proofs. The social tier no longer uses it. Its parts still here are the ones the network extension reads:
+[src/merkle.ts](src/merkle.ts) (the RFC 6962 tree, which its own signed log is built on), and `log-entry.ts`,
+`log-checkpoint.ts` and `log-verify.ts`, which check again a record it stored from an intentic-network/2 host (the
+bundle of entry, proof and checkpoint). Serving, syncing and replaying such a log (`log-wire.ts`, `log-state.ts`, the
+range and append checks) left the tree on 2026-12-22, the day after the parked ledger that built on them
+(`_shared/network-ledger`); both are whole in git.
 
 ## Parked
 
 Kept for later, and not part of this version:
 
 - **The ledger** (intentic-ledger/1): FairShares, personhood and law on one agreed consensus tier, specified in
-  [network-ledger](../network-ledger). Only its marker rule (never sealed, never taken back by a deletion) is live
+  `_shared/network-ledger`, taken out of the tree on 2026-12-21 while it is parked (it is whole in git). Only its marker rule (never sealed, never taken back by a deletion) is live
   here.
 - **Witnessing:** co-signed checkpoints, which caught a host showing two readers two histories.
 - **FairShares**, and with them paid shelter capacity (Atlas's `RentAction`) and Atlas's ranking of registries by burn.
@@ -810,7 +812,7 @@ catalogs, signed requests and proof of work, the last three with a new version n
 | Index answers as bundles (entry, proof, checkpoint) | index answers as envelopes | an envelope needs no proof beside it |
 | `notify`, a hint to the author's node | `deliver` into the author's inbox at its shelter, behind proof of work | the author may be offline; its shelter is not |
 | Consistency proofs and witnesses caught a forked history | duplicate counts flag a cloned key | there is no single history to fork; this version cannot prove an author showed everyone the same set |
-| Doors at `/door/intentic.network/v2/` | at `/door/intentic.network/v3/`; the v2 doors kept as `LOG_DOORS` in `log-wire.ts` | a new protocol, the strict log kept for the ledger |
+| Doors at `/door/intentic.network/v2/` | at `/door/intentic.network/v3/` | a new protocol |
 
 The cost: an hsig/1 signature is 4.7 KB on every envelope, a like included. The owner chose independence of each
 envelope over that weight.

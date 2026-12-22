@@ -241,7 +241,7 @@ const LEAN: Role = { id: "lean", capabilities: [], briefing: { omit: ["map"] } }
 const FORK = { conversationId: "parent", keep: 2, files: "now" } as const;
 
 test.each([
-    ["an opening turn with the map on and nothing measured", MAP_ON, { conversationId: undefined }, undefined, true, { mapChars: MAP.length }],
+    ["an opening turn with the map on and nothing measured", MAP_ON, {}, undefined, true, { turnIndex: 0, mapChars: MAP.length }],
     [
         "the opening turn of a treated conversation",
         MAP_MEASURED,
@@ -381,10 +381,9 @@ test.each([
     ["a treated Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", true), true, { turnIndex: 0, toolSearchArm: true }],
     ["a control Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", false), false, { turnIndex: 0, toolSearchArm: false }],
     ["a Claude conversation with nothing held out", NONE_MEASURED, "claude", "c-tools", true, { turnIndex: 0 }],
-    ["a Claude turn with no conversation", TOOLS_MEASURED, "claude", undefined, true, {}],
     ["native Codex, which the switch does not reach", TOOLS_MEASURED, "codex", conversationIn("tool-search", true), undefined, { turnIndex: 0 }],
 ] as const)("tool search on %s", (_case, holdouts, agent, conversationId, toolSearch, experiments) => {
-    const decision = decidedUnder(holdouts, FACTS, turn({ agent, ...opt("conversationId", conversationId) }));
+    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
 
     expect(decision.context.toolSearch).toBe(toolSearch);
     expect(decision.experiments).toEqual(experiments);
@@ -720,17 +719,12 @@ test.each(Array.from({ length: 8 }, (_, index) => `conversation-${index}`))("%s 
     expect(decidedUnder(MAP_MEASURED.holdouts, MEASURED_FACTS, turn({ conversationId })).experiments).toEqual(first.experiments);
 });
 
-test("a turn with no conversation is in no experiment, and still stamps what its prompt paid", () => {
-    expect(decidedUnder(MAP_MEASURED.holdouts, MEASURED_FACTS).experiments).toEqual({ mapChars: MAP.length });
-});
-
 // the spawn door: the delegate shelf and full agency, on a conversation with a supervisor handed down. A card's shelves
 // come from the ceiling its access holds it to (an access profile listing it, resolved upstream into `ceiling`).
 
 test.each([
     ["an open turn in a conversation with a supervisor", undefined, withChildren, "c-spawn", true],
     ["no supervisor handed down", undefined, context, "c-spawn", false],
-    ["no conversation to arm", undefined, withChildren, undefined, false],
     ["a card held without the delegate shelf", { delegate: false }, withChildren, "c-spawn", false],
     ["a card held without a shell", { shell: false }, withChildren, "c-spawn", false],
     ["a card held to reading", { files: "read" }, withChildren, "c-spawn", false],

@@ -18,11 +18,11 @@ import {
 import type { EgressPolicy, EgressProof } from "@intentic/sandbox-contract/schemas/egress";
 import type { HostAway } from "@intentic/sandbox-contract/schemas/hosts";
 import type { IntenticLine } from "@intentic/sandbox-contract/events/system-events";
+import type { IcEvent } from "@intentic/sandbox-run/ic-events";
 import { type Loaded, mapLoaded } from "@intentic/extension-api";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
@@ -77,6 +77,9 @@ const frameText = (line: Record<string, unknown>, key: string): string | undefin
 // Backup actions use the sandboxBackups routes.
 type ManagedSandboxOp = Exclude<DeviceSandboxOp, (typeof DEVICE_BACKUP_OP_NAMES)[number]>;
 
+/** Takes a flow's lines as they arrive, each with what it says where the machine's ic said it in events. */
+export type FlowSink = (line: string, event?: IcEvent) => void;
+
 // Payload shared by device-sandbox management ops. `onLine` gets progress
 // as it prints; `hash` is rebuild's digest, `shape`/`when` are set-shape's whole shape and its timing, `resources`
 // the old reshape op's delta (sent only to an agent older than set-shape, see shapeFlow), `to` the older version a
@@ -92,7 +95,7 @@ export interface DeviceSandboxPayload {
     // `set-egress`: the whole policy, and the owner's passkey over a change that loosens it (egressFlow.ts).
     egress?: EgressPolicy | undefined;
     egressProof?: EgressProof | undefined;
-    onLine?: ((line: string) => void) | undefined;
+    onLine?: FlowSink | undefined;
     // Set when the op is aimed at the sandbox relaying it: the daemon dies mid-stream, so a lost connection is the
     // op landing rather than a failure. Only the caller knows which sandbox is serving the page.
     severing?: boolean | undefined;
@@ -175,11 +178,13 @@ const OP_WORDS: Readonly<Record<ManagedSandboxOp, () => string>> = {
 
 // A flow's printed lines, as the caller's onLine takes them; the terminal frames speak through the result or the throw.
 const printedLines =
-    (onLine: ((line: string) => void) | undefined) =>
+    (onLine: FlowSink | undefined) =>
     (line: IntenticLine): void => {
         const text = line.kind === `line` ? frameText(line, `text`) : undefined;
         if (text !== undefined) {
-            onLine?.(text);
+            // SAFETY: the machine's ic wrote it, one of ic's own events (contract, DeviceFlowLineSchema); a kind this page
+            // does not know is passed over by every reader, which picks the kinds it draws by name.
+            onLine?.(text, line[`event`] as IcEvent | undefined);
         }
     };
 
@@ -202,7 +207,7 @@ export class DeviceFlowLostError extends Error {
 // undefined; any other op's drop is lost contact. A refusal the device sent throws as itself, severing or not.
 const outcomeOf = async (
     frames: AsyncIterable<DeviceFlowLine>,
-    onLine: ((line: string) => void) | undefined,
+    onLine: FlowSink | undefined,
     severs: boolean,
 ): Promise<string | undefined> => {
     let outcome: string | undefined;
@@ -308,13 +313,13 @@ export async function runSeveringDeviceCommand(hostId: string, command: DeviceCo
 // Revokes one device's desktop-sync key without touching others' enrollment. Drops it from
 // authorized_keys; the device notices on its next poll and stops mirroring itself.
 export async function revokeSyncDevice(machine: string): Promise<void> {
-    await sandboxRaw(`DELETE /system/authorized-key/{machine}`, { params: { machine } });
+    await sandboxRpc.desktopSync.revoke({ machine });
 }
 
 // (2026-10-15) Withdraws a device key no card holds: the hosts door's own revoke, which drops the enrollment and any socket
 // still on it. Maintainer and up at the daemon, as revoking any device's access is. A refusal throws.
 export async function withdrawDeviceKey(id: string): Promise<void> {
-    await sandboxRaw(`DELETE /system/hosts/{id}`, { params: { id } });
+    await sandboxRpc.peers.removeHost({ id });
 }
 
 // The connected, online device running a given sandbox slug, if any. The rule itself is the contract's

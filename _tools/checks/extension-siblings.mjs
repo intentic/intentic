@@ -5,18 +5,13 @@ import { join } from "node:path";
 import { finish } from "./lib/report.mjs";
 import { repoRoot } from "../constants/src/node.mjs";
 
-// logs, needs, scrub, windows-apps, and network, repo-apps, visitor-chat and whatsapp (out of the image since 2026-12-14,
-// awaiting repositories of their own) are tracked by the workspace repo; the rest are nested clones of their own extension
-// repositories.
+// logs, needs, scrub and windows-apps are tracked by the workspace repo; the rest are nested clones of their own extension
+// repositories. An extension delivered by the registry whose source is this repository's lives in _extensions.
 const ALLOWED = new Set([
     `logs`,
     `needs`,
     `scrub`,
     `windows-apps`,
-    `network`,
-    `repo-apps`,
-    `visitor-chat`,
-    `whatsapp`,
     `intentic-saldeo`,
     `acceptance`,
     `deployments`,
@@ -36,9 +31,11 @@ if (!existsSync(extensionsDir)) {
     process.exit(0);
 }
 
+// A folder with nothing but an install in it is what git leaves of an extension that moved out, not an extension.
 const present = readdirSync(extensionsDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith(`.`))
-    .map((entry) => entry.name);
+    .map((entry) => entry.name)
+    .filter((name) => readdirSync(join(extensionsDir, name)).some((entry) => entry !== `node_modules`));
 
 const stale = present.filter((name) => !ALLOWED.has(name));
 finish(

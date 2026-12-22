@@ -1,7 +1,7 @@
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { collect } from "../../harness/route-client.testing.js";
-import type { TurnInput } from "../../seams/turn-starter.js";
+import type { ConversationTurn } from "../../seams/turn-starter.js";
 import { streamAgent } from "../../agent/run/stream-agent.js";
 import { holdStandby, refusalCodeOf, standbyInfo, standbyRefusal } from "./standby.js";
 
@@ -12,8 +12,7 @@ const record = { v: 1 as const, since: Date.UTC(2026, 10, 11, 12), activeHost: {
 
 afterEach(() => holdStandby(undefined));
 
-const turns: readonly TurnInput[] = [
-    { prompt: "go" },
+const turns: readonly ConversationTurn[] = [
     { prompt: "go", conversationId: "queued" },
     { prompt: "go", conversationId: "resumed", isolated: true },
     { prompt: "go", conversationId: "remote", placement: { kind: "runner", id: "paired-runner" } },
@@ -29,7 +28,7 @@ test.each(turns.map((turn) => [turn] as const))("a standby copy refuses the turn
 test("the active copy is admitted as the execution domain says", async () => {
     const admit = jest.fn(() => Promise.reject(new Error("protected policy is corrupt")));
     const services = unstubbed<Services>("services", { agentExecution: unstubbed<Services["agentExecution"]>("agentExecution", { admit }) });
-    expect(await collect(streamAgent(services, { prompt: "go" }, undefined))).toStrictEqual([
+    expect(await collect(streamAgent(services, { prompt: "go", conversationId: "active" }, undefined))).toStrictEqual([
         { kind: "error", code: "agent-domain-refused", message: "protected policy is corrupt" },
         { kind: "done" },
     ]);

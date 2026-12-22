@@ -187,8 +187,13 @@ test("a parked question reads as blocked with the question, which the asking sid
         text: "",
         browserHelp: { requestId: "p1", session: "s1", account: "ops-db", message: "a captcha", status: "pending" },
     };
-    parkIn(status.conversationId, [stuckBrowser]);
-    expect(statusOf(deps, task)).toMatchObject({ state: "blocked", waitingOn: expect.stringContaining("owner") });
+    // A question a gate asks is this sandbox's to answer, never the asking agent's.
+    for (const card of [stuckBrowser, { role: "assistant" as const, text: "", question: { ...question, requestId: "need-q1" } }]) {
+        parkIn(status.conversationId, [card]);
+        const waiting = statusOf(deps, task);
+        expect(waiting).toMatchObject({ state: "blocked", waitingOn: expect.stringContaining("owner") });
+        expect(waiting.question).toBeUndefined();
+    }
     expect(await answerTask(deps, task, { requestId: "p1", answers: {} })).toMatchObject({ refused: 409 });
 });
 
@@ -220,7 +225,7 @@ describe("held status reads", () => {
         const status = ok(await askTask(deps, link, asked("r1")));
         const gone = new AbortController();
         let finished = false;
-        const held = statusAfter(deps, link, status.conversationId, status.version, 20, gone.signal).then((result) => { finished = true; return result; });
+        const held = statusAfter(deps, link, status.conversationId, { after: status.version, waitS: 20 }, gone.signal).then((result) => { finished = true; return result; });
         try {
             await noteLinkTurnSettled(deps, { conversationId: status.conversationId, run: "run-4", actor: undefined, speaker: undefined, failure: undefined, closing: "done" });
             await waitFor(() => expect(finished).toBe(true), SETTLES);
@@ -236,7 +241,7 @@ describe("held status reads", () => {
         const status = ok(await askTask(deps, link, asked("r1")));
         const gone = new AbortController();
         let finished = false;
-        const held = statusAfter(deps, link, status.conversationId, status.version, 20, gone.signal).then((result) => { finished = true; return result; });
+        const held = statusAfter(deps, link, status.conversationId, { after: status.version, waitS: 20 }, gone.signal).then((result) => { finished = true; return result; });
         try {
             await new Promise((resolve) => setImmediate(resolve));
             const question = { requestId: "q1", status: "pending" as const, questions: [] };
@@ -274,7 +279,7 @@ describe("held status reads", () => {
         expect(parked.state).toBe("blocked");
         const gone = new AbortController();
         let finished = false;
-        const held = statusAfter(deps, link, status.conversationId, parked.version, 20, gone.signal).then((result) => { finished = true; return result; });
+        const held = statusAfter(deps, link, status.conversationId, { after: parked.version, waitS: 20 }, gone.signal).then((result) => { finished = true; return result; });
         try {
             // Settled, but the run has not folded it yet: the read still sees the card up, so it is not woken for nothing.
             noteLinkCardSettled(deps.conversations, { conversationId: status.conversationId, requestId: "q1" });
@@ -320,14 +325,14 @@ test("a task filed but never started before a restart starts at boot, once, with
     expect(await before.links.task(before.link.id, { requestId: "r1" })).toMatchObject({ state: "running", task: "Check the error rate for r1." });
 
     const after = await setup({}, { history: before.history, token: before.token });
-    expect(await startUnstartedTasks(after.deps)).toBe(1);
+    expect(await startUnstartedTasks(after.deps, async () => after.link)).toBe(1);
     // Said under the first try's message id, which the turn engine answers as a duplicate had that try got through.
     expect(after.said.map((words) => [words.turn.messageId, words.turn.prompt.includes("Check the error rate for r1.")])).toEqual([["link-r1", true]]);
     const started = await after.links.task(after.link.id, { requestId: "r1" });
     expect(started).toMatchObject({ state: "running", version: 2 });
     expect(started?.task).toBeUndefined();
     // A second boot finds nothing left to start, so the task never runs twice.
-    expect(await startUnstartedTasks(after.deps)).toBe(0);
+    expect(await startUnstartedTasks(after.deps, async () => after.link)).toBe(0);
     expect(after.said).toHaveLength(1);
     // Its turn was booked when it was filed: the hour is still spent.
     expect(await askTask(after.deps, after.link, asked("r2"))).toMatchObject({ refused: 429 });
@@ -336,7 +341,7 @@ test("a task filed but never started before a restart starts at boot, once, with
 test("a task held for the owner is not started by a boot, and a started one forgets its words", async () => {
     const { deps, link, links } = await setup({ approve: true });
     ok(await askTask(deps, link, asked("held")));
-    expect(await startUnstartedTasks(deps)).toBe(0);
+    expect(await startUnstartedTasks(deps, async () => link)).toBe(0);
     await decideTask(deps, link, "held", true);
     expect((await links.task(link.id, { requestId: "held" }))?.task).toBeUndefined();
 });

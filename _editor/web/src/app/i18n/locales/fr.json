@@ -12323,6 +12323,7 @@
                 "mailSend": "Envoi de courriels",
                 "calendarWrite": "Modification du calendrier",
                 "filesUpload": "Envoi de fichiers",
+                "filesShare": "Partage de fichiers",
                 "documentRegisterIncoming": "Enregistrement du courrier entrant",
                 "documentRegisterOutgoing": "Enregistrement du courrier sortant",
                 "caseAttachDraft": "Ajout d'un brouillon à un dossier",

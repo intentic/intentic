@@ -3,14 +3,13 @@ import { upgradeWebSocket, type WebSocketLike } from "@hono/node-server";
 import { errorMessage } from "@intentic/base/errors";
 import { PEER_TRY_AGAIN, PEER_UNAUTHORIZED } from "@intentic/sandbox-contract/peer-dial";
 import { converterReadable, MCP_PROTOCOL_VERSION } from "@intentic/sandbox-contract/peer-mcp-server";
-import { type PeerEnrollmentRequest, PeerEnrollmentRequestSchema } from "@intentic/sandbox-contract/schemas/hosts";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/websocket";
 import type { Context } from "hono";
 import type { z } from "zod";
 import type { MountCall } from "../agent/tools/turn-mounts.routes.js";
 import type { RpcMessage } from "../agent/tools/turn-mounts.js";
-import { ownerDenied, unavailableIfUnreadable } from "../auth/owner-gates.js";
+import { unavailableIfUnreadable } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
 import type { RawRouteTable } from "../http/raw-route-server.js";
@@ -21,11 +20,10 @@ import type { PeerDoor, PeerKind, PeerSlug } from "./peer.js";
 import type { PeerClient, PeerHub } from "./peer-hub.js";
 import type { PeerStore } from "./peer-store.js";
 
-// Every peer door's routes:
+// The peer's own side of every door:
 // - /system/<slug>/connect: WebSocket, authenticated by the first frame, never the URL
 // - /system/<slug>/enroll: redeems the one-time pairing for the durable token
-// - /system/<slug>/pair: a maintainer or the owner mints a single-use pairing for one id
-// - /system/<slug>: roster; DELETE /system/<slug>/:id drops enrollment and the live socket
+// What a person does with a door (its roster, a pairing minted, an enrollment dropped) is peers.routes.ts.
 // For an MCP-reachable door, `mcp` is the endpoint the daemon's one MCP door (agent/tools/turn-mounts.routes.ts) hands
 // a message to once the turn's lease holds this peer: never the peer's own enrollment token, and the conversation comes
 // from the lease. It forwards JSON-RPC unparsed, with only a pre-call judgement and a post-call seal as interpretation.
@@ -89,8 +87,6 @@ export interface PeerCallOrigin {
 export interface PeerRouteDeps<Client extends PeerClient<Facts, Scopes>, Announced, Facts, Scopes, Extra> {
     readonly store: PeerStore<Extra>;
     readonly hub: PeerHub<Client, Announced, Facts, Scopes>;
-    // Every enrolled peer plus what the hub knows now; must distinguish never-connected from connected-but-away.
-    readonly summaries: () => Promise<readonly unknown[]>;
     // Refusal returns as a tool result, not an error, so the model reads it; the peer's own scopes stay the floor.
     readonly beforeCall?: PeerCallGate;
     // Which connection a message to `id` actually goes to; undefined sends it to `id` as always. Only the hosts door
@@ -113,24 +109,14 @@ export interface PeerRouteDeps<Client extends PeerClient<Facts, Scopes>, Announc
     // phone) and answers whether anything was sent, then the call waits up to `waitMs` for the socket. Absent for doors
     // whose peer cannot be woken from here, where an offline peer answers at once.
     readonly wake?: { readonly send: (id: string) => Promise<boolean>; readonly waitMs: number };
-    // Whether a pairing minted here also gets a short code its install command carries instead of the token
-    // (peers/redeem-codes.ts): the device door's, whose install script redeems one. Absent, the answer is the token alone.
-    readonly codes?: "device";
-    // What a redeeming peer says about itself in its enroll request (PeerEnrollmentRequestSchema), and what follows once
-    // its record is written. Only the hosts door has one: its agent says which computer it is on, so the enrollment is
-    // written with that machine's id rather than learning it at the first connect (hosts/host-peer.ts). `learn` is never
-    // asked about a body the schema refuses, since an older peer sends none, and saying nothing never refuses a redeem.
-    // `enrolled` runs before the answer, and a throw from it is logged: the pairing is spent by then, so the token is
-    // answered regardless.
-    readonly enrollment?: {
-        readonly learn: (said: PeerEnrollmentRequest, pairing: { readonly id: string } & Extra) => Partial<Extra>;
-        readonly enrolled: (enrollment: { readonly id: string } & Extra) => Promise<void>;
-    };
+    // What redeeming a pairing does where it takes more than the token and answers more than the id it was bound to: the
+    // hosts door's (hosts/enrollment/install-doors.ts), whose agent says which computer it is and may ask for this sandbox's files.
+    readonly enroll?: (c: Context<AppEnv>) => Promise<Response>;
 }
 
 // Grant pushed on connect: the capability's own config, for kinds whose config is the grant. Narrowed by kind before
 // the cast, tying the shape to Scopes.
-const scopesOf = async <Scopes>(services: Services, kind: PeerKind, id: string): Promise<Scopes | undefined> => {
+export const scopesOf = async <Scopes>(services: Pick<Services, "capabilities">, kind: PeerKind, id: string): Promise<Scopes | undefined> => {
     const capability = (await services.capabilities.list()).find((entry) => entry.id === id && entry.kind === kind);
     return capability === undefined ? undefined : (capability.config as Scopes);
 };
@@ -314,35 +300,10 @@ const forwardCall = async (
     return await forwarded(deps.hub, deps.sealAnswer, id, message, failed, deadline?.ms);
 };
 
-// What a redeeming peer said about itself, when its door asks and the body reads as a request; otherwise nothing.
-const saidOnEnroll = async (c: Context<AppEnv>, asked: boolean): Promise<PeerEnrollmentRequest | undefined> => {
-    if (!asked) {
-        return undefined;
-    }
-    // allow(silent-catch): no body, or one that is not JSON, is a peer older than the request that said nothing
-    return PeerEnrollmentRequestSchema.safeParse(await c.req.json().catch(() => undefined)).data;
-};
-
-// POST /system/<slug>/enroll's work: the pairing redeemed into a record written with whatever the peer said about itself.
-const enrollPeer = async <Extra>(
-    c: Context<AppEnv>,
-    services: Pick<Services, "logger">,
-    door: Pick<PeerDoor<{ token: string }, unknown, Record<never, never>>, "slug" | "noun" | "expired">,
-    deps: Pick<PeerRouteDeps<never, unknown, unknown, unknown, Extra>, "store" | "enrollment">,
-): Promise<Response> => {
-    const { store, enrollment } = deps;
-    const said = await saidOnEnroll(c, enrollment !== undefined);
-    const enrolled = await store.enroll(
-        c.req.header("x-intentic-pair") ?? "",
-        enrollment === undefined || said === undefined ? undefined : (pairing) => enrollment.learn(said, pairing),
-    );
-    if (enrolled === undefined) {
-        return c.json({ error: door.expired }, 401);
-    }
-    await enrollment?.enrolled(enrolled).catch((err: Error) => {
-        services.logger.warn({ err, id: enrolled.id }, `${door.slug}: enrolled a ${door.noun}, but what follows its enrollment failed`);
-    });
-    return c.json(enrolled);
+// The pairing redeemed for its token and what it was bound to, all there is to it at every other door.
+const redeem = async (c: Context<AppEnv>, store: { readonly enroll: (pair: string) => Promise<object | undefined> }, expired: string): Promise<Response> => {
+    const enrolled = await store.enroll(c.req.header("x-intentic-pair") ?? "");
+    return enrolled === undefined ? c.json({ error: expired }, 401) : c.json(enrolled);
 };
 
 export const createPeerRoutes = <
@@ -489,67 +450,24 @@ export const createPeerRoutes = <
     return {
         connect,
         mcp,
-        // Maintainer and up, the operating gate (`ownerDenied`); a capability door mints only for an existing card, a
-        // runner's pairing names what it becomes.
-        pair: async (c: Context<AppEnv>): Promise<Response> => {
-            const denied = await ownerDenied(services, c);
-            if (denied !== undefined) {
-                return denied;
-            }
-            const id = c.req.query("id") ?? "";
-            if (door.scopesKind !== undefined) {
-                // Through the card, as admission is: one environment of a machine is a connection of the machine's own
-                // card, so re-pairing a distro is the same grant as re-pairing the PC it runs on.
-                if ((await scopesOf(services, door.scopesKind, store.cardFor(id))) === undefined) {
-                    return c.json({ error: `no connected-${door.noun} capability with that id` }, 404);
-                }
-            } else if (id === "") {
-                return c.json({ error: `name the ${door.noun}: /system/${door.slug}/pair?id=<name>` }, 400);
-            }
-            const minted = store.mintPairing(id);
-            return c.json(
-                deps.codes === undefined
-                    ? minted
-                    : { ...minted, code: services.redeemCodes.mint({ kind: deps.codes, pairToken: minted.token }, minted.expiresIn) },
-            );
-        },
         // POST /system/<slug>/enroll: authorized by the pairing alone, exempt from the bearer middleware. A manifest
         // this build cannot read refuses the enrollment with the pairing left unspent (peer-store.ts), answered as the
         // doors' 503 rather than a 500.
-        enroll: async (c: Context<AppEnv>): Promise<Response> => unavailableIfUnreadable(c, async () => await enrollPeer(c, services, door, deps)),
-        /** GET /system/<slug> */
-        list: async (c: Context<AppEnv>): Promise<Response> => c.json({ [door.listKey]: await deps.summaries() }),
-        // Drops the enrollment and the live socket; the software itself stays until removed at the keyboard. Maintainer
-        // and up, the same gate as minting the pairing.
-        revoke: async (c: Context<AppEnv>): Promise<Response> => {
-            const denied = await ownerDenied(services, c);
-            if (denied !== undefined) {
-                return denied;
-            }
-            const id = c.req.param("id") ?? "";
-            hub.disconnect(id, `this ${door.noun}'s access was revoked`);
-            return (await store.revoke(id)) ? c.json({ ok: true }) : c.json({ error: `no such ${door.noun}` }, 404);
-        },
+        enroll: async (c: Context<AppEnv>): Promise<Response> => unavailableIfUnreadable(c, async () => (deps.enroll ?? redeem)(c, store, door.expired)),
     };
 };
 
 export type PeerRoutes = ReturnType<typeof createPeerRoutes>;
 
-// Every route of one peer door, each under its declaration; one table ensures a door's socket and enroll route share
+// One peer door's own two routes, each under its declaration; one table ensures a door's socket and enroll route share
 // the same slug. The MCP bridge is not among them: it is reached through the daemon's one MCP door.
 export type PeerRouteKey<S extends PeerSlug> =
-    | `POST /system/${S}/pair`
     | `POST /system/${S}/enroll`
-    | `GET /system/${S}`
-    | `DELETE /system/${S}/{id}`
     | `GET /system/${S}/connect`;
 
 export const peerRouteTable = <S extends PeerSlug>(door: { readonly slug: S }, routes: PeerRoutes): RawRouteTable<PeerRouteKey<S>> =>
     // SAFETY: each key below is spelled from `door.slug`, which is the S the table is typed by.
     ({
-        [`POST /system/${door.slug}/pair`]: routes.pair,
         [`POST /system/${door.slug}/enroll`]: routes.enroll,
-        [`GET /system/${door.slug}`]: routes.list,
-        [`DELETE /system/${door.slug}/{id}`]: routes.revoke,
         [`GET /system/${door.slug}/connect`]: routes.connect,
     }) as RawRouteTable<PeerRouteKey<S>>;

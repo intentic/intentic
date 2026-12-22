@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::Value;
+use intentic_ic_client::{Line, Requirement};
 use tauri::AppHandle;
 
 use crate::processes::{ProcessNeed, ProcessReport};
@@ -62,7 +62,7 @@ pub fn wanted(installed: bool, setup_running: bool) -> bool {
 
 /// The run: the bundled sync script, with the app's own environment and told to fetch the agent alone.
 pub fn script(host: Host, version: &str) -> ScriptRun {
-    let mut env = crate::commands::app_env(version);
+    let mut env = crate::commands::agent_env(version);
     env.push(("INTENTIC_AGENT_ONLY".into(), "1".into()));
     ScriptRun {
         file: host.script("sync.sh", "sync.ps1"),
@@ -95,11 +95,11 @@ pub fn begin(app: &AppHandle) {
     });
 }
 
-/// A line of any run (scripts.rs `follow`): security software refusing the agent becomes this computer's process about
-/// it, whichever run said so.
-pub fn hear(app: &AppHandle, line: &str) {
-    if let Some(requirement) = refusal(line) {
-        crate::processes::report(app, blocked_report(&requirement));
+/// A requirement any run said (scripts.rs `follow`): security software refusing the agent becomes this computer's
+/// process about it, whichever run said so.
+pub fn hear(app: &AppHandle, requirement: &Requirement) {
+    if requirement.id == BLOCKED {
+        crate::processes::report(app, blocked_report(requirement));
     }
 }
 
@@ -110,27 +110,17 @@ pub fn blocked_now(app: &AppHandle) -> Option<String> {
         .and_then(|held| held.failure)
 }
 
-/// The `security-software` requirement a line says, if it says one. Pure.
-fn refusal(line: &str) -> Option<Value> {
-    if !line.starts_with("intentic-requirement: ") {
-        return None;
-    }
-    crate::setup_progress::parse_requirement(line)
-        .filter(|requirement| requirement["id"].as_str() == Some(BLOCKED))
-}
-
 /// The process for a refusal: why, in the requirement's words; the note for whoever manages the antivirus, which the
 /// page copies (`copy`, the need's own press, answered in the page); and Try again. Pure.
-pub fn blocked_report(requirement: &Value) -> ProcessReport {
+pub fn blocked_report(requirement: &Requirement) -> ProcessReport {
     let mut report = ProcessReport::of(KIND, "this", "failed");
     report.failure = blocked_words(requirement);
-    let label = requirement["title"]
-        .as_str()
-        .map(str::trim)
+    let label = Some(requirement.title.trim())
         .filter(|title| !title.is_empty())
         .unwrap_or("Security software is blocking intentic-machine.exe");
-    let note: Option<String> = requirement["detail"]
-        .as_str()
+    let note: Option<String> = requirement
+        .detail
+        .as_deref()
         .map(str::trim)
         .filter(|note| !note.is_empty())
         .map(|note| note.chars().take(600).collect());
@@ -192,10 +182,10 @@ pub fn act(app: &AppHandle, act: &str) {
                     },
                     WAIT_AT_MOST,
                 );
-                let progress = Arc::new(Mutex::new(Progress::new(cfg!(windows), true)));
+                let progress = Arc::new(Mutex::new(Progress::new(true)));
                 let heard: scripts::Heard = {
                     let progress = Arc::clone(&progress);
-                    Arc::new(move |stream: scripts::Stream, line: &str| {
+                    Arc::new(move |stream: scripts::Stream, line: &Line| {
                         if let Ok(mut progress) = progress.lock() {
                             progress.hear(stream, line);
                         }
@@ -232,6 +222,8 @@ pub fn wait() {
 
 #[cfg(test)]
 mod tests {
+    use intentic_ic_client::Event;
+
     use super::*;
 
     #[test]
@@ -255,6 +247,7 @@ mod tests {
                 .map(|(_, value)| value.as_str())
         };
         assert_eq!(env("INTENTIC_AGENT_ONLY"), Some("1"));
+        assert_eq!(env(intentic_ic_client::EVENTS_ENV), None);
         // No sandbox to set up: none of a setup's own values ride along.
         assert_eq!(env("SANDBOX_URL"), None);
         assert_eq!(env("PAIR_TOKEN"), None);
@@ -265,12 +258,9 @@ mod tests {
 
     #[test]
     fn security_software_refusing_the_agent_is_one_process_with_a_note_to_copy_and_try_again() {
-        assert_eq!(refusal("intentic: [desktop-sync] downloading"), None);
-        assert_eq!(
-            refusal(r#"intentic-requirement: {"id":"wsl-features","action":"fixElevated"}"#),
-            None
-        );
-        let requirement = refusal(REFUSED).expect("the refusal is heard");
+        let Some(Event::Requirement(requirement)) = Line::read(REFUSED).event else {
+            panic!("the refusal is heard");
+        };
         let report = blocked_report(&requirement);
         assert_eq!(report.id, PROCESS);
         assert!(crate::processes::is_id(&report.id));
@@ -301,7 +291,11 @@ mod tests {
         // It asks the reader: its tile is marked and a notification is put up while nobody looks.
         assert!(crate::processes::asks(&report));
         // No note, nothing to copy.
-        let bare = blocked_report(&serde_json::json!({ "id": BLOCKED, "problem": "Refused." }));
+        let bare = blocked_report(&Requirement {
+            id: BLOCKED.into(),
+            problem: "Refused.".into(),
+            ..Requirement::default()
+        });
         assert!(bare.needs[0].actions.is_empty());
         assert_eq!(
             bare.needs[0].label,
@@ -311,11 +305,11 @@ mod tests {
 
     #[test]
     fn a_try_again_ends_done_refused_again_or_stopped_in_its_own_words() {
-        let mut progress = Progress::new(true, true);
+        let mut progress = Progress::new(true);
         assert_eq!(ended_report(true, Some(0), &progress).state, "done");
         progress.hear(
             scripts::Stream::Stderr,
-            "error: intentic-machine could not be downloaded.",
+            &Line::read("error: intentic-machine could not be downloaded."),
         );
         let stopped = ended_report(false, Some(1), &progress);
         assert_eq!(stopped.state, "failed");
@@ -325,10 +319,10 @@ mod tests {
         );
         assert!(stopped.needs.is_empty());
         assert_eq!(stopped.actions, ["retry", "dismiss"]);
-        progress.hear(scripts::Stream::Stdout, REFUSED);
+        progress.hear(scripts::Stream::Stdout, &Line::read(REFUSED));
         let refused = ended_report(false, Some(1), &progress);
         assert_eq!(refused.needs[0].id, BLOCKED);
-        let silent = ended_report(false, Some(1), &Progress::new(true, true));
+        let silent = ended_report(false, Some(1), &Progress::new(true));
         assert!(silent.failure.unwrap().contains("status 1"));
     }
 

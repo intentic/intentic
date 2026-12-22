@@ -1,7 +1,6 @@
 import { waitFor } from "@intentic/testing/bun";
 import { nextTick, ref } from "vue";
 import { queryClient } from "../../lib/queryPersistence";
-import { sandboxScopeOf } from "../../client/sandbox/scope/useSandboxScope";
 import { attentionKey } from "./useAttentionMine";
 import { inSetup } from "../../testing/inSetup";
 import { sandboxSummary } from "../../testing/sandboxSummary";
@@ -136,7 +135,7 @@ it(`asks for the list again when a box goes quiet that the list calls awake, and
     expect(relist).not.toHaveBeenCalled();
 
     source.read.mockRejectedValue(new Error(`asleep`));
-    await queryClient.invalidateQueries({ queryKey: attentionKey(sandboxScopeOf(`a`)) });
+    await queryClient.invalidateQueries({ queryKey: attentionKey(`a`) });
     window.dispatchEvent(new Event(`focus`));
     await waitFor(() => expect(mounted.result.value.get(`a`)?.unreachable).toBe(true));
     expect(relist).toHaveBeenCalledTimes(1);
@@ -180,7 +179,7 @@ it(`shares the query with a second rail, ignores equal rosters and keeps polling
     source.sandboxes.value = [box(`a`), box(`b`)];
     await nextTick();
     expect(source.read).toHaveBeenCalledTimes(2);
-    queryClient.setQueryData(attentionKey(sandboxScopeOf(`a`)), { needsYou: 9, working: 2 });
+    queryClient.setQueryData(attentionKey(`a`), { needsYou: 9, working: 2 });
     await waitFor(() => expect(second.result.value.get(`a`)?.needsYou).toBe(9));
     expect(first.result.value.get(`a`)).toEqual(second.result.value.get(`a`));
     first.stop();
@@ -199,7 +198,7 @@ it(`refreshes on focus at the remaining reader's pace and removes the last focus
     await waitFor(() => expect(fast.result.value.get(`a`)?.needsYou).toBe(1));
     fast.stop();
     await nextTick();
-    const queryKey = attentionKey(sandboxScopeOf(`a`));
+    const queryKey = attentionKey(`a`);
     await queryClient.invalidateQueries({ queryKey });
     source.read.mockResolvedValue({ needsYou: 2 });
     window.dispatchEvent(new Event(`focus`));

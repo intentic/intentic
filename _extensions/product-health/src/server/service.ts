@@ -1,28 +1,29 @@
 import { errorMessage } from "@intentic/base/errors";
-import type { ExtensionCaller, ExtensionHealth, RunSettled } from "@intentic/extension-api";
+import type { ExtensionCaller, ExtensionHealth, ExtensionServerApi, ProblemAttempt, RunSettled } from "@intentic/extension-api";
 import type { Finding, FixRequest, Snapshot } from "../wire.js";
 import { dismissFinding, resolveFinding, snoozeFinding, wireAlerts } from "./actions.js";
-import { createAutoFixer } from "./auto.js";
 import { ownerStepOf } from "./brief.js";
 import type { HealthDaemon } from "./daemon.js";
-import { type FixOutcome, startFindingFix } from "./fix.js";
 import type { Workspace } from "./joins.js";
-import { forgetGone, pollConnection } from "./poller.js";
+import { forgetGone, pollConnection, type Transition } from "./poller.js";
 import type { PostHogClient, PostHogConnection } from "./posthog.js";
+import { PRODUCT_HEALTH_FIX, problemOf, startsUnasked, wakeMessageOf } from "./problems.js";
 import { roundScheduler } from "./scheduler.js";
-import { findingIn, snapshotOf } from "./snapshot.js";
+import { findingIn, fixBase, snapshotOf } from "./snapshot.js";
 import type { State, StateDocument } from "./state.js";
-import { wakeOn } from "./wake.js";
 
 /* THE BACKEND'S ONE SERVICE, which the view's routes, the agent's tools and the alert door all call: the rounds of
-   reading PostHog (scheduler.ts), the snapshot, and the presses. After a round Fix is pressed for the findings that owe
-   one and nobody was ever on (auto.ts), while the owner keeps this extension's job on the model ladder. */
+   reading PostHog (scheduler.ts), the snapshot, and the presses. After a round the sandbox is told that what an agent may
+   start on without a press may have moved (problems.ts), and starts it while the owner keeps this extension's job on the
+   model ladder. */
 
 const POLL_MS = 10 * 60_000;
 const TIMING = { every: POLL_MS, gap: 30_000, first: 5_000 };
 
 export interface ServiceDeps {
     readonly daemon: HealthDaemon;
+    // The sandbox's agents on problems (`api.problems`).
+    readonly problems: ExtensionServerApi["problems"];
     readonly state: StateDocument;
     readonly workspace: Workspace;
     readonly clientOf: (connection: PostHogConnection) => PostHogClient;
@@ -39,7 +40,7 @@ export interface Service {
     readonly refresh: () => Promise<void>;
     // A round soon, for a caller that does not wait.
     readonly nudge: () => void;
-    readonly fix: (finding: Finding, request: FixRequest, caller: ExtensionCaller | undefined) => Promise<FixOutcome>;
+    readonly fix: (finding: Finding, request: FixRequest, caller: ExtensionCaller | undefined) => Promise<ProblemAttempt>;
     readonly resolve: (finding: Finding) => Promise<void>;
     readonly dismiss: (finding: Finding) => Promise<void>;
     readonly snooze: (finding: Finding) => Promise<void>;
@@ -97,67 +98,66 @@ const claimReport = async (deps: ServiceDeps, client: PostHogClient, finding: Fi
 
 export const createService = (deps: ServiceDeps): Service => {
     let lastRound: RoundReport | undefined;
-    const projects = new Map<string, string | undefined>();
     const clientFor = async (connection: string): Promise<PostHogClient> => deps.clientOf(await deps.daemon.connection(connection));
 
     const snapshot = async (): Promise<Snapshot> => snapshotOf(await deps.state.read(), await deps.daemon.roster(), await deps.daemon.postHogConnections());
 
-    const fix = async (finding: Finding, request: FixRequest, caller: ExtensionCaller | undefined): Promise<FixOutcome> => {
-        const project = (await deps.state.read()).connections[finding.connection]?.project;
-        const outcome = await startFindingFix(deps.daemon, finding, request, { project, now: deps.now(), caller });
-        if (outcome.kind === `started` && finding.source === `report`) {
-            await claimReport(deps, await clientFor(finding.connection), finding);
+    const context = async (finding: Finding) => ({ project: (await deps.state.read()).connections[finding.connection]?.project, now: deps.now() });
+
+    // What the last round turned up, left to the listener first: an automation woken on it is joined to the finding by the
+    // next round, which then starts nothing; with none listening, the next round's agent is this finding's.
+    let turned: ReadonlySet<string> = new Set();
+    const desk = deps.problems.source({
+        job: PRODUCT_HEALTH_FIX,
+        owed: async () => {
+            const now = deps.now();
+            return (await snapshot()).findings
+                .filter((finding) => !turned.has(finding.id) && startsUnasked(finding, now))
+                .map((finding) => ({
+                    id: fixBase(finding.id),
+                    // When PostHog last saw it: an error still happening is fresh however long ago it first appeared.
+                    since: finding.lastSeen ?? finding.since ?? 0,
+                    problem: async () => problemOf(finding, await context(finding)),
+                }));
+        },
+    });
+
+    // The conversation the wake opened is kept by finding, so the row shows that agent too.
+    const wake = async (finding: Finding, transition: Transition): Promise<void> => {
+        const woken = await desk.wake(wakeMessageOf(finding, transition, await context(finding)));
+        if (woken !== undefined) {
+            await deps.state.update((state) => ({ ...state, woken: { ...state.woken, [finding.id]: woken } }));
         }
-        return outcome;
     };
 
-    // Fix with nobody pressing (auto.ts): the plain press, as the extension. One pass at a time, off the round's own
-    // clock, so a person's Refresh never waits on an agent starting.
-    const auto = createAutoFixer({
-        jobs: deps.daemon.jobs,
-        findings: async () => (await snapshot()).findings,
-        roster: deps.daemon.roster,
-        archivedIds: deps.daemon.archivedIds,
-        fix: (finding) => fix(finding, {}, undefined),
-        now: deps.now,
-        log: deps.log,
-    });
-    let passing: Promise<void> | undefined;
-    // `fresh`: what this round just turned up, left to the listener first. An automation woken on it is joined to the
-    // finding by the next round, which then starts nothing; with none listening, the next round starts its agent.
-    const pressUnasked = (fresh: ReadonlySet<string>): void => {
-        passing ??= auto
-            .pass(fresh)
-            .then(
-                () => undefined,
-                (error: Error) => deps.log(`a pass of starting agents without a press failed: ${errorMessage(error)}`),
-            )
-            .finally(() => {
-                passing = undefined;
-            });
+    const fix = async (finding: Finding, request: FixRequest, caller: ExtensionCaller | undefined): Promise<ProblemAttempt> => {
+        const attempt = await desk.start(problemOf(finding, await context(finding)), { as: caller, ...request });
+        if (attempt.kind === `started` && finding.source === `report`) {
+            await claimReport(deps, await clientFor(finding.connection), finding);
+        }
+        return attempt;
     };
 
     const round = async (): Promise<void> => {
         const connections = await deps.daemon.postHogConnections();
         await forgetGone(deps.state, connections);
-        const wake = { daemon: deps.daemon, state: deps.state, log: deps.log, now: deps.now, project: (connection: string) => projects.get(connection) };
-        const turned = new Set<string>();
+        const heard = new Set<string>();
         for (const connection of connections) {
             await pollConnection(
                 {
                     ...deps,
                     transitioned: (finding, transition) => {
-                        turned.add(finding.id);
-                        void wakeOn(wake, finding, transition);
+                        heard.add(finding.id);
+                        wake(finding, transition).catch((error: Error) => deps.log(`could not keep who was woken on ${finding.id}: ${errorMessage(error)}`));
                     },
                 },
                 connection,
             );
-            projects.set(connection, (await deps.state.read()).connections[connection]?.project);
         }
         const held = await deps.state.read();
         lastRound = { connections: connections.length, failing: connections.filter((id) => held.connections[id]?.problems.some((problem) => problem.source === `connection`) === true) };
-        pressUnasked(turned);
+        turned = heard;
+        desk.owedChanged();
     };
     const scheduler = roundScheduler(round, TIMING, deps.now, deps.log);
 
@@ -181,7 +181,10 @@ export const createService = (deps: ServiceDeps): Service => {
             await deps.state.update((state) => notedOwnerStep(state, run) ?? state);
         },
         start: scheduler.start,
-        stop: scheduler.stop,
+        stop: () => {
+            desk.dispose();
+            scheduler.stop();
+        },
         health: () => healthOf(lastRound),
     };
 };

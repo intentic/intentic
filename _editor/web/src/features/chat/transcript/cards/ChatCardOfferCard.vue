@@ -7,7 +7,7 @@
 import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import ChatAgentCase from "../../../../components/card/ChatAgentCase.vue";
 import ChatCardFacts from "../../../../components/card/ChatCardFacts.vue";
 import ChatCardOutcome from "../../../../components/card/ChatCardOutcome.vue";
@@ -32,13 +32,13 @@ const isOwner = useCardApprover();
 
 // The approval first; whatever stops it (no passkey, a cancelled one, the platform's refusal) leaves the card waiting,
 // with the reason under it. Skip never needs one.
-const scope = useSandboxScope();
+const { activeSandboxId } = useSandbox();
 const approveOnWallet = useWalletApproval();
 const approving = ref(false);
 const refusal = ref<string | undefined>(undefined);
 const approve = async (): Promise<void> => {
     refusal.value = undefined;
-    const sandboxId = scope.id.value;
+    const sandboxId = activeSandboxId.value;
     if (sandboxId === undefined) {
         return;
     }

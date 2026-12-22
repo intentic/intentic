@@ -8,7 +8,7 @@ import { type DevRebuildRun, idleRun } from "./devRebuildRun";
 // (the log, a fix, the way back to an earlier image), so it stays until dismissed or replaced by the next rebuild.
 export const SETTLED_FRESH_MS = 10 * 60_000;
 
-// Kept per slug beside the run, outside the follow's own timers: `stop` ends the polls at the very moment this clock
+// Kept per slug beside the run, outside the follow: `letGo` ends the polls at the very moment this clock
 // starts, so the two cannot share a map.
 const retirements = new Map<string, ReturnType<typeof setTimeout>>();
 

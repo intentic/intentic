@@ -1,29 +1,30 @@
-import type {
-    AuthenticationOptionsJSON,
-    AuthenticationResponse,
-    DaemonSession,
-    PasskeyRegistered,
-    RegistrationOptionsJSON,
-    RegistrationResponse,
-    SessionRecovered,
-} from "@intentic/sandbox-contract/schemas/system";
 import {
-    RAW_JSON_ROUTES,
-    type RawJsonInput,
-    type RawJsonOutput,
-    type RawJsonRouteKey,
-} from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
-import { rawRoutePath } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
+    type AuthenticationOptionsJSON,
+    AuthenticationOptionsSchema,
+    type AuthenticationResponse,
+    type DaemonSession,
+    DaemonSessionSchema,
+    type PasskeyRegistered,
+    PasskeyRegisteredSchema,
+    type RegistrationOptionsJSON,
+    RegistrationOptionsSchema,
+    type RegistrationResponse,
+    type SessionRecovered,
+    SessionRecoveredSchema,
+} from "@intentic/sandbox-contract/schemas/system";
+import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
+import { procedurePath } from "@intentic/sandbox-contract/protocol/routes";
 import type { z } from "zod";
+import { loadContract } from "../sandbox/daemon/contract";
+import { wordsOf } from "../sandbox/sandboxHttpError";
 import type { SandboxTarget } from "../sandbox/sandboxTarget";
 import type { StepUpBearer } from "./signInPrompt";
 import { t } from "@intentic/ui/i18n";
 
 // The browser half of a passkey ceremony against the sandbox daemon, which is the relying party. Raw fetches on
 // purpose: these calls are how a session is minted (or upgraded), so they cannot ride the client that would try to
-// sign in before sending them. Each is still a route of the contract's table (`RAW_JSON_ROUTES`), so its path comes from
-// the key and its answer is read with the route's own schema, as `sandboxRaw` does for a call with a session. Every
-// binary field crosses as base64url, the form the daemon parses.
+// sign in before sending them. Each answer is still read with the contract's schema for it. Every binary field crosses as
+// base64url, the form the daemon parses.
 
 export class PasskeyRefusedError extends Error {
     constructor(
@@ -65,32 +66,26 @@ const answer = async <Schema extends z.ZodType>(response: Response, schema: Sche
     if (response.ok) {
         return schema.parse(await response.json());
     }
-    const body = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
-    throw new PasskeyRefusedError(response.status, typeof body?.error === `string` ? body.error : t(`sandbox.passkeySignIn.refused`, { status: response.status }));
+    const said = wordsOf(await response.json().catch(() => undefined));
+    throw new PasskeyRefusedError(response.status, said.message ?? said.error ?? t(`sandbox.passkeySignIn.refused`, { status: response.status }));
 };
 
-const post = (target: SandboxTarget, path: string, body: unknown, bearer?: string): Promise<Response> =>
-    fetch(`${target.base}${path}`, {
-        method: `POST`,
-        headers: {
-            "content-type": `application/json`,
-            ...(bearer === undefined ? {} : { authorization: `Bearer ${bearer}` }),
-            ...(target.connectToken === undefined ? {} : { "x-intentic-connect": target.connectToken }),
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(10_000),
-    });
-
-// One of the table's routes, sent as `target` presents itself (a connect token, and a bearer where the caller has one
-// that is not a session yet), its answer read with the route's own schema.
-const ask = async <Key extends RawJsonRouteKey>(
-    key: Key,
-    target: SandboxTarget,
-    body: RawJsonInput<Key> | undefined,
-    bearer?: string,
-): Promise<RawJsonOutput<Key>> =>
-    // SAFETY: the route's own output schema parsed the answer, and RawJsonOutput is that schema's output for this key.
-    (await answer(await post(target, rawRoutePath(key), body ?? {}, bearer), RAW_JSON_ROUTES[key].output)) as RawJsonOutput<Key>;
+// One call of the ceremony, sent as `target` presents itself (a connect token, and a bearer where the caller has one that
+// is not a session yet), its answer read with `schema`.
+const ask = async <Schema extends z.ZodType>(target: SandboxTarget, path: string, schema: Schema, body: object, bearer?: string): Promise<z.output<Schema>> =>
+    answer(
+        await fetch(`${target.base}${path}`, {
+            method: `POST`,
+            headers: {
+                "content-type": `application/json`,
+                ...(bearer === undefined ? {} : { authorization: `Bearer ${bearer}` }),
+                ...(target.connectToken === undefined ? {} : { "x-intentic-connect": target.connectToken }),
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(10_000),
+        }),
+        schema,
+    );
 
 // Runs the browser's `get()` for the daemon's options; the person picks a passkey and the authenticator checks them.
 export const assertPasskey = async (options: AuthenticationOptionsJSON): Promise<AuthenticationResponse> => {
@@ -158,7 +153,7 @@ export const passkeyOffered = async (target: SandboxTarget): Promise<boolean> =>
     }
     // compat(daemon<1.268.0): the passkey route
     try {
-        return (await ask(`POST /system/passkeys/assert/options`, target, undefined)).available;
+        return (await ask(target, rawRouteUrl(`POST /system/passkeys/assert/options`), AuthenticationOptionsSchema, {})).available;
     } catch {
         return false;
     }
@@ -167,24 +162,25 @@ export const passkeyOffered = async (target: SandboxTarget): Promise<boolean> =>
 // The whole sign-in: fresh options (a challenge lives five minutes, so none is fetched ahead of the press), the
 // ceremony, the assertion exchanged for a session.
 export const signInWithPasskey = async (target: SandboxTarget): Promise<DaemonSession> => {
-    const options = await ask(`POST /system/passkeys/assert/options`, target, undefined);
+    const options = await ask(target, rawRouteUrl(`POST /system/passkeys/assert/options`), AuthenticationOptionsSchema, {});
     if (!options.available) {
         throw new Error(t(`sandbox.passkeySignIn.noneRegistered`, { host: window.location.host }));
     }
     const response = await assertPasskey(options);
-    return ask(`POST /system/passkeys/assert`, target, { response });
+    return ask(target, rawRouteUrl(`POST /system/passkeys/assert`), DaemonSessionSchema, { response });
 };
 
 // Registers a passkey under `bearer` (a session, or the Google proof or identity assertions of someone enrolling their
 // first under the require-passkey policy) and names it `label`. Each call gets its own bearer, since a daemon spends an
 // identity assertion once.
 export const registerPasskey = async (target: SandboxTarget, bearer: StepUpBearer, label: string | undefined): Promise<PasskeyRegistered> => {
-    const options = await ask(`POST /system/passkeys/register/options`, target, undefined, await bearer());
+    const { passkeys } = (await loadContract()).sandboxContract;
+    const options = await ask(target, procedurePath(passkeys.registerOptions), RegistrationOptionsSchema, {}, await bearer());
     const response = await createPasskey(options);
-    return ask(`POST /system/passkeys/register`, target, label === undefined ? { response } : { response, label }, await bearer());
+    return ask(target, procedurePath(passkeys.register), PasskeyRegisteredSchema, label === undefined ? { response } : { response, label }, await bearer());
 };
 
 // The owner's way back in without a passkey: their Google proof (or a fresh identity assertion) plus one of the codes
 // shown when the policy went on.
 export const recoverWithCode = async (target: SandboxTarget, bearer: StepUpBearer, code: string): Promise<SessionRecovered> =>
-    ask(`POST /system/session/recover`, target, { code }, await bearer());
+    ask(target, rawRouteUrl(`POST /system/session/recover`), SessionRecoveredSchema, { code }, await bearer());

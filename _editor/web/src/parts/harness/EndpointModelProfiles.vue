@@ -5,12 +5,12 @@
 import { Picker, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import { rpcQuery } from "../../client/sandbox/rpcQuery";
+import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { choiceOf, endpointHarnessOf, HARNESS_CHOICES, type HarnessChoice, profileLine, profileOf, choiceName, withEndpointProfile } from "../../models/harness/harnessProfile";
 
 const t = useT();
-const scope = useSandboxScope();
 
 const { endpoint } = defineProps<{
     /** The endpoint card's id, which its models are asked by. */
@@ -20,8 +20,8 @@ const { endpoint } = defineProps<{
 // The card's `harness` text, which every pick here rewrites.
 const text = defineModel<string>({ required: true });
 
-const asks = computed(() => endpoint !== `` && scope.supportsRoute(`endpoints.models`));
-const { query } = useSandboxQuery({ ...scope.query(`endpoints.models`, () => ({ id: endpoint })), enabled: asks, retry: false }, scope.at);
+const asks = computed(() => endpoint !== `` && supportsRoute(`endpoints.models`));
+const { query } = useSandboxQuery({ ...rpcQuery(`endpoints.models`, () => ({ id: endpoint })), enabled: asks, retry: false });
 
 const harness = computed(() => endpointHarnessOf(text.value));
 const listed = computed(() => (query.data.value?.models ?? []).map((model) => model.id));

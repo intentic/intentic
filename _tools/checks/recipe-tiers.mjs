@@ -1,13 +1,10 @@
-#!/usr/bin/env node
 // Recipes own size/tone/state; callers pass named variants and layout classes only. Reject variant overrides and retired recipe names.
 // Use ui.chip({ on }) and one selection mark (ui-row-select-on/Row selected), without extra rings, fills or hand-written ui-chip-on.
 // SectionHeader owns headers; chip/pill recipes own box and type geometry. Legacy recipes remain only for installed extensions.
 // A tag is <StatusBadge>: no hand-written `ui-status-pill`, and no tone wash on a padded word box.
 // Exceptions require allow(recipes): <reason> explaining why the geometry belongs to that location.
-import { readFileSync } from "node:fs";
 import { boxOverrides } from "../../_shared/extension-ui/check/kit-decisions.mjs";
-import { blank, classWordsOf, excusedAt, finishFindings, tags } from "./lib/templates.mjs";
-import { root, subjectFiles } from "./lib/repo.mjs";
+import { blank, classWordsOf, tags } from "./lib/templates.mjs";
 
 // The variant prefixes a token may carry (`hover:`, `max-md:`, `group-hover/row:`), stripped before judging.
 const bare = (token) =>
@@ -109,10 +106,6 @@ const SELECTION_EXTRA = /(?:^|\s)(?:[\w@-]+:)*(?:border-(?:primary|link|accent)|
 const HAND_TINT = /(?:^|[\s`'"])bg-(?:link|primary-\d{3})\/\d+(?=[\s`'"]|$)/u;
 // What a condition reads like when it decides that a thing is the picked one.
 const PICKED = /select|pick|chosen|active|current/iu;
-const tracked = subjectFiles(`_editor`, `_extensions`).filter(
-    (path) => /\.(?:vue|ts|mts)$/u.test(path) && !HOME.has(path) && !/\.(?:test|spec)\.ts$/u.test(path) && !path.includes(`/dist/`),
-);
-const findings = [];
 
 // The balanced argument list after `ui.name(`, as written; a recipe call never spans an unbalanced string.
 const argsAt = (code, open) => {
@@ -134,122 +127,107 @@ const classWords = (args) => {
         .filter((word) => /^[!a-z@[]/u.test(word));
 };
 
-for (const path of tracked) {
-    const source = readFileSync(`${root}/${path}`, `utf8`);
-    const code = source
-        .replace(/<!--[\s\S]*?-->/gu, (m) => m.replace(/[^\n]/gu, ` `))
-        .replace(/(^|[^:\\])\/\/[^\n]*/gu, (m, lead) => lead + ` `.repeat(m.length - lead.length));
-    const lineOf = (index) => `${path}:${code.slice(0, index).split(`\n`).length}`;
-    const scan = path.endsWith(`.vue`) ? blank(source) : undefined;
-    const excused = (index) => excusedAt(source, scan, index, `recipes`);
+const LITERAL = /`([^`]*)`|'([^'\n]*)'|"([^"\n]*)"/gu;
+const wordsIn = (literal) => literal[1] ?? literal[2] ?? literal[3] ?? ``;
+const LEGACY_OWNER = { linkButton: `textButton`, textAction: `textButton`, sectionLabelSm: `sectionLabel` };
 
-    for (const call of code.matchAll(/\bui\.(\w+)\s*\(/gu)) {
+// A recipe called by its retired name, and a class among a call's arguments that its variants own.
+const callFindings = (code) =>
+    [...code.matchAll(/\bui\.(\w+)\s*\(/gu)].flatMap((call) => {
         const name = call[1];
-        if (name in RETIRED && !excused(call.index)) {
-            findings.push({ at: lineOf(call.index), why: `\`ui.${name}()\` is retired in this repository: use ${RETIRED[name]}` });
-        }
-        const owner = name === `linkButton` || name === `textAction` ? `textButton` : name === `sectionLabelSm` ? `sectionLabel` : name;
-        const rules = OWNS[owner];
-        if (rules === undefined) {
-            continue;
-        }
-        for (const word of classWords(argsAt(code, call.index + call[0].length - 1))) {
-            const rule = rules.find((r) => r.test(word));
-            if (rule !== undefined && !excused(call.index)) {
-                findings.push({ at: lineOf(call.index), why: `\`${word}\` overrides what \`ui.${owner}()\` owns: ${rule.say}; pass layout only` });
-            }
-        }
-    }
+        const owner = LEGACY_OWNER[name] ?? name;
+        const retired = name in RETIRED ? [`\`ui.${name}()\` is retired in this repository: use ${RETIRED[name]}`] : [];
+        const overrides = (OWNS[owner] === undefined ? [] : classWords(argsAt(code, call.index + call[0].length - 1))).flatMap((word) => {
+            const rule = OWNS[owner].find((r) => r.test(word));
+            return rule === undefined ? [] : [`\`${word}\` overrides what \`ui.${owner}()\` owns: ${rule.say}; pass layout only`];
+        });
+        return [...retired, ...overrides].map((why) => ({ index: call.index, why }));
+    });
 
-    // Rule 4: within one class literal, the selected mark and a second colour beside it.
-    for (const lit of code.matchAll(/`([^`]*)`|'([^'\n]*)'|"([^"\n]*)"/gu)) {
-        const words = lit[1] ?? lit[2] ?? lit[3] ?? ``;
-        if (/(?:^|\s)ui-row-select-on(?:\s|$)/u.test(words) && SELECTION_EXTRA.test(words.replace(/(?:^|\s)ui-row-select-on(?=\s|$)/u, ` `)) && !excused(lit.index)) {
-            findings.push({
-                at: lineOf(lit.index),
-                why: `\`${words.trim()}\` marks a selection twice: \`ui-row-select-on\` is the whole selected mark, in every skin, so a rule, ring or fill beside it is a second one`,
-            });
-        }
-    }
-    // Rule 4: a tint of the selection's hue, put on whatever a picked-sounding condition chooses (ternary or object).
-    // A bound attribute's own quotes are markup, not a string: read the expression inside them, or `:class="{ 'x': on }"`
-    // is one literal and the tint in it is never seen.
+// Rule 4: within one class literal, the selected mark and a second colour beside it.
+const twiceMarked = (code) =>
+    [...code.matchAll(LITERAL)]
+        .map((lit) => ({ index: lit.index, words: wordsIn(lit) }))
+        .filter(({ words }) => /(?:^|\s)ui-row-select-on(?:\s|$)/u.test(words) && SELECTION_EXTRA.test(words.replace(/(?:^|\s)ui-row-select-on(?=\s|$)/u, ` `)))
+        .map(({ index, words }) => ({
+            index,
+            why: `\`${words.trim()}\` marks a selection twice: \`ui-row-select-on\` is the whole selected mark, in every skin, so a rule, ring or fill beside it is a second one`,
+        }));
+
+// Rule 4: a tint of the selection's hue, put on whatever a picked-sounding condition chooses (ternary or object).
+// A bound attribute's own quotes are markup, not a string: read the expression inside them, or `:class="{ 'x': on }"`
+// is one literal and the tint in it is never seen.
+const handTinted = (code) => {
     const bound = code.replace(/(\s(?::|v-bind:)[\w.-]+=)"([^"]*)"/gu, (_, name, value) => `${name} ${value} `);
     const picks = [...ternaryPicks(bound), ...bound.matchAll(/(`[^`]*`|'[^'\n]*'|"[^"\n]*")[ \t]*:[ \t]*([^,}\n]*)/gu)];
-    for (const pick of picks) {
-        const [condition, literal] = pick[0].trimStart().startsWith(pick[1]) && /\?/u.test(pick[0]) ? [pick[1], pick[2]] : [pick[2], pick[1]];
-        if (PICKED.test(condition ?? ``) && HAND_TINT.test(literal ?? ``) && !excused(pick.index)) {
-            findings.push({
-                at: lineOf(pick.index),
-                why: `a picked thing tinted by hand (\`${(literal ?? ``).replace(/[`'"]/gu, ``).trim()}\`): the selected mark is \`ui-row-select-on\` (or \`<Row selected>\`, \`ui.chip({ on })\`)`,
-            });
-        }
-    }
+    return picks
+        .map((pick) => {
+            const ternary = pick[0].trimStart().startsWith(pick[1]) && /\?/u.test(pick[0]);
+            return { index: pick.index, condition: (ternary ? pick[1] : pick[2]) ?? ``, literal: (ternary ? pick[2] : pick[1]) ?? `` };
+        })
+        .filter(({ condition, literal }) => PICKED.test(condition) && HAND_TINT.test(literal))
+        .map(({ index, literal }) => ({
+            index,
+            why: `a picked thing tinted by hand (\`${literal.replace(/[`'"]/gu, ``).trim()}\`): the selected mark is \`ui-row-select-on\` (or \`<Row selected>\`, \`ui.chip({ on })\`)`,
+        }));
+};
 
-    // Rule 6: a chip's or a pill's box restated, in one class literal or across one tag's `class` and `:class`.
-    const boxed = new Set();
-    const boxFinding = (index, words) => {
-        const { kind, words: restated } = boxOverrides(words);
-        for (const word of restated) {
-            const where = lineOf(index);
-            if (!boxed.has(`${where} ${word}`) && !excused(index)) {
-                boxed.add(`${where} ${word}`);
-                findings.push({ at: where, why: `\`${word}\` on a ${kind} restates its box: ${kind === `chip` ? CHIP_SAYS : PILL_SAYS}; pass layout only` });
-            }
-        }
-    };
+const lineIn = (code, index) => code.slice(0, index).split(`\n`).length;
+
+// The first of `findings` per line and `key`, in order: two passes read one site.
+const oncePerLine = (code, findings, key = () => ``) => {
+    const seen = new Set();
+    return findings.filter((finding) => {
+        const once = `${lineIn(code, finding.index)} ${key(finding)}`;
+        const first = !seen.has(once);
+        seen.add(once);
+        return first;
+    });
+};
+
+// Rule 6: a chip's or a pill's box restated, in one class literal or across one tag's `class` and `:class`.
+const boxFindings = (code, markup) => {
     // In an SFC the literal pass reads the script only; its markup is the tag pass's, which sees a tag whole.
-    const scripted = scan === undefined ? code : code.replace(/(^|<\/script>)([\s\S]*?)(<script\b|$)/gu, (_, open, between, close) => open + between.replace(/[^\n]/gu, ` `) + close);
-    for (const lit of scripted.matchAll(/`([^`]*)`|'([^'\n]*)'|"([^"\n]*)"/gu)) {
-        const words = (lit[1] ?? lit[2] ?? lit[3] ?? ``).replace(/\$\{[^}]*\}/gu, ` `);
-        boxFinding(lit.index, words);
-    }
-    if (scan !== undefined) {
-        for (const { attrs, index } of tags(scan)) {
-            // A `ui.chip(…)` call's own arguments are rule 1's; here, the words beside it on the same tag.
-            boxFinding(index, classWordsOf(attrs));
-        }
-    }
+    const scripted =
+        markup === undefined ? code : code.replace(/(^|<\/script>)([\s\S]*?)(<script\b|$)/gu, (_, open, between, close) => open + between.replace(/[^\n]/gu, ` `) + close);
+    const literals = [...scripted.matchAll(LITERAL)].map((lit) => ({ index: lit.index, words: wordsIn(lit).replace(/\$\{[^}]*\}/gu, ` `) }));
+    // A `ui.chip(…)` call's own arguments are rule 1's; here, the words beside it on the same tag.
+    const attributes = (markup ?? []).map(({ attrs, index }) => ({ index, words: classWordsOf(attrs) }));
+    const restated = [...literals, ...attributes].flatMap(({ index, words }) => {
+        const { kind, words: owned } = boxOverrides(words);
+        return owned.map((word) => ({ index, word, why: `\`${word}\` on a ${kind} restates its box: ${kind === `chip` ? CHIP_SAYS : PILL_SAYS}; pass layout only` }));
+    });
+    return oncePerLine(code, restated, ({ word }) => word).map(({ index, why }) => ({ index, why }));
+};
 
-    // Rule 7: a tag drawn by hand, as the pill's class or as a tone's wash on a padded box (a call's own class
-    // arguments, or a tag's static padding beside a bound wash).
-    const tagged = new Set();
-    const tagFinding = (index, why) => {
-        const where = lineOf(index);
-        if (!tagged.has(where) && !excused(index)) {
-            tagged.add(where);
-            findings.push({ at: where, why });
-        }
-    };
-    for (const pill of code.matchAll(/(?<![\w-])ui-status-pill(?:-md|-inline)?(?![\w-])/gu)) {
-        tagFinding(pill.index, `\`${pill[0]}\` draws a tag by hand: ${TAG_SAYS}`);
-    }
-    for (const call of code.matchAll(/\btoneWash\s*\(/gu)) {
-        if (classWords(argsAt(code, call.index + call[0].length - 1)).some((word) => PADDED.test(bare(word)))) {
-            tagFinding(call.index, `a tone's wash on a padded box is a tag drawn by hand: ${TAG_SAYS}; a glyph's disc (\`size-*\`, no padding) or a region keeps its wash`);
-        }
-    }
-    if (scan !== undefined) {
-        for (const { attrs, index } of tags(scan)) {
-            const fixed = /(?:^|\s)class="([^"]*)"/u.exec(attrs)?.[1] ?? ``;
-            if (/\btoneWash\s*\(/u.test(attrs) && fixed.split(/\s+/u).some((word) => PADDED.test(bare(word)))) {
-                tagFinding(index, `a tone's wash on a padded box is a tag drawn by hand: ${TAG_SAYS}; a glyph's disc (\`size-*\`, no padding) or a region keeps its wash`);
-            }
-        }
-    }
+// Rule 7: a tag drawn by hand, as the pill's class or as a tone's wash on a padded box (a call's own class
+// arguments, or a tag's static padding beside a bound wash).
+const tagFindings = (code, markup) => {
+    const pills = [...code.matchAll(/(?<![\w-])ui-status-pill(?:-md|-inline)?(?![\w-])/gu)].map((pill) => ({ index: pill.index, why: `\`${pill[0]}\` draws a tag by hand: ${TAG_SAYS}` }));
+    const padded = (words) => words.some((word) => PADDED.test(bare(word)));
+    const calls = [...code.matchAll(/\btoneWash\s*\(/gu)].filter((call) => padded(classWords(argsAt(code, call.index + call[0].length - 1))));
+    const washed = (markup ?? []).filter(({ attrs }) => /\btoneWash\s*\(/u.test(attrs) && padded((/(?:^|\s)class="([^"]*)"/u.exec(attrs)?.[1] ?? ``).split(/\s+/u)));
+    const why = `a tone's wash on a padded box is a tag drawn by hand: ${TAG_SAYS}; a glyph's disc (\`size-*\`, no padding) or a region keeps its wash`;
+    return oncePerLine(code, [...pills, ...[...calls, ...washed].map(({ index }) => ({ index, why }))]);
+};
 
-    for (const lit of code.matchAll(/(?<![\w-])ui-chip-on(?![\w-])/gu)) {
-        if (!excused(lit.index)) {
-            findings.push({
-                at: lineOf(lit.index),
-                why: `\`ui-chip-on\` written by hand: the lit chip is \`ui.chip({ on: selected })\`, so its state is a variant rather than a ternary per call site`,
-            });
-        }
-    }
-}
+const recipeFindings = (source, path, { code }) => {
+    const markup = path.endsWith(`.vue`) ? [...tags(blank(source))] : undefined;
+    const lit = [...code.matchAll(/(?<![\w-])ui-chip-on(?![\w-])/gu)].map(({ index }) => ({
+        index,
+        why: `\`ui-chip-on\` written by hand: the lit chip is \`ui.chip({ on: selected })\`, so its state is a variant rather than a ternary per call site`,
+    }));
+    return [...callFindings(code), ...twiceMarked(code), ...handTinted(code), ...boxFindings(code, markup), ...tagFindings(code, markup), ...lit];
+};
 
-finishFindings(
-    findings,
-    `with recipe tiers. A recipe's variant is chosen by name; a call site passes layout only.`,
-    `${tracked.length} files: every recipe call picks its variants by name`,
-);
+export const rules = [
+    {
+        id: "recipes",
+        subjects: (path) =>
+            /^_(?:editor|extensions)\/.*\.(?:vue|ts|mts)$/u.test(path) && !HOME.has(path) && !/\.(?:test|spec)\.ts$/u.test(path) && !path.includes(`/dist/`),
+        tagged: /\.vue$/u,
+        comments: `markup`,
+        find: recipeFindings,
+        heading: `a kit recipe outside its tiers. A recipe's variant is chosen by name; a call site passes layout only`,
+    },
+];

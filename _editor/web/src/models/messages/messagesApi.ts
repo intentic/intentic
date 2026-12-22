@@ -1,4 +1,3 @@
-import { RAW_JSON_ROUTES, type RawJsonInput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import type {
     S2sAttestations,
@@ -21,35 +20,29 @@ import type {
 import type { S2sListingConsent, S2sListingPlatforms } from "@intentic/sandbox-contract/schemas/s2s-listing";
 import type { DropTaken } from "@intentic/sandbox-contract/schemas/account-routes";
 import { hasInjectionContext, inject, type InjectionKey } from "vue";
-import { sandboxBlob, sandboxJsonAt } from "../../client/sandbox/sandboxClient";
-import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
+import { sandboxBlob } from "../../client/sandbox/sandboxClient";
+import { type ProcedureInput, sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { daemonContactPairingApi } from "../../components/contactPairing";
 
-// THE MESSAGES TAB'S ONE SEAM to the daemon: every s2s route the tab calls, by what it does. The real one goes through
-// `sandboxRaw` by the route's contract key, so the path, the body and the answer's schema come from the contract; the
-// one file route answers bytes, read with `sandboxBlob` at the path the route table spells. A pairing's far half is
+// THE MESSAGES TAB'S ONE SEAM to the daemon: every s2s route the tab calls, by what it does. The real one is the
+// contract's `identity`, `directory`, `contacts` and `messages` procedures; the one file route answers bytes, read with
+// `sandboxBlob` at the path the route table spells. A pairing's far half is
 // posted on the other sandbox under the reader's session there (components/contactPairing.ts, shared with the link
 // pairing and the route card), as the listing's platform calls are on a sandbox just attached (`listingApiAt`). Injected
 // through MESSAGES_API so a suite hands a composable its fake.
 
-// What each write takes, as the route's own input schema reads it (defaults left to the daemon).
-export type S2sMessageSendInput = RawJsonInput<`POST /s2s/messages`>;
-export type S2sContactAddInput = RawJsonInput<`POST /s2s/contacts`>;
-export type S2sContactChangeInput = RawJsonInput<`POST /s2s/contacts/{id}`>;
-export type S2sPairedInput = RawJsonInput<`POST /s2s/contacts/paired`>;
-export type S2sPairingRequestInput = RawJsonInput<`POST /s2s/pairings`>;
-export type S2sTakeInput = RawJsonInput<`POST /s2s/messages/{id}/take`>;
-export type S2sAttestationAskInput = RawJsonInput<`POST /s2s/me/attestations/ask`>;
-export type S2sAttestationIssueInput = RawJsonInput<`POST /s2s/attestations/issue`>;
-export type S2sListingWrite = RawJsonInput<`PUT /s2s/me/listing`>;
+// What each write takes, as the procedure's own input schema reads it (defaults left to the daemon), less the id its path names.
+export type S2sMessageSendInput = ProcedureInput<`messages.send`>;
+export type S2sContactAddInput = ProcedureInput<`contacts.add`>;
+export type S2sContactChangeInput = Omit<ProcedureInput<`contacts.change`>, `id`>;
+export type S2sPairedInput = ProcedureInput<`contacts.paired`>;
+export type S2sPairingRequestInput = ProcedureInput<`contacts.pair`>;
+export type S2sTakeInput = Omit<ProcedureInput<`messages.take`>, `id`>;
+export type S2sAttestationAskInput = ProcedureInput<`identity.askAttestation`>;
+export type S2sAttestationIssueInput = ProcedureInput<`identity.issueAttestation`>;
+export type S2sListingWrite = ProcedureInput<`directory.setListing`>;
 /** A directory search as the editor asks it: the words typed, and the filters it may narrow by. */
-export interface S2sDirectorySearch {
-    readonly q?: string;
-    readonly keyword?: string;
-    readonly lang?: string;
-    readonly offer?: string;
-    readonly limit?: number;
-}
+export type S2sDirectorySearch = ProcedureInput<`directory.search`>;
 
 export interface MessagesApi {
     readonly threads: () => Promise<S2sThreadsList>;
@@ -106,69 +99,57 @@ export interface MessagesApi {
     readonly removeListingPlatform: (host: string) => Promise<S2sListingPlatforms>;
 }
 
-// The search's query string, its empty fields left out.
-const searchQuery = (search: S2sDirectorySearch): Record<string, string> =>
-    Object.fromEntries(Object.entries(search).flatMap(([key, value]) => (value === undefined || value === `` ? [] : [[key, String(value)]])));
-
 const sandboxMessagesApi: MessagesApi = {
-    threads: () => sandboxRaw(`GET /s2s/threads`),
-    thread: (id) => sandboxRaw(`GET /s2s/threads/{id}`, { params: { id } }),
+    threads: () => sandboxRpc.messages.threads(),
+    thread: (id) => sandboxRpc.messages.thread({ id }),
     markRead: async (id) => {
-        await sandboxRaw(`POST /s2s/threads/{id}/read`, { params: { id } });
+        await sandboxRpc.messages.markRead({ id });
     },
     deleteThread: async (id) => {
-        await sandboxRaw(`DELETE /s2s/threads/{id}`, { params: { id } });
+        await sandboxRpc.messages.removeThread({ id });
     },
-    send: (message) => sandboxRaw(`POST /s2s/messages`, { input: message }),
-    take: (message, take) => sandboxRaw(`POST /s2s/messages/{id}/take`, { params: { id: message }, input: take }),
+    send: (message) => sandboxRpc.messages.send(message),
+    take: (message, take) => sandboxRpc.messages.take({ id: message, ...take }),
     file: (message, name) => sandboxBlob(rawRouteUrl(`GET /s2s/messages/{id}/files/{name}`, { id: message, name })),
-    outbox: () => sandboxRaw(`GET /s2s/outbox`),
-    contacts: () => sandboxRaw(`GET /s2s/contacts`),
-    addContact: (add) => sandboxRaw(`POST /s2s/contacts`, { input: add }),
-    changeContact: (id, change) => sandboxRaw(`POST /s2s/contacts/{id}`, { params: { id }, input: change }),
+    outbox: () => sandboxRpc.messages.outbox(),
+    contacts: () => sandboxRpc.contacts.list(),
+    addContact: (add) => sandboxRpc.contacts.add(add),
+    changeContact: (id, change) => sandboxRpc.contacts.change({ id, ...change }),
     removeContact: async (id) => {
-        await sandboxRaw(`DELETE /s2s/contacts/{id}`, { params: { id } });
+        await sandboxRpc.contacts.remove({ id });
     },
-    acceptContact: (id, grants) => sandboxRaw(`POST /s2s/contacts/{id}/accept`, { params: { id }, input: { grants } }),
-    blockContact: (id) => sandboxRaw(`POST /s2s/contacts/{id}/block`, { params: { id } }),
-    trustKey: (id, fingerprint) => sandboxRaw(`POST /s2s/contacts/{id}/trust-key`, { params: { id }, input: { fingerprint } }),
-    tasks: () => sandboxRaw(`GET /s2s/tasks`),
-    decideTask: (contact, request, approve) => sandboxRaw(`POST /s2s/contacts/{id}/tasks/{request}`, { params: { id: contact, request }, input: { approve } }),
+    acceptContact: (id, grants) => sandboxRpc.contacts.accept({ id, grants }),
+    blockContact: (id) => sandboxRpc.contacts.block({ id }),
+    trustKey: (id, fingerprint) => sandboxRpc.contacts.trustKey({ id, fingerprint }),
+    tasks: () => sandboxRpc.contacts.tasks(),
+    decideTask: (contact, request, approve) => sandboxRpc.contacts.decideTask({ id: contact, request, approve }),
     // Pairing's own four calls (components/contactPairing.ts), which the link pairing and the route card make too.
     ...daemonContactPairingApi,
-    addDomain: (domain) => sandboxRaw(`POST /s2s/me/domains`, { input: { domain } }),
-    removeDomain: (domain) => sandboxRaw(`DELETE /s2s/me/domains/{domain}`, { params: { domain } }),
-    checkDomain: (domain) => sandboxRaw(`POST /s2s/me/domains/{domain}/check`, { params: { domain } }),
-    rotate: () => sandboxRaw(`POST /s2s/me/rotate`),
-    mintRecovery: () => sandboxRaw(`POST /s2s/me/recovery`),
-    recover: (secret) => sandboxRaw(`POST /s2s/me/recover`, { input: { secret } }),
-    attestations: () => sandboxRaw(`GET /s2s/me/attestations`),
-    acceptAttestation: (message) => sandboxRaw(`POST /s2s/me/attestations`, { input: { message } }),
-    removeAttestation: (id) => sandboxRaw(`DELETE /s2s/me/attestations/{id}`, { params: { id } }),
-    askVouch: (ask) => sandboxRaw(`POST /s2s/me/attestations/ask`, { input: ask }),
-    issueVouch: (issue) => sandboxRaw(`POST /s2s/attestations/issue`, { input: issue }),
-    listing: () => sandboxRaw(`GET /s2s/me/listing`),
-    saveListing: (listing) => sandboxRaw(`PUT /s2s/me/listing`, { input: listing }),
-    directory: (search) => sandboxRaw(`GET /s2s/directory`, { query: searchQuery(search) }),
-    listingPlatforms: () => sandboxRaw(`GET /s2s/me/listing/platforms`),
-    listingConsent: (platform) => sandboxRaw(`POST /s2s/me/listing/platforms`, { input: { platform } }),
-    removeListingPlatform: (host) => sandboxRaw(`DELETE /s2s/me/listing/platforms/{host}`, { params: { host } }),
+    addDomain: (domain) => sandboxRpc.identity.addDomain({ domain }),
+    removeDomain: (domain) => sandboxRpc.identity.removeDomain({ domain }),
+    checkDomain: (domain) => sandboxRpc.identity.checkDomain({ domain }),
+    rotate: () => sandboxRpc.identity.rotate(),
+    mintRecovery: () => sandboxRpc.identity.mintRecovery(),
+    recover: (secret) => sandboxRpc.identity.recover({ secret }),
+    attestations: () => sandboxRpc.identity.attestations(),
+    acceptAttestation: (message) => sandboxRpc.identity.acceptAttestation({ message }),
+    removeAttestation: (id) => sandboxRpc.identity.removeAttestation({ id }),
+    askVouch: (ask) => sandboxRpc.identity.askAttestation(ask),
+    issueVouch: (issue) => sandboxRpc.identity.issueAttestation(issue),
+    listing: () => sandboxRpc.directory.listing(),
+    saveListing: (listing) => sandboxRpc.directory.setListing(listing),
+    directory: (search) => sandboxRpc.directory.search(search),
+    listingPlatforms: () => sandboxRpc.directory.platforms(),
+    listingConsent: (platform) => sandboxRpc.directory.addPlatform({ platform }),
+    removeListingPlatform: (host) => sandboxRpc.directory.removePlatform({ host }),
 };
 
 /** The listing's platform calls on a sandbox by id, under the reader's session there, which need not be the active one:
  *  what the attach lane lists a sandbox just attached with (listedOn.ts `listHereQuietly`). */
 export const listingApiAt = (sandboxId: string): Pick<MessagesApi, `listingPlatforms` | `listingConsent` | `removeListingPlatform`> => ({
-    listingPlatforms: () => sandboxJsonAt(sandboxId, rawRouteUrl(`GET /s2s/me/listing/platforms`), RAW_JSON_ROUTES[`GET /s2s/me/listing/platforms`].output),
-    listingConsent: (platform) =>
-        sandboxJsonAt(sandboxId, rawRouteUrl(`POST /s2s/me/listing/platforms`), RAW_JSON_ROUTES[`POST /s2s/me/listing/platforms`].output, {
-            method: `POST`,
-            headers: { "content-type": `application/json` },
-            body: JSON.stringify({ platform }),
-        }),
-    removeListingPlatform: (host) =>
-        sandboxJsonAt(sandboxId, rawRouteUrl(`DELETE /s2s/me/listing/platforms/{host}`, { host }), RAW_JSON_ROUTES[`DELETE /s2s/me/listing/platforms/{host}`].output, {
-            method: `DELETE`,
-        }),
+    listingPlatforms: () => sandboxRpc.directory.platforms(undefined, { context: { at: sandboxId } }),
+    listingConsent: (platform) => sandboxRpc.directory.addPlatform({ platform }, { context: { at: sandboxId } }),
+    removeListingPlatform: (host) => sandboxRpc.directory.removePlatform({ host }, { context: { at: sandboxId } }),
 });
 
 export const MESSAGES_API: InjectionKey<MessagesApi> = Symbol.for(`intentic.messages-api`);

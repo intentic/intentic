@@ -1,42 +1,28 @@
-import type { AgentProvider, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { withOpenCodeToolNames } from "../opencode-mcp.js";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
     type AdapterHealth,
-    armPlan,
     attemptProbe,
     healthReady,
     healthUnavailable,
     healthUnknown,
     privacyTurnRefusal,
-    type TurnArmPlan,
-    type TurnContext,
 } from "../../../agent/providers/adapter.js";
-import type { AgentRequest, OpenCodeCredential } from "../../../agent/providers/agent-request.js";
-import { withAttachments } from "../../../sessions/vocabulary/attachment-note.js";
+import type { OpenCodeCredential } from "../../../agent/providers/agent-request.js";
 import { engineMissing, enginesReady } from "../../../agent/providers/provider-module.js";
 import { resolveRoute, type RouteDeps, routeReadiness } from "../../../agent/providers/routes/model-routes.js";
-import { releasingMounts } from "../../../agent/tools/turn-mounts.js";
 import type { Services } from "../../../composition.js";
-import { opt } from "../../../opt.js";
 import { sharedServerRefusal } from "../../../privacy/harness-route.js";
-import { doorToolsOf, type DoorToolsDeps } from "../../daemon-tools/door-tools.js";
+import { doorServed, type DoorToolsDeps } from "../../daemon-tools/door-tools.js";
 import { openCodeRouteId } from "./opencode-routes.js";
 
 // Another provider's model on the OpenCode loop: its route (agent/providers/routes/model-routes.ts) is one of the
-// provider entries the shared server was booted with (opencode-routes.ts), and the turn names that entry. Planned the
-// way a Grok turn is (grok-provider.ts): the turn's remote MCP servers and the daemon's own over the door, no gate server,
-// since OpenCode asks the daemon over its own permission channel.
+// provider entries the shared server was booted with (opencode-routes.ts), and the turn names that entry.
 
 // What a hosted turn is planned from: the route's stores, the shared server whose providers it checks, and the loop.
 export type OpenCodeHostedDeps = DoorToolsDeps & RouteDeps & Pick<Services, "grokAgent" | "openCode" | "privacyShield">;
 
-export const planOpenCodeRouteTurn = async (
-    services: OpenCodeHostedDeps,
-    input: RoutedAgentTurn,
-    context: TurnContext,
-    granted: readonly Capability[],
-): Promise<TurnArmPlan> => {
+export const planOpenCodeRouteTurn = doorServed<OpenCodeHostedDeps, OpenCodeCredential>(async (services, input, context) => {
     const resolved = await resolveRoute(services, { provider: input.agent, loop: "opencode", account: input.account, model: input.model });
     if (!resolved.ok) {
         return resolved;
@@ -47,24 +33,18 @@ export const planOpenCodeRouteTurn = async (
     if (refused !== undefined) {
         return privacyTurnRefusal(refused);
     }
-    const credential: OpenCodeCredential = { kind: "opencode-route", providerID: openCodeRouteId(route.provider, route.account) };
-    const spec = { ...context.base.spec, model: route.model };
-    // A sealed request reads nothing past its prompt, so nothing is mounted for it.
-    if (context.base.policy.sealed === true) {
-        return armPlan(services.grokAgent, { ...context.base, spec, credential }, route.attribution);
-    }
-    // Leased last, once nothing can refuse the turn: only the loop it arms releases it.
-    const { mounted, tools, hooks } = await doorToolsOf(services, input, context, granted, false);
-    const request: AgentRequest<OpenCodeCredential> = {
-        ...context.base,
-        // The turn's steering queue, which the OpenCode loop sends on as steers (capabilities.steering).
-        spec: { ...spec, ...opt("steering", context.steering) },
-        tools: withOpenCodeToolNames(tools, input.conversationId),
-        hooks,
-        credential,
+    return {
+        ok: true,
+        loop: services.grokAgent,
+        request: {
+            ...context.base,
+            spec: { ...context.base.spec, model: route.model },
+            tools: withOpenCodeToolNames(context.base.tools, input.conversationId),
+            credential: { kind: "opencode-route", providerID: openCodeRouteId(route.provider, route.account) },
+        },
+        account: route.attribution,
     };
-    return armPlan(releasingMounts(services.grokAgent, mounted), withAttachments(request, context.attachmentPaths), route.attribution);
-};
+});
 
 // Whether OpenCode can host this provider now: the binary in the image, and a route its turn could take.
 export const openCodeRouteHealth = async (services: Pick<Services, "capabilities" | "cliProxy" | "config" | "minted">, provider: AgentProvider): Promise<AdapterHealth> => {

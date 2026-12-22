@@ -15,11 +15,9 @@ export interface TurnGateInput {
     readonly judging?: CommandJudgeMode;
     // Ask the judge. Absent ⇒ every triage hit takes the judge-unavailable path; see CommandGuardOptions.judge.
     readonly judge?: CommandGuardOptions["judge"];
-    // Record, amend and remember verdicts; all three absent for a turn with no workspace to write to.
+    // Record and amend verdicts; both absent for a turn with no workspace to write to.
     readonly log?: CommandGuardOptions["log"];
     readonly answered?: CommandGuardOptions["answered"];
-    readonly remember?: CommandGuardOptions["remember"];
-    readonly rememberFailed?: CommandGuardOptions["rememberFailed"];
     // Nobody is at a composer; told to the judge, while a card still waits for the owner.
     readonly unattended?: boolean;
     // Whether a person has since steered this turn, read per command: somebody typing into it can be asked after all.
@@ -93,8 +91,6 @@ export const createTurnGate = (turn: TurnGateInput): TurnGate => {
             judge: turn.judge,
             log: turn.log,
             answered: turn.answered,
-            remember: turn.remember,
-            rememberFailed: turn.rememberFailed,
             installs: turn.installs,
             onImageInstall: turn.onImageInstall,
         }),

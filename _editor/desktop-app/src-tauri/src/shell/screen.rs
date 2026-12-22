@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use intentic_ic_client::Ran;
 use serde_json::Value;
 
 /// `ic os screen status` lists this machine's sandboxes through docker: seconds.
@@ -17,9 +18,9 @@ const LIMIT: Duration = Duration::from_secs(30);
 const EXIT_NOT_OS: i32 = 3;
 const EXIT_NO_SCREEN: i32 = 4;
 
-fn run(args: &[&str]) -> Result<intentic_bounded::Captured, String> {
+fn run(args: &[&str]) -> Result<Ran, String> {
     let command = crate::os::ic_os_command(&crate::os::Image::installed(), args)?;
-    let ran = intentic_bounded::capture(command, LIMIT, intentic_bounded::Reach::Tree)
+    let ran = intentic_ic_client::ask(command, LIMIT)
         .map_err(|error| format!("ic os would not run: {error}"))?;
     if ran.timed_out {
         return Err(format!(
@@ -59,13 +60,9 @@ fn read() -> Result<Option<Value>, String> {
         return Ok(None);
     }
     if !ran.success() {
-        return Err(crate::os::last_words(
-            &ran.stdout,
-            &ran.stderr,
-            "ic os screen status",
-        ));
+        return Err(ran.why("ic os screen status"));
     }
-    status_from(&ran.stdout)
+    status_from(&ran.answer)
         .map(Some)
         .ok_or_else(|| "ic os screen status said nothing this app can read".to_string())
 }
@@ -104,11 +101,7 @@ pub async fn os_screen_allow(
     tauri::async_runtime::spawn_blocking(move || {
         let ran = run(&screen_args(&slug, allowed, trusted == Some(true)))?;
         if !ran.success() {
-            return Err(crate::os::last_words(
-                &ran.stdout,
-                &ran.stderr,
-                "ic os screen",
-            ));
+            return Err(ran.why("ic os screen"));
         }
         read()
     })
@@ -150,11 +143,7 @@ pub async fn os_screen_device(
             device_args(&slug, &power, on).ok_or_else(|| format!("{power:?} is not a device"))?;
         let ran = run(&args)?;
         if !ran.success() {
-            return Err(crate::os::last_words(
-                &ran.stdout,
-                &ran.stderr,
-                "ic os devices",
-            ));
+            return Err(ran.why("ic os devices"));
         }
         read()
     })

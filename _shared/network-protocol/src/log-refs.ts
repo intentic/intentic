@@ -3,8 +3,7 @@ import { HEX32 } from "./bytes.js";
 import { parseRecordKey } from "./record-key.js";
 import { type ExternalRef, formatExternal, formatReference, parseExternal, parseReference, URI_MAX } from "./refs.js";
 
-/* THE STRICT LOG'S REFERENCES (intentic-network/2), kept for the parked ledger (`@intentic/network-ledger`), whose log
-   accounts are `inp://<address>`, and for the network extension's version 2 node until it moves to envelopes. They name
+/* THE STRICT LOG'S REFERENCES (intentic-network/2), which a record kept from such a log still names things by. They name
    an author by the host its identity document is served at, which envelopes stopped doing in intentic-network/3:
    - `inp://<address>`                    an author's log;
    - `inp://<address>/<seq>/<leaf hex>`   one entry of it, by position and leaf hash;
@@ -57,12 +56,6 @@ export const formatRef = (ref: Ref): string => {
             return formatExternal(ref);
     }
 };
-
-export const refOf = (field: { readonly "@id": string; readonly cid?: string | undefined } | undefined): Ref | undefined =>
-    field === undefined ? undefined : parseRef(field["@id"], field.cid);
-
-export const refField = (ref: Ref): { readonly "@id": string; readonly cid?: string } =>
-    ref.kind === "at" && ref.cid !== undefined ? { "@id": ref.uri, cid: ref.cid } : { "@id": formatRef(ref) };
 
 // What a reference names, whichever version spelled it.
 export type RefCategory = "author" | "content" | "blob";

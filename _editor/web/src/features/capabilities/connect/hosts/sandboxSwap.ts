@@ -1,16 +1,26 @@
 import type { DeviceSandboxOp } from "@intentic/sandbox-contract/schemas/devices";
 import { t } from "@intentic/ui/i18n";
-import type { SandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { activeSandboxId } from "../../../../app/storage/activeSandbox";
+import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { type DeviceSandboxPayload, swapServingSandbox } from "../../../../models/sandbox/devices/useDevices";
-import { expectRestart } from "../../../../models/sandbox/live/sandboxRestart";
 import { quietOf, type RecreateAction, verbOf, workingWords } from "./recreateWords";
 import type { SwapVerdict } from "@intentic/sandbox-contract/state/sandbox-build";
 import { noticeFrom, type NoticeModel } from "@intentic/ui/async";
-import { operationKey, type RunOptions } from "../../../../workbench/operations/operations";
+import { followReturn, type ReturnAt, type ReturnFollow } from "../../../../workbench/operations/followReturn";
+import { operationKey, RestartUnsettled, type RunOptions } from "../../../../workbench/operations/operations";
 import { type Answered, answering, olderAnswer, swapStanding } from "./swapLanding";
-import { followSwap, type SwapEnd, type SwapProgress, SwapGaveUp } from "./swapFollow";
 
-export const SWAP = operationKey<SwapEnd, NoticeModel, SwapProgress>()((slug: string) => `sandbox/${slug}/swap`);
+// ONE SWAP OF THE CONTAINER SERVING THIS PAGE, as a run: pressed from HostRecreate, or started by the sandbox itself once
+// its agents went idle (idleRebuildWatch.ts). Either is followed (followReturn.ts) until the sandbox answers on what it
+// was swapped onto, by the build and boot that answer (swapLanding.ts).
+
+/** How a swap run from here ended well: the device answered in words, or the sandbox answers on what it was swapped onto. */
+export type SwapEnd = { readonly said: string } | { readonly landed: true };
+
+export const SWAP = operationKey<SwapEnd, NoticeModel, ReturnAt>()((slug: string) => `sandbox/${slug}/swap`);
+
+/** A follow that stopped waiting, carrying the words for not knowing at that point: its restart may still come. */
+class SwapGaveUp extends RestartUnsettled {}
 
 // What answers now: its build and boot, or what a daemon older than `running` says instead (swapLanding.ts).
 const answered = async (overlay: string | undefined): Promise<Answered> => {
@@ -31,16 +41,46 @@ const pressedOn = (): (() => Answered | undefined) => {
     return () => from;
 };
 // Where a swap aimed at `overlay` (a rebuild) or away from what answered at the press stands, asked of what answers now.
-export const standing =
-    (overlay: string | undefined, pressed = pressedOn()) =>
-    async (now: SwapProgress): Promise<SwapVerdict> =>
-        swapStanding({ from: pressed(), overlay }, await answered(overlay), now);
+export const standing = (overlay: string | undefined): ((at: Pick<ReturnAt, `wentDown`>) => Promise<SwapVerdict>) => {
+    const pressed = pressedOn();
+    return async (at) => swapStanding({ from: pressed(), overlay }, await answered(overlay), at.wentDown);
+};
+
+/** A swap being followed: `landed` rejects with the words for how it did not. */
+export interface SwapFollow extends Omit<ReturnFollow<never>, `ended`> {
+    readonly landed: Promise<SwapEnd>;
+}
+
+/** Follows the swap aimed at `overlay`, or away from what answers now, from here until it landed or did not. */
+export const followSwap = (overlay: string | undefined, on: Pick<Parameters<typeof followReturn>[0], `reachable` | `work` | `moved`>): SwapFollow => {
+    const stands = standing(overlay);
+    const { ended, ...follow } = followReturn<Exclude<SwapVerdict, `waiting`>>({
+        ...on,
+        landed: async (at) => {
+            const verdict = await stands(at);
+            // Back on the build it was pressed on is the swap come back without taking, but not while the device still
+            // streams: a daemon that restarted mid-download is not the swap's ending.
+            return verdict === `waiting` || (verdict === `unmoved` && at.work === `heard`) ? undefined : verdict;
+        },
+        gaveUp: (at) => {
+            throw new SwapGaveUp(at.phase === `leaving` ? t(`capabilities.hostRecreate.lostBeforeRestart`) : t(`capabilities.hostRecreate.returnTimedOut`));
+        },
+    });
+    const landed = ended.then((end): SwapEnd => {
+        if (end === `unmoved`) {
+            throw new SwapGaveUp(t(`capabilities.hostRecreate.cameBackUnmoved`));
+        }
+        return { landed: true };
+    });
+    // allow(silent-catch): whoever awaits it hears the refusal; one raced past already by the device's own answer is no unhandled one
+    landed.catch(() => undefined);
+    return { ...follow, landed };
+};
 
 const OP: Record<RecreateAction, DeviceSandboxOp> = { Update: `update`, Rebuild: `rebuild`, "Roll back": `rollback` };
 export const isAction = (tag: string | undefined): tag is RecreateAction => tag !== undefined && Object.hasOwn(OP, tag);
 
 interface SwapRequest {
-    readonly scope: SandboxScope;
     readonly id: string;
     readonly slug: string;
     readonly action: RecreateAction;
@@ -51,7 +91,6 @@ interface SwapRequest {
 }
 
 export const swapRequest = ({
-    scope,
     id,
     slug,
     action,
@@ -59,16 +98,19 @@ export const swapRequest = ({
     resumeTurns,
     withdraw,
     refresh,
-}: SwapRequest): RunOptions<SwapEnd, NoticeModel, SwapProgress> => {
-    const sandbox = scope.id.value;
-    const here = (): boolean => scope.id.value === sandbox && scope.at() === undefined;
+}: SwapRequest): RunOptions<SwapEnd, NoticeModel, ReturnAt> => {
+    const sandbox = activeSandboxId.value;
+    const here = (): boolean => activeSandboxId.value === sandbox;
+    const { reachable } = useSandbox();
     const what = workingWords(action);
-    const quiet = quietOf(action);
     const didnt = t(`capabilities.hostRecreate.didntGoThrough`, { action: verbOf(action) });
     return {
         what,
         tag: action,
-        progress: { streaming: true, severed: false, wentDown: false },
+        // Said for the whole op, not just its restart: the machine gives no sign of which minute the swap falls in, and an
+        // expectation costs nothing while the sandbox is still answering. The stream dying with no answer may be the
+        // cutover, and this is what every other surface reads the silence by until the sandbox is back.
+        endsInRestart: { quiet: quietOf(action) },
         failed: (error) => (error instanceof SwapGaveUp ? { tone: `warning`, title: error.message } : noticeFrom(error, didnt)),
         // The device's own words when it answered; a swap that landed is said in the hub row's words.
         done: (end) => (`said` in end ? end.said : undefined),
@@ -77,16 +119,7 @@ export const swapRequest = ({
                 throw new Error(didnt);
             }
             // What this press is made on, read before the swap can move it.
-            const follow = followSwap({
-                reachable: () => scope.reachable.value,
-                here,
-                verdict: standing(hash),
-                streaming: true,
-                progress: report.progress,
-            });
-            // Armed for the whole op, not just its restart: the machine gives no sign of which minute the swap falls in,
-            // and an expectation costs nothing while the sandbox is still answering.
-            const working = expectRestart({ sandbox, id: `recreate`, what, quiet });
+            const follow = followSwap(hash, { reachable: () => (here() ? reachable.value : undefined), moved: report.progress });
             try {
                 if (withdraw !== undefined) {
                     // allow(silent-catch): a wait that could not be withdrawn is one this rebuild replaces anyway; its restart ends it
@@ -110,18 +143,14 @@ export const swapRequest = ({
                     swapServingSandbox(id, slug, OP[action], payload).then((said): SwapEnd | undefined =>
                         said === undefined ? undefined : { said },
                     ),
-                    follow.landed.then((): SwapEnd => ({ landed: true })),
+                    follow.landed,
                 ]);
                 if (first !== undefined && `said` in first) {
                     return first;
                 }
                 if (first === undefined) {
-                    // The stream died with no answer, which may be the cutover. Handed to the sandbox's own return: nothing
-                    // here sees the container come up, and that record is what every other surface reads the silence by
-                    // until it does.
-                    working();
-                    expectRestart({ sandbox, id: `recreate`, what, quiet, untilAnswered: true });
-                    follow.streamDied();
+                    // The stream died with no answer, which may be the cutover: waited out by what answers.
+                    follow.over();
                     await follow.landed;
                 }
                 // The open page kept drawing the turns the restart stopped as running: the fleet as the new daemon has it.
@@ -131,7 +160,6 @@ export const swapRequest = ({
                 return { landed: true };
             } finally {
                 follow.stop();
-                working();
             }
         },
     };

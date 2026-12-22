@@ -1,0 +1,78 @@
+import { z } from "zod";
+import { procedure } from "../protocol/route-meta.js";
+import { S2sMessageSendOutcomeSchema, S2sMessageSendSchema, S2sOutboxSchema, S2sTakenSchema, S2sTakeSchema, S2sThreadSchema, S2sThreadsListSchema } from "../schemas/s2s.js";
+import { OkSchema } from "../schemas/shared.js";
+
+// The inbox: each thread shown to the people it is for and to maintainers (the handler cuts the list); the `messages`
+// command reads and sends with its turn proof. A message's file is its bytes, and stays raw
+// (`GET /s2s/messages/{id}/files/{name}`).
+const inbox = procedure.meta({ floor: "viewer", control: "never" });
+const turnInbox = inbox.meta({ agent: true });
+const ThreadIdSchema = z.object({ id: z.string() });
+
+export const messagesContract = {
+    threads: turnInbox
+        .route({
+            method: "GET",
+            path: "/s2s/threads",
+            summary: "The conversations with other sandboxes",
+            description: "Newest first, each with its last message, how many are unread, and how many sent ones never arrived. Says too how many contact requests wait.",
+        })
+        .output(S2sThreadsListSchema),
+    thread: turnInbox
+        .route({
+            method: "GET",
+            path: "/s2s/threads/{id}",
+            summary: "One thread and its messages",
+            description: "Reading it does not mark it read.",
+        })
+        .input(ThreadIdSchema)
+        .output(S2sThreadSchema),
+    removeThread: inbox
+        .route({
+            method: "DELETE",
+            path: "/s2s/threads/{id}",
+            summary: "Delete a thread",
+            description: "Here alone: the other sandbox keeps its own copy.",
+        })
+        .input(ThreadIdSchema)
+        .output(OkSchema),
+    markRead: inbox
+        .route({
+            method: "POST",
+            path: "/s2s/threads/{id}/read",
+            summary: "Mark a thread read",
+            description: "The other sandbox is told its messages were read.",
+        })
+        .input(ThreadIdSchema)
+        .output(OkSchema),
+    send: turnInbox
+        .route({
+            method: "POST",
+            path: "/s2s/messages",
+            summary: "Send a contact a message",
+            description:
+                "Files ride in it as base64, at most 10 MB of them. It is queued and answered at once for a person; an agent's send waits a little for the first attempt, and the owner's rules may refuse it or ask a person first.",
+        })
+        .input(S2sMessageSendSchema)
+        .output(S2sMessageSendOutcomeSchema),
+    // Taking files writes into the workspace, so it is the collaborator's.
+    take: turnInbox
+        .route({
+            method: "POST",
+            path: "/s2s/messages/{id}/take",
+            summary: "Copy a message's files into the workspace",
+            description: "Into the folder named, all of them or only those named. A file already there refuses the whole take: nothing is overwritten.",
+        })
+        .meta({ floor: "collaborator" })
+        .input(S2sTakeSchema.extend({ id: z.string() }))
+        .output(S2sTakenSchema),
+    outbox: turnInbox
+        .route({
+            method: "GET",
+            path: "/s2s/outbox",
+            summary: "Messages on their way out",
+            description: "Each with how often it was tried, when it is tried next, and what the last attempt came to.",
+        })
+        .output(S2sOutboxSchema),
+};

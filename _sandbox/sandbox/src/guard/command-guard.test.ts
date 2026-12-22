@@ -14,6 +14,8 @@ import type { ClassifiedInstall } from "../environment/runtime-installs.js";
 import { PROJECT_INSTALL_RULE, type ProjectInstallGate } from "../agent/providers/project-installs.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
+import { outcomeOf, permissionAnswered } from "../conversations/asks/ask-calls.js";
+import { unstubbed } from "@intentic/testing";
 
 // Where a turn here parks its cards: one fleet's actors.
 const cards = parkedCards(memoryFleet().conversations);
@@ -32,24 +34,30 @@ interface Harness {
     // Every set of facts the judge was handed.
     readonly seen: { program: string; facts: JudgeFacts }[];
     // Lines accepted on a card and kept as owner-wide grants, with who accepted each (the verified reply's email).
-    readonly remembered: string[];
-    readonly rememberedBy: (string | undefined)[];
-    // Lines `remember` could not keep, with why.
-    readonly notKept: { line: string; reason: string }[];
+    readonly remembered: { readonly line: string; readonly by: string | undefined }[];
     readonly abort: () => void;
 }
 
 // Drives the PreToolUse hooks like the SDK: one Bash call, or one JS run with the script. Built once per
-// harness, so a per-turn grant and the judge's memo carry across both sources.
-const harness = (options: Partial<CommandGuardOptions> = {}): Harness => {
+// harness, so a per-turn grant and the judge's memo carry across both sources. `keep` stands in for the owner's grants.
+const harness = (options: Partial<CommandGuardOptions> = {}, keep: () => Promise<void> = async () => undefined): Harness => {
     const events: AgentEvent[] = [];
     const logged: SafetyLogEntry[] = [];
     const seen: { program: string; facts: JudgeFacts }[] = [];
-    const remembered: string[] = [];
-    const rememberedBy: (string | undefined)[] = [];
-    const notKept: { line: string; reason: string }[] = [];
+    const remembered: Harness["remembered"] = [];
     const controller = new AbortController();
     const judge = options.judge;
+    const services = unstubbed<Parameters<typeof permissionAnswered>[0]>("services", {
+        safetyLog: unstubbed("safetyLog", { answered: async (at, answer, outcome) => void Object.assign(logged.find((row) => row.at === at) ?? {}, { answer, outcome }) }),
+        ownerGrants: unstubbed("ownerGrants", {
+            allowCommandPolicy: async (line, by) => {
+                await keep();
+                remembered.push({ line, by });
+                return true;
+            },
+        }),
+        logger: unstubbed("logger", { warn: () => undefined }),
+    });
     const matchers = commandGateHooks({
         cards,
         policy: DEFAULT_SAFETY_POLICY,
@@ -61,17 +69,7 @@ const harness = (options: Partial<CommandGuardOptions> = {}): Harness => {
         // Default: an untainted, ordinary turn.
         taint: NO_TAINT,
         log: (entry) => logged.push(entry),
-        answered: (at, answer, outcome) => {
-            const entry = logged.find((row) => row.at === at);
-            if (entry !== undefined) {
-                Object.assign(entry, { answer, outcome });
-            }
-        },
-        remember: async (line, by) => {
-            remembered.push(line);
-            rememberedBy.push(by);
-        },
-        rememberFailed: (line, reason) => notKept.push({ line, reason }),
+        answered: (question, answer, by) => permissionAnswered(services, question, outcomeOf(answer, by), undefined),
         ...options,
         // Wraps rather than replaces `judge`, so every test records facts without opting in.
         ...(judge === undefined
@@ -95,8 +93,6 @@ const harness = (options: Partial<CommandGuardOptions> = {}): Harness => {
         logged,
         seen,
         remembered,
-        rememberedBy,
-        notKept,
         abort: () => controller.abort(),
         run: (command) =>
             hookFor("Bash")({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } }, undefined, {
@@ -279,13 +275,15 @@ describe("command gate: verdicts", () => {
         expect(reasonOf(out)).not.toMatch(/unattended/i);
     });
 
-    test("declining WITH feedback passes the redirection through instead", async () => {
+    test("declining WITH feedback passes the redirection through beside it", async () => {
         const gate = harness({ judge: always("ask") });
         const pending = gate.run("rm -rf build");
         await settled();
         const requestId = cardOf(gate.events).requestId;
         expect(cards.resolve({ kind: "permission", requestId, decision: "deny", feedback: "Use `pnpm clean` instead." })).toBe("settled");
-        expect(reasonOf(await pending)).toBe("Use `pnpm clean` instead.");
+        expect(reasonOf(await pending)).toBe(
+            "The owner declined running this command, so it did not run. Their note: Use `pnpm clean` instead. Do not look for another way to do the same thing, unless their note asks for it.",
+        );
     });
 
     test("a stopped turn settles the card as a refusal rather than holding the turn open", async () => {
@@ -773,20 +771,16 @@ describe("command gate: what an answer remembers", () => {
         expect(card.alwaysLabel).toContain("Deleting build directories under /work is fine.");
         cards.resolve({ kind: "permission", requestId: card.requestId, decision: "always" }, { email: "ada@acme.dev", tier: "maintainer" });
         await pending;
-        expect(gate.remembered).toEqual(["Deleting build directories under /work is fine."]);
-        expect(gate.rememberedBy).toEqual(["ada@acme.dev"]);
+        expect(gate.remembered).toEqual([{ line: "Deleting build directories under /work is fine.", by: "ada@acme.dev" }]);
     });
 
     // The line is kept before the command goes on: a restart right after the yes must not ask the owner again, which a
     // write the command did not wait for could not promise.
     test("the line is kept before the command is let through, not after", async () => {
         const order: string[] = [];
-        const gate = harness({
-            judge: always("ask", `Deletes the build directory.`, `Deleting build directories under /work is fine.`),
-            remember: async () => {
-                await settled();
-                order.push("kept");
-            },
+        const gate = harness({ judge: always("ask", `Deletes the build directory.`, `Deleting build directories under /work is fine.`) }, async () => {
+            await settled();
+            order.push("kept");
         });
         const pending = gate.run("rm -rf build").then((out) => {
             order.push("allowed");
@@ -798,19 +792,15 @@ describe("command gate: what an answer remembers", () => {
         expect(order).toEqual(["kept", "allowed"]);
     });
 
-    // The command already has the owner's yes and runs; the line that did not stick is said, naming it.
-    test("a line that cannot be kept is reported with its reason and does not stop the command the owner just allowed", async () => {
-        const gate = harness({
-            judge: always("ask", `Deletes the build directory.`, `Deleting build directories under /work is fine.`),
-            remember: async () => {
-                throw new Error("owner-grants.json could not be read");
-            },
+    test("a line that cannot be kept does not stop the command the owner just allowed", async () => {
+        const gate = harness({ judge: always("ask", `Deletes the build directory.`, `Deleting build directories under /work is fine.`) }, async () => {
+            throw new Error("owner-grants.json could not be read");
         });
         const pending = gate.run("rm -rf build");
         await settled();
         cards.resolve({ kind: "permission", requestId: cardOf(gate.events).requestId, decision: "always" });
         expect(await pending).toEqual({});
-        expect(gate.notKept).toEqual([{ line: "Deleting build directories under /work is fine.", reason: "owner-grants.json could not be read" }]);
+        expect(gate.remembered).toEqual([]);
     });
 
     test("an allow-once keeps nothing, and a decline keeps nothing", async () => {
@@ -824,7 +814,6 @@ describe("command gate: what an answer remembers", () => {
         cards.resolve({ kind: "permission", requestId: gate.events.filter((event) => event.kind === "permission")[1]?.requestId ?? "", decision: "deny" });
         await declined;
         expect(gate.remembered).toEqual([]);
-        expect(gate.notKept).toEqual([]);
     });
 
     // No Always button when the judge proposed no line to write; it must never silently mean "just this turn".
@@ -838,7 +827,7 @@ describe("command gate: what an answer remembers", () => {
     });
 
     test("nor when there is nowhere to put it", async () => {
-        const gate = harness({ judge: always("ask", `x`, `A line.`), remember: undefined });
+        const gate = harness({ judge: always("ask", `x`, `A line.`), answered: undefined });
         const pending = gate.run(FORCE_PUSH);
         await settled();
         expect(cardOf(gate.events).alwaysLabel).toBeUndefined();

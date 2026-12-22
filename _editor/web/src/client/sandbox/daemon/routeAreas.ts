@@ -74,12 +74,19 @@ const AREAS = {
 } satisfies Record<string, () => AreaName>;
 const AREA_BY_GROUP = new Map(Object.entries(AREAS));
 
+// Groups about the sandbox itself, at addresses under `/system`, filed with `system` rather than as parts of their own.
+const SYSTEM_GROUPS: ReadonlySet<string> = new Set([`controlTokens`, `desktopSync`, `passkeys`, `peers`, `signIn`]);
+
 // Which part of the product a route belongs to. A procedure carries it as its first dotted segment (`system.info`); a
 // hand-written one carries it as the first segment of its path (`GET /system/links`), so both land in the row a reader
 // would look for rather than one row per verb. A name with neither is its own group, not a hole in the list.
 export const routeGroup = (route: string): string => {
     const path = route.includes(` `) ? route.slice(route.indexOf(` `) + 1) : undefined;
-    return path === undefined ? (route.split(`.`)[0] ?? route) : (path.split(`/`).find((segment) => segment.length > 0) ?? route);
+    if (path === undefined) {
+        const group = route.split(`.`)[0] ?? route;
+        return SYSTEM_GROUPS.has(group) ? `system` : group;
+    }
+    return path.split(`/`).find((segment) => segment.length > 0) ?? route;
 };
 
 // The plain name of the area a group is, or undefined for a group the table has no name for.

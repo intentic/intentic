@@ -4,8 +4,7 @@ import { INTEGRATION_MARKERS, MANUAL_MARKERS } from "./_tools/constants/src/test
 // Mutation testing: what the suite would notice if the code broke, not just whether it ran. Opt-in marker for the
 // `test-strength` chore (the maintenance extension's book, src/chores/probes.ts there), which refuses to run without
 // it. Mutates the daemon's steering/rule-resolution code, the part expensive to get wrong; a real dependency, since
-// `pnpm dlx` can't resolve its own plugins. The contract's chore book left for that extension on 2026-11-26 (its copy
-// here is frozen), so it is no longer mutated here.
+// `pnpm dlx` can't resolve its own plugins.
 
 // The unit suites of the package under mutation; `suites` is not used since its integration run would spend the
 // machine per mutant.

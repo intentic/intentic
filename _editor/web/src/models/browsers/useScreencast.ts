@@ -2,7 +2,6 @@ import { parseJsonWith } from "@intentic/base/json";
 import { computed, onScopeDispose, ref, type Ref, watch } from "vue";
 import { z } from "zod";
 import { boxAsker } from "./boxAsker";
-import { FRAME_WEBP, type FrameUrls, frameUrls, videoTag } from "./frameUrls";
 import type { MediaPicture } from "./media/mediaPicture";
 import { screencastMedia } from "./media/screencastMedia";
 import { canDecodeVideo, type VideoSink, videoSink } from "./videoSink";
@@ -11,11 +10,13 @@ import { onScreen } from "../../workbench/window/onScreen";
 
 // THE PART OF A LIVE PICTURE EVERY SCREENCAST SHARES: the agent's browser (useBrowserView), the sandbox's desktop
 // (useDesktopView) and a connected account's sign-in window (BrowserProfileDialog) each hold a live socket to a daemon
-// route that sends a `ready` and then tagged pictures, and takes pointer moves, a size and pause/resume back. What each
-// one says about it (its words, its status, its own messages) stays with it; how the picture is read, paused, sized
-// and pointed at is decided once, here, so a safeguard one of them has is had by all three. Where castd serves the
-// window, its socket names a media socket instead of sending pictures, and the picture, sound and input move there
-// (media/screencastMedia.ts); the window's own socket keeps everything else.
+// route. That socket names castd's media socket, which carries the picture, sound and input (media/screencastMedia.ts),
+// and keeps everything else. What each one says about it (its words, its status, its own messages) stays with it; how
+// the picture is read, paused, sized and pointed at is decided once, here, so a safeguard one of them has is had by all
+// three.
+//
+// compat(daemon<1.468.0): a window's own socket may answer with `ready` and tagged pictures instead (videoSink.ts), and
+// then takes pointer moves, a size and pause/resume itself. The demo's recorded windows always do.
 
 // Between two pointer moves on the window's own socket, where each is a call into the browser or the display that the
 // daemon waits for; a press carries its own position. castd's socket takes every move: a browser hands a page one move a
@@ -65,7 +66,7 @@ interface Size {
 // The video frame as painted on the canvas, for a pane that places it and fills around it.
 export interface PaintedPicture {
     // Its size in its own pixels; it trails `width`/`height` by the moment a new stream's first frame takes to decode.
-    // Undefined until one paints, and on the frames path.
+    // Undefined until one paints, and for whole images, which are not sized to the pane.
     readonly painted: Readonly<Ref<Size | undefined>>;
     // The page's background as its edges show it (videoSink's edgeColour); undefined when it has none.
     readonly edgeColour: () => string | undefined;
@@ -86,11 +87,8 @@ export interface ScreencastOptions<Action extends string, Pointer, Out> {
     readonly onUnsupported: () => void;
     // The decoder's own failure, in its words.
     readonly onVideoError: (message: string) => void;
-    // A picture painted (a video frame, or a frames-path image).
+    // A picture painted.
     readonly onPicture?: () => void;
-    // Whether this route may answer with CDP's page-only frames instead of video (`ready`'s `kind`); without it every
-    // picture is video.
-    readonly frames?: boolean;
     // Whether this route may hand the picture to castd's media socket (`media=1`); without it the picture is its own.
     readonly media?: boolean;
     // The media socket dropped; the window's own socket may still be up.
@@ -112,15 +110,14 @@ export interface Screencast<Action extends string, Pointer, Out> {
     readonly video: VideoSink;
     // The media path, on a route that may take it; its picture is up while `kind` is `media`.
     readonly media: MediaPicture | undefined;
-    // Which picture this is; undefined until `ready`, or castd's `hello`.
+    // Which picture this is: castd's, or a window's own socket's, video or whole images. Undefined until `ready`, or
+    // castd's `hello`.
     readonly kind: Ref<`video` | `frames` | `media` | undefined>;
     // The picture's size in its own pixels, off `ready`; pointer coordinates are mapped onto it.
     readonly width: Ref<number>;
     readonly height: Ref<number>;
     // Display pixels per CSS pixel of the picture.
     readonly scale: Ref<number>;
-    // The current frames-path picture as an object URL; undefined on video.
-    readonly frame: Ref<string | undefined>;
     readonly picture: PaintedPicture;
     // The pointer message for this action, or undefined when there is no box, or a move comes inside the throttle of the
     // window's own socket.
@@ -134,27 +131,6 @@ export interface Screencast<Action extends string, Pointer, Out> {
     // Forgets the picture: what a switch to another browser or desktop starts from.
     readonly reset: () => void;
 }
-
-// One binary message on the window's own socket; the first byte is the daemon's own tag (screencast.ts/videocast.ts
-// share the table). Read per picture rather than behind a mode flag, which could go stale across a reconnect onto a
-// browser whose display just appeared. Answers the frames path's object URL, if the message was one. A video message
-// is a picture only once the sink decodes it (its `onPicture`): one counted on arrival cleared the pane's line about a
-// decoder that could not read it, 30 times a second.
-const legacyPicture = (video: VideoSink, pictures: FrameUrls | undefined, isVideo: () => boolean) => (data: ArrayBuffer): string | undefined => {
-    const bytes = new Uint8Array(data);
-    const tag = bytes[0];
-    const coded = videoTag(tag);
-    if (coded !== undefined) {
-        video.push(bytes.subarray(1), coded.key, coded.quiet);
-        return undefined;
-    }
-    if (tag === FRAME_WEBP && isVideo()) {
-        // The settled page, sharp; laid over the video until it moves.
-        video.still(bytes.subarray(1));
-        return undefined;
-    }
-    return pictures?.from(data);
-};
 
 // MOVE_THROTTLE_MS between pointer moves sent; a press always goes.
 const moveThrottle = () => {
@@ -179,10 +155,7 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
     const width = ref(1280);
     const height = ref(800);
     const scale = ref(1);
-    const frame = ref<string | undefined>();
     const painted = ref<Size | undefined>();
-    // Turns each frames-path picture into an object URL, releasing ones the img has moved on from.
-    const pictures = options.frames === true ? frameUrls() : undefined;
     const throttle = moveThrottle();
 
     // The socket below; declared ahead so every verb can say something on it.
@@ -217,17 +190,15 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
     // what a click's coordinates mean. The codec is read out of the stream by the daemon rather than assumed.
     const onReady = (message: ScreencastMessage): void => {
         media?.ready();
-        kind.value = options.frames === true && message.kind !== `video` ? `frames` : `video`;
+        kind.value = message.kind === `frames` ? `frames` : `video`;
         width.value = message.width ?? width.value;
         height.value = message.height ?? height.value;
         scale.value = message.scale !== undefined && message.scale > 0 ? message.scale : 1;
-        if (kind.value === `video`) {
-            if (!canDecodeVideo()) {
-                options.onUnsupported();
-                return;
-            }
-            video.configure(message.codec ?? ``);
+        if (kind.value === `video` && !canDecodeVideo()) {
+            options.onUnsupported();
+            return;
         }
+        video.configure(kind.value === `video` ? (message.codec ?? ``) : undefined);
         options.onReady?.(message);
         sizes.ask();
     };
@@ -248,12 +219,9 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
         }
     };
 
-    const legacy = legacyPicture(video, pictures, () => kind.value === `video`);
     const takePicture = (data: ArrayBuffer): void => {
-        const picture = options.detached?.() === true ? undefined : legacy(data);
-        if (picture !== undefined) {
-            frame.value = picture;
-            options.onPicture?.();
+        if (options.detached?.() !== true) {
+            video.take(data);
         }
     };
 
@@ -284,8 +252,7 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
 
     onScopeDispose(() => {
         sizes.dispose();
-        // An unreleased object URL holds its blob for the life of the document; a decoder holds buffers of its own.
-        pictures?.release();
+        // A decoder holds buffers of its own.
         video.close();
         media?.dispose();
     });
@@ -298,7 +265,6 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
         width,
         height,
         scale,
-        frame,
         picture: {
             painted: computed(() => (kind.value === `media` ? media?.picture.painted.value : painted.value)),
             edgeColour: () => (kind.value === `media` ? media?.picture.edgeColour() : video.edgeColour()),
@@ -320,7 +286,6 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
         reset: () => {
             sizes.dispose();
             sizes.forget();
-            frame.value = undefined;
             painted.value = undefined;
             // A decoder holds state for the stream it was built for; the next `ready` builds a new one.
             video.close();

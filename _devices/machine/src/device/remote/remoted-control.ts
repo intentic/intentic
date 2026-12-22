@@ -8,7 +8,7 @@ import { readTextIfExists } from "@intentic/base/fs";
 import { isProcessAlive } from "@intentic/local-agent";
 import { z } from "zod";
 import { baseDir } from "../../config.js";
-import { lineSplitter } from "../tools/sandboxes.js";
+import { lineSplitter } from "../tools/ic-run.js";
 
 /* HOW THE AGENT FINDS AND ADOPTS A RUNNING intentic-remoted (2026-11-24; remoted's src/control.rs is the other side).
    remoted started with `--control <endpoint>` outlives the agent: an upgrade, a watchdog kill or a crash leaves people's

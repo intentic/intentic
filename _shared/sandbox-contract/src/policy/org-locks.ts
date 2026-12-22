@@ -22,6 +22,7 @@ export const ORG_SECTION_ROUTES = {
         // `privacy.learn` stays open: teaching the shield more values only ever adds protection.
         changes: [
             "settings.set",
+            "settings.patch",
             "settings.setAgentDomain",
             "privacy.setPolicy",
             "privacy.forget",
@@ -42,17 +43,17 @@ export const ORG_SECTION_ROUTES = {
     // Rejecting a proposed tool and timing a rebuild stay open: neither changes what the sandbox is made of.
     environment: {
         changes: [
-            "POST /environment/approve",
+            "environment.approve",
             // An Install press in the Apps view approves the environment change itself (native-apps).
             "nativeApps.install",
             "nativeApps.installFile",
             "nativeApps.remove",
-            "POST /environment/runtime-install",
-            "POST /environment/remove",
-            "POST /engines/channel",
-            "POST /engines/update",
-            "POST /engines/update-all",
-            "POST /engines/revert",
+            "environment.decideRuntimeInstall",
+            "environment.remove",
+            "engines.setChannel",
+            "engines.update",
+            "engines.updateAll",
+            "engines.revert",
         ],
     },
     // Secrets and connections share the Secrets page. Asking a named person to release one (`secrets.request`) stays
@@ -93,12 +94,12 @@ export const ORG_SECTION_ROUTES = {
             "extensions.devReload",
         ],
     },
-    // Leaving (`DELETE /members/self`) stays open: nobody can be held in a sandbox by a policy. Profiles and services
+    // Leaving (`members.leave`) stays open: nobody can be held in a sandbox by a policy. Profiles and services
     // decide what people and unattended work may reach, so they are Access's too (docs/architecture/access.md).
     access: {
         changes: [
-            "POST /members",
-            "DELETE /members",
+            "members.grant",
+            "members.revoke",
             "accessProfiles.save",
             "accessProfiles.remove",
             "services.save",

@@ -133,7 +133,8 @@ fn run_inner(args: Args) -> Result<Report> {
 fn run_windows(args: Args) -> Result<Report> {
     use std::time::Duration;
 
-    use super::record::EngineRecord;
+    use intentic_ic_client::engine::EngineRecord;
+
     use super::{host_disk, wsl, Kind};
     let record = EngineRecord::load()
         .filter(EngineRecord::is_ours)

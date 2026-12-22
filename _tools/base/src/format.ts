@@ -5,7 +5,7 @@ const SIZE_UNITS = ["B", "KB", "MB", "GB"];
 
 // Byte count as a short label (0 B, 1.4 MB), binary units under decimal names, like a file manager; capped at GB.
 // English and fixed, for the daemon and the CLIs: a screen with a reader's language says it with the UI kit's
-// formatBytes instead (_tools/checks/format-tiers.mjs).
+// formatBytes instead (_tools/checks/doors.rules.mjs).
 export const sizeLabel = (bytes: number): string => {
     const index = Math.min(SIZE_UNITS.length - 1, bytes === 0 ? 0 : Math.floor(Math.log(bytes) / Math.log(1024)));
     return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${SIZE_UNITS[index]}`;
@@ -35,5 +35,5 @@ export { escapeHtml } from "./text/escape.js";
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
 // A span in the fewest characters: seconds under two minutes, whole minutes above, for the daemon's watch wording. The
-// editor says the same span with the UI kit's formatElapsed, in the reader's language (_tools/checks/format-tiers.mjs).
+// editor says the same span with the UI kit's formatElapsed, in the reader's language (_tools/checks/doors.rules.mjs).
 export const briefDuration = (seconds: number): string => (seconds < 120 ? `${seconds}s` : `${Math.round(seconds / 60)}m`);

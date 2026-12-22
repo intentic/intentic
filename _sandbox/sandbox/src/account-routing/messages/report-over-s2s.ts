@@ -7,16 +7,17 @@ import type { AccountProblem } from "@intentic/sandbox-contract/schemas/issues";
 import { type S2sContactBootstrapAnswer, S2sContactBootstrapAnswerSchema, S2sGrantsSchema, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
-import { type ContactRow, vouchedSandboxOf } from "../../s2s/contacts/contacts-store.js";
+import type { ContactRow } from "../../s2s/contacts/contacts-store.js";
 import { firstSettle, watchSettles } from "../../s2s/messages/first-settle.js";
 import type { S2sFetch } from "../../s2s/messages/outbox.js";
 import type { S2s } from "../../s2s/s2s-service.js";
 import type { ReportEntry } from "../account-outbox.js";
+import { isTarget } from "../person-contact.js";
 import { fingerprintOf } from "../report-fingerprint.js";
 import type { Delivery, RouteTarget } from "../route-client.js";
 
 // A REPORT SENT AS A MESSAGE: once the platform said which sandbox claims the project (the account outbox's route, as
-// before), a target that serves its identity (speaks s2s/1) is sent the report as a `report` message over a
+// before), a target that serves its identity (speaks contacts) is sent the report as a `report` message over a
 // sandbox-scoped contact holding this sandbox's `report` grant there. With no such contact yet, the first report
 // introduces this sandbox (`POST /account/contact-bootstrap` under the report pass) and files the contact from the
 // answer. The message goes into the one outbox, and the account outbox lets its entry go. A target from before, or one
@@ -45,12 +46,6 @@ export type ReportOverS2s = (target: RouteTarget, entry: ReportSend) => Promise<
 
 /** What makes two reports one problem: the account outbox's own entry id for it. */
 const reportFoldKey = (project: string, report: AccountProblem): string => fingerprintOf(`outbox\u0000${project}`, report, "");
-
-// Whether a contact is the target the platform named: the sandbox id someone other than the contact vouched for, or the
-// address its key was confirmed at being where the platform says the target is. Never the contact's own word (its
-// document's `sandbox`, its name, the grants it says it gives), which any contact may write.
-const isTarget = (row: ContactRow, target: RouteTarget, host: string | undefined, zone: string | undefined): boolean =>
-    row.scope.kind === "sandbox" && (vouchedSandboxOf(row, zone) === target.sandboxId || (host !== undefined && row.address === host));
 
 type Answered = { readonly ok: true; readonly answer: S2sContactBootstrapAnswer } | { readonly ok: false; readonly why: string };
 
@@ -105,7 +100,7 @@ const fileIntroduced = async (deps: ReportOverS2sDeps, resolved: Extract<Resolve
 const introduce = async (deps: ReportOverS2sDeps, target: RouteTarget, host: string): Promise<ContactRow | undefined> => {
     const { core } = deps.s2s;
     const resolved = await core.deps.resolve(host);
-    // A target from before (no /s2s/identity), or one that does not answer: the account door, as always.
+    // compat(daemon<1.437.0): a target from before contacts, and until the floor one that does not answer too: the account door.
     if (!resolved.ok || resolved.document.sandbox !== target.sandboxId) {
         return undefined;
     }
@@ -152,7 +147,9 @@ export const reportOverS2s = (deps: ReportOverS2sDeps): ReportOverS2s => {
         // One introduction at a time per target, so two reports racing make one contact.
         const row = await serialize(target.sandboxId, async () => {
             const zone = deps.s2s.core.deps.zone;
-            const known = (await deps.s2s.contacts.list()).find((each) => each.state === "accepted" && each.theirGrants?.report === true && isTarget(each, target, host, zone));
+            const known = (await deps.s2s.contacts.list()).find(
+                (each) => each.state === "accepted" && each.scope.kind === "sandbox" && each.theirGrants?.report === true && isTarget(each, target, zone),
+            );
             return known ?? (host === undefined ? undefined : introduce(deps, target, host));
         });
         if (row === undefined) {

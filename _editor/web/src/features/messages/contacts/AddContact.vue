@@ -3,7 +3,6 @@ import { Avatar, Button, Row, RowGroup, RowNote, SearchBar, ui, useDevice } from
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { pairableSandboxes } from "../../../components/linkPairing";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { directoryServed } from "../../../models/messages/directory";
@@ -36,15 +35,14 @@ const emit = defineEmits<{ done: [contact: string]; cancel: [] }>();
 const t = useT();
 const { mobile } = useDevice();
 const { contacts } = useContacts();
-const { sandboxes } = useSandbox();
-const here = useSandboxScope();
+const { sandboxes, activeSandboxId } = useSandbox();
 
 const query = ref(``);
 const address = computed(() => typedAddress(query.value));
 // What the typed address already is here. One of the reader's own sandboxes is found in their list, which says whether it
 // is a contact already; any other contact is offered on its own; anything else is someone to send a request to.
 const ownAt = computed(
-    () => address.value !== undefined && pairableSandboxes(sandboxes.value, here.id.value).some((sandbox) => typedAddress(sandbox.daemonUrl) === address.value),
+    () => address.value !== undefined && pairableSandboxes(sandboxes.value, activeSandboxId.value).some((sandbox) => typedAddress(sandbox.daemonUrl) === address.value),
 );
 const known = computed(() => (address.value === undefined || ownAt.value ? undefined : contactAt(contacts.value, address.value)));
 const requestable = computed(() => address.value !== undefined && known.value === undefined && !ownAt.value);

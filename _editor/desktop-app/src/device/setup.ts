@@ -12,7 +12,6 @@ import {
     freshSetupCode,
     parkSetupForPc,
     parseCommandFailure,
-    parseStep,
     readMarker,
     restartForSetup,
     resumableSetup,
@@ -61,6 +60,7 @@ import { activeRun, eventsOf, linesOf, noneRunning, running, runOutcome, start }
 import { newSandboxHosted } from "../desktopProcesses";
 import { finishedSetup, handedToHosted, setupProcessId, setupProcessOf } from "./processes/setupProcess";
 import { sleep, within } from "@intentic/base/async";
+import type { IcEvent } from "@intentic/sandbox-run/ic-events";
 
 // A SANDBOX'S SETUP ON THIS MACHINE, handed over by a page (`intentic://setup`, parked for the main window, windows/links.rs
 // `park_setup`) or made here (new_sandbox.rs). It runs on arrival, out of sight: asking for it is the consent; administrator
@@ -109,7 +109,7 @@ const setupExit = ref<number | null | undefined>(undefined);
 const setupCommandFailure = ref<string | undefined>(undefined);
 /** A user-ended run is neither failure nor success; it needs its own state or it shows nothing at all. */
 export const wasStopped = computed(() => stopping.value && setupExit.value !== undefined);
-/** Unmet requirements from `intentic-requirement:` lines; cleared at the start of each attempt. */
+/** Unmet requirements the run named; cleared at the start of each attempt. */
 export const requirements = ref<Requirement[]>([]);
 // True while the previous run's list stays up during re-examination; a new requirement clears it.
 const carried = ref(false);
@@ -1000,8 +1000,8 @@ const takeMarker = (marker: RunMarker): void => {
 };
 
 // A step heard after a command said it failed: the setup went on after all, so the failure is not its last word.
-const stepHeard = (text: string): void => {
-    if (parseStep(text) !== undefined && setupCommandFailure.value !== undefined) {
+const stepHeard = (said: IcEvent | undefined): void => {
+    if (said?.event === `step` && setupCommandFailure.value !== undefined) {
         clearCommandFailureTimer();
         setupCommandFailure.value = undefined;
         setupError.value = undefined;
@@ -1021,7 +1021,7 @@ const boundaryHeard = (event: RunEvent): void => {
 };
 
 /**
- * One event of the setup's run. Its markers (`intentic-requirement:` lines) are protocol for this page, not output: they
+ * One event of the setup's run. Its markers (its requirements and how each is going) are protocol for this page, not output: they
  * are taken here and the answer is true, so the caller keeps them out of the log pane. The transcript on disk
  * (scripts.rs) still records every byte.
  */
@@ -1052,8 +1052,8 @@ export const takeSetupEvent = (event: RunEvent): boolean => {
         boundaryHeard(event);
         return false;
     }
-    stepHeard(event.text);
-    const marker = readMarker(event.text);
+    stepHeard(event.event);
+    const marker = readMarker(event.event);
     if (marker !== undefined) {
         takeMarker(marker);
     }

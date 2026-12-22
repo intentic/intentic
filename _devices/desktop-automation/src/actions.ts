@@ -24,9 +24,9 @@ export interface InputCall {
 
 // What `wait` waits when given no ms. It was also the fixed beat before every confirming screenshot, until that became
 // a wait for the screen itself (settle.ts, 2026-10-20).
-export const SETTLE_MS = 400;
+const SETTLE_MS = 400;
 // A cap on `wait`, so a mis-typed 600000 cannot hold the machine (and the call) for ten minutes.
-export const MAX_WAIT_MS = 10_000;
+const MAX_WAIT_MS = 10_000;
 
 // A cap on `scroll`, for the same reason: xdotool clicks the wheel once per notch and is stopped after 15 s, so a model's
 // 100000000 held the call that long and then failed.
@@ -80,7 +80,7 @@ export const keyboardText = (action: "type" | "key", text: string | undefined): 
 // Where a pointer action starts: the element it names, or its coordinate read through the frame.
 const target = async (pointing: Pointing, input: InputCall): Promise<Point> =>
     input.element === undefined || input.element === ""
-        ? await pointing.point(point(input.coordinate, "coordinate"), "The coordinate")
+        ? await pointing.point(point(input.coordinate, "coordinate"))
         : await pointing.element(input.element);
 
 // Everything that is not a keyboard action is pointer work. The drag target is a coordinate only: an element is
@@ -93,7 +93,7 @@ const pointer = async (screen: Desktop, input: InputCall, pointing: Pointing): P
         case "double_click":
             return await screen.doubleClick(at);
         case "left_click_drag":
-            return await screen.drag(at, await pointing.point(point(input.to, "to"), "The drag target"));
+            return await screen.drag(at, await pointing.point(point(input.to, "to")));
         case "scroll":
             return await screen.scroll(at, input.direction ?? "down", Math.min(input.amount ?? 3, MAX_SCROLL_NOTCHES));
         default: {

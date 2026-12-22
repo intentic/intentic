@@ -20,8 +20,8 @@ import { type Castd, castdOf } from "./castd.js";
    Only a shot of the viewport is castd's, and only while the page the agent drives is the tab Chromium shows: a person
    watching may have picked another tab, and the screen then shows theirs, so the shot is @playwright/mcp's, of the
    agent's own page. An element's, or a full page's (the parts scrolled out of view), is not on any screen, and stays
-   @playwright/mcp's. A window with no castd (nobody has watched it with the media path, or the sandbox has no castd)
-   answers both the old way, through its backend. */
+   @playwright/mcp's. A window whose castd is not running (nobody has watched or recorded it) answers both
+   through its backend. */
 
 // What browser_take_screenshot takes (@playwright/mcp 0.0.83 screenshot.ts), as far as this reads it.
 const ShotArgsSchema = z.looseObject({
@@ -87,7 +87,7 @@ export const captureSeams: CaptureSeams = {
     castd: castdOf,
     display: displayOf,
     page: browserAccountPage,
-    region: async (page, display) => (await readRegion(page, { width: display.width, height: display.height }))?.region,
+    region: readRegion,
     now: () => new Date(),
     write: async (file, bytes) => {
         await mkdir(dirname(file), { recursive: true });

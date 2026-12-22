@@ -47,14 +47,16 @@ import {
 } from "./contact-children.js";
 import { LINK_CONVERSATION_PREFIX } from "./link-tasks.js";
 import { answeringWire, createLinkBackoff, type LinkBackoff, nextRetry } from "./link-backoff.js";
-import { cardOrPersonDestination, type PersonRoutes, personDestination, targetFor, unreachedWords } from "./linked-destinations.js";
+import { cardOrPersonDestination, personDestination, targetFor } from "./linked-destinations.js";
+import type { ReachAsPerson } from "./person-routes.js";
 
-// THE ASKING SIDE OF A LINK: a task this sandbox's agent handed to another of the owner's sandboxes (`delegate`), kept on
+// THE ASKING SIDE OF A HANDED-OVER TASK: a task this sandbox's agent handed to another sandbox (`delegate`), kept on
 // the parent's roster as a `linked` subagent so `wait`, `send`, `answer` and `cancel` reach it the way they reach a child
 // spawned here. What differs is where it lives: its conversation, its worktree, its credentials and its landing are the
 // other sandbox's, under the terms its owner set on the link, and nothing of it ever comes back into this checkout.
 //
-// A follower long-polls the far side for each task until it settles, moving the roster record as the task moves, and its
+// compat(daemon<1.437.0): the follower (lookOnce, follow, reask), its wire and its backoff; a contact's status is pushed.
+// A follower long-polls an older far side for each task until it settles, moving the roster record as the task moves, and its
 // ending reaches the parent as a spawned child's does: a parked wait takes it, or it wakes the parent. The far side's
 // words are another sandbox's agent's, so they reach the parent as outside content.
 
@@ -68,8 +70,8 @@ const RETRY_MAX_MS = 60_000;
 const REPORT_CHARS = 4_000;
 
 export interface DelegateAsk {
-    // The link card's id: the agent's name for the other sandbox; with `via: "person"`, a sandbox's name or id that the
-    // person this conversation acts for is in (linked-destinations.ts); with `via: "contact"`, a contact's id (its tool
+    // A contact's or a link card's name: the agent's for the other sandbox; with `via: "person"`, a sandbox's name or id that
+    // the person this conversation acts for is in (linked-destinations.ts); with `via: "contact"`, a contact's id (its tool
     // server, s2s/contacts/contact-mounts.ts). Any name is first looked for among the contacts the conversation may use.
     readonly to: string;
     readonly via?: "person" | "contact" | undefined;
@@ -105,7 +107,7 @@ export interface LinkedChildrenDeps {
     // The wire, injectable so a test can stand the far sandbox in.
     readonly wire?: LinkWire;
     // Handing work on as the person a conversation acts for (person-routes.ts); absent, only link cards take tasks.
-    readonly personRoutes?: PersonRoutes;
+    readonly reachAsPerson?: ReachAsPerson;
     // Handing work to a contact as `task.*` messages (contact-children.ts, s2s/tasks/asking.ts); absent, none.
     readonly contacts?: ContactSends;
 }
@@ -161,8 +163,6 @@ const birthOf = (stored: AskedChild, status: LinkedChildBirth["status"], again: 
         sandbox: stored.sandbox,
         ...opt("sandboxId", stored.sandboxId),
         conversationId: stored.remote,
-        // The roster's `via` stays the person's alone: a contact's task says so by `contact`, which an older editor drops.
-        ...opt("via", stored.via === "person" ? ("person" as const) : undefined),
         ...opt("contact", stored.contact),
     },
     status,
@@ -279,14 +279,9 @@ const take = async (engine: Engine, child: Live, status: LinkTaskStatus): Promis
 };
 
 // One look at the far side for the follower: settled (stop following), moved (look again now), or unanswered (wait first).
-// A person route's pass the far side refused is asked for once more before the task is given up (route-client.ts).
-const lookOnce = async (engine: Engine, child: Live, signal: AbortSignal, fresh = false): Promise<"settled" | "moved" | "unanswered"> => {
-    const reached = await targetFor(engine.deps, child.stored, fresh);
-    if (!("target" in reached)) {
-        if ("retry" in reached) {
-            noteSpawnedChild(engine.deps.conversations, child.stored.id, { summary: `${reached.retry}. Asking again.` });
-            return "unanswered";
-        }
+const lookOnce = async (engine: Engine, child: Live, signal: AbortSignal): Promise<"settled" | "moved" | "unanswered"> => {
+    const reached = await targetFor(engine.deps, child.stored);
+    if ("gone" in reached) {
         await settle(engine, child, "failed", "", `${reached.gone}, so nothing more can be read of it.`);
         return "settled";
     }
@@ -297,23 +292,12 @@ const lookOnce = async (engine: Engine, child: Live, signal: AbortSignal, fresh 
     if (signal.aborted) {
         return "settled";
     }
-    if (answer.status === 401 && child.stored.via === "person" && !fresh && answer.code === "pass") {
-        return lookOnce(engine, child, signal, true);
-    }
     if (answer.status === 401 || answer.status === 403 || answer.status === 404) {
-        await forgetRefusedPairing(engine, child.stored, answer.code);
         await settle(engine, child, "failed", "", `"${child.stored.sandbox}" no longer answers for it: ${answer.message}.`);
         return "settled";
     }
     noteSpawnedChild(engine.deps.conversations, child.stored.id, { summary: `"${child.stored.sandbox}" did not answer: ${answer.message}. Asking again.` });
     return "unanswered";
-};
-
-// The far side no longer holds the person's pairing: the secret here goes too, so the next hand-over raises their card.
-const forgetRefusedPairing = async (engine: Engine, stored: StoredChild, code: string | undefined): Promise<void> => {
-    if (code === "pairing" && stored.person !== undefined && stored.sandboxId !== undefined) {
-        await engine.deps.personRoutes?.forget(stored.sandboxId, stored.person);
-    }
 };
 
 // Follows one task until it settles, the link goes, or the daemon closes. A far side that does not answer is asked
@@ -365,8 +349,8 @@ const contactEngineOf = (engine: Engine, sends: ContactSends): ContactEngine => 
 });
 
 const delegate = async (engine: Engine, parent: ChildParent, ask: DelegateAsk): Promise<ChildSpawnResult> => {
-    // A contact this conversation may use goes first (contact-children.ts), then a person route or a link card: asked for
-    // as the person, their route; otherwise an older sandbox's card by that name, else the person's route after all.
+    // A contact this conversation may use goes first (contact-children.ts); then, asked for as the person, their own
+    // contact in the sandbox they mean; otherwise an older sandbox's card by that name, else the person's after all.
     const where =
         (await contactDestination(engine.deps.contacts, engine.deps.capabilities, parent.conversationId, ask)) ??
         (await (ask.via === "person" ? personDestination : cardOrPersonDestination)(engine.deps, parent.conversationId, ask.to));
@@ -391,7 +375,10 @@ const delegate = async (engine: Engine, parent: ChildParent, ask: DelegateAsk): 
     };
     const description = ask.description ?? ask.task.split("\n")[0]?.slice(0, 120);
     if ("contact" in where) {
-        return delegateToContact(contactEngineOf(engine, where.sends), where.contact, { id, parent: parent.conversationId, asking, description }, linkedLandingWords);
+        const sends = engine.deps.contacts;
+        return sends === undefined
+            ? { ok: false, message: "This sandbox cannot hand work to a contact." }
+            : delegateToContact(contactEngineOf(engine, sends), where.contact, { id, parent: parent.conversationId, asking, description }, linkedLandingWords);
     }
     const pending: StoredChild = {
         id,
@@ -407,7 +394,6 @@ const delegate = async (engine: Engine, parent: ChildParent, ask: DelegateAsk): 
     const asked = await engine.wire.ask(where.target, asking);
     if (!asked.ok) {
         await engine.drop(id);
-        await forgetRefusedPairing(engine, pending, asked.code);
         return { ok: false, message: `"${pending.sandbox}" did not take the task: ${asked.message}.` };
     }
     const child = await adopt(engine, pending, asked.value);
@@ -417,7 +403,7 @@ const delegate = async (engine: Engine, parent: ChildParent, ask: DelegateAsk): 
     engine.deps.logger.info({ child: id, parent: parent.conversationId, link: stored.link, remote: stored.remote }, "linked task: handed over");
     const note = held
         ? `Handed to "${stored.sandbox}", where it waits for that sandbox's owner to allow it: its Messages page lists it under Older sandboxes with the Allow, and turning off "Ask me first" there lets the link's next tasks start at once.`
-        : `Handed to "${stored.sandbox}", which is working on it in its own conversation${stored.person === undefined ? "" : ` for ${stored.person}, who reads it there`}. ${linkedLandingWords(stored.sandbox)}`;
+        : `Handed to "${stored.sandbox}", which is working on it in its own conversation. ${linkedLandingWords(stored.sandbox)}`;
     return { ok: true, id, note: `${note} Supervise it with wait(target: "${id}").` };
 };
 
@@ -429,8 +415,8 @@ const SENT_NOTES = {
 
 const sendTo = async (engine: Engine, child: Live, message: string): Promise<ChildActionResult> => {
     const reached = await targetFor(engine.deps, child.stored);
-    if (!("target" in reached)) {
-        return { ok: false, message: `${unreachedWords(reached)}, so the task cannot be reached now.` };
+    if ("gone" in reached) {
+        return { ok: false, message: `${reached.gone}, so the task cannot be reached.` };
     }
     const sent = await engine.wire.message(reached.target, child.stored.remote, { message, ...opt("tainted", taintOf(child.stored.parent)) });
     if (!sent.ok) {
@@ -458,8 +444,8 @@ const answerTo = async (engine: Engine, child: Live, answers: Record<string, str
         };
     }
     const reached = await targetFor(engine.deps, child.stored);
-    if (!("target" in reached)) {
-        return { ok: false, message: `${unreachedWords(reached)}.` };
+    if ("gone" in reached) {
+        return { ok: false, message: `${reached.gone}.` };
     }
     const answered = await engine.wire.answer(reached.target, child.stored.remote, { requestId: question.requestId, answers });
     return answered.ok ? { ok: true, note: "Answered: it carries on over there with your picks." } : { ok: false, message: answered.message };
@@ -467,8 +453,8 @@ const answerTo = async (engine: Engine, child: Live, answers: Record<string, str
 
 const cancelOf = async (engine: Engine, child: Live): Promise<ChildActionResult> => {
     const reached = await targetFor(engine.deps, child.stored);
-    if (!("target" in reached)) {
-        return { ok: false, message: `${unreachedWords(reached)}.` };
+    if ("gone" in reached) {
+        return { ok: false, message: `${reached.gone}.` };
     }
     const stopped = await engine.wire.stop(reached.target, child.stored.remote);
     if (!stopped.ok) {
@@ -511,7 +497,7 @@ const reask = async (engine: Engine, pending: StoredChild & { asking: LinkTask }
         }
         if ("gone" in reached || (asked !== undefined && asked.status >= 400 && asked.status < 500)) {
             await engine.drop(pending.id);
-            engine.deps.logger.warn({ child: pending.id, why: asked?.message ?? unreachedWords(reached) }, "linked task: not taken over there after a restart");
+            engine.deps.logger.warn({ child: pending.id, why: "gone" in reached ? reached.gone : asked?.message }, "linked task: not taken over there after a restart");
             return;
         }
         retryMs = await nextRetry(engine.backoff, pending.link, { ms: retryMs, first: RETRY_FIRST_MS, max: RETRY_MAX_MS });
@@ -556,7 +542,7 @@ export const createLinkedChildren = (deps: LinkedChildrenDeps): LinkedChildren =
         return child?.stored.parent === parent.conversationId ? child : undefined;
     };
     const notMine: ChildActionResult = { ok: false, message: "No such task of this conversation. `list` shows yours." };
-    // A contact's task through the contact engine, a link's or a person route's through the follower's.
+    // A contact's task through the contact engine, a link's through the follower's.
     const contacts = (): ContactEngine | undefined => (deps.contacts === undefined ? undefined : contactEngineOf(engine, deps.contacts));
     const byWire = async (child: Live, contact: (reach: ContactEngine) => Promise<ChildActionResult>, link: () => Promise<ChildActionResult>): Promise<ChildActionResult> => {
         const reach = contacts();

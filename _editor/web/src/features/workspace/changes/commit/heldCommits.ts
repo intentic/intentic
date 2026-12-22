@@ -2,9 +2,9 @@ import type { QueuedCommit } from "@intentic/sandbox-contract/schemas/git/queued
 import { computed, type ComputedRef } from "vue";
 import { sameScope, type ViewScope } from "../../../../app/workspaceScope";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
-import { supportsRouteAt } from "../../../../client/sandbox/useDaemonRoutes";
+import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
-import { rpcKey, rpcKeyAt } from "../../../../lib/queryKeys";
+import { rpcKey } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 
 // THE QUEUED COMMIT, AS THE SANDBOX HOLDS IT (contract schemas/git/queued-commit.ts). A Commit pressed before its
@@ -13,18 +13,18 @@ import { queryClient } from "../../../../lib/queryPersistence";
 // (`intents`). This is that list and the two presses on it; queuedCommit.ts decides when the panel queues, and its
 // runner says how each one ended.
 
-/** Whether sandbox `at` (the active one, undefined) keeps a queued commit itself; otherwise this window does (queuedCommit.ts). */
+/** Whether the sandbox keeps a queued commit itself; otherwise this window does (queuedCommit.ts). */
 // compat(daemon<1.454.0): the git.queueCommit route
-export const heldCommitsOffered = (at: string | undefined): boolean => supportsRouteAt(at, `git.queueCommit`);
+export const heldCommitsOffered = (): boolean => supportsRoute(`git.queueCommit`);
 
-const heldKey = (at: string | undefined): unknown[] => (at === undefined ? rpcKey(`git.queuedCommits`) : rpcKeyAt(at, `git.queuedCommits`));
+const heldKey = (): unknown[] => rpcKey(`git.queuedCommits`);
 
-/** Every queued commit sandbox `at` holds, in every copy, with how the recent ones ended; empty where none is offered. */
-export const useHeldCommits = (at: () => string | undefined): ComputedRef<readonly QueuedCommit[]> => {
+/** Every queued commit the sandbox holds, in every copy, with how the recent ones ended; empty where none is offered. */
+export const useHeldCommits = (): ComputedRef<readonly QueuedCommit[]> => {
     const { query } = useSandboxQuery({
-        queryKey: computed(() => heldKey(at())),
-        queryFn: async () => (await sandboxRpc.git.queuedCommits({}, { context: { at: at() } })).commits,
-        enabled: computed(() => heldCommitsOffered(at())),
+        queryKey: computed(heldKey),
+        queryFn: async () => (await sandboxRpc.git.queuedCommits({})).commits,
+        enabled: computed(heldCommitsOffered),
     });
     return computed(() => query.data.value ?? []);
 };
@@ -44,14 +44,14 @@ export const waitingIn = (commits: readonly QueuedCommit[], view: ViewScope): Qu
 export const commitEnded = (commit: QueuedCommit): boolean => commit.state !== `waiting` && commit.state !== `committing`;
 
 // The list as a press left it, before the push that says so has been read back.
-const amend = (at: string | undefined, change: (commits: readonly QueuedCommit[]) => readonly QueuedCommit[]): void => {
-    queryClient.setQueryData<readonly QueuedCommit[]>(heldKey(at), (commits) => change(commits ?? []));
+const amend = (change: (commits: readonly QueuedCommit[]) => readonly QueuedCommit[]): void => {
+    queryClient.setQueryData<readonly QueuedCommit[]>(heldKey(), (commits) => change(commits ?? []));
 };
 
-/** Queues a commit of `repos` in `view` on `origin`'s message, in sandbox `at`; it replaces whatever waited in that copy. */
-export const queueHeldCommit = async (at: string | undefined, origin: string, view: ViewScope, repos: readonly string[]): Promise<void> => {
-    const queued = await sandboxRpc.git.queueCommit({ origin, repos: [...repos] }, { context: { at, gitView: view } });
-    amend(at, (commits) => [...commits.filter((commit) => commit.state === `committing` || !pressedIn(commit, view)), queued]);
+/** Queues a commit of `repos` in `view` on `origin`'s message; it replaces whatever waited in that copy. */
+export const queueHeldCommit = async (origin: string, view: ViewScope, repos: readonly string[]): Promise<void> => {
+    const queued = await sandboxRpc.git.queueCommit({ origin, repos: [...repos] }, { context: { gitView: view } });
+    amend((commits) => [...commits.filter((commit) => commit.state === `committing` || !pressedIn(commit, view)), queued]);
 };
 
 /**
@@ -59,11 +59,11 @@ export const queueHeldCommit = async (at: string | undefined, origin: string, vi
  * connection gone) is still on its list, which is read again so the panel shows what stands: "Queued" back, or the
  * commit's own ending.
  */
-export const dropHeldCommit = async (at: string | undefined, id: string): Promise<void> => {
-    amend(at, (commits) => commits.filter((commit) => commit.id !== id || commit.state === `committing`));
+export const dropHeldCommit = async (id: string): Promise<void> => {
+    amend((commits) => commits.filter((commit) => commit.id !== id || commit.state === `committing`));
     try {
-        await sandboxRpc.git.dropQueuedCommit({ id }, { context: { at } });
+        await sandboxRpc.git.dropQueuedCommit({ id });
     } catch {
-        await queryClient.invalidateQueries({ queryKey: heldKey(at) });
+        await queryClient.invalidateQueries({ queryKey: heldKey() });
     }
 };

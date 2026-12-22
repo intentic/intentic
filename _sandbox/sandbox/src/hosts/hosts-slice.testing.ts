@@ -1,8 +1,11 @@
 import { unstubbed } from "@intentic/testing";
 import type { SliceFakeContext } from "../harness/slice-fake.testing.js";
-import { pairings } from "../peers/enrollment.js";
+import { burnsAt, syncPairConsumedDocument } from "../peers/enrollment.js";
+import { filePeerStore } from "../peers/peer-store.js";
 import { redeemCodes } from "../peers/redeem-codes.js";
-import { enrolledFleet, syncPairBurns, type SyncMode } from "../peers/desktop-sync.js";
+import { syncPairings } from "./enrollment/file-access.js";
+import { HOST_PEER } from "./host-peer.js";
+import { fileGpuPause } from "./gpu/gpu-pause.js";
 import type { HostsSlice } from "./hosts-slice.js";
 import { createRunBuilds } from "./runs/run-builds.js";
 
@@ -11,15 +14,17 @@ import { createRunBuilds } from "./runs/run-builds.js";
 export const hostsSliceFake = ({ historyRoot }: SliceFakeContext) =>
     ({
         // Real pairing table so mint and redeem share one implementation, following the test's own history root.
-        syncPairings: pairings<SyncMode>(syncPairBurns(historyRoot)),
+        syncPairings: syncPairings(burnsAt(syncPairConsumedDocument, historyRoot)),
         redeemCodes: redeemCodes(),
         runBuilds: createRunBuilds(),
         // No connected device, which is what the daemon answers with no host card granted; every planned turn asks,
         // so every route running a turn needs it.
         hostReach: async () => undefined,
-        // Composed exactly as composition.ts composes it, over this harness's own history root, so a suite exercises
-        // the real reader rather than a second description of it.
-        syncFleet: () => enrolledFleet(historyRoot),
+        // The real store, over this harness's own history root, so a suite exercises the records rather than a second
+        // description of them.
+        hosts: filePeerStore(historyRoot, HOST_PEER.store),
+        // The real store too: the settings routes answer a pause, and a save resumes one.
+        gpuPause: fileGpuPause(historyRoot),
         // No device holds a socket, which a sign-in asks before offering the loopback catch (loopback-bridge.ts).
         hostHub: unstubbed<HostsSlice["hostHub"]>("hostHub", { connected: () => [] }),
         // No computer the owner was told is away, which the hosts roster asks of every card it lists.

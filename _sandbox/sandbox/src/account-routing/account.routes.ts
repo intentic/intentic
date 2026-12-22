@@ -8,6 +8,7 @@ import { defineRawRoutes } from "../http/raw-route-server.js";
 import { type AdmitRoute, routeAdmissionOf } from "./admit-route.js";
 import { createReportIntake, type Filing, fileWithInbox, OVER_DAILY, reportIntakeOf } from "./messages/report-intake.js";
 
+// compat(daemon<1.437.0): the whole door; a sandbox with contacts reports in a message (messages/report-kind.ts).
 // ACCOUNT-LEVEL REPORT ROUTING, the receiving door: another sandbox on the account reporting a problem about a project
 // this one claims. Admission is a report pass the platform signed for this sandbox (admit-route.ts): the platform read
 // the sender from its connect token, so who is reporting is the platform's word, never the body's. A pass naming a person

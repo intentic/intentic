@@ -4,8 +4,9 @@ Moves a real desktop from Node on Windows and Linux: captures the screen, moves 
 
 ```mermaid
 flowchart LR
-    machine["intentic-machine<br/>screenshot, device, apps tools"] --> desktop(["desktop()"])
-    sandbox["sandbox daemon<br/>its own virtual desktop"] --> desktop
+    machine["intentic-machine<br/>a person's computer"] --> tools["screen tools<br/>screenshot, windows, controls, pointer, clipboard"]
+    sandbox["sandbox daemon<br/>its own virtual desktop"] --> tools
+    tools --> desktop(["desktop()"])
     smoke["desktop-smoke-windows"] --> desktop
     desktop -->|"Windows screen"| launch["intentic-launch.exe<br/>shipped beside the agent"]
     desktop -->|"Windows input, windows, controls"| ps["PowerShell calling user32"]
@@ -14,8 +15,14 @@ flowchart LR
     desktop -->|"macOS; Linux elements; opt-in anywhere"| cua["cua-driver over MCP stdio"]
 ```
 
-- Runs on the user's device inside [`intentic-machine`](../machine). It knows nothing about agents or permissions;
-  the machine's device tools decide what is allowed before calling `desktop()`.
+- Runs on the user's device inside [`intentic-machine`](../machine), and in the sandbox over its own desktop. It decides
+  nothing about permissions: each says what its agent may do.
+- The tools an agent drives a screen with are here once (`screen-tools.ts`, exported as
+  `@intentic/desktop-automation/screen-tools`): the screenshot, the window list, focus, the clipboard, a window's controls,
+  and the pointer and keyboard. `screenTools(seat, gate)` takes the desktop with what has been shown of it (the seat), and
+  what is allowed (the gate): the machine's switches, its typed-text rules and the notice its person can pause from; the
+  sandbox's refusal while its owner drives. Each tool comes back as its arguments and what a call does; the surface that
+  publishes it gives the name and the description. (2026-12-21) Until then each surface had its own copy.
 - No native modules, so it works from a single-file compiled binary: every action runs an existing program
   (`run.ts`), and a missing one fails with a `DesktopError` that says what to install. The one exception is Wayland
   input on GNOME and KDE, which speaks D-Bus itself (below).
@@ -44,15 +51,15 @@ flowchart LR
   Chromium and Electron windows build their tree only once asked, so a bare first read is read again. An element is
   found again by its runtime id; `elementAct` invokes, sets, toggles, expands, collapses, selects or focuses it through
   its pattern, without the pointer, on a thread given 4 s, since an Invoke that opens a modal dialog does not return.
-- What an agent reads of a window's controls (`elements.ts`, exported as `@intentic/desktop-automation/elements`):
-  the operable ones, each with a short ref minted into an `ElementRefs` (view.ts), and one accessibility action on one
-  of them. Shared by the machine's device tools and the sandbox's desktop, each of which checks what its agent may do
-  first. A set-of-marks screenshot (`marks.ts`, `@intentic/desktop-automation/marks`) reads one window's controls,
+- What an agent reads of a window's controls (`elements.ts`): the operable ones, each with a short ref minted into an
+  `ElementRefs` (view.ts), and one accessibility action on one of them. A set-of-marks screenshot (`marks.ts`, `@intentic/desktop-automation/marks`) reads one window's controls,
   captures the frame, and draws a numbered box on each visible one with a legend of `[n] role "name" ref=…`; the boxes
   are drawn on the frame's pixels after it was cut and shrunk, by `draw.ts`: outlines and labels from a built-in 3×5
   digit font, placed so labels do not cover each other where a spot allows. Where the controls cannot be read, the
-  screenshot still comes, saying why. (2026-11-30) Exported as subpaths rather than from `index.ts`, which the
-  cua-driver refresh was rewriting at the time.
+  screenshot still comes, saying why.
+- `.desktop` files are read as a launcher reads them (`linux/desktop-entries.ts`, exported as
+  `@intentic/desktop-automation/desktop-entries`): which entries it shows, their name, and the command each starts. The
+  sandbox lists its own for the owner's screen with it, and the machine a Linux computer's installed apps.
 - `desktop({ env })` runs every program with that environment, so one process can drive a display of its own (the
   sandbox's agent desktop) without writing `DISPLAY` into its own `process.env`.
 - [cua-driver](https://github.com/trycua/cua) (cua-driver-rs) is driven over its own MCP server on stdio
@@ -185,6 +192,7 @@ flowchart LR
 - [src/index.ts](src/index.ts) — `desktop()`: picks the backend for the current platform.
 - [src/types.ts](src/types.ts) — the `Desktop` interface and the coordinate model.
 - [src/windows/input-windows.ts](src/windows/input-windows.ts) — pointer and keyboard through user32 from PowerShell.
+- [src/screen-tools.ts](src/screen-tools.ts) — the tools an agent drives a screen with, over one desktop and what is allowed on it.
 - [src/frames.ts](src/frames.ts) — screenshots as frames: fitting, ids, and mapping points back to the desktop.
 - [src/windows/native-capture.ts](src/windows/native-capture.ts) — the Windows screen, its size and monitors through `intentic-launch.exe`.
 - [src/windows/elements-windows.ts](src/windows/elements-windows.ts) — a window's controls through UI Automation.
@@ -192,5 +200,6 @@ flowchart LR
 - [src/linux/input-linux.ts](src/linux/input-linux.ts) — Linux input: xdotool on X11; the portal, wtype or ydotool on Wayland.
 - [src/linux/portal.ts](src/linux/portal.ts) — the Remote Desktop portal session: consent, restore token, its end.
 - [src/linux/screenshot-portal.ts](src/linux/screenshot-portal.ts) — a Wayland screenshot through the Screenshot portal, where no tool answers.
+- [src/linux/desktop-entries.ts](src/linux/desktop-entries.ts) — `.desktop` files as a launcher reads them.
 - [src/linux/layouts.ts](src/linux/layouts.ts) — the characters a typed text may lose to the keyboard layout, named to the agent.
 - [src/linux/dbus.ts](src/linux/dbus.ts) — the session D-Bus connection the portal session lives on.

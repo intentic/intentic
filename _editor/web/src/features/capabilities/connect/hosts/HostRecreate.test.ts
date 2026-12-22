@@ -10,14 +10,12 @@ import PrimeVue from "primevue/config";
 import { type App, computed, createApp, defineComponent, effectScope, h, nextTick, ref } from "vue";
 import { useOsPreference } from "@intentic/ui";
 import { IconStub } from "@intentic/ui/testing";
-import { activeSandboxScope, SANDBOX_SCOPE } from "../../../../client/sandbox/scope/useSandboxScope";
 import * as useDevicesOriginal from "../../../../models/sandbox/devices/useDevices";
 import { oneLiner } from "../../../../app/environments/scriptCommand";
 import { DEV_SANDBOX_IMAGE } from "@intentic/sandbox-contract/policy/overlay-lint";
 import type { RunningSandbox } from "@intentic/sandbox-contract/state/sandbox-build";
 import * as swapLandingOriginal from "./swapLanding";
 
-const reachable = ref(true);
 const fleet = ref<{ id: string; title: string; status: string }[]>([]);
 jest.doMock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet, refresh: async () => undefined }) }));
 const autoResume = ref(false);
@@ -43,7 +41,6 @@ const swapServingSandbox = jest.fn(async (_hostId: string, _slug: string, _op: s
 // The machine this page can ask directly; undefined is one it cannot reach, where the command is the way.
 const hostRunning = ref<string | undefined>(`host-1`);
 jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({ ...useDevicesOriginal, swapServingSandbox, useHostRunning: () => hostRunning }));
-const scope = { ...activeSandboxScope, id: ref(`sb1`), reachable };
 jest.doMock(`../../../../parts/sandbox/ConnectDeviceHint.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // The rebuild the sandbox holds for idle agents, and whether it can: off, as an older sandbox answers.
 const idleWait = ref<EnvironmentRebuildWait | undefined>(undefined);
@@ -52,9 +49,11 @@ const askIdle = jest.fn(async (_host: string, _hash: string): Promise<void> => u
 const cancelIdle = jest.fn(async (): Promise<void> => undefined);
 jest.doMock(`./useRebuildWhenIdle`, () => ({ useRebuildWhenIdle: () => ({ wait: idleWait, slug: ref(`work`), followWait: () => undefined, supported: waitsForAgents, ask: askIdle, cancel: cancelIdle }) }));
 
-const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
+const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
+const { signalConnection } = await import("../../../../client/sandbox/useSandbox");
+const { restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
 const { operationAt, forgetOperations } = await import("../../../../workbench/operations/operations");
-const { forgetSwapFollows } = await import("./swapFollow");
+const { forgetReturns } = await import("../../../../workbench/operations/followReturn");
 const { startIdleRebuildWatch } = await import("./idleRebuildWatch");
 const { queryClient } = await import("../../../../lib/queryPersistence");
 const { hostedBuildKey } = await import("../../../../models/sandbox/environment/hostedBuildKey");
@@ -82,7 +81,6 @@ const mount = (hash?: string, gilded = false): HTMLElement => {
     document.body.append(el);
     const action = hash === undefined ? `Update` : `Rebuild`;
     app = createApp({ render: () => h(HostRecreate, { slug: `work`, action, hash, gilded, onBack: () => (backs += 1) }) });
-    app.provide(SANDBOX_SCOPE, scope);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
@@ -113,10 +111,12 @@ const neverEnds = (): void => {
     swapServingSandbox.mockImplementationOnce(async () => await new Promise<string | undefined>(() => {}));
 };
 
+// The window's connection to the sandbox on screen, up or lost.
+const reach = (up: boolean): void => signalConnection(up ? { kind: `frame`, at: Date.now() } : { kind: `disconnect` });
 const cutover = async (flush: () => Promise<void> = settle): Promise<void> => {
-    reachable.value = false;
+    reach(false);
     await nextTick();
-    reachable.value = true;
+    reach(true);
     await flush();
 };
 
@@ -124,17 +124,21 @@ const shown = (): string => document.body.textContent ?? ``;
 
 let session: ReturnType<typeof effectScope>;
 beforeEach(() => {
+    // The sandbox on screen, whose runs the press files.
+    activeSandboxId.value = `sb1`;
+    reach(true);
     session = effectScope();
-    session.run(() => startIdleRebuildWatch(scope));
+    session.run(() => startIdleRebuildWatch());
 });
 afterEach(() => {
     session.stop();
+    activeSandboxId.value = undefined;
     jest.useRealTimers();
     app?.unmount();
     app = undefined;
     backs = 0;
     hostRunning.value = `host-1`;
-    reachable.value = true;
+    reach(true);
     fleet.value = [];
     autoResume.value = false;
     answering = checkout(1);
@@ -144,8 +148,7 @@ afterEach(() => {
     waitsForAgents.value = false;
     askIdle.mockClear();
     cancelIdle.mockClear();
-    forgetRestarts();
-    forgetSwapFollows();
+    forgetReturns();
     forgetOperations();
     document.body.innerHTML = ``;
 });
@@ -156,7 +159,7 @@ it(`waits out the cutover as the restart it is, and steps aside once the sandbox
     expect(shown()).toContain(`Restarting onto the update. This page picks it up again by itself once it's back.`);
     expect(shown()).not.toContain(`Lost contact`);
     // Every other surface reads the silence by this until the sandbox answers again.
-    expect(restartExpected(`sb1`)?.untilAnswered).toBe(true);
+    expect(restartExpected(`sb1`)?.id).toMatch(/\/swap$/);
 
     swappedOnto();
     await cutover();
@@ -258,7 +261,7 @@ it(`stops waiting with words to refresh when the sandbox went quiet and never ca
     jest.useFakeTimers();
     neverEnds();
     await press({ flush: settleFaked, hash: `approved` });
-    reachable.value = false;
+    reach(false);
     await nextTick();
     await advanceTimersByTimeAsync(3 * 60_000);
     await nextTick();
@@ -359,7 +362,7 @@ it(`asks the sandbox to pick the stopped agents up again once it is back, unless
     document.body.innerHTML = ``;
     swapServingSandbox.mockClear();
     // The first swap is still waiting for the sandbox to come back, and holds every button on it until it does.
-    forgetSwapFollows();
+    forgetReturns();
     forgetOperations();
 
     await press({
@@ -427,7 +430,7 @@ it(`watches a rebuild the sandbox started by itself land, as it does one pressed
     mount(`approved`);
     await nextTick();
     expect(shown()).toContain(`Rebuilding now that no agent is working.`);
-    expect(restartExpected(`sb1`)?.untilAnswered).toBe(true);
+    expect(restartExpected(`sb1`)?.id).toMatch(/\/swap$/);
 
     swappedOnto(`approved`);
     await cutover();
@@ -468,10 +471,10 @@ it(`stops watching a rebuild the sandbox started once it fails without the sandb
     idleWait.value = { host: `host-1`, hash: `approved`, requestedAt: 1, phase: `rebuilding`, waitingOn: [] };
     mount(`approved`);
     await nextTick();
-    expect(restartExpected(`sb1`)?.untilAnswered).toBe(true);
+    expect(restartExpected(`sb1`)?.id).toMatch(/\/swap$/);
 
     idleWait.value = { host: `host-1`, hash: `approved`, requestedAt: 1, phase: `failed`, waitingOn: [], message: `Manage sandboxes is off on rog.` };
-    await nextTick();
+    await settle();
     expect(restartExpected(`sb1`)).toBeUndefined();
     expect(shown()).not.toContain(`Rebuilding now that no agent is working.`);
 });
@@ -484,7 +487,7 @@ it(`keeps the restart named when the page is left mid-swap, and ends it once the
     app?.unmount();
     app = undefined;
     await settle();
-    expect(restartExpected(`sb1`)?.id).toBe(`recreate`);
+    expect(restartExpected(`sb1`)?.id).toBe(`sandbox/work/swap`);
 
     swappedOnto();
     await cutover();

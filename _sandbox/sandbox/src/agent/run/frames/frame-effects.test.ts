@@ -121,9 +121,9 @@ describe("the turn's rows", () => {
         ]);
     });
 
-    test("of a turn with no conversation name none, and a refused append is logged, not thrown", async () => {
+    test("a refused append is logged, not thrown", async () => {
         const { deps, lines } = recorded({ activity: { append: rejecting, list: async () => [] } });
-        turnActivity(deps, { input: { prompt: "p" }, provider: "codex", turnId: "t-2", attribution: {}, sessionId: () => undefined })({
+        turnActivity(deps, { input: { prompt: "p", conversationId: "effects-refused" }, provider: "codex", turnId: "t-2", attribution: {}, sessionId: () => undefined })({
             type: "turn.started",
         });
         await waitFor(() => expect(warnings(lines)).toStrictEqual(["activity: turn event append failed"]), SETTLES);

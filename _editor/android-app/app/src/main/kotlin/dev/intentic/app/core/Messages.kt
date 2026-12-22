@@ -1949,7 +1949,7 @@ sealed class Request {
 	@SerialName("Seal")
 	object Seal: Request()
 	/// Debug builds and the bench only: holds `agent`'s conversation as the spike's fixture (`json`, the contents of
-	/// `_editor/android-native/fixture/soft-deletes.json`) inflated to `rows` rows, with no sandbox. When `stream_ms`
+	/// `_editor/mobile-core/fixtures/soft-deletes.json`) inflated to `rows` rows, with no sandbox. When `stream_ms`
 	/// is above 0, the fixture's turn then streams in for that long, starting `stream_delay_ms` later, as live rows.
 	@Serializable
 	@SerialName("OpenFixture")

@@ -1,7 +1,6 @@
 import { plugin } from "bun";
 import { registerCatalog } from "@intentic/ui/i18n";
 import { appCatalog } from "./src/app/i18n";
-import { sourceAliases } from "./source-aliases.js";
 
 // Preloaded before every suite in this package, after @intentic/testing/dom (bunfig.toml lists that first: the
 // catalog import above loads vue, whose runtime-dom binds `document` as its CJS graph links, before this file's body):
@@ -65,11 +64,6 @@ window.env ??= {
     afterSignOut: ``,
 };
 
-// Source-first aliases shared with vite.config.ts, so app and test resolution cannot fork: a subpath alias wins over
-// its own barrel, and a bare key also covers `<key>/…` as Vite's string aliases do.
-const aliases = Object.entries(sourceAliases());
-const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|vue)$/u;
-
 // Vite-only import forms: a `?worker` import yields a Worker constructor, a stylesheet yields nothing a test can read, and
 // main.ts's dev stylesheet module (vite.shared.ts) installs nothing, as in a production build.
 const WORKER_STUB = `export default class WorkerStub { postMessage() {} terminate() {} addEventListener() {} removeEventListener() {} }`;
@@ -78,13 +72,6 @@ const DEV_STYLES_STUB = `export const installDevStyles = () => {};`;
 plugin({
     name: `web-test-resolution`,
     setup(build) {
-        build.onResolve({ filter: /^@intentic\// }, ({ path }) => {
-            // `<key>/…` only below a folder: a barrel file has no subpaths, so `…/ingress/share-schemas` is left to the
-            // next resolver (share-viewer's own alias) rather than read as `ingress/index.ts/share-schemas`, which Bun
-            // 1.5 asks this plugin about first.
-            const hit = aliases.find(([key, target]) => path === key || (path.startsWith(`${key}/`) && !SOURCE_FILE.test(target)));
-            return hit === undefined ? undefined : { path: hit[1] + path.slice(hit[0].length) };
-        });
         build.onResolve({ filter: /\?worker$/ }, ({ path }) => ({ path, namespace: `worker-stub` }));
         build.onLoad({ filter: /.*/, namespace: `worker-stub` }, () => ({ contents: WORKER_STUB, loader: `js` }));
         // Bun reads `virtual:` as the module's namespace, not part of its path.

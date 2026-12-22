@@ -6,6 +6,7 @@ import { noticeFrom } from "@intentic/ui/async";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { bundleDownloadUrl, useBundleExports } from "./useBundleExports";
 import ExportBundleDialog from "./ExportBundleDialog.vue";
@@ -48,7 +49,7 @@ const host = computed(() => workspace.value?.hosts[0]);
 const loadWorkspace = async (): Promise<void> => {
     workspaceError.value = undefined;
     try {
-        workspace.value = await sandboxRaw(`GET /definition/workspace`);
+        workspace.value = await sandboxRpc.definition.workspace();
     } catch (error) {
         workspaceError.value = noticeFrom(error, t(`sandbox.moveOutPanel.couldntReadWorkspaceRepo`));
     }
@@ -89,7 +90,7 @@ const publish = async (): Promise<void> => {
         what: t(`sandbox.moveOutPanel.publishingWorkspace`),
         failed: t(`sandbox.moveOutPanel.couldntPublishWorkspace`),
         task: async () => {
-            const result = await sandboxRaw(`POST /definition/workspace/publish`, { input: {} });
+            const result = await sandboxRpc.definition.publishWorkspace({});
             return { remote: result.remote, branch: result.branch, hosts };
         },
     });
@@ -111,7 +112,7 @@ const downloadDefinition = async (): Promise<void> => {
         failed: t(`sandbox.moveOutPanel.couldntDeriveDefinition`),
         quiet: true,
         task: async () => {
-            const answer = await sandboxRaw(`GET /definition`);
+            const answer = await sandboxRpc.definition.view();
             const url = URL.createObjectURL(new Blob([answer.toml], { type: `application/toml` }));
             const anchor = document.createElement(`a`);
             anchor.href = url;

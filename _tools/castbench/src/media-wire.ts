@@ -1,7 +1,7 @@
 import { MEDIA_FLAGS, MEDIA_HEADER_LEN, MEDIA_KINDS } from "@intentic/sandbox-contract/browser-wire";
 
 // The fixed header of a binary message on a media socket, as browser-wire's MEDIA_HEADER_LEN states it, read and
-// written here for the castd adapter, the decoder page and the stub castd alike. Big-endian throughout.
+// written here for the decoder page and its tests. Big-endian throughout.
 
 export interface MediaHeader {
     readonly kind: number;

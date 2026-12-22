@@ -209,7 +209,7 @@ describe(`which setup a job runs on`, () => {
         const settings = { modelSetups: [{ id: `setup-1`, name: `Later` }], roleSetups: { "pipeline-fix": `setup-1` } };
         expect(ladderIsEmpty(roleLadder(settings, `pipeline-fix`))).toBe(true);
     });
-    // What an extension's backend asks before it starts its own job unasked (state/fixes/auto-fix.ts).
+    // What the daemon asks before it starts an extension's job unasked (its extensions/problems/unasked-rule.ts).
     test(`the served jobs say which setup each is on now, and nothing for one on none`, () => {
         const served = [
             { id: `forge-fix`, label: `Issue fixes`, blurb: `Fix with agent on an issue.`, kind: `run` as const, icon: `wrench`, setup: `high` as const, enabled: true },

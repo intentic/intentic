@@ -10,8 +10,6 @@ jest.doMock("../cast/display.js", () => ({
     releaseDisplay: (key: string) => {
         released.push(key);
     },
-    DISPLAY_WIDTH: 1280,
-    DISPLAY_HEIGHT: 880,
 }));
 
 const { closeBrowserSession, openBrowserSession } = await import("./browser-sessions.js");

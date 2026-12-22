@@ -1,5 +1,6 @@
 import type { ViewBadge } from "@intentic/extension-api";
 import { awaitsOwner } from "@intentic/sandbox-contract/schemas/automations";
+import { isOpenNeed } from "@intentic/sandbox-contract/schemas/needs";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -8,7 +9,7 @@ import { useAccessRequests } from "../../client/sandbox/access/accessRequest";
 import { useTier } from "../../client/sandbox/useTier";
 import { awaitingUser } from "../../models/agent-status/agentStatus-standing";
 import { agentDisplayTitle } from "../../models/agent-status/agentStatus-meta";
-import { heardBy, type Reader } from "../../models/agent-status/notifyAudience";
+import { heardBy, type Reader } from "@intentic/sandbox-contract/schemas/agent-people";
 import { waitKindOf } from "../../models/conversations/panel/pendingAsks";
 import { useExtensions } from "../../models/extensions/useExtensions";
 import { useAgents } from "../../models/fleet/useAgents";
@@ -44,7 +45,7 @@ export function useAsks() {
     const { requests } = useAccessRequests(computed(() => tier.value === `owner`));
 
     // What waits on this reader, by the rule the Agents tile and the pushes follow: a conversation they took no part in
-    // is somebody else's to answer, unless nobody took part and they run the sandbox (notifyAudience.ts).
+    // is somebody else's to answer, unless nobody took part and they run the sandbox (agent-people.ts heardBy).
     const reader = computed<Reader>(() => ({ email: user.value?.email, operates: operates.value }));
     const conversationOf = (id: string): AskConversation | undefined => {
         const agent = agentById(id);
@@ -55,11 +56,15 @@ export function useAsks() {
         return agent === undefined || heardBy(agent, reader.value, `asks`);
     };
 
+    // A gate's card is still answerable in its chat once the turn that asked has ended, when nothing marks the chat awaiting.
+    const askedIn = computed(() => new Set(needs.asks.value.filter(isOpenNeed).map((need) => need.conversationId)));
+
     const items = computed<readonly AskItem[]>(() => [
         ...needs.open.value.filter((need) => heard(need.conversationId)).map((need) => needItem(need, conversationOf(need.conversationId))),
         // This sandbox's own turns only: another box's card opens in that box, not in this page's chat.
         ...fleet.value
-            .filter((agent) => agent.sandboxId === undefined && agent.archivedAt === undefined && (awaitingUser(agent) || agent.attention.credential))
+            .filter((agent) => agent.sandboxId === undefined && agent.archivedAt === undefined)
+            .filter((agent) => awaitingUser(agent) || agent.attention.credential || askedIn.value.has(agent.id))
             .filter((agent) => heardBy(agent, reader.value, `asks`))
             .map((agent) => chatItem({ id: agent.id, title: agentDisplayTitle(agent), since: agent.updatedAt }, waitKindOf(agent) ?? `other`)),
         ...(operates.value ? heldWakes.value.filter(awaitsOwner).map(wakeItem) : []),

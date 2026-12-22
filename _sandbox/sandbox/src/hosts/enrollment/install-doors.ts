@@ -1,0 +1,113 @@
+import { type SyncEnrollmentAnswer, SyncEnrollmentRequestSchema } from "@intentic/sandbox-contract/schemas/devices";
+import { type PeerEnrollmentRequest, PeerEnrollmentRequestSchema } from "@intentic/sandbox-contract/schemas/hosts";
+import type { Context } from "hono";
+import type { AppEnv } from "../../app-env.js";
+import { ownerDenied, unavailableIfUnreadable } from "../../auth/owner-gates.js";
+import type { Services } from "../../composition.js";
+import { opt } from "../../opt.js";
+import type { FileGrant } from "../../peers/enrollment.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+import { sshdHostKey } from "../desktop-sync-ssh.js";
+import { grantFiles, identityLearned, isValidAuthorizedKey } from "./file-access.js";
+import { revokeSuperseded } from "../host-dedupe.js";
+import { nameOf, otherSyncHolder } from "./install-records.js";
+import { syncFileProblem } from "./older-sync-file.js";
+
+/* THE TWO DOORS AN AGENT ENROLLS THROUGH, both onto its install's one record (install-records.ts), each redeemed with a one-time
+   pairing the handler checks itself. */
+
+type Files = Pick<FileGrant, "key" | "mode">;
+type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "syncPairings">;
+
+// What the agent said: a body that says who it is in words this build cannot read still enrolls the key it came with, and
+// one that is not JSON at all is an agent from before the request had one.
+const saidBy = async (c: Context<AppEnv>): Promise<PeerEnrollmentRequest> => {
+    // allow(silent-catch): no body is an agent that said nothing
+    const raw: unknown = await c.req.json().catch(() => undefined);
+    return PeerEnrollmentRequestSchema.safeParse(raw).data ?? SyncEnrollmentRequestSchema.pick({ key: true }).safeParse(raw).data ?? {};
+};
+
+// Why these files are not granted, asked before any pairing is spent, so the same one can be presented again: a key sshd
+// could not read, a file this build cannot (thrown, answered 503), or a sandbox whose files another computer syncs (423).
+const refusal = async (c: Context<AppEnv>, { hosts, config }: Doors, files: Files, said: PeerEnrollmentRequest): Promise<Response | undefined> => {
+    if (!isValidAuthorizedKey(files.key)) {
+        return c.json({ error: "invalid key" }, 400);
+    }
+    const problem = await syncFileProblem(config.historyRoot);
+    if (problem !== undefined) {
+        throw problem;
+    }
+    const takeover = c.req.header("x-intentic-sync-takeover") === "1";
+    const holder = files.mode === "sync" && !takeover ? otherSyncHolder((await hosts.records()).value, { ...said, key: files.key }) : undefined;
+    return holder === undefined ? undefined : c.json({ error: "sync already active", machine: nameOf(holder) }, 423);
+};
+
+// Spends the pairing files were just granted by: only then, so a transient failure leaves it usable for a retry, and still
+// good for this key. What the agent is told beside its token: the mode the pairing gave, and the key this sandbox's sshd
+// presents, so it pins that instead of trusting the first one it is shown. An unreadable one costs the pin, never the
+// enrollment that already happened.
+const filesGranted = async (services: Doors, pair: string, files: Files): Promise<Pick<SyncEnrollmentAnswer, "mode" | "hostKey">> => {
+    await services.syncPairings.spend(pair, files);
+    publishRuntimeChange("hosts");
+    const hostKey = await sshdHostKey(services.config.historyRoot).catch((err: unknown) => {
+        services.logger.warn({ err }, "sync enrollment: the sshd host key could not be read, the machine will trust it on first use");
+        return undefined;
+    });
+    return { mode: files.mode, ...opt("hostKey", hostKey) };
+};
+
+// POST /system/hosts/enroll: one pairing, and whatever it is good for. Setup's carries both of an install's grants, a card's
+// Connect the device door alone, and Enable sync the files alone, which an agent asks for by sending its key.
+export const enrollInstall = async (c: Context<AppEnv>, services: Doors, expired: string): Promise<Response> => {
+    const { hosts, syncPairings, logger } = services;
+    const pair = c.req.header("x-intentic-pair") ?? "";
+    const { key, ...said } = await saidBy(c);
+    const mode = key === undefined ? undefined : syncPairings.modeFor(pair, key.trim());
+    const files = key === undefined || mode === undefined ? undefined : { key: key.trim(), mode };
+    const refused = files === undefined ? undefined : await refusal(c, services, files, said);
+    if (refused !== undefined) {
+        return refused;
+    }
+    // The record is written with the machine id its agent said, so it is that computer's from its first write.
+    const device = await hosts.enroll(pair, (pairing) => ({ ...identityLearned(said, pairing), ...opt("files", files) }));
+    const enrolled = device ?? (files === undefined ? undefined : await grantFiles(services, files, said));
+    if (enrolled === undefined) {
+        return c.json({ error: expired }, 401);
+    }
+    if (device !== undefined) {
+        // And the records that computer's install held before it go at once, as they do when it connects. The pairing is
+        // spent by now, so the token is answered whatever becomes of them.
+        await revokeSuperseded(services, device.id).catch((err: Error) => {
+            logger.warn({ err, id: device.id }, "hosts: enrolled a device, but what follows its enrollment failed");
+        });
+    }
+    const { files: _files, ...record }: { readonly id: string; readonly token: string; readonly files?: FileGrant | undefined } = enrolled;
+    return c.json({ ...record, ...(files === undefined ? {} : await filesGranted(services, pair, files)) });
+};
+
+// POST /system/authorized-key: how an agent released before 1.468.0 asks for this sandbox's files, by a pairing or, as a
+// fallback, the bearer of a maintainer or the owner (the operating gate, `ownerDenied`). An agent updates itself later than
+// its sandbox and has no oldest release still served, so this door stays: the same grant on the same record, no device door.
+export const enrollKey = async (c: Context<AppEnv>, services: Doors): Promise<Response> => {
+    const pair = c.req.header("x-intentic-pair");
+    const { key, ...said } = await saidBy(c);
+    const mode = pair === undefined ? undefined : services.syncPairings.modeFor(pair, key?.trim() ?? "");
+    if (mode === undefined) {
+        const denied = await ownerDenied(services, c);
+        if (denied !== undefined) {
+            return denied;
+        }
+    }
+    if (key === undefined) {
+        return c.json({ error: "invalid key" }, 400);
+    }
+    const files: Files = { key: key.trim(), mode: mode ?? "sync" };
+    return unavailableIfUnreadable(c, async () => {
+        const refused = await refusal(c, services, files, said);
+        if (refused !== undefined) {
+            return refused;
+        }
+        const { token } = await grantFiles(services, files, said);
+        return c.json({ ok: true, syncToken: token, ...(await filesGranted(services, pair ?? "", files)) } satisfies SyncEnrollmentAnswer);
+    });
+};

@@ -1,6 +1,6 @@
 import type { AcpAgentConfig, Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import type { TurnArmPlan, TurnContext } from "../../agent/providers/adapter.js";
+import type { TurnContext, TurnRefusal } from "../../agent/providers/adapter.js";
 import { routedModel } from "../../agent/providers/harness-credentials.js";
 import { profileSettings, skillIndexCut } from "../../agent/run/decide/harness-profile.js";
 import { catalogFor, turnSkillCatalog } from "../../agent/run/decide/turn-skills.js";
@@ -20,7 +20,7 @@ import { piCommandOf } from "./pi-probe.js";
 
 export type PiEndpointDeps = Pick<Services, "capabilities" | "config" | "endpointModels" | "piVersion" | "wakeLocalModel">;
 
-export type PiEndpointPlan = { readonly ok: true; readonly config: AcpAgentConfig; readonly endpoint: PiEndpointLaunch } | Extract<TurnArmPlan, { ok: false }>;
+export type PiEndpointPlan = { readonly ok: true; readonly config: AcpAgentConfig; readonly endpoint: PiEndpointLaunch } | TurnRefusal;
 
 /** Said where the image carries no Pi, or one older than the daemon's extension needs. */
 export const PI_MISSING =
@@ -31,7 +31,7 @@ export const PI_MISSING =
 // (profileRole). Pi keeps MCP tools out of a `--tools` list that names none of them, so the pattern names them all.
 export const PI_CORE_TOOLS = ["read", "bash", "edit", "write", PI_ASK_TOOL, "mcp__*"] as const;
 
-const refuse = (message: string): Extract<TurnArmPlan, { ok: false }> => ({ ok: false, message });
+const refuse = (message: string): TurnRefusal => ({ ok: false, message });
 
 // Pi holds 4,096 tokens of the window back from every reply as a margin for a miscounted prompt (pi-ai's
 // clampMaxTokensToContext), so on a 4,096-token window it asks for one token and gets one: the one real turn against

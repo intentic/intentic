@@ -1,26 +1,31 @@
 import { errorMessage } from "@intentic/base/errors";
-import type { ActivityRow, Disposable } from "@intentic/extension-api";
+import type { ActivityRow, Disposable, ProblemDesk } from "@intentic/extension-api";
 import type { CiMainLine, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { FixJob } from "./ci-fix.js";
 import type { PipelinesDaemon } from "./daemon.js";
 import type { Logger, LogFields } from "./log.js";
 import type { RepairStore } from "./repair-store.js";
 
 /* WHAT MAIN'S FIX AGENT WORKS WITH (2026-11-26), in place of the daemon's services it had until it moved here: the daemon's
-   doors (daemon.ts), its own record (repair-store.ts), the log and the activity feed, the owner's switches, the runs the
-   CI feed told of, work held while a run's failures wait to be handed over, and where failed jobs' logs are kept. */
+   doors (daemon.ts), the sandbox's agents on problems (`api.problems`), its own record (repair-store.ts), the log and the
+   activity feed, the owner's switches, the runs the CI feed told of, work held while a run's failures wait to be handed
+   over, and where failed jobs' logs are kept. */
 
 // A repository wired to CI, as the core names it with its main line (GET /ci/main-lines).
 export type CiProject = CiMainLine;
 
 export interface Repair {
     readonly daemon: PipelinesDaemon;
+    // Where a failure gets its agent, by the job it runs as (ci-fix.ts); the fix job's is also where the sandbox hears
+    // that the branches owed one moved.
+    readonly desks: Readonly<Record<FixJob, Pick<ProblemDesk, "start" | "owedChanged">>>;
     readonly store: RepairStore;
     readonly logger: Logger;
     // A row in the sandbox's activity feed (`ci.repair_started`, …), which the SDLC scoreboard counts.
     readonly activity: (row: ActivityRow) => Promise<void>;
     // (2026-12-21) Whether the `pipeline-repair` job is on a rung of the model ladder now (repair-switch.ts): main's
     // repair starts by itself only while it is, and on none main's failure is only reported. Until then the extension's
-    // own `autoRepair` setting. The branches' fix agent asks its own job instead (branch-fixer.ts).
+    // own `autoRepair` setting. The branches' fix agent goes by its own job, which the sandbox asks (branch-fixer.ts).
     readonly repairOnLadder: () => Promise<boolean>;
     // The extension's own `pushFixes` setting: on, main's fix agent pushes its fixes to the main line itself; off, they
     // wait on its branch for the owner to land, commit and push.

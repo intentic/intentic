@@ -59,6 +59,8 @@ export interface SubagentRecord {
     lastTool: string | undefined;
     summary: string | undefined;
     error: string | undefined;
+    // On a `paused` spawned child, the wall its turn stopped at; `error` also says when the sandbox runs it again.
+    wall?: string | undefined;
     // Stamped once, when the child ends; a mid-run read would call unfinished work unproven.
     verification: SubagentVerification | undefined;
     // Live reference, not a snapshot: subagentsDir fills in after the record opens.
@@ -798,8 +800,9 @@ export const noteSpawnedChild = (
         readonly status?: "pending" | "running" | "blocked" | "paused";
         // On `blocked`, `pending` or `paused`, what it waits on; unset source so the real report replaces it later.
         readonly summary?: string;
-        // On `paused`, the wall its turn stopped at.
+        // On `paused`, what its parent reads of it, and the wall its turn stopped at alone.
         readonly error?: string;
+        readonly wall?: string;
         readonly lastTool?: string;
         readonly toolUses?: number;
         readonly tokens?: number;

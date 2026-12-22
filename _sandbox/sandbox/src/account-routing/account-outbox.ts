@@ -16,17 +16,17 @@ import { defineDocument } from "../store/evolution/documents.js";
 import { defineStep } from "../store/evolution/state-steps.js";
 import { openDirectory } from "../store/open-document.js";
 import { fingerprintOf } from "./report-fingerprint.js";
+import { queuedDropAsMessage } from "./messages/drop-as-message.js";
 import { type ReportOverS2s, reportOverS2s } from "./messages/report-over-s2s.js";
 
 export type { Delivery } from "./route-client.js";
 
-// ACCOUNT-LEVEL ROUTING, the sending half's outbox: what this sandbox hands another one of the account (a report about a
-// project that sandbox claims, a drop into a person's inbox there) waits here until it lands. The platform is asked where
-// it goes (account-routing/route-client.ts, a directory and a notary, never a mailbox); it then goes straight to that
-// sandbox's daemon under the pass the platform signed. Sandboxes sleep and go offline, so what cannot be delivered now
-// waits, one file per entry: a repeated report folds into a count rather than another file, and each is retried with a
-// growing wait until it lands or a week has passed. A report to a sandbox that speaks s2s/1 goes on as a message
-// (messages/report-over-s2s.ts), and the messages outbox keeps it from there.
+// ACCOUNT-LEVEL ROUTING, the sending half's outbox: a report about a project another sandbox of the account claims waits
+// here until the platform has said where it goes (account-routing/route-client.ts, a directory and a notary, never a
+// mailbox) and that sandbox has it. Until the platform answers there is no contact to queue it for, which is why the
+// messages outbox alone cannot hold it: one file per report, a repeated one folding into a count rather than another file,
+// each retried with a growing wait until it lands or a week has passed. A report to a sandbox that is a contact, or can be
+// introduced as one, goes on as a message (messages/report-over-s2s.ts), and the messages outbox keeps it from there.
 //
 // On the history volume since 2026-11-24, out of every turn's reach. In the workspace (`.intentic/records/outbox/`) an
 // agent could rewrite a queued entry before it drained, and the drain sent whatever the file said under this sandbox's
@@ -47,16 +47,16 @@ const CommonSchema = z.object({
 
 // A problem for whichever sandbox claims `project`, filed into its issues inbox.
 const ReportEntrySchema = CommonSchema.extend({ kind: z.literal("report"), project: z.string(), report: AccountProblemSchema });
-// A note and files into the person's inbox at `target` (a sandbox's name or id, as the sender named it). The files wait
-// in `staged`, a directory under <history>/account-outbox-staged/ (stagedDirOf), removed with the entry. Delivered by the
-// `drop` deliverer the inbox side registers; until one is, a drop waits.
+// A person's note and files for `target` (a sandbox's name or id, as the sender named it), queued by a build from before
+// 2026-12-21; nothing files one any more (a drop is a message, messages/drop-as-message.ts), and what still waits goes as
+// one. The files wait in `staged`, a directory under <history>/account-outbox-staged/ (stagedDirOf), removed with the entry.
 const DropEntrySchema = CommonSchema.extend({
     kind: z.literal("drop"),
     target: z.string(),
     person: z.string(),
     note: z.string().optional(),
     staged: z.string().optional(),
-    // The conversation of the person's there to queue its note into, besides the inbox (a conversation id there).
+    // The conversation of the person's there to queue its note into (a conversation id there).
     wake: z.string().optional(),
 });
 
@@ -73,11 +73,9 @@ export const accountOutboxDocument = defineDocument({
 export type OutboxEntry = z.infer<typeof accountOutboxDocument.schema>;
 export type ReportEntry = Extract<OutboxEntry, { kind: "report" }>;
 export type DropEntry = Extract<OutboxEntry, { kind: "drop" }>;
-// What a sender hands the outbox: the entry without its bookkeeping, which the outbox keeps.
-export type DropDraft = Omit<DropEntry, "times" | "firstAt" | "attempts" | "nextAt" | "lastError">;
 
 /** Where a drop's files wait until it lands, by the name its entry's `staged` holds. */
-export const stagedDirOf = (historyRoot: string, staged: string): string => join(historyRoot, "account-outbox-staged", staged);
+const stagedDirOf = (historyRoot: string, staged: string): string => join(historyRoot, "account-outbox-staged", staged);
 
 // How long a send waits for its sandbox to come back before it is let go.
 export const OUTBOX_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -99,10 +97,10 @@ type Tried =
     | { readonly kind: "unresolved"; readonly reason: string }
     | { readonly kind: "tried"; readonly target: RouteTarget; readonly delivery: Delivery };
 
-// One try at the far side for each kind of entry: the hook a kind's sender registers. A drop with no deliverer waits.
+// One try at the far side for each kind of entry.
 export interface OutboxDeliverers {
     readonly report: (target: RouteTarget, body: AccountReport, entry: ReportEntry) => Promise<Delivery>;
-    readonly drop?: (target: RouteTarget, entry: DropEntry, id: string) => Promise<Delivery>;
+    readonly drop: (target: RouteTarget, entry: DropEntry) => Promise<Delivery>;
 }
 
 export interface OutboxDeps {
@@ -117,17 +115,13 @@ export interface OutboxDeps {
 
 const AnswerSchema = z.object({ id: z.string().optional(), error: z.string().optional(), code: z.string().optional() });
 
-/** One POST to a receiving daemon's door through the edge; a redirect is refused, so a pass never travels anywhere else. */
-export const postToDoor = async <Body extends object>(
-    target: RouteTarget,
-    path: string,
-    body: Body,
-    headers: Readonly<Record<string, string>> = {},
-): Promise<Delivery> => {
+// compat(daemon<1.437.0): a report to a sandbox from before contacts, at its account door through the edge. A redirect is
+// refused, so the pass never travels anywhere else.
+const postReport = async (target: RouteTarget, body: AccountReport): Promise<Delivery> => {
     try {
-        const response = await fetch(new URL(path, target.address), {
+        const response = await fetch(new URL(rawRouteUrl("POST /account/report"), target.address), {
             method: "POST",
-            headers: { "content-type": "application/json", [SANDBOX_PASS_HEADER]: target.pass, ...headers },
+            headers: { "content-type": "application/json", [SANDBOX_PASS_HEADER]: target.pass },
             body: JSON.stringify(body),
             redirect: "error",
             signal: AbortSignal.timeout(DELIVER_MS),
@@ -144,11 +138,12 @@ export const postToDoor = async <Body extends object>(
     }
 };
 
-// A report goes as a message where the target speaks s2s/1 (messages/report-over-s2s.ts), and to its account door otherwise.
+// A report goes as a message where the target is a contact or takes the introduction (messages/report-over-s2s.ts), and to
+// its account door otherwise.
 export const reportDeliveryOf =
     (overS2s: ReportOverS2s | undefined): OutboxDeliverers["report"] =>
     async (target, body, entry) =>
-        (await overS2s?.(target, entry)) ?? postToDoor(target, rawRouteUrl("POST /account/report"), body);
+        (await overS2s?.(target, entry)) ?? postReport(target, body);
 
 // Whether a try that did not land is worth another later, or the far side refused this entry for good.
 const retryable = (delivery: Delivery): boolean =>
@@ -183,14 +178,11 @@ const reportBody = (entry: ReportEntry): AccountReport => {
 };
 
 // One try through the route client, which asks for a fresh pass once when the far side refuses the one it got.
-const attempt = async (deps: Pick<OutboxDeps, "route" | "deliver">, id: string, entry: OutboxEntry): Promise<Tried> => {
-    const drop = deps.deliver.drop;
-    const send =
-        entry.kind === "report" ? (target: RouteTarget) => deps.deliver.report(target, reportBody(entry), entry) : drop && ((target: RouteTarget) => drop(target, entry, id));
-    if (send === undefined) {
-        return { kind: "unresolved", reason: "this build cannot deliver a drop yet" };
-    }
-    const routed = await deps.route.deliverRouted(requestOf(entry), send);
+const attempt = async (deps: Pick<OutboxDeps, "route" | "deliver">, entry: OutboxEntry): Promise<Tried> => {
+    const { report, drop } = deps.deliver;
+    const routed = await deps.route.deliverRouted(requestOf(entry), (target) =>
+        entry.kind === "report" ? report(target, reportBody(entry), entry) : drop(target, entry),
+    );
     if (!routed.routed) {
         const { status, message } = routed.answer;
         return status === 0 || status >= 500 ? { kind: "unresolved", reason: message } : { kind: "refused", reason: message };
@@ -204,7 +196,7 @@ const waitingBecause = (entry: OutboxEntry, tried: Exclude<Tried, { kind: "refus
         return entry.kind === "report" ? `the platform could not say who claims ${entry.project}: ${tried.reason}` : `the platform could not say where ${entry.target} is: ${tried.reason}`;
     }
     return tooOld(tried.delivery)
-        ? `${tried.target.name} runs a build too old to take ${entry.kind === "report" ? "reports" : "drops"}: updating that sandbox brings it`
+        ? `${tried.target.name} runs a build too old to take reports: updating that sandbox brings it`
         : `${tried.target.name}: ${tried.delivery.error ?? "did not take it"}`;
 };
 
@@ -255,7 +247,7 @@ export const createAccountOutbox = (deps: OutboxDeps) => {
     };
 
     const settle = async (id: string, entry: OutboxEntry): Promise<SendOutcome> => {
-        const tried = await attempt(deps, id, entry);
+        const tried = await attempt(deps, entry);
         if (tried.kind === "refused") {
             await remove(id, entry);
             return { state: "refused", reason: tried.reason };
@@ -307,16 +299,6 @@ export const createAccountOutbox = (deps: OutboxDeps) => {
         });
     };
 
-    // Sends a drop now, or keeps it for later, under its own id (a drop never folds into another).
-    const sendDrop = async (id: string, draft: DropDraft): Promise<SendOutcome> =>
-        serialize(id, async () => {
-            if (await full(id)) {
-                return { state: "refused", reason: FULL };
-            }
-            const at = now();
-            return settle(id, { ...draft, times: 1, firstAt: at, attempts: 0, nextAt: at });
-        });
-
     // Retries what is due, and lets go of what has waited a week.
     const drain = async (): Promise<void> => {
         const { entries } = await files.list();
@@ -340,7 +322,7 @@ export const createAccountOutbox = (deps: OutboxDeps) => {
     };
 
     const nextDue = async (): Promise<number | undefined> => soonestDue((await files.list()).entries);
-    return { send, sendDrop, drain, nextDue, onQueued: queued.listen, list: async () => (await files.list()).entries };
+    return { send, drain, nextDue, onQueued: queued.listen, list: async () => (await files.list()).entries };
 };
 
 export type AccountOutbox = ReturnType<typeof createAccountOutbox>;
@@ -378,13 +360,6 @@ export const drainWhenDue = (outbox: Pick<AccountOutbox, "drain" | "nextDue" | "
     };
 };
 
-// The drop deliverer the inbox side registers, once, before the first drain; until then a drop waits in the outbox.
-// allow(module-state): one hook per daemon process, set by the module that owns drops.
-let dropDeliverer: OutboxDeliverers["drop"];
-export const registerDropDelivery = (deliver: NonNullable<OutboxDeliverers["drop"]>): void => {
-    dropDeliverer = deliver;
-};
-
 // One outbox per daemon: the `projects` routes send through it, and the boot schedulers drain it.
 // allow(module-state): one outbox per daemon's services, shared by its routes and its drain.
 const outboxes = new WeakMap<Services, AccountOutbox>();
@@ -401,7 +376,7 @@ export const accountOutboxOf = (services: Services): AccountOutbox => {
         route: routeClientOf(services),
         deliver: {
             report: reportDeliveryOf(reportOverS2s({ s2s: services.s2s, fetch: (url, init) => fetch(url, init), logger: services.logger })),
-            drop: async (target, entry, id) => (dropDeliverer === undefined ? { status: 0, error: "this build cannot deliver a drop yet" } : dropDeliverer(target, entry, id)),
+            drop: (target, entry) => queuedDropAsMessage({ s2s: services.s2s }, target, entry, entry.staged === undefined ? undefined : stagedDirOf(historyRoot, entry.staged)),
         },
         removed: async (_id, entry) => {
             if (entry.kind === "drop" && entry.staged !== undefined) {

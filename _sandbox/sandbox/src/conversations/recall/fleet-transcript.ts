@@ -1,5 +1,6 @@
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
-import { type FleetRecallDeps, present } from "./fleet-recall.js";
+import type { FleetRecallDeps } from "./fleet-recall.js";
+import { present } from "../../opt.js";
 import type { PersistedAgent } from "../registry/agents-store.js";
 import { oneLine } from "@intentic/base/one-line";
 

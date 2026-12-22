@@ -74,17 +74,18 @@ test("at boot keeps the newest key of each machine environment and drops the one
 });
 
 test("revokes through the store, asks the hub again before each one, and logs what replaced it", async () => {
-    const records = [entry("old-a", ROG), entry("old-b", ROG), entry("rog", ROG)];
-    const revoked: string[] = [];
+    // "old-a" alone held this sandbox's files, which its agent still opens by the token it has.
+    const files = { key: "ssh-ed25519 AAAArog ROG", mode: "sync" as const };
+    const stored = (id: string) => ({ ...entry(id, ROG), hash: `hash-${id}`, enrolledAt: 1 });
+    let records: Awaited<ReturnType<Services["hosts"]["records"]>>["value"] = [{ ...stored("old-a"), files }, stored("old-b"), stored("rog")];
     const logged: object[] = [];
     // `old-b` dials in between the list being read and its turn to go: it is in use, so it stays.
     let asked = 0;
     const services = {
         hosts: unstubbed<Services["hosts"]>("hosts", {
-            list: async () => records,
-            revoke: async (id) => {
-                revoked.push(id);
-                return true;
+            records: async () => ({ unreadable: false, value: records }),
+            update: async (change) => {
+                records = change(records) ?? records;
             },
         }),
         hostHub: unstubbed<Services["hostHub"]>("hostHub", {
@@ -96,6 +97,6 @@ test("revokes through the store, asks the hub again before each one, and logs wh
         logger: unstubbed<Services["logger"]>("logger", { info: (data: object) => void logged.push(data) }),
     };
     expect(await revokeSuperseded(services, "rog")).toEqual(["old-a"]);
-    expect(revoked).toEqual(["old-a"]);
+    expect(records).toEqual([stored("old-b"), { ...stored("rog"), files: { ...files, tokenDigest: "hash-old-a" } }]);
     expect(logged).toEqual([{ revoked: "old-a", card: "old-a", supersededBy: "rog", machineId: ROG, environment: "native" }]);
 });

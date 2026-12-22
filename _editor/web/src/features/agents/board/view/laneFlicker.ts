@@ -83,6 +83,7 @@ const sortFacts = (card: FleetAgent | undefined): string => {
         `unsent=${card.unsent}`,
         `open=${card.open}`,
         `by=${card.startedBy ?? `-`}`,
+        ...(card.board === undefined ? [] : [`board=${[card.board.lane, card.board.rides?.under, card.board.rides?.asks].join(`/`)}`]),
     ].join(` `);
 };
 

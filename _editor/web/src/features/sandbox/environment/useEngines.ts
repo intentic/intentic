@@ -1,13 +1,12 @@
 import { errorMessage } from "@intentic/base/errors";
 import { sandboxScopeGuard } from "@intentic/extension-api";
 import type { EngineRow, EnginesView, EngineUpdateAllResult, EngineWriteResult } from "@intentic/sandbox-contract/schemas/engines";
-import type { RawJsonInput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
 import { type NoticeModel, noticeFrom } from "@intentic/ui/async";
 import { computed } from "vue";
 import { ENGINES } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { type ProcedureInput, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { type Operations, useOperations } from "../../../workbench/operations/operations";
@@ -20,7 +19,7 @@ import { t } from "@intentic/ui/i18n";
 // EACH CHANGE IS A RUN IN THE OPERATIONS LEDGER, keyed by its engine (`environment/engines/<id>`, tagged update, revert
 // or channel), so leaving the card mid-install keeps the row held when it is opened again, a second press is refused,
 // and an install that ends unwatched leaves a receipt. "Update all" is one run (`environment/engines/all`) following the
-// daemon's own batch (POST /engines/update-all), which goes on to its end if the page closes; the daemon marks every
+// daemon's own batch (engines.updateAll), which goes on to its end if the page closes; the daemon marks every
 // engine it will reach as installing, so every window draws the whole batch.
 
 export const ENGINES_KEY = ENGINES.of();
@@ -47,14 +46,12 @@ const showView = (current: () => boolean, engines: EnginesView): void => {
     }
 };
 
-type EngineWrite = `POST /engines/channel` | `POST /engines/update` | `POST /engines/revert`;
-const write = async <Key extends EngineWrite>(key: Key, input: RawJsonInput<Key>): Promise<void> => {
+const write = async (send: () => Promise<EngineWriteResult>): Promise<void> => {
     const current = sandboxScopeGuard();
-    const answer: EngineWriteResult = await sandboxRaw(key, { input });
-    showView(current, answer.engines);
+    showView(current, (await send()).engines);
 };
 
-const channelInput = (engine: EngineRow, kind: `blessed` | `latest` | `pinned` | `image`): RawJsonInput<`POST /engines/channel`> => {
+const channelInput = (engine: EngineRow, kind: `blessed` | `latest` | `pinned` | `image`): ProcedureInput<`engines.setChannel`> => {
     // Pinning an engine with no version of its own to name pins the image's copy.
     if (kind === `pinned` && engine.running.version === undefined) {
         return { id: engine.id, kind: `image` };
@@ -67,9 +64,9 @@ type Batch = Pick<EngineUpdateAllResult, `updated` | `failed`>;
 // The daemon's batch, or on a daemon older than it, the same engines one request at a time from here.
 const updateAll = async (targets: readonly EngineRow[]): Promise<Batch> => {
     const current = sandboxScopeGuard();
-    // compat(daemon<1.454.0): POST /engines/update-all, the daemon's own batch
-    if (supportsRoute(`POST /engines/update-all`)) {
-        const answer = await sandboxRaw(`POST /engines/update-all`, {});
+    // compat(daemon<1.454.0): engines.updateAll, the daemon's own batch
+    if (supportsRoute(`engines.updateAll`)) {
+        const answer = await sandboxRpc.engines.updateAll();
         showView(current, answer.engines);
         return answer;
     }
@@ -77,7 +74,7 @@ const updateAll = async (targets: readonly EngineRow[]): Promise<Batch> => {
     const failed: Batch[`failed`][number][] = [];
     for (const engine of targets) {
         try {
-            await write(`POST /engines/update`, { id: engine.id });
+            await write(() => sandboxRpc.engines.update({ id: engine.id }));
             updated.push(engine.id);
         } catch (error) {
             failed.push({ id: engine.id, error: errorMessage(error) });
@@ -113,21 +110,21 @@ const engineActions = (ops: Operations<void, NoticeModel>) => {
                 what: t(`sandbox.enginesCard.updatingEngine`, { label: engine.label }),
                 done: t(`sandbox.useEngines.updated`, { label: engine.label }),
                 wrote: t(`sandbox.useEngines.couldNotUpdate`, { label: engine.label }),
-                task: () => write(`POST /engines/update`, { id: engine.id }),
+                task: () => write(() => sandboxRpc.engines.update({ id: engine.id })),
             }),
         revert: (engine: EngineRow): Promise<void> =>
             act(engine, `revert`, {
                 what: t(`sandbox.enginesCard.revertingEngine`, { label: engine.label }),
                 done: t(`sandbox.useEngines.reverted`, { label: engine.label }),
                 wrote: t(`sandbox.useEngines.couldNotRevert`, { label: engine.label }),
-                task: () => write(`POST /engines/revert`, { id: engine.id }),
+                task: () => write(() => sandboxRpc.engines.revert({ id: engine.id })),
             }),
         // A settings write that lands at once: the picker shows it, so no receipt.
         setChannel: (engine: EngineRow, kind: `blessed` | `latest` | `pinned` | `image`): Promise<void> =>
             act(engine, `channel`, {
                 what: t(`sandbox.useEngines.changingSource`, { label: engine.label }),
                 wrote: t(`sandbox.useEngines.couldNotChangeSource`, { label: engine.label }),
-                task: () => write(`POST /engines/channel`, channelInput(engine, kind)),
+                task: () => write(() => sandboxRpc.engines.setChannel(channelInput(engine, kind))),
             }),
     };
 };
@@ -158,7 +155,7 @@ const runUpdateAll = async (ops: Operations<void, NoticeModel>, targets: readonl
 export function useEngines() {
     const { query, loaded } = useSandboxQuery({
         queryKey: ENGINES_KEY,
-        queryFn: () => sandboxRaw(`GET /engines`),
+        queryFn: () => sandboxRpc.engines.view(),
     });
     const view = computed<EnginesView | undefined>(() => query.data.value);
     const engines = computed<readonly EngineRow[]>(() => view.value?.engines ?? []);

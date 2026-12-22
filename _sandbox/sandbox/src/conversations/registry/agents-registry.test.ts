@@ -2558,6 +2558,38 @@ describe("agents registry", () => {
         }
     });
 
+    // Where a card belongs reads the standing of what it rides under, so a parent's progress can move its children's.
+    it("says where each card belongs, and sends a child along when its parent's progress moved what it asks for", async () => {
+        const { agents: registry, conversations } = createFleet(memoryStore(), standings(), presences(), { rosterWindowMs: 20 });
+        await registry.init();
+        await beginTurn(conversations, turn(), 1_000);
+        await beginTurn(conversations, turn({ conversationId: "c2", prompt: "Port the tests", startedBy: "agent:c1" }), 1_000);
+        await beginTurn(conversations, turn({ conversationId: "c3", prompt: "Unrelated" }), 1_000);
+        conversations.send("c2", { kind: "frame", frame: { kind: "error", message: "boom" } }, 2_000);
+        await conversations.send("c2", { kind: "settle" }, 2_000).settled;
+        const boards = (agents: readonly AgentSummary[]) => Object.fromEntries(agents.map((agent) => [agent.id, agent.board]));
+        const sends: ReturnType<typeof boards>[] = [];
+        const unsubscribe = registry.subscribe((agents) => sends.push(boards(agents)), "changes");
+        // A child stopped under a parent still at work is that parent's news first.
+        expect(sends).toEqual([{ c1: { lane: "active" }, c2: { lane: "attention", rides: { under: "c1", asks: "active" } }, c3: { lane: "active" } }]);
+
+        const step = (id: string, at: number) =>
+            conversations.send("c1", { kind: "frame", frame: { kind: "tool_call", id, name: id, category: "edit", status: "in_progress" } }, at);
+        step("Read", 3_000);
+        await waitFor(() => expect(sends).toHaveLength(2));
+        // The parent moved past it, which its own progress alone says; the card beside them is not sent.
+        expect(sends.at(-1)).toEqual({ c1: { lane: "active" }, c2: { lane: "attention", rides: { under: "c1", asks: "finished" } } });
+        step("Edit", 4_000);
+        await waitFor(() => expect(sends).toHaveLength(3));
+        expect(sends.at(-1)).toEqual({ c1: { lane: "active" } });
+        // One card answered alone carries the place the listeners hold for it, and an archived one none.
+        expect((await registry.markSeen("c2", OWNER_READER, 5_000))?.board).toEqual({ lane: "attention", rides: { under: "c1", asks: "finished" } });
+        await registry.setArchived(["c2"], 6_000);
+        expect(registry.get("c2")?.board).toBeUndefined();
+        unsubscribe();
+        expect(registry.get("c1")?.board).toBeUndefined();
+    });
+
     it("subscribe delivers an immediate snapshot and change broadcasts", async () => {
         const { agents: registry, conversations } = createFleet(memoryStore(), standings(), presences());
         await registry.init();

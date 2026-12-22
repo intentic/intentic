@@ -1,6 +1,7 @@
 import type { LinkAnswerOf, LinkTarget } from "../sandboxes/link-client.js";
 import type { LinkWire } from "./linked-children.js";
 
+// compat(daemon<1.437.0): the whole file; a contact pushes its tasks' status, so nothing follows one.
 // How a follower or a re-ask waits after the far sandbox did not answer, and what cuts that wait short (2026-10-20). A
 // link is plain HTTP with no connection to watch, so the one sign the far side is back is a call on the same link being
 // answered: another task's status, a `links` hello, a message. That wakes every wait on the link at once, so a recovery

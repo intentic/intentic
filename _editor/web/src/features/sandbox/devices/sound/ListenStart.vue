@@ -8,13 +8,12 @@ import { Button, Notice, ResponsiveOverlay, ui } from "@intentic/ui";
 import { noticeOf } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { ref, useId, watch } from "vue";
-import { useAudioApi } from "../../../../models/sandbox/audio/audioApi";
+import { audioApi } from "../../../../models/sandbox/audio/audioApi";
 
 const { source, anchor } = defineProps<{ source: AudioSource; anchor: HTMLElement | undefined }>();
 const open = defineModel<boolean>({ required: true });
 
 const t = useT();
-const api = useAudioApi();
 const fieldId = useId();
 const language = ref(``);
 const starting = ref(false);
@@ -34,7 +33,7 @@ const start = async (): Promise<void> => {
     failure.value = undefined;
     const tag = language.value.trim();
     try {
-        await api.start(tag === `` ? { source: source.ref } : { source: source.ref, language: tag });
+        await audioApi.start(tag === `` ? { source: source.ref } : { source: source.ref, language: tag });
         open.value = false;
     } catch (error) {
         failure.value = errorMessage(error);

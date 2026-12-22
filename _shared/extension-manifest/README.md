@@ -41,7 +41,7 @@ flowchart LR
 - `extensionRouteReach` is the whole rule for an extension's own token: the routes every extension reaches about
   itself (`EXTENSION_OWN_ROUTES`: its settings and its event stream, the doors its other `permissions` open, since
   2026-11-26 the turn doors its tools' calls open, each judged by the daemon on its own declaration and the call's
-  ticket, and since 2026-11-28 the sandbox's identity document and the door that signs as it, which only a manifest
+  ticket, since 2026-12-21 the doors that put an agent on a problem it found, which need `POST /agent` declared, and since 2026-11-28 the sandbox's identity document and the door that signs as it, which only a manifest
   declaring `permissions.identity: ["sign"]` passes), its own listener provider's routes, and whatever
   `permissions.daemon` declares. The daemon's grant and the SDK's test fake both judge by it, and `./permissions` exports
   the rule alone, for a process that should not load the manifest schema. The daemon also refuses, whatever is declared,

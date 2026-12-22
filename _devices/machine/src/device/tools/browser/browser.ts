@@ -110,9 +110,9 @@ export const clickElement = async (web: Browser, target: string, scopes: DeviceS
 export const fillElement = async (web: Browser, target: string, text: string, submit: boolean, scopes: DeviceScopes, element?: string): Promise<string> => {
     assertScope(scopes, "control");
     requireTarget(target);
-    await web.fill(target, text, submit);
+    const note = await web.fill(target, text, submit);
     // Counted, never echoed: a filled field is as likely to hold a password as anything typed on the keyboard.
-    return await pageAfter(web, `Typed ${text.length} characters into ${named(target, element)}${submit ? " and submitted" : ""}.`);
+    return await pageAfter(web, `Typed ${text.length} characters into ${named(target, element)}${submit ? " and submitted" : ""}${note === undefined ? "" : ` (${note})`}.`);
 };
 
 export const pressKey = async (web: Browser, combo: string, scopes: DeviceScopes): Promise<string> => {

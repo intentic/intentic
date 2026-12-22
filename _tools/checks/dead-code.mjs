@@ -4,7 +4,7 @@
 // purpose for something knip cannot see says so with knip's own `/** @public */` tag on its declaration.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import { dropSharedCache, knipCacheOf } from "./lib/knip-cache.mjs";
 import { cannotMeasure, finish } from "./lib/report.mjs";
 import { ADOPTING, ratchet } from "./lib/ratchet.mjs";
@@ -80,10 +80,7 @@ for (const issue of report.issues) {
 
 const counts = (found) => new Map([...found].map(([key, lines]) => [key, lines.length]));
 const codeRun = ratchet(`dead-code`, `dead-code`, counts(code));
-// A package's dependency findings move with any file in it, not only with its manifest.
-const depsRun = ratchet(`dead-code`, `dead-code-deps`, counts(deps), {
-    touchedBy: (key, path) => dirname(key) === `.` || path.startsWith(`${dirname(key)}/`),
-});
+const depsRun = ratchet(`dead-code`, `dead-code-deps`, counts(deps));
 if (ADOPTING) {
     process.exit(0);
 }

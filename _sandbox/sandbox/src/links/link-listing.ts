@@ -5,6 +5,7 @@ import { opt } from "../opt.js";
 import type { linkHello,LinkAnswerOf } from "../sandboxes/link-client.js";
 import { isLinkCard, sandboxNameOf } from "./linked-destinations.js";
 
+// compat(daemon<1.437.0): the whole file; `contacts` lists a contact itself.
 // One link card as `links` lists it for the agent: where it goes, whether that sandbox answers right now, the terms its
 // tasks run under there, whether its owner shares its records with this sandbox (`--on <link>`, its records tools), and
 // whether this link may operate it (its run_command, read_file and write_file tools).

@@ -77,7 +77,7 @@ test("--prune deploys into the runner's temp root, builds from there, and leaves
 
     const [deploy, build, held, push] = calls();
     const tree = lastWord(deploy);
-    assert.equal(deploy, `pnpm --filter=@example/app deploy --prod ${tree}`);
+    assert.equal(deploy, `pnpm --config.inject-workspace-packages=true --filter=@example/app deploy --prod ${tree}`);
     assert.match(tree, new RegExp(`^${runnerTemp}/docker-release-api\\.[^/]+/tree$`, "u"));
     assert.equal(build, `docker build --provenance=false -f Dockerfile -t registry.example/intentic/api:t1 ${tree}`);
     assert.equal(held, "context-held ./src/x.test.ts ");

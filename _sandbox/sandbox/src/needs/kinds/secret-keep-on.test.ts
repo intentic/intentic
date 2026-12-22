@@ -4,7 +4,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { fakeDevices, fakeKeyring, SANDBOX_URL } from "../../secrets/device/keyring.testing.js";
 import { secretsSliceFake } from "../../secrets/secrets-slice.testing.js";
-import { NeedRefusal } from "../needs.js";
+import { NeedRefusal } from "../../seams/gates/need-refusal.js";
 import { keepOnDevice } from "./secret-keep-on.js";
 
 // "Keep it on my computer" from a secret need's card: the value goes sealed to that computer's keyring inbox and nothing

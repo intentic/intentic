@@ -1545,13 +1545,18 @@ fn pull_once(image: &str, log: &Log) -> Result<Streamed> {
     // Every layer line also reaches a prepare's progress marker, if one is running (sandbox/preparing.rs): the
     // background prepare has no terminal, and it is the download the update card most needs to see.
     // So does a pull ahead of the first setup, counted for its own markers (image_cache.rs `pull_ahead`).
-    let shown = if crate::ui::is_rich() {
+    // A program reading events gets each layer line as one, and docker's other lines as they are.
+    let shown = if crate::ui::is_rich() || crate::ui::events() {
         Shown::Lines {
             keep: |line| {
                 observe_pull(line);
                 !crate::ui::pull_line(line)
             },
-            show: crate::ui::note,
+            show: if crate::ui::events() {
+                crate::ui::plain
+            } else {
+                crate::ui::note
+            },
         }
     } else {
         Shown::Watched {

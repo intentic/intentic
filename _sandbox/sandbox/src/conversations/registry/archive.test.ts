@@ -36,6 +36,7 @@ import {
 } from "./archive.js";
 import { createLogger } from "../../logger.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
+import { drivenTurn } from "../../agent/subagents/child-spec.js";
 import type { ChildRecord } from "../../agent/subagents/children.js";
 import { memoryWatchJournal } from "../../store/journals/watch-journal.js";
 import { armWatcher, cancelWatchersFor, listWatchers, startWatcherRuntime } from "../../agent/verification/watchers.js";
@@ -502,7 +503,7 @@ const heldDeps = (
     const records = new Map<string, ChildRecord>(
         family?.running === undefined
             ? []
-            : [[family.child, unstubbed<ChildRecord>("child", { running: family.running, held: undefined, paused: undefined, pending: undefined })]],
+            : [[family.child, unstubbed<ChildRecord>("child", { turn: family.running ? drivenTurn(true) : undefined, startHold: undefined, messageHeld: false })]],
     );
     const deps = unstubbed<AgentArchiveDeps>("archive", {
         agents: unstubbed<AgentArchiveDeps["agents"]>("agents", {
@@ -513,6 +514,8 @@ const heldDeps = (
         conversations: unstubbed<AgentArchiveDeps["conversations"]>("conversations", {
             running: (id) => family?.turnRunning === true && id === family.child,
             state: () => undefined,
+            // The roster, asked only whether the child is paused: it has no row here.
+            holdings: () => unstubbed("holdings", { get: () => undefined }),
         }),
         agentWorktrees: unstubbed<AgentWorktrees>("worktrees", { presence: async () => "present", retire }),
         reaper: { reapConversation },

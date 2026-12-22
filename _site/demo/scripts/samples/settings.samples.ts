@@ -6,6 +6,7 @@ export const settingsSamples: GroupSamples<`settings`> = () => ({
     get: undefined,
     // The AI notice switched on with its built-in words, so the confirmation below confirms exactly those.
     set: { aiNotice: { show: true, text: `` } },
+    patch: { timezone: `` },
     gettingStarted: undefined,
     setGettingStarted: { hidden: false },
     savings: {},

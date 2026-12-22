@@ -94,7 +94,7 @@ const claim = async (args) => {
     await raise(COMMAND, { kind: "claim", project }, flags);
 };
 
-// Routing as a person into another sandbox needs that person's pairing (account-routing.md), which only their press gives:
+// Acting as a person in another sandbox needs that person's own contact there (account-routing.md), which only their press gives:
 // this raises the card asking them; the daemon names the person (the one this conversation acts for) and the target.
 const SCOPES = new Set(["drop", "read", "task"]);
 const allow = async (args) => {

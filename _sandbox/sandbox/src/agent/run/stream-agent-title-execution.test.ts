@@ -123,7 +123,7 @@ test("a spawned child's turn starts no title namer", async () => {
         borrow: issuer.borrow,
     };
     const services = routeServices({ agentExecution: execution });
-    const kid = childRecordOf({ conversationId: "lead", cwd: services.workspace.root }, { prompt: "port the parser", description: "Port the parser", provider: "claude", model: "claude-opus-5-5" }, 1);
+    const kid = childRecordOf({ prompt: "port the parser", description: "Port the parser", provider: "claude", model: "claude-opus-5-5" }, 1);
     services.conversations.holdings(CHILDREN).hold("lead", "sub-named-by-parent", kid, "sub-named-by-parent");
     fixtures.set(services, {
         title: async () => { lifecycle.push("title-start"); },

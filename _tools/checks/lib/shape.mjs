@@ -1,4 +1,4 @@
-// WHAT code-shape.mjs MEASURES AND HOW A MEASUREMENT FINDS ITS BASELINE ENTRY, with no file or process access, so the
+// WHAT code-shape.mjs MEASURES AND HOW A MEASUREMENT FINDS WHAT THE BASE COMMIT HELD, with no file or process access, so the
 // keying a refactor depends on can be pinned by a test (code-shape.test.mjs).
 //
 // A measurement is `{ path, symbol, metric, value, line }`: a file's length (`metric: "file"`, no symbol), a function's
@@ -6,7 +6,7 @@
 // what is over its cap is measured at all. A file is keyed by its path; a function by `path#symbol#metric`, with `~2`,
 // `~3` on the symbol for a second and third function of the same name in one file.
 
-/** The caps: a file and a function may be this long before the baseline has to hold them. */
+/** The caps: a file and a function may be this long before the base commit has to have held them. */
 export const CAPS = { file: 600, lines: 100 };
 
 /** The complexity metrics, as the plugin's message names them. */
@@ -65,7 +65,7 @@ export const functionAt = (functions, line, endLine) =>
     functions.filter((fn) => fn.startLine === line).toSorted((a, b) => Math.abs(a.endLine - endLine) - Math.abs(b.endLine - endLine))[0];
 
 /** A measurement's key with ordinal `ordinal` (1 is the bare name). */
-export const keyOf = ({ path, symbol, metric }, ordinal = 1) => (metric === `file` ? path : `${path}#${symbol}${ordinal > 1 ? `~${ordinal}` : ``}#${metric}`);
+const keyOf = ({ path, symbol, metric }, ordinal = 1) => (metric === `file` ? path : `${path}#${symbol}${ordinal > 1 ? `~${ordinal}` : ``}#${metric}`);
 
 /** A key's parts; `symbol` drops the ordinal, so every function of one name in one file shares it. */
 export const partsOf = (key) => {
@@ -76,9 +76,6 @@ export const partsOf = (key) => {
     const last = key.lastIndexOf(`#`);
     return { path: key.slice(0, first), symbol: key.slice(first + 1, last).replace(/~\d+$/u, ``), metric: key.slice(last + 1) };
 };
-
-/** Whether a change to `path` (a file or a directory) can move `key`. */
-export const touchedBy = (key, path) => key === path || key.startsWith(`${path}#`) || key.startsWith(`${path}/`);
 
 const groupOf = ({ path, symbol, metric }) => `${path}\0${symbol ?? ``}\0${metric}`;
 
@@ -197,18 +194,16 @@ const lendSlack = (keyed, donors, baseline, fileCap, lent) => {
 };
 
 /**
- * Every measurement under its key, and the allowance each borrows from an entry it took over (`lent`, read by
- * lib/ratchet.mjs).
+ * Every measurement under its key, and the allowance each borrows from an entry it took over (`lent`).
  *
- * `baseline` maps keys to allowances. `measuredPath(path, metric)` says whether this run measured that metric in that
+ * `baseline` maps keys to allowances, what the base commit measured, a renamed file's under its new path. `measuredPath(path, metric)` says whether this run measured that metric in that
  * file (or the file is gone), so an entry there no measurement claimed is an orphan; `metrics` lists the metrics measured at all;
  * `linesOf(path)` is a file's current length, undefined when it is gone.
  *
  * A function with no entry of its own borrows an orphan of the same metric that allows at least its score: one in the
  * same file (a rename), else one of the same name in another (a move, a `git mv`, a split). A file past its entry, or
  * over the cap with none, borrows the excess from a file entry the tree holds less than: the same file name gone (a
- * `git mv`), else one in the same directory (a split), and from nowhere else. What is lent is what tighten moves
- * (ratchet.mjs).
+ * `git mv`), else one in the same directory (a split), and from nowhere else.
  */
 export const judge = ({ items, baseline, measuredPath, metrics, linesOf, fileCap = CAPS.file }) => {
     const entries = [...baseline].map(([key, allowance]) => ({ key, allowance, ...partsOf(key) })).filter((entry) => metrics.has(entry.metric));
@@ -229,14 +224,13 @@ export const judge = ({ items, baseline, measuredPath, metrics, linesOf, fileCap
 
 const METRIC_WORDS = { lines: `lines long`, cyclomatic: `cyclomatic complexity`, cognitive: `cognitive complexity` };
 
-/** One finding, anchored `path:line` with the numbers standing alone, so the push check can match it across edits. */
+/** One measurement as a finding, against what it was allowed (0 when the base commit held nothing of it). */
 export const findingOf = (item, allowed, fileCap = CAPS.file) => {
+    const past = (cap) => (allowed === 0 ? cap : `past the ${allowed} the base commit held`);
     if (item.metric === `file`) {
-        return allowed === 0
-            ? `${item.path}:1  ${item.value} lines in a file with no baseline entry, over the cap of ${fileCap}`
-            : `${item.path}:1  ${item.value} lines, past its baseline of ${allowed}`;
+        return { path: item.path, line: 1, why: `${item.value} lines, ${past(`over the cap of ${fileCap}`)}` };
     }
     const what = item.metric === `lines` ? `${item.value} lines long` : `${METRIC_WORDS[item.metric]} ${item.value}`;
-    const cap = item.metric === `lines` ? `over the cap of ${CAPS.lines} lines with no baseline entry` : `over the plugin's cap with no baseline entry`;
-    return `${item.path}:${item.line}  \`${item.symbol}\` ${what}, ${allowed === 0 ? cap : `past its baseline of ${allowed}`}`;
+    const cap = item.metric === `lines` ? `over the cap of ${CAPS.lines} lines` : `over the plugin's cap`;
+    return { path: item.path, line: item.line, why: `\`${item.symbol}\` ${what}, ${past(cap)}` };
 };

@@ -76,7 +76,7 @@ export const homeRolloverFor = async (
     basis: { readonly contextTokens: number | undefined; readonly promptCache: RolloverBasis["promptCache"] } | undefined,
     handedOff: boolean,
 ): Promise<HomeRollover | undefined> => {
-    if (handedOff || input.conversationId === undefined) {
+    if (handedOff) {
         return undefined;
     }
     const entry = services.agents.entry(input.conversationId);

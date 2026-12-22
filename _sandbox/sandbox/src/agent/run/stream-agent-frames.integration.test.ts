@@ -12,7 +12,7 @@ import { codexConnectedProxy, recordingTurnStores, services, withTranslator } fr
 import type { ConversationEvent } from "../../conversations/actor/conversation-decide.js";
 import { notedFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { recordProviderSuccess } from "../providers/provider-health.js";
-import type { TurnInput } from "../../seams/turn-starter.js";
+import type { ConversationTurn } from "../../seams/turn-starter.js";
 import type { AgentRequest } from "../providers/agent-request.js";
 import { GUIDANCE_ON_DEMAND_REVISION } from "./decide/experiments.js";
 import { streamAgent } from "./stream-agent.js";
@@ -105,7 +105,7 @@ const armsOf = (conversationId: string) => ({
 });
 
 test("a clean turn streams every frame once, stamps the ones that name an account, and settles into every store", async () => {
-    const input: TurnInput = { prompt: "ship the parser", conversationId: "frames-clean", actor: "ada@example.com" };
+    const input: ConversationTurn = { prompt: "ship the parser", conversationId: "frames-clean", actor: "ada@example.com" };
     const {
         services: s,
         writes,
@@ -252,7 +252,7 @@ test("a clean turn streams every frame once, stamps the ones that name an accoun
 });
 
 test("a spent allowance naming its reset is held whole, filed as a limit, and re-measured", async () => {
-    const input: TurnInput = { prompt: "carry on", conversationId: "frames-limit", actor: "ada@example.com", model: "opus" };
+    const input: ConversationTurn = { prompt: "carry on", conversationId: "frames-limit", actor: "ada@example.com", model: "opus" };
     const {
         services: s,
         writes,
@@ -382,7 +382,7 @@ test("a spent allowance naming its reset is held whole, filed as a limit, and re
 });
 
 test("an outage goes out as the breaker's retry frame, and remembers the session for the resume", async () => {
-    const input: TurnInput = { prompt: "keep going", conversationId: "frames-outage" };
+    const input: ConversationTurn = { prompt: "keep going", conversationId: "frames-outage" };
     const {
         services: s,
         writes,
@@ -440,7 +440,7 @@ test("an outage goes out as the breaker's retry frame, and remembers the session
 });
 
 test("a refused credential is promised a re-mint and held for it, unless the turn is itself the re-mint", async () => {
-    const input: TurnInput = { prompt: "go", conversationId: "frames-token" };
+    const input: ConversationTurn = { prompt: "go", conversationId: "frames-token" };
     const refusal = scripted([
         { kind: "session", sessionId: "s-token" },
         { kind: "error", code: "claude-token-refused", message: "401 invalid bearer token" },
@@ -494,7 +494,7 @@ test("a refused credential is promised a re-mint and held for it, unless the tur
 
 // 2026-11-24, ferret-c2eb: the re-mint's re-run worked for 8 hours, then the sandbox's next rotation refused its token.
 test("a re-mint's own re-run refused after it ran is held for another re-mint", async () => {
-    const input: TurnInput = { prompt: "go", conversationId: "frames-token-later", resume: "auth" };
+    const input: ConversationTurn = { prompt: "go", conversationId: "frames-token-later", resume: "auth" };
     const later = scripted([
         { kind: "session", sessionId: "s-later" },
         { kind: "delta", text: "hours of work" },
@@ -590,7 +590,7 @@ test("a turn that ends unstopped leaves nothing listening on its caller's signal
 });
 
 test("a routed runtime's readings are re-measured, the cache clock dropped, and what it proved filed on its card", async () => {
-    const input: TurnInput = { prompt: "carry on", conversationId: "frames-codex", agent: "codex" };
+    const input: ConversationTurn = { prompt: "carry on", conversationId: "frames-codex", agent: "codex" };
     const codex = scripted([
         { kind: "session", sessionId: "thread-1" },
         { kind: "delta", text: "on it" },

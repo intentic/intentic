@@ -1,6 +1,7 @@
 /* Compiled everywhere, TESTED everywhere, called only by the Windows build. */
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use intentic_ic_client::Event;
 use serde::Deserialize;
 
 /* WHAT THIS PC IS, AND WHAT THAT MEANS FOR DOCKER — the facts, and the pure reading of them. */
@@ -402,7 +403,7 @@ pub fn chosen_engine(facts: &Facts) -> crate::engine::Kind {
     }
 }
 
-/// The `"admin"` and `"ours"` fields on each `intentic-requirement:` line.
+/// The `"admin"` and `"ours"` fields of each requirement told.
 pub fn requirement_admin_ours(requirement: &Requirement) -> (bool, bool) {
     let ours = matches!(requirement.id, "engine" | "engine-start" | "engine-move")
         || requirement.action.ours();
@@ -1021,25 +1022,19 @@ pub fn print_unix_prepare_summary(state: &'static str) {
         },
         met: Vec::new(),
     };
-    let line = serde_json::to_string(&summary).unwrap_or_else(|error| {
-        format!(
-            "{{\"state\":\"{state}\",\"engine\":\"native\",\"restart\":false,\"admin\":false,\"downloadBytes\":0,\"minutes\":0,\"machine\":{{\"os\":\"{}\",\"build\":0,\"memoryBytes\":null,\"freeBytes\":null,\"cpus\":null,\"virtualization\":null}},\"met\":[],\"error\":\"{error}\"}}",
-            std::env::consts::OS
-        )
-    });
-    // allow(terminal-output): a column-0 marker the desktop app and the machine agent parse.
-    println!("intentic-prepare-summary: {line}");
+    tell_prepared(&summary);
 }
 
 pub fn print_prepare_summary(facts: &Facts, unmet: &[Requirement], session_restart: bool) {
     let summary = prepare_summary(facts, unmet, session_restart);
-    let line = serde_json::to_string(&summary).unwrap_or_else(|error| {
-        format!(
-            "{{\"state\":\"needsSetup\",\"engine\":\"native\",\"restart\":false,\"admin\":false,\"downloadBytes\":0,\"minutes\":0,\"machine\":{{\"os\":\"Windows\",\"build\":0,\"memoryBytes\":null,\"freeBytes\":null,\"cpus\":null,\"virtualization\":null}},\"met\":[],\"error\":\"{error}\"}}"
-        )
-    });
-    // allow(terminal-output): a column-0 marker the desktop app and the machine agent parse.
-    println!("intentic-prepare-summary: {line}");
+    tell_prepared(&summary);
+}
+
+/// For the desktop app and the machine agent.
+fn tell_prepared(summary: &PrepareSummary) {
+    if let Ok(serde_json::Value::Object(summary)) = serde_json::to_value(summary) {
+        crate::ui::tell(&Event::Prepared { summary });
+    }
 }
 
 /* THE CHECKLIST — the same diagnosis, drawn as rows rather than as a list of problems. */

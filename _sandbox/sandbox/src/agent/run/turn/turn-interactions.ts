@@ -1,8 +1,11 @@
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { gateCardOf, needAnswerOf } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
+import { isNeedId, isOpenNeed, type Need } from "@intentic/sandbox-contract/schemas/needs";
 import type { Caller } from "../../../auth/auth.js";
 import type { Services } from "../../../composition.js";
 import { turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
+import { NeedRefusal } from "../../../seams/gates/need-refusal.js";
 import { opt } from "../../../opt.js";
 import type { Steer } from "../../../seams/turn-starter.js";
 import { resolveExistingWithin, resolveWithin } from "../../../workspace/files/workspace-files-paths.js";
@@ -24,20 +27,54 @@ export const editorContextNote = (context: EditorContext): string => {
 };
 
 // `missing` (no such card) maps to NOT_FOUND, `refused` (addressed to someone else) to FORBIDDEN with that reason.
+type Applied = "settled" | "missing" | { refused: string };
+
+/** The need a gate's ask is, read off the reply to its card (policy/guardrails/gate-card.ts); undefined for any other card's reply, and for an ask no longer open. */
+export const askOf = async (services: Pick<Services, "needs">, requestId: string): Promise<Need | undefined> => {
+    const need = isNeedId(requestId) ? await services.needs.get(requestId) : undefined;
+    return need !== undefined && isOpenNeed(need) ? need : undefined;
+};
+
+// A gate's ask answered on the card it is drawn as: how every phone, and an editor older than its need, answers one, and
+// what a card admits (guard/answerers.ts) that the needs door does not.
+const answerAsk = async (services: Pick<Services, "needs">, need: Need, reply: AgentReply, caller: Caller | undefined): Promise<Applied> => {
+    const card = gateCardOf(need);
+    const answer = card === undefined ? undefined : needAnswerOf(card, reply);
+    if (answer === undefined) {
+        return "missing";
+    }
+    try {
+        await services.needs.answer(need.id, answer, { email: caller?.email, card: true });
+        return "settled";
+    } catch (error) {
+        if (error instanceof NeedRefusal) {
+            return error.code === "forbidden" ? { refused: error.message } : "missing";
+        }
+        throw error;
+    }
+};
+
+// The conversation whose turn still shows the ask, which dismissing it ends; a turn since, that never drew it, goes on.
+const askedIn = (services: Pick<Services, "conversations">, ask: Need | undefined): string | undefined => {
+    const phase = ask === undefined ? undefined : services.conversations.state(ask.conversationId)?.phase;
+    return phase?.kind === "running" && phase.parked.some((card) => card.requestId === ask?.id) ? ask?.conversationId : undefined;
+};
+
 // `caller` is the verified identity, not the body; optional since only a credential release cares who answered.
 export const applyReply = async (
-    services: Pick<Services, "conversations" | "cards">,
+    services: Pick<Services, "conversations" | "cards" | "needs">,
     reply: AgentReply,
     caller?: Caller,
-): Promise<"settled" | "missing" | { refused: string }> => {
+): Promise<Applied> => {
+    const ask = await askOf(services, reply.requestId);
     // A dismissed question ends the turn here, not in the browser: waving away a card the agent couldn't resolve
     // without it just lets it guess. Marked synchronously before resolving so the tool's own continuation can't
     // re-publish the agent as running.
-    const dismissed = reply.kind === "question" && reply.cancelled === true ? services.cards.conversationOf(reply.requestId) : undefined;
+    const dismissed = reply.kind === "question" && reply.cancelled === true ? (askedIn(services, ask) ?? services.cards.conversationOf(reply.requestId)) : undefined;
     if (dismissed !== undefined) {
         services.conversations.send(dismissed, { kind: "stop", ending: "dismissed" });
     }
-    const outcome = services.cards.resolve(reply, caller);
+    const outcome = ask === undefined ? services.cards.resolve(reply, caller) : await answerAsk(services, ask, reply, caller);
     if (outcome !== "settled") {
         return outcome;
     }

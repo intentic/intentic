@@ -5,6 +5,12 @@ pub mod shell;
 pub mod watch;
 
 #[cfg(windows)]
+use intentic_ic_client::Event;
+#[cfg(any(windows, test))]
+use intentic_ic_client::RequirementState;
+use intentic_ic_client::SetupPhase;
+
+#[cfg(windows)]
 use crate::util::bail;
 use crate::util::Result;
 
@@ -50,18 +56,16 @@ fn announce(requirement: &plan::Requirement) {
         return;
     }
     let (admin, ours) = plan::requirement_admin_ours(requirement);
-    let line = serde_json::json!({
-        "id": requirement.id,
-        "title": requirement.title,
-        "problem": requirement.problem,
-        "remedy": requirement.remedy,
-        "action": requirement.action.id(),
-        "detail": requirement.detail,
-        "admin": admin,
-        "ours": ours,
-    });
-    // allow(terminal-output): a column-0 marker the desktop app parses (onboarding.rs, desktop.ts).
-    println!("intentic-requirement: {line}");
+    crate::ui::tell(&Event::Requirement(intentic_ic_client::Requirement {
+        id: requirement.id.to_string(),
+        title: requirement.title.to_string(),
+        problem: requirement.problem.to_string(),
+        remedy: requirement.remedy.to_string(),
+        action: requirement.action.id().to_string(),
+        detail: requirement.detail.clone(),
+        admin,
+        ours,
+    }));
 }
 
 #[cfg(windows)]
@@ -90,28 +94,25 @@ pub struct Live {
     pub percent: Option<u64>,
 }
 
-#[cfg(any(windows, test))]
-fn live_marker(id: &str, state: &str, detail: Option<&str>, live: Live) -> serde_json::Value {
-    let mut line = serde_json::json!({ "id": id, "state": state, "detail": detail });
-    if live.needs_you {
-        line["needs"] = serde_json::json!("you");
-    }
-    if let Some(percent) = live.percent {
-        line["percent"] = serde_json::json!(percent.min(100));
-    }
-    line
-}
-
 #[cfg(windows)]
 fn announce_live(id: &str, state: &str, detail: Option<&str>, live: Live) {
     if !piped() {
         return;
     }
-    // allow(terminal-output): a column-0 marker the desktop app parses (onboarding.rs, desktop.ts).
-    println!(
-        "intentic-requirement-state: {}",
-        live_marker(id, state, detail, live)
-    );
+    crate::ui::tell(&Event::RequirementState(live_state(
+        id, state, detail, live,
+    )));
+}
+
+#[cfg(any(windows, test))]
+fn live_state(id: &str, state: &str, detail: Option<&str>, live: Live) -> RequirementState {
+    RequirementState {
+        id: id.to_string(),
+        state: state.to_string(),
+        detail: detail.map(str::to_string),
+        needs: live.needs_you.then(|| "you".to_string()),
+        percent: live.percent.map(|percent| percent.min(100)),
+    }
 }
 
 /// Which requirement the fixes below are currently working on, so their progress readings can be attributed
@@ -275,7 +276,10 @@ pub fn run(args: Args) -> Result<()> {
     use crate::util::step;
     use plan::Action;
 
-    step("checking-docker", "checking this device for Docker...");
+    step(
+        SetupPhase::CheckingDocker,
+        "checking this device for Docker...",
+    );
     let mut facts = match facts::probe() {
         Ok(facts) => facts,
         Err(problem) => {
@@ -617,7 +621,7 @@ pub fn run(args: Args) -> Result<()> {
         print_summary(&facts, false);
         bail!("{}", explain(&left));
     }
-    step("checking-docker", "Docker is ready.");
+    step(SetupPhase::CheckingDocker, "Docker is ready.");
     print_summary(&facts, false);
     Ok(())
 }
@@ -655,7 +659,7 @@ fn apply(
         "engine-move" => "moving this PC's sandboxes to the intentic engine...",
         _ => "preparing Docker...",
     };
-    step("installing-docker", doing);
+    step(SetupPhase::InstallingDocker, doing);
     // The row this fix belongs to starts moving before the fix does, so the app can draw it as working
     // rather than as still-pending through however many minutes it takes.
     announce_state(requirement.id, "running", Some(doing));
@@ -895,7 +899,7 @@ fn piped_stdout() -> bool {
 
 #[cfg(not(windows))]
 pub fn run(_args: Args) -> Result<()> {
-    crate::util::step("checking-docker", "checking Docker...");
+    crate::util::step(SetupPhase::CheckingDocker, "checking Docker...");
     match crate::docker::require_daemon() {
         Ok(()) => {
             if piped_stdout() {
@@ -917,15 +921,16 @@ pub fn run(_args: Args) -> Result<()> {
 mod tests {
     /* The flow above is Windows-only; its DECISIONS are plan.rs's and are tested there against fact literals, on every runner. */
 
-    use super::{live_marker, Live};
+    use super::{live_state, Live};
 
-    /* The app's parser (desktop.ts `parseRequirementState`) reads these fields by these names. */
     #[test]
-    fn a_live_marker_carries_its_bar_and_its_ask_only_when_it_has_them() {
-        let plain = live_marker("docker-desktop", "running", Some("x"), Live::default());
+    fn a_live_state_carries_its_bar_and_its_ask_only_when_it_has_them() {
+        let live_marker = |id, state, detail, live| {
+            serde_json::to_value(live_state(id, state, detail, live)).expect("it serializes")
+        };
         assert_eq!(
-            plain.to_string(),
-            r#"{"detail":"x","id":"docker-desktop","state":"running"}"#,
+            live_marker("docker-desktop", "running", Some("x"), Live::default()),
+            serde_json::json!({ "detail": "x", "id": "docker-desktop", "state": "running" }),
             "an older app must see the marker it always did"
         );
         let download = live_marker(
@@ -960,26 +965,5 @@ mod tests {
             },
         );
         assert_eq!(over["percent"], 100);
-    }
-
-    #[test]
-    fn the_requirement_marker_cannot_be_mistaken_for_a_step() {
-        // The app's own regex, copied from desktop-app/src/desktop.ts.
-        let looks_like_a_step = |line: &str| {
-            line.starts_with("intentic: [")
-                && line
-                    .trim_start_matches("intentic: [")
-                    .split_once(']')
-                    .is_some_and(|(phase, rest)| {
-                        !phase.is_empty()
-                            && phase.chars().all(|c| c.is_ascii_lowercase() || c == '-')
-                            && rest.starts_with(' ')
-                    })
-        };
-        assert!(looks_like_a_step("intentic: [checking-docker] checking..."));
-        assert!(
-            !looks_like_a_step("intentic-requirement: {\"id\":\"virtualization\"}"),
-            "the requirement marker must not parse as a phase"
-        );
     }
 }

@@ -1,22 +1,22 @@
 import { upgradeWebSocket } from "@hono/node-server";
+import type { BrowserViewClientMessage } from "@intentic/sandbox-contract/browser-wire";
 import { isKindOf, SANDBOX_BROWSER_KINDS } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { errorMessage } from "@intentic/base/errors";
 import type { WSContext } from "hono/ws";
-import type { Page } from "playwright";
-import { chromiumWindowArgs, ensureDisplay } from "../cast/display.js";
+import type { BrowserContext, Page } from "playwright";
+import { CHROMIUM_WINDOW_ARGS, type Display, ensureDisplay } from "../cast/display.js";
 import { placeWindow } from "../cast/region.js";
-import { startLiveView, type LiveView } from "../cast/live-view.js";
+import { refuseWithoutMedia, startLiveView, type LiveView } from "../cast/live-view.js";
 import { armPasskeys } from "../tools/passkeys.js";
-import type { ScreencastClientMessage } from "../cast/screencast.js";
 import { resolveProfileExit } from "./browser-exit.js";
-import { browserFingerprint } from "./fingerprint.js";
+import { type BrowserFingerprint, browserFingerprint } from "./fingerprint.js";
 import { launchOwnerBrowser, type OwnerBrowser } from "./owner-browser.js";
 import { type TakenProfile, takeProfile } from "./sharing/profile-takeover.js";
 import { launchSessionDir, markConnected, passkeyPath, profileOwner } from "./session-store.js";
 import { stealthInit } from "./stealth.js";
 import type { Services } from "../../composition.js";
-import { redeemTicket } from "../../auth/tokens/ws-tickets.js";
+import { admitWindow } from "../../auth/tokens/ws-tickets.js";
 import { browserUrls, contributionKey, contributionRegistry } from "../../capabilities/contributions.js";
 import { identityLoginUrl } from "../../capabilities/handlers/identity.handler.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
@@ -43,6 +43,43 @@ const startPagesOf = async (
     return browserUrls(contribution.spec, capability.config) ?? { refusal: "this connection has no page to open: re-add it" };
 };
 
+// What a window of the entry `id` opens: the profile it lives in and its pages, or why it has none.
+const entryOf = async (
+    services: Services,
+    id: string,
+): Promise<{ readonly profile: string; readonly loginUrl: string; readonly homeUrl: string } | { readonly refusal: string }> => {
+    // Valid only if the manifest has a browser/identity entry with this id; an unlisted id has no profile to open.
+    const capability = await services.capabilities.get(id);
+    if (capability === undefined || !isKindOf(capability, SANDBOX_BROWSER_KINDS)) {
+        return { refusal: "invalid capability" };
+    }
+    const pages = await startPagesOf(services, capability);
+    // The session dir, passkeys, display and lock are all keyed to the entry's profileOwner.
+    return "refusal" in pages ? pages : { ...pages, profile: profileOwner(capability) };
+};
+
+// The tab an entry's window opens its page in, with every tab of the window dressed first: the residual server tells
+// patched, the security key armed, a popup placed.
+const dressedTab = async (services: Services, context: BrowserContext, profile: string, fingerprint: BrowserFingerprint): Promise<Page> => {
+    // Patches residual server tells (SwiftShader GPU, host core count) before first navigation.
+    await context.addInitScript(stealthInit(fingerprint));
+    // Ensures a page exists before the view starts; it then follows later pages and popups on its own.
+    // The tab Chromium opened on about:blank; a profile may also restore older tabs behind it.
+    const page = context.pages().find((candidate) => candidate.url() === "about:blank") ?? (await context.newPage());
+    // Security key armed before first navigation; an identity's accounts share one key, as they share cookies.
+    const storePath = passkeyPath(services.workspace.root, profile);
+    const arm = (target: Page): void => {
+        void armPasskeys(context, target, storePath, (err: unknown) =>
+            services.logger.error({ err, store: storePath }, "browser-profile: a passkey could not be saved"),
+        ).catch((err: unknown) => services.logger.warn({ err }, "browser-profile: passkey arm failed"));
+        // A sign-in popup (an OAuth window) goes over the page it came from, where the owner looks.
+        void placeWindow(context, target).catch(() => undefined);
+    };
+    context.on("page", arm);
+    arm(page);
+    return page;
+};
+
 // WebSocket route opening one connected account's or identity's browser window in profileOwner's persistent profile;
 // authorized via token+connect query params, exempt from bearer middleware. An identity's accounts share one browser.
 // login: opens the sign-in page; marks the session connected when the owner finishes.
@@ -61,10 +98,7 @@ const createBrowserProfileRoute = (services: Services) =>
         // Settled once onOpen is done, whichever way it went. Hono hands frames over without waiting for onOpen, and the
         // client sends its box, its device and its first keystrokes while the window is still launching: those wait for
         // the view here rather than finding none and being dropped without a word.
-        let attachedNow: () => void = () => undefined;
-        const attached = new Promise<void>((resolve) => {
-            attachedNow = resolve;
-        });
+        const { promise: attached, resolve: attachedNow } = Promise.withResolvers<void>();
 
         const cleanup = async (): Promise<void> => {
             if (closed) {
@@ -95,9 +129,8 @@ const createBrowserProfileRoute = (services: Services) =>
             ws.close(1000, "done");
         };
 
-        // Window-level messages (finishing, clipboard) only; the picture is the whole display, so the address bar and
-        // any drop-down are clickable directly, not redrawn.
-        const handleWindow = async (message: ScreencastClientMessage, ws: Socket): Promise<boolean> => {
+        // Window-level messages (finishing, clipboard) only.
+        const handleWindow = async (message: BrowserViewClientMessage, ws: Socket): Promise<boolean> => {
             if (message.type === "ping") {
                 // Keepalive, and the window's proof the socket is not half-open: a still sign-in page sends no frames.
                 ws.send(JSON.stringify({ type: "pong" }));
@@ -115,40 +148,53 @@ const createBrowserProfileRoute = (services: Services) =>
             return false;
         };
 
+        // Says why there is no window, in the owner's words, and lets go of everything opened for it.
+        const giveUp = async (ws: Socket, message: string, closing: string): Promise<void> => {
+            ws.send(JSON.stringify({ type: "error", message }));
+            await cleanup();
+            ws.close(1011, closing);
+        };
+
+        // The window's live picture. False when there is none to open a page in: the owner was told why, or left while
+        // castd was starting, when cleanup had no view to stop yet.
+        const show = async (ws: Socket, browser: OwnerBrowser, profile: string, display: Display): Promise<boolean> => {
+            const opened = await startLiveView(browser.context, profile, display, ws, { endpoint: browser.endpoint });
+            if ("refusal" in opened) {
+                services.logger.warn({ capability: account, reason: opened.refusal }, "browser-profile: no live picture");
+                await giveUp(ws, opened.refusal, "no live picture");
+                return false;
+            }
+            view = opened;
+            if (closed) {
+                await view.stop();
+            }
+            return !closed;
+        };
+
         // Redeems the ticket and starts the window: onOpen's whole body, apart so onOpen can settle `attached` on every way
         // out of it.
         const open = async (ws: Socket): Promise<void> => {
-            const url = new URL(c.req.url);
-            try {
-                // Signing in adds a credential: requires the operating tier.
-                const caller = redeemTicket(services, url.searchParams, "maintainer");
-                if (caller !== undefined) {
-                    unregisterAccess = services.auth?.connections.register(caller, () => ws.close(1008, "authorization revoked"));
-                }
-            } catch (err) {
-                services.logger.warn({ err }, "browser-profile ticket rejected");
-                ws.close(1008, "unauthorized");
+            const params = new URL(c.req.url).searchParams;
+            unregisterAccess = admitWindow(services, params, ws, "browser-profile");
+            if (unregisterAccess === undefined) {
                 return;
             }
-            // Valid only if the manifest has a browser/identity entry with this id; an unlisted id has no profile
-            // to open.
-            const requested = url.searchParams.get("capability") ?? "";
-            const capability = await services.capabilities.get(requested);
-            if (capability === undefined || !isKindOf(capability, SANDBOX_BROWSER_KINDS)) {
-                ws.close(1008, "invalid capability");
+            const requested = params.get("capability") ?? "";
+            const entry = await entryOf(services, requested);
+            if ("refusal" in entry) {
+                ws.close(1008, entry.refusal);
                 return;
             }
-            const urls = await startPagesOf(services, capability);
-            if ("refusal" in urls) {
-                ws.close(1008, urls.refusal);
+            const unseen = refuseWithoutMedia(params);
+            if (unseen !== undefined) {
+                await giveUp(ws, unseen.refusal, "no live picture");
                 return;
             }
-            signingIn = url.searchParams.get("mode") !== "browse";
+            signingIn = params.get("mode") !== "browse";
             // loginUrl and homeUrl can differ: sites like YouTube sign in on a different domain than their home
             // page.
-            const startUrl = signingIn ? urls.loginUrl : urls.homeUrl;
-            // The session dir, passkeys, display and lock are all keyed to the entry's profileOwner.
-            const profile = profileOwner(capability);
+            const startUrl = signingIn ? entry.loginUrl : entry.homeUrl;
+            const { profile } = entry;
             taken = takeProfile(profile);
             if (taken === undefined) {
                 ws.close(1008, "this browser is already open in another window");
@@ -166,9 +212,7 @@ const createBrowserProfileRoute = (services: Services) =>
                 refusal: `its exit could not be resolved (${errorMessage(error)})`,
             }));
             if (bound !== undefined && "refusal" in bound) {
-                ws.send(JSON.stringify({ type: "error", message: bound.refusal }));
-                await cleanup();
-                ws.close(1011, "exit unavailable");
+                await giveUp(ws, bound.refusal, "exit unavailable");
                 return;
             }
             const boundExit = bound?.exit;
@@ -176,9 +220,7 @@ const createBrowserProfileRoute = (services: Services) =>
             try {
                 playwright = await import("playwright");
             } catch {
-                ws.send(JSON.stringify({ type: "error", message: "browser not installed, rebuild the sandbox (Environment card) first" }));
-                await cleanup();
-                ws.close(1011, "browser missing");
+                await giveUp(ws, "browser not installed, rebuild the sandbox (Environment card) first", "browser missing");
                 return;
             }
             try {
@@ -198,57 +240,20 @@ const createBrowserProfileRoute = (services: Services) =>
                     // sandbox's. Must match the proxy: an IP in Berlin under a New York clock is worse than no exit.
                     fingerprint,
                     proxy: boundExit?.proxy,
-                    // The corner region.ts keeps every window in (no window manager on Xvfb); the page fills the
-                    // window, so picture coordinates map directly to XTEST clicks on the display.
-                    windowArgs: chromiumWindowArgs(display),
+                    windowArgs: CHROMIUM_WINDOW_ARGS,
                     log: (fields, message) => services.logger.info({ capability: requested, mode: signingIn ? "login" : "browse", ...fields }, message),
                 });
-                const ctx = owned.context;
-                // Patches residual server tells (SwiftShader GPU, host core count) before first navigation.
-                await ctx.addInitScript(stealthInit(fingerprint));
-                // Ensures a page exists before the screencast starts; it then follows later pages and popups on its
-                // own.
-                // The tab Chromium opened on about:blank; a profile may also restore older tabs behind it.
-                const page = ctx.pages().find((candidate) => candidate.url() === "about:blank") ?? (await ctx.newPage());
-                // Security key armed before first navigation; an identity's accounts share one key, as they share
-                // cookies.
-                const storePath = passkeyPath(services.workspace.root, profile);
-                const arm = (target: Page): void => {
-                    void armPasskeys(ctx, target, storePath, (err: unknown) =>
-                        services.logger.error({ err, store: storePath }, "browser-profile: a passkey could not be saved"),
-                    ).catch((err: unknown) => services.logger.warn({ err }, "browser-profile: passkey arm failed"));
-                    // A sign-in popup (an OAuth window) goes over the page it came from, where the owner looks.
-                    void placeWindow(ctx, target).catch(() => undefined);
-                };
-                ctx.on("page", arm);
-                arm(page);
-                // Told to the owner, not just the log: a picture that stops without a word is a window that looks
-                // alive and answers nothing, since this route has no frames path to fall back to.
-                const sink = {
-                    send: (data: string | Uint8Array<ArrayBuffer>) => ws.send(data),
-                    backlog: () => (ws.raw as { bufferedAmount?: number } | undefined)?.bufferedAmount ?? 0,
-                };
-                view = await startLiveView(
-                    ctx,
-                    profile,
-                    sink,
-                    (reason) => {
-                        services.logger.warn({ reason }, "browser-profile stream failed");
-                        if (!closed) {
-                            ws.send(JSON.stringify({ type: "error", message: `The browser's picture stopped: ${reason}` }));
-                        }
-                    },
-                    { endpoint: owned.endpoint, media: url.searchParams.get("media") === "1", log: (fields, message) => services.logger.debug({ capability: requested, ...fields }, message) },
-                );
+                const page = await dressedTab(services, owned.context, profile, fingerprint);
+                if (!(await show(ws, owned, profile, display))) {
+                    return;
+                }
                 // Doesn't fail on a slow page; the owner can interact once it paints.
                 await page.goto(startUrl, { waitUntil: "domcontentloaded" }).catch((err: unknown) => {
                     services.logger.warn({ err }, "browser-profile initial nav");
                 });
             } catch (err) {
                 services.logger.warn({ err }, "browser-profile launch failed");
-                ws.send(JSON.stringify({ type: "error", message: err instanceof Error ? err.message : "failed to start the browser" }));
-                await cleanup();
-                ws.close(1011, "launch failed");
+                await giveUp(ws, err instanceof Error ? err.message : "failed to start the browser", "launch failed");
             }
         };
 
@@ -272,7 +277,7 @@ const createBrowserProfileRoute = (services: Services) =>
                 if (closed) {
                     return;
                 }
-                const message = parseJsonOr(String(event.data), undefined) as ScreencastClientMessage | undefined;
+                const message = parseJsonOr(String(event.data), undefined) as BrowserViewClientMessage | undefined;
                 if (message === undefined) {
                     return;
                 }
@@ -284,7 +289,7 @@ const createBrowserProfileRoute = (services: Services) =>
                         return;
                     }
                 }
-                // Window-level messages first; anything unclaimed is pointer/keystroke input for live-view to route.
+                // Window-level messages first; anything unclaimed is the view's (live-view.ts).
                 if (!(await handleWindow(message, ws))) {
                     await view?.input(message);
                 }

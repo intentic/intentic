@@ -7,8 +7,8 @@ import { roleRunModel, runRoleModel, unpinnedRunProvider } from "../../models/ru
 import { sessionFor } from "../../../conversations/registry/routing.js";
 
 // Which provider, model and loop a turn runs on, decided once for every turn the daemon starts, whichever door it comes
-// through (turn-doors.ts: `start`, `run`, `stream`). Resolved before the turn is journaled, so a restart keeps the model
-// it started on rather than a changed setting. The role's ladder is asked before the role's; if neither answers, the
+// through (turn-doors.ts: `start`, `run`, `stream`). A run journals its turn again once it is resolved, so a restart keeps
+// the model it started on rather than a changed setting. The role's ladder is asked before the role's; if neither answers, the
 // turn keeps no pin.
 
 // Each knob fills only where the turn is silent about it, since these can arrive independently of the model (a surface
@@ -61,8 +61,8 @@ export const routeTurn = async <T extends AgentTurn>(services: Services, sent: T
 // can move a turn to another provider than the one its caller built it for, and the session minted elsewhere is no use there.
 export const onItsSession = (
     services: Pick<Services, "agents" | "conversations">,
-    routed: RoutedTurn & { readonly conversationId: string },
-): RoutedTurn & { readonly conversationId: string } => {
+    routed: RoutedTurn,
+): RoutedTurn => {
     const { sessionId: named, ...rest } = routed;
     return { ...rest, ...opt("sessionId", sessionFor(services, { ...routed, sessionId: named })) };
 };

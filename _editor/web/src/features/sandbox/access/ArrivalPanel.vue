@@ -5,7 +5,7 @@ import type { NoticeModel } from "@intentic/ui/async";
 import Checkbox from "primevue/checkbox";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, onMounted, ref, watch } from "vue";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { sandboxRawUploadAnswer } from "../../../client/sandbox/sandboxRawUpload";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useOperation } from "../../../workbench/operations/operations";
@@ -81,7 +81,7 @@ const probe = async (): Promise<void> => {
     }
     probing.value = true;
     try {
-        hosts.value = (await sandboxRaw(`GET /arrivals/hosts`).catch(() => ({ hosts: [] }))).hosts;
+        hosts.value = (await sandboxRpc.arrivals.hosts().catch(() => ({ hosts: [] }))).hosts;
     } finally {
         probing.value = false;
     }
@@ -117,7 +117,7 @@ const readPlan = async (failed: string, read: (run: OperationReport<number>) => 
 
 // The zero-packing path: the daemon walks the machine's own folder over the socket it already holds.
 const readFromHost = (host: ArrivalHost): Promise<void> =>
-    readPlan(t(`sandbox.arrivalPanel.couldntReadSetupFromDevice`), () => sandboxRaw(`POST /arrivals/scan`, { input: { host: host.id } }));
+    readPlan(t(`sandbox.arrivalPanel.couldntReadSetupFromDevice`), () => sandboxRpc.arrivals.scan({ host: host.id }));
 
 const chooseFile = ref<HTMLInputElement>();
 const readFile = async (event: Event): Promise<void> => {
@@ -154,7 +154,7 @@ const apply = async (): Promise<void> => {
         failed: t(`sandbox.arrivalPanel.couldntBringIn`),
         keep: true,
         task: async () => {
-            const arrived = await sandboxRaw(`POST /arrivals/apply`, { input: { token: held.token, items, includeSecrets } });
+            const arrived = await sandboxRpc.arrivals.apply({ token: held.token, items, includeSecrets });
             // The plan is spent: its token was the daemon's, and the arrival it described has happened.
             planOp.dismiss();
             return { report: arrived, adopted: await adoptPresentation(arrived.presentation) };
@@ -199,7 +199,7 @@ const cancel = async (): Promise<void> => {
         failed: t(`sandbox.arrivalPanel.couldntDiscardPlan`),
         quiet: true,
         task: async () => {
-            await sandboxRaw(`DELETE /arrivals`);
+            await sandboxRpc.arrivals.abandon();
             planOp.dismiss();
             applyOp.dismiss();
         },

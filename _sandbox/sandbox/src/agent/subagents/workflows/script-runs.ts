@@ -115,7 +115,7 @@ const execute = async (services: Services, live: LiveRun, cache: Cache): Promise
     const context: RunContext = {
         services,
         live,
-        parent: { conversationId: record.parent, cwd: record.cwd },
+        parent: { conversationId: record.parent },
         cache,
         places: placesFor(record.concurrency),
         asked: new Map(),
@@ -218,8 +218,11 @@ const resumedCache = async (services: Services, parent: string, run: string | un
     return cacheOf(earlier.calls);
 };
 
+/** The parent of a run, and its live turn's folder, which a script's path is read against. */
+type ScriptParent = ChildParent & { readonly cwd: string };
+
 /** Starts a fan-out for a parent: its script read and checked, its first call made, its id answered at once. */
-export const startScriptRun = async (services: Services, parent: ChildParent, request: ScriptRunRequest): Promise<ScriptRunStart> => {
+export const startScriptRun = async (services: Services, parent: ScriptParent, request: ScriptRunRequest): Promise<ScriptRunStart> => {
     const script = await scriptOf(request, parent.cwd);
     if ("fault" in script) {
         return { ok: false, message: script.fault };
@@ -399,7 +402,7 @@ export interface ScriptRunDoor {
     readonly stop: (run: string) => ScriptRunStopped;
 }
 
-export const scriptRunDoor = (services: Services, parent: ChildParent): ScriptRunDoor => ({
+export const scriptRunDoor = (services: Services, parent: ScriptParent): ScriptRunDoor => ({
     start: (request) => startScriptRun(services, parent, request),
     status: (run, waitMs, signal) => awaitScriptRun(services, parent.conversationId, run, waitMs, signal, services.conversations),
     stop: (run) => stopScriptRun(parent.conversationId, run),

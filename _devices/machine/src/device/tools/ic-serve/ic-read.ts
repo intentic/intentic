@@ -1,5 +1,5 @@
 import { askIcServe, type ServedAnswer } from "./ic-serve.js";
-import { type IcRun, lineSplitter, runIc, spanOf } from "../sandboxes.js";
+import { type IcRun, lineSplitter, runIc, spanOf } from "../ic-run.js";
 
 // A served answer as runIc reports a run: both streams as one, line by line, the empty remainder after a final newline
 // no line (lineSplitter). Pure.

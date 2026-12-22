@@ -22,14 +22,14 @@ import { moveConversation } from "../turn/turn-plan.js";
    runner's own sign-in, which nothing here can judge, and goes as it came. */
 
 /** A runner's turn as it goes, on the account its route lands on, or the refusal it is held with. */
-export type RunnerAccountRoute = { readonly ok: true; readonly input: RoutedTurn & { readonly conversationId: string } } | TurnRefusal;
+export type RunnerAccountRoute = { readonly ok: true; readonly input: RoutedTurn } | TurnRefusal;
 
 /**
  * Routes a turn bound for a runner to its account, as a local turn's planning does: the route read (turn-facts.ts
  * accountRouteFor), the refusal decided (turn-decision.ts accountRefusal), the move written and said (turn-plan.ts
  * moveConversation), and the turn named for the account it runs on (turn-decision.ts routedInput).
  */
-export const runnerAccountRoute = async (services: Services, input: RoutedTurn & { readonly conversationId: string }): Promise<RunnerAccountRoute> => {
+export const runnerAccountRoute = async (services: Services, input: RoutedTurn): Promise<RunnerAccountRoute> => {
     if (!credentialsTravel(input.agent, input.harness)) {
         return { ok: true, input };
     }
@@ -55,7 +55,7 @@ export const runnerAccountRoute = async (services: Services, input: RoutedTurn &
  */
 export async function* dispatchAccountRouted(
     services: Services,
-    input: RoutedTurn & { readonly conversationId: string },
+    input: RoutedTurn,
     runner: string,
     worktree: ConversationWorktree,
     signal: AbortSignal | undefined,

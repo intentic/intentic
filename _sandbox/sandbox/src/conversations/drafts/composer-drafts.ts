@@ -8,6 +8,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 import { opt } from "../../opt.js";
 import { publishRuntimeChangeTo } from "../../seams/runtime-feed.js";
+import { turnBegun } from "../actor/conversation-holdings.js";
 import type { AgentsRegistry } from "../registry/agents-registry.js";
 import { dropMarksIn, markedBy, markIn, marksIn, reactionsOf, type StoredMark, StoredMarkSchema } from "./draft-marks.js";
 import { actorOf, type Principal } from "../../auth/principal.js";
@@ -149,18 +150,21 @@ const NOBODY_SIGNED_IN = "-";
 export const draftOwnerOf = (context: { readonly identity?: Caller | undefined; readonly principal?: Principal | undefined }): string =>
     actorOf(context.identity, context.principal) ?? NOBODY_SIGNED_IN;
 
+// What tells when a conversation's first turn has registered it.
+type Starting = Parameters<typeof turnBegun>[0];
+
 /**
  * The answer to a send, once the draft its words were sent from has gone with the message the sandbox just took: only
  * that revision, so words typed since in another window stay, and a resend under the same id finds it already gone.
- * The sender's marks on the conversation move onto its card too, now that the send has opened its entry if it was the
- * first (turn-admission.ts `book`/`admit`). The message is taken whatever the clear does: a clear that fails is logged and
- * the send still answers as taken, since an error here would hand the words back to a composer whose turn is already
- * running.
+ * The sender's marks on the conversation move onto its card too. The message is taken whatever the clear does: a clear
+ * that fails is logged and the send still answers as taken, since an error here would hand the words back to a composer
+ * whose turn is already running.
  */
 export const answeredAfterDraft = async <T>(
     services: {
         readonly drafts: Pick<ComposerDrafts, "clear" | "marks" | "dropMarks">;
         readonly agents: Pick<AgentsRegistry, "entry" | "react">;
+        readonly conversations: Starting;
         readonly logger: Pick<Logger, "warn">;
     },
     context: Pick<OrpcContext, "identity" | "principal">,
@@ -179,13 +183,16 @@ export const answeredAfterDraft = async <T>(
 /**
  * Moves the caller's marks on a conversation that was not started onto its card, once its first turn has registered it:
  * each keeps the instant it was pressed and is attributed to the caller by address and name, then they leave the drafts
- * file, so the card is the one record from here on. A conversation still unregistered (a send refused before its entry
- * opened) keeps them waiting for the next send. Never throws: the message is taken whatever happens to its marks.
+ * file, so the card is the one record from here on. A first turn registers it as it begins, a moment after the door that
+ * started it has answered, so a marked conversation is waited for until then; one still unregistered (a send refused
+ * before its entry opened) keeps them waiting for the next send. Never throws: the message is taken whatever happens to
+ * its marks.
  */
 export const adoptDraftMarks = async (
     services: {
         readonly drafts: Pick<ComposerDrafts, "marks" | "dropMarks">;
         readonly agents: Pick<AgentsRegistry, "entry" | "react">;
+        readonly conversations: Starting;
         readonly logger: Pick<Logger, "warn">;
     },
     context: Pick<OrpcContext, "identity" | "principal">,
@@ -193,13 +200,17 @@ export const adoptDraftMarks = async (
 ): Promise<void> => {
     // A mark is only ever left by a verified person (the route refuses anyone else), so nobody else has any to move.
     const identity = context.identity;
-    if (identity === undefined || services.agents.entry(conversationId) === undefined) {
+    if (identity === undefined) {
         return;
     }
     const person = draftOwnerOf(context);
     try {
         const marks = await services.drafts.marks(person, conversationId);
         if (marks.length === 0) {
+            return;
+        }
+        await turnBegun(services.conversations, conversationId);
+        if (services.agents.entry(conversationId) === undefined) {
             return;
         }
         // Onto the card first, then out of the file: a write that fails between the two leaves a mark in both, and the

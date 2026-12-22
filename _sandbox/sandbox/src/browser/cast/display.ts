@@ -3,82 +3,45 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { SingleFlight } from "@intentic/base/async";
 import { spawnAs } from "../../workload/workload-class.js";
-import { castdAvailable } from "../media/castd.js";
-import { probe } from "../media/display-command.js";
 import { freeScreensLeft, freeWithServer } from "./screen-memory.js";
 
-// A virtual X display per browser, not shared, since the picture now comes from the display itself (videocast.ts,
-// xinput.ts): sharing would overlap windows and share one cursor across browsers. Cheap (Xvfb, ~16 MB), bounded by
-// connected accounts; ships with the browser capability, so an unconnected sandbox has none.
+// A virtual X display per browser, not shared, since the picture comes from the display itself (castd, live-view.ts):
+// sharing would overlap windows and share one cursor across browsers. Cheap (Xvfb, ~16 MB), bounded by connected
+// accounts; ships with the browser capability, so an unconnected sandbox has none.
 
-// The screen, larger than any window: a window grows to the owner's own pane (region.ts) without the X server
-// changing shape, which Xvfb cannot do.
-export const DISPLAY_WIDTH = 2560;
-export const DISPLAY_HEIGHT = 1600;
-// The screen where castd serves the display: the largest a viewer's box × pixel ratio may make it, since RandR on Xvfb
-// only ever shrinks the screen it started with (castd's screen.rs). A 1920×1200 pane at a ratio of 2.
+// A browser's screen: the largest a viewer's box × pixel ratio may make it, since castd resizes it to the viewer with
+// RandR, which on Xvfb only ever shrinks the screen it started with (castd's screen.rs). A 1920×1200 pane at a ratio of 2.
 export const CAST_SCREEN_WIDTH = 3840;
 export const CAST_SCREEN_HEIGHT = 2400;
 // A browser window's size before any viewer has asked for one.
 export const WINDOW_WIDTH = 1280;
 export const WINDOW_HEIGHT = 880;
 
-// The launch flags for a window someone watches on this display. Placed in the screen's bottom-right corner, the corner
-// region.ts keeps it in: Chromium flips a menu that would leave the screen, so a window whose right and bottom edges are
-// the screen's keeps every <select> and context menu inside the viewport that is grabbed. And without the "Restore
-// pages?" bubble a profile asks for after any unclean exit (a daemon restart is one): it is drawn over the page, so it
-// is in the video but never in a still, and came and went as the picture switched between them.
-//
-// Where castd serves the display, the window is fullscreen instead: no tab strip and no toolbar, so the screen is the
+// The launch flags for a window someone watches: fullscreen, so it has no tab strip and no toolbar, the screen is the
 // viewport and castd sizes the screen to the viewer (screen-fit.ts has what was measured). Tabs, popups, <select> and
 // context menus, autofill and dialogs are Chromium's as on any desktop; only the toolbar is gone, which the editor
-// draws. Not --kiosk, which drops the page's context menu, and no --window-size, which keeps the toolbar.
-export const chromiumWindowArgs = (display: Display): string[] =>
-    castdAvailable()
-        ? ["--start-fullscreen", "--hide-crash-restore-bubble"]
-        : [`--window-position=${display.width - WINDOW_WIDTH},${display.height - WINDOW_HEIGHT}`, `--window-size=${WINDOW_WIDTH},${WINDOW_HEIGHT}`, `--hide-crash-restore-bubble`];
+// draws. Not --kiosk, which drops the page's context menu, and no --window-size, which keeps the toolbar. And without the
+// "Restore pages?" bubble a profile asks for after any unclean exit (a daemon restart is one), drawn over the page.
+export const CHROMIUM_WINDOW_ARGS: readonly string[] = ["--start-fullscreen", "--hide-crash-restore-bubble"];
 
 // The launch flags for an agent's window, which most often nobody watches: on a cast screen it opens at the default size
 // too, not at the half of 3840×2400 Chromium picks by itself (1905×2380), which its page is then drawn at in software
 // for nobody (measured 2026-12-22: a frame took 2 to 3 times the CPU). A window Playwright opens has its toolbar
 // whatever the flags, so --window-size costs it nothing, and a viewer's arrival makes it fullscreen and sizes it as any
-// other (media-view.ts).
-export const agentWindowArgs = (display: Display): string[] => [
-    ...chromiumWindowArgs(display),
-    ...(castdAvailable() ? [`--window-size=${WINDOW_WIDTH},${WINDOW_HEIGHT}`] : []),
-];
+// other (live-view.ts).
+export const AGENT_WINDOW_ARGS: readonly string[] = [...CHROMIUM_WINDOW_ARGS, `--window-size=${WINDOW_WIDTH},${WINDOW_HEIGHT}`];
 
 // Display numbers climb from FIRST (:99, unchanged from before); LAST only backstops a runaway.
 const FIRST = 99;
 const LAST = 160;
 
 export interface Display {
-    // The DISPLAY value, ":99". What Chromium is launched with and what x11grab and xdotool are pointed at.
+    // The DISPLAY value, ":99". What Chromium is launched with and what castd serves.
     readonly name: string;
     // The size the X server was started at (or, adopted, the size its claim says it was): the most the screen can be.
     readonly width: number;
     readonly height: number;
 }
-
-// A display started for castd to serve (browserSize below): every window the daemon launches on it is fullscreen
-// (chromiumWindowArgs), and castd's RandR resizes its screen under that window.
-export const isCastScreen = (display: Display): boolean => display.width === CAST_SCREEN_WIDTH && display.height === CAST_SCREEN_HEIGHT;
-
-const XDOTOOL = "/usr/bin/xdotool";
-
-// The screen as it is now. castd shrinks a cast screen to its driving viewer's box and leaves it so once it ends, so a
-// window placed or grabbed against the size the display started at lands off the screen: on 2026-12-09 a legacy view
-// sized a window to 2300,1618 of a 1538×782 screen, and every picture of it failed until the display was recycled. Read
-// off the X server on a cast screen; any other display is never resized, and is the size it started at, as is a cast
-// screen whose server cannot be asked.
-export const screenNow = async (display: Display): Promise<{ readonly width: number; readonly height: number }> => {
-    const started = { width: display.width, height: display.height };
-    if (!isCastScreen(display)) {
-        return started;
-    }
-    const [width = 0, height = 0] = ((await probe([XDOTOOL, "getdisplaygeometry"], { ...process.env, DISPLAY: display.name })) ?? "").trim().split(/\s+/u).map(Number);
-    return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 ? { width, height } : started;
-};
 
 interface Server {
     readonly display: Display;
@@ -107,8 +70,8 @@ const abstractPath = (number: number): string => `\0${socketPath(number)}`;
 const lockPath = (number: number): string => `/tmp/.X${number}-lock`;
 
 const XVFB_BINARY = "/usr/bin/Xvfb";
-// castd's Xvfb (the castd pack): the stock one with scroll axes on its XTEST pointer, so a trackpad scrolls a page as
-// smoothly as it would locally rather than in wheel notches. The stock one serves wherever it is absent.
+// castd's Xvfb: the stock one with scroll axes on its XTEST pointer, so a trackpad scrolls a page as smoothly as it would
+// locally rather than in wheel notches. The stock one serves wherever it is absent (a developer's machine, CI).
 const CASTD_XVFB = "/opt/castd/bin/Xvfb";
 
 // A claim file beside the X socket names which key owns it, so a restarted daemon adopts its own display (browsers and
@@ -132,10 +95,7 @@ export interface DisplaySize {
     readonly height: number;
 }
 
-const BROWSER_SIZE: DisplaySize = { width: DISPLAY_WIDTH, height: DISPLAY_HEIGHT };
-
-// The screen a browser's display starts with: castd's larger one when castd will serve it.
-const browserSize = (): DisplaySize => (castdAvailable() ? { width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT } : BROWSER_SIZE);
+const BROWSER_SIZE: DisplaySize = { width: CAST_SCREEN_WIDTH, height: CAST_SCREEN_HEIGHT };
 
 const claimedSize = (number: number): DisplaySize => {
     const [width, height] = (claimLines(number)[1] ?? "").split("x").map(Number);
@@ -261,9 +221,8 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
     // Written before the spawn, so a claimed server is claimed from its first breath.
     writeFileSync(claimPath(number), `${key}\n${size.width}x${size.height}`, { mode: 0o600 });
     // -nolisten tcp: local socket only. -ac: no X access control (single-tenant sandbox). -shmem: the screen in a SysV
-    // segment castd reads in place instead of copying it out per frame (ffmpeg's x11grab reads it as before). In a
-    // process group of its own, since intentic-netd ends a crashed daemon's group with it, and this server is the next
-    // daemon's to adopt.
+    // segment castd reads in place instead of copying it out per frame. In a process group of its own, since
+    // intentic-netd ends a crashed daemon's group with it, and this server is the next daemon's to adopt.
     const child = spawnAs(
         { class: "service" },
         existsSync(CASTD_XVFB) ? CASTD_XVFB : "Xvfb",
@@ -286,7 +245,7 @@ const start = async (key: string, size: DisplaySize): Promise<Display> => {
 // Ensures a display answers for `key`, idempotent and concurrency-safe: concurrent callers share one spawn, nothing
 // dead stays remembered as up. Same key always lands on the same display, login window and later tools alike. `size`
 // applies when a server is started; one already running keeps the size it has.
-export const ensureDisplay = async (key: string, size: DisplaySize = browserSize()): Promise<Display> => {
+export const ensureDisplay = async (key: string, size: DisplaySize = BROWSER_SIZE): Promise<Display> => {
     // Someone wants this display now, so a release asked for while it was held no longer stands; they release it later.
     deferred.delete(key);
     const existing = running.get(key);

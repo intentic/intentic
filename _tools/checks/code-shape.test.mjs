@@ -1,15 +1,14 @@
-// Pins how code-shape keys a measurement to its baseline entry: growth fails, and a rename, a reorder, a move, a git mv
-// or a split carries the allowance it had (lib/shape.mjs), which --tighten writes under the new name (lib/ratchet.mjs).
+// Pins how code-shape matches a measurement to what the base commit held: growth fails, and a rename, a reorder, a move,
+// a git mv or a split carries the allowance it had (lib/shape.mjs).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { transferredOf } from "./lib/ratchet.mjs";
-import { complexityOf, findingOf, ignoredBy, judge, lineCount, parseJsonc, partsOf, qualified, touchedBy } from "./lib/shape.mjs";
+import { complexityOf, findingOf, ignoredBy, judge, lineCount, parseJsonc, partsOf, qualified } from "./lib/shape.mjs";
 
 const METRICS = new Set([`file`, `lines`, `cyclomatic`, `cognitive`]);
 const fn = (path, symbol, metric, value, line = 1) => ({ path, symbol, metric, value, line });
 const file = (path, value) => ({ path, metric: `file`, value, line: 1 });
 
-// The keys the ratchet would refuse: what a measurement holds past its entry plus what it borrowed.
+// The keys charged to the change: what a measurement holds past its entry plus what it borrowed.
 const grownOf = (items, baseline, { lines = {}, gone = [] } = {}) => {
     const { keyed, lent } = judge({
         items,
@@ -79,30 +78,9 @@ test("a file grows on no slack outside its own directory, so its growth is named
     assert.deepEqual(grownOf([file(`r/grew.ts`, 650)], { "r/shrank.ts": 900 }, { lines }), []);
 });
 
-test("tighten writes a borrowed allowance under the new key and drops the one it came from", () => {
-    const why = `standing when the check arrived (2026-10-16)`;
-    const baseline = { "a.ts#foo#lines": { count: 150, why }, "a.ts": { count: 1400, why } };
-    const found = new Map([
-        [`b.ts#foo#lines`, 140],
-        [`b.ts`, 800],
-    ]);
-    const lent = new Map([
-        [`b.ts#foo#lines`, { from: `a.ts#foo#lines`, count: 150 }],
-        [`b.ts`, { from: `a.ts`, count: 800 }],
-    ]);
-    const { next, moved } = transferredOf(baseline, found, lent, () => true);
-    assert.deepEqual(next, { "b.ts#foo#lines": { count: 140, why }, "b.ts": { count: 800, why } });
-    assert.deepEqual(moved, [`b.ts#foo#lines`, `b.ts`]);
-    // A change that touched only the new file moves nothing: the old entry is not its to give.
-    assert.deepEqual(transferredOf(baseline, found, lent, (key) => touchedBy(key, `b.ts`)).moved, []);
-});
-
-test("keys name their file, so --tighten <path> reaches a file's functions and nothing else's", () => {
+test("a key names its file, its function without the ordinal, and its metric", () => {
     assert.deepEqual(partsOf(`a/b.ts#x.<anonymous>~2#cognitive`), { path: `a/b.ts`, symbol: `x.<anonymous>`, metric: `cognitive` });
     assert.deepEqual(partsOf(`a/b.ts`), { path: `a/b.ts`, metric: `file` });
-    assert.equal(touchedBy(`a/b.ts#foo#lines`, `a/b.ts`), true);
-    assert.equal(touchedBy(`a/b.ts`, `a/b.ts`), true);
-    assert.equal(touchedBy(`a/b.tsx#foo#lines`, `a/b.ts`), false);
 });
 
 test("an anonymous function is named after its nearest named enclosing function", () => {
@@ -128,9 +106,10 @@ test("the plugin's messages read as metric, score and name", () => {
     assert.equal(complexityOf(`Rename symbol "x"`), undefined);
 });
 
-test("a finding is anchored path:line with its numbers standing alone", () => {
-    assert.equal(findingOf(fn(`a.ts`, `foo`, `cognitive`, 31, 12), 30), "a.ts:12  `foo` cognitive complexity 31, past its baseline of 30");
-    assert.equal(findingOf(file(`a.ts`, 601), 0), `a.ts:1  601 lines in a file with no baseline entry, over the cap of 600`);
+test("a finding says its number, and the cap or the number the base commit held", () => {
+    assert.deepEqual(findingOf(fn(`a.ts`, `foo`, `cognitive`, 31, 12), 30), { path: `a.ts`, line: 12, why: "`foo` cognitive complexity 31, past the 30 the base commit held" });
+    assert.deepEqual(findingOf(fn(`a.ts`, `foo`, `lines`, 101, 12), 0), { path: `a.ts`, line: 12, why: "`foo` 101 lines long, over the cap of 100 lines" });
+    assert.deepEqual(findingOf(file(`a.ts`, 601), 0), { path: `a.ts`, line: 1, why: `601 lines, over the cap of 600` });
 });
 
 test("lines count as an editor numbers them, and the config's ignore list and comments read as oxlint reads them", () => {

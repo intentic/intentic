@@ -1,3 +1,4 @@
+import { timerDelay } from "@intentic/base/timer";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { NATIVE_PROVIDERS, TRANSLATOR_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import type { Services } from "../../composition.js";
@@ -24,8 +25,6 @@ import { onReopenDue } from "./state-log.js";
 const JUDGE_SETTLE_MS = 500;
 // A moment past the instant itself, so the judgement it wakes reads the change rather than a second short of it.
 const VALID_GRACE_MS = 1_000;
-// setTimeout's ceiling: an instant further out wakes early, and the judgement it wakes arms the rest.
-const LONGEST_TIMER_MS = 2_147_483_647;
 
 export type CapacityWatchDeps = ServiceabilityDeps & Pick<Services, "headroom" | "logger">;
 
@@ -70,7 +69,7 @@ export const watchCapacity = (deps: CapacityWatchDeps): (() => void) => {
                 expiring.delete(provider);
                 judge(provider);
             },
-            Math.min(LONGEST_TIMER_MS, Math.max(0, at - Date.now()) + VALID_GRACE_MS),
+            timerDelay(Math.max(at, Date.now()) + VALID_GRACE_MS),
         );
         timer.unref();
         expiring.set(provider, { at, timer });

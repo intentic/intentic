@@ -3,7 +3,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { ScreenApp, ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, shallowRef, type ShallowRef } from "vue";
-import { sandboxScopeOf } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxScopeOf } from "../../client/sandbox/scope/sandboxScopeOf";
 import { useNotifications } from "../../workbench/notifications/notifications";
 import { operationKey, operationsUnder, runOperation } from "../../workbench/operations/operations";
 import { openSandboxSpace } from "./osShell";

@@ -34,8 +34,7 @@ import { sandboxRaw } from "../client/sandbox/sandboxRaw";
 import { gatedSandboxRpc, sandboxRpc } from "../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../client/sandbox/useSandboxQuery";
 import { useTerminalPanel } from "../models/terminal/useTerminalPanel";
-import { remoteApiOf } from "../models/sandbox/devices/remote/remoteApi";
-import { useSandboxScope } from "../client/sandbox/scope/useSandboxScope";
+import { remoteApi } from "../models/sandbox/devices/remote/remoteApi";
 import { openDeviceTerminal } from "../features/sandbox/devices/remote/remoteActions";
 import { sandboxKey } from "../app/storage/activeSandbox";
 import { rpcKey } from "../lib/queryKeys";
@@ -169,7 +168,6 @@ export const createExtensionApi = (
     fromInventory = true,
 ): { readonly api: IntenticApi; readonly context: ExtensionContext } => {
     const extensionId = extensionIdOf(summary.manifest);
-    const remote = remoteApiOf(useSandboxScope());
     deactivateExtension(extensionId);
     const subscriptions: Disposable[] = [];
     activations.set(extensionId, subscriptions);
@@ -450,7 +448,7 @@ export const createExtensionApi = (
                 }
                 const environment = HOST_NATIVE_ENVIRONMENT;
                 const at = { device: hostConnectionKey(device, environment), environment, container, title: title ?? container ?? device };
-                await openDeviceTerminal(at, remote, useDevice().mobile.value, navigation());
+                await openDeviceTerminal(at, remoteApi, useDevice().mobile.value, navigation());
             },
             setOpen: (open) => useTerminalPanel().setOpen(open),
         },

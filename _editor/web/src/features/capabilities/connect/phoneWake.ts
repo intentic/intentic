@@ -1,7 +1,7 @@
 import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
 import { watch } from "vue";
 import type { PhoneSummary, PhoneWakeRegistration } from "@intentic/sandbox-contract/schemas/phone";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 
 // Making a phone wakeable, the editor's half. The sandbox wakes a sleeping phone through the platform's push relay,
 // and registering a phone there needs the owner signed in to the platform, which only this page is. So when the
@@ -50,7 +50,7 @@ export const registerPhoneWake = async (
     const hand =
         deps.hand ??
         (async (id: string, input: PhoneWakeRegistration): Promise<void> => {
-            await sandboxRaw(`POST /system/phones/{id}/wake`, { params: { id }, input });
+            await sandboxRpc.peers.wakePhone({ id, ...input });
         });
     try {
         await hand(phone.id, registrationOf(token, grant));

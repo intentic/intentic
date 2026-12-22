@@ -3,14 +3,14 @@ import type { Cameras, ControlsInput, WatchingSession, WatchStartInput } from "@
 import type { CameraControls, CameraWatchFrame, WatchEventsQuery, WatchEventsRead, WatchingSessions } from "@intentic/sandbox-contract/schemas/camera-sessions";
 import { sandboxBlob } from "../../../client/sandbox/sandboxClient";
 import { sandboxStream } from "../../../client/sandbox/streams/rawStream";
-import { type SandboxScope, useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 
 // THE OWNER'S COMPUTERS' CAMERAS, AS THE EDITOR ASKS FOR THEM (2026-12-02): the sandbox's `camera` group
 // (contracts/camera.contract.ts, schemas/camera.ts) and its two frame routes (`GET /camera/snapshot`, `GET /camera/stream`,
 // hosts/camera/camera.routes.ts), the only file that names them, so a rename there is a change here alone. What may be
 // seen and is being seen is anyone's who sees the sandbox, and so is a stop; a frame, a camera's controls, starting a
 // session and reading what it kept are the owner's or a maintainer's, which the daemon holds to whatever this page
-// offers. Every call goes to the sandbox the caller stands in (useSandboxScope.ts).
+// offers. Every call goes to the sandbox on screen.
 
 /** What a frame is asked at; each left out is the camera's own default format. */
 export interface FrameAsk {
@@ -53,19 +53,15 @@ const frameQuery = (camera: string, ask: FrameAsk = {}): string => {
     return query.toString();
 };
 
-/** The calls, aimed at sandbox `scope`. */
-export const cameraApiOf = (scope: SandboxScope): CameraApi => ({
-    cameras: () => scope.rpc.camera.cameras(),
-    controls: (camera) => scope.rpc.camera.controls({ camera }),
-    setControls: (input) => scope.rpc.camera.setControls(input),
-    sessions: () => scope.rpc.camera.sessions(),
-    start: (input) => scope.rpc.camera.start(input),
-    stop: (id) => scope.rpc.camera.stop({ id }),
-    events: (input, signal) => scope.rpc.camera.events(input, { signal }),
-    watch: (signal) => scope.rpc.camera.watch(undefined, { signal }),
-    snapshot: (camera, ask) => sandboxBlob(`${rawRouteUrl(`GET /camera/snapshot`)}?${frameQuery(camera, ask)}`, undefined, scope.at()),
-    stream: (camera, ask, signal) => sandboxStream(`${rawRouteUrl(`GET /camera/stream`)}?${frameQuery(camera, ask)}`, { signal }, scope.at()),
-});
-
-/** The calls a component makes, to the sandbox it stands in. */
-export const useCameraApi = (): CameraApi => cameraApiOf(useSandboxScope());
+export const cameraApi: CameraApi = {
+    cameras: () => sandboxRpc.camera.cameras(),
+    controls: (camera) => sandboxRpc.camera.controls({ camera }),
+    setControls: (input) => sandboxRpc.camera.setControls(input),
+    sessions: () => sandboxRpc.camera.sessions(),
+    start: (input) => sandboxRpc.camera.start(input),
+    stop: (id) => sandboxRpc.camera.stop({ id }),
+    events: (input, signal) => sandboxRpc.camera.events(input, { signal }),
+    watch: (signal) => sandboxRpc.camera.watch(undefined, { signal }),
+    snapshot: (camera, ask) => sandboxBlob(`${rawRouteUrl(`GET /camera/snapshot`)}?${frameQuery(camera, ask)}`),
+    stream: (camera, ask, signal) => sandboxStream(`${rawRouteUrl(`GET /camera/stream`)}?${frameQuery(camera, ask)}`, { signal }),
+};

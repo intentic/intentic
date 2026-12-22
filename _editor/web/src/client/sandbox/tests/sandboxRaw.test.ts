@@ -29,30 +29,31 @@ beforeEach(() => {
 
 describe(`sandboxRaw`, () => {
     it(`reads a route by its key, with no request options when none were asked for`, async () => {
-        sandboxJson.mockResolvedValue({ runners: [] });
-        expect(await sandboxRaw(`GET /system/runners`)).toEqual({ runners: [] });
-        expect(sandboxJson.mock.calls.at(-1)).toEqual([`/system/runners`]);
+        sandboxJson.mockResolvedValue({ links: [] });
+        expect(await sandboxRaw(`GET /system/links`)).toEqual({ links: [] });
+        expect(sandboxJson.mock.calls.at(-1)).toEqual([`/system/links`]);
     });
 
     it(`fills a route's {param} as one encoded path segment`, async () => {
         sandboxJson.mockResolvedValue({ ok: true });
-        await sandboxRaw(`DELETE /system/hosts/{id}`, { params: { id: `my laptop/1` } });
-        expect(sent()[0]).toBe(`/system/hosts/my%20laptop%2F1`);
+        await sandboxRaw(`DELETE /system/links/{id}`, { params: { id: `my laptop/1` } });
+        expect(sent()[0]).toBe(`/system/links/my%20laptop%2F1`);
         expect(sent()[1]).toEqual({ method: `DELETE` });
     });
 
-    it(`appends the query, and names a peer's pairing by it`, async () => {
-        sandboxJson.mockResolvedValue({ token: `t`, expiresIn: 600 });
-        await sandboxRaw(`POST /system/webext/pair`, { query: { id: `work browser` } });
-        expect(sent()).toEqual([`/system/webext/pair?id=work+browser`, { method: `POST` }]);
+    it(`appends the query, beside the bytes a route takes`, async () => {
+        sandboxJson.mockResolvedValue({ text: `hi` });
+        const wav = new Blob([`wav`]);
+        await sandboxRaw(`POST /speech/transcribe`, { query: { lang: `pl PL` }, input: wav });
+        expect(sent()).toEqual([`/speech/transcribe?lang=pl+PL`, { method: `POST`, body: wav }]);
     });
 
     it(`sends a JSON input under its content type, beside any header the route reads by name`, async () => {
-        sandboxJson.mockResolvedValue({ members: [] });
-        await sandboxRaw(`POST /members`, { input: { email: `a@example.com`, tier: `viewer` }, headers: { "x-intentic-base-hash": `abc` } });
+        sandboxJson.mockResolvedValue({ skip: [] });
+        await sandboxRaw(`POST /workspace/upload-diff`, { input: { files: [] }, headers: { "x-intentic-base-hash": `abc` } });
         expect(sent()).toEqual([
-            `/members`,
-            { method: `POST`, headers: { "content-type": `application/json`, "x-intentic-base-hash": `abc` }, body: JSON.stringify({ email: `a@example.com`, tier: `viewer` }) },
+            `/workspace/upload-diff`,
+            { method: `POST`, headers: { "content-type": `application/json`, "x-intentic-base-hash": `abc` }, body: JSON.stringify({ files: [] }) },
         ]);
     });
 
@@ -68,15 +69,15 @@ describe(`sandboxRaw`, () => {
     });
 
     it(`carries the caller's signal on a read`, async () => {
-        sandboxJson.mockResolvedValue({ hosts: [] });
+        sandboxJson.mockResolvedValue({ links: [] });
         const signal = new AbortController().signal;
-        await sandboxRaw(`GET /system/hosts`, { signal });
-        expect(sent()).toEqual([`/system/hosts`, { signal }]);
+        await sandboxRaw(`GET /system/links`, { signal });
+        expect(sent()).toEqual([`/system/links`, { signal }]);
     });
 
     it(`refuses an answer the route's own schema does not accept, so a shape drift is an error and not a cast`, async () => {
-        sandboxJson.mockResolvedValue({ runners: `none` });
-        await expect(sandboxRaw(`GET /system/runners`)).rejects.toBeInstanceOf(ZodError);
+        sandboxJson.mockResolvedValue({ links: `none` });
+        await expect(sandboxRaw(`GET /system/links`)).rejects.toBeInstanceOf(ZodError);
     });
 
     // What a daemon older than this page used to answer here was a bare 404, which reached the reader as "the request
@@ -101,9 +102,9 @@ describe(`sandboxRaw`, () => {
     it(`cannot name a route with a {param} without its value`, async () => {
         sandboxJson.mockResolvedValue({ ok: true });
         // @ts-expect-error a route with a {param} takes `params`; the compiler refuses the call that leaves it out
-        await expect(sandboxRaw(`DELETE /system/hosts/{id}`)).rejects.toThrow(`needs a value for {id}`);
+        await expect(sandboxRaw(`DELETE /system/links/{id}`)).rejects.toThrow(`needs a value for {id}`);
         // @ts-expect-error and one that names another route's value
-        await expect(sandboxRaw(`DELETE /system/hosts/{id}`, { params: { machine: `x` } })).rejects.toThrow(`needs a value for {id}`);
+        await expect(sandboxRaw(`DELETE /system/links/{id}`, { params: { machine: `x` } })).rejects.toThrow(`needs a value for {id}`);
     });
 });
 

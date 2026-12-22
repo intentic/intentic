@@ -1,0 +1,37 @@
+{
+    "name": "@intentic/ext-repo-apps",
+    "version": "1.2.0",
+    "description": "Tests and Dependencies: a repository's tests with Add app for a monorepo, and a monorepo's package graph, as directory views with a backend that reads the graph from the workspace",
+    "license": "MIT",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "vite build && vite build --config vite.server.config.ts",
+        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit",
+        "test": "suites"
+    },
+    "dependencies": {
+        "@intentic/base": "workspace:*",
+        "@intentic/extension-api": "workspace:*",
+        "@intentic/extension-manifest": "workspace:*",
+        "@intentic/extension-ui": "workspace:*",
+        "@intentic/sandbox-contract": "workspace:*",
+        "@tanstack/vue-query": "catalog:",
+        "yaml": "catalog:",
+        "zod": "catalog:"
+    },
+    "devDependencies": {
+        "@intentic/testing": "workspace:*",
+        "@intentic/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "@vitejs/plugin-vue": "catalog:",
+        "typescript": "catalog:typescript6",
+        "vite": "catalog:",
+        "vue": "catalog:",
+        "vue-tsc": "catalog:"
+    },
+    "peerDependencies": {
+        "vue": "3"
+    }
+}

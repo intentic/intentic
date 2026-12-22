@@ -6,7 +6,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { ENVIRONMENT_CONTENTS } from "../../../lib/queryKeys";
 import { useOperation } from "../../../workbench/operations/operations";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { ENVIRONMENT_KEY, useEnvironment } from "../../../models/sandbox/environment/useEnvironment";
 import { useEnvironmentContents } from "./useEnvironmentContents";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -170,9 +170,9 @@ const decide = async (at: DecidedAt, write: () => Promise<Environment>): Promise
 };
 const approve = (): Promise<void> => {
     const hash = proposal.value?.hash;
-    return hash === undefined ? Promise.resolve() : decide(`step`, () => sandboxRaw(`POST /environment/approve`, { input: { hash } }));
+    return hash === undefined ? Promise.resolve() : decide(`step`, () => sandboxRpc.environment.approve({ hash }));
 };
-const reject = (): Promise<void> => decide(`step`, () => sandboxRaw(`POST /environment/reject`));
+const reject = (): Promise<void> => decide(`step`, () => sandboxRpc.environment.reject());
 
 // TAKING TOOLS OUT, confirmed by name first: one from its opened chip, several picked through Select. An approved one
 // stays until the next rebuild, which the card then asks for like any other change; one still waiting for approval is
@@ -198,10 +198,10 @@ const removeWords = computed(() => {
     return { header: t(`sandbox.environmentCard.removeHeader`, { name }), body: bodies[item.state]() };
 });
 // One block after another, never at once: each rewrite reads the section the one before it left.
-const removeBlock = (block: string): Promise<Environment> => sandboxRaw(`POST /environment/remove`, { input: { block } });
+const removeBlock = (block: string): Promise<Environment> => sandboxRpc.environment.remove({ block });
 // A batch's answer, one install after another for the same reason as removals: each decision rewrites the ledger.
 type InstallAnswer = EnvironmentRuntimeDecision[`decision`];
-const decideInstall = (tool: string, answer: InstallAnswer): Promise<Environment> => sandboxRaw(`POST /environment/runtime-install`, { input: { tool, decision: answer } });
+const decideInstall = (tool: string, answer: InstallAnswer): Promise<Environment> => sandboxRpc.environment.decideRuntimeInstall({ tool, decision: answer });
 const decideInstalls = (tools: readonly string[], answer: InstallAnswer): Promise<void> => {
     const [first, ...rest] = tools;
     return first === undefined

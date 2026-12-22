@@ -15,7 +15,8 @@ import sharp from "sharp";
 import { captureSeams, castdScreenshot } from "./agent-capture.js";
 import { castdBinary, castdOf, configureCastd } from "./castd.js";
 import { startRecording, stopRecording } from "./recordings.js";
-import { startLiveView, type LiveView } from "../cast/live-view.js";
+import { displayOf } from "../cast/display.js";
+import { type LiveView, startLiveView } from "../cast/live-view.js";
 import { withMediaRelay } from "./media-relay.js";
 import { ensureMediaKey } from "./media-token.js";
 
@@ -110,17 +111,16 @@ test.skipIf(!machine.runs)(
         const context = await browserSessionContext(OWN_BROWSER_SESSION);
         expect(context).not.toBeUndefined();
         const sent: string[] = [];
-        view = await startLiveView(
-            context!,
-            OWN_BROWSER_SERVER,
-            { send: (data) => sent.push(data instanceof Uint8Array ? "<binary>" : data) },
-            () => undefined,
-            { front: { page: () => browserSessionFront(OWN_BROWSER_SESSION), watch: () => () => undefined }, media: true },
-        );
+        const opened = await startLiveView(context!, OWN_BROWSER_SERVER, displayOf(OWN_BROWSER_SERVER), { send: (text) => sent.push(text) }, {
+            front: { page: () => browserSessionFront(OWN_BROWSER_SESSION), watch: () => () => undefined },
+        });
+        if ("refusal" in opened) {
+            throw new Error(opened.refusal);
+        }
+        view = opened;
         // The browser view socket hands over the media socket, and carries no picture of its own.
         const media = MediaSchema.parse(JSON.parse(sent[0] ?? "{}"));
         expect(media.path).toBe("/system/browser-media/cast-_own");
-        expect(sent).not.toContain("<binary>");
 
         const received: Received = { texts: [], binaries: [] };
         const socket = await dial(media.path, media.token, received);

@@ -7,7 +7,7 @@ import { type SolanaUsdcNetwork, solanaUsdcNetworkOf } from "@intentic/sandbox-c
 import type { GuardrailDecision } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
 import { z } from "zod";
-import type { SettledCard } from "../guard/card-offers.js";
+import type { DrawnCard } from "../guard/card-offers.js";
 import { type CliAnswer, refusalAnswer } from "../http/cli-answer.js";
 import { opt } from "../opt.js";
 import { walletActor, walletAuditEvent, type WalletAuditFacts, type WalletAuditKind } from "./wallet-audit.js";
@@ -79,7 +79,7 @@ export interface Priced {
 // need (no card, so no receipt); with their approval of it on the platform where their editor made one.
 export type Approved =
     | { readonly by: "unasked" }
-    | { readonly by: "card"; readonly card: SettledCard<"payment_offer">; readonly approvalId?: string | undefined }
+    | { readonly by: "card"; readonly card: DrawnCard; readonly approvalId?: string | undefined }
     | { readonly by: "need"; readonly approvalId?: string | undefined };
 
 export const isApproved = (answer: Approved | PaidAnswer): answer is Approved => "by" in answer;

@@ -2,7 +2,8 @@ import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
-import { createAccessRoutes } from "./access.routes.js";
+import { serveProcedures } from "../harness/route-client.testing.js";
+import { createSignInRoutes } from "./access.routes.js";
 import { createMediaTickets } from "./tokens/media-tickets.js";
 import { createWsTickets } from "./tokens/ws-tickets.js";
 
@@ -15,7 +16,7 @@ test("signing every browser out drops every outstanding ws and media ticket", as
     const ws = services.wsTickets.mint({ email: "ada@example.com", tier: "owner" });
     const media = services.mediaTickets.mint(FILM, undefined, "ada@example.com").ticket;
     const bundle = services.mediaTickets.mint("bundle:export.tar.gz", undefined, "ada@example.com").ticket;
-    const app = new Hono<AppEnv>().post("/system/sessions/revoke", createAccessRoutes(services).revokeSessions);
+    const app = serveProcedures(new Hono<AppEnv>(), createSignInRoutes(services));
 
     expect((await app.request("/system/sessions/revoke", { method: "POST" })).status).toBe(200);
     expect(services.wsTickets.redeem(ws)).toBeUndefined();

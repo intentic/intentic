@@ -34,6 +34,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "extension-fires-owed.json", portability: "carry" },
     { path: "extension-holds.json", portability: "carry" },
     { path: "first-turn.json", portability: "identity" },
+    { path: "gpu-pause.json", portability: "derived" },
     { path: "hook-approvals.json", portability: "identity", note: "Approve the workspace's Claude Code hooks again from Approvals." },
     { path: "hook-requests.json", portability: "derived" },
     { path: "host-enrollments.json", portability: "identity" },

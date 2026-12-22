@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 import { tmpdir } from "node:os";
@@ -144,35 +144,14 @@ test("a workspace extension waits for approval, then lists like any other and se
 test("the extension list carries every first-party extension, compiled-in UI ones included", async () => {
     const client = clientFor(createApp(services({ workspace: workspacePaths(mkdtempSync(join(tmpdir(), "ext-list-"))) })));
     const ids = (await client.extensions.list()).extensions.map((extension) => extension.id).toSorted();
-    // The INCLUDED set only. acceptance, deployments, documentation, e-urzad, issues, knowledge, maintenance, logs, prawo,
-    // workflows, and since 2026-12-14 network, repo-apps, visitor-chat and whatsapp are first-party extensions outside this
-    // repository, listed in the registry: a sandbox is itself without them.
-    expect(ids).toEqual([
-        "intentic.acp-agents",
-        "intentic.activity",
-        "intentic.approvals",
-        "intentic.automations",
-        "intentic.browsers",
-        "intentic.chatgpt",
-        "intentic.connectors",
-        "intentic.devices",
-        "intentic.discord",
-        "intentic.forge-inbox",
-        "intentic.git-history",
-        "intentic.google-workspace",
-        "intentic.imap",
-        "intentic.microsoft-365",
-        "intentic.onlyoffice",
-        "intentic.phones",
-        "intentic.pipelines",
-        "intentic.preview",
-        "intentic.product-health",
-        "intentic.slack",
-        "intentic.social",
-        "intentic.telegram",
-        "intentic.viewers",
-        "intentic.whatsapp-agent",
-    ]);
+    // Whatever the extensions folder holds, through one enumerator: here all of this repository's, `registry` ones too. An
+    // image's folder holds those marked `image` alone (_tools/scripts/image/payload.test.mjs).
+    const marked = JSON.parse(readFileSync(join(testConfig.extensionsDir, "delivery.json"), "utf8")) as Record<string, string>;
+    expect(ids).toEqual(
+        Object.keys(marked)
+            .map((name) => `intentic.${name}`)
+            .toSorted(),
+    );
 });
 
 test("extensions.create writes a workspace extension that is listed, enabled and runnable with no build step", async () => {

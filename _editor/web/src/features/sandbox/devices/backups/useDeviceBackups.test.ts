@@ -4,14 +4,13 @@
 // (`devices/<machine>/backups/daily`, `devices/<machine>/backups/delete/<slug>`), as backups and restores already were.
 import type { BackupDeleted } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
-import { activeSandboxScope, SANDBOX_SCOPE } from "../../../../client/sandbox/scope/useSandboxScope";
+import * as actualSandboxRpc from "../../../../client/sandbox/sandboxRpc";
 import { machineRows } from "../../../../models/sandbox/devices/deviceRows";
-import { inSetup, provided } from "../../../../testing/inSetup";
+import { inSetup } from "../../../../testing/inSetup";
 import { listedDevice } from "../../../../testing/listedDevice";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 import { forgetOperations } from "../../../../workbench/operations/operations";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
-import { useDeviceBackups } from "./useDeviceBackups";
 
 const device: Device = listedDevice({
     key: `omen`,
@@ -39,17 +38,20 @@ const daily = jest.fn(
             answerDaily = (answer) => (answer === undefined ? resolve({ message: `on` }) : reject(answer));
         }),
 );
-const scope = {
-    ...activeSandboxScope,
-    rpc: fakeSandboxRpc({ sandboxBackups: { deleteHere: () => deleteHere(), daily: () => daily() } }),
-};
+const realSandboxRpc = { ...actualSandboxRpc };
+// allow(editor-module-mock): the backup presses go to the sandbox on screen through its plain client; only the daemon stands in.
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
+    ...realSandboxRpc,
+    sandboxRpc: fakeSandboxRpc({ sandboxBackups: { deleteHere: () => deleteHere(), daily: () => daily() } }),
+}));
+const { useDeviceBackups } = await import("./useDeviceBackups");
 
 const stops: (() => void)[] = [];
 const page = () => {
     if (machine === undefined) {
         throw new Error(`no machine row`);
     }
-    const { result, stop } = inSetup(() => useDeviceBackups(() => machine), { provides: [provided(SANDBOX_SCOPE, scope)] });
+    const { result, stop } = inSetup(() => useDeviceBackups(() => machine));
     return { backups: result, stop };
 };
 const open = () => {

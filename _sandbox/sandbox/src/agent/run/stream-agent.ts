@@ -42,10 +42,9 @@ import { composeWirePrompt } from "../prompt/turn-preamble.js";
 import { applyTrim, trimFrame, type TurnTrimState } from "../prompt/window/context-trim.js";
 import { promptDisclosure } from "../prompt/prompt-disclosure.js";
 import type { TurnBriefing } from "../prompt/turn-briefing.js";
-import type { RoutedTurn, TurnInput } from "../../seams/turn-starter.js";
-import { type LiveRun, liveRunOf, turnRunOf } from "../../conversations/actor/conversation-holdings.js";
-import { cardDeps } from "../../conversations/actor/card-deps.js";
-import { holdDepsOf } from "../../guard/held-asks.js";
+import type { ConversationTurn, RoutedTurn } from "../../seams/turn-starter.js";
+import { type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
+import { type AskServices, askDepsOf } from "../../conversations/asks/ask-calls.js";
 import { opt } from "../../opt.js";
 import { type PreflightClock, preflightClock } from "./turn/preflight-clock.js";
 import { type ActiveTurn, SteeringQueue } from "../checkpoints/agent-steering.js";
@@ -107,17 +106,12 @@ import { errorMessage } from "@intentic/base/errors";
 const entersNamespace = (input: RoutedTurn): boolean => capabilitiesOf(input.agent, input.harness).isolation === "namespace";
 
 // The documents each command wrote, named on its card (produced-documents.ts), so the chat can list what a turn made
-// even when a script made it. Asked in the daemon's copy of the checkout, of names the agent gave from its own root. A
-// turn with no conversation keeps no record to put them in.
+// even when a script made it. Asked in the daemon's copy of the checkout, of names the agent gave from its own root.
 const withDocuments = (
     services: Services,
-    input: RoutedTurn,
     place: { readonly worktree: WorktreeRun | undefined; readonly effectiveCwd: string },
     frames: AsyncIterable<AgentEvent>,
 ): AsyncIterable<AgentEvent> => {
-    if (input.conversationId === undefined) {
-        return frames;
-    }
     const localCwd = place.worktree?.cwd ?? services.workspace.root;
     const scan = scanProducedDocuments({ localCwd, effectiveCwd: place.effectiveCwd }, checkoutDirtyPaths(localCwd));
     // A status after every command: counted as the scan's, not as the turn's own.
@@ -132,7 +126,7 @@ const recordSystemPrompt = (services: Services, input: RoutedTurn, request: Agen
     const conversationId = input.conversationId;
     // A spawned child files nothing: no chat draws its opening, and the conversation purge only names registry
     // entries, so its record would be written and never reclaimed.
-    if (conversationId === undefined || isSpawnedChild(services.conversations, conversationId)) {
+    if (isSpawnedChild(services.conversations, conversationId)) {
         return;
     }
     const capabilities = capabilitiesOf(input.agent, input.harness);
@@ -142,7 +136,7 @@ const recordSystemPrompt = (services: Services, input: RoutedTurn, request: Agen
 };
 
 // One agent turn as AgentEvents (`input.agent` picks the adapter); owns the turn's /agent/stop abort and /agent/steer queue.
-export async function* streamAgent(services: Services, sent: TurnInput, signal: AbortSignal | undefined): AsyncGenerator<AgentEvent> {
+export async function* streamAgent(services: Services, sent: ConversationTurn, signal: AbortSignal | undefined): AsyncGenerator<AgentEvent> {
     // Read before routing, title helpers, placement, or a remote dispatch. An unreadable policy is not root mode.
     let admission: AgentExecutionAdmission;
     try {
@@ -216,7 +210,7 @@ const placementOf = (
                     ensureComposedWorktree(services, input, id, input.worktreeBase, entersNamespace(input), { mirror: true, fromParent: mirrorOpensOnParent(services, id, runner) }),
                 // On the account its route lands on (runner-account.ts). A failed turn is carried on by this sandbox, never the
                 // runner, and the turn is settled here too (runner-settlement.ts).
-                dispatch: (worktree) => dispatchAccountRouted(services, { ...input, conversationId: id }, runner, worktree, signal),
+                dispatch: (worktree) => dispatchAccountRouted(services, input, runner, worktree, signal),
             },
         );
     }
@@ -252,17 +246,7 @@ async function* runConversationTurn(
     control: ActiveTurn,
 ): AsyncGenerator<AgentEvent> {
     const { steering } = control;
-    if (input.conversationId === undefined) {
-        // A runner needs a conversation: its branch is what moves between machines; refused otherwise.
-        if (input.placement?.kind === "runner") {
-            yield { kind: "error", message: "Running on a runner needs a conversation id — the conversation's branch is what travels.", own: true };
-            yield { kind: "done" };
-            return;
-        }
-        yield* runTurn(services, input, admission, signal, undefined, steering);
-        return;
-    }
-    const conversationId = input.conversationId;
+    const { conversationId } = input;
     // Placement belongs to the conversation, and a fresh one naming an unpaired runner is refused before it exists.
     const existing = services.agents.entry(conversationId);
     const runner = runnerOf(existing, input);
@@ -301,37 +285,35 @@ async function* runConversationTurn(
     // The turn's stop and steering are lent in the same breath its begin is granted, and never to a turn refused: lent
     // first, a refused turn took them from the live one and cleared them as it unwound, so that one could no longer be
     // stopped or steered.
-    const unregister = begin.reply === "begun" ? services.conversations.registerTurn(conversationId, control) : undefined;
-    try {
-        const began = await begin.settled;
-        if (began !== "begun") {
-            if (began === "archived") {
-                services.logger.info({ conversationId }, "turn not begun: the conversation is archived, and only a person reopens it");
-            }
-            yield* refusedBegin(began);
-            return;
-        }
-        // Acquire before dispatch and worktree composition, not after the helper's asynchronous gates: the title owns
-        // its view independently until its whole detached call settles, even if this turn closes admission first.
-        // A plain workspace placement refuses unprivileged execution until a helper-domain placement exists.
-        // A spawned child is named by its parent's words already (its spawn's description): no side call names it (2026-12-01).
-        (spawnDepthOf(services.conversations, conversationId) > 0 ? Promise.resolve() : withAdmittedAgentExecution(services.agentExecution, admission, { localCwd: services.workspace.root },
-            (execution) => nameAgentTitle(services, execution, conversationId, input.prompt),
-        )).catch((error: unknown) => services.logger.warn({ err: error }, "agents: title naming failed"));
-        // Read once above the placement, so every placement checkpoints under the same index.
-        const snapshot: SnapshotTurn = { conversationId, index: await turnStartIndex(services, { ...input, conversationId }) };
-        const placed = placedTurn(
-            services.conversations,
-            conversationId,
-            placementOf(services, input, admission, signal, steering, { id: conversationId, snapshot, runner, isolated, coldTrimBasis }),
-            turnCloser(services, conversationId, steering, signal),
-            input.unattended === true,
-        );
-        // Told first what it switched to since the turn before, `existing` being the record before begin rewrote it.
-        yield* withSwitchTold(services, conversationId, existing, input, placed);
-    } finally {
-        unregister?.();
+    if (begin.reply === "begun") {
+        services.conversations.registerTurn(conversationId, control);
     }
+    const began = await begin.settled;
+    if (began !== "begun") {
+        if (began === "archived") {
+            services.logger.info({ conversationId }, "turn not begun: the conversation is archived, and only a person reopens it");
+        }
+        yield* refusedBegin(began);
+        return;
+    }
+    // Acquire before dispatch and worktree composition, not after the helper's asynchronous gates: the title owns
+    // its view independently until its whole detached call settles, even if this turn closes admission first.
+    // A plain workspace placement refuses unprivileged execution until a helper-domain placement exists.
+    // A spawned child is named by its parent's words already (its spawn's description): no side call names it (2026-12-01).
+    (spawnDepthOf(services.conversations, conversationId) > 0 ? Promise.resolve() : withAdmittedAgentExecution(services.agentExecution, admission, { localCwd: services.workspace.root },
+        (execution) => nameAgentTitle(services, execution, conversationId, input.prompt),
+    )).catch((error: unknown) => services.logger.warn({ err: error }, "agents: title naming failed"));
+    // Read once above the placement, so every placement checkpoints under the same index.
+    const snapshot: SnapshotTurn = { conversationId, index: await turnStartIndex(services, input) };
+    const placed = placedTurn(
+        services.conversations,
+        conversationId,
+        placementOf(services, input, admission, signal, steering, { id: conversationId, snapshot, runner, isolated, coldTrimBasis }),
+        turnCloser(services, conversationId, steering, signal),
+        input.unattended === true,
+    );
+    // Told first what it switched to since the turn before, `existing` being the record before begin rewrote it.
+    yield* withSwitchTold(services, conversationId, existing, input, placed);
 }
 
 const HANDOFF_STATUS = "handoff";
@@ -343,7 +325,7 @@ const handoffNoteFor = async (
     history: readonly unknown[],
     held: HeldTurn | undefined,
 ): Promise<TurnNote | undefined> =>
-    history.length === 0 || input.conversationId === undefined
+    history.length === 0
         ? undefined
         : handoffStateNote(services, {
               conversationId: input.conversationId,
@@ -431,20 +413,20 @@ const isolationOf = async (
 };
 
 // What a conversation turn's gates ask of its actor as they go: whether a person has steered it, whether a card
-// restored after a restart already granted a tool, and where a command card its call stops waiting on is held.
+// restored after a restart already granted a tool, and how a command asks a person.
 const actorAsks = (
-    services: Pick<Services, "conversations" | "cards" | "events" | "heldCards">,
+    services: AskServices,
     conversationId: string,
 ): Pick<TurnHooks, "steered" | "restoredGrant" | "commandCards"> => ({
     steered: () => services.conversations.state(conversationId)?.steered === true,
     restoredGrant: (tool) => services.conversations.send(conversationId, { kind: "grant-taken", tool }).reply,
-    commandCards: { conversationId, cards: cardDeps(services), hold: holdDepsOf(services.heldCards, (id) => turnRunOf(services.conversations, id)) },
+    commandCards: { conversationId, ...askDepsOf(() => services) },
 });
 
 // The request every arm builds on: the words as the model reads them, where it runs, the knobs the turn named, and
 // what its conversation's actor answers live.
 const baseRequestOf = (
-    services: Pick<Services, "conversations" | "cards" | "events" | "heldCards">,
+    services: AskServices & Pick<Services, "cards">,
     input: RoutedTurn,
     turn: {
         readonly execution: AgentExecutionContext;
@@ -463,9 +445,9 @@ const baseRequestOf = (
         spec: {
             prompt: turn.history.length > 0 ? withRuntimeHistory(prompt, turn.history, input.conversationId) : prompt,
             cwd: turn.cwd,
-            // Which agent the children this turn spawns belong to; absent for a turn with no conversation.
-            ...opt("conversationId", input.conversationId),
-            ...opt("spawnDepth", input.conversationId === undefined ? undefined : spawnDepthOf(services.conversations, input.conversationId)),
+            // Which agent the children this turn spawns belong to.
+            conversationId: input.conversationId,
+            spawnDepth: spawnDepthOf(services.conversations, input.conversationId),
             ...opt("isolation", turn.isolation),
             ...opt("sessionId", turn.resumed),
             // Only onto the session it was cut from: a session the runtime no longer holds opened fresh instead.
@@ -487,19 +469,19 @@ const baseRequestOf = (
         hooks: {
             // A card this turn raises without naming its conversation is still one that conversation's standing yes answers.
             cards: standingOn(services.cards, input.conversationId),
-            ...(input.conversationId === undefined ? {} : actorAsks(services, input.conversationId)),
+            ...actorAsks(services, input.conversationId),
         },
         signal: turn.signal ?? new AbortController().signal,
     };
 };
 
-// The children and workflow runs this turn may start: none without a conversation of its own, behind an outside wake, or
-// at the delegation depth (limits.ts SUBAGENT_DEPTH, child-gates.ts depthGate), where every spawn is refused, so
-// a child that deep is offered no tool that spawns or steers children and is not told it may.
-export const maySpawn = <T extends Pick<RoutedTurn, "conversationId" | "outsideWake">>(actors: Pick<Services["conversations"], "holdings">, input: T, depthLimit: number): input is T & { readonly conversationId: string } =>
-    input.conversationId !== undefined && input.outsideWake === undefined && spawnDepthOf(actors, input.conversationId) < depthLimit;
-const childrenOf = (services: Services, input: RoutedTurn, cwd: string, depthLimit: number): ChildSupervisor | undefined =>
-    maySpawn(services.conversations, input, depthLimit) ? childSupervisor(services, { conversationId: input.conversationId, cwd, lane: { provider: input.agent, model: input.model, ...opt("effort", input.effort) } }) : undefined;
+// The children and workflow runs this turn may start: none behind an outside wake, or at the delegation depth (limits.ts
+// SUBAGENT_DEPTH, child-gates.ts depthGate), where every spawn is refused, so a child that deep is offered no tool that
+// spawns or steers children and is not told it may.
+export const maySpawn = (actors: Pick<Services["conversations"], "holdings">, input: Pick<RoutedTurn, "conversationId" | "outsideWake">, depthLimit: number): boolean =>
+    input.outsideWake === undefined && spawnDepthOf(actors, input.conversationId) < depthLimit;
+const childrenOf = (services: Services, input: RoutedTurn, depthLimit: number): ChildSupervisor | undefined =>
+    maySpawn(services.conversations, input, depthLimit) ? childSupervisor(services, { conversationId: input.conversationId, lane: { provider: input.agent, model: input.model, ...opt("effort", input.effort) } }) : undefined;
 const workflowsOf = (services: Services, input: RoutedTurn, cwd: string, depthLimit: number): ScriptRunDoor | undefined =>
     maySpawn(services.conversations, input, depthLimit) ? scriptRunDoor(services, { conversationId: input.conversationId, cwd }) : undefined;
 
@@ -597,7 +579,7 @@ const preflight = async (
         settings,
         ...opt("resync", worktree?.resync),
         ...opt("catchUp", worktree?.catchUp),
-        ...opt("children", childrenOf(services, input, localCwd, delegationLimits(services.conversations).depth)),
+        ...opt("children", childrenOf(services, input, delegationLimits(services.conversations).depth)),
         ...opt("workflows", workflowsOf(services, input, localCwd, delegationLimits(services.conversations).depth)),
     };
     await appStateBefore;
@@ -671,7 +653,7 @@ const wireOf = (
 
 // This turn's start checkpoint on the main tree, for a rewind or fork to name: the fence capture if any, else the
 // newest one. Written down as well as streamed, since the frame alone reaches only today's browser.
-async function* mainTreeCheckpoint(services: Services, turn: SnapshotTurn | undefined): AsyncGenerator<AgentEvent> {
+async function* mainTreeCheckpoint(services: Services, turn: SnapshotTurn): AsyncGenerator<AgentEvent> {
     const checkpointId = await services.history
         .snapshot("user")
         .then(async (id) => id ?? (await services.history.list())[0]?.id)
@@ -682,12 +664,10 @@ async function* mainTreeCheckpoint(services: Services, turn: SnapshotTurn | unde
     if (checkpointId === undefined) {
         return;
     }
-    if (turn !== undefined) {
-        await services.turnCheckpoints
-            .record(turn.conversationId, turn.index, { kind: "tree", snapshot: checkpointId })
-            .catch((error: unknown) => services.logger.warn({ err: error }, "anchors: recording the turn's checkpoint failed"));
-    }
-    yield { kind: "checkpoint", id: checkpointId, ...(turn !== undefined ? { index: turn.index } : {}) };
+    await services.turnCheckpoints
+        .record(turn.conversationId, turn.index, { kind: "tree", snapshot: checkpointId })
+        .catch((error: unknown) => services.logger.warn({ err: error }, "anchors: recording the turn's checkpoint failed"));
+    yield { kind: "checkpoint", id: checkpointId, index: turn.index };
 }
 
 // A planned turn, ready to run: the plan, the request as the runtime gets it, and where it runs.
@@ -712,7 +692,7 @@ async function* prepareTurn(
     signal: AbortSignal | undefined,
     worktree: WorktreeRun | undefined,
     steering: SteeringQueue | undefined,
-    turn: SnapshotTurn | undefined,
+    turn: SnapshotTurn,
     coldTrimBasis: ColdTrimBasis | undefined,
 ): AsyncGenerator<AgentEvent, PreparedTurn | undefined> {
     const clock = preflightClock();
@@ -761,7 +741,7 @@ async function* prepareTurn(
     const advisory = ready.repoSync === undefined ? undefined : syncAdvisory(await ready.repoSync);
     clock.mark("repoSync");
     // Taken here, after placement anchored the turn: the capture that anchor just made is told in this very prompt.
-    const checkpoint = input.conversationId === undefined ? undefined : takeCheckpointNote(input.conversationId);
+    const checkpoint = takeCheckpointNote(input.conversationId);
     const wire = wireOf(plan, advisory, checkpoint, ready.handoffNotes);
     yield* preambleDisclosure(wire.notes, wire.trim);
     recordSystemPrompt(services, input, wire.request);
@@ -811,7 +791,7 @@ const classified = async (services: Services, raw: ErrorFrame, turn: TurnState):
     const { input, provider, frames } = turn;
     const readings = frames.readings();
     const event = throttleAsOutage(raw, { provider, model: turn.request.spec.model, turn: input, door: turn.door }, recordQueries(services, readings.openedAt).gatewayRefused);
-    const outage = event.code === "provider-outage" && input.conversationId !== undefined ? recordProviderFailure(provider, Date.now(), event.throttle === true ? "throttle" : "outage") : undefined;
+    const outage = event.code === "provider-outage" ? recordProviderFailure(provider, Date.now(), event.throttle === true ? "throttle" : "outage") : undefined;
     const failure = await classifyFailure(
         event,
         {
@@ -857,28 +837,19 @@ const classified = async (services: Services, raw: ErrorFrame, turn: TurnState):
 // failure lines carry), said as its runtime starts, with how long the run took to get here: worktree, preflight, plan.
 const announceRuntime = (services: Services, turn: TurnState, run: LiveRun | undefined, startedAt: number): void => {
     const { input } = turn;
-    const model = turn.request.spec.model;
-    if (input.conversationId !== undefined) {
-        beginPulse({
-            conversationId: input.conversationId,
-            turnId: turn.turnId,
-            ...opt("run", run?.id),
-            provider: turn.provider,
-            harness: input.harness,
-            ...opt("model", model),
-            ...opt("account", turn.account),
-            startedAt,
-        });
-    }
+    const said = {
+        conversationId: input.conversationId,
+        turnId: turn.turnId,
+        ...opt("run", run?.id),
+        provider: turn.provider,
+        harness: input.harness,
+        ...opt("model", turn.request.spec.model),
+        ...opt("account", turn.account),
+    };
+    beginPulse({ ...said, startedAt });
     services.logger.info(
         {
-            ...opt("conversationId", input.conversationId),
-            turnId: turn.turnId,
-            ...opt("run", run?.id),
-            provider: turn.provider,
-            harness: input.harness,
-            ...opt("model", model),
-            ...opt("account", turn.account),
+            ...said,
             ...opt("sessionId", input.sessionId),
             ...opt("resume", input.resume),
             ...opt("setupMs", run === undefined ? undefined : Math.max(0, startedAt - run.startedAt)),
@@ -903,11 +874,11 @@ async function* runTurn(
     signal: AbortSignal | undefined,
     worktree: WorktreeRun | undefined,
     steering: SteeringQueue | undefined,
-    // Which conversation message this turn answers, for its checkpoint; undefined with no conversation.
-    turn?: SnapshotTurn,
+    // Which conversation message this turn answers, for its checkpoint.
+    turn: SnapshotTurn,
     // Takes the frames' half of where the work went; its placement reads the rest as the turn closes.
-    reach?: ReachWatch,
-    coldTrimBasis?: ColdTrimBasis,
+    reach: ReachWatch,
+    coldTrimBasis: ColdTrimBasis | undefined,
 ): AsyncGenerator<AgentEvent> {
     const executionScope = agentExecutionScope(services.agentExecution, admission);
     try {
@@ -933,7 +904,7 @@ async function* runPreparedTurn(
     signal: AbortSignal | undefined,
     worktree: WorktreeRun | undefined,
     prepared: PreparedTurn,
-    reach: ReachWatch | undefined,
+    reach: ReachWatch,
 ): AsyncGenerator<AgentEvent> {
     const { plan, request, isolation, effectiveCwd, frames, carriedOff, keptHandoff } = prepared;
     assertAgentExecution(request.execution, request.spec);
@@ -942,7 +913,7 @@ async function* runPreparedTurn(
     const attribution = { ...opt("account", account), ...opt("actor", input.actor) };
     // This turn's identity in the activity log, minted here so its events join as one row.
     const turnId = randomUUID();
-    const run = input.conversationId === undefined ? undefined : liveRunOf(services.conversations, input.conversationId);
+    const run = liveRunOf(services.conversations, input.conversationId);
     // Tees every frame past the activity sniffer: an extension's outward command (`whatsapp send`) is only visible here.
     const sniffer = createOutboundSniffer(services, turnId, await sniffedCommands(services));
     const record = turnActivity(services, { input, provider, turnId, attribution, sessionId: () => frames.readings().sessionId });
@@ -961,7 +932,7 @@ async function* runPreparedTurn(
         door: plan.door === true,
     };
     const aborted = (): boolean => signal?.aborted === true;
-    const silent = (): string | undefined => silentEnding(silenceOf(frames, { conversationId: input.conversationId, aborted: aborted() }));
+    const silent = (): string | undefined => silentEnding(silenceOf(frames, aborted()));
     record({ type: "turn.started", content: input.prompt.slice(0, 2_000) });
     const startedAt = Date.now();
     announceRuntime(services, state, run, startedAt);
@@ -976,7 +947,7 @@ async function* runPreparedTurn(
                 "turn stopped: the runtime did not wind down within its grace, so the turn ended without it",
             ),
         );
-        for await (const raw of withSilentEnding(withDocuments(services, input, { worktree, effectiveCwd }, runtime), silent)) {
+        for await (const raw of withSilentEnding(withDocuments(services, { worktree, effectiveCwd }, runtime), silent)) {
             pulseFrame(services.logger, input.conversationId, raw);
             if (abortSuppresses(raw, aborted())) {
                 continue;
@@ -994,10 +965,8 @@ async function* runPreparedTurn(
     } finally {
         release();
         endPulse(input.conversationId, turnId);
-        const spawned = input.conversationId !== undefined && isSpawnedChild(services.conversations, input.conversationId);
-        if (input.conversationId !== undefined) {
-            noteKeepable(services, input.conversationId, keepableOf(services, { input, request, account, sessionId: frames.readings().sessionId, fingerprint, spawned }));
-        }
+        const spawned = isSpawnedChild(services.conversations, input.conversationId);
+        noteKeepable(services, input.conversationId, keepableOf(services, { input, request, account, sessionId: frames.readings().sessionId, fingerprint, spawned }));
         const settlement = await settleProvenTurn(services, {
             ...state,
             aborted: aborted(),
@@ -1007,7 +976,7 @@ async function* runPreparedTurn(
             ...plannedOf(plan),
             startedAt,
         });
-        withGitCallerPart("turn.settle", () => performSettlement(services, settlement, { record, flush: sniffer.flush, ...opt("reach", reach?.framed) }));
+        withGitCallerPart("turn.settle", () => performSettlement(services, settlement, { record, flush: sniffer.flush, reach: reach.framed }));
     }
 }
 

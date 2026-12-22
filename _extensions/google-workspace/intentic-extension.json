@@ -143,7 +143,16 @@
                     "GOOGLE_SERVICE_ACCOUNT_KEY": "${serviceAccountKey}",
                     "GOOGLE_ACCESS": "${access}"
                 },
-                "skill": "skills/google/SKILL.md"
+                "skill": "skills/google/SKILL.md",
+                "commandActions": [
+                    { "action": "mail.send", "command": ["gw", "mail", "send"] },
+                    { "action": "mail.send", "command": ["gw", "mail", "reply"] },
+                    { "action": "calendar.write", "command": ["gw", "cal", "create"] },
+                    { "action": "calendar.write", "command": ["gw", "cal", "update"] },
+                    { "action": "calendar.write", "command": ["gw", "cal", "delete"] },
+                    { "action": "files.upload", "command": ["gw", "drive", "put"], "content": { "arg": 0 } },
+                    { "action": "files.share", "command": ["gw", "drive", "share"], "content": { "arg": 0 } }
+                ]
             }
         ]
     }

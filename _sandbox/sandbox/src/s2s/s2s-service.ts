@@ -20,6 +20,7 @@ import type { S2sHeard, S2sHearing } from "./heard.js";
 import type { S2sIdentity } from "./identity/s2s-identity.js";
 import { createS2sKinds, type S2sKinds } from "./messages/kinds.js";
 import { registerMessageKinds } from "./messages/message-kinds.js";
+import type { MessageWake } from "./messages/message-wake.js";
 import { createS2sOutbox, type S2sFetch, type S2sOutbox } from "./messages/outbox.js";
 import { deliveryOf } from "./messages/send-message.js";
 import { sqliteThreadsStore, type ThreadsStore } from "./messages/threads-store.js";
@@ -57,6 +58,8 @@ export interface S2sDeps {
     // Opens the connection to a host's URL ahead of a request (h2-pool.ts), so the first message a person writes after
     // opening a conversation pays no handshake either.
     readonly warm?: (url: string) => void;
+    // Says a message into the running conversation of its person's it names (messages/message-wake.ts).
+    readonly wake?: MessageWake | undefined;
     // The mirror of the files a contact shares with this sandbox, as it stands (files/mirrors.ts), for its view.
     readonly mirrorOf?: (contactId: string) => S2sMirrorStatus | undefined;
 }
@@ -158,7 +161,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
         client: createCallClient({ identity: deps.identity, urlOf: deps.urlOf, fetch: deps.fetch, hostProblem: deps.hostProblem, now: deps.now, sealable, ...opt("random", deps.random) }),
     };
     registerContactKinds(core, kinds, heard);
-    registerMessageKinds(threads, kinds, heard);
+    registerMessageKinds({ threads, heard, roster: deps.roster, wake: deps.wake }, kinds);
     registerAttestationKinds(threads, kinds, deps.identity);
     // A sent message's delivery, or an attestation's asked for or sent, as its thread shows it.
     outbox.onSettled(async (entry, settled) => {

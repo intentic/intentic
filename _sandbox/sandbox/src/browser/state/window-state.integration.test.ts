@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserSession } from "@intentic/sandbox-contract/schemas/terminal";
 import type { BrowserContext, Page } from "playwright";
-import { chromiumWindowArgs, ensureDisplay, releaseDisplay } from "../cast/display.js";
+import { CHROMIUM_WINDOW_ARGS, ensureDisplay, releaseDisplay } from "../cast/display.js";
 import { adoptBrowserSession, browserSessionState, closeBrowserSession, pickBrowserPage } from "../sessions/browser-sessions.js";
 import { streamWindow } from "./window-feed.js";
 
@@ -41,7 +41,7 @@ const launch = async (): Promise<{ context: BrowserContext; profile: string; por
             headless: false,
             viewport: null,
             env: { ...process.env, DISPLAY: display.name },
-            args: ["--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=0", ...chromiumWindowArgs(display)],
+            args: ["--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=0", ...CHROMIUM_WINDOW_ARGS],
         })
         .catch(() => undefined);
     if (context === undefined) {

@@ -8,8 +8,10 @@ import { join } from "node:path";
 import { implement, ORPCError } from "@orpc/server";
 import { forkablePrompt, intenticSystemPrompt } from "../agent/prompt/intentic-prompt.js";
 import { presetSystemPrompt } from "../agent/prompt/preset-prompt.js";
+import type { SandboxSettings, ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
+import { opt, present } from "../opt.js";
 import { readInputSavings } from "../logs/filter-stats.js";
 import { declaredRepoChecks, earlierDeclarations, readRepoDeclaration, summariesOf } from "../rules/repo-checks.js";
 import { ManifestUnreadableError } from "../store/json-file.js";
@@ -18,16 +20,51 @@ import { createAiLiteracyRoutes } from "./ai-literacy.routes.js";
 import { createAudienceRoutes } from "./audience.routes.js";
 import { memberOf } from "./member-of.js";
 import { fileMemberGettingStarted, memberGettingStartedDocument, type MemberGettingStarted } from "./member-getting-started.js";
-import { settingsDocument } from "./settings-store.js";
 import { createCommitIdentityRoutes } from "./commit-identity.routes.js";
 import { createOwnJobRoutes } from "./own-job.routes.js";
-import { versionedSettingsWrite } from "../seams/config-commits/settings-versions.js";
 import { reconcileBakedSkills } from "./skills.js";
 import { requireAgentDomainRollout } from "../workload/domain/agent-domain-rollout.js";
 import { errorMessage } from "@intentic/base/errors";
 import { outwardActionKeys, settingsPinRefusal } from "../compliance/org-pins.js";
 
-// `get` applies defaults when the manifest is absent, `set` overwrites it. `savings` reads whichever backend's ledger
+// The settings as a page reads them: with why GPU work is paused while it is, kept apart from them (hosts/gpu/gpu-pause.ts).
+const served = (settings: SandboxSettings, pausedFor: string | undefined): ServedSettings => ({ ...settings, gpu: { ...settings.gpu, ...opt("pausedFor", pausedFor) } });
+
+// One save, of every setting or of some, answered the same: refused, recorded and acted on by what it changed.
+const saveSettings = async (services: Services, { gpu, ...sent }: Partial<ServedSettings>) => {
+    // A save that names `gpu` without the pause it stands on is the owner's resume (SandboxGpuRow.vue).
+    const fields: Partial<SandboxSettings> = gpu === undefined ? sent : { ...sent, gpu: { shells: gpu.shells } };
+    // A save that would undo what the sandbox's organisation pinned is refused with the items named, rather than
+    // stored pinned and leaving the page showing a value that did not stick (compliance/org-pins.ts).
+    const asked = { ...(await services.sandboxSettings.get()), ...fields };
+    const pinned = await settingsPinRefusal(services.orgPolicy, asked, outwardActionKeys(() => services));
+    if (pinned !== undefined) {
+        throw new ORPCError("FORBIDDEN", { message: pinned.error, data: pinned });
+    }
+    const { before, after } = await services.sandboxSettings.patch(() => fields).catch((error: unknown) => {
+        // The owner's file to fix, not a server fault: the message names it and what this build could not read.
+        if (error instanceof ManifestUnreadableError) {
+            throw new ORPCError("CONFLICT", { message: error.message });
+        }
+        throw error;
+    });
+    const wasPausedFor = await services.gpuPause.reason();
+    if (gpu !== undefined) {
+        await services.gpuPause.set(gpu.pausedFor);
+    }
+    // Converges the baked tools with the new list for the next turn; a failed write only warns, the save still
+    // succeeds.
+    if (fields.skills !== undefined) {
+        await reconcileBakedSkills(services, after.skills).catch((error: unknown) => services.logger.warn({ err: error }, "skill reconcile failed"));
+    }
+    // Which keys changed, never what text they now hold (settings-diff.ts); the audit block saved here is the one
+    // the trail's own check (audit-service.ts) need not report as changed behind its back.
+    noteAudit({ details: { changed: settingsDiff(served(before, wasPausedFor), served(after, gpu === undefined ? wasPausedFor : gpu.pausedFor)) } });
+    await services.audit.adoptSettings(after.audit);
+    return { ok: true } as const;
+};
+
+// `get` applies defaults where the file names nothing, `set` takes every setting and `patch` the ones it is sent. `savings` reads whichever backend's ledger
 // is currently compressing: the setting picking the cleaner also picks the ledger read here.
 export const createSettingsRoutes = (services: Services) => {
     const i = implement(settingsContract).$context<OrpcContext>();
@@ -35,11 +72,6 @@ export const createSettingsRoutes = (services: Services) => {
     let gettingStarted: MemberGettingStarted | undefined;
     const memberGettingStarted = (): MemberGettingStarted =>
         (gettingStarted ??= fileMemberGettingStarted(join(services.config.historyRoot, memberGettingStartedDocument.path)));
-    // Every settings.json write here is a page's own (the Agent tab, the checks list) or the app's (a browser's clock), so
-    // each is committed as it lands (settings-versions.ts): left uncommitted, a land touching the file was refused as the
-    // owner's edits. Not when the file already held uncommitted edits: those may be the owner's own, by hand.
-    const versioned = <T>(subject: string, write: () => Promise<T>): Promise<T> =>
-        versionedSettingsWrite(services, [settingsDocument.path], `Settings: ${subject}`, write);
     return {
         agentDomain: i.agentDomain.handler(() => services.agentDomainPolicy.get()),
         setAgentDomain: i.setAgentDomain.handler(async ({ input, context }) => {
@@ -56,45 +88,22 @@ export const createSettingsRoutes = (services: Services) => {
             return { ok: true } as const;
         }),
         ...createAiLiteracyRoutes(services),
-        get: i.get.handler(() => services.sandboxSettings.get()),
+        get: i.get.handler(async () => served(await services.sandboxSettings.get(), await services.gpuPause.reason())),
         // What the action rules can be written for: the enabled extensions' own declarations (capabilities/broker/outward-actions.ts).
         outwardActions: i.outwardActions.handler(async () => ({ actions: [...(await services.outwardActions()).offered] })),
         // The jobs a setup can be chosen for: the sandbox's own, each installed extension's, and each automation's that starts
         // a new agent (agent/models/declared-roles.ts), each with the setup the owner's placements put it on now.
         modelRoles: i.modelRoles.handler(async () => ({ roles: withPlacements(await services.sandboxSettings.get(), await servedModelRoles(services)) })),
-        ...createOwnJobRoutes(services, versioned),
-        set: i.set.handler(async ({ input }) => {
-            // A save that would undo what the sandbox's organisation pinned is refused with the items named, rather than
-            // stored pinned and leaving the page showing a value that did not stick (compliance/org-pins.ts).
-            const pinned = await settingsPinRefusal(services.orgPolicy, input, outwardActionKeys(() => services));
-            if (pinned !== undefined) {
-                throw new ORPCError("FORBIDDEN", { message: pinned.error, data: pinned });
-            }
-            const before = await services.sandboxSettings.get();
-            await versioned("agent settings", () => services.sandboxSettings.set(input)).catch((error: unknown) => {
-                // The owner's file to fix, not a server fault: the message names it and what this build could not read.
-                if (error instanceof ManifestUnreadableError) {
-                    throw new ORPCError("CONFLICT", { message: error.message });
-                }
-                throw error;
-            });
-            // Converges the baked tools with the new list for the next turn; a failed write only warns, the save still
-            // succeeds.
-            await reconcileBakedSkills(services, input.skills).catch((error: unknown) => services.logger.warn({ err: error }, "skill reconcile failed"));
-            // Which keys changed, never what text they now hold (settings-diff.ts); the audit block saved here is the one
-            // the trail's own check (audit-service.ts) need not report as changed behind its back.
-            noteAudit({ details: { changed: settingsDiff(before, input) } });
-            await services.audit.adoptSettings(input.audit);
-            return { ok: true } as const;
-        }),
+        ...createOwnJobRoutes(services),
+        set: i.set.handler(({ input }) => saveSettings(services, input)),
+        patch: i.patch.handler(({ input }) => saveSettings(services, present(input))),
         // Take-if-empty, never overwrite: this is called by every browser that opens the workspace, and the second one
         // must not move the first one's chores onto its own clock. An owner changing their mind goes through `set`.
         adoptTimezone: i.adoptTimezone.handler(async ({ input }) => {
-            const settings = await services.sandboxSettings.get();
-            if (settings.timezone !== "") {
-                return { timezone: settings.timezone, adopted: false };
+            const { before } = await services.sandboxSettings.patch(({ timezone }) => (timezone === "" ? { timezone: input.timezone } : {}));
+            if (before.timezone !== "") {
+                return { timezone: before.timezone, adopted: false };
             }
-            await versioned(`timezone ${input.timezone}`, () => services.sandboxSettings.set({ ...settings, timezone: input.timezone }));
             services.logger.info({ timezone: input.timezone }, "sandbox timezone adopted from a browser");
             return { timezone: input.timezone, adopted: true };
         }),
@@ -134,18 +143,14 @@ export const createSettingsRoutes = (services: Services) => {
         }),
 /* ADOPTION: the owner's answer to what a repository asks for, recorded against the fingerprint of what it asks for NOW. */
         adoptRepoChecks: i.adoptRepoChecks.handler(async ({ input }) => {
-            const settings = await services.sandboxSettings.get();
-            const adopted = { ...settings.adoptedChecks };
-            if (input.on) {
-                const declaration = await readRepoDeclaration(services.workspace.root, input.repo);
-                if (declaration === undefined || declaration.checks.length === 0) {
-                    throw new ORPCError("NOT_FOUND", { message: `${input.repo} does not declare any checks to switch on.` });
-                }
-                adopted[input.repo] = declaration.fingerprint;
-            } else {
-                delete adopted[input.repo];
+            const declaration = input.on ? await readRepoDeclaration(services.workspace.root, input.repo) : undefined;
+            if (input.on && (declaration === undefined || declaration.checks.length === 0)) {
+                throw new ORPCError("NOT_FOUND", { message: `${input.repo} does not declare any checks to switch on.` });
             }
-            await versioned(`checks ${input.on ? "on" : "off"} for ${input.repo}`, () => services.sandboxSettings.set({ ...settings, adoptedChecks: adopted }));
+            await services.sandboxSettings.patch(({ adoptedChecks }) => {
+                const { [input.repo]: _before, ...others } = adoptedChecks;
+                return { adoptedChecks: declaration === undefined ? others : { ...others, [input.repo]: declaration.fingerprint } };
+            });
             services.logger.info({ repo: input.repo, on: input.on }, "repo checks: adoption changed");
             return { ok: true } as const;
         }),

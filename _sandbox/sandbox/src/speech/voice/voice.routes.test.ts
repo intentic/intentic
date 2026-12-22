@@ -1,7 +1,10 @@
 import type { VoiceChunk } from "@intentic/speech/voice/cloud-voices";
+import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import type { AppEnv } from "../../app-env.js";
+import { serveProcedures } from "../../harness/route-client.testing.js";
 import { serveRawRoutes } from "../../http/raw-route-server.js";
+import { createSpeechRoutes } from "../speech.routes.js";
 import { createVoiceRoute } from "./voice.routes.js";
 import { type SpeakRequest, type Voice, VoiceUnprovisionedError } from "@intentic/speech/voice/voice";
 
@@ -68,6 +71,9 @@ test("a machine with no speech runtime answers 501", async () => {
 });
 
 test("GET /speech/voices answers the voice's own list", async () => {
-    const response = await appWith(voiceWith(async function* () {})).request("/speech/voices");
+    const response = await serveProcedures(
+        new Hono<AppEnv>(),
+        createSpeechRoutes({ speech: unstubbed("speech", {}), voice: voiceWith(async function* () {}) }),
+    ).request("/speech/voices");
     expect(await response.json()).toEqual({ voices: [], defaults: {}, provisioned: true });
 });

@@ -11,7 +11,7 @@
 //   loud   — the page's one paid or turn-it-on step.
 // What this reads: every <Button> names its tier; no two bright ones (accent, loud) can show side by side; a bright one
 // is not repeated by v-for; the shared dismissive labels are quiet; `tone="accent"` is retired.
-import { at, blank, excusedAt, tags, VOID } from "./templates.mjs";
+import { blank, excusingLine, tags, VOID } from "./templates.mjs";
 
 /** A tier the call site decided: a literal one, a bound one, a look object spread on, or the gilded variant. */
 const NAMES_TIER = /(?:^|\s)(?:tier="\w+"|:tier=|v-bind:tier=|v-bind=|gilded(?=[\s=/]|$))/u;
@@ -40,7 +40,7 @@ const brightClashes = (buttons) => {
     const bright = buttons.filter((button) => button.bright && !button.excused);
     return bright
         .filter((button) => button.repeated || bright.some((other) => other !== button && !exclusive(button, other)))
-        .map((button) => ({ at: button.at, why: button.repeated ? REPEATED_WHY : SIDE_BY_SIDE_WHY }));
+        .map((button) => ({ index: button.index, why: button.repeated ? REPEATED_WHY : SIDE_BY_SIDE_WHY }));
 };
 
 /** What one <Button>'s own markup says wrong about its rank. `label` is its attributes and, unless it closes itself, its content. */
@@ -77,12 +77,11 @@ const foldInto = (parent, frame) => {
 };
 
 // One <Button>'s own record among its parent's children, and what its markup says wrong about its rank.
-const readButton = ({ path, source, scan }, { attrs, selfClosing, index }, own) => {
-    const where = at(path, scan, index);
-    const excused = excusedAt(source, scan, index, `buttons`);
+const readButton = ({ source, scan }, { attrs, selfClosing, index }, own) => {
+    const excused = excusingLine(source, scan, index, `buttons`) !== undefined;
     const tier = attrs.match(STATIC_TIER)?.[1];
     const button = {
-        at: where,
+        index,
         bright: (tier !== undefined && BRIGHT.has(tier)) || GILDED.test(attrs),
         repeated: V_FOR.test(attrs),
         branches: own === undefined ? [] : [own],
@@ -91,13 +90,13 @@ const readButton = ({ path, source, scan }, { attrs, selfClosing, index }, own) 
     // The formatter may break a close as `</Button` and `>` on the next line: the first close after the open is its own.
     const end = selfClosing === `` ? scan.slice(index).search(/<\/Button\s*>/u) : -1;
     const close = end === -1 ? -1 : index + end;
-    const found = excused ? [] : ownFindings(attrs, close === -1 ? attrs : scan.slice(index, close)).map((why) => ({ at: where, why }));
+    const found = excused ? [] : ownFindings(attrs, close === -1 ? attrs : scan.slice(index, close)).map((why) => ({ index, why }));
     return { button, found };
 };
 
-/** Every finding about the rank of the <Button>s in one template, as `{ at, why }`. */
-export const buttonRankFindings = (path, source) => {
-    const file = { path, source, scan: blank(source) };
+/** Every finding about the rank of the <Button>s in one template, as `{ index, why }`. */
+export const buttonRankFindings = (source) => {
+    const file = { source, scan: blank(source) };
     const findings = [];
     const stack = [{ name: `#file`, attrs: ``, chain: undefined, buttons: [] }];
     let chains = 0;

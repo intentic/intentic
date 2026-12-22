@@ -20,6 +20,7 @@ jest.doMock("../../client/sandbox/access/useAccess", () => ({
 }));
 jest.doMock("../../app/clientDiagnostics", () => ({ reportClient: jest.fn() }));
 
+import { placesOf } from "@intentic/sandbox-contract/models/board/places";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { ref } from "vue";
 import { useAgents } from "./useAgents";
@@ -42,7 +43,14 @@ const refused = (id: string, over: Partial<AgentSummary> = {}): AgentSummary =>
 
 // Every roster frame at the next revision, as the stream delivers them.
 let rev = 0;
-const roster = (...agents: AgentSummary[]): void => setAgents(agents, (rev += 1));
+// As the daemon sends it, each card with its place on the board: a press has to be drawn over that word too.
+const roster = (...agents: AgentSummary[]): void => {
+    const places = placesOf(agents);
+    setAgents(
+        agents.map((agent) => ({ ...agent, board: places.get(agent.id) })),
+        (rev += 1),
+    );
+};
 
 const shown = (id: string) => useAgents().fleet.value.find((agent) => agent.id === id);
 const laneOf = (id: string): string | undefined =>
@@ -322,6 +330,16 @@ describe("a write drawn from the press", () => {
         answer(answered);
         await pressed;
         expect(fieldsOf(drawn)).toEqual(fieldsOf(drawn, answered));
+    });
+
+    it("moves the card out of Active with the last watch it disarms, whatever lane the daemon last said", () => {
+        roster({ ...before, awaitingWake: true });
+        daemon.stopWatching.mockImplementation(() => new Promise(() => undefined));
+        expect(laneOf(`a1`)).toBe(`active`);
+
+        void useAgents().stopWatching(`a1`);
+
+        expect(laneOf(`a1`)).toBe(`finished`);
     });
 
     it("puts the daemon's own value back when the write is refused", async () => {

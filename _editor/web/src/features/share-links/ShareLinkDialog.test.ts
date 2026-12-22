@@ -9,12 +9,12 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { activeSandboxScope, SANDBOX_SCOPE, type SandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import * as actualSandboxRpc from "../../client/sandbox/sandboxRpc";
+import { rpcKey } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { answerShareLink, askAppShare, askShareLink, awaitShareLink, settleShareLink, shareLinkAsk } from "../../models/share-links/shareLinkAsk";
 import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 import { forgetOperations } from "../../workbench/operations/operations";
-import ShareLinkHost from "./ShareLinkHost.vue";
 
 const link = (id: string): ShareLink => ({
     id,
@@ -39,36 +39,37 @@ let answerList: ((list: ShareLinksList) => void) | undefined;
 const created: unknown[] = [];
 const published: unknown[] = [];
 const forwarded: unknown[] = [];
-const scope: SandboxScope = {
-    ...activeSandboxScope,
-    rpc: fakeSandboxRpc({
-        shareLinks: {
-            list: () =>
-                new Promise<ShareLinksList>((resolve) => {
-                    answerList = resolve;
-                }),
-            create: async (input) => {
-                created.push(input);
-                return link(`made`);
-            },
+const fakeRpc = fakeSandboxRpc({
+    shareLinks: {
+        list: () =>
+            new Promise<ShareLinksList>((resolve) => {
+                answerList = resolve;
+            }),
+        create: async (input) => {
+            created.push(input);
+            return link(`made`);
         },
-        share: { list: async () => ({ shares: [] }) },
-        public: {
-            list: async () => ({ url: `https://public.test`, files: [] }),
-            publish: async (input) => {
-                published.push(input);
-                return { path: `notes.md`, url: `https://public.test/notes.md` };
-            },
+    },
+    share: { list: async () => ({ shares: [] }) },
+    public: {
+        list: async () => ({ url: `https://public.test`, files: [] }),
+        publish: async (input) => {
+            published.push(input);
+            return { path: `notes.md`, url: `https://public.test/notes.md` };
         },
-        ports: {
-            list: async () => ({ ports: [] }),
-            forward: async (input) => {
-                forwarded.push(input);
-                return { previewUrl: `https://port-5173.test` };
-            },
+    },
+    ports: {
+        list: async () => ({ ports: [] }),
+        forward: async (input) => {
+            forwarded.push(input);
+            return { previewUrl: `https://port-5173.test` };
         },
-    }),
-};
+    },
+});
+const realSandboxRpc = { ...actualSandboxRpc };
+// allow(editor-module-mock): the panel talks to the sandbox on screen through its plain client; only the daemon stands in.
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeRpc }));
+const { default: ShareLinkHost } = await import("./ShareLinkHost.vue");
 
 let app: App | undefined;
 const settle = async (): Promise<void> => {
@@ -82,7 +83,6 @@ const mount = async (): Promise<void> => {
     document.body.append(el);
     app = createApp({ render: () => h(ShareLinkHost) });
     app.use(VueQueryPlugin, { queryClient });
-    app.provide(SANDBOX_SCOPE, scope);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
@@ -116,7 +116,7 @@ afterEach(() => {
 // The sandbox has answered already: in a suite no read is let out (the sandbox is not "reachable"), so the answer is put
 // where the read would have put it.
 const answered = (list: ShareLinksList): void => {
-    queryClient.setQueryData(scope.key(`shareLinks.list`), list);
+    queryClient.setQueryData(rpcKey(`shareLinks.list`), list);
 };
 
 const way = (how: `live` | `snapshot`): HTMLButtonElement => {

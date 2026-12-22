@@ -5,8 +5,9 @@ import {
     IntenticOsClockStatusSchema,
     IntenticOsTimeZoneSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
-import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
+import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
+import { deviceTool } from "../../device-tool.js";
 import { assertScope } from "../../policy.js";
 import { OS_DEPS, type OsDeps, said } from "./os.js";
 import { answerJson, CHANGE_DEADLINE_MS, icOs, MANAGING, readOs, SEEING } from "./verb.js";
@@ -31,17 +32,15 @@ export const timeZoneSet = async (zone: string, scopes: DeviceScopes, deps: OsDe
 };
 
 export const clockTools = (deps: OsDeps): McpTool<DeviceScopes>[] => [
-    tool({
+    deviceTool({
         name: "os_clock_status",
         description: `The time zone this device shows its time in (\`timezone\`, by its tz database name) and whether the network sets its clock now (\`synced\`), as JSON from its \`ic os clock status\`. Changes nothing. ${SEEING}`,
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await clockStatus(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_time_zone_set",
         description: `Set the time zone this device shows its time in, through its \`ic os clock set-timezone\`. ${MANAGING}`,
-        effect: "write",
         input: z.object({ zone: IntenticOsTimeZoneSchema.describe("Its tz database name, like Europe/Warsaw.") }),
         run: async ({ zone }, scopes) => textResult(await timeZoneSet(zone, scopes, deps)),
     }),

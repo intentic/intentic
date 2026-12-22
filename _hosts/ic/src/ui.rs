@@ -3,6 +3,8 @@ use std::io::{IsTerminal, Write};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use intentic_ic_client::{Event, Stop, UpdateStage, EVENTS_ENV};
+
 /* EVERY BYTE THIS BINARY SHOWS A PERSON, IN ONE PLACE — and the reason it can be pretty at all. */
 
 // modes and capabilities
@@ -663,6 +665,39 @@ pub fn send_human_to_stderr() {
     HUMAN_ON_STDERR.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/* EVENTS IN PLACE OF LINES (ic-client/src/event.rs). A program that set `INTENTIC_EVENTS=1` gets a JSON object wherever a
+log would get a line. The ask is this process's alone: read once at the start and taken out of the environment, so no
+child writes JSON into a stream this process copies as text. */
+static EVENTS: OnceLock<bool> = OnceLock::new();
+
+/// Read the ask. Once, first thing in `main`, before there is a thread to race the environment.
+pub fn take_events_ask() {
+    let asked = std::env::var(EVENTS_ENV).is_ok_and(|value| value == "1");
+    std::env::remove_var(EVENTS_ENV);
+    let _ = EVENTS.set(asked);
+}
+
+pub fn events() -> bool {
+    EVENTS.get().copied().unwrap_or(false)
+}
+
+fn line_of(event: &Event) -> String {
+    if events() {
+        event.wire()
+    } else {
+        event.plain()
+    }
+}
+
+/// Every line of this output that means something to a program goes out here, as itself or as its event.
+pub fn tell(event: &Event) {
+    println!("{}", line_of(event));
+}
+
+fn tell_stderr(event: &Event) {
+    eprintln!("{}", line_of(event));
+}
+
 fn ui() -> MutexGuard<'static, State> {
     let cell = UI.get_or_init(|| Mutex::new(State::detect()));
     // A panic while the lock was held must not take every later message with it — the flows here report
@@ -677,7 +712,7 @@ impl State {
         // CHILD's mode — this binary is the one that sets it on the agents it spawns, never the one that runs
         // inside somebody else's checklist — so it is not a value this reads.
         let mode = match std::env::var("INTENTIC_UI").as_deref() {
-            _ if human_on_stderr() => Mode::Plain,
+            _ if human_on_stderr() || events() => Mode::Plain,
             Ok("plain") => Mode::Plain,
             Ok("rich") => Mode::Rich,
             _ if std::env::var("INTENTIC_PLAIN").as_deref() == Ok("1") => Mode::Plain,
@@ -1049,7 +1084,12 @@ pub fn settle_step(tone: Tone) {
 pub fn step(phase: &str, message: &str) {
     let mut state = ui();
     if state.mode == Mode::Plain {
-        println!("intentic: [{phase}] {message}");
+        let planned = state.plan.iter().find(|planned| planned.phase == phase);
+        tell(&Event::Step {
+            phase: phase.to_string(),
+            weight: planned.map(|planned| planned.weight),
+            said: message.to_string(),
+        });
         return;
     }
     settle(&mut state, Tone::Ok, None);
@@ -1070,6 +1110,14 @@ pub fn step(phase: &str, message: &str) {
     state.step_started = Instant::now();
     state.frame = 0;
     repaint(&mut state);
+}
+
+/// The plan, corrected by what the run has found out since [`begin`]: `phase` takes about `weight` here.
+pub fn reweigh(phase: &str, weight: u32) {
+    let mut state = ui();
+    if let Some(planned) = state.plan.iter_mut().find(|planned| planned.phase == phase) {
+        planned.weight = weight;
+    }
 }
 
 /// Replace the running step's sub-detail — the pull's layer count, a boot step's name. Rich only: in Plain
@@ -1124,9 +1172,30 @@ impl RowOutcome {
 /// Narration under the running step — the `intentic: …` sentences the flows print as they go. The prefix is
 /// part of the Plain contract and is re-added there, so callers pass the sentence alone.
 pub fn note(text: &str) {
+    narrate(
+        text,
+        Event::Note {
+            said: text.to_string(),
+            caution: false,
+        },
+    );
+}
+
+/// [`note`] for the sentence that says an update has come to `stage`.
+pub fn stage(stage: UpdateStage, text: &str) {
+    narrate(
+        text,
+        Event::Stage {
+            stage,
+            said: text.to_string(),
+        },
+    );
+}
+
+fn narrate(text: &str, event: Event) {
     let mut state = ui();
     if state.mode == Mode::Plain {
-        println!("intentic: {text}");
+        tell(&event);
         return;
     }
     for part in wrap(text, state.width.saturating_sub(8)) {
@@ -1138,15 +1207,30 @@ pub fn note(text: &str) {
 /// Narration that is a caution rather than progress — degraded, not broken. Goes to stderr in Plain, as it
 /// always did. Continuation lines align under the first, so a two-sentence caution reads as one thing.
 pub fn warn(text: &str) {
+    caution(
+        text,
+        Event::Note {
+            said: text.trim_end().to_string(),
+            caution: true,
+        },
+    );
+}
+
+/// [`warn`] about a `part` the run goes on to succeed without.
+pub fn unfinished(part: &str, text: &str) {
+    caution(
+        text,
+        Event::Unfinished {
+            part: part.to_string(),
+            said: text.to_string(),
+        },
+    );
+}
+
+fn caution(text: &str, event: Event) {
     let mut state = ui();
     if state.mode == Mode::Plain {
-        for (index, part) in text.lines().enumerate() {
-            if index == 0 {
-                eprintln!("intentic: {part}");
-            } else {
-                eprintln!("          {part}");
-            }
-        }
+        tell_stderr(&event);
         return;
     }
     let marker = state.paint(state.glyphs.warn, YELLOW);
@@ -1182,6 +1266,19 @@ pub fn progress(text: &str) {
     repaint(&mut state);
 }
 
+/// [`progress`] of a download that is counted: `done` of `total` bytes are in.
+pub fn bytes(done: u64, total: u64, text: &str) {
+    if mode() == Mode::Plain {
+        tell(&Event::Bytes {
+            done,
+            total,
+            said: text.to_string(),
+        });
+        return;
+    }
+    progress(text);
+}
+
 /// A reading that is only worth seeing while it is current: a clock, a percentage ticking once a second. A screen
 /// gets it in place, like [`progress`]; a pipe gets nothing, since a line a second is a log nobody can read — the
 /// reader there is the desktop app, which has the same reading as a row's live detail (prepare's `live`).
@@ -1199,14 +1296,19 @@ pub fn live(text: &str) {
 /// caller in Rich prints only what this refuses, which is how the pull's forty lines of layer chatter become
 /// one readout without also hiding the "unauthorized" that is the whole diagnosis of a failed pull.
 pub fn pull_line(text: &str) -> bool {
+    let layer = Event::layer(text);
+    if events() {
+        layer.iter().for_each(tell);
+        return layer.is_some();
+    }
     if is_pull_noise(text) {
         return true;
     }
-    let Some((layer, done)) = parse_layer(text) else {
+    let Some(Event::Layer { id, share, .. }) = layer else {
         return false;
     };
     let mut state = ui();
-    state.layers.insert(layer, done);
+    state.layers.insert(id, share);
     state.pull_percent = pull_percent(&state.layers, state.pull_percent);
     state.detail = format!("{} layers · {}%", state.layers.len(), state.pull_percent);
     repaint(&mut state);
@@ -1280,7 +1382,7 @@ pub fn finished(
 pub fn error(message: &str) {
     let mut state = ui();
     if state.mode == Mode::Plain {
-        eprintln!("error: {message}");
+        tell_stderr(&Event::Stop(Stop::of(message)));
         return;
     }
     settle(&mut state, Tone::Fail, None);
@@ -1298,7 +1400,10 @@ pub fn error(message: &str) {
 pub fn act(label: &str) {
     let mut state = ui();
     if state.mode == Mode::Plain {
-        println!("intentic: {}…", as_narration(label));
+        tell(&Event::Note {
+            said: format!("{}…", as_narration(label)),
+            caution: false,
+        });
         return;
     }
     settle(&mut state, Tone::Ok, None);
@@ -1317,7 +1422,9 @@ pub fn act(label: &str) {
 pub fn done(verdict: &str) {
     let mut state = ui();
     if state.mode == Mode::Plain {
-        println!("intentic: {verdict}");
+        tell(&Event::Result {
+            said: verdict.to_string(),
+        });
         return;
     }
     if state.label.is_empty() {
@@ -1398,7 +1505,10 @@ pub fn fields(fields: &[(String, String)]) {
 pub fn quiet(sentence: &str) {
     let mut state = ui();
     if state.mode == Mode::Plain {
-        println!("intentic: {sentence}");
+        tell(&Event::Note {
+            said: sentence.to_string(),
+            caution: false,
+        });
         return;
     }
     let line = quiet_line(&state.pen(), sentence);
@@ -1409,7 +1519,10 @@ pub fn quiet(sentence: &str) {
 pub fn cancelled() {
     let mut state = ui();
     if state.mode == Mode::Plain {
-        println!("intentic: {CANCELLED}");
+        tell(&Event::Note {
+            said: CANCELLED.to_string(),
+            caution: false,
+        });
         return;
     }
     settle(&mut state, Tone::Skip, None);
@@ -1982,28 +2095,6 @@ fn is_pull_noise(line: &str) -> bool {
             .is_some_and(|(_, rest)| rest.starts_with("Pulling from "))
 }
 
-/// How far through one layer each of docker's states is. `Downloading` and `Extracting` are the two that take
-/// time; the rest are announcements either side of them. Spawned without a terminal docker cannot draw its
-/// bars and prints one line per layer per state change instead, which is better for us than the bars: no
-/// cursor tricks to undo, and a layer's last word is its state.
-pub(crate) fn parse_layer(line: &str) -> Option<(String, f32)> {
-    let (id, rest) = line.trim_end().split_once(": ")?;
-    if id.len() < 6 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    // A state may be followed by docker's own progress detail ("Downloading [===>  ] 12MB/45MB").
-    let state = rest.split_once(" [").map(|(head, _)| head).unwrap_or(rest);
-    let done = match state.trim() {
-        "Pulling fs layer" | "Waiting" => 0.0,
-        "Downloading" => 0.15,
-        "Verifying Checksum" | "Download complete" => 0.6,
-        "Extracting" => 0.8,
-        "Pull complete" | "Already exists" => 1.0,
-        _ => return None,
-    };
-    Some((id.to_string(), done))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2015,14 +2106,6 @@ mod tests {
         assert_eq!(parse_choice("Q", 2, 0), Ok(None));
         assert!(parse_choice("3", 2, 0).is_err());
         assert!(parse_choice("1 2", 2, 0).is_err());
-    }
-
-    /* THE SETUP-PROGRESS RECORD every reader of these lines is tested against (desktop app, web, here). */
-    fn progress_fixture() -> serde_json::Value {
-        serde_json::from_str(include_str!(
-            "../../../_shared/sandbox-run/src/setup-progress.fixture.json"
-        ))
-        .expect("the setup-progress fixture is JSON")
     }
 
     /* THE DESIGN SYSTEM'S SHAPES, held to the same file intentic-machine's layout.ts is tested against. */
@@ -2203,116 +2286,6 @@ mod tests {
         ));
         let wrong = confirm_typed("Delete it?", "", "sandbox-a", Some("sandbox-b"));
         assert!(matches!(&wrong, Err(fail) if fail.0.contains("--confirm sandbox-a")));
-    }
-
-    #[test]
-    fn layer_lines_read_as_the_shared_record_says() {
-        let fixture = progress_fixture();
-        for case in fixture["layers"].as_array().expect("layers") {
-            let line = case["line"].as_str().expect("line");
-            let expected = case["id"]
-                .as_str()
-                .map(|id| (id.to_string(), case["done"].as_f64().expect("done") as f32));
-            assert_eq!(parse_layer(line), expected, "{line:?}");
-        }
-        for (state, done) in fixture["layerDone"].as_object().expect("layerDone") {
-            assert_eq!(
-                parse_layer(&format!("abcdef123456: {state}")),
-                Some((
-                    "abcdef123456".to_string(),
-                    done.as_f64().expect("a number") as f32
-                )),
-                "{state}"
-            );
-        }
-    }
-
-    /// The string literal each `<marker>` in `source` opens with, wherever a call or a field names a phase.
-    fn phases_named(source: &str, marker: &str) -> Vec<String> {
-        source
-            .match_indices(marker)
-            // A whole name, not the end of a longer one (`looks_like_a_step(` is a test's, not an announcement).
-            .filter(|(at, _)| {
-                !source[..*at]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|before| before.is_alphanumeric() || before == '_')
-            })
-            .filter_map(|(at, _)| {
-                let rest = source[at + marker.len()..].trim_start();
-                let literal = rest.strip_prefix('"')?;
-                Some(literal[..literal.find('"')?].to_string())
-            })
-            .collect()
-    }
-
-    #[test]
-    fn every_phase_ic_announces_is_one_the_shared_record_lists() {
-        let fixture = progress_fixture();
-        let known: Vec<&str> = fixture["phases"]
-            .as_array()
-            .expect("phases")
-            .iter()
-            .map(|phase| phase.as_str().expect("a phase id"))
-            .collect();
-        let mut named = Vec::new();
-        for source in [
-            include_str!("sandbox/connect.rs"),
-            include_str!("platform.rs"),
-            include_str!("prepare/mod.rs"),
-            include_str!("runner.rs"),
-        ] {
-            // The marker lines (`step`) and ic's own plan (`phase:`); the platform report's stages are a vocabulary
-            // of its own (it has a `done`), so `reporter.stage` is not read here.
-            for marker in ["step(", "phase: "] {
-                named.extend(phases_named(source, marker));
-            }
-        }
-        // The scan has to find the flow's phases at all, or it proves nothing about them.
-        for expected in [
-            "preflight",
-            "claiming-code",
-            "pulling-image",
-            "connecting-machine",
-            "checking-docker",
-        ] {
-            assert!(
-                named.iter().any(|phase| phase == expected),
-                "the scan missed {expected}: {named:?}"
-            );
-        }
-        for phase in &named {
-            assert!(
-                known.contains(&phase.as_str()),
-                "ic announces `{phase}`, which setup-progress.fixture.json does not list"
-            );
-        }
-    }
-
-    #[test]
-    fn layer_lines_are_recognised_and_ordinary_output_is_not() {
-        assert_eq!(
-            parse_layer("6e3729cf69e0: Pull complete"),
-            Some(("6e3729cf69e0".to_string(), 1.0))
-        );
-        assert_eq!(
-            parse_layer("a1f1879bd7bf: Downloading [====>    ]  12.3MB/45.6MB"),
-            Some(("a1f1879bd7bf".to_string(), 0.15))
-        );
-        assert_eq!(
-            parse_layer("c4e6c4d4ab21: Already exists"),
-            Some(("c4e6c4d4ab21".to_string(), 1.0))
-        );
-        // Everything that is not a layer must fall through to the terminal — an "unauthorized" here is the
-        // whole diagnosis of a failed pull, and swallowing it would leave the user with a silent stop.
-        assert_eq!(parse_layer("Status: Downloaded newer image for x"), None);
-        assert_eq!(parse_layer("stable: Pulling from intentic/sandbox"), None);
-        assert_eq!(parse_layer("Digest: sha256:6a1f0e4b"), None);
-        assert_eq!(parse_layer("error: unauthorized"), None);
-        assert_eq!(parse_layer(""), None);
-        // A short or non-hex prefix is somebody's prose with a colon in it, not a layer.
-        assert_eq!(parse_layer("note: Waiting"), None);
-        assert_eq!(parse_layer("abc: Waiting"), None);
     }
 
     #[test]

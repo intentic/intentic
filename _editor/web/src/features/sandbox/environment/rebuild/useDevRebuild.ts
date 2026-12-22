@@ -1,5 +1,5 @@
 import { type DeviceCommandResult, readDevRebuildLog } from "@intentic/sandbox-contract/schemas/devices";
-import { computed, type ComputedRef, reactive, watch } from "vue";
+import { computed, type ComputedRef, effectScope, type EffectScope, reactive, type ShallowRef, shallowRef, watch } from "vue";
 import { compileFraction, rebuildFraction, readRebuildProgress, stageStart } from "./devRebuildStages";
 import {
     type DevRebuildPhase,
@@ -15,25 +15,27 @@ import {
     type SwapPolicy,
 } from "./devRebuildRun";
 import { cancelRebuild, setSwapPolicy } from "./devRebuildLevers";
-import { gateLetThrough, type PressedRestart, pressClaimed, pressStands, releaseGate, unpress } from "./devRebuildPress";
+import { gateLetThrough, pressed, pressStands, releaseGate, unpress } from "./devRebuildPress";
+import { keptRebuild, runKey } from "./keptRebuild";
 import { keepRebuild, pastRebuild } from "./rebuildHistory";
 import { forgetRetirement, retireLater } from "./rebuildRetirement";
-import { forgetRestart, keepRestart, restartOf } from "./restartRecord";
 import { runDeviceCommand } from "../../../../models/sandbox/devices/useDevices";
 import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
-import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { expectRestart, RESTART_PATIENCE_MS, type RestartQuiet } from "../../../../models/sandbox/live/sandboxRestart";
-import { removeStoredValue, storedValue, storeValue } from "../../../../app/storage/browserStorage";
-import { beginHubWork, hubWorkKey } from "../../../../workbench/hub/hubWork";
+import { RESTART_PATIENCE_MS } from "../../../../models/sandbox/live/sandboxRestart";
+import { followReturn, type ReturnAt, type ReturnFollow } from "../../../../workbench/operations/followReturn";
+import { hubWorkKey } from "../../../../workbench/operations/hubSection";
 import { onScreen } from "../../../../workbench/window/onScreen";
+import { type HeldOperation, holdOperation } from "../../../../workbench/operations/operations";
 import { t } from "@intentic/ui/i18n";
 import { useNow } from "@intentic/ui/async";
 
 // FOLLOWING A REBUILD THAT NOTHING ON THIS PAGE OWNS. `dev-rebuild` starts a detached build on the machine holding the
 // checkout and returns at once; the build then outlives the button, the card, the daemon and the container, because the
 // last thing it does is swap this sandbox onto the image it just built. So the run cannot be a component's ref: it is
-// kept per slug at module scope, marked in localStorage, and re-read from the machine's own log — which is the only
-// place its progress exists at all. Leaving the tab, reloading, and the restart itself all resume the same run.
+// kept per slug at module scope, held in the operations ledger, and re-read from the machine's own log — which is the
+// only place its progress exists at all. Leaving the tab, reloading, and the restart itself all resume the same run.
+// Its follower (followReturn.ts) reads that log rather than what the sandbox answers with: the log tells of the build
+// and of the swap alike, and its exit mark is the landing.
 
 export type { DevRebuildPhase, DevRebuildRun };
 export { rebuildRunning };
@@ -44,7 +46,7 @@ export { rebuildRunning };
 // minute — the confirmation promises ~30s, and a poll every four seconds hears it at once — so two minutes of nothing
 // is well past one. It is not a verdict: `ic` itself gives a slow first boot up to eight minutes (health.rs,
 // ANSWER_BUDGET), so what ends here is the promise and not the follow. The polls go on, and the first read that lands
-// puts the card straight back; only ABANDON_S stops them.
+// puts the card straight back; only the patience (PATIENCE) stops them.
 export const OUT_OF_CONTACT_MS = RESTART_PATIENCE_MS;
 
 /**
@@ -76,71 +78,81 @@ const TICK_MS = 1_000;
 // The ceiling on silence, in both of the ways a rebuild can go silent: a log nobody has written to for this long with
 // no exit mark is not a slow build any more, and a machine this browser has not heard from for this long is not a
 // rebuild it is still following.
-const ABANDON_S = 15 * 60;
+const ABANDON_MS = 15 * 60_000;
+// No ceiling on the build itself: a log still growing after two hours is a slow build, not a lost one, and this repo's
+// own rebuild has taken that long on a laptop. What ends a follow is the exit mark, or one of the two silences above,
+// the second of which is this patience, whichever phase it falls in. Fifteen minutes where a swap gets three: a build
+// leaves its own machine too busy to answer, and `ic` gives a slow first boot up to eight.
+const PATIENCE = { working: ABANDON_MS, away: ABANDON_MS, back: ABANDON_MS, everyMs: POLL_MS };
 // A log that isn't there yet is a redirect that hasn't landed; past this it is a log that never will.
 const GRACE_MS = 20_000;
-// Past this, a marker left by a tab closed mid-build describes a rebuild nobody is waiting for.
-const MARKER_GOOD_FOR_MS = 60 * 60_000;
 const PROBE_AGAIN_MS = 30_000;
 
-const markerKey = (slug: string): string => `intentic.devRebuild.${slug}`;
-
 const runs = new Map<string, DevRebuildRun>();
-// The next read of each followed rebuild: its timer, and the device it asks.
-const timers = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly hostId: string }>();
-// Which follow owns a slug's polls. `stop` can clear a pending timer but not a read already awaiting its answer; the
-// generation is how that read learns it was superseded, rather than scheduling a second chain beside the new one.
-const generations = new Map<string, number>();
 const probedAt = new Map<string, number>();
 
 // WHAT IS LEFT ON SCREEN OF A BUILD THE READER WALKED AWAY FROM, held for as long as this browser is following one.
-// Both are kept here rather than by the card for the same reason the run is: the reader leaves the section precisely
-// because the build doesn't need them. The hub row carries it while they are still in the hub; the restart
-// expectation carries it everywhere else, and through the swap that ends it — which is the part that reaches them
+// A run of the operations ledger rather than the card's own for the same reason this one is: the reader leaves the
+// section precisely because the build doesn't need them. The hub row carries it while they are still in the hub; the
+// restart it ends in carries it everywhere else, and through the swap that ends it, which is the part that reaches them
 // wherever they are, as a workspace that stops answering.
 const ENVIRONMENT_ROW = hubWorkKey(`sandbox`, `environment`);
 // A function, so the label is said in the language active when the build is marked.
 const what = (): string => t(`sandbox.useDevRebuild.rebuildingFromCheckout`);
 // The card's own `restarting` line, said to a reader who is no longer on the card, and only once the restart can land.
-const quiet = (): RestartQuiet => ({
+const quiet = () => ({
     title: t(`sandbox.useDevRebuild.restartingOntoImageBuilt`),
     detail: t(`common.restartQuiet.detail`),
 });
 
-interface Mark {
-    /** The sandbox it was laid for: the one a press of Restart now restarts (devRebuildPress.ts). */
-    readonly sandbox: string | undefined;
-    /** Whether the claim says a silence is the restart. */
-    readonly due: boolean;
-    readonly endRow: () => void;
-    readonly endClaim: (() => void) | undefined;
+/** How a followed rebuild ended, as `settle` puts it on the card. */
+interface Ending {
+    readonly phase: DevRebuildPhase;
+    readonly trouble?: string | undefined;
+    readonly unheard?: boolean;
 }
-const marks = new Map<string, Mark>();
 
-// Lays the run's marks, and moves its claim as the run moves: a build, or a gate still held, is work that ends in a
-// restart and no reason for a silence. The new claim is laid before the old one ends, so the tile never lets go of it.
-// A press of Restart now has a claim of its own that says more, and this one is left as it was beside it.
-const mark = (run: DevRebuildRun, slug: string): void => {
-    const laid = marks.get(slug);
-    const due = restartCanLand(run);
-    if (laid !== undefined && (laid.due === due || pressClaimed(slug))) {
-        return;
+interface Followed {
+    readonly held: HeldOperation;
+    readonly scope: EffectScope;
+    /** Where the silence stands, once the machine has gone out of contact. */
+    readonly at: ShallowRef<ReturnAt | undefined>;
+    /** Undefined until the machine has taken the build. */
+    follow?: ReturnFollow<Ending> | undefined;
+}
+const followed = new Map<string, Followed>();
+
+// Files the run in the ledger, unless it is there already.
+const mark = (slug: string): Followed => {
+    const known = followed.get(slug);
+    if (known !== undefined) {
+        return known;
     }
-    // No sandbox selected means nothing is reading the ledger either: the hub row still marks, and the expectation
-    // would have no surface to appear on.
-    const sandbox = laid === undefined ? useSandbox().activeSandboxId.value : laid.sandbox;
-    const endRow = laid?.endRow ?? beginHubWork(ENVIRONMENT_ROW, what());
-    const endClaim = sandbox === undefined ? undefined : expectRestart({ sandbox, id: `dev-rebuild`, what: what(), quiet: quiet(), notYet: !due });
-    laid?.endClaim?.();
-    marks.set(slug, { sandbox, due, endRow, endClaim });
-};
-
-const unmark = (slug: string): void => {
-    unpress(slug);
-    const laid = marks.get(slug);
-    laid?.endRow();
-    laid?.endClaim?.();
-    marks.delete(slug);
+    const run = runFor(slug);
+    const at = shallowRef<ReturnAt>();
+    const kept = (): object | undefined => {
+        const { startedAt, heardAt, stage, stageAt, swapAssumed: assumed } = run;
+        // A build found running has no start to go on from: a reload finds it running again, or not at all.
+        return startedAt === undefined ? undefined : { startedAt, restart: stage === `swap` ? { heardAt, stageAt, assumed, at: at.value } : undefined };
+    };
+    // Held at the gate, the sandbox's tile stops its spinner and says it waits on the owner instead, on every page; let
+    // through from here, the restart is said from the press.
+    const says = () => ({
+        what: pressed(slug) ? quiet().title : what(),
+        endsInRestart: {
+            quiet: quiet(),
+            fromPress: pressed(slug),
+            waits: run.waiting ? t(`sandbox.sandboxRestart.imageBuiltWaiting`) : undefined,
+            notYet: !restartCanLand(run),
+            follow: kept(),
+        },
+    });
+    const held = holdOperation(runKey(slug), says(), { hub: ENVIRONMENT_ROW });
+    const scope = effectScope(true);
+    scope.run(() => watch(says, (now) => held.facts(now)));
+    const made: Followed = { held, scope, at };
+    followed.set(slug, made);
+    return made;
 };
 
 const runFor = (slug: string): DevRebuildRun => {
@@ -153,12 +165,15 @@ const runFor = (slug: string): DevRebuildRun => {
     return fresh;
 };
 
-// Ends the follow, and any countdown to clearing the last ending: a new follow or a new ending replaces both.
-const stop = (slug: string): void => {
+// Lets go of the follow, and of any countdown to clearing the last ending: a new one of either replaces both.
+const letGo = (slug: string): void => {
     forgetRetirement(slug);
-    generations.set(slug, (generations.get(slug) ?? 0) + 1);
-    clearTimeout(timers.get(slug)?.timer);
-    timers.delete(slug);
+    const mine = followed.get(slug);
+    mine?.follow?.stop();
+    if (mine !== undefined) {
+        mine.follow = undefined;
+        mine.at.value = undefined;
+    }
 };
 
 // One read's worth of stage movement, applied only where it is forward.
@@ -181,11 +196,12 @@ const noteTasks = (run: DevRebuildRun, slug: string): void => {
     }
 };
 
-// A terminal phase ends the follow and drops the marker: what stays on screen from here is an outcome, not a wait.
-const settle = (run: DevRebuildRun, slug: string, phase: DevRebuildPhase, trouble?: string): void => {
+// A terminal phase ends the follow and its run: what stays on screen from here is an outcome, not a wait.
+const settle = (run: DevRebuildRun, slug: string, { phase, trouble, unheard = false }: Ending): void => {
     run.phase = phase;
     run.endedAt = Date.now();
     run.trouble = trouble;
+    run.unheard = unheard;
     run.releasedAt = undefined;
     noteWait(run, false);
     if (phase === "done") {
@@ -194,10 +210,11 @@ const settle = (run: DevRebuildRun, slug: string, phase: DevRebuildPhase, troubl
         // The next card's measure: this one's steps, each as long as it took here.
         keepRebuild(slug, { ...run, tasks: run.tasks?.total ?? run.tasks?.started });
     }
-    removeStoredValue(markerKey(slug));
-    forgetRestart(slug);
-    stop(slug);
-    unmark(slug);
+    letGo(slug);
+    unpress(slug);
+    followed.get(slug)?.scope.stop();
+    followed.get(slug)?.held.end();
+    followed.delete(slug);
     if (phase === `done` || phase === `cancelled`) {
         retireLater(run, slug);
     }
@@ -210,7 +227,7 @@ const settle = (run: DevRebuildRun, slug: string, phase: DevRebuildPhase, troubl
 // before it takes the daemon down (dev-sandbox.sh, recreate.sh, ic), so the first log that lands settles it: the swap
 // is confirmed where that log shows it, and otherwise the run goes back to the step the log is on, never behind the
 // furthest one it had already shown.
-const settleAssumption = (run: DevRebuildRun, slug: string, lines: readonly string[]): void => {
+const settleAssumption = (run: DevRebuildRun, lines: readonly string[]): void => {
     if (!run.swapAssumed) {
         return;
     }
@@ -230,12 +247,11 @@ const settleAssumption = (run: DevRebuildRun, slug: string, lines: readonly stri
         layers: onIt?.layers,
         fraction: onIt === undefined ? stageStart(stage) : rebuildFraction(onIt),
     });
-    forgetRestart(slug);
 };
 
-// What one read of the machine's log means for a run believed to be in flight. The exit mark is the only thing that
-// ends a rebuild; everything else is a build still going, however quiet.
-const absorb = (run: DevRebuildRun, slug: string, text: string): void => {
+// What one read of the machine's log means for a run believed to be in flight, and how it ended if it did. The exit mark
+// is the only thing that ends a rebuild; everything else is a build still going, however quiet.
+const absorb = (run: DevRebuildRun, slug: string, text: string): Ending | undefined => {
     const log = readDevRebuildLog(text);
     // A gate holding prints nothing for as long as it holds, so its silence is the owner's and not a stalled build's.
     run.quietFor = log.waiting ? 0 : log.quietFor;
@@ -244,19 +260,17 @@ const absorb = (run: DevRebuildRun, slug: string, text: string): void => {
     run.swapping ||= log.swapping;
     if (!log.missing) {
         run.lines = log.lines;
-        settleAssumption(run, slug, log.lines);
+        settleAssumption(run, log.lines);
     }
     if (log.exitCode !== undefined) {
         run.exitCode = log.exitCode;
-        settle(run, slug, log.cancelled ? "cancelled" : log.exitCode === 0 ? "done" : "failed");
-        return;
+        return { phase: log.cancelled ? "cancelled" : log.exitCode === 0 ? "done" : "failed" };
     }
     const vanished = log.missing && Date.now() - (run.startedAt ?? 0) > GRACE_MS;
     // A process the machine says is alive is still a build, however long it has been quiet: it is what blocks the next
     // one, so the card keeps it, with its cancel, rather than calling it lost.
-    if (vanished || (log.alive !== true && !log.waiting && (log.quietFor ?? 0) > ABANDON_S)) {
-        settle(run, slug, "lost");
-        return;
+    if (vanished || (log.alive !== true && !log.waiting && (log.quietFor ?? 0) * 1_000 > ABANDON_MS)) {
+        return { phase: "lost" };
     }
     noteProgress(run, log.lines);
     noteTasks(run, slug);
@@ -265,10 +279,11 @@ const absorb = (run: DevRebuildRun, slug: string, text: string): void => {
         fill(run, stageStart(`swap`));
     }
     // Asked on every read, holding or not: the gate's own word is what ends a press's standing.
-    const pressed = pressStands(run, slug, log.waiting);
-    noteWait(run, log.waiting && !pressed);
+    const stands = pressStands(run, slug, log.waiting);
+    noteWait(run, log.waiting && !stands);
     run.phase = "building";
     run.trouble = undefined;
+    return undefined;
 };
 
 // A daemon that does not know this command will not learn it by being asked again: the page is newer than the container
@@ -279,19 +294,19 @@ const DRIFTED: ReadonlySet<number> = new Set([400, 404]);
 // A read that never arrived. The daemon going quiet once the restart can land is MOST OFTEN the swap onto the new image —
 // it is this container being replaced — whereas an answer that says the device is away leaves the build itself unjudged,
 // and so does a silence before then: that is this page's connection, and the build is where it was.
-const unread = (run: DevRebuildRun, slug: string, error: unknown): void => {
+const unread = (run: DevRebuildRun, contact: ShallowRef<boolean>, error: unknown): Ending | undefined => {
     if (error instanceof SandboxHttpError) {
         if (DRIFTED.has(error.status)) {
-            settle(run, slug, "lost", error.message);
-            return;
+            return { phase: "lost", trouble: error.message };
         }
         run.trouble = error.message;
-        return;
+        return undefined;
     }
     if (!restartCanLand(run)) {
         run.trouble = t(`sandbox.useSandboxLiveness.sandboxStoppedResponding`);
-        return;
+        return undefined;
     }
+    contact.value = false;
     run.phase = "restarting";
     run.trouble = undefined;
     // Taken as the swap, so it dates the last stage even when the log never got to say so, and marked as taken, for a
@@ -301,66 +316,77 @@ const unread = (run: DevRebuildRun, slug: string, error: unknown): void => {
     }
     reach(run, "swap");
     fill(run, stageStart("swap"));
+    return undefined;
 };
 
-const poll = async (slug: string, hostId: string): Promise<void> => {
+/** Reads the machine's log until it says how the build ended, from the restart step's silence where a reload was in it. */
+const follow = (slug: string, hostId: string, from?: ReturnAt): void => {
     const run = runFor(slug);
-    const generation = generations.get(slug);
-    const superseded = (): boolean => generations.get(slug) !== generation;
-    try {
-        const result = await runDeviceCommand(hostId, `dev-rebuild-log`);
-        if (superseded()) {
-            return;
+    letGo(slug);
+    const mine = mark(slug);
+    // Contact with the machine, as the reads have it: the page's own connection drops for reasons that are not the build's.
+    const contact = shallowRef(from?.phase !== `away`);
+    let askedAt = 0;
+    const read = async (): Promise<Ending | undefined> => {
+        if (run.waiting && !onScreen.value && Date.now() - askedAt < UNSEEN_GATE_POLL_MS) {
+            return undefined;
+        }
+        askedAt = Date.now();
+        let result: DeviceCommandResult;
+        try {
+            result = await runDeviceCommand(hostId, `dev-rebuild-log`);
+        } catch (error) {
+            return mine.follow === following ? unread(run, contact, error) : undefined;
+        }
+        // A follow begun or ended while this was out has the card now; this answer is about before it.
+        if (mine.follow !== following) {
+            return undefined;
         }
         if (result.ok) {
             // `message`, never `output`: the latter is the raw `run_command` answer, exit line and stream fences and all.
             run.heardAt = Date.now();
-            absorb(run, slug, result.message);
-        } else if (result.refused) {
-            // The device turned the read away — a switch of its own, a path out of its reach. The build is still out
-            // there and this browser has lost its only window on it, which is exactly what `lost` says.
-            settle(run, slug, "lost", result.message);
-        } else {
-            // A READ THAT DIDN'T LAND IS NOT A BUILD THAT FAILED. The device took the command and killed it at its
-            // deadline, which on a machine loaded by the very build being read about is a thing that happens: the
-            // build is detached out there regardless. Say so on the card and ask again in four seconds.
-            run.trouble = result.message;
+            const ending = absorb(run, slug, result.message);
+            if (ending === undefined) {
+                contact.value = true;
+                following.heard();
+            }
+            return ending;
         }
-    } catch (error) {
-        if (superseded()) {
-            return;
+        // The device turned the read away — a switch of its own, a path out of its reach. The build is still out there and
+        // this browser has lost its only window on it, which is exactly what `lost` says.
+        if (result.refused) {
+            return { phase: "lost", trouble: result.message };
         }
-        unread(run, slug, error);
-    }
-    if (!rebuildRunning(run.phase)) {
-        return;
-    }
-    // Nothing heard from the machine at all for this long — reads killed at their deadline, a device reported away, a
-    // daemon that never came back from the swap — is no longer a build being followed, whatever the last read said.
-    if (Date.now() - (run.heardAt ?? Date.now()) > ABANDON_S * 1_000) {
-        run.unheard = true;
-        settle(run, slug, "lost", run.trouble);
-        return;
-    }
-    mark(run, slug);
-    keepRestart(run, slug);
-    // No wall-clock ceiling on the follow: a log still growing after two hours is a slow build, not a lost one, and
-    // this repo's own rebuild has taken that long on a laptop. What ends a follow is the exit mark arriving, or one of
-    // the two silences above — never how long a reader has been waiting.
-    // allow(product-polling): a rebuild running on the owner's device, whose log is read only when asked; it goes on out of sight, since its silence deadline (ABANDON_S) counts from the last read
-    const timer = setTimeout(() => void poll(slug, hostId), run.waiting && !onScreen.value ? UNSEEN_GATE_POLL_MS : POLL_MS);
-    timers.set(slug, { timer, hostId });
-};
-
-const follow = (slug: string, hostId: string): void => {
-    stop(slug);
-    void poll(slug, hostId);
+        // A READ THAT DIDN'T LAND IS NOT A BUILD THAT FAILED. The device took the command and killed it at its deadline,
+        // which on a machine loaded by the very build being read about is a thing that happens: the build is detached out
+        // there regardless. Say so on the card and ask again in four seconds.
+        run.trouble = result.message;
+        return undefined;
+    };
+    const following = followReturn<Ending>({
+        reachable: () => contact.value,
+        landed: read,
+        moved: (at) => {
+            mine.at.value = at.phase === `away` ? at : undefined;
+        },
+        // Nothing heard from the machine at all for this long is no longer a build being followed, whatever the last read said.
+        gaveUp: () => ({ phase: "lost", trouble: run.trouble, unheard: true }),
+        patience: PATIENCE,
+        from,
+        // The log is on the machine, whichever way it is reached, and is read out of sight too: its silence counts from
+        // the last read.
+        asksAway: true,
+        unseen: true,
+    });
+    mine.follow = following;
+    void following.ended.then((ending) => settle(run, slug, ending));
+    following.ask();
 };
 
 // Back in sight, every followed rebuild is read now rather than at whatever is left of its wait.
 watch(onScreen, (seen) => {
-    for (const [slug, { hostId }] of seen ? [...timers] : []) {
-        follow(slug, hostId);
+    for (const { follow: following } of seen ? followed.values() : []) {
+        following?.ask();
     }
 });
 
@@ -401,7 +427,6 @@ const adoptRead = (run: DevRebuildRun, slug: string, hostId: string, log: Return
     });
     noteProgress(run, log.lines);
     noteWait(run, log.waiting);
-    mark(run, slug);
     follow(slug, hostId);
 };
 
@@ -449,8 +474,7 @@ const adoptRunning = async (run: DevRebuildRun, slug: string, hostId: string): P
     if (!liveOnMachine(log)) {
         return false;
     }
-    // The marker and the clock belong to the start that was turned away, not to the build found running.
-    removeStoredValue(markerKey(slug));
+    // The clock belongs to the start that was turned away, not to the build found running.
     adoptRead(run, slug, hostId, log);
     return true;
 };
@@ -463,13 +487,11 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
     const now = useNow(() => rebuildRunning(run.phase), TICK_MS);
 
     const fire = async (hostId: string): Promise<void> => {
-        stop(slug);
+        letGo(slug);
         unpress(slug);
         // A build this browser started has a first stage it watched begin, which is the one thing an adopted run lacks.
         Object.assign(run, idleRun(), { phase: "starting", startedAt: Date.now(), heardAt: Date.now(), stageAt: { compile: Date.now() } });
-        mark(run, slug);
-        storeValue(markerKey(slug), String(run.startedAt));
-        forgetRestart(slug);
+        mark(slug);
         try {
             const result = await runDeviceCommand(hostId, `dev-rebuild`);
             if (!result.ok) {
@@ -477,14 +499,14 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
                 // that one is the answer, so the card shows it, with its cancel and restart levers, rather than a
                 // failure with nothing to act on.
                 if (result.refused || !(await adoptRunning(run, slug, hostId))) {
-                    settle(run, slug, "failed", result.message);
+                    settle(run, slug, { phase: "failed", trouble: result.message });
                 }
                 return;
             }
             run.phase = "building";
             follow(slug, hostId);
         } catch (error) {
-            settle(run, slug, "failed", error instanceof Error ? error.message : t(`sandbox.useDevRebuild.couldntReachDevice`));
+            settle(run, slug, { phase: "failed", trouble: error instanceof Error ? error.message : t(`sandbox.useDevRebuild.couldntReachDevice`) });
         }
     };
     // The hold is laid after the start, which clears whatever an earlier run left: the build is minutes from its gate.
@@ -495,30 +517,29 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         }
     };
 
-    // Two ways a run exists that this component never started: a marker from before a reload or the swap, and a log
-    // still growing because someone ran the rebuild in a terminal. One read of the machine settles both.
+    // Two ways a run exists that this component never started: one a page before this one followed, and a log still
+    // growing because someone ran the rebuild in a terminal. One read of the machine settles both.
     const adopt = (hostId: string): void => {
-        if (rebuildRunning(run.phase) || timers.has(slug)) {
+        if (rebuildRunning(run.phase)) {
             return;
         }
-        const marker = Number(storedValue(markerKey(slug)) ?? Number.NaN);
-        if (Number.isFinite(marker) && Date.now() - marker < MARKER_GOOD_FOR_MS) {
+        const kept = keptRebuild(slug);
+        if (kept !== undefined) {
+            const { startedAt, restart } = kept;
             // A reload in the restart step resumes that step on the clock it already had: the same silence, still
             // counting, rather than a fresh one.
-            const restart = restartOf(slug, marker);
             Object.assign(run, idleRun(), {
                 phase: "building",
-                startedAt: marker,
+                startedAt,
                 heardAt: restart?.heardAt ?? Date.now(),
-                stageAt: restart?.stageAt ?? { compile: marker },
+                stageAt: restart?.stageAt ?? { compile: startedAt },
                 swapAssumed: restart?.assumed ?? false,
             });
             if (restart !== undefined) {
                 reach(run, "swap");
                 fill(run, stageStart("swap"));
             }
-            mark(run, slug);
-            follow(slug, hostId);
+            follow(slug, hostId, restart?.at);
             return;
         }
         const last = probedAt.get(slug);
@@ -528,8 +549,6 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         probedAt.set(slug, Date.now());
         void probe(slug, hostId);
     };
-
-    const restart = (): PressedRestart => ({ sandbox: marks.get(slug)?.sandbox, quiet: quiet() });
 
     const elapsed = computed(() => {
         const from = run.startedAt;
@@ -542,9 +561,9 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         start,
         adopt,
         setPolicy: (hostId, next) => setSwapPolicy(slug, run, hostId, next),
-        release: (hostId) => releaseGate(slug, run, hostId, restart()),
-        letThrough: () => gateLetThrough(slug, run, restart()),
-        cancel: (hostId) => cancelRebuild(slug, run, hostId, () => follow(slug, hostId)),
+        release: (hostId) => releaseGate(slug, run, hostId),
+        letThrough: () => gateLetThrough(slug, run),
+        cancel: (hostId) => cancelRebuild(slug, run, hostId, () => followed.get(slug)?.follow?.ask()),
         dismiss: () => {
             if (!rebuildRunning(run.phase)) {
                 forgetRetirement(slug);

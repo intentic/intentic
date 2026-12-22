@@ -2,34 +2,22 @@ import {
     InboundLinkMintSchema,
     InboundLinkTermsUpdateSchema,
     LINK_MAX_HOPS,
-    LinkAnswerSchema,
     type LinkHello,
-    LinkMessageSchema,
     LinkRequestDecisionSchema,
-    LinkTaskSchema,
 } from "@intentic/sandbox-contract/schemas/links";
 import type { Context } from "hono";
 import type { AppEnv } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { ownerDenied } from "../auth/owner-gates.js";
 import { opt } from "../opt.js";
-import type { InboundLinks, ResolvedLink, StoredLinkTask } from "./inbound-links.js";
-import {
-    answerTask,
-    askTask,
-    decideTask,
-    type LinkRefusal,
-    type LinkServices,
-    type LinkTaskDeps,
-    linkTaskDepsOf,
-    messageTask,
-    statusAfter,
-    statusOf,
-    stopTask,
-} from "./link-tasks.js";
+import type { InboundLinks, ResolvedLink } from "./inbound-links.js";
+import { decideTask, type LinkServices, type LinkTaskDeps, linkTaskDepsOf } from "./link-tasks.js";
+import { normalizeAddress } from "@intentic/sandbox-contract/s2s";
 import { defineRawRoutes } from "../http/raw-route-server.js";
+import { taskDoorsOf } from "./task-doors.js";
 import { linkBody as bodyOf, presentedLink } from "./link-door.js";
 
+// compat(daemon<1.437.0): the whole file; a sandbox with contacts hands its tasks over as messages (contacts/taking.ts).
 // The two halves of a link as routes. The owner's (`/system/links`): mint one, change its terms, revoke it, answer a task
 // that waits on them; each refused to anyone below the operating tier, like a control token's. The link doors (`/link`):
 // called by the asking sandbox's daemon with the link token, each answering for the conversations that link opened and
@@ -45,21 +33,23 @@ export interface LinkRoutesDeps extends LinkTaskDeps {
     readonly roles: () => Promise<readonly { readonly id: string; readonly label?: string | undefined }[]>;
     // The services a link's tasks may act as, by id (docs/architecture/access.md).
     readonly serviceIds?: () => Promise<readonly string[]>;
+    // Whether the sandbox at an address takes contacts, by the identity it serves there; absent, none is asked.
+    readonly takesContacts?: (url: string) => Promise<boolean>;
 }
 
 /** The routes' deps, read off the daemon's services. */
-const linkRoutesDepsOf = (services: LinkServices & Pick<Services, "auth" | "info" | "roles">): LinkRoutesDeps => ({
-    ...linkTaskDepsOf(services),
+const linkRoutesDepsOf = (services: LinkServices & Pick<Services, "inboundLinks" | "auth" | "info" | "roles" | "s2s">): LinkRoutesDeps => ({
+    ...linkTaskDepsOf(services, services.inboundLinks),
     links: services.inboundLinks,
     auth: services.auth,
     sandboxName: () => services.info?.name ?? "this sandbox",
     roles: async () => (await services.roles.list()).map((role) => ({ id: role.id, label: role.label })),
     serviceIds: async () => (await services.services?.list())?.map((service) => service.id) ?? [],
+    takesContacts: async (url) => {
+        const host = normalizeAddress(url);
+        return host !== undefined && (await services.s2s.core.deps.resolve(host)).ok;
+    },
 });
-
-const refused = (c: Context<AppEnv>, refusal: LinkRefusal): Response => c.json({ error: refusal.message }, refusal.refused);
-
-const isRefusal = <T extends object>(value: T | LinkRefusal): value is LinkRefusal => "refused" in value;
 
 // A role the terms name must exist: an unknown one would deny every task everything (roles.ts turnRole), which
 // reads to the asking side as a link that silently does nothing.
@@ -99,12 +89,6 @@ const helloOf = async (deps: LinkRoutesDeps, link: ResolvedLink): Promise<LinkHe
 };
 
 export const createLinkRoutes = (deps: LinkRoutesDeps) => {
-    const linkOf = (c: Context<AppEnv>): Promise<ResolvedLink | Response> => presentedLink(deps, c);
-    // The task this link opened under the path's conversation id; any other conversation is answered as no such task.
-    const taskOf = async (c: Context<AppEnv>, link: ResolvedLink): Promise<StoredLinkTask | Response> => {
-        const task = await deps.links.task(link.id, { conversationId: c.req.param("id") ?? "" });
-        return task ?? c.json({ error: "This link opened no conversation by that id." }, 404);
-    };
     const owner = async (c: Context<AppEnv>): Promise<Response | undefined> => ownerDenied({ auth: deps.auth }, c);
 
     return {
@@ -126,9 +110,15 @@ export const createLinkRoutes = (deps: LinkRoutesDeps) => {
             if (missing !== undefined) {
                 return c.json({ error: missing }, 400);
             }
+            // Nothing new starts on a link between two sandboxes that could be contacts (2026-12-21): an editor pairs them as
+            // such before it ever mints one, so only an older page, or a hand-made request, gets here.
+            const { from } = body.value;
+            if (from?.url !== undefined && (await deps.takesContacts?.(from.url)) === true) {
+                return c.json({ error: `${body.value.label} takes contacts, which replaced links: pair the two as contacts, from Messages` }, 409);
+            }
             // The minter is who the middleware verified for this request, never a field of the body.
             const createdBy = c.get("identity")?.email;
-            const minted = await deps.links.mint(body.value.label, { from: body.value.from, terms: body.value.terms, createdBy });
+            const minted = await deps.links.mint(body.value.label, { from, terms: body.value.terms, createdBy });
             deps.logger.info({ link: minted.id, label: body.value.label, by: createdBy }, "link: minted");
             return c.json(minted);
         },
@@ -178,99 +168,23 @@ export const createLinkRoutes = (deps: LinkRoutesDeps) => {
                 return c.json({ error: "no such link" }, 404);
             }
             const decided = await decideTask(deps, { id: summary.id, label: summary.label, terms: summary.terms }, c.req.param("request") ?? "", body.value.approve);
-            if (isRefusal(decided)) {
-                return refused(c, decided);
+            if ("refused" in decided) {
+                return c.json({ error: decided.message }, decided.refused);
             }
             return c.json((await deps.links.summary(summary.id)) ?? summary);
         },
 
-        /* The link doors. */
+        /* The link doors, its tasks' beside it (task-doors.ts). */
 
         /** GET /link */
         hello: async (c: Context<AppEnv>): Promise<Response> => {
-            const link = await linkOf(c);
+            const link = await presentedLink(deps, c);
             if (link instanceof Response) {
                 return link;
             }
             return c.json(await helloOf(deps, link));
         },
-        /** POST /link/conversations */
-        ask: async (c: Context<AppEnv>): Promise<Response> => {
-            const link = await linkOf(c);
-            if (link instanceof Response) {
-                return link;
-            }
-            const body = await bodyOf(c, LinkTaskSchema);
-            if (!body.ok) {
-                return body.response;
-            }
-            const answer = await askTask(deps, link, body.value);
-            return isRefusal(answer) ? refused(c, answer) : c.json(answer);
-        },
-        /** GET /link/conversations/{id}?after=<version>&wait=<seconds> */
-        status: async (c: Context<AppEnv>): Promise<Response> => {
-            const link = await linkOf(c);
-            if (link instanceof Response) {
-                return link;
-            }
-            const after = Number.parseInt(c.req.query("after") ?? "", 10);
-            const wait = Number.parseInt(c.req.query("wait") ?? "", 10);
-            const status = await statusAfter(
-                deps,
-                link,
-                c.req.param("id") ?? "",
-                Number.isFinite(after) ? after : undefined,
-                Number.isFinite(wait) ? wait : 0,
-                c.req.raw.signal,
-            );
-            return status === undefined ? c.json({ error: "This link opened no conversation by that id." }, 404) : c.json(status);
-        },
-        /** POST /link/conversations/{id}/messages */
-        message: async (c: Context<AppEnv>): Promise<Response> => {
-            const link = await linkOf(c);
-            if (link instanceof Response) {
-                return link;
-            }
-            const task = await taskOf(c, link);
-            if (task instanceof Response) {
-                return task;
-            }
-            const body = await bodyOf(c, LinkMessageSchema);
-            if (!body.ok) {
-                return body.response;
-            }
-            const receipt = await messageTask(deps, link, task, body.value);
-            return isRefusal(receipt) ? refused(c, receipt) : c.json(receipt);
-        },
-        /** POST /link/conversations/{id}/answer */
-        answer: async (c: Context<AppEnv>): Promise<Response> => {
-            const link = await linkOf(c);
-            if (link instanceof Response) {
-                return link;
-            }
-            const task = await taskOf(c, link);
-            if (task instanceof Response) {
-                return task;
-            }
-            const body = await bodyOf(c, LinkAnswerSchema);
-            if (!body.ok) {
-                return body.response;
-            }
-            const unanswered = await answerTask(deps, task, body.value);
-            return unanswered === undefined ? c.json({ ok: true }) : refused(c, unanswered);
-        },
-        /** POST /link/conversations/{id}/stop */
-        stop: async (c: Context<AppEnv>): Promise<Response> => {
-            const link = await linkOf(c);
-            if (link instanceof Response) {
-                return link;
-            }
-            const task = await taskOf(c, link);
-            if (task instanceof Response) {
-                return task;
-            }
-            return c.json(statusOf(deps, await stopTask(deps, link, task)));
-        },
+        ...taskDoorsOf(deps, (c) => presentedLink(deps, c), "This link opened no conversation by that id."),
     };
 };
 

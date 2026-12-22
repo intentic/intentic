@@ -5,7 +5,7 @@ import { stepFill } from "../../../../components/progress/stagedSteps";
 import { foldRunnerFlow, type RunnerFlow, type RunnerRun, runnerRunView, settleRunnerFlow, startRunnerFlow } from "./runnerStages";
 
 const fold = (flow: RunnerFlow, lines: readonly string[], at = 0): RunnerFlow =>
-    lines.reduce((acc, line, index) => foldRunnerFlow(acc, line, at + index * 1_000), flow);
+    lines.reduce((acc, line, index) => foldRunnerFlow(acc, { text: line }, at + index * 1_000), flow);
 
 const runOf = (flow: RunnerFlow): RunnerRun => {
     if (flow.op === `update`) {
@@ -68,7 +68,7 @@ describe(`a runner being added`, () => {
         let last = view.measured;
         for (const [index, line] of [...BUILD.slice(1), ...BOOT].entries()) {
             const at = (UP.length + 1 + index) * 1_000;
-            flow = foldRunnerFlow(flow, line, at);
+            flow = foldRunnerFlow(flow, { text: line }, at);
             const measured = runnerRunView(runOf(flow), at).measured;
             expect(measured).toBeGreaterThanOrEqual(last);
             last = measured;

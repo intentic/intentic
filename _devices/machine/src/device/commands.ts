@@ -2,7 +2,6 @@ import { rm } from "node:fs/promises";
 import { pollUntil } from "@intentic/base/async";
 import { plural } from "@intentic/base/format";
 import { explain, type Log, type PlanStep, type Ui } from "@intentic/local-agent";
-import { deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import { environmentKeyOf, type PeerEnrollmentRequest } from "@intentic/sandbox-contract/schemas/hosts";
 import { PeerEnrollmentAnswerSchema } from "@intentic/sandbox-contract/schemas/peer-enrollment";
 import type { CommandContext } from "@stricli/core";
@@ -14,7 +13,7 @@ import { machineId } from "../machine-id.js";
 import { ensureResident, readResidentPid } from "../resident/resident.js";
 import { stopRemotedAt } from "./remote/remoted-control.js";
 import { leavingReason, tellLeaving } from "../uninstall/leaving.js";
-import { auditPath, configPath, type HostLink, readLinks, readLinkStates, removeLinks, unreachableIn, upsertLink } from "./config.js";
+import { addLink, auditPath, configPath, type HostLink, linkMadeBy, readLinks, readLinkStates, removeLinks, unreachableIn } from "./config.js";
 
 // device: setup (redeem a pairing and stay connected) and uninstall (disconnect, keep the audit log); no OAuth, only the pairing token.
 
@@ -96,19 +95,14 @@ const SETUP_PLAN: readonly PlanStep[] = [
 
 const runSetup = async (ui: Ui, out: Log, flags: SetupFlags): Promise<void> => {
     ui.step("device-enrolling", "enrolling this device with your sandbox…");
-    const { id, token } = await enroll(flags.url, flags.pair, {
-        identity: { machineId: machineId(), environment: environmentKeyOf({ wsl: await wslEnvironment() }) },
-        say: out,
-    });
-    // The cached grant starts at nothing; the sandbox pushes real scopes within a second of connecting.
-    const link: HostLink = {
-        sandboxUrl: flags.url,
-        id,
-        token,
-        scopes: deviceScopesOn(),
-    };
-    // Added to the link list, not written over it, or connecting a second sandbox silently disconnects the first.
-    const links = await upsertLink(link);
+    // Setup's pairing, redeemed already when this device's folder was set up with it (sync/setup/enroll-key.ts).
+    const device =
+        (await linkMadeBy(flags.url, flags.pair)) ??
+        (await enroll(flags.url, flags.pair, {
+            identity: { machineId: machineId(), environment: environmentKeyOf({ wsl: await wslEnvironment() }) },
+            say: out,
+        }));
+    const links = await addLink(flags.url, device, flags.pair);
     ui.step("device-starting", "starting the agent on this device…");
     // The running agent dials the new link on its next pass; one that is not running is started.
     const before = await readResidentPid();
@@ -119,7 +113,7 @@ const runSetup = async (ui: Ui, out: Log, flags: SetupFlags): Promise<void> => {
     const others = links.length - 1;
     ui.finished(
         opened ? "This device is connected." : "This device is linked. Its connection comes up as soon as the sandbox answers.",
-        id,
+        device.id,
         others === 0
             ? "Its permissions are set in the sandbox, on the same card you got this command from."
             : `Its permissions are set in the sandbox, on the same card you got this command from. Still connected to ${others} other sandbox${others === 1 ? "" : "es"}.`,

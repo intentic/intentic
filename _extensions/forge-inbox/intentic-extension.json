@@ -6,7 +6,7 @@
     "category": "work",
     "icon": "pull-request",
     "engines": {
-        "intentic": "^2.81.0"
+        "intentic": "^2.92.0"
     },
     "server": "dist/server.js",
     "permissions": {
@@ -21,11 +21,7 @@
             "POST /forge/pulls/merge",
             "GET /ci/runs",
             "POST /agent",
-            "POST /agent/stop",
-            "GET /agents",
-            "GET /agents/archived",
-            "POST /agents/archive",
-            "GET /settings/model-roles"
+            "GET /agents"
         ],
         "events": ["ci"]
     },

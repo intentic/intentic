@@ -1,29 +1,31 @@
 // What Enable sends the sandbox when it mints a sync pairing: the folder and takeover ride with the mint, and the
 // sandbox refuses a folder that is empty.
-const sandboxJson = jest.fn(async (_path: string, _init?: RequestInit) => ({ token: `pair`, mode: `sync`, code: `ABCD1234`, expiresIn: 600 }));
-jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
+const pair = jest.fn<SandboxRpc[`desktopSync`][`pair`]>(async () => ({ token: `pair`, mode: `sync`, code: `ABCD1234`, expiresIn: 600 }));
+// allow(editor-module-mock): a pairing is minted through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ desktopSync: { pair } }) }));
 
+import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { mintSyncPairing } from "./useDesktopSync";
 
-const sentBody = (): unknown => JSON.parse(String(sandboxJson.mock.calls.at(-1)?.[1]?.body));
+const sent = () => pair.mock.calls.at(-1)?.[0];
 
-beforeEach(() => sandboxJson.mockClear());
+beforeEach(() => pair.mockClear());
 
 it(`sends the folder the person chose`, async () => {
     await mintSyncPairing(`sync`, { syncDir: `~/intentic/web`, takeover: true });
-    expect(sentBody()).toEqual({ syncDir: `~/intentic/web`, takeover: true });
+    expect(sent()).toEqual({ query: {}, body: { syncDir: `~/intentic/web`, takeover: true } });
 });
 
 // Clearing the Local folder field means the device's default folder, as it did before the folder was sent at all.
 it(`leaves a blank folder out instead of sending one the sandbox refuses`, async () => {
     await mintSyncPairing(`sync`, { syncDir: ``, takeover: false });
-    expect(sentBody()).toEqual({ takeover: false });
+    expect(sent()).toEqual({ query: {}, body: { takeover: false } });
     await mintSyncPairing(`sync`, { syncDir: `   ` });
-    expect(sentBody()).toEqual({});
+    expect(sent()).toEqual({ query: {}, body: {} });
 });
 
 it(`sends no folder for a ports-only pairing`, async () => {
     await mintSyncPairing(`mirror`, { syncDir: `~/intentic/web` });
-    expect(sandboxJson.mock.calls.at(-1)?.[0]).toBe(`/system/sync/pair?mode=mirror`);
-    expect(sentBody()).toEqual({});
+    expect(sent()).toEqual({ query: { mode: `mirror` }, body: {} });
 });

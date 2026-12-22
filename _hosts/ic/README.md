@@ -1138,6 +1138,8 @@ flowchart LR
 ## Key files
 
 - [src/main.rs](src/main.rs) — every command and flag, with its help text.
+- [src/ui.rs](src/ui.rs) — everything `ic` says, as lines for a person or, with `INTENTIC_EVENTS=1`, as the events of
+  [ic-client](ic-client), which the desktop app and the editor read.
 - [src/sandbox/compose.rs](src/sandbox/compose.rs) — keeps a sandbox Docker Compose runs Compose's across a swap.
 - [src/sandbox/connect.rs](src/sandbox/connect.rs) — the setup one-liner's flow after Docker: claim, launch, reachability.
 - [src/sandbox/recreate.rs](src/sandbox/recreate.rs) — every image swap (update, prepare, rollback, rebuild, reshape) as one flow.
@@ -1161,6 +1163,6 @@ flowchart LR
 ## Commands
 
 ```sh
-cargo test --manifest-path _hosts/ic/Cargo.toml --workspace   # ic, and the two crates the desktop app shares (bounded, docker-host)
+cargo test --manifest-path _hosts/ic/Cargo.toml --workspace   # ic, and the crates the desktop app shares (bounded, docker-host, ic-client)
 bash _tools/scripts/build/build-ic.sh linux-x64   # release binaries into _hosts/ic/dist-bin/
 ```

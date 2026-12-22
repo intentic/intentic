@@ -5,9 +5,9 @@ use super::endpoint::{Endpoint, query};
 use super::lenient::{Millis, open_enum};
 use serde::{Deserialize, Serialize};
 
-/// The conversations with contacts: [`S2sThreads`]. A raw route; a guest is shown none.
+/// The conversations with contacts: [`S2sThreads`]. A guest is shown none.
 pub const THREADS: Endpoint = Endpoint::get("/s2s/threads");
-/// What contacts asked this sandbox to do: [`S2sTasks`]. A raw route.
+/// What contacts asked this sandbox to do: [`S2sTasks`].
 pub const TASKS: Endpoint = Endpoint::get("/s2s/tasks");
 /// Each repository's operator panel and dev server: [`Panels`].
 pub const PANELS: Endpoint = Endpoint::get("/panels");
@@ -17,17 +17,17 @@ pub const RUN_TARGETS: Endpoint = Endpoint::get("/runs/targets");
 pub const RUNS_ACTIVE: Endpoint = Endpoint::get("/runs/active");
 /// The history volume's free space: [`DiskPressure`]. Maintainers only.
 pub const DISK: Endpoint = Endpoint::get("/system/disk-pressure");
-/// The owner's computers: [`Hosts`]. A raw route.
+/// The owner's computers: [`Hosts`].
 pub const HOSTS: Endpoint = Endpoint::get("/system/hosts");
-/// The desktop sync's machines: [`SyncStatus`]. A raw route.
+/// The desktop sync's machines: [`SyncStatus`].
 pub const SYNC: Endpoint = Endpoint::get("/system/sync");
 /// Whether each repository's work is on its remote: [`Backup`].
 pub const BACKUP: Endpoint = Endpoint::get("/git/backup");
-/// The sandbox's image recipe and what runs: [`Environment`]. A raw route.
+/// The sandbox's image recipe and what runs: [`Environment`].
 pub const ENVIRONMENT: Endpoint = Endpoint::get("/environment");
 /// Installed extensions and those waiting for approval: [`Extensions`].
 pub const EXTENSIONS: Endpoint = Endpoint::get("/extensions");
-/// People asking for access: [`AccessRequests`]. A raw route, the owner's alone.
+/// People asking for access: [`AccessRequests`]. The owner's alone.
 pub const ACCESS_REQUESTS: Endpoint = Endpoint::get("/members/requests");
 /// The board's Attention lane, counted for the reader: [`AgentsAttention`].
 pub const ATTENTION_MINE: Endpoint = Endpoint::get("/agents/attention/mine");
@@ -522,7 +522,7 @@ pub struct AgentsAttention {
     pub working: u32,
 }
 
-/// The parts of `SandboxSettingsSchema` the app reads: whether GPU work is paused, and the night hours on the sandbox's
+/// The parts of `ServedSettingsSchema` the app reads: whether GPU work is paused, and the night hours on the sandbox's
 /// clock (redesign area 3b). Read leniently (every other setting ignored), since a phone needs a few answers out of a
 /// hundred fields.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -3,11 +3,9 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { agentHome } from "@intentic/local-agent";
-import { DEVICE_PROGRAM_TOOLS } from "@intentic/sandbox-contract/policy/device-programs";
-import { DEVICE_TOOL_PROVENANCE } from "@intentic/sandbox-contract/policy/devices/device-tool-provenance";
+import { DEVICE_TOOLS } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { projectedOutsideSubset } from "@intentic/sandbox-contract/protocol/tool-schemas/served-tools";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
-import { auditDetail } from "./audit-detail.js";
 import { handleMcpMessage, machineTools } from "./mcp.js";
 import { grantWith } from "./device-testing.js";
 import { osTools } from "./tools/os/os.js";
@@ -34,53 +32,19 @@ test("initialize advertises tools and identifies the agent", async () => {
     expect(response.result.serverInfo.name).toBe("intentic-machine");
 });
 
-// The contract's one table of which tools carry a program (policy/device-programs.ts) is what the daemon's gate and this
-// machine's own switches both read. A tool that can run something is built with `programTool`, which only takes a name in
-// that table, and this holds the marked tools equal to the table, so neither side can name a tool the other does not; a
-// destructive tool that is neither marked nor listed below fails here too.
-test("the tools marked as carrying a program are exactly the contract's table", async () => {
-    // SAFETY: tools/list always answers { result: { tools } }, each tool with the annotations toolAnnotations gives it.
-    const response = (await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" }, grantWith("agent"))) as {
-        result: { tools: { name: string; annotations: { destructiveHint: boolean }; carriesProgram?: unknown }[] };
-    };
-    const carried: readonly string[] = DEVICE_PROGRAM_TOOLS.map((carrier) => carrier.tool);
-    const marked = machineTools()
-        .filter((tool) => tool.carriesProgram)
-        .map((tool) => tool.name);
-    expect(new Set(marked)).toEqual(new Set(carried));
-    expect(marked).toHaveLength(carried.length);
-    // The mark is the machine's own: tools/list says nothing of it.
-    expect(response.result.tools.filter((tool) => "carriesProgram" in tool)).toEqual([]);
-
-    // Destructive tools that carry no program, each with why: a new destructive tool that is in neither list fails here.
-    const carryNone = new Map([
-        ["write_file", "its content is written to a file, not run"],
-        ["browser_click", "acts inside a web page"],
-        ["browser_type", "acts inside a web page"],
-        ["browser_press_key", "acts inside a web page"],
-        ["browser_select_option", "acts inside a web page"],
-        ["browser_file_upload", "hands a file the roots allow to a web page, nothing run"],
-        ["browser_handle_dialog", "answers a web page's own dialog"],
-        ["browser_evaluate", "runs JavaScript inside a web page, in the browser's own sandbox"],
-        ["android_install", "installs an APK the owner's phone asks to confirm"],
-        ["remove_sandbox", "names a sandbox slug and goes to ic; its own switch and the daemon's restart gate decide"],
-        ["ci_runner_remove", "names a runner the fleet service found here; it runs the runner's own svc.sh and config.sh, nothing sent"],
-        ["uninstall_app", "names an app installed here; its package manager or its own registered uninstaller removes it, nothing sent"],
-    ]);
-    const destructive = response.result.tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name);
-    expect(destructive.filter((name) => !carried.includes(name) && !carryNone.has(name))).toEqual([]);
-    expect([...carryNone.keys()].filter((name) => !destructive.includes(name))).toEqual([]);
-});
-
-// The contract's table of which tools answer only this computer's own state (policy/devices/device-tool-provenance.ts)
-// is what the daemon's outside-content guard reads to leave a turn unmarked. Every tool this machine serves is decided
-// there, the os_* tools Intentic OS alone serves included, and nothing there is a tool it lacks: a new tool fails here
-// until it is decided, rather than falling to "outside" unnoticed.
-test("every tool the machine serves is decided in the contract's provenance table, and nothing else is", () => {
+// The contract's catalogue (policy/devices/device-tools.ts) is what the daemon judges every call by. A tool without a row
+// does not compile (device-tool.ts); this holds the rest: no row is a tool this machine lacks, the os_* tools Intentic OS
+// alone serves included, and what a row shows the audit are arguments its tool takes, so a renamed one is decided again.
+test("the machine serves exactly the contract's catalogue, and a row shows only arguments its tool takes", () => {
     // Any file that exists stands in for Intentic OS's release.json, which is all the os_* tools are built on.
     const release = import.meta.filename;
-    const served = [...machineTools(), ...osTools(release), ...osSettingsTools(release)].map((tool) => tool.name);
-    expect(new Set(served)).toEqual(new Set(DEVICE_TOOL_PROVENANCE.keys()));
+    const served = new Map([...machineTools(), ...osTools(release), ...osSettingsTools(release)].map((each) => [each.name, each]));
+    expect(new Set(served.keys())).toEqual(new Set(Object.keys(DEVICE_TOOLS)));
+    for (const [name, row] of Object.entries(DEVICE_TOOLS)) {
+        const takes = Object.keys(served.get(name)?.inputSchema["properties"] ?? {});
+        const shows = row.shows.map((each) => (typeof each === "string" ? each : each.argument));
+        expect(shows.filter((argument) => !takes.includes(argument)), name).toEqual([]);
+    }
 });
 
 test("tools/list is the machine's whole surface, and there is no delete", async () => {
@@ -519,24 +483,6 @@ test("reshape_sandbox refuses an empty ask as a readable result, not a transport
     const refused = await call("reshape_sandbox", { slug: "work", memoryGib: 12, when: "nextRestart" }, grantWith("agent", { sandboxes: "off" }));
     expect(refused.isError).toBe(true);
     expect(refused.text).toMatch(/Manage sandboxes on this device/);
-});
-
-// What the audit log records of a call's arguments: typed text and a password are cut to their length, since the record
-// is a file on the machine anyone at it can read, and everything else is kept so the owner can see what ran.
-test("the audit record keeps a Wi-Fi password's length, never the password", () => {
-    expect(JSON.parse(auditDetail("os_wifi_connect", { ssid: "Office", password: "correct horse" }))).toEqual({ ssid: "Office", password: "<13 characters>" });
-    // A managed deploy's rendered .env and registry logins are logged as how much they held.
-    const deployed = auditDetail("deploy_stack", { name: "shop", env: "DB_PASSWORD=hunter22\n", registries: [{ host: "ghcr.io", username: "me", password: "hunter22" }] });
-    expect(JSON.parse(deployed)).toEqual({ name: "shop", env: "<21 characters>", registries: "<1 entries>" });
-    expect(auditDetail("stack_logs", { name: "shop", env: "not a secret here" })).toContain("not a secret here");
-    expect(auditDetail("os_wifi_connect", { ssid: "Café: Guest" })).toBe(JSON.stringify({ ssid: "Café: Guest" }));
-    // The redactions already there still hold beside it.
-    expect(JSON.parse(auditDetail("device", { action: "type", text: "hunter22" }))).toEqual({ action: "type", text: "<8 characters>" });
-    expect(JSON.parse(auditDetail("ui_act", { element: "kd3", action: "set_value", value: "hunter22" }))).toMatchObject({ value: "<8 characters>" });
-    expect(auditDetail("device", { action: "key", text: "ctrl+c" })).toContain("ctrl+c");
-    // Text typed into a web page, and a prompt's answer, are as likely to be a password.
-    expect(JSON.parse(auditDetail("browser_type", { target: "e1", text: "hunter22", submit: true }))).toEqual({ target: "e1", text: "<8 characters>", submit: true });
-    expect(JSON.parse(auditDetail("browser_handle_dialog", { accept: true, promptText: "hunter22" }))).toEqual({ accept: true, promptText: "<8 characters>" });
 });
 
 // A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be

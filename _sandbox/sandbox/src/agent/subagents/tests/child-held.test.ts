@@ -9,7 +9,7 @@ import { heldChildrenOf, type HeldWorkDeps, settleHeldChild } from "../child-hel
 // 2026-10-20: an orchestrator ported two held children into its checkout by hand, kept a third back on purpose, and landed;
 // its card read "3 need you". The parent now says which held work it already brought in, and is told which it left held.
 
-const parent = { conversationId: "p", cwd: WORKSPACE_ROOT };
+const parent = { conversationId: "p" };
 const report = [{ repo: "root", paths: [{ path: "a.ts", reason: "diverged" as const }], clean: 0 }];
 
 const child = (id: string, overrides: Partial<IsolatedAgent> = {}): IsolatedAgent =>

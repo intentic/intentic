@@ -411,8 +411,7 @@ pub enum BrowserViewClientMessage {
     Done,
     /// The client's liveness; answered by `pong`.
     Ping,
-    /// A fresh `media` now: the viewer must dial its media socket again and the token it holds has lapsed. Answered
-    /// only where the window has a castd; elsewhere it is nothing.
+    /// A fresh `media` now: the viewer must dial its media socket again and the token it holds has lapsed.
     Media,
     /// What the page shows at a point of the picture, for a person pointing something out to an agent: `x` and `y`
     /// in the picture's own pixels, as a pointer event's, of a picture `picture` big as the viewer measured them.
@@ -434,7 +433,7 @@ pub enum BrowserViewClientMessage {
     },
 }
 
-/// Which decoder a picture needs.
+/// Which decoder a picture on this socket needs (a sandbox older than 1.468's, or the recorded demo's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -511,8 +510,8 @@ pub struct InspectedElement {
     pub frame: Option<String>,
 }
 
-/// What a browser view socket sends as JSON text; the pictures travel as binary messages, each starting with one of
-/// [`BROWSER_FRAME_TAGS`].
+/// What a browser view socket sends as JSON text. The pictures are on the media socket `media` names; a sandbox older
+/// than 1.468 may send them here instead, as binary messages each starting with one of [`BROWSER_FRAME_TAGS`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -563,10 +562,10 @@ pub enum BrowserViewServerMessage {
     /// The account sign-in window only: its profile was kept.
     Saved,
     /// This window's pictures, sound, pointer, keys and clipboard travel on a media socket of their own, answered by the
-    /// window's media daemon (castd) rather than by Node: dial `path` with `?token=`, and expect no pictures on this
-    /// socket. Sent once the window has a castd, and again with a fresh token before the last one expires; absent while
-    /// the window is shown the old way (no castd on this sandbox, or a browser with no display), whose pictures keep
-    /// arriving here. What drives the browser as a program (tabs, addresses, dialogs, `emulate`) stays on this socket.
+    /// window's media daemon (castd) rather than by Node: dial `path` with `?token=`. Sent once castd answers, and again
+    /// with a fresh token before the last one expires; a window castd cannot show is answered with `error` instead. What
+    /// drives the browser as a program (tabs, addresses, dialogs, `emulate`) stays on this socket. A sandbox older than
+    /// 1.468 may send `ready` and pictures here in its place.
     #[serde(rename_all = "camelCase")]
     Media {
         path: String,

@@ -48,6 +48,7 @@ describe("declaredMessageLimit", () => {
         expect(declaredMessageLimit(manifestOf("discord"), "discord")).toBe(2_000);
         expect(declaredMessageLimit(manifestOf("slack"), "slack")).toBe(4_000);
         expect(declaredMessageLimit(manifestOf("telegram"), "telegram")).toBe(4_096);
+        expect(declaredMessageLimit(manifestOf("whatsapp"), "whatsapp")).toBe(65_536);
         expect(declaredMessageLimit(manifestOf("whatsapp-agent"), "whatsapp-agent")).toBe(4_096);
     });
 

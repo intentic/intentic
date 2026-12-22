@@ -5,22 +5,17 @@
 import type { DaemonRawRouteKey } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import type { Services } from "./composition.js";
 import { mergeRawRoutes, type RawRouteTable } from "./http/raw-route-server.js";
-import { accountSendRawRoutes } from "./account-routing/account-send.routes.js";
 import { accountRawRoutes } from "./account-routing/account.routes.js";
 import { dropRawRoutes } from "./account-routing/drop.routes.js";
-import { inboxRawRoutes } from "./account-routing/inbox.routes.js";
 import { contactBootstrapRawRoutes } from "./account-routing/messages/contact-bootstrap.routes.js";
 import { pairingUpgradeRawRoutes } from "./account-routing/messages/pairing-upgrade.js";
-import { pairingRawRoutes } from "./account-routing/pairing.routes.js";
 import { accountReadRawRoutes } from "./account-routing/read.routes.js";
 import { pageMediaRawRoutes } from "./agent/pages/page-media.routes.js";
 import { translatorGatewayRawRoutes } from "./agent/providers/translator-gateway.routes.js";
 import { childrenRawRoutes } from "./agent/subagents/children.routes.js";
 import { accessRawRoutes } from "./auth/access.routes.js";
 import { signInCodeRawRoutes } from "./auth/host/sign-in-code.routes.js";
-import { membersRawRoutes } from "./auth/members/members.routes.js";
 import { passkeyRawRoutes } from "./auth/passkeys/passkeys.routes.js";
-import { controlTokenRawRoutes } from "./auth/tokens/control-tokens.routes.js";
 import { automationFireRawRoutes } from "./automations/fire.routes.js";
 import { browserViewRawRoutes } from "./browser/cast/browser-view.routes.js";
 import { browserDevtoolsRawRoutes } from "./browser/devtools/devtools.routes.js";
@@ -34,14 +29,13 @@ import { producedFileRawRoutes } from "./conversations/produced-files.routes.js"
 import { fleetRawRoutes } from "./conversations/recall/fleet.routes.js";
 import { definitionRawRoutes } from "./definition/definition.routes.js";
 import { desktopViewRawRoutes } from "./desktop/desktop-view.routes.js";
-import { enginesRawRoutes } from "./engines/engines.routes.js";
-import { environmentRawRoutes } from "./environment/environment.routes.js";
 import { backendProxyRawRoutes } from "./extensions/backend/backend-proxy.routes.js";
 import { cardToolsRawRoutes } from "./extensions/backend/card-tools.routes.js";
 import { movedDoorRawRoutes } from "./extensions/backend/moved-doors.routes.js";
 import { publicDoorRawRoutes } from "./extensions/backend/public-door.routes.js";
 import { extensionBundleRawRoutes } from "./extensions/extension-bundle.routes.js";
 import { listenerRawRoutes } from "./extensions/listener/listener.routes.js";
+import { problemRawRoutes } from "./extensions/problems/problems.routes.js";
 import { extensionOwnRawRoutes } from "./extensions/runtime/own.routes.js";
 import { diffRawRoutes } from "./git/changes/diff-raw.routes.js";
 import { audioRawRoutes } from "./hosts/audio/audio.routes.js";
@@ -54,7 +48,6 @@ import { deviceFileRawRoutes } from "./hosts/device-files.routes.js";
 import { lentRawRoutes } from "./hosts/lent/lent.routes.js";
 import { deviceRunRawRoutes } from "./hosts/runs/device-runs.routes.js";
 import { streamMuxRawRoutes } from "./http/stream-mux/stream-mux.routes.js";
-import { s2sContactTasksRawRoutes } from "./links/contacts/contact-tasks.routes.js";
 import { linkOperateRawRoutes } from "./links/link-operate.js";
 import { linkRecordsRawRoutes } from "./links/link-records.js";
 import { linkRawRoutes } from "./links/links.routes.js";
@@ -70,10 +63,7 @@ import { runnerFleetRawRoutes } from "./runners/fleet/runner-fleet.routes.js";
 import { runnerSubagentsRawRoutes } from "./runners/fleet/runner-subagents.routes.js";
 import { runnerCredentialRawRoutes } from "./runners/runner-credentials.routes.js";
 import { runnerGitRawRoutes } from "./runners/runner-git.routes.js";
-import { runnerDefinitionRawRoutes } from "./runners/runner.routes.js";
-import { s2sAttestationsRawRoutes } from "./s2s/attestations/attestations.routes.js";
 import { s2sCallsRawRoutes } from "./s2s/calls/calls.routes.js";
-import { s2sContactsRawRoutes } from "./s2s/contacts/contacts.routes.js";
 import { s2sDirectoryRawRoutes } from "./s2s/directory/directory.routes.js";
 import { s2sIdentityRawRoutes } from "./s2s/identity/identity.routes.js";
 import { s2sMessagesRawRoutes } from "./s2s/messages/messages.routes.js";
@@ -92,22 +82,17 @@ import { workspaceBytesRawRoutes } from "./workspace/files/workspace-bytes.route
 
 export const appRawRoutes = (services: Services) =>
     mergeRawRoutes(
-        accountSendRawRoutes(services),
         accountRawRoutes(services),
         dropRawRoutes(services),
-        inboxRawRoutes(services),
         contactBootstrapRawRoutes(services),
         pairingUpgradeRawRoutes(services),
-        pairingRawRoutes(services),
         accountReadRawRoutes(services),
         pageMediaRawRoutes(services),
         translatorGatewayRawRoutes(services),
         childrenRawRoutes(services),
         accessRawRoutes(services),
         signInCodeRawRoutes(services),
-        membersRawRoutes(services),
         passkeyRawRoutes(services),
-        controlTokenRawRoutes(services),
         automationFireRawRoutes(services),
         browserViewRawRoutes(services),
         browserDevtoolsRawRoutes(services),
@@ -121,14 +106,13 @@ export const appRawRoutes = (services: Services) =>
         fleetRawRoutes(services),
         definitionRawRoutes(services),
         desktopViewRawRoutes(services),
-        enginesRawRoutes(services),
-        environmentRawRoutes(services),
         backendProxyRawRoutes(services),
         cardToolsRawRoutes(services),
         movedDoorRawRoutes(services),
         publicDoorRawRoutes(services),
         extensionBundleRawRoutes(services),
         listenerRawRoutes(services),
+        problemRawRoutes(services),
         extensionOwnRawRoutes(services),
         diffRawRoutes(services),
         audioRawRoutes(services),
@@ -141,7 +125,6 @@ export const appRawRoutes = (services: Services) =>
         lentRawRoutes(services),
         deviceRunRawRoutes(services),
         streamMuxRawRoutes(services),
-        s2sContactTasksRawRoutes(services),
         linkOperateRawRoutes(services),
         linkRecordsRawRoutes(services),
         linkRawRoutes(services),
@@ -157,10 +140,7 @@ export const appRawRoutes = (services: Services) =>
         runnerSubagentsRawRoutes(services),
         runnerCredentialRawRoutes(services),
         runnerGitRawRoutes(services),
-        runnerDefinitionRawRoutes(services),
-        s2sAttestationsRawRoutes(services),
         s2sCallsRawRoutes(services),
-        s2sContactsRawRoutes(services),
         s2sDirectoryRawRoutes(services),
         s2sIdentityRawRoutes(services),
         s2sMessagesRawRoutes(services),

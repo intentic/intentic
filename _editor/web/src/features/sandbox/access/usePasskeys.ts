@@ -3,7 +3,7 @@ import { type NoticeModel, noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { browserSupportsPasskeys, createPasskey } from "../../../client/session/passkeySignIn";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { readFailure } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandboxSession } from "../../../client/session/sandboxSession";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -39,7 +39,7 @@ export function usePasskeys() {
     // tab, and says so (`unread`): the rule's state is then unknown, never drawn as off.
     const refresh = async (): Promise<void> => {
         try {
-            list.value = await sandboxRaw(`GET /system/passkeys`);
+            list.value = await sandboxRpc.passkeys.list();
             unread.value = undefined;
         } catch (caught) {
             list.value = EMPTY;
@@ -67,10 +67,10 @@ export function usePasskeys() {
             failed: t(`sandbox.passkeysSection.couldntAddPasskey`),
             quiet: true,
             task: async () => {
-                const options = await sandboxRaw(`POST /system/passkeys/register/options`);
+                const options = await sandboxRpc.passkeys.registerOptions();
                 const response = await createPasskey(options);
                 const trimmed = label.trim();
-                const registered = await sandboxRaw(`POST /system/passkeys/register`, { input: trimmed === `` ? { response } : { response, label: trimmed } });
+                const registered = await sandboxRpc.passkeys.register(trimmed === `` ? { response } : { response, label: trimmed });
                 // The upgraded session is kept, so switching the rule on right after does not ask for the passkey again.
                 const sandboxId = active.value?.id;
                 if (registered.session !== undefined && sandboxId !== undefined) {
@@ -85,7 +85,7 @@ export function usePasskeys() {
     const remove = async (id: string): Promise<void> => {
         removeNotice.value = undefined;
         try {
-            await sandboxRaw(`DELETE /system/passkeys/{id}`, { params: { id } });
+            await sandboxRpc.passkeys.remove({ id });
         } catch (caught) {
             removeNotice.value = noticeFrom(caught, t(`sandbox.passkeysSection.couldntRemovePasskey`));
         }
@@ -104,7 +104,7 @@ export function usePasskeys() {
             keep: required,
             quiet: !required,
             task: async () => {
-                const result = await sandboxRaw(`POST /system/passkeys/policy`, { input: { required } });
+                const result = await sandboxRpc.passkeys.setPolicy({ required });
                 await refresh();
                 return result.codes;
             },
@@ -121,7 +121,7 @@ export function usePasskeys() {
             failed: t(`sandbox.passkeysSection.couldntMintCodes`),
             keep: true,
             task: async () => {
-                const minted = (await sandboxRaw(`POST /system/passkeys/recovery`)).codes;
+                const minted = (await sandboxRpc.passkeys.mintRecovery()).codes;
                 await refresh();
                 return minted;
             },

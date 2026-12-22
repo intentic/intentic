@@ -6,13 +6,11 @@ import { type Capability, CapabilitySchema, type EndpointProtocol } from "@inten
 import type { ProviderKey, ProviderKeySource, ProviderKeysApplied } from "@intentic/sandbox-contract/state/arrival";
 import { z } from "zod";
 import { capabilityCtx } from "../capabilities/capability.js";
-import { capabilitiesDocument } from "../capabilities/capabilities-store.js";
 import { registry } from "../capabilities/registry.js";
 import type { Services } from "../composition.js";
 import { syncEndpointCompat } from "../endpoints/endpoint-translator.js";
 import { composeEnvironment } from "../environment/overlay.js";
 import type { HostHub } from "../hosts/host-peer.js";
-import { versionedSettingsWrite } from "../seams/config-commits/settings-versions.js";
 import { entryId } from "./adapter-shared.js";
 import { hostCapabilities } from "./assistants.js";
 import { hermesAuthKeys } from "./hermes.js";
@@ -300,15 +298,12 @@ export const providerKeyDeps = (services: Services): ProviderKeyDeps => {
                 return home === undefined ? [] : [{ id: capability.id, home }];
             }),
         capabilities: () => services.capabilities.list(),
-        // The capability route's own order: the handler's apply first (it probes the catalog), then the manifest entry,
-        // committed as the page's own write is.
+        // The capability route's own order: the handler's apply first (it probes the catalog), then the manifest entry.
         addEndpoint: async (capability) => {
             for await (const line of registry[capability.kind].apply(ctx, capability.id, capability.config)) {
                 void line;
             }
-            await versionedSettingsWrite(services, [capabilitiesDocument.path], `Settings: connection ${capability.id}`, () =>
-                services.capabilities.upsert(capability),
-            );
+            await services.capabilities.upsert(capability);
         },
         // Awaited, as the route awaits it: "added" has to mean the next turn on the endpoint routes.
         settle: async () => {

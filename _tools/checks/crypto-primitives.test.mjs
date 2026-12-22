@@ -4,8 +4,11 @@
 // or a site that says why.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cryptoCalls, cryptoSubject, idleAllows } from "./lib/crypto-calls.mjs";
+import { rules } from "./doors.rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
 
+const rule = rules.find((each) => each.id === `crypto-primitives`);
+const cryptoCalls = (text, path = `src/a.ts`) => findSites(rule, path, text).sites;
 const lines = (text, path) => cryptoCalls(text, path).map(({ line }) => line);
 
 test("node:crypto making a classical key pair, agreeing a key, signing by stream or encrypting with RSA is judged", () => {
@@ -144,7 +147,7 @@ test("a site that says why is excused, on its line or in the comment block above
     assert.deepEqual(lines(`// allow(crypto-primitives): an SSH user key, which ssh fixes\nconst pair = generateKeyPairSync("ed25519");`), []);
     assert.deepEqual(lines(`// allow(crypto-primitives):\nconst pair = generateKeyPairSync("ed25519");`), [2]);
     assert.deepEqual(lines(`// allow(crypto-primitives): s2s/1 key sets are still read\nuse ed25519_dalek::Signer;`, `src/a.rs`), []);
-    assert.deepEqual(idleAllows(`// allow(crypto-primitives): nothing here\nconst digest = createHash("sha256");`), [1]);
+    assert.deepEqual(findSites(rule, `src/a.ts`, `// allow(crypto-primitives): nothing here\nconst digest = createHash("sha256");`).idle, [1]);
 });
 
 test("the suites' homes, the golden writer, tests and fixtures are not read; everything else in the three languages is", () => {
@@ -161,7 +164,7 @@ test("the suites' homes, the golden writer, tests and fixtures are not read; eve
         `_devices/android/device/src/test/kotlin/dev/intentic/device/passwords/SealGoldenTest.kt`,
         `_editor/web/src/env.d.ts`,
     ]) {
-        assert.equal(cryptoSubject(home), false, home);
+        assert.equal(rule.subjects(home), false, home);
     }
     for (const subject of [
         `_shared/sandbox-contract/src/policy/keyring-seal.ts`,
@@ -171,7 +174,7 @@ test("the suites' homes, the golden writer, tests and fixtures are not read; eve
         `_editor/web/src/features/Thing.vue`,
         `_shared/sandbox-contract/scripts/write-grant-vectors.mjs`,
     ]) {
-        assert.equal(cryptoSubject(subject), true, subject);
+        assert.equal(rule.subjects(subject), true, subject);
     }
-    assert.equal(cryptoSubject(`docs/architecture/cryptography.md`), false);
+    assert.equal(rule.subjects(`docs/architecture/cryptography.md`), false);
 });

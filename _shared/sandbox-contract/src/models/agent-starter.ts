@@ -1,6 +1,6 @@
 // Who started a conversation when it was not a person, read off the summary's `startedBy` (the daemon's
 // auth/principal.ts writes these prefixes). Moved here from the editor's ownership.ts (2026-10-16), which re-exports it,
-// because which card a child agent rides under (models/agent-lanes.ts) is the daemon's count too.
+// because which card a child agent rides under (models/board/places.ts) is the daemon's count too.
 
 // A starter that is not a person: a program holding a control token, or the conversation that spawned this one.
 export type StarterLook = { readonly kind: "token"; readonly label: string } | { readonly kind: "child"; readonly parent: string };

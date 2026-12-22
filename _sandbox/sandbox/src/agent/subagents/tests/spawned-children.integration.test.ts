@@ -1,7 +1,8 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { SETTLES } from "@intentic/testing/bun";
+import { WORKSPACE_ROOT } from "@intentic/constants";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import {
     KEPT_REPORT_CHARS,
     restoredFate,
@@ -47,7 +48,8 @@ const child = (over: Partial<SpawnedChild> = {}): SpawnedChild => ({
     parent: "conv-parent",
     spec: { prompt: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" },
     depth: 1,
-    cwd: WORKSPACE_ROOT,
+    cwd: "",
+    opened: true,
     startedAt: NOW - 1_000,
     state: "settled",
     ending: { status: "completed", at: NOW - 500 },
@@ -134,6 +136,26 @@ describe("a child's file", () => {
         const [onFile] = await ledger.list();
         expect(onFile?.report?.length).toBe(KEPT_REPORT_CHARS);
     });
+
+    // Written by 1.467.0 and before, whose files named the session and the parent's checkout themselves.
+    it("from before children read their session off the registry says whether one was opened, whatever state the update caught it in", async () => {
+        const root = await mkdtemp(join(tmpdir(), "spawned-children-"));
+        const dir = join(root, spawnedChildrenDocument.path);
+        await mkdir(dir, { recursive: true });
+        const { opened: _new, ...before } = child({ cwd: WORKSPACE_ROOT });
+        const running = { ...before, state: "running", ending: undefined, sessionId: "sess-1" };
+        const paused = { ...before, state: "paused", ending: undefined, pausedOn: "You've hit your usage limit.", sessionId: "sess-2" };
+        const waiting = { ...before, state: "held", ending: undefined, turns: 0, startHold: { kind: "seat", order: 7 } };
+        await writeFile(join(dir, "sub-paused.json"), JSON.stringify(paused));
+        await writeFile(join(dir, "sub-running.json"), JSON.stringify(running));
+        await writeFile(join(dir, "sub-waiting.json"), JSON.stringify(waiting));
+        const read = await spawnedChildren(root, quiet).list();
+        expect(read.toSorted((left, right) => left.id.localeCompare(right.id)).map(({ id, state, opened }) => ({ id, state, opened }))).toEqual([
+            { id: "sub-paused", state: "paused", opened: true },
+            { id: "sub-running", state: "running", opened: true },
+            { id: "sub-waiting", state: "held", opened: false },
+        ]);
+    });
 });
 
 describe("a spawn on file", () => {
@@ -153,7 +175,7 @@ describe("a spawn on file", () => {
 });
 
 // Restart the actual fleet, not just the child index: none of the old holdings or card waiters can answer these tests.
-const parent = { conversationId: "conv-parent", cwd: WORKSPACE_ROOT };
+const parent = { conversationId: "conv-parent" };
 const spec = (prompt: string) => ({ prompt, provider: "claude", model: "claude-sonnet-4-6" });
 // The owner's guardrails the fixture's spawns read: Comfort unless a test passes its own.
 const heldFixture = async (settings: SpawnOverrides = {}, guardrails: Partial<Guardrails> = {}) => {
@@ -185,7 +207,7 @@ const heldFixture = async (settings: SpawnOverrides = {}, guardrails: Partial<Gu
     return { root, before, servicesFor, reboot };
 };
 
-const endedIn = (fleet: Fleet, id: string) => waitForSubagent(fleet.conversations, parent.conversationId, { target: id, until: ["finished"], timeoutMs: 5_000 });
+const endedIn = (fleet: Fleet, id: string) => waitForSubagent(fleet.conversations, parent.conversationId, { target: id, until: ["finished"], timeoutMs: SETTLES.timeout });
 const spawned = async (services: Services, prompt: string): Promise<string> => {
     const result = await spawnChild(services, parent, spec(prompt));
     expect(result).toMatchObject({ ok: true, held: true });
@@ -323,6 +345,6 @@ it("withdraws a queued child report after a fresh fleet and the real boot restor
     noteQueuedReport(services.conversations, "sub-queued", { parent: parent.conversationId, messageId });
     const restored = await kit.reboot(recordTurns([]));
     expect(restored.fleet.conversations.queued(parent.conversationId).items.map((item) => item.id)).toEqual([messageId]);
-    expect(await waitForWork(restored.fleet.conversations, parent.conversationId, { target: "sub-queued", until: ["finished"], timeoutMs: 5_000 })).toMatchObject({ outcome: "finished", agent: { id: "sub-queued" } });
+    expect(await waitForWork(restored.fleet.conversations, parent.conversationId, { target: "sub-queued", until: ["finished"], timeoutMs: SETTLES.timeout })).toMatchObject({ outcome: "finished", agent: { id: "sub-queued" } });
     expect(restored.fleet.conversations.queued(parent.conversationId).items).toEqual([]);
 });

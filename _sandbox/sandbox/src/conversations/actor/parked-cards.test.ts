@@ -273,24 +273,20 @@ describe("a conversation's standing yes", () => {
     });
 
     // The auto-approve mark (schemas/auto-approve.ts): wider than everything, so a hard rule's card goes too, but never one
-    // whose yes reaches other conversations, nor one addressed to a named person.
-    test("the auto-approve mark answers a hard rule's card, never a restart's or a named person's", async () => {
+    // addressed to a named person.
+    test("the auto-approve mark answers a hard rule's card, never a named person's", async () => {
         const { registry, marked } = standingCards();
         marked.add("c-1");
         const hard = registry.create("permission", denied, "c-1", { alwaysAsks: true });
         expect(await registry.waitsOnPerson(hard.id)).toBe(false);
         expect((await hard.wait(live())).reply).toMatchObject({ decision: "everything" });
 
-        const restart = registry.create("permission", denied, "c-1", { alwaysAsks: true, reachesOthers: true });
         const named = registry.create("permission", denied, "c-1", { mayAnswer: () => undefined });
-        expect(await registry.waitsOnPerson(restart.id)).toBe(true);
         expect(await registry.waitsOnPerson(named.id)).toBe(true);
         const controller = new AbortController();
-        const waits = [restart.wait(controller.signal), named.wait(controller.signal)];
+        const settled = named.wait(controller.signal);
         controller.abort();
-        for (const settled of await Promise.all(waits)) {
-            expect(settled.resolved.reply).toBeUndefined();
-        }
+        expect((await settled).resolved.reply).toBeUndefined();
     });
 
     // A mark put on while cards wait answers them then, not only the ones raised after it.
@@ -298,10 +294,9 @@ describe("a conversation's standing yes", () => {
         const { registry, marked, lines } = standingCards();
         const routine = registry.create("permission", denied, "c-1");
         const hard = standingOn(registry, "c-1").create("permission", denied, undefined, { alwaysAsks: true });
-        const restart = registry.create("permission", denied, "c-1", { alwaysAsks: true, reachesOthers: true });
         const elsewhere = registry.create("permission", denied, "c-2");
         const controller = new AbortController();
-        const settled = [routine, hard, restart, elsewhere].map((card) => card.wait(controller.signal));
+        const settled = [routine, hard, elsewhere].map((card) => card.wait(controller.signal));
         await new Promise((resolve) => setTimeout(resolve, 5));
 
         marked.add("c-1");
@@ -313,7 +308,6 @@ describe("a conversation's standing yes", () => {
         expect(lines.filter((fields) => fields["by"] === "ada@corp.com").map((fields) => fields["requestId"])).toEqual([routine.id, hard.id]);
         controller.abort();
         expect((await settled[2])?.resolved.reply).toBeUndefined();
-        expect((await settled[3])?.resolved.reply).toBeUndefined();
     });
 
     test("everything pressed on a card in a conversation leaves its waiting hard rule's card for a person", async () => {

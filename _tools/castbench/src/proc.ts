@@ -8,8 +8,6 @@ export interface ProcStat {
     readonly ppid: number;
     // utime + stime, every thread of the process.
     readonly ticks: number;
-    // cutime + cstime: what its children that exited and were reaped had spent.
-    readonly reapedTicks: number;
 }
 
 // One /proc/<pid>/stat line. The command name is in parentheses and may itself hold spaces and parentheses, so the
@@ -28,12 +26,10 @@ export const parseStat = (line: string): ProcStat | undefined => {
     const ppid = Number(rest[1]);
     const utime = Number(rest[11]);
     const stime = Number(rest[12]);
-    const cutime = Number(rest[13]);
-    const cstime = Number(rest[14]);
-    if (![ppid, utime, stime, cutime, cstime].every(Number.isFinite)) {
+    if (![ppid, utime, stime].every(Number.isFinite)) {
         return undefined;
     }
-    return { pid: Number(line.slice(0, open).trim()), comm: line.slice(open + 1, close), ppid, ticks: utime + stime, reapedTicks: cutime + cstime };
+    return { pid: Number(line.slice(0, open).trim()), comm: line.slice(open + 1, close), ppid, ticks: utime + stime };
 };
 
 export const readStat = (pid: number): ProcStat | undefined => {
@@ -74,13 +70,6 @@ export const processTree = (root: number): ProcStat[] => {
     return tree;
 };
 
-// This process's children running `comm`: the encoders the legacy pipeline starts, one per viewer and one more per
-// restart.
-export const childrenNamed = (comm: string, parent = process.pid): number[] =>
-    allStats()
-        .filter((stat) => stat.ppid === parent && stat.comm === comm)
-        .map((stat) => stat.pid);
-
 // The processes running `comm` whose command line holds `arg`: a browser told apart from another by its profile dir.
 export const processesWithArg = (comm: string, arg: string): number[] =>
     allStats()
@@ -95,11 +84,8 @@ export const processesWithArg = (comm: string, arg: string): number[] =>
         })
         .map((stat) => stat.pid);
 
-// The CPU a set of processes had spent at one moment, and what this process's reaped children had spent in all.
-export interface TickSnapshot {
-    readonly ticks: ReadonlyMap<number, number>;
-    readonly reaped: number;
-}
+// The CPU each of a set of processes had spent at one moment, by pid.
+export type TickSnapshot = ReadonlyMap<number, number>;
 
 export const snapshotTicks = (pids: readonly number[]): TickSnapshot => {
     const ticks = new Map<number, number>();
@@ -109,26 +95,16 @@ export const snapshotTicks = (pids: readonly number[]): TickSnapshot => {
             ticks.set(pid, stat.ticks);
         }
     }
-    return { ticks, reaped: readStat(process.pid)?.reapedTicks ?? 0 };
+    return ticks;
 };
 
 // The ticks spent between two snapshots, taken before and after a window, with nothing read in between, so metering
 // costs the measured processes nothing. Each process alive at the end counts from its first reading, or from zero when
-// it started inside the window. With `reaped`, the processes are this one's children and one that exited inside the
-// window (an encoder restarted for a keyframe) is counted too: the kernel adds a reaped child's whole time to its
-// parent's, and the part it had spent before the window is taken back off.
-export const ticksBetween = (before: TickSnapshot, after: TickSnapshot, reaped: boolean): number => {
+// it started inside the window.
+export const ticksBetween = (before: TickSnapshot, after: TickSnapshot): number => {
     let total = 0;
-    for (const [pid, ticks] of after.ticks) {
-        total += ticks - (before.ticks.get(pid) ?? 0);
-    }
-    if (reaped) {
-        total += after.reaped - before.reaped;
-        for (const [pid, ticks] of before.ticks) {
-            if (!after.ticks.has(pid)) {
-                total -= ticks;
-            }
-        }
+    for (const [pid, ticks] of after) {
+        total += ticks - (before.get(pid) ?? 0);
     }
     return total;
 };

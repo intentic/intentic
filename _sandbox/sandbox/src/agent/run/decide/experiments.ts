@@ -160,19 +160,16 @@ export const holdoutOf = (name: keyof ExperimentReadings, overrides: ReadonlyMap
 /** The share of commands whose output is left untrimmed as this process runs it. */
 export const outputHoldout = (overrides: ReadonlyMap<string, number> = holdoutOverrides()): number => overrides.get("output") ?? OUTPUT_HOLDOUT;
 
-// Undefined means not measuring (no holdout, or no conversation to hold out), which readers treat as no
-// experiment rather than as a control turn.
+// Undefined means not measuring (no holdout), which readers treat as no experiment rather than as a control turn.
 export const armOf = <Reading>(
     experiment: Experiment<Reading>,
     settings: SandboxSettings,
-    conversationId: string | undefined,
+    conversationId: string,
     overrides: ReadonlyMap<string, number> = holdoutOverrides(),
 ): boolean | undefined => {
     const name = (Object.keys(EXPERIMENTS) as (keyof ExperimentReadings)[]).find((key) => EXPERIMENTS[key] === experiment);
     const holdout = name === undefined ? experiment.holdout : holdoutOf(name, overrides);
-    return experiment.on(settings) && holdout > 0 && conversationId !== undefined
-        ? experimentArm(experiment.salt, conversationId, holdout)
-        : undefined;
+    return experiment.on(settings) && holdout > 0 ? experimentArm(experiment.salt, conversationId, holdout) : undefined;
 };
 
 const stampsOf = <K extends keyof ExperimentReadings>(key: K, readings: ExperimentReadings): TurnExperimentStamps =>
@@ -180,8 +177,8 @@ const stampsOf = <K extends keyof ExperimentReadings>(key: K, readings: Experime
 
 // In registry order after the turn index, so a new experiment reaches the ledger by being declared above, never by
 // being listed a second time here.
-export const experimentStamps = (turnIndex: number | undefined, readings: ExperimentReadings): TurnExperimentStamps =>
+export const experimentStamps = (turnIndex: number, readings: ExperimentReadings): TurnExperimentStamps =>
     (Object.keys(EXPERIMENTS) as (keyof ExperimentReadings)[]).reduce<TurnExperimentStamps>(
         (stamps, key) => Object.assign(stamps, stampsOf(key, readings)),
-        { ...opt("turnIndex", turnIndex) },
+        { turnIndex },
     );

@@ -1,7 +1,8 @@
 import { errorMessage } from "@intentic/base/errors";
 import { plural } from "@intentic/base/format";
 import type { Log } from "@intentic/local-agent";
-import { holdIcFlow, type IcRun, icInFlight } from "../tools/sandboxes.js";
+import type { IcRun } from "../tools/ic-run.js";
+import { holdIcFlow, icInFlight } from "../tools/sandboxes.js";
 
 // THE SHAPE OF EVERY BACKGROUND `ic` ROUND this agent runs over its sandboxes (auto-prepare.ts, auto-backup.ts,
 // probation-watch.ts): one slug at a time, never one a person's flow is touching, and a slug that keeps failing sits out
@@ -23,7 +24,7 @@ export interface RoundState {
 
 export const newRoundState = (): RoundState => ({ failures: new Map(), waits: new Map() });
 
-export type { IcRun } from "../tools/sandboxes.js";
+export type { IcRun } from "../tools/ic-run.js";
 
 // One job of a round: what it is called in the log, the `ic` run for one slug, and what a run that exited 0 says (a
 // success may say nothing, which is the watch's usual answer).

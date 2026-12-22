@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isLinkedWorktree, root, subjectScope } from "./repo.mjs";
+import { isLinkedWorktree, root } from "./repo.mjs";
 
-/* A RATCHET READS ITS BASELINE AND NEVER WRITES IT DURING A CHECK. Three explicit commands write one, each naming what
-   earned the move:
-   - `--tighten a,b,c` lowers the entries those paths touch to what the tree holds. fixers.mjs passes the change's own
-     paths, so a lower count is written by the change that earned it and by nothing else. A whole-tree check run only
-     says the tree beats the baseline.
+/* THE STANDING FINDINGS OF A CHECK THAT JUDGES THE WHOLE TREE (a cycle, a layer, dead code), which no single file answers
+   for; a rule over one file keeps none, since the base commit holds them (file-rules.mjs). A check run reads its baseline
+   and never writes it. Three explicit commands write one:
+   - `--tighten` lowers every entry the tree has beaten to what the tree holds. CI runs it on main after each push
+     (fixers.mjs `--only format`, ci.yml's autofix), so what a land shrank cannot grow back.
    - `--write-baseline --reason "<why>"` adopts the whole tree's findings, in the primary checkout only.
    - `layout.mjs --allow <dir> --reason "<why>"` records one key (`allowOne`).
    Growth is always declared: an entry raised by adoption or `--allow` carries its reason in the baseline. */
@@ -23,18 +23,6 @@ export const ADOPTING = process.argv.includes("--write-baseline");
 const reasonGiven = () => {
     const reason = argAfter("--reason")?.trim();
     return reason === undefined || reason === "" || reason.startsWith("--") ? undefined : reason;
-};
-
-// `--tighten a,b,c`: the repo-relative paths a change touched. Undefined means this is a check run, which writes nothing.
-const tightenPaths = () => {
-    const listed = argAfter("--tighten");
-    if (listed === undefined) {
-        return undefined;
-    }
-    return listed
-        .split(",")
-        .filter((path) => path !== "" && !path.startsWith("--"))
-        .map((path) => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path));
 };
 
 const fileOf = (name) => join(root, "_tools/checks/baselines", `${name}.json`);
@@ -77,16 +65,13 @@ const entryOf = (before, count, reason) => {
     return count === 1 ? stated : { count, why: stated };
 };
 
-// A key names a path (a file, a directory, a package). A change touches it when it changed that path or anything under it.
-const underKey = (key, path) => path === key || path.startsWith(`${key}/`);
-
-// The baseline with every entry in `scope` the tree has beaten lowered to what it holds, dropped at zero.
-export const tightenedOf = (baseline, found, inScope) => {
+// The baseline with every entry the tree has beaten lowered to what it holds, dropped at zero.
+export const tightenedOf = (baseline, found) => {
     const next = { ...baseline };
     const lowered = [];
     for (const [key, value] of Object.entries(baseline)) {
         const now = found.get(key) ?? 0;
-        if (now < allowanceOf(value) && inScope(key)) {
+        if (now < allowanceOf(value)) {
             lowered.push(`${key}: ${allowanceOf(value)} → ${now}`);
             if (now === 0) {
                 delete next[key];
@@ -107,9 +92,6 @@ const refuse = (message) => {
 };
 
 const adopt = (check, name, found) => {
-    if (subjectScope() !== undefined) {
-        refuse(`${check}: --write-baseline adopts the whole tree's findings, so it cannot run under --paths`);
-    }
     // A worktree or CI runner holds somebody's unlanded work, and adopting it would pass that work off as the standing
     // backlog. Growth from a worktree is declared one key at a time, and rides the land that needs it.
     if (isLinkedWorktree() || process.env.CI !== undefined) {
@@ -126,65 +108,27 @@ const adopt = (check, name, found) => {
     console.log(`${check}: baseline ${name}.json adopts ${found.size} entries, ${raised} of them raised because: ${reason}`);
 };
 
-// The baseline with each key that borrows (`lent`: key → `{ from, count }`) holding what it now has under its own name,
-// where the change touched both: a moved or renamed thing takes its entry along, and `from` is then lowered or dropped
-// like any other entry the tree beats. Answers the keys that took one.
-export const transferredOf = (baseline, found, lent, inScope) => {
-    const { next, lowered } = tightenedOf(baseline, found, inScope);
-    const moved = [];
-    for (const [key, { from, count }] of lent) {
-        const now = found.get(key) ?? 0;
-        if (now > allowanceOf(baseline[key]) + count || !inScope(key) || !inScope(from)) {
-            continue;
-        }
-        next[key] = entryOf(baseline[key] ?? baseline[from], now, undefined);
-        moved.push(key);
-        lowered.push(`${from} → ${key}: ${now}`);
-    }
-    // An entry that moved is said once, as the move.
-    const gone = new Set(moved.map((key) => `${lent.get(key).from}: `));
-    return { next, lowered: lowered.filter((line) => ![...gone].some((prefix) => line.startsWith(prefix) && line.endsWith(` → 0`))), moved };
-};
-
-const tighten = (check, name, found, paths, touchedBy, lent) => {
-    if (subjectScope() !== undefined) {
-        refuse(`${check}: --tighten measures the whole tree and lowers what the named paths touch, so it cannot run under --paths`);
-    }
-    const baseline = readBaseline(name);
-    const { next, lowered, moved } = transferredOf(baseline, found, lent, (key) => paths.some((path) => touchedBy(key, path)));
-    if (lowered.length > 0) {
-        writeBaseline(name, Object.entries(next));
-        console.log(`${check}: lowered baselines/${name}.json where the named paths beat it (${lowered.join(", ")})`);
-    }
-    return moved;
-};
-
 /**
- * Findings per key in baselines/<name>.json may only shrink: growth is returned for the caller to refuse. A check run
- * writes nothing; where the tree beats the baseline it says so, and `--tighten <paths>` is what lowers it.
- * `touchedBy(key, path)` says whether a change to `path` can move `key`'s count; by default a key names a path.
- * `lent` (key → `{ from, count }`) lets a key the baseline lacks or holds too little of borrow another entry's allowance,
- * which `--tighten` writes under the borrower's name (transferredOf).
+ * Findings per key in baselines/<name>.json may only shrink: growth is returned for the caller to refuse. Where the tree
+ * beats the baseline a check run says so, and `--tighten` lowers it.
  */
-export const ratchet = (check, name, found, { touchedBy = underKey, lent = new Map() } = {}) => {
+export const ratchet = (check, name, found) => {
     if (ADOPTING) {
         adopt(check, name, found);
-        return { grown: [], baseline: {}, beaten: [] };
+        return { grown: [] };
     }
-    const scope = subjectScope();
-    const paths = tightenPaths();
-    const moved = paths === undefined ? [] : tighten(check, name, found, paths, touchedBy, lent);
     const baseline = readBaseline(name);
-    const allowed = (key) => allowanceOf(baseline[key]) + (moved.includes(key) ? 0 : (lent.get(key)?.count ?? 0));
-    const grown = [...found].filter(([key, count]) => count > allowed(key)).map(([key, count]) => ({ key, count, allowed: allowed(key) }));
-    // A scoped run knows nothing of the files it skipped, so it speaks only for the keys it read. An entry another key
-    // borrows has moved, not shrunk.
-    const lending = new Set([...lent.values()].map(({ from }) => from));
-    const { lowered: beaten } = tightenedOf(baseline, found, (key) => (scope === undefined || scope.has(key)) && !lending.has(key));
-    if (beaten.length > 0) {
-        console.log(`${check}: the tree beats baselines/${name}.json (${beaten.join(", ")}), and \`--tighten <the paths that shrank them>\` lowers it, which fixers.mjs runs for a change`);
+    const { next, lowered: beaten } = tightenedOf(baseline, found);
+    if (beaten.length > 0 && process.argv.includes("--tighten")) {
+        writeBaseline(name, Object.entries(next));
+        console.log(`${check}: lowered baselines/${name}.json to what the tree holds (${beaten.join(", ")})`);
+    } else if (beaten.length > 0) {
+        console.log(`${check}: the tree beats baselines/${name}.json (${beaten.join(", ")}); CI lowers it on main after a push`);
     }
-    return { grown, baseline, beaten };
+    const grown = [...found]
+        .map(([key, count]) => ({ key, count, allowed: allowanceOf(baseline[key]) }))
+        .filter(({ count, allowed }) => count > allowed);
+    return { grown };
 };
 
 // Records one key at its current count, with the reason it may grow: the one deliberate growth, in a line a reviewer can

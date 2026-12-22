@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
-import { GpuSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { GpuSettingsSchema, type ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { forgetGpuLibraryPath, GPU_RUN_BIN, gpuShellPrefix, WSL_GPU_LIBRARY_PATH, writeGpuState } from "./gpu-state.js";
 
 // bin/gpu-run as the image installs it, run against a stand-in for the GPU: a file where its device node would be and a
@@ -40,7 +40,7 @@ const machine = (withGpu: boolean, manifests: readonly string[] = []) => {
     const run = (args: readonly string[], env: Record<string, string> = {}) => spawn(["bash", GPU_RUN, ...args], env);
     // A whole shell line, as a terminal pane runs an agent's: the environment given whole, the stand-in's paths added.
     const line = (text: string, env: Record<string, string | undefined>) => spawn(["bash", "-c", text], env);
-    const settle = (over: Partial<typeof gpu>): void => writeGpuState({ ...gpu, ...over }, (message) => expect(message).toBe(""), state);
+    const settle = (over: Partial<ServedSettings["gpu"]>): void => writeGpuState({ ...gpu, ...over }, (message) => expect(message).toBe(""), state);
     return { run, line, settle, libs, icds };
 };
 

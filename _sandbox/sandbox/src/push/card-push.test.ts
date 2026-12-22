@@ -106,12 +106,7 @@ const wired = (allowed: ReadonlySet<string>) => {
     return { reached, inFlight, cards, run, deps, announce, settle, raisedId };
 };
 
-const deleteCard = {
-    kind: "permission" as const,
-    onAbort: { kind: "permission" as const, requestId: "", decision: "deny" as const },
-    raised: (requestId: string): AgentEvent => ({ kind: "permission", requestId, toolName: "Bash", title: "This command would delete files" }),
-    approves: (reply: { readonly decision: string }) => reply.decision !== "deny",
-};
+const deleteCard = (requestId: string): AgentEvent => ({ kind: "permission", requestId, toolName: "Bash", title: "This command would delete files" });
 
 // Turns the loop until `done` holds, so a step lands where the test means it to: bounded, so a wrong guess fails rather
 // than hangs.
@@ -128,7 +123,7 @@ test("a card the conversation's standing yes answers is never pushed, and nothin
     const answered = await raiseRequest(deps, run, deleteCard);
     const { announced } = await settle();
 
-    expect(answered.reply.decision).toBe("everything");
+    expect(answered.reply?.decision).toBe("everything");
     expect(reached).toEqual([]);
     expect(announced).toEqual([{ delivered: 0, failed: 0, skipped: "answered before anyone was told" }]);
 });
@@ -139,9 +134,9 @@ test("a card the conversation's standing yes answers is never pushed, and nothin
 test("a card the turn raised itself is decided as it is raised, so its announcement never outruns the standing yes", async () => {
     const { reached, cards, run, announce, settle } = wired(new Set(["conv-1"]));
 
-    const { id, wait } = cards.create("permission", deleteCard.onAbort, "conv-1");
+    const { id, wait } = cards.create("permission", { kind: "permission", requestId: "", decision: "deny" }, "conv-1");
     announce("permission", id);
-    run.push(deleteCard.raised(id));
+    run.push(deleteCard(id));
     const { announced } = await settle();
 
     expect(announced).toEqual([{ delivered: 0, failed: 0, skipped: "answered before anyone was told" }]);

@@ -3,7 +3,7 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { ConfirmDialog, Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { rollBackHosted } from "./hostedRollback";
+import { apiClient } from "../../../../lib/useApi";
 import { useOperation } from "../../../../workbench/operations/operations";
 
 // The one question before a hosted sandbox goes back to the version it ran before its last update, asked wherever that
@@ -27,13 +27,19 @@ const confirm = async (): Promise<void> => {
     if (target === undefined || busy.value) {
         return;
     }
+    const what = t(`capabilities.hostRecreate.rollingSandboxBack`);
     const outcome = await rollback.run({
-        what: t(`capabilities.hostRecreate.rollingSandboxBack`),
+        what,
         failed: t(`sandbox.hostedRollback.couldntRollBack`),
         // Its end is the sandbox restarting onto the older image, which says so by itself.
         quiet: true,
+        // Said from the ask, since the platform can take the machine down before the request returns and nothing here is
+        // told when; a refused ask ends it, and otherwise the sandbox's own return does.
+        endsInRestart: { sandbox: target.id, quiet: { title: what, detail: t(`common.restartQuiet.detail`) }, untilAnswered: true },
         task: async () => {
-            await rollBackHosted(target.id);
+            // Back onto the image its machine ran before its last image change. The platform serves this, not the daemon,
+            // so it works while the sandbox is down: which is when it is most wanted.
+            await apiClient.sandbox.hostedRollback({ sandboxId: target.id });
             // The row says whether there is anything left to go back to; read it again rather than guess. Not waited
             // on, and its own failure is not the rollback's: the dialog closes on the platform's yes.
             // allow(silent-catch): a refresh that fails leaves the row as it was, which the next read corrects.

@@ -3,16 +3,16 @@ import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
 import type { Services } from "../composition.js";
-import { pairings } from "../peers/enrollment.js";
-import type { SyncMode } from "../peers/desktop-sync.js";
+import { serveProcedures } from "../harness/route-client.testing.js";
 import { redeemCodes } from "../peers/redeem-codes.js";
-import { createSyncRoutes } from "./desktop-sync.routes.js";
+import { createDesktopSyncRoutes } from "./desktop-sync.routes.js";
+import { syncPairings } from "./enrollment/file-access.js";
 
 // POST /system/sync/pair: the token and mode as before, and beside them a short code that redeems for the token plus
 // the folder and takeover the editor sent.
 const syncPair = () => {
-    const services = unstubbed<Services>("services", { auth: undefined, syncPairings: pairings<SyncMode>(), redeemCodes: redeemCodes() });
-    const app = new Hono<AppEnv>().post("/system/sync/pair", createSyncRoutes(services).pair);
+    const services = unstubbed<Services>("services", { auth: undefined, syncPairings: syncPairings(), redeemCodes: redeemCodes() });
+    const app = serveProcedures(new Hono<AppEnv>(), createDesktopSyncRoutes(services));
     const pair = async (query = "", body?: unknown) =>
         app.request(`/system/sync/pair${query}`, {
             method: "POST",

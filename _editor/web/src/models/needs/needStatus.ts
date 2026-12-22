@@ -32,6 +32,8 @@ export const NEED_ICONS: Readonly<Record<NeedKind, IconName>> = {
     contact: `users`,
     // A call the owner's guardrails queued for their yes: the glyph the Guardrails page gives its Queue answer.
     queued: `clock`,
+    // A call a gate asks about, drawn as the card of its own that asks (useNeeds.ts `asks`).
+    asked: `shield`,
 };
 
 // The header chip of a need that is no longer waiting; undefined while it is, since the card's own buttons say that.

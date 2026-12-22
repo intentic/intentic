@@ -19,7 +19,7 @@ let clock = 1_000;
 const child = (id: string, spec: ChildSpawnSpec, status: "failed" | "completed" | "killed" | "running", parent = "parent-1"): void => {
     clock += 1_000;
     // SAFETY: the chain reads only the parent, the spec and when it started.
-    actors.holdings(CHILDREN).hold(parent, id, { parent, spec, startedAt: clock } as ChildRecord, id);
+    actors.holdings(CHILDREN).hold(parent, id, { spec, startedAt: clock } as ChildRecord, id);
     openSpawnedChild({ conversationId: parent, conversations: actors, subagentsDir: undefined }, { id, description: spec.description ?? spec.prompt, provider: "claude" });
     if (status === "failed") {
         settleSpawnedChild(actors, id, { status, report: "", error: `worktree prep failed for ${id}` });

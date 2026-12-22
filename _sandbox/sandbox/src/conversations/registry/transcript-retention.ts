@@ -22,7 +22,7 @@ import { isIsolated, type PersistedAgent } from "./agents-store.js";
 const SETTLED: ReadonlySet<AgentStatus> = new Set(["idle", "landed", "stopped", "error", "interrupted"]);
 
 export type TranscriptRetentionDeps = AgentArchiveDeps & {
-    readonly conversations: Pick<ConversationActors, "turnActive">;
+    readonly conversations: Pick<ConversationActors, "turnInFlight">;
 };
 
 export interface TranscriptRetentionResult {
@@ -34,8 +34,7 @@ export interface TranscriptRetentionResult {
 const idle = (deps: TranscriptRetentionDeps, agent: AgentSummary): boolean =>
     agent.home !== true &&
     SETTLED.has(agent.status) &&
-    !deps.conversations.running(agent.id) &&
-    !deps.conversations.turnActive(agent.id) &&
+    !deps.conversations.turnInFlight(agent.id) &&
     deps.conversations.queued(agent.id).items.length === 0 &&
     (agent.queue?.items.length ?? 0) === 0 &&
     (agent.watches ?? []).length === 0 &&

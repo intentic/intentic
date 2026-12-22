@@ -3,7 +3,7 @@
 // out everything it uses; nothing else in this module exists there. They run in the isolated world: the page's own DOM,
 // cookies and blob: addresses, none of its JavaScript, and a slot on `window` no page script can see.
 
-import type { ActionResult } from "./driver.js";
+import type { ActionResult } from "@intentic/browser/in-page";
 
 // What a ref points at, as something to fetch: an address, what kind of thing it is, and what the page calls it.
 export interface MediaTarget {

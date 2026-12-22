@@ -5,20 +5,18 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BROWSER_MEDIA_PATH } from "@intentic/sandbox-contract/browser-wire";
-import type { PipelineServer } from "./legacy.js";
 import { processTree } from "./proc.js";
 import type { Stage } from "./stage.js";
 
-// castd's column: a castd for the stage's display, reached on its Unix socket through the relay exactly as netd will
-// reach it (an HTTP/1.1 upgrade relayed byte for byte, /system/browser-media/<session>?token=…), and spoken to in
-// browser-wire's media protocol by the viewer page, which acks every decoded frame the way the editor will.
+// A castd for the stage's display, reached on its Unix socket through the relay exactly as netd
+// reaches it (an HTTP/1.1 upgrade relayed byte for byte, /system/browser-media/<session>?token=…), and spoken to in
+// browser-wire's media protocol by the viewer page, which acks every decoded frame the way the editor does.
 //
 // castd is either started here, from `command` with the stage's facts filled in, so its CPU is metered by its pid; or
 // already running on `socket`, metered only when `pid` names it.
 
 export interface CastdOptions {
-    // A command line, run with `sh -c`, with {display}, {socket}, {session}, {keyfile}, {width}, {height} and {region}
-    // (x,y,w,h of the viewport on the screen) filled in. With {keyfile} and no `keyFile`, a fresh key is made for it.
+    // A command line, run with `sh -c`, with {display}, {socket}, {session}, {keyfile}, {width} and {height} filled in. With {keyfile} and no `keyFile`, a fresh key is made for it.
     readonly command?: string | undefined;
     readonly socket?: string | undefined;
     readonly pid?: number | undefined;
@@ -30,7 +28,7 @@ export interface CastdOptions {
 }
 
 // A media socket's token as castd checks it (castd's src/token.rs): base64url of the JSON payload, a dot, and base64url
-// of its HMAC-SHA256 under castd's key, both unpadded. What the daemon will mint for the editor.
+// of its HMAC-SHA256 under castd's key, both unpadded. What the daemon mints for the editor (media-token.ts).
 export const mintMediaToken = (key: Uint8Array, session: string, expiresAt: number, readOnly: boolean): string => {
     const payload = Buffer.from(JSON.stringify({ s: session, exp: expiresAt, ro: readOnly }), "utf8");
     return `${payload.toString("base64url")}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
@@ -44,7 +42,8 @@ export const fillCommand = (
         readonly socket: string;
         readonly session: string;
         readonly keyFile: string;
-        readonly region: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+        readonly width: number;
+        readonly height: number;
     },
 ): string =>
     template
@@ -52,9 +51,8 @@ export const fillCommand = (
         .replaceAll("{socket}", facts.socket)
         .replaceAll("{session}", facts.session)
         .replaceAll("{keyfile}", facts.keyFile)
-        .replaceAll("{width}", String(facts.region.width))
-        .replaceAll("{height}", String(facts.region.height))
-        .replaceAll("{region}", `${facts.region.x},${facts.region.y},${facts.region.width},${facts.region.height}`);
+        .replaceAll("{width}", String(facts.width))
+        .replaceAll("{height}", String(facts.height));
 
 // The address the viewer opens, through a relay on `port`.
 export const mediaUrl = (port: number, session: string, token: string | undefined): string =>
@@ -64,7 +62,19 @@ export const mediaUrl = (port: number, session: string, token: string | undefine
 // A token lasts the matrix: an hour is past any run, and castd checks it only at each upgrade.
 const TOKEN_LIFETIME_MS = 3_600_000;
 
-export const startCastd = async (options: CastdOptions, stage: Stage): Promise<PipelineServer> => {
+// castd running for the stage's display.
+export interface CastdServer {
+    // The Unix socket the relay connects to.
+    readonly path: string;
+    // The address the viewer opens, through the relay listening on `port`.
+    readonly url: (port: number) => string;
+    // castd and what it started, right now; undefined for one already running whose pid was not given, which is not ours
+    // to meter.
+    readonly pids: (() => readonly number[]) | undefined;
+    readonly close: () => Promise<void>;
+}
+
+export const startCastd = async (options: CastdOptions, stage: Stage): Promise<CastdServer> => {
     let child: ChildProcess | undefined;
     let scratch: string | undefined;
     let socket = options.socket;
@@ -76,11 +86,11 @@ export const startCastd = async (options: CastdOptions, stage: Stage): Promise<P
             keyFile = join(scratch, "key");
             writeFileSync(keyFile, randomBytes(32), { mode: 0o600 });
         }
-        const line = fillCommand(options.command, { display: stage.display.name, socket, session: options.session, keyFile: keyFile ?? "", region: stage.region });
+        const line = fillCommand(options.command, { display: stage.display.name, socket, session: options.session, keyFile: keyFile ?? "", width: stage.display.width, height: stage.display.height });
         child = spawn("sh", ["-c", `exec ${line}`], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, DISPLAY: stage.display.name } });
     }
     if (socket === undefined) {
-        throw new Error("the castd pipeline needs --castd-command or --castd-socket");
+        throw new Error("castbench run needs --castd-command or --castd-socket");
     }
     const deadline = Date.now() + 15_000;
     while (!existsSync(socket)) {
@@ -98,12 +108,9 @@ export const startCastd = async (options: CastdOptions, stage: Stage): Promise<P
     const token =
         options.token ?? (keyFile === undefined ? undefined : mintMediaToken(readFileSync(keyFile), options.session, Date.now() + TOKEN_LIFETIME_MS, false));
     return {
-        target: { path },
+        path,
         url: (port) => mediaUrl(port, options.session, token),
-        protocol: "media",
-        encoderPids: () => (metered === undefined ? [] : processTree(metered).map((stat) => stat.pid)),
-        // castd makes a keyframe without restarting anything, so there is nothing to count.
-        starts: () => null,
+        pids: metered === undefined ? undefined : () => processTree(metered).map((stat) => stat.pid),
         close: async () => {
             child?.kill("SIGTERM");
             await sleep(200);

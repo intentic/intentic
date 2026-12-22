@@ -22,8 +22,8 @@ An agent reaches every contact with one command, `contacts` ([`bin/contacts`](..
 
 | Verb | What goes | Carried as |
 | --- | --- | --- |
-| `contacts send` | words and up to 20 files | a message into a thread over there; to a sandbox the person is in and that is no contact yet, as them (a drop, which their card allows once) |
-| `contacts task` | work, run in a conversation of its own over there | `task.*` messages under the contact's `task` grant; else an older sandbox's link card; else the person's own route |
+| `contacts send` | words and up to 20 files | a message into a thread over there; to a sandbox the person is in and that is no contact by that name, over their own contact there, which their card asks for once |
+| `contacts task` | work, run in a conversation of its own over there | `task.*` messages under the contact's `task` grant; else an older sandbox's link card; else the person's own contact there |
 | `contacts report` | a problem, for whichever of the owner's sandboxes claims a project | a `report` message, the platform naming the claimant ([account-routing.md](account-routing.md)) |
 | `contacts forward` | a person's message that reached the wrong sandbox | nothing from here: a card, and their own press from their editor |
 
@@ -39,13 +39,20 @@ Sending, reporting and forwarding are the command's alone, so a contact adds no 
 In the editor a contact is a conversation on the Messages page, and what it may do here is its Info. An older sandbox
 (below) is listed there too, under its own heading, with its terms in the same switches.
 
-**Contacts first (2026-11-27).** Between two sandboxes that speak `s2s/1` (each answers `GET /s2s/identity`), what a link
+**Contacts first (2026-11-27).** Between two sandboxes that take contacts (each answers `GET /s2s/identity`), what a link
 carried is a contact's grants: its terms under their own names, its tasks as `task.*`
 messages with their status pushed, its records and operating as calls. A link already proves both sandboxes to each
 other, so an existing one becomes such a contact by itself, with no pairing again
 ([`links/upgrade/`](../../_sandbox/sandbox/src/links/upgrade)), and the editor's pairing makes a contact instead of
-minting a link toward such a sandbox. The `/link/*` doors are kept only for daemons that do not speak `s2s/1`
-(2026-11-27).
+minting a link toward such a sandbox. Since 2026-12-21 the daemon refuses to mint one toward it too. The `/link/*` doors
+are kept only for daemons from before contacts, until [v1.437.0 is the floor](#retiring-links).
+
+**Said into a running conversation (2026-12-21).** `contacts send --wake <conversation>` names one of the person's own
+conversations over there. The message carries it (`wake` on the `message` payload), is filed as any other, and is also said
+into that conversation while a turn of it runs
+([`message-wake.ts`](../../_sandbox/sandbox/src/s2s/messages/message-wake.ts)); it never starts one. Only a person-scoped
+contact may ask it, and only for that person's own conversation, or the message is refused. A build from before files the
+message and says it nowhere.
 
 **One model (2026-12-19).** Until then an agent learned eight ways to reach another sandbox (`sandboxes send`,
 `messages send`, `inbox`, a link card's `delegate`, `agents delegate --to`, a contact's task grant, `projects report`,
@@ -57,7 +64,7 @@ page and the catalog, and the Linked sandboxes section left Access ▸ Programs,
 
 A sandbox running a build from before contacts takes tasks only, over a **link**: a token its owner minted, held as a
 `link` capability card on the asking side and as an inbound link on the taking side, with the same terms a task grant
-holds. A link toward a sandbox that speaks `s2s/1` becomes a contact by itself and is retired. Until then:
+holds. A link toward a sandbox that takes contacts becomes one by itself and is retired. Until then:
 
 - the asking side's card is a row under Older sandboxes on Messages, with its state, and `contacts task` reaches it by its
   name, as `mcp__<card>__delegate` does;
@@ -65,6 +72,17 @@ holds. A link toward a sandbox that speaks `s2s/1` becomes a contact by itself a
   Allow and Decline under them;
 - one minted by hand, for a sandbox the editor cannot pair from here, is made in Add contact ▸ Older sandboxes, which shows
   its address and token once, and a token from another owner is pasted the same way.
+
+### Retiring links
+
+Links end when the daemon floor (`OLDEST_SUPPORTED_DAEMON`) reaches **v1.437.0** (2026-12-03), announced on 2026-12-21 as
+`NEXT_DAEMON_FLOOR` ([`daemon-floor.ts`](../../_shared/sandbox-contract/src/state/daemon-floor.ts)). Contacts began in
+v1.433.0, but v1.433.0 to v1.436.0 speak only their first protocol (`s2s/1`), which every daemon since refuses, so a floor
+there would leave those four with neither. Until the raise, the update card tells the owner of an older daemon that support
+for it is ending. The raise deletes every branch tagged `compat(daemon<1.437.0)`, which
+[`compat-floor-plan.mjs`](../../_tools/scripts/release/compat-floor-plan.mjs) lists: the `/link/*` and `/system/links` doors
+and their store, the link card and its tool server, the follower that polls a link, the upgrade into contacts, and Older
+sandboxes in the editor. An unupgraded link stops working then; the two sandboxes are paired again as contacts.
 
 ## Shared files
 
@@ -108,9 +126,9 @@ shapes and limits [`s2s-files.ts`](../../_shared/sandbox-contract/src/schemas/s2
 ## Scoped to the sandbox, or to a person
 
 Since 2026-11-24 work can also go to another sandbox as the person the asking conversation acts for
-([account-routing.md](account-routing.md), [`person-tasks.ts`](../../_sandbox/sandbox/src/links/person-tasks.ts)); since
-2026-11-27 that person's one-time pairing is their own person-scoped contact. `contacts task <name>` looks, in order, for
-a contact this conversation may use, an older sandbox's link card, and a sandbox the person is in
+([account-routing.md](account-routing.md)); since 2026-11-27 that person's one-time pairing is their own person-scoped
+contact. `contacts task <name>` looks, in order, for a contact this conversation may use, an older sandbox's link card, and
+a sandbox the person is in, by the platform's word on which one they mean, over their contact there
 ([`linked-destinations.ts`](../../_sandbox/sandbox/src/links/linked-destinations.ts) `cardOrPersonDestination`):
 
 - **A sandbox-scoped contact** is for unattended work under a role the taking sandbox's owner chose, for a sandbox the
@@ -120,7 +138,9 @@ a contact this conversation may use, an older sandbox's link card, and a sandbox
   only the person's one-time pairing, and the task runs with their tier, areas, credential reach and model accounts
   there, read there as theirs. It never operates. `--as-me` prefers it where the sandbox holds both.
 
-Both are followed by the same follower on the same roster, and both count toward `LINK_MAX_HOPS`.
+Both are filed in one book on the taking side and run by the same code
+([`link-tasks.ts`](../../_sandbox/sandbox/src/links/link-tasks.ts)), are followed on the same roster on the asking side, and
+count toward `LINK_MAX_HOPS`.
 
 ## What comes back from a task
 

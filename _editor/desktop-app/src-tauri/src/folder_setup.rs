@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use intentic_ic_client::{Event, Line, Requirement};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, Webview};
@@ -169,10 +170,10 @@ pub struct Record {
     /// Windows was asked to end the session for it: the next launch runs it again, already agreed to.
     #[serde(default)]
     pub resume_on_launch: bool,
-    /// What a setup stopped on a question said this computer needs (`intentic-requirement:` lines, desktop.ts
+    /// What a setup stopped on a question said this computer needs (ic's `requirement` events, desktop.ts
     /// `Requirement`), for the folder's card.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub requirements: Vec<serde_json::Value>,
+    pub requirements: Vec<Requirement>,
     /// The first copy's status: paused, or Mutagen's word while it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
@@ -877,15 +878,13 @@ pub(crate) fn process_of(
             .requirements
             .iter()
             .filter_map(|requirement| {
-                let id = requirement.get("id")?.as_str()?;
-                let label = requirement.get("title")?.as_str()?;
-                crate::processes::is_need_id(id).then(|| crate::processes::ProcessNeed {
-                    id: id.to_string(),
-                    label: label.chars().take(200).collect(),
-                    detail: requirement
-                        .get("problem")
-                        .and_then(serde_json::Value::as_str)
-                        .map(|problem| problem.chars().take(600).collect()),
+                let named =
+                    crate::processes::is_need_id(&requirement.id) && !requirement.title.is_empty();
+                named.then(|| crate::processes::ProcessNeed {
+                    id: requirement.id.clone(),
+                    label: requirement.title.chars().take(200).collect(),
+                    detail: Some(requirement.problem.chars().take(600).collect())
+                        .filter(|problem: &String| !problem.is_empty()),
                     actions: Vec::new(),
                 })
             })
@@ -1445,7 +1444,7 @@ fn create(app: &AppHandle, path: &str, consent: bool) {
     let script =
         crate::commands::setup_script(&args, &crate::commands::SetupContext::of(app, consent));
 
-    let progress = Arc::new(Mutex::new(Progress::new(cfg!(windows), image_ready)));
+    let progress = Arc::new(Mutex::new(Progress::new(image_ready)));
     let clock = Arc::new(Mutex::new(StepClock::default()));
     let heard = hearing(app, path, &progress, Some(&clock));
     // The run lock is taken the moment the script starts, and given back however it ends.
@@ -1749,7 +1748,7 @@ fn hearing(
     let progress = Arc::clone(progress);
     let clock = clock.map(Arc::clone);
     let warmed = Arc::new(AtomicBool::new(false));
-    Arc::new(move |stream: Stream, line: &str| {
+    Arc::new(move |stream: Stream, line: &Line| {
         let shown = {
             let Ok(mut progress) = progress.lock() else {
                 return;
@@ -1760,8 +1759,11 @@ fn hearing(
             progress.clone()
         };
         if let Some(clock) = &clock {
-            let said = crate::setup_progress::parse_step(line).map(|(phase, _)| phase);
-            clock_to(&app, clock, shown.phase.as_deref(), said.as_deref());
+            let said = match &line.event {
+                Some(Event::Step { phase, .. }) => Some(phase.as_str()),
+                _ => None,
+            };
+            clock_to(&app, clock, shown.phase.as_deref(), said);
         }
         update(&app, &path, |record| {
             if matches!(record.standing, Standing::Creating { .. }) {
@@ -1959,7 +1961,7 @@ fn follow_live_run(app: &AppHandle, path: &str) -> bool {
             left: None,
         };
     });
-    let progress = Arc::new(Mutex::new(Progress::new(cfg!(windows), false)));
+    let progress = Arc::new(Mutex::new(Progress::new(false)));
     let heard = hearing(app, path, &progress, None);
     let ended = Arc::new(AtomicBool::new(false));
     let readers: Vec<_> = [(&lock.out, Stream::Stdout), (&lock.err, Stream::Stderr)]
@@ -1968,7 +1970,7 @@ fn follow_live_run(app: &AppHandle, path: &str) -> bool {
             let file = PathBuf::from(file.as_ref()?);
             let (heard, ended) = (Arc::clone(&heard), Arc::clone(&ended));
             Some(std::thread::spawn(move || {
-                crate::scripts::tail(&file, &ended, |line| heard(stream, line));
+                crate::scripts::tail(&file, &ended, |line| heard(stream, &Line::read(line)));
             }))
         })
         .collect();
@@ -2537,7 +2539,7 @@ mod tests {
 
     #[test]
     fn a_finished_run_is_a_copy_under_way_a_question_or_a_failure() {
-        let progress = Progress::new(false, true);
+        let progress = Progress::new(true);
         assert_eq!(outcome(true, Some(0), &progress), Standing::Copying);
         assert!(matches!(
             outcome(false, Some(7), &progress),

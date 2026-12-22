@@ -7,9 +7,8 @@ const PRIMITIVE_CODE = /\.(ts|tsx|mts|js|mjs|vue)$/;
 // scripts, harnesses and test runners run under plain node before anything is built, so the shared doors in
 // @intentic/base are not theirs to reach.
 const PRIMITIVE_EXEMPT = /(\.(test|spec|bench)\.[cm]?[jt]sx?$|(^|\/)testing\.ts$|\.testing\.ts$|\.d\.[cm]?ts$)/;
-// turbo-cache runs under plain node on the CI fleet host, and extension-example's seed is copied out as a repository of
-// its own: neither can reach @intentic/base.
-const TOOLING = /^(_tools\/(checks|scripts|testing|oxlint|e2e|perf|constants|turbo-cache|extension-example)\/|_site\/|_[a-z]+\/[^/]+\/scripts\/)/;
+// extension-example's seed is copied out as a repository of its own, which cannot reach @intentic/base.
+const TOOLING = /^(_tools\/(checks|scripts|testing|oxlint|e2e|perf|constants|extension-example)\/|_site\/|_[a-z]+\/[^/]+\/scripts\/)/;
 
 // Workspace packages that depend on @intentic/base at run time: only their code can be told to import its helpers.
 const BASE_USERS = packages.filter(({ pkg }) => pkg.dependencies?.[`@intentic/base`] !== undefined).map(({ name }) => `${name}/`);
@@ -163,19 +162,13 @@ const COPIES = [
 // same holds one level up: a domain concept (a turn the daemon starts, a promised wake, the owner's yes, whether the
 // sandbox is busy) is wired through one path, not a store or door per feature. This entry holds the hand-rolled shapes
 // that began most of the copies the shared mechanisms replaced, each named with the door to use instead. Read by shape,
-// line by line, like the other tier checks; a comment is not a site. Standing sites are held per file in
-// baselines/primitive-tiers.json, which may only shrink; a site that is right says why with
+// line by line, like the other tier checks; a comment is not a site. A site that is right says why with
 // `// allow(primitive-tiers): <reason>` (lib/allow.mjs).
 export const primitiveTiers = {
-    roots: [`_*`],
-    subjects: (path) => PRIMITIVE_CODE.test(path) && !PRIMITIVE_EXEMPT.test(path) && !TOOLING.test(path),
-    ratchet: true,
+    subjects: (path) => path.startsWith(`_`) && PRIMITIVE_CODE.test(path) && !PRIMITIVE_EXEMPT.test(path) && !TOOLING.test(path),
+    standing: true,
     // Comments say what a shape is without being one: blank them, keeping offsets so line numbers still match.
     comments: `code`,
     patterns: COPIES.map(({ id, pattern, within, door }) => ({ reach: pattern, within, why: () => `${id}: use ${door}` })),
-    report: {
-        heading: `a hand-rolled copy of a job that has one shared door, or say why with // allow(primitive-tiers): <reason>`,
-        baseline: (key, count, allowed) => [`${key}: ${count} hand-rolled site(s), the baseline allows ${allowed}`],
-        vouched: ({ files, standing }) => `${files} source files read: no new hand-rolled copy (${standing} standing, held by the baseline)`,
-    },
+    heading: `a hand-rolled copy of a job that has one shared door, or say why with // allow(primitive-tiers): <reason>`,
 };

@@ -6,7 +6,7 @@ Everything a browser sees of a sandbox's netd and of the edge in front of it out
   paths, and the edge (`_platform/ingress`) answers the WebTransport session and sets the verdict header.
 - The browser view (`/system/browser-view`) is answered by the Node daemon until netd takes it over as it took the
   terminal. Its messages are here already, so the daemon and the editor read one definition: every client message,
-  every server message, and the tag byte each picture starts with. Its `state` carries one browser window whole, as
+  every server message, and the tag byte each picture of an older daemon's starts with (a window's picture is on its media socket). Its `state` carries one browser window whole, as
   the contract's `BrowserSession` with its `seq`, which this crate passes through without reading.
   Point mode's questions ride the same socket, each answered under the id it was asked with: `inspect` (the element
   at a point of the picture: its role, name, text, selector, locator and box) and `capture` (a still of a rectangle of

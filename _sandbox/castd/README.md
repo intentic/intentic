@@ -18,7 +18,8 @@ One browser window's media daemon: a Rust process per X display that captures th
 The Node daemon starts one castd per browser window (or per window region of a shared desktop, `--crop`), after the
 window's Xvfb. netd relays `GET /system/browser-media/<session>` from the editor to castd's socket,
 `/run/intentic/cast/<session>.sock`, and the daemon's control socket hands the editor that path and a token
-(`BrowserViewServerMessage::Media`). Node never touches a frame. What drives the browser as a program (tabs,
+(`BrowserViewServerMessage::Media`). Node never touches a frame, and has no other way to show a window: every sandbox
+image carries castd (`_sandbox/sandbox/Dockerfile`), and a window it cannot show is refused in words. What drives the browser as a program (tabs,
 navigation, dialogs) stays on the daemon's own `/system/browser-view` socket.
 
 ```mermaid

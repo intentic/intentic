@@ -1,3 +1,4 @@
+import { timerDelay } from "@intentic/base/timer";
 import { type FSWatcher, watch } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -22,9 +23,6 @@ import { settingsDiff } from "./settings-diff.js";
 // It returns at once and never throws; the write, the chain and the forward happen behind it. `actor` is
 // `actorOfCaller(identity, principal)` for a request (audit-actor.ts), `{ kind: "agent", conversationId }` for an agent's
 // own act, `{ kind: "system", reason }` for the sandbox's. Keep `details` to a few facts, never a secret's value.
-
-// setTimeout's ceiling: a prune further out wakes early once and waits out the rest.
-const LONGEST_TIMER_MS = 2_147_483_647;
 
 // The audit settings the trail last saw in force, kept beside it: settings.json lives in the workspace, where an agent or
 // a hand edit can change it without passing a route, so the check each change of it runs compares and records what
@@ -98,7 +96,7 @@ const deadline = (fire: () => void) => {
             } else {
                 fire();
             }
-        }, Math.min(LONGEST_TIMER_MS, Math.max(0, instant - Date.now())));
+        }, timerDelay(instant));
         timer.unref();
     };
     return { at, armed: (): boolean => timer !== undefined };

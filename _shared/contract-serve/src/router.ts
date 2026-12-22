@@ -64,10 +64,11 @@ interface InputSchema {
 }
 
 // Read structurally, like the contract's own route tables do, since `~orpc` is oRPC's internal metadata.
-const inputSchemaOf = (group: string, name: string): InputSchema | undefined =>
-    (sandboxContract as Readonly<Record<string, Readonly<Record<string, { readonly "~orpc": { readonly inputSchema?: InputSchema } }>>>>)[group]?.[
-        name
-    ]?.[`~orpc`].inputSchema;
+interface Declared {
+    readonly "~orpc": { readonly inputSchema?: InputSchema; readonly route: { readonly inputStructure?: "compact" | "detailed" } };
+}
+const declarationOf = (group: string, name: string): Declared["~orpc"] | undefined =>
+    (sandboxContract as Readonly<Record<string, Readonly<Record<string, Declared>>>>)[group]?.[name]?.[`~orpc`];
 
 const isRawRoute = (name: string): name is RawRouteKey => Object.hasOwn(RAW_ROUTES, name);
 
@@ -102,11 +103,20 @@ const queryOf = (query: URLSearchParams) => {
     return data;
 };
 
-// Path params overlaid by query fields for GET, or the JSON body otherwise, then parsed by the procedure's schema.
+// Path params overlaid by query fields for GET, or the JSON body otherwise, then parsed by the procedure's schema; a
+// procedure that keeps the three apart (`inputStructure: "detailed"`) gets each under its own name.
 const inputOf = async (group: string, name: string, request: Request, url: URL, params: Readonly<Record<string, string>>): Promise<unknown> => {
+    const declared = declarationOf(group, name);
     const data = request.method === `GET` ? queryOf(url.searchParams) : await bodyOf(request);
-    const merged = data === undefined ? params : typeof data === `object` && data !== null && !Array.isArray(data) ? { ...params, ...data } : data;
-    const schema = inputSchemaOf(group, name);
+    const merged =
+        declared?.route.inputStructure === `detailed`
+            ? { params, query: queryOf(url.searchParams), body: data }
+            : data === undefined
+              ? params
+              : typeof data === `object` && data !== null && !Array.isArray(data)
+                ? { ...params, ...data }
+                : data;
+    const schema = declared?.inputSchema;
     if (schema === undefined) {
         return merged;
     }

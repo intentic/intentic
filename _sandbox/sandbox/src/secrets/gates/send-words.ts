@@ -80,10 +80,10 @@ const listOf = (entry: GuardedName): string =>
         : `${entry.name}'s host guard lets it go unasked only to ${either(entry.hosts)}`;
 const listsOf = (guarded: readonly GuardedName[]): string => guarded.map(listOf).join("; ");
 
-export type Asked = Exclude<HostReading, { readonly destination: "none" | "inside" }>;
+export type HeldReading = Exclude<HostReading, { readonly destination: "none" | "inside" }>;
 
 // What the card and the refusal both say: the lists, then what this use does against them.
-export const sentenceOf = (reading: Asked, target: SecretTarget): string => {
+export const sentenceOf = (reading: HeldReading, target: SecretTarget): string => {
     const noun = nounOf(target);
     const them = reading.guarded.length === 1 ? "it" : "them";
     if (target.kind === "window" || target.kind === "app") {
@@ -100,7 +100,7 @@ export const sentenceOf = (reading: Asked, target: SecretTarget): string => {
     return `${listsOf(reading.guarded)}, and where this ${noun} sends ${them} cannot be read from it: ${reading.why}.`;
 };
 
-export const titleOf = (reading: Asked, target: SecretTarget): string => {
+export const titleOf = (reading: HeldReading, target: SecretTarget): string => {
     const names = both(reading.guarded.map((entry) => entry.name));
     if (target.kind === "window" || target.kind === "app") {
         return `Type ${names} into ${placeOf(target)}?`;
@@ -136,7 +136,7 @@ const quotedOf = (target: SecretTarget): string | undefined =>
     target.kind === "page" || target.kind === "mcp" ? target.url : target.kind === "program" ? target.text : undefined;
 
 // Where a use would send them, in words: the hosts, the window or app, or that its text does not show.
-const placeWords = (reading: Asked, target: SecretTarget): string => {
+const placeWords = (reading: HeldReading, target: SecretTarget): string => {
     if (target.kind === "window" || target.kind === "app") {
         return placeOf(target);
     }
@@ -146,8 +146,8 @@ const placeWords = (reading: Asked, target: SecretTarget): string => {
     return `somewhere this ${nounOf(target)} does not show`;
 };
 
-// The use as a queued need shows it, and as its words are built (guard/queue/queued-words.ts).
-export const sendCall = (target: SecretTarget, reading: Asked): ShownCall => ({
+// The use as a queued need shows it, and as its words are built (guard/ask-words.ts).
+export const sendCall = (target: SecretTarget, reading: HeldReading): ShownCall => ({
     gate: "secret-send",
     secrets: reading.guarded.map((entry) => entry.name),
     tool: target.tool,

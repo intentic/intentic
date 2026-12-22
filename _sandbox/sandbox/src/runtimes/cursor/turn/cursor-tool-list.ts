@@ -1,7 +1,6 @@
 import type { McpServerConfig as CursorMcpServer, SDKCustomTool, ToolName } from "@cursor/sdk";
 import { type PolicyCall, type PolicyTurn, roleRefusal } from "../../daemon-tools/policy-gate.js";
 import { allowlistRefusal, toolAllowed } from "../../../agent/tools/tool-allowlist.js";
-import { JS_TOOL_NAME } from "../../../seams/js-tool-names.js";
 
 // A turn's tool list (TurnPolicy.allowedTools, written in Claude's names: `Bash(git log:*)`, `Read`, `mcp__server__tool`)
 // held on Cursor's runtime, in three layers, each covering what the one before it cannot:
@@ -84,25 +83,8 @@ const HOOK_TOOLS = new Map<string, readonly string[]>([
 // Cursor's synthetic server for the SDK's custom tools (the custom-tools typings @cursor/sdk ships).
 export const CUSTOM_TOOLS_SERVER = "custom-user-tools";
 
-// The daemon's custom tools by the names the Claude Code loop mounts the same tools under, so one list means the same
-// on both runtimes.
-const CUSTOM_TOOL_NAMES = new Map<string, string>([
-    ["ask", "mcp__ui__ask"],
-    ["code", JS_TOOL_NAME],
-    ["spawn", "mcp__subagents__spawn"],
-    ["providers", "mcp__subagents__providers"],
-    ["wait", "mcp__subagents__wait"],
-    ["send", "mcp__subagents__send"],
-    ["answer", "mcp__subagents__answer"],
-    ["cancel", "mcp__subagents__cancel"],
-    ["merge", "mcp__subagents__merge"],
-    ["settle", "mcp__subagents__settle"],
-]);
-
-const customToolName = (tool: string): string => CUSTOM_TOOL_NAMES.get(tool) ?? `mcp__${CUSTOM_TOOLS_SERVER}__${tool}`;
-
-/** An MCP call as a list names it: the daemon's own tools by their Claude names, any other server's as `mcp__s__t`. */
-export const mcpToolName = (server: string, tool: string): string => (server === CUSTOM_TOOLS_SERVER ? customToolName(tool) : `mcp__${server}__${tool}`);
+/** An MCP call as a list names it: `mcp__s__t`, which is already the name each of the daemon's custom tools is given (cursor-tools.ts). */
+export const mcpToolName = (server: string, tool: string): string => (server === CUSTOM_TOOLS_SERVER ? tool : `mcp__${server}__${tool}`);
 
 /** The refusal for a built-in call off the list, or undefined when the list allows it. `command` is the shell's. */
 export const hookToolRefusal = (list: readonly string[], tool: string, command: string | undefined): string | undefined => {
@@ -154,7 +136,7 @@ export const listedCustomTools = (tools: Record<string, SDKCustomTool>, list: re
     }
     return Object.fromEntries(
         Object.entries(tools)
-            .filter(([name]) => toolAllowed(list, { name: customToolName(name) }))
+            .filter(([name]) => toolAllowed(list, { name }))
             .map(([name, tool]) => [
                 name,
                 {

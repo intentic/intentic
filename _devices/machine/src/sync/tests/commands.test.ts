@@ -4,6 +4,8 @@ import {
     type DevicePairing,
     type DeviceReport,
     AGENT_STALL_AFTER_MS,
+    type HostEnrollmentAnswer,
+    HostEnrollmentAnswerSchema,
     SshHostKeySchema,
     type SyncEnrollmentAnswer,
     SyncEnrollmentAnswerSchema,
@@ -18,7 +20,8 @@ const said = (item: Item | undefined): string | undefined =>
     item === undefined ? undefined : `${item.tone} ${item.name}  ${item.meta ?? ""}`.trimEnd();
 const pairingLine = (pairing: DevicePairing): string => said(pairingItem(pairing))!;
 const linkLine = (link: Parameters<typeof linkItem>[0]): string => said(linkItem(link))!;
-import { deliveryOf, enrollKey, placementChange, placementOf, projectAskedWithoutFlag, selectPairings, transportFor } from "../commands.js";
+import { deliveryOf, placementChange, placementOf, projectAskedWithoutFlag, selectPairings, transportFor } from "../commands.js";
+import { enrollKey } from "../setup/enroll-key.js";
 import { sandboxesLeft, syncsAFolder } from "../uninstall.js";
 import type { Pairing, SyncState } from "../config.js";
 
@@ -26,100 +29,118 @@ const jsonResponse = (status: number, body: unknown): Response =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 // What a daemon answers an enrollment with, held to the shared contract so the fake cannot drift from the real route.
-const enrolledAnswer = (answer: SyncEnrollmentAnswer): Response => jsonResponse(200, SyncEnrollmentAnswerSchema.parse(answer));
+const enrolledAnswer = (answer: HostEnrollmentAnswer): Response => jsonResponse(200, HostEnrollmentAnswerSchema.parse(answer));
+const olderAnswer = (answer: SyncEnrollmentAnswer): Response => jsonResponse(200, SyncEnrollmentAnswerSchema.parse(answer));
 
 afterEach(() => {
     jest.restoreAllMocks();
 });
 
+const SANDBOX = "https://sandbox-abc.example.dev";
+// Each answer in turn, and the paths asked.
+const daemon = (...answers: readonly (Response | Error)[]): { readonly asked: string[] } => {
+    const asked: string[] = [];
+    stubGlobal("fetch", async (input: string | URL | Request) => {
+        const answer = answers[asked.length] ?? answers.at(-1);
+        asked.push(new URL(String(input)).pathname);
+        if (answer === undefined || answer instanceof Error) {
+            throw answer ?? new Error("no answer");
+        }
+        return answer.clone();
+    });
+    return { asked };
+};
+const enroll = (options: Parameters<typeof enrollKey>[3] = {}) => enrollKey(SANDBOX, "pair-token", "ssh-ed25519 AAAA", { delayMs: 0, ...options });
+
 describe("enrollKey", () => {
-    it("retries through transient tunnel-warmup 502s, then returns the sync token + granted mode", async () => {
-        const fetchMock = jest
-            .fn<typeof fetch>()
-            .mockResolvedValueOnce(new Response("bad gateway", { status: 502 }))
-            .mockResolvedValueOnce(new Response("bad gateway", { status: 502 }))
-            .mockResolvedValueOnce(enrolledAnswer({ ok: true, syncToken: "ist_tok", mode: "mirror" }));
-        stubGlobal("fetch", fetchMock);
+    it("retries through transient tunnel-warmup failures, then returns the token + granted mode", async () => {
+        const { asked } = daemon(
+            new Error("getaddrinfo ENOTFOUND"),
+            new Response("bad gateway", { status: 502 }),
+            enrolledAnswer({ id: "files:rog", token: "ist_tok", mode: "mirror" }),
+        );
+        const connected = jest.fn(async () => undefined);
+        expect(await enroll({ connected })).toEqual({ syncToken: "ist_tok", mode: "mirror", hostKey: undefined });
+        expect(asked).toEqual(Array(3).fill("/system/hosts/enroll"));
+        // The files alone: this device is connected to nothing.
+        expect(connected).not.toHaveBeenCalled();
+    });
 
-        const enrolled = await enrollKey("https://sandbox-abc.example.dev/", "pair-token", "ssh-ed25519 AAAA", { delayMs: 0 });
-
-        expect(enrolled).toEqual({ syncToken: "ist_tok", mode: "mirror", hostKey: undefined });
-        expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Setup's pairing is good for both, and is spent by this one redemption: the connection is kept as soon as it is known.
+    it("keeps the device connection a setup's pairing made beside its files", async () => {
+        const { asked } = daemon(enrolledAnswer({ id: "rog", card: "rog", token: "iht_tok", mode: "sync" }));
+        const connected = jest.fn(async () => undefined);
+        expect(await enroll({ connected })).toMatchObject({ syncToken: "iht_tok", mode: "sync" });
+        expect(connected).toHaveBeenCalledWith({ id: "rog", token: "iht_tok" });
+        expect(asked).toHaveLength(1);
     });
 
     // A sandbox that hands its sshd's key over at enrollment is pinned by it (ssh.ts, replaceKnownHost); anything that is
     // not a public key line is dropped rather than written into known_hosts.
     it("carries the host key a sandbox hands over, and only a real key line", async () => {
         const key = SshHostKeySchema.parse("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostHostHostHostHostHostHostHostHostHost");
-        stubGlobal(
-            "fetch",
-            jest.fn<typeof fetch>().mockResolvedValueOnce(enrolledAnswer({ ok: true, syncToken: "ist_tok", mode: "sync", hostKey: key })),
-        );
-        expect(await enrollKey("https://sandbox-abc.example.dev", "pair", "key", { delayMs: 0 })).toEqual({
-            syncToken: "ist_tok",
-            mode: "sync",
-            hostKey: key,
-        });
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValueOnce(enrolledAnswer({ syncToken: "ist_tok", hostKey: `${key}\nevil ${key}` })));
-        expect(await enrollKey("https://sandbox-abc.example.dev", "pair", "key", { delayMs: 0 })).toEqual({
-            syncToken: "ist_tok",
-            mode: "sync",
-            hostKey: undefined,
-        });
-    });
-
-    it("retries when fetch throws, and defaults mode to sync for a daemon that omits it", async () => {
-        const fetchMock = jest
-            .fn<typeof fetch>()
-            .mockRejectedValueOnce(new Error("getaddrinfo ENOTFOUND"))
-            .mockResolvedValueOnce(enrolledAnswer({ syncToken: "ist_tok" }));
-        stubGlobal("fetch", fetchMock);
-
-        await expect(enrollKey("https://sandbox-abc.example.dev", "pair", "key", { delayMs: 0 })).resolves.toEqual({
-            syncToken: "ist_tok",
-            mode: "sync",
-            hostKey: undefined,
-        });
-        expect(fetchMock).toHaveBeenCalledTimes(2);
-    });
-
-    // The sync token IS the enrollment: it authorizes the port read, the machine report and the SSH transport. A
-    // daemon that enrolls the key and hands back nothing to use it with fails here rather than as a Mutagen session
-    // that silently never comes up.
-    it("refuses an enrollment that comes back without a credential", async () => {
-        const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(enrolledAnswer({ ok: true, mode: "sync" }));
-        stubGlobal("fetch", fetchMock);
-
-        await expect(enrollKey("https://sandbox-abc.example.dev", "pair", "key", { delayMs: 0 })).rejects.toThrow(/no sync credential/);
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const files = { id: "files:rog", token: "ist_tok", mode: "sync" } as const;
+        daemon(enrolledAnswer({ ...files, hostKey: key }));
+        expect(await enroll()).toEqual({ syncToken: "ist_tok", mode: "sync", hostKey: key });
+        daemon(enrolledAnswer({ ...files, hostKey: `${key}\nevil ${key}` }));
+        expect(await enroll()).toEqual({ syncToken: "ist_tok", mode: "sync", hostKey: undefined });
     });
 
     // An answer outside the contract (a mode this agent has no word for) is refused, not read as a grant it never made.
     // Our sentence and the field it names are pinned; how zod words the rest is zod's.
     it("refuses an answer the shared contract does not describe", async () => {
-        stubGlobal("fetch", jest.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse(200, { ok: true, syncToken: "ist_tok", mode: "watch" })));
-
-        await expect(enrollKey("https://sandbox-abc.example.dev", "pair", "key", { delayMs: 0 })).rejects.toThrow(
-            /the sandbox enrolled this device but its answer could not be read: [\s\S]*\bmode\b/,
-        );
-    });
-
-    it("fails fast on 401 without retrying", async () => {
-        const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(new Response("nope", { status: 401 }));
-        stubGlobal("fetch", fetchMock);
-
-        await expect(enrollKey("https://sandbox-abc.example.dev", "pair", "key", { delayMs: 0 })).rejects.toThrow(/pairing has expired/);
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+        daemon(jsonResponse(200, { id: "files:rog", token: "ist_tok", mode: "watch" }));
+        await expect(enroll()).rejects.toThrow(/the sandbox enrolled this device but its answer could not be read: [\s\S]*\bmode\b/);
     });
 
     it("throws the same 502 message when warmup never resolves", async () => {
-        const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(new Response("bad gateway", { status: 502 }));
-        stubGlobal("fetch", fetchMock);
+        const { asked } = daemon(new Response("bad gateway", { status: 502 }));
+        await expect(enroll({ attempts: 3 })).rejects.toThrow(/enrolling the sync key failed \(502\)/);
+        expect(asked).toHaveLength(3);
+    });
 
-        await expect(enrollKey("https://sandbox-abc.example.dev", "pair", "key", { attempts: 3, delayMs: 0 })).rejects.toThrow(
-            /enrolling the sync key failed \(502\)/,
-        );
-        expect(fetchMock).toHaveBeenCalledTimes(3);
+    it("names who holds the sync, and asks no second door over it", async () => {
+        const { asked } = daemon(jsonResponse(423, { error: "sync already active", machine: "omen" }));
+        await expect(enroll()).rejects.toThrow(/already active on this sandbox from "omen"[\s\S]*--takeover/);
+        expect(asked).toHaveLength(1);
+    });
+
+    // A daemon before 1.468.0, whose device door knows nothing of a sync key.
+    describe("on an older sandbox", () => {
+        const BOTH = ["/system/hosts/enroll", "/system/authorized-key"];
+        const expired = new Response("nope", { status: 401 });
+
+        it("asks the door it has for the key, once the first calls the pairing expired", async () => {
+            const { asked } = daemon(expired, olderAnswer({ ok: true, syncToken: "ist_tok", mode: "mirror" }));
+            const connected = jest.fn(async () => undefined);
+            expect(await enroll({ connected })).toEqual({ syncToken: "ist_tok", mode: "mirror", hostKey: undefined });
+            expect(asked).toEqual(BOTH);
+            expect(connected).not.toHaveBeenCalled();
+        });
+
+        // Setup's token is armed at each of its doors on its own, so the first redeemed it for the connection alone.
+        it("keeps the connection its device door made of setup's pairing, and gets the files at the other", async () => {
+            const { asked } = daemon(enrolledAnswer({ id: "rog", card: "rog", token: "iht_tok" }), olderAnswer({ syncToken: "ist_tok" }));
+            const connected = jest.fn(async () => undefined);
+            // No mode said is file sync, as it was before there was a choice.
+            expect(await enroll({ connected })).toEqual({ syncToken: "ist_tok", mode: "sync", hostKey: undefined });
+            expect(connected).toHaveBeenCalledWith({ id: "rog", token: "iht_tok" });
+            expect(asked).toEqual(BOTH);
+        });
+
+        it("says the pairing has expired when neither knows it, without retrying", async () => {
+            const { asked } = daemon(expired);
+            await expect(enroll()).rejects.toThrow(/pairing has expired/);
+            expect(asked).toEqual(BOTH);
+        });
+
+        // The sync token IS the enrollment: it authorizes the port read, the machine report and the SSH transport. A daemon
+        // that enrolls the key and hands back nothing to use it with fails here rather than as a Mutagen session that
+        // silently never comes up.
+        it("refuses an enrollment that comes back without a credential", async () => {
+            daemon(expired, olderAnswer({ ok: true, mode: "sync" }));
+            await expect(enroll()).rejects.toThrow(/no sync credential/);
+        });
     });
 });
 

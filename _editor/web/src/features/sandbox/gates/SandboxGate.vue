@@ -16,7 +16,7 @@ import SandboxUnauthorized from "./SandboxUnauthorized.vue";
 import SandboxWarming from "./SandboxWarming.vue";
 import { useSandboxGateState } from "./workspaceShown";
 import SandboxMoving from "../placement/SandboxMoving.vue";
-import { useHandover } from "../placement/handoverWatch";
+import { useHandover } from "../placement/useSandboxMove";
 
 // The sandbox-readiness gates shared by both shells: denied (403), too old for this app, warming, connecting. Once a
 // sandbox has a cached snapshot, transient failures leave the live view mounted, and only exact unreachability gates
@@ -32,14 +32,14 @@ const shownWorkspace = computed(() => accountPage.value ? undefined : shownSandb
 const { connection } = useSandbox();
 const quietWait = computed(() => (availability.value === `starting` || availability.value === `warming`) && stillWaking(connection.value));
 const held = useGateHold(
-    // allow(sandbox-scope): the gate stands in front of the window's own sandbox, which a switch replaces
+    // The gate stands in front of the window's own sandbox, which a switch replaces
     () => (gated.value && !accountPage.value ? (activeSandboxId.value ?? ``) : undefined),
     () => quietWait.value,
 );
 // What stays mounted through a stall is the last answers it had: the frame says when they may be out of date.
 const { offline, lostAt } = useSandboxLiveness();
 // This sandbox moving to another of the owner's computers: from the handover until it answers and is read again, the
-// move is what the window shows, in place of the connecting gate and the stale page alike (handoverWatch.ts).
+// move is what the window shows, in place of the connecting gate and the stale page alike (moveReturn.ts).
 const moving = useHandover();
 
 // The desktop app waits on this page, put up out of sight for a folder's new sandbox, to say it shows that sandbox

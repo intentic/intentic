@@ -1,3 +1,4 @@
+import { timerDelay } from "@intentic/base/timer";
 import type { AccountState, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { bindingWindow, type ModelRef, refusalGatesModel, type RefusalsOnFile, reopensAtOf, refusalVerdict, type ServiceFacts } from "@intentic/sandbox-contract/models/plan-pools";
@@ -135,8 +136,7 @@ const reopenTimers = (now: () => number): ((provider: string, model: ModelRef | 
                     listener(provider);
                 }
             },
-            // setTimeout's ceiling: a reopen further out fires early, and the judgement it wakes arms the rest.
-            Math.min(2_147_483_647, at - now() + REOPEN_GRACE_MS),
+            timerDelay(at + REOPEN_GRACE_MS, now()),
         );
         timer.unref();
         armed.set(key, { at, timer });

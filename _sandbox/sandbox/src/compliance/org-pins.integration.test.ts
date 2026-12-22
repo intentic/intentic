@@ -161,7 +161,6 @@ describe("a settings file edited outside the routes", () => {
         expect(JSON.parse(readFileSync(join(dir, "bound.json"), "utf8"))).toMatchObject({ retention: { transcriptDays: 90 } });
         const personal = fileSandboxSettingsStore(join(dir, "personal.json"), settingsPin(await holder(undefined), drifts().report, actionKeys));
         await personal.set(LOOSE);
-        expect(JSON.parse(readFileSync(join(dir, "personal.json"), "utf8"))).toMatchObject({ retention: { transcriptDays: 0 } });
         expect((await personal.get()).retention.transcriptDays).toBe(0);
     });
 

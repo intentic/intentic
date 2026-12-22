@@ -13,7 +13,6 @@ import {
 } from "./browser-sessions.js";
 import { browserServersOf, prepareBrowserOwner } from "../tools/browser-tools.js";
 import { browserSessionHooks } from "./browser-session-hooks.js";
-import { startScreencast } from "../cast/screencast.js";
 
 test("a browser tool's server and session name are derived the same way everywhere", () => {
     expect(browserServerOfTool("mcp__web__browser_navigate")).toBe("web");
@@ -112,20 +111,11 @@ test(
             // Daemon's own attach sees the page the MCP created.
             const context = await browserSessionContext(SESSION);
             expect(context).toEqual(expect.any(Object));
-            const formats: string[] = [];
-            const screencast = await startScreencast(context!, (frame) => {
-                formats.push(frame.format);
-            });
-            await settle(() => formats.includes("jpeg") && formats.includes("webp"));
-            await screencast.stop();
 
             const listed = listBrowserSessions().find((session) => session.name === SESSION);
             expect(listed?.running).toBe(true);
             expect(listed?.label).toBe("Probe Page");
             expect(listed?.server).toBe("web");
-            // jpeg frames while painting; webp only after it settles into a high-res still.
-            expect(formats).toContain("jpeg");
-            expect(formats).toContain("webp");
 
             expect(listed?.pages).toHaveLength(1);
             const first = listed?.pages[0];
@@ -148,45 +138,8 @@ test(
             }
             expect(browserSessionPage(SESSION, "p-nope")).toBeUndefined();
 
-            // A tab the agent opens next must not steal the picture from one the owner pinned.
-            const pinTarget = browserSessionPage(SESSION, twoTabs?.pages[0]?.id ?? "");
-            expect(pinTarget).toEqual(expect.any(Object));
-            const pinnedCast = await startScreencast(context!, () => {});
-            try {
-                await pinnedCast.bind(pinTarget!, true);
-                const boundToFirst = pinnedCast.attached();
-                const third = await call("tools/call", { name: "browser_tabs", arguments: { action: "new" } });
-                expect(third.result?.isError ?? false).toBe(false);
-                // Waits for the third tab to actually land before checking the pin held.
-                await settle(() => pagesOf() >= 3);
-                expect(pagesOf()).toBeGreaterThanOrEqual(3);
-                // attached() equality here means the same CDP session; the stream didn't move.
-                expect(pinnedCast.attached()).toBe(boundToFirst);
-            } finally {
-                await pinnedCast.stop();
-            }
-
-            // Paused must hold the binding but emit nothing while backgrounded; this nav is the session's final page below.
-            let whilePaused = 0;
-            const pausedCast = await startScreencast(context!, () => {
-                whilePaused += 1;
-            });
-            try {
-                await pausedCast.setPaused(true);
-                whilePaused = 0;
-                const repaint = await call("tools/call", { name: "browser_navigate", arguments: { url } });
-                expect(repaint.result?.isError ?? false).toBe(false);
-                // Sleep, not poll: there's no arrival to wait for, and a slow machine sending fewer frames still satisfies
-                // zero.
-                await new Promise((resolve) => setTimeout(resolve, 1000));
-                expect(whilePaused).toBe(0);
-                // Unpausing needs no reconnect or rebind; the next frame just arrives.
-                await pausedCast.setPaused(false);
-                await settle(() => whilePaused > 0);
-                expect(whilePaused).toBeGreaterThan(0);
-            } finally {
-                await pausedCast.stop();
-            }
+            const back = await call("tools/call", { name: "browser_navigate", arguments: { url } });
+            expect(back.result?.isError ?? false).toBe(false);
 
             // Closing ends the session but keeps its row, including where the agent went, listable afterward.
             await closeBrowserSession(SESSION);

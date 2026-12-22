@@ -1,5 +1,7 @@
+import { SANDBOX_ROUTES } from "../index.js";
 import { RAW_JSON_ROUTES } from "../protocol/raw/raw-json-routes.js";
-import { RAW_ROUTES } from "../protocol/raw/raw-routes.js";
+import { RAW_ROUTE_LIST, RAW_ROUTES } from "../protocol/raw/raw-routes.js";
+import { routeAddress, servedRoute } from "../protocol/routes.js";
 import { LINK_TURNS_PER_HOUR_DEFAULT } from "./links.js";
 import { NeedAskSchema, NeedSubjectSchema } from "./needs.js";
 import {
@@ -18,7 +20,11 @@ import {
     S2sTaskGrantSchema,
 } from "./s2s.js";
 
-const s2sRoutes = Object.entries(RAW_ROUTES).filter(([key]) => key.includes(` /s2s/`) || key.endsWith(`/upgrade`) || key.endsWith(`/contact-bootstrap`));
+// Every route by its address, a procedure's and a hand-written one's alike, with who reaches it.
+const s2sRoutes = [...RAW_ROUTE_LIST, ...SANDBOX_ROUTES]
+    .map((route) => [routeAddress(route), route.meta] as const)
+    .filter(([key]) => key.includes(` /s2s/`) || key.endsWith(`/upgrade`) || key.endsWith(`/contact-bootstrap`));
+const reach = (address: string) => s2sRoutes.find(([key]) => key === address)?.[1];
 
 describe("grants", () => {
     it("default to messages only", () => {
@@ -151,31 +157,31 @@ describe("the s2s routes", () => {
     });
 
     it("keep the recovery key the owner's alone", () => {
-        expect(RAW_ROUTES[`POST /s2s/me/recovery`]).toEqual({ floor: `owner`, panel: false, control: `never` });
-        expect(RAW_ROUTES[`POST /s2s/me/recover`]).toEqual({ floor: `owner`, panel: false, control: `never` });
+        expect(reach(`POST /s2s/me/recovery`)).toEqual({ floor: `owner`, panel: false, control: `never` });
+        expect(reach(`POST /s2s/me/recover`)).toEqual({ floor: `owner`, panel: false, control: `never` });
     });
 
     it("keep attestations the owner's or a maintainer's, and out of every agent's and panel's reach", () => {
         const attestations = s2sRoutes.filter(([key]) => key.includes(`attestations`));
-        expect(attestations.map(([key]) => key)).toEqual([
-            `GET /s2s/me/attestations`,
-            `POST /s2s/me/attestations`,
+        expect(attestations.map(([key]) => key).toSorted()).toEqual([
             `DELETE /s2s/me/attestations/{id}`,
-            `POST /s2s/me/attestations/ask`,
+            `GET /s2s/me/attestations`,
             `POST /s2s/attestations/issue`,
+            `POST /s2s/me/attestations`,
+            `POST /s2s/me/attestations/ask`,
         ]);
-        expect(RAW_ROUTES[`GET /s2s/me/attestations`]).toEqual({ floor: `maintainer`, control: `never` });
-        for (const [, meta] of attestations.slice(1)) {
+        expect(reach(`GET /s2s/me/attestations`)).toEqual({ floor: `maintainer`, control: `never` });
+        for (const [, meta] of attestations.filter(([key]) => !key.startsWith(`GET `))) {
             expect(meta).toEqual({ panel: false, control: `never` });
         }
     });
 
-    it("register paired before a contact's id, which would otherwise take it", () => {
-        const keys = Object.keys(RAW_ROUTES);
-        expect(keys.indexOf(`POST /s2s/contacts/paired`)).toBeLessThan(keys.indexOf(`POST /s2s/contacts/{id}`));
+    it("answer the paired call with the route of that name, never as a contact whose id is paired", () => {
+        expect(servedRoute(RAW_ROUTE_LIST, SANDBOX_ROUTES, `POST`, `/s2s/contacts/paired`)?.name).toBe(`contacts.paired`);
+        expect(servedRoute(RAW_ROUTE_LIST, SANDBOX_ROUTES, `POST`, `/s2s/contacts/c-1`)?.name).toBe(`contacts.change`);
     });
 
-    it("answer JSON on every one but a message's file, which answers its bytes", () => {
-        expect(s2sRoutes.map(([key]) => key).filter((key) => !(key in RAW_JSON_ROUTES))).toEqual([`GET /s2s/messages/{id}/files/{name}`]);
+    it("answer JSON on every hand-written one but a message's file, which answers its bytes", () => {
+        expect(s2sRoutes.map(([key]) => key).filter((key) => key in RAW_ROUTES && !(key in RAW_JSON_ROUTES))).toEqual([`GET /s2s/messages/{id}/files/{name}`]);
     });
 });

@@ -6,12 +6,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { doorRule } from "../../checks/doors.rules.mjs";
-import { testRule } from "../../checks/lib/test-rules.mjs";
 import { CHECKS } from "../../checks/manifest.mjs";
 import { repoRoot } from "../../constants/src/node.mjs";
 import { adoptedOf, allowanceOf, tightenedOf } from "../../checks/lib/ratchet.mjs";
-import { crates, DERIVED, fixChange, tightenBaselines, touchedCrates, writeDerived } from "./fixers.mjs";
+import { crates, DERIVED, fixChange, ratchetsFor, touchedCrates, writeDerived } from "./fixers.mjs";
 import { touchesTables } from "../tools/layer-tables.mjs";
 import { oxlintIn } from "../../oxlint/added.mjs";
 
@@ -138,7 +136,7 @@ test("writers of disjoint files run together, and one reading another's output r
     }
 });
 
-test("extension schemas, SDK snapshots and generator changes refresh the wire lock", async () => {
+test("extension schemas and generator changes refresh the wire lock", async () => {
     const root = mkdtempSync(join(tmpdir(), "derived-contract-"));
     const contract = join(root, "_shared/sandbox-contract");
     const out = join(contract, "contract.lock.json");
@@ -149,7 +147,6 @@ test("extension schemas, SDK snapshots and generator changes refresh the wire lo
         assert.deepEqual(await writeDerived(root, ["_shared/extension-manifest/README.md"]), []);
         for (const source of [
             "_shared/extension-manifest/src/points/settings.ts",
-            "_shared/extension-api/src/surface.json",
             "_shared/sandbox-contract/scripts/write-lock.mjs",
             "_tools/scripts/verify/fixers.mjs",
         ]) {
@@ -173,21 +170,20 @@ test("every file .gitattributes marks derived has a writer, and every writer's f
 
 test("every check that keeps a baseline says so in the manifest, so the fixers can tighten it", () => {
     const checks = join(repoRoot(import.meta.url), "_tools/checks");
-    // A check keeps one by calling ratchet() itself, or by running a door or test rule that is ratcheted (lib/doors.mjs).
-    const rules = { doorRule, testRule };
-    const keeps = (source) =>
-        /\bratchet\(/.test(source) ||
-        [...source.matchAll(/runDoorRule\((doorRule|testRule)\(`([^`]+)`\)\)/g)].some(([, kind, id]) => rules[kind](id).ratchet === true);
-    const keeping = CHECKS.filter((check) => keeps(readFileSync(join(checks, check.file), "utf8"))).map(({ id }) => id);
-    assert.deepEqual(CHECKS.filter((check) => check.ratchet === true).map(({ id }) => id), keeping);
+    const keeping = CHECKS.filter((check) => /\bratchet\(/.test(readFileSync(join(checks, check.file), "utf8")));
+    assert.deepEqual(CHECKS.filter((check) => check.ratchet === true), keeping);
+    // A rule over one file is held to the base commit and keeps none.
+    assert.deepEqual(keeping.filter((check) => check.scoped === true), []);
 });
 
-test("a change whose paths are unknown or empty tightens nothing", () => {
-    assert.deepEqual(tightenBaselines(tmpdir(), undefined), []);
-    assert.deepEqual(tightenBaselines(tmpdir(), []), []);
+test("a change asks only the baselines whose check reads a path of it, and an empty one asks none", () => {
+    const ids = (changed) => ratchetsFor(changed).map(({ id }) => id);
+    assert.deepEqual(ids([]), []);
+    assert.equal(ids(["_editor/web/src/main.ts"]).includes("dead-code"), true);
+    assert.equal(ids(["docs/architecture/topology.md"]).includes("dead-code"), false);
 });
 
-test("tightening lowers only the entries in scope, keeps a recorded reason, and drops an entry at zero", () => {
+test("tightening lowers every entry the tree has beaten, keeps a recorded reason, and drops an entry at zero", () => {
     const baseline = { "a.ts": 3, "b.ts": 2, "c.ts": "one, because", "d.ts": { count: 4, why: "grown on purpose" }, "e.ts": 5 };
     const found = new Map([
         ["a.ts", 1],
@@ -195,11 +191,11 @@ test("tightening lowers only the entries in scope, keeps a recorded reason, and 
         ["d.ts", 2],
         ["e.ts", 5],
     ]);
-    const { next, lowered } = tightenedOf(baseline, found, (key) => key !== "b.ts");
-    assert.deepEqual(next, { "a.ts": 1, "b.ts": 2, "d.ts": { count: 2, why: "grown on purpose" }, "e.ts": 5 });
-    assert.deepEqual(lowered, ["a.ts: 3 → 1", "c.ts: 1 → 0", "d.ts: 4 → 2"]);
+    const { next, lowered } = tightenedOf(baseline, found);
+    assert.deepEqual(next, { "a.ts": 1, "b.ts": 1, "d.ts": { count: 2, why: "grown on purpose" }, "e.ts": 5 });
+    assert.deepEqual(lowered, ["a.ts: 3 → 1", "b.ts: 2 → 1", "c.ts: 1 → 0", "d.ts: 4 → 2"]);
     // A reasoned count lowered to one keeps the reason alone, which allows exactly one.
-    assert.deepEqual(tightenedOf({ "d.ts": { count: 4, why: "w" } }, new Map([["d.ts", 1]]), () => true).next, { "d.ts": "w" });
+    assert.deepEqual(tightenedOf({ "d.ts": { count: 4, why: "w" } }, new Map([["d.ts", 1]])).next, { "d.ts": "w" });
 });
 
 test("adoption records the stated reason on every entry it raises and nowhere else", () => {

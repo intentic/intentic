@@ -87,6 +87,11 @@ const harness = async (guardrails: Partial<Guardrails> = {}) => {
         safetyLog: unstubbed("safetyLog", { record: async () => undefined, answered: async () => undefined }),
         safetyPolicy: unstubbed("safetyPolicy", { text: async () => "# the owner's policy" }),
         workspace: unstubbed<TurnSafetyDeps["workspace"]>("workspace", { root: WORKSPACE_ROOT }),
+        // A command's answer leaves nothing in these.
+        secretHostGuards: unstubbed("secretHostGuards", {}),
+        hostGuards: unstubbed("hostGuards", {}),
+        auth: undefined,
+        ownerEmail: async () => undefined,
     };
     return { deps, judged, executions, conversationGrants, ownerGrants, warned, outwardAsks };
 };
@@ -178,14 +183,12 @@ test("an isolated turn's install rule says it writes to its own copy, and a role
     expect(base.hooks.projectInstalls?.mode).toBe("automatic");
 });
 
-test("the install rule's grant is the conversation's kept one, and a turn with no conversation holds none", async () => {
+test("the install rule's grant is the conversation's kept one", async () => {
     const { deps, conversationGrants } = await harness();
     const base = await withTurnSafety(deps, { conversationId: "c1" }, baseOf(), SandboxSettingsSchema.parse({}));
     expect(await base.hooks.projectInstalls?.grants?.has()).toBe(false);
-    await base.hooks.projectInstalls?.grants?.add();
-    expect(await conversationGrants.installsAllowed("c1")).toBe(true);
-    const unowned = await withTurnSafety(deps, {}, baseOf(), SandboxSettingsSchema.parse({}));
-    expect(unowned.hooks.projectInstalls?.grants).toBeUndefined();
+    await conversationGrants.allowInstalls("c1", undefined);
+    expect(await base.hooks.projectInstalls?.grants?.has()).toBe(true);
 });
 
 // (2026-12-02) The session a tainted turn ran in still holds what it took in. Before, the bit died with the turn, so a turn
@@ -226,21 +229,20 @@ test("a turn that carries on a tainted turn's session without a person's own wor
 
 // The command gate's Always button: the line is an owner-wide grant, kept off the workspace and listed under Access, and
 // it names whoever pressed it. It is never appended to the policy file the judge's text is read from.
+const LINE = "Deleting build directories under /work is fine.";
+const ALWAYS_OFFERED = { card: { kind: "permission", toolName: "Bash" }, keeps: { keeps: "policy-line", line: LINE } } as const;
+
 test("a line accepted with Always on a command card is kept as an owner-wide grant, naming who accepted it", async () => {
     const { deps, ownerGrants } = await harness();
     const base = await withTurnSafety(deps, { conversationId: "c1" }, baseOf(), SandboxSettingsSchema.parse({}));
-    await base.hooks.rememberSafety?.("Deleting build directories under /work is fine.", "ada@acme.dev");
-    expect((await ownerGrants.read()).commandPolicy).toMatchObject([{ line: "Deleting build directories under /work is fine.", by: "ada@acme.dev" }]);
+    await base.hooks.safetyAnswered?.(ALWAYS_OFFERED, { kind: "approve", reach: "always" }, "ada@acme.dev");
+    expect((await ownerGrants.read()).commandPolicy).toMatchObject([{ line: LINE, by: "ada@acme.dev" }]);
 });
 
-test("a line that could not be kept is warned about by name, and the grant store's failure reaches whoever called", async () => {
+test("a line that could not be kept is warned about by name", async () => {
     const { deps, warned } = await harness();
-    const base = await withTurnSafety(deps, { conversationId: "c1" }, baseOf(), SandboxSettingsSchema.parse({}));
-    base.hooks.rememberSafetyFailed?.("Deleting build directories under /work is fine.", "owner-grants.json could not be read");
-    expect(warned).toEqual([
-        [
-            { line: "Deleting build directories under /work is fine.", reason: "owner-grants.json could not be read" },
-            "owner grants: a line allowed with Always on a command card was not kept, so the judge will ask again",
-        ],
-    ]);
+    const unwritable = { ...deps, ownerGrants: { ...deps.ownerGrants, allowCommandPolicy: async () => { throw new Error("owner-grants.json could not be read"); } } };
+    const base = await withTurnSafety(unwritable, { conversationId: "c1" }, baseOf(), SandboxSettingsSchema.parse({}));
+    await base.hooks.safetyAnswered?.(ALWAYS_OFFERED, { kind: "approve", reach: "always" }, "ada@acme.dev");
+    expect(warned).toEqual([[expect.objectContaining({ keeps: { keeps: "policy-line", line: LINE } }), "a lasting yes given on a card was not kept, so the next such call asks again"]]);
 });

@@ -2,7 +2,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { createAdmission } from "../../agent/run/turn/turn-admission.js";
 import { createDomainEvents } from "../../seams/domain-events.js";
-import type { TurnInput, TurnStarter } from "../../seams/turn-starter.js";
+import type { ConversationTurn, TurnStarter } from "../../seams/turn-starter.js";
 import type { Fleet } from "../registry/agents-registry.js";
 
 /**
@@ -11,7 +11,7 @@ import type { Fleet } from "../registry/agents-registry.js";
  * for and answers it with a run of its own, `run-1`, `run-2`, … What the door hands the start is what a turn would run.
  */
 export const messageDaemon = (fleet: Fleet, overrides: Partial<Services> = {}) => {
-    const started: TurnInput[] = [];
+    const started: ConversationTurn[] = [];
     const start: TurnStarter["start"] = async (turn) => {
         started.push(turn);
         return { id: `run-${started.length}`, async *frames() {} };

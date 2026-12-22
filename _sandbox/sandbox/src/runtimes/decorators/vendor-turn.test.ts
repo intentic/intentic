@@ -140,7 +140,7 @@ test("a card still open when the turn ends is settled with it", async () => {
         ),
     );
 
-    expect(await consulted).toEqual({ allow: false, reason: "The turn ended before you answered." });
+    expect(await consulted).toEqual({ allow: false, reason: "The turn ended before anyone answered about running this command, so it did not run." });
 });
 
 // A runtime that records each phase it is asked to run, planning "1. tidy" whenever it is planning.

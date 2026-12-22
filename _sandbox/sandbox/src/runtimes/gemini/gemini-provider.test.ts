@@ -100,7 +100,8 @@ test("a sealed request is handed no MCP server, on the model it pinned", async (
     const services = geminiServices(OFFERED, { live: OFFERED }, { turnMounts: unstubbed<Services["turnMounts"]>("turnMounts", { lease }) });
     const sealed = { ...context, base: { ...context.base, policy: { sealed: true as const } } };
 
-    const plan = await planGeminiTurn(services, turn({ model: "gemini-3.1-pro-low" }), sealed, []);
+    const { conversationId: _none, ...request } = turn({ model: "gemini-3.1-pro-low" });
+    const plan = await planGeminiTurn(services, request, sealed, []);
     if (!plan.ok) {
         throw new Error(`planning refused the sealed request: ${plan.message}`);
     }

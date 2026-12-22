@@ -1,6 +1,5 @@
 import { experimentArm } from "@intentic/agent-context/experiments";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import type { RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../../composition.js";
 import { conversationAfter } from "../../../../conversations/registry/agents-store.testing.js";
@@ -8,6 +7,7 @@ import { opt } from "../../../../opt.js";
 import { GUIDANCE_HEADER, guidanceParagraphs } from "../../../prompt/guidance.js";
 import { harnessGuidance, harnessGuidanceFacts, promptInputOf, type PromptRequest, terminalMounted } from "../../../prompt/system-prompt.js";
 import type { AgentRequest } from "../../../providers/agent-request.js";
+import type { RoutedTurn } from "../../../../seams/turn-starter.js";
 import type { TurnContext } from "../../../providers/adapter.js";
 import * as harnessCredentialsOriginal from "../../../providers/harness-credentials.js";
 import { EXPERIMENTS } from "../../decide/experiments.js";
@@ -93,7 +93,7 @@ const turnContext = (conversationId: string, spawnDepth?: number): TurnContext =
     base: { ...context.base, spec: { ...context.base.spec, conversationId, ...opt("spawnDepth", spawnDepth) } },
 });
 
-const planned = async (input: RoutedAgentTurn, at: TurnContext, overrides: Partial<Services> = {}): Promise<AgentRequest> => {
+const planned = async (input: RoutedTurn, at: TurnContext, overrides: Partial<Services> = {}): Promise<AgentRequest> => {
     const plan = await planTurn(services(overrides), input, at);
     if (!plan.ok) {
         throw new Error(`the turn was refused: ${plan.code}`);

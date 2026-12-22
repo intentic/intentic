@@ -140,6 +140,10 @@ const RUNTIME_DOMAINS = [
     // a problem was met, handed to an agent or cleared. The Save panel, the attention list and `backup status` read it.
     { domain: "backup", invalidates: [["git-backup"]] },
 
+    // GPU work paused after a GPU reset on the computer this sandbox runs on, or resumed: read with the settings
+    // (`gpu.pausedFor`), kept on the history volume no file push watches.
+    { domain: "gpu-pause", invalidates: [["settings"]] },
+
     // A step a person promised for later, held by the sandbox, moved: a commit queued on its message or a conflict fix
     // queued on a turn was pressed, taken back, made, or withdrawn (schemas/git/queued-commit.ts, schemas/queued-fix.ts).
     // Every window draws "Queued" from it and hears how it ended, wherever its reader is.

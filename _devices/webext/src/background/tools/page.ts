@@ -1,19 +1,8 @@
 import { sleep, within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
+import { type ActionResult, checkField, clickRef, collectPage, focusField, pressEnterInField, selectRef, typeRich, typeValue } from "@intentic/browser/in-page";
 import { renderPage, toPageState } from "@intentic/browser/page";
-import {
-    type ActionResult,
-    clickRef,
-    collectPage,
-    describeRef,
-    type DocumentMark,
-    markDocument,
-    pressKeyOnPage,
-    readPageText,
-    scrollPage,
-    selectRef,
-} from "../../page/driver.js";
-import { checkField, focusField, pressEnterInField, typeRich, typeValue } from "../../page/typing.js";
+import { describeRef, type DocumentMark, markDocument, pressKeyOnPage, readPageText, scrollPage } from "../../page/driver.js";
 import { flashBanner, OVERLAY_LOOK } from "../../page/overlay.js";
 import { isAgentWindow, type Opened, openInAgentWindow, ownWindow } from "../agent-window.js";
 import { askPerson } from "../asking.js";
@@ -36,7 +25,7 @@ const CONFIRM_TIMEOUT_MS = 120_000;
 // own MCP client waits longer still (peers/peer-tools.ts).
 export const MAX_WAIT_SECONDS = 540;
 
-// Runs an injected function in a tab and returns its result; see page/driver.ts for the serialization rule these
+// Runs an injected function in a tab and returns its result; see @intentic/browser's in-page/ for the serialization rule these
 // functions follow. Chrome answers `null` rather than nothing when the function threw in the page or the frame went away
 // before its promise settled, so both read as a page that did not answer, never as a result to read fields off.
 export const inject = async <Args extends unknown[], Result>(tabId: number, func: (...args: Args) => Result, args: Args): Promise<Awaited<Result>> => {
@@ -316,7 +305,7 @@ export const click = async (from: SandboxKey, ref: string, tabId?: number): Prom
     return await afterAction(from, tab.id, before, { answered: result !== undefined, did: `Clicked "${named}"`, attempt: `the click on "${named}"` });
 };
 
-// Fill's steps after the field is focused (page/typing.ts): put the text in, read it back, press Enter. The first
+// Fill's steps after the field is focused (@intentic/browser's in-page/typing.ts): put the text in, read it back, press Enter. The first
 // step that does not answer, or answers no, ends it there.
 const typeInto = async (tabId: number, ref: string, text: string, rich: boolean, submit: boolean): Promise<ActionResult | undefined> => {
     const typed = await answerOf(tabId, rich ? typeRich : typeValue, [text]);

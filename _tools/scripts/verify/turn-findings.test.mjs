@@ -7,7 +7,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { blindAtBase, findingCounts, judgeAgainstBase, noWorseThan, problemLines } from "./turn-findings.mjs";
+import { noWorseThan } from "../../checks/lib/added.mjs";
+import { blindAtBase, findingCounts, judgeAgainstBase, problemLines } from "./turn-findings.mjs";
 
 // The shape _tools/checks/run.mjs emits per check, with `lines` where a real one writes its findings to stderr.
 const verdict = (id, lines, { ok = false, measured = true } = {}) => ({
@@ -147,4 +148,10 @@ test("one base finding stands for one smaller finding, and a number inside a nam
     assert.equal(noWorseThan("  - src/file1.ts: 1 spelling(s), the baseline allows 0", "  - src/file2.ts: 1 spelling(s), the baseline allows 0"), false);
     assert.equal(noWorseThan("  - src/a.ts: 1 silent catch(es), the baseline allows 0", "  - src/a.ts: 2 silent catch(es), the baseline allows 0"), true);
     assert.equal(noWorseThan("  - src/a.ts: 1 silent catch(es), the baseline allows 1", "  - src/a.ts: 2 silent catch(es), the baseline allows 0"), false);
+});
+
+// A rule over one file compares it with the base commit's itself (checks/lib/file-rules.mjs), and its answer is taken as it is.
+test("a verdict that says what the change added is not compared again", () => {
+    const rule = { ...verdict("buttons", ["  - src/A.vue:4  names no tier"]), added: ["  - src/A.vue:4  names no tier"] };
+    assert.deepEqual(judgeAgainstBase([rule], new Map()), [{ verdict: rule, added: rule.added, unsure: [] }]);
 });

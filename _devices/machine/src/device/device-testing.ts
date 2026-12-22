@@ -78,13 +78,13 @@ export const fakeWindow = (overrides: Partial<WindowInfo> = {}): WindowInfo => (
 });
 
 // What the fake reads and records, which a test changes in place between calls.
-type FakeState = Omit<FakeDesktop, "desktop">;
+type FakeState = Omit<FakeDesktop, "desktop"> & { readonly size: { readonly width: number; readonly height: number } };
 
 const screenMethods = (state: FakeState): Pick<Desktop, "frame" | "capture" | "displays"> => ({
-    frame: async () => ({ width: 3840, height: 1080, origin: { x: 0, y: 0 } }),
+    frame: async () => ({ ...state.size, origin: { x: 0, y: 0 } }),
     capture: async (region?: Rect) => {
         state.calls.push(region === undefined ? "capture" : `capture ${region.x},${region.y} ${region.width}x${region.height}`);
-        return solidPng(region?.width ?? 3840, region?.height ?? 1080, state.shade);
+        return solidPng(region?.width ?? state.size.width, region?.height ?? state.size.height, state.shade);
     },
     displays: async () => [...FAKE_DISPLAYS],
 });
@@ -125,11 +125,20 @@ const elementMethods = (state: FakeState): Pick<Desktop, "elements" | "element" 
         void state.calls.push(`${action} ${window}/${id}${value === undefined || value === "" ? "" : ` ${value}`}`),
 });
 
-export const fakeDesktop = (): FakeDesktop => {
-    const state: FakeState = { calls: [], windows: [], clipboard: "", shade: 200, elements: [] };
+// The size of a desktop whose screenshots are not shrunk, so a coordinate read off one is a desktop pixel.
+export const UNSHRUNK = { width: 1000, height: 800 };
+
+export const fakeDesktop = (size = { width: 3840, height: 1080 }): FakeDesktop => {
+    const state: FakeState = { size, calls: [], windows: [], clipboard: "", shade: 200, elements: [] };
     const desktop: Desktop = { ...screenMethods(state), ...inputMethods(state), ...appMethods(state), ...elementMethods(state) };
     // The state itself is what the test holds, so a change it makes is what the next call reads.
     return Object.assign(state, { desktop });
+};
+
+// The words a screen tool answered with: its first text block.
+export const saidBy = (answer: Record<string, unknown>): string => {
+    const [first] = Array.isArray(answer["content"]) ? (answer["content"] as { text?: string }[]) : [];
+    return first?.text ?? "";
 };
 
 // One helper the indicator opened: every text it was shown, whether it was closed, and the events to play back

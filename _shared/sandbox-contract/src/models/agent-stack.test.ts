@@ -1,5 +1,5 @@
 import type { AgentStatus } from "../schemas/agents.js";
-import { attentionCalls, attentionCards } from "./agent-lanes.js";
+import { attentionCalls, attentionCards } from "./board/places.js";
 import { automationOf, laterRunAnswers, runStackOf, stackHeads } from "./agent-stack.js";
 
 const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };

@@ -1,12 +1,13 @@
 import { withOpeningSeal } from "../../conversations/seal/seal-birth.js";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { agentContract } from "@intentic/sandbox-contract/contracts/agent.contract";
-import { type ConversationQueue, DEFAULT_PROVIDER, type FreshOf } from "@intentic/sandbox-contract/schemas/agent";
+import { type AgentRunSchema, type ConversationQueue, DEFAULT_PROVIDER, type FreshOf, type MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { speakerVoice } from "@intentic/sandbox-contract/schemas/speaker";
 import { type AuditNote, noteAudit } from "../../audit/audit-http.js";
 import { implement, ORPCError } from "@orpc/server";
+import type { z } from "zod";
 import { routeChat } from "../prompt/chat-router.js";
 import type { Services } from "../../composition.js";
 import type { OrpcContext } from "../../app-env.js";
@@ -28,7 +29,7 @@ import { provenanceOf, refuseUnlessVisible } from "../../auth/fleet-scope.js";
 import { assistantsOf, refuseUnlessReachable } from "../../roles/role-reach.js";
 import { opt } from "../../opt.js";
 import { remoteRequestOf, replyOnRunner } from "../../runners/runner-requests.js";
-import { applyReply } from "../run/turn/turn-interactions.js";
+import { applyReply, askOf } from "../run/turn/turn-interactions.js";
 import { carryOnTurn } from "../run/turn/turn-resume.js";
 import { freshRefusal } from "../context/fresh-session.js";
 import { refuseFromBranch, withBranchFolder } from "./branch-start.js";
@@ -115,7 +116,7 @@ const switchAnswer = (outcome: AccountSwitch): { readonly run?: string } => {
 // them. A panel, an agent or a person's own bearer cannot present one; only the extension's token, beside it, can.
 // (2026-12-14) Answered with what the assertion came to, which decides whether the routing the body names stands
 // (extensions/runtime/extension-run-routing.ts).
-const actingContext = async (services: Services, context: OrpcContext): Promise<{ readonly context: OrpcContext; readonly acting: ActingAtDoor }> => {
+export const actingContext = async (services: Services, context: OrpcContext): Promise<{ readonly context: OrpcContext; readonly acting: ActingAtDoor }> => {
     const acting = await callerAtAgentDoor(services, (name) => context.headers.get(name), (caller) => memberRefusal(caller, "POST", "/agent")?.error);
     if ("refused" in acting) {
         throw new ORPCError(acting.status === 401 ? "UNAUTHORIZED" : "FORBIDDEN", { message: acting.refused });
@@ -127,6 +128,88 @@ const actingContext = async (services: Services, context: OrpcContext): Promise<
     return { context: { ...rest, identity: acting.caller }, acting };
 };
 type ActingAtDoor = Exclude<AgentDoorCaller, { readonly refused: string }>;
+
+// The first file handed over with an answer that names a path outside the workspace.
+const escapingOf = (root: string, reply: AgentReply): string | undefined =>
+    reply.kind !== "question"
+        ? undefined
+        : Object.values(reply.attachments ?? {})
+              .flat()
+              .find((rel) => resolveWithin(root, rel) === undefined);
+
+/**
+ * POST /agent: starts the turn detached, says the words into the running one, or queues them for the next; the answer says
+ * which, with the run the message is in, and the turn keeps running regardless of this request. Also the door an agent put
+ * on a problem an extension found starts through (extensions/problems/problems.routes.ts), as whoever that request is.
+ */
+export const sayAtAgentDoor = async (services: Services, received: OrpcContext, sent: z.output<typeof AgentRunSchema>): Promise<MessageReceipt> => {
+    const { context, acting } = await actingContext(services, received);
+    // An extension's own run (its token, nobody's press behind it) runs on its job's setup, whatever it named.
+    const input = extensionRunRouting(services, (name) => context.headers.get(name), acting, sent);
+    if (input.conversationId === undefined) {
+        throw new ORPCError("BAD_REQUEST", { message: "conversationId required" });
+    }
+    const conversationId = input.conversationId;
+    // Refused before the turn exists, so the words stay in the composer: an error frame instead would strand
+    // them in a transcript whose turn never ran. Mentions get no such veto; they are guesses, not choices.
+    const escaping = (input.attachments ?? []).find((rel) => resolveWithin(services.workspace.root, rel) === undefined);
+    if (escaping !== undefined) {
+        throw new ORPCError("BAD_REQUEST", { message: `invalid attachment path: ${escaping}` });
+    }
+    // The card has to work in the part of the workspace this caller holds, and a guest has to name one at all;
+    // checked before anything is started. An unfenced caller pays no read for this.
+    await refuseUnlessReachable(services, context.identity, input.actsAs);
+    drivenBy(services, context, conversationId);
+    await refuseFromBranch(services, conversationId, input);
+    const opening = await withOpeningSeal(services, context, conversationId, openingOf(services, context, conversationId, input), input.private);
+    // Who is asking, from what the middleware verified on this request, never from the body.
+    const speaker = speakerOf(context.identity, context.principal);
+    // An extension's backend opening a conversation hears its runs end (extension-conversations.ts), and the
+    // conversation is latched as that extension's run of the job it named, which the board stacks by.
+    const openedBy = await recordIfExtensionOpens(services, (name) => context.headers.get(name), conversationId);
+    const extension = openedBy === undefined ? undefined : { id: openedBy, ...opt("job", input.job ?? input.runRole) };
+    // A person's words reopen an archived conversation, here at their door; the engine refuses every archived one.
+    await services.agents.clearArchived([conversationId]);
+    // Push rides the run's own lifecycle, not this request, since a tab may be asleep.
+    // A client composes only the land-conflict errand (the editor's own words); every other errand is the sandbox's,
+    // so a request naming one would pass its sender's words off as the sandbox's. The opening answer to whether
+    // work lands by itself is a maintainer's alone, as `agents.autoLand` is: a collaborator's work waits for a land.
+    const { errand, continues, conversationAutoLand: _opening, draft, private: _private, ...asked } = withBranchFolder(input);
+    // A Continue carries no words, so it skips the queue, which holds words: it starts the turn or is refused.
+    if (continues === true) {
+        const started = await carryOnTurn(services, {
+            ...asked,
+            conversationId,
+            ...spokenBy(speaker),
+            ...opt("areas", areasOf(context.identity)),
+            ...opt("runAs", runAsOf(context.principal)),
+        });
+        if (started === undefined) {
+            throw new ORPCError("CONFLICT", { message: "a turn is already running in that conversation" });
+        }
+        return { delivered: "started", run: started.id };
+    }
+    const receipt = await services.turns.say({
+        voice: speaker === undefined ? "person" : speakerVoice(speaker),
+        turn: {
+            ...asked,
+            ...opening,
+            ...opt("errand", errand === "land-conflict" ? errand : undefined),
+            ...opt("extension", extension),
+            conversationId,
+            ...spokenBy(speaker),
+            ...opt("areas", areasOf(context.identity)),
+            ...opt("runAs", runAsOf(context.principal)),
+        },
+    });
+    if ("invalid" in receipt) {
+        throw new ORPCError("BAD_REQUEST", { message: receipt.invalid });
+    }
+    if ("why" in receipt) {
+        throw new ORPCError("CONFLICT", { message: receipt.why });
+    }
+    return answeredAfterDraft(services, context, { conversationId, draft }, receipt);
+};
 
 export const createAgentRoutes = (services: Services) => {
     const i = implement(agentContract).$context<OrpcContext>();
@@ -142,82 +225,13 @@ export const createAgentRoutes = (services: Services) => {
         }
         return queueView(services.conversations.queued(conversationId));
     };
-    // The conversation a parked request belongs to: held here, or minted on a runner. Undefined when neither knows it,
+    // The conversation a card belongs to: parked here, a gate's ask, or minted on a runner. Undefined when none knows it,
     // which the reply below reports as NOT_FOUND on its own.
     const answers = questionDrafts(services.conversations);
-    const conversationOfRequest = (requestId: string): string | undefined =>
-        services.cards.conversationOf(requestId) ?? remoteRequestOf(requestId)?.conversationId;
+    const conversationOfRequest = async (requestId: string): Promise<string | undefined> =>
+        services.cards.conversationOf(requestId) ?? remoteRequestOf(requestId)?.conversationId ?? (await askOf(services, requestId))?.conversationId;
     return {
-        // Starts the turn detached, says the words into the running one, or queues them for the next; the answer says
-        // which, with the run the message is in, and the turn keeps running regardless of this request.
-        run: i.run.handler(async ({ input: sent, context: received }) => {
-            const { context, acting } = await actingContext(services, received);
-            // An extension's own run (its token, nobody's press behind it) runs on its job's setup, whatever it named.
-            const input = extensionRunRouting(services, (name) => context.headers.get(name), acting, sent);
-            if (input.conversationId === undefined) {
-                throw new ORPCError("BAD_REQUEST", { message: "conversationId required" });
-            }
-            const conversationId = input.conversationId;
-            // Refused before the turn exists, so the words stay in the composer: an error frame instead would strand
-            // them in a transcript whose turn never ran. Mentions get no such veto; they are guesses, not choices.
-            const escaping = (input.attachments ?? []).find((rel) => resolveWithin(services.workspace.root, rel) === undefined);
-            if (escaping !== undefined) {
-                throw new ORPCError("BAD_REQUEST", { message: `invalid attachment path: ${escaping}` });
-            }
-            // The card has to work in the part of the workspace this caller holds, and a guest has to name one at all;
-            // checked before anything is started. An unfenced caller pays no read for this.
-            await refuseUnlessReachable(services, context.identity, input.actsAs);
-            drive(context, conversationId);
-            await refuseFromBranch(services, conversationId, input);
-            const opening = await withOpeningSeal(services, context, conversationId, openingOf(services, context, conversationId, input), input.private);
-            // Who is asking, from what the middleware verified on this request, never from the body.
-            const speaker = speakerOf(context.identity, context.principal);
-            // An extension's backend opening a conversation hears its runs end (extension-conversations.ts), and the
-            // conversation is latched as that extension's run of the job it named, which the board stacks by.
-            const openedBy = await recordIfExtensionOpens(services, (name) => context.headers.get(name), conversationId);
-            const extension = openedBy === undefined ? undefined : { id: openedBy, ...opt("job", input.job ?? input.runRole) };
-            // A person's words reopen an archived conversation, here at their door; the engine refuses every archived one.
-            await services.agents.clearArchived([conversationId]);
-            // Push rides the run's own lifecycle, not this request, since a tab may be asleep.
-            // A client composes only the land-conflict errand (the editor's own words); every other errand is the sandbox's,
-            // so a request naming one would pass its sender's words off as the sandbox's. The opening answer to whether
-            // work lands by itself is a maintainer's alone, as `agents.autoLand` is: a collaborator's work waits for a land.
-            const { errand, continues, conversationAutoLand: _opening, draft, private: _private, ...asked } = withBranchFolder(input);
-            // A Continue carries no words, so it skips the queue, which holds words: it starts the turn or is refused.
-            if (continues === true) {
-                const started = await carryOnTurn(services, {
-                    ...asked,
-                    conversationId,
-                    ...spokenBy(speaker),
-                    ...opt("areas", areasOf(context.identity)),
-                    ...opt("runAs", runAsOf(context.principal)),
-                });
-                if (started === undefined) {
-                    throw new ORPCError("CONFLICT", { message: "a turn is already running in that conversation" });
-                }
-                return { delivered: "started", run: started.id };
-            }
-            const receipt = await services.turns.say({
-                voice: speaker === undefined ? "person" : speakerVoice(speaker),
-                turn: {
-                    ...asked,
-                    ...opening,
-                    ...opt("errand", errand === "land-conflict" ? errand : undefined),
-                    ...opt("extension", extension),
-                    conversationId,
-                    ...spokenBy(speaker),
-                    ...opt("areas", areasOf(context.identity)),
-                    ...opt("runAs", runAsOf(context.principal)),
-                },
-            });
-            if ("invalid" in receipt) {
-                throw new ORPCError("BAD_REQUEST", { message: receipt.invalid });
-            }
-            if ("why" in receipt) {
-                throw new ORPCError("CONFLICT", { message: receipt.why });
-            }
-            return answeredAfterDraft(services, context, { conversationId, draft }, receipt);
-        }),
+        run: i.run.handler(({ input, context }) => sayAtAgentDoor(services, context, input)),
         // Re-runs a turn a spent allowance refused or a dead runtime cut short, with everything but who serves it,
         // renamed by the press. NOT_FOUND when nothing is held; never CONFLICT, since a running turn already cleared
         // the entry.
@@ -277,32 +291,28 @@ export const createAgentRoutes = (services: Services) => {
                 unregister?.();
             }
         }),
-        questionDraft: i.questionDraft.handler(({ input, context }) => {
-            own(context, conversationOfRequest(input.requestId));
+        questionDraft: i.questionDraft.handler(async ({ input, context }) => {
+            own(context, await conversationOfRequest(input.requestId));
             return answers.read(input.requestId, draftOwnerOf(context));
         }),
-        writeQuestionDraft: i.writeQuestionDraft.handler(({ input, context }) => {
-            own(context, conversationOfRequest(input.requestId));
+        writeQuestionDraft: i.writeQuestionDraft.handler(async ({ input, context }) => {
+            own(context, await conversationOfRequest(input.requestId));
             return answers.write(input.requestId, draftOwnerOf(context), input.base, input.draft);
         }),
         // Un-parks a turn waiting on a card (plan/question/permission) by requestId; NOT_FOUND freezes it as stale. A
         // dismissed question ends the turn here, synchronously, so the board never shows it running again.
         reply: i.reply.handler(async ({ input, context }) => {
-            // The decision's own line, written before the reply ends the turn.
-            own(context, conversationOfRequest(input.requestId));
+            const conversationId = await conversationOfRequest(input.requestId);
+            own(context, conversationId);
             // Files with an answer are refused as a message's are when they name a path outside the workspace, before
             // the turn is un-parked, so the card stays up with the answer still in it.
-            const escaping =
-                input.kind === "question"
-                    ? Object.values(input.attachments ?? {})
-                          .flat()
-                          .find((rel) => resolveWithin(services.workspace.root, rel) === undefined)
-                    : undefined;
+            const escaping = escapingOf(services.workspace.root, input);
             if (escaping !== undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: `invalid attachment path: ${escaping}` });
             }
-            const held = services.cards.conversationOf(input.requestId);
+            const held = remoteRequestOf(input.requestId) === undefined ? conversationId : undefined;
             const run = held === undefined ? undefined : turnRunOf(services.conversations, held);
+            // The decision's own line, written before the reply ends the turn.
             if (input.kind === "question" && input.cancelled === true) {
                 run?.note({ role: "notice", text: "Question dismissed.", noticeCode: noticeCode({ code: "questionDismissed" }) });
             }

@@ -22,8 +22,7 @@ export const viewportCoords = (
     };
 };
 
-// Places a rect the page reported (a <select>'s bounds, readSelect in screencast.ts) onto the picture as painted,
-// sharing viewportCoords' letterbox math so a menu can't drift from the control it opened on. Offsets are within
+// Places a rect the page reported (a <select>'s bounds) onto the picture as painted, sharing viewportCoords' letterbox math so a menu can't drift from the control it opened on. Offsets are within
 // the element, for absolute positioning in that same box.
 export const pictureRect = (
     element: HTMLElement,

@@ -6,7 +6,7 @@ import { t } from "@intentic/ui/i18n";
 import { onScopeDispose } from "vue";
 import { scopeKey, scopeSegment, type ViewScope } from "../../app/workspaceScope";
 import { accessWords } from "../../client/sandbox/access/accessWords";
-import { sandboxScopeOf } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxScopeOf } from "../../client/sandbox/scope/sandboxScopeOf";
 import { supportsRouteAt } from "../../client/sandbox/useDaemonRoutes";
 import { useTier } from "../../client/sandbox/useTier";
 import { dismissOperation, operationAt, operationRunning, operationsUnder, runOperation } from "../../workbench/operations/operations";

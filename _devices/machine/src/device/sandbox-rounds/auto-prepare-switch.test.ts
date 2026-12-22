@@ -18,6 +18,8 @@ jest.doMock("../tools/sandboxes.js", () => ({
         reached.push("hold");
         return () => {};
     },
+}));
+jest.doMock("../tools/ic-run.js", () => ({
     runIc: () => {
         reached.push("ic");
         return Promise.resolve({ code: 0, output: "" });

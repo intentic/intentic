@@ -70,7 +70,7 @@ editor's `OpenAPILink` sends: the path's `{param}`s, overlaid by the query's key
 otherwise, then parsed by the procedure's input schema, so a handler reads `caseSensitive` as the boolean the
 daemon's handler would. A handler refuses by throwing, answered as the daemon's own `{ error }` body. A streamed
 procedure (`/events`, `/agent/attach`, a device's agent flow) answers with frames typed by its frame schema. The
-routes the daemon serves outside oRPC (bytes, uploads, the members roster, an extension backend's `/x/…`
+routes the daemon serves outside oRPC (bytes, uploads, signing in, an extension backend's `/x/…`
 namespace) are answered by hand, keyed by their `RAW_ROUTES` declaration, so a route renamed in the contract
 stops compiling here too. `coverage()` counts the served procedures against the contract's, and the boot line in
 the console reports both.
@@ -204,10 +204,10 @@ pictures as binary messages tagged with their format, so a few hundred lines of 
 far as the view can tell: three pages, a moving cursor, and the page tabs really switching, because the fixture
 answers the `bind` frame the strip sends. No captured PNGs to go stale, nothing in the bundle but markup.
 
-A live sandbox sends H.264 grabbed off the browser's own X display instead; the recording rides the same socket
-by declaring `kind: "frames"` in its `ready`, which is the same thing a real browser with no display to grab
-says. That the demo can do this at all is the point of the format travelling WITH each picture rather than being
-agreed once — a stream that named its encoding in advance would have no room for a fixture drawing SVG.
+A live sandbox names castd's media socket there instead, and the picture comes over that. The recording declares
+`kind: "frames"` in a `ready` and sends its drawings on the window's own socket, as a sandbox older than 1.468 sent a
+browser that had no display. The editor's decoder for those older sandboxes
+(`_editor/web/src/models/browsers/videoSink.ts`) is what plays the demo, so it stays when they are gone.
 
 ## Landing, which is the press the board exists for
 

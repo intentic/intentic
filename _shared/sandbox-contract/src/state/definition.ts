@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { NeedsActionSchema } from "../policy/needs-action.js";
 import { CapabilitySchema } from "../schemas/capabilities.js";
+import { givenFields } from "../schemas/given-fields.js";
 import { SandboxSettingsSchema } from "../schemas/settings.js";
 
 // A definition is the reproducible half of a sandbox: repos as remotes, connections as shapes, the overlay as source
@@ -37,22 +38,9 @@ export const DefinitionEnvironmentSchema = z.strictObject({
 });
 export type DefinitionEnvironment = z.infer<typeof DefinitionEnvironmentSchema>;
 
-// `.partial()` keeps each field's own `.default()`, so an absent key would still fill in at today's value. Unwrapping
-// first keeps it truly absent, so apply merges over the target's settings.
-// Strips both ZodDefault and ZodPrefault, in a loop: a field can be one wrapped inside the other.
-const bareField = (field: z.ZodType): z.ZodType => {
-    let inner = field;
-    while (inner instanceof z.ZodDefault || inner instanceof z.ZodPrefault) {
-        inner = inner.unwrap() as z.ZodType;
-    }
-    return inner;
-};
-
-// Typed as the prefault it is, so the static input type says what the runtime does: an absent table is accepted.
-const definitionSettings = (): z.ZodPrefault<z.ZodType<Partial<z.infer<typeof SandboxSettingsSchema>>>> => {
-    const shape = Object.fromEntries(Object.entries(SandboxSettingsSchema.shape).map(([key, field]) => [key, bareField(field).optional()]));
-    return z.strictObject(shape).prefault({}) as unknown as z.ZodPrefault<z.ZodType<Partial<z.infer<typeof SandboxSettingsSchema>>>>;
-};
+// Partial on purpose, and typed as the prefault it is, so the static input type says what the runtime does: an absent
+// table is accepted.
+const definitionSettings = z.strictObject(givenFields(SandboxSettingsSchema.shape)).prefault({});
 
 export const SandboxDefinitionSchema = z.strictObject({
     // Bumped when the layout changes in a way an older daemon would misread; refused rather than guessed at.
@@ -68,7 +56,7 @@ export const SandboxDefinitionSchema = z.strictObject({
     // Secret names only, what the target should ask its owner for; values never enter a definition.
     secrets: z.array(z.string()).prefault([]),
     // Partial on purpose: states decisions only, a flag not mentioned keeps the target's own default.
-    settings: definitionSettings(),
+    settings: definitionSettings,
 });
 export type SandboxDefinition = z.infer<typeof SandboxDefinitionSchema>;
 

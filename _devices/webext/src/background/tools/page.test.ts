@@ -1,6 +1,6 @@
 import { askConfirm } from "../../page/overlay.js";
-import { type ActionResult, clickRef, collectPage, describeRef, markDocument, pressKeyOnPage, type RefDescription } from "../../page/driver.js";
-import { checkField, focusField, pressEnterInField, typeRich, typeValue } from "../../page/typing.js";
+import { type ActionResult, checkField, clickRef, collectPage, focusField, pressEnterInField, typeRich, typeValue } from "@intentic/browser/in-page";
+import { describeRef, markDocument, pressKeyOnPage, type RefDescription } from "../../page/driver.js";
 import { store } from "../store.js";
 import { click, fill, pressKey } from "./page.js";
 

@@ -4,6 +4,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use intentic_ic_client::Event;
+
 use crate::docker;
 use crate::logfile::Log;
 
@@ -59,14 +61,14 @@ impl Progress {
     /// One line of docker's pull output. Only a download moves the percent; a layer line from a pull the build does
     /// on its own base is the build's business, and never walks the phase back to Download.
     fn observe(&mut self, line: &str) {
-        let Some((layer, done)) = crate::ui::parse_layer(line) else {
+        let Some(Event::Layer { id, share, .. }) = Event::layer(line) else {
             return;
         };
         if self.phase.is_some_and(|phase| phase != Phase::Download) {
             return;
         }
         self.phase = Some(Phase::Download);
-        self.layers.insert(layer, done);
+        self.layers.insert(id, share);
         self.percent = crate::ui::pull_percent(&self.layers, self.percent);
         self.moved = true;
     }

@@ -60,6 +60,23 @@ import { usageSamples } from "./usage.samples.ts";
 import { vpnSamples } from "./vpn.samples.ts";
 import { workflowsSamples } from "./workflows.samples.ts";
 import { workspaceSamples } from "./workspace.samples.ts";
+import { accountSamples } from "./account.samples.ts";
+import { arrivalsSamples } from "./arrivals.samples.ts";
+import { bundlesSamples } from "./bundles.samples.ts";
+import { contactsSamples } from "./contacts.samples.ts";
+import { controlTokensSamples } from "./controlTokens.samples.ts";
+import { definitionSamples } from "./definition.samples.ts";
+import { desktopSyncSamples } from "./desktopSync.samples.ts";
+import { directorySamples } from "./directory.samples.ts";
+import { enginesSamples } from "./engines.samples.ts";
+import { environmentSamples } from "./environment.samples.ts";
+import { identitySamples } from "./identity.samples.ts";
+import { membersSamples } from "./members.samples.ts";
+import { messagesSamples } from "./messages.samples.ts";
+import { passkeysSamples } from "./passkeys.samples.ts";
+import { peersSamples } from "./peers.samples.ts";
+import { signInSamples } from "./signIn.samples.ts";
+import { speechSamples } from "./speech.samples.ts";
 
 // One input per served procedure, as the editor hands it to its client, built per group in scripts/samples/<group>.samples.ts so
 // each area's inputs sit beside nothing else. Ids and records come from the fixture itself (context.ts).
@@ -126,5 +143,22 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         deviceBatches: deviceBatchesSamples(context),
         undertakings: undertakingsSamples(context),
         logs: logsSamples(context),
+        account: accountSamples(context),
+        arrivals: arrivalsSamples(context),
+        bundles: bundlesSamples(context),
+        contacts: contactsSamples(context),
+        controlTokens: controlTokensSamples(context),
+        definition: definitionSamples(context),
+        desktopSync: desktopSyncSamples(context),
+        directory: directorySamples(context),
+        engines: enginesSamples(context),
+        environment: environmentSamples(context),
+        identity: identitySamples(context),
+        members: membersSamples(context),
+        messages: messagesSamples(context),
+        passkeys: passkeysSamples(context),
+        peers: peersSamples(context),
+        signIn: signInSamples(context),
+        speech: speechSamples(context),
     };
 };

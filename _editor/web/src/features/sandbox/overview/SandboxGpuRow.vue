@@ -1,9 +1,9 @@
 <!-- THE HOST GPU, FOR A SANDBOX WHOSE GPU SWITCH IS ON (settings `gpu`, read by the daemon's hosts/gpu/gpu-state.ts and
      by bin/gpu-run). On a Windows PC that GPU is the owner's display GPU, shared through WSL, so agents get it on request
      (`gpu-run <command>`) unless this switch gives it to every command they run. After the computer reported a GPU reset
-     the daemon pauses GPU work (`gpu.pausedFor`), and this row is where the owner reads why and resumes it. A row of the
+     the daemon pauses GPU work (`gpu.pausedFor`, its own state served with the settings), and this row is where the owner reads why and resumes it. A row of the
      Overview's facts beside the sleep switch, since both are about the machine it stands on. Drawn only where the Docker
-     capability asks for the GPU, or something about the GPU is already set; changing it is a settings write. -->
+     capability asks for the GPU, or something about the GPU is already set; changing it is a settings write, and one that sends `gpu` without the pause resumes. -->
 <script setup lang="ts">
 import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";

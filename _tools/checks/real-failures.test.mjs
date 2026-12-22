@@ -3,10 +3,10 @@
 // helper makes, or the words quoted in a comment.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findSites } from "./lib/doors.mjs";
-import { testRule } from "./lib/test-rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
+import { rules } from "./lib/test-rules.mjs";
 
-const rule = testRule(`real-failures`);
+const rule = rules.find((each) => each.id === `real-failures`);
 const sitesOf = (text) => findSites(rule, `src/a.test.ts`, text).sites;
 const lines = (text) => sitesOf(text).map(({ line }) => line);
 

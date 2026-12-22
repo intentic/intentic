@@ -46,6 +46,7 @@ import { machineReport } from "../sync/report.js";
 import { runAgentOp } from "./tools/agent.js";
 import { backupFlow, isBackupOp } from "./tools/backup/sandbox-backup.js";
 import { moveSandbox } from "./tools/move/sandbox-move.js";
+import type { LineSink } from "./tools/ic-run.js";
 import {
     createSandbox,
     forgetShape,
@@ -79,10 +80,10 @@ export interface HostRuntime {
 
 // A flow's callback-reported lines as the stream the browser reads (@intentic/base's `narrate`); this is only
 // this wire's terminal frame.
-const streamFlow = (run: (onLine: (line: string) => void) => Promise<string>): AsyncGenerator<DeviceFlowLine> =>
+const streamFlow = (run: Flow): AsyncGenerator<DeviceFlowLine> =>
     narrate(run, (outcome): DeviceFlowLine => (outcome.ok ? { kind: "result", message: outcome.value } : { kind: "error", message: outcome.error }));
 
-type Flow = (onLine: (line: string) => void) => Promise<string>;
+type Flow = (onLine: LineSink) => Promise<string>;
 // `via` is the link the order came over (its sandbox URL), for the ops that record who asked.
 type FlowFor = (flow: DeviceSandboxFlow, scopes: DeviceScopes, via: string) => Flow;
 

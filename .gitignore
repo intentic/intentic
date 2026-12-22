@@ -15,6 +15,7 @@
 # Except netd's wire types: cargo writes them (_sandbox/netd, netd-wire), and they are committed because every
 # TypeScript build compiles against them with no Rust toolchain in reach.
 !_shared/sandbox-contract/src/netd/generated
+!_shared/sandbox-run/src/generated
 # Every shape each stored document has had: history, committed like a lock file. The checks against it
 # (state-shapes.ts) are derived from it before every typecheck, and not committed.
 !_sandbox/sandbox/src/store/generated
@@ -113,6 +114,8 @@ Thumbs.db
 /app
 /.demo
 .image-out
+# The folders a registry extension's own repository holds (_tools/scripts/build/standalone-extension.mjs).
+/.extension-out
 # Intentic OS build staging (_hosts/os-image/build.sh): the ic binary and desktop app .rpm baked into an image, and the
 # rechunked OCI layouts build.sh writes and the disks and logs disk.sh and smoke.sh write.
 /_hosts/os-image/bin/

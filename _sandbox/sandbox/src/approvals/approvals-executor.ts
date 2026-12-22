@@ -1,3 +1,4 @@
+import { timerDelay } from "@intentic/base/timer";
 import { errorMessage } from "@intentic/base/errors";
 import type { ApprovedActionOutcome } from "@intentic/extension-api/runtime";
 import type { ActionApprovalSummary, ApprovalSummary, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
@@ -311,7 +312,7 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
         if (at === undefined) {
             return;
         }
-        timer = setTimeout(() => void runDue(), Math.max(0, at - now));
+        timer = setTimeout(() => void runDue(), timerDelay(at, now));
         // Never a reason to hold the process open: the deadline lives on disk for whenever the daemon comes back.
         timer.unref();
     };

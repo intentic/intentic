@@ -90,6 +90,21 @@ describe("needs.answer", () => {
     });
 });
 
+// An editor from before a gate's ask was a need draws that ask as its card alone, and would otherwise draw it twice.
+test("needs.list leaves out what a gate asks on a card, unless the reader asks for those too", async () => {
+    const words = { doing: "running this", notYet: "It has not run yet", again: "Run it again.", declinedSo: "it did not run" };
+    const card = { kind: "permission", requestId: "", toolName: "Bash", title: "Run it?" } as const;
+    const onCard = { ...need({ kind: "asked", gate: "command", key: "k", source: "posture", standing: "any", words, card }), id: "need-2" };
+    const routes = createNeedsRoutes({
+        needs: unstubbed<Needs>("needs", { list: async () => [RELEASE, onCard] }),
+        grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
+        visible: () => true,
+        maintains: async () => false,
+    });
+    expect(await call(routes.list, {}, { context: as("owner@example.com", "owner") })).toEqual({ needs: [RELEASE] });
+    expect(await call(routes.list, { asks: true }, { context: as("owner@example.com", "owner") })).toEqual({ needs: [RELEASE, onCard] });
+});
+
 // Every turn presents the same agent token: the conversation an agent's shell names is believed only with its turn's
 // proof, and one naming none raises a need in the one live turn but takes back or reads none of its.
 describe("an agent's shell", () => {

@@ -4,7 +4,8 @@ import { REACH_CHECK, type ReachCheck, type ReachFixResult } from "@intentic/san
 import { Button, ConfirmDialog, CopyButton, DisclosureRow, type NoticeModel, Row, RowGroup, RowNote, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId, watch } from "vue";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import {
@@ -27,12 +28,12 @@ import RemoteServiceRow from "./RemoteServiceRow.vue";
 
 const { machine, ops, refetch } = defineProps<{ machine: MachineRow; ops: DeviceOps; refetch: () => void }>();
 const t = useT();
-const scope = useSandboxScope();
+const { activeSandboxId } = useSandbox();
 const { canShip } = useTier();
 const side = computed(() => reachSide(machine.environments));
 const device = computed(() => side.value?.device.hostId);
 const allowed = computed(() => canShip.value && side.value?.device.online === true && device.value !== undefined);
-const change = useOperation<ReachFixResult, NoticeModel, readonly string[]>(() => `devices/${scope.id.value}/${device.value ?? machine.key}/reach`);
+const change = useOperation<ReachFixResult, NoticeModel, readonly string[]>(() => `devices/${activeSandboxId.value}/${device.value ?? machine.key}/reach`);
 const serviceChange = useOperation(() => (side.value === undefined ? `` : serviceOperationKey(side.value)));
 const busy = computed(() => change.busy.value || serviceChange.busy.value || ops.working.value);
 const reading = computed(() => {
@@ -93,7 +94,7 @@ const runFix = (checks: readonly ReachCheck[], typed?: string): void => {
         quiet: true,
         task: async () => {
             try {
-                return await scope.rpc.remote.fixReach(
+                return await sandboxRpc.remote.fixReach(
                     typed === undefined ? { device: connection, checks: ids } : { device: connection, checks: ids, password: typed },
                 );
             } catch (error) {

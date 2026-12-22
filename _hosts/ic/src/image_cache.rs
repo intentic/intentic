@@ -11,9 +11,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use intentic_ic_client::{Event, SetupPhase};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::engine::fetch::say_prefetch;
 use crate::fetch;
 
 /// The image a sandbox runs when nothing names another: the same default `ic sandbox connect` uses.
@@ -679,11 +681,6 @@ fn fetch_locked(
 
 /* `ic image prefetch` */
 
-/// The marker the desktop app reads (`intentic-prefetch: {...}`), one JSON object per line.
-fn marker(state: &str, done: u64, total: u64) -> String {
-    serde_json::json!({ "state": state, "done": done, "total": total }).to_string()
-}
-
 /// Whether Docker Desktop (or a docker CLI) is installed here, engine running or not. On a device that has it, the image
 /// goes into Docker by Docker's own pull (now, when its engine answers: [`pull_ahead`]), and fetching 1.8 GB into a cache
 /// of our own beside it is waste.
@@ -762,10 +759,7 @@ pub fn discard(image: &str) {
 }
 
 pub fn prefetch(image: &str) -> crate::util::Result<()> {
-    let say = |state: &str, done: u64, total: u64| {
-        // allow(terminal-output): a column-0 marker the desktop app parses (prefetch.rs).
-        println!("intentic-prefetch: {}", marker(state, done, total))
-    };
+    let say = say_prefetch;
     let Some(reference) = Reference::parse(image) else {
         crate::util::bail!("{image} is not an image this can fetch ahead (it needs a registry and a tag); the setup will pull it instead.");
     };
@@ -864,7 +858,7 @@ impl Pulling {
 
     /// One line of docker's pull. A layer it names that the plan does not list counts nothing. Pure.
     pub fn observe(&mut self, line: &str) {
-        let Some((id, fraction)) = crate::ui::parse_layer(line) else {
+        let Some(Event::Layer { id, share, .. }) = Event::layer(line) else {
             return;
         };
         let short: String = id.chars().take(12).collect();
@@ -872,7 +866,7 @@ impl Pulling {
             return;
         }
         let at = self.done.entry(short).or_insert(0.0);
-        *at = at.max(fraction);
+        *at = at.max(share);
     }
 
     /// Bytes in, as far as the layers' states say. Pure.
@@ -903,11 +897,7 @@ pub fn observe_pull(line: &str) {
     pulling.observe(line);
     if told.elapsed() >= Duration::from_secs(2) {
         *told = Instant::now();
-        // allow(terminal-output): a column-0 marker the desktop app parses (onboarding.rs, prefetch.rs).
-        println!(
-            "intentic-prefetch: {}",
-            marker("fetching", pulling.bytes(), pulling.total)
-        );
+        say_prefetch("fetching", pulling.bytes(), pulling.total);
     }
 }
 
@@ -1022,7 +1012,7 @@ pub fn load_if_cached(image: &str, log: &crate::logfile::Log) -> Cached {
         return Cached::Nothing;
     }
     crate::util::step(
-        "pulling-image",
+        SetupPhase::PullingImage,
         &format!("using the sandbox image downloaded ahead of time ({image})..."),
     );
     match finish_and_load(&reference, &dir, image, log) {
@@ -1063,11 +1053,15 @@ fn finish_and_load(
                     return false;
                 }
                 if state.total > 0 {
-                    crate::ui::progress(&format!(
-                        "downloading the sandbox image: {} of {} MB",
-                        mb(state.done),
-                        mb(state.total)
-                    ));
+                    crate::ui::bytes(
+                        state.done,
+                        state.total,
+                        &format!(
+                            "downloading the sandbox image: {} of {} MB",
+                            mb(state.done),
+                            mb(state.total)
+                        ),
+                    );
                 }
                 true
             };
@@ -1091,12 +1085,16 @@ fn finish_and_load(
         if told.elapsed() >= Duration::from_secs(2) {
             told = Instant::now();
             let rate = done as f64 / started.elapsed().as_secs_f64().max(1.0);
-            crate::ui::progress(&format!(
-                "downloading the sandbox image: {} of {} MB ({:.1} MB/s)",
-                mb(done),
-                mb(total),
-                rate / (1024.0 * 1024.0)
-            ));
+            crate::ui::bytes(
+                done,
+                total,
+                &format!(
+                    "downloading the sandbox image: {} of {} MB ({:.1} MB/s)",
+                    mb(done),
+                    mb(total),
+                    rate / (1024.0 * 1024.0)
+                ),
+            );
         }
     })?;
     crate::ui::progress("loading the downloaded image into Docker…");
@@ -1504,15 +1502,6 @@ mod tests {
         let header = tar_header("index.json", 1234, false).unwrap();
         assert_eq!(&header[124..136], b"00000002322\0");
         assert_eq!(&header[257..263], b"ustar\0");
-    }
-
-    #[test]
-    fn the_prefetch_marker_is_one_json_object() {
-        let line = marker("fetching", 10, 20);
-        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(value["state"], "fetching");
-        assert_eq!(value["done"], 10);
-        assert_eq!(value["total"], 20);
     }
 
     /// What a registry answers at each `manifests/…` and `blobs/…`.

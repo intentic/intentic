@@ -14,11 +14,9 @@ export * from "./refs.js";
 export * from "./doors/request.js";
 export * from "./sealed.js";
 export * from "./verdict.js";
-// The strict log (intentic-network/2): the social tier no longer uses it; the parked ledger builds on it.
+// The strict log (intentic-network/2): what re-checks an item a node read from one, and the tree its version 1 log uses.
 export * from "./log-checkpoint.js";
 export * from "./log-entry.js";
 export * from "./log-refs.js";
-export * from "./log-state.js";
 export * from "./log-verify.js";
-export * from "./log-wire.js";
 export * from "./merkle.js";

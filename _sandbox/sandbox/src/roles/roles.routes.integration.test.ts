@@ -134,13 +134,13 @@ test("a role's prompt saved on its page is committed on its own, leaving nothing
 
     await client.roles.savePrompt({ id: "studio", prompt: "You write release notes." });
 
-    expect(git("log", "-1", "--format=%s")).toBe("Settings: role Studio prompt");
+    expect(git("log", "-1", "--format=%s")).toBe("Settings: role prompt");
     expect(git("status", "--porcelain")).toBe("");
 });
 
-// A skill an agent's land left in the kit folder, still waiting in Changes, is not the page's to commit: a prompt saved
-// over it stays uncommitted with it, for the owner to review.
-test("a role's prompt saved over a kit holding someone else's uncommitted change is left uncommitted", async () => {
+// A skill an agent's land left in the kit folder, still waiting in Changes, is not the page's to commit: the prompt is
+// committed without it.
+test("a role's prompt saved beside someone else's uncommitted change to the kit is committed without that change", async () => {
     const workspace = tempWorkspace([]);
     const git = (...args: string[]): string => execFileSync("git", args, { cwd: workspace.root, encoding: "utf8" }).trim();
     git("init", "-q");
@@ -153,12 +153,8 @@ test("a role's prompt saved over a kit holding someone else's uncommitted change
 
     await client.roles.savePrompt({ id: "studio", prompt: "You write release notes." });
 
-    expect(git("log", "-1", "--format=%s")).toBe("Initialize workspace");
-    expect(git("status", "--porcelain", "--untracked-files=all").split("\n").toSorted()).toEqual([
-        "?? .intentic/config/roles/studio/.claude-plugin/plugin.json",
-        "?? .intentic/config/roles/studio/PROMPT.md",
-        "?? .intentic/config/roles/studio/skills/notes/SKILL.md",
-    ]);
+    expect(git("log", "-1", "--format=%s")).toBe("Settings: role prompt");
+    expect(git("status", "--porcelain", "--untracked-files=all")).toBe("?? .intentic/config/roles/studio/skills/notes/SKILL.md");
 });
 
 // A card is saved whole from the copy the Roles page read (sandbox-contract schemas/revisions.ts), so a save names the

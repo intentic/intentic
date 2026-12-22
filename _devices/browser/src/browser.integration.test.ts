@@ -56,6 +56,20 @@ document.getElementById('prompt').addEventListener('click', function () { docume
 <script>setTimeout(function () { document.getElementById('spin').remove(); var p = document.createElement('p'); p.textContent = 'Report   READY'; document.body.appendChild(p); }, 400);</script>`,
     "/keys": `<!doctype html><title>Keys</title><form id="f"><input id="q" aria-label="Query"></form><p id="said">none</p>
 <script>document.getElementById('f').addEventListener('submit', function (e) { e.preventDefault(); document.getElementById('said').textContent = 'sent ' + document.getElementById('q').value; });</script>`,
+    // A field as React holds one (its own `value` on the element, and an input event that changes nothing it already saw
+    // ignored), a rich editor that takes typed text into its own and answers any other write to its DOM by drawing that
+    // again, a password field, and a menu whose command listens inside the item.
+    "/editors": `<!doctype html><title>Editors</title><input id="name" aria-label="Name"><input id="pw" type="password" aria-label="Password">
+<div id="rich" contenteditable="true" role="textbox" aria-label="Message"><p>old</p></div>
+<ul role="menu"><li role="menuitem" aria-label="Archive"><div id="inner">Archive</div></li></ul><p id="said">none</p>
+<script>var say = function (text) { document.getElementById('said').textContent = text; };
+var field = document.getElementById('name'), native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'), seen = '';
+Object.defineProperty(field, 'value', { configurable: true, get: function () { return native.get.call(this); }, set: function (v) { seen = String(v); native.set.call(this, v); } });
+field.addEventListener('input', function () { var now = native.get.call(field); if (now !== seen) { seen = now; say('state=' + now); } });
+var rich = document.getElementById('rich'), model = 'old', draw = function () { rich.innerHTML = '<p>' + model + '</p>'; };
+rich.addEventListener('input', function (e) { if (e.inputType === 'insertText') { model = rich.textContent; say('model=' + model); } else draw(); });
+new MutationObserver(function () { if (rich.textContent !== model) draw(); }).observe(rich, { childList: true, subtree: true, characterData: true });
+document.getElementById('inner').addEventListener('click', function () { say('archived'); });</script>`,
 }));
 
 describe.skipIf(!chromium.runs)(chromium.title("the CDP driver in a real Chromium"), () => {
@@ -211,6 +225,37 @@ describe.skipIf(!chromium.runs)(chromium.title("the CDP driver in a real Chromiu
         await web.settleAfterAction();
         expect(await said()).toBe("sent axB");
         await expect(web.press("Hyper+q")).rejects.toThrow('"Hyper+q" is not a key this browser knows how to press.');
+    });
+
+    test("a password never comes back in a page's snapshot", async () => {
+        await web.navigate(`${base}/editors`);
+        await web.fill("#pw", "hunter2");
+        expect(await web.evaluate("document.getElementById('pw').value", 5000)).toBe('"hunter2"');
+        const page = await web.snapshot();
+        expect(page.elements.find((element) => element.name === "Password")).toMatchObject({ role: "password" });
+        expect(JSON.stringify(page)).not.toContain("hunter2");
+    });
+
+    test("filling reaches what the page keeps: a framework's own state, and a rich editor's text", async () => {
+        await web.navigate(`${base}/editors`);
+        expect(await web.fill("#name", "Ada")).toBeUndefined();
+        expect(await said()).toBe("state=Ada");
+        await web.fill("#rich", "hello there");
+        expect(await said()).toBe("model=hello there");
+        await expect(web.fill("#said", "x")).rejects.toThrow("#said is a p, which cannot be typed into.");
+    });
+
+    test("filling with submit presses Enter in the field", async () => {
+        await web.navigate(`${base}/keys`);
+        await web.fill("#q", "quarterly", true);
+        await web.settleAfterAction();
+        expect(await said()).toBe("sent quarterly");
+    });
+
+    test("a click lands where a person's pointer would, so a menu listening inside its item hears it", async () => {
+        await web.navigate(`${base}/editors`);
+        await web.click("[role=menuitem]");
+        expect(await said()).toBe("archived");
     });
 
     test("a stale ref, a selector matching nothing and one matching several each say so in words", async () => {

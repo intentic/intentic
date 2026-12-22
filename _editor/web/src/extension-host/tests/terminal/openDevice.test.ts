@@ -2,15 +2,13 @@ import "@intentic/testing/dom";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import type { RemoteStatus } from "@intentic/sandbox-contract/schemas/remote-access";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { ref } from "vue";
-import { activeSandboxScope, SANDBOX_SCOPE } from "../../../client/sandbox/scope/useSandboxScope";
-import { remoteApiOf } from "../../../models/sandbox/devices/remote/remoteApi";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import * as actualSandboxRpc from "../../../client/sandbox/sandboxRpc";
 import { closeDeviceTerminal, deviceTabName, heldDeviceTerminal, forgetDeviceTerminal } from "../../../models/terminal/deviceTerminals";
 import { clearTerminalRequest, useTerminalPanel } from "../../../models/terminal/useTerminalPanel";
-import { inSetup, provided } from "../../../testing/inSetup";
+import { inSetup } from "../../../testing/inSetup";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { installNavigation } from "../../../workbench/navigation/navigation";
-import { createExtensionApi, deactivateAllExtensions } from "../../apiImpl";
 
 // Keep the real host, remote actions and terminal panel. Only the sandbox stands in.
 installNavigation(createRouter({ history: createMemoryHistory(), routes: [] }));
@@ -26,7 +24,11 @@ const previous: RemoteStatus = {
     terminals: [],
 };
 const status = jest.fn(async (): Promise<RemoteStatus> => ({ ...previous, acceptsContainer: true }));
-const scope = { ...activeSandboxScope, id: ref(`a1b2c3d4e5f6`), rpc: fakeSandboxRpc({ remote: { openTerminal, closeTerminal, status } }) };
+const realSandboxRpc = { ...actualSandboxRpc };
+// allow(editor-module-mock): the device terminals' doors are the plain ones to the sandbox on screen; only its daemon stands in.
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ remote: { openTerminal, closeTerminal, status } }) }));
+const { remoteApi } = await import("../../../models/sandbox/devices/remote/remoteApi");
+const { createExtensionApi, deactivateAllExtensions } = await import("../../apiImpl");
 const manifest = ExtensionManifestSchema.parse({
     publisher: `acme`,
     name: `stacks`,
@@ -34,18 +36,15 @@ const manifest = ExtensionManifestSchema.parse({
     engines: { intentic: `^2.80.0` },
     entry: `dist/extension.js`,
 });
-const { result: { api }, stop } = inSetup(
-    () => createExtensionApi(
-        { id: `acme.stacks`, manifest, commit: `test`, source: `builtin`, enabled: true },
-        { repos: () => [], capabilities: () => [] },
-    ),
-    { provides: [provided(SANDBOX_SCOPE, scope)] },
-);
+const { result: { api }, stop } = inSetup(() => createExtensionApi(
+    { id: `acme.stacks`, manifest, commit: `test`, source: `builtin`, enabled: true },
+    { repos: () => [], capabilities: () => [] },
+));
 const name = deviceTabName(`rog`, session);
 const panel = useTerminalPanel();
 
 beforeEach(() => {
-    scope.id.value = `a1b2c3d4e5f6`;
+    activeSandboxId.value = `a1b2c3d4e5f6`;
     openTerminal.mockClear();
     status.mockClear();
 });
@@ -66,7 +65,7 @@ it(`opens a container on the card's native connection, focuses its tab and close
     expect(panel.shown.value).toBe(true);
     expect(panel.requested.value).toEqual({ name, title: `web-1` });
     expect(heldDeviceTerminal(name)).toMatchObject({ device: `rog`, environment: `native`, session, title: `web-1` });
-    await closeDeviceTerminal(name, remoteApiOf(scope));
+    await closeDeviceTerminal(name, remoteApi);
     expect(closeTerminal).toHaveBeenCalledWith({ device: `rog`, session });
     expect(heldDeviceTerminal(name)).toBeUndefined();
 });
@@ -96,7 +95,7 @@ it(`never sends the open to a sandbox that would ignore the container or to a di
 
 it(`never uses one sandbox's support for containers to open a terminal on another`, async () => {
     status.mockImplementationOnce(async () => {
-        scope.id.value = `b2c3d4e5f6a1`;
+        activeSandboxId.value = `b2c3d4e5f6a1`;
         return { ...previous, acceptsContainer: true };
     });
     await expect(api.terminal.openDevice({ device: `rog`, container: `web` })).rejects.toThrow(`The sandbox changed`);

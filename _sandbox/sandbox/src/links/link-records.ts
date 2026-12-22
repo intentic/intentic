@@ -9,6 +9,7 @@ import { runDiagnosticsQuery } from "../logs/diagnostics-queries.js";
 import type { ResolvedLink } from "./inbound-links.js";
 import { presentedLink } from "./link-door.js";
 
+// compat(daemon<1.437.0): the link doors; what they answer (`fleetReadAs`, `recordsDiagnostics`, `sandboxReader`) serves contacts' calls too.
 // A LINK'S RECORDS DOORS, the taking side: another of the owner's sandboxes reading this one's conversations, logs and
 // diagnostics without starting a turn, for looking into a problem from there. Only while the link's terms share records
 // (schemas/links.ts `records`), which its owner turns on here; every answer is one this sandbox already gives its own

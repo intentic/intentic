@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { AppEnv } from "../app-env.js";
 import type { InboundLinks, ResolvedLink } from "./inbound-links.js";
 
+// compat(daemon<1.437.0): the whole file; a contact is known by its key.
 // The one check every link door makes first (links.routes.ts, link-records.ts): the token the request presents, as the
 // link it was minted for.
 

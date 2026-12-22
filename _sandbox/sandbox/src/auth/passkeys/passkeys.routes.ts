@@ -1,25 +1,21 @@
 import { noteAudit } from "../../audit/audit-http.js";
 import { holdsRight, peopleChangeRefusal } from "@intentic/sandbox-contract/schemas/members";
-import {
-    PasskeyAssertRequestSchema,
-    PasskeyPolicySchema,
-    PasskeyRecoverRequestSchema,
-    PasskeyRegisterRequestSchema,
-    type PasskeysList,
-} from "@intentic/sandbox-contract/schemas/system";
+import { passkeysContract } from "@intentic/sandbox-contract/contracts/passkeys.contract";
+import { PasskeyAssertRequestSchema, PasskeyRecoverRequestSchema } from "@intentic/sandbox-contract/schemas/system";
+import { implement, ORPCError } from "@orpc/server";
 import type { Context } from "hono";
 import type { z } from "zod";
-import type { AppEnv } from "../../app-env.js";
+import type { AppEnv, OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { bearerFrom, type Caller, ForbiddenError, OWNER_UNREADABLE, OwnerUnreadableError, type Proof } from "../auth.js";
 import { listenerOf } from "../proofs/listener.js";
-import { ownershipDenied } from "../owner-gates.js";
+import { ensureOwner } from "../owner-gates.js";
 import { mintRecoveryCodes, PasskeyError, type StoredCredential, summaryOf } from "./passkey-store.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 
 // The sandbox as WebAuthn relying party: each member's own passkeys, the two anonymous doors a passkey signs in
 // through, the owner's require-a-passkey switch, and the recovery codes that keep that switch from locking the owner
-// out. Plain routes before the oRPC catch-all, like the roster beside them.
+// out. The anonymous doors are plain routes: each mints the bearer it could not have been asked for.
 
 export type PasskeyRoutesDeps = Pick<Services, "auth" | "passkeys" | "passkeyCeremonies" | "ownerEmail" | "members" | "wsTickets" | "mediaTickets">;
 
@@ -76,181 +72,97 @@ const visiblePasskeys = async (services: PasskeyRoutesDeps, caller: Caller, all:
     return all.filter((credential) => sameEmail(credential.email, caller.email) || (others && (owner === undefined || !sameEmail(credential.email, owner))));
 };
 
-const createPasskeyRoutes = (services: PasskeyRoutesDeps) => {
-    // Whether removing `credential` would leave the owner with none while the policy still demands one.
-    const ownersLast = async (credential: StoredCredential): Promise<boolean> => {
-        const owner = await services.ownerEmail();
-        if (owner === undefined || !sameEmail(credential.email, owner) || !(await services.passkeys.required())) {
-            return false;
-        }
-        return (await services.passkeys.list()).filter((entry) => sameEmail(entry.email, owner)).length <= 1;
-    };
-    const unspentRecovery = async (): Promise<number> => (await services.passkeys.recovery()).filter((code) => code.usedAt === undefined).length;
+const unspentRecovery = async (services: PasskeyRoutesDeps): Promise<number> =>
+    (await services.passkeys.recovery()).filter((code) => code.usedAt === undefined).length;
 
+// Whether removing `credential` would leave the owner with none while the policy still demands one.
+const ownersLast = async (services: PasskeyRoutesDeps, credential: StoredCredential): Promise<boolean> => {
+    const owner = await services.ownerEmail();
+    if (owner === undefined || !sameEmail(credential.email, owner) || !(await services.passkeys.required())) {
+        return false;
+    }
+    return (await services.passkeys.list()).filter((entry) => sameEmail(entry.email, owner)).length <= 1;
+};
+
+// The signed-in person a passkey route is for; `missing` is what a daemon with no sign-in, or a caller it cannot name, is told.
+const signedIn = (services: PasskeyRoutesDeps, { identity }: OrpcContext, missing: string) => {
+    if (services.auth === undefined || identity === undefined) {
+        throw new ORPCError("NOT_FOUND", { message: missing });
+    }
+    return { auth: services.auth, identity };
+};
+
+// A ceremony's refusal, answered as `refused` answers it from a plain route.
+const orCeremonyRefusal = async <T>(ceremony: () => Promise<T>): Promise<T> => {
+    try {
+        return await ceremony();
+    } catch (error) {
+        throw error instanceof PasskeyError ? new ORPCError("PASSKEY_REFUSED", { status: error.status, message: error.message }) : error;
+    }
+};
+
+export const createPasskeysRoutes = (services: PasskeyRoutesDeps) => {
+    const i = implement(passkeysContract).$context<OrpcContext>();
     return {
-        /** GET /system/passkeys */
-        list: async (c: Context<AppEnv>): Promise<Response> => {
-            const identity = c.get("identity");
-            if (services.auth === undefined || identity === undefined) {
-                return c.json({ error: "no verified identity to list passkeys for" }, 404);
-            }
-            const all = await services.passkeys.list();
-            const visible = await visiblePasskeys(services, identity, all);
+        list: i.list.handler(async ({ context }) => {
+            const { identity } = signedIn(services, context, "no verified identity to list passkeys for");
+            const visible = await visiblePasskeys(services, identity, await services.passkeys.list());
             const required = await services.passkeys.required();
-            const list: PasskeysList = {
+            return {
                 passkeys: visible.map(summaryOf),
                 required,
-                ...(identity.tier === "owner" && required ? { recovery: { remaining: await unspentRecovery() } } : {}),
+                ...(identity.tier === "owner" && required ? { recovery: { remaining: await unspentRecovery(services) } } : {}),
             };
-            return c.json(list);
-        },
-        /** POST /system/passkeys/register/options */
-        registerOptions: async (c: Context<AppEnv>): Promise<Response> => {
-            const identity = c.get("identity");
-            if (services.auth === undefined || identity === undefined) {
-                return c.json({ error: "no verified identity to register a passkey for" }, 404);
-            }
-            try {
-                return c.json(await services.passkeyCeremonies.registrationOptions({ identity, origin: c.req.header("origin") }));
-            } catch (error) {
-                return refused(c, error);
-            }
-        },
-        /** POST /system/passkeys/register */
-        register: async (c: Context<AppEnv>): Promise<Response> => {
-            const identity = c.get("identity");
-            if (services.auth === undefined || identity === undefined) {
-                return c.json({ error: "no verified identity to register a passkey for" }, 404);
-            }
-            const request = await bodyOf(c, PasskeyRegisterRequestSchema);
-            if (request === undefined) {
-                return c.json({ error: "a WebAuthn registration response is required" }, 400);
-            }
-            let credential: StoredCredential;
-            try {
-                credential = await services.passkeyCeremonies.register({ identity, origin: c.req.header("origin"), response: request.response, label: request.label });
-            } catch (error) {
-                return refused(c, error);
-            }
+        }),
+        registerOptions: i.registerOptions.handler(({ context }) => {
+            const { identity } = signedIn(services, context, "no verified identity to register a passkey for");
+            return orCeremonyRefusal(() => services.passkeyCeremonies.registrationOptions({ identity, origin: context.headers.get("origin") ?? undefined }));
+        }),
+        register: i.register.handler(async ({ input, context }) => {
+            const { auth, identity } = signedIn(services, context, "no verified identity to register a passkey for");
+            const credential = await orCeremonyRefusal(() =>
+                services.passkeyCeremonies.register({ identity, origin: context.headers.get("origin") ?? undefined, response: input.response, label: input.label }),
+            );
             if (identity.methods.includes("passkey")) {
-                return c.json({ passkey: summaryOf(credential) });
+                return { passkey: summaryOf(credential) };
             }
             // The ceremony just proved possession under user verification: the session that asked is upgraded on the
             // spot, so the browser holds a passkey-proven credential without a second ceremony.
             const proof: Proof = { ...identity, methods: [...identity.methods, "passkey"], credentialId: credential.id };
-            return c.json({ passkey: summaryOf(credential), session: sessionOf(await services.auth.mintSession(proof), identity.email) });
-        },
-        /** DELETE /system/passkeys/:id */
-        remove: async (c: Context<AppEnv, "/system/passkeys/:id">): Promise<Response> => {
-            const identity = c.get("identity");
-            if (services.auth === undefined || identity === undefined) {
-                return c.json({ error: "no verified identity" }, 404);
-            }
-            const credential = await services.passkeys.find(c.req.param("id"));
+            return { passkey: summaryOf(credential), session: sessionOf(await auth.mintSession(proof), identity.email) };
+        }),
+        remove: i.remove.handler(async ({ input, context }) => {
+            const { auth, identity } = signedIn(services, context, "no verified identity");
+            const credential = await services.passkeys.find(input.id);
             if (credential === undefined) {
-                return c.json({ error: "no such passkey" }, 404);
+                throw new ORPCError("NOT_FOUND", { message: "no such passkey" });
             }
             const other = sameEmail(credential.email, identity.email) ? undefined : await otherPasskeyRefusal(services, identity, credential.email);
             if (other !== undefined) {
-                return c.json({ error: other }, 403);
+                throw new ORPCError("FORBIDDEN", { message: other });
             }
-            if (await ownersLast(credential)) {
-                return c.json({ error: "this is your last passkey; stop requiring a passkey before removing it" }, 409);
+            if (await ownersLast(services, credential)) {
+                throw new ORPCError("CONFLICT", { message: "this is your last passkey; stop requiring a passkey before removing it" });
             }
             await services.passkeys.remove(credential.id);
             // Sessions from this passkey are refused per request from here on; the transports already open under them
             // are closed so a lost device's live streams end now, not at their next request.
-            services.auth.connections.revoke(credential.email);
+            auth.connections.revoke(credential.email);
             services.wsTickets.revoke(credential.email);
             services.mediaTickets.revoke(credential.email);
-            return c.json({ ok: true });
-        },
-        /** POST /system/passkeys/assert/options, anonymous */
-        assertOptions: async (c: Context<AppEnv>): Promise<Response> => {
-            if (services.auth === undefined) {
-                return c.json({ error: "this daemon has no sign-in" }, 404);
-            }
-            try {
-                return c.json(await services.passkeyCeremonies.authenticationOptions(c.req.header("origin")));
-            } catch (error) {
-                return refused(c, error);
-            }
-        },
-        /** POST /system/passkeys/assert, anonymous: a passkey assertion becomes a session */
-        assert: async (c: Context<AppEnv>): Promise<Response> => {
-            if (services.auth === undefined) {
-                return c.json({ error: "this daemon has no sign-in" }, 404);
-            }
-            const request = await bodyOf(c, PasskeyAssertRequestSchema);
-            if (request === undefined) {
-                return c.json({ error: "a WebAuthn authentication response is required" }, 400);
-            }
-            let credential: StoredCredential;
-            try {
-                credential = await services.passkeyCeremonies.authenticate({ origin: c.req.header("origin"), response: request.response });
-            } catch (error) {
-                return refused(c, error);
-            }
-            const proof: Proof = {
-                email: credential.email,
-                ...(credential.name !== undefined ? { name: credential.name } : {}),
-                ...(credential.picture !== undefined ? { picture: credential.picture } : {}),
-                methods: ["passkey"],
-                credentialId: credential.id,
-            };
-            // Named before the roster is asked, so a passkey refused for its holder is recorded against them too.
-            noteAudit({ actor: { kind: "member", email: credential.email.toLowerCase(), role: "unverified" }, details: { method: "passkey" } });
-            try {
-                const caller = await services.auth.authorizeProven(proof);
-                noteAudit({ actor: { kind: "member", email: caller.email.toLowerCase(), role: caller.tier } });
-                return c.json(sessionOf(await services.auth.mintSession(caller), caller.email));
-            } catch (error) {
-                return denied(c, error);
-            }
-        },
-        /** POST /system/session/recover: the owner's Google proof plus one recovery code becomes a session */
-        recover: async (c: Context<AppEnv>): Promise<Response> => {
-            if (services.auth === undefined) {
-                return c.json({ error: "this daemon has no sign-in" }, 404);
-            }
-            const request = await bodyOf(c, PasskeyRecoverRequestSchema);
-            if (request === undefined) {
-                return c.json({ error: "a recovery code is required" }, 400);
-            }
-            try {
-                const caller = await services.auth.authorizeRecovery(bearerFrom(c.req.header("authorization")), listenerOf((name) => c.req.header(name)));
-                noteAudit({ actor: { kind: "member", email: caller.email.toLowerCase(), role: caller.tier }, details: { method: "recovery" } });
-                if (!(await services.passkeyCeremonies.spendRecoveryCode(request.code))) {
-                    return c.json({ error: "that recovery code is not one of yours, or was already used" }, 403);
-                }
-                const proof: Proof = { ...caller, methods: [...caller.methods, "recovery"] };
-                return c.json({ ...sessionOf(await services.auth.mintSession(proof), caller.email), remaining: await unspentRecovery() });
-            } catch (error) {
-                if (error instanceof PasskeyError) {
-                    return refused(c, error);
-                }
-                return denied(c, error);
-            }
-        },
-        /** POST /system/passkeys/policy, owner */
-        setPolicy: async (c: Context<AppEnv>): Promise<Response> => {
-            const gate = await ownershipDenied(services, c);
-            if (gate !== undefined) {
-                return gate;
-            }
-            const request = await bodyOf(c, PasskeyPolicySchema);
-            if (request === undefined) {
-                return c.json({ error: "required must be true or false" }, 400);
-            }
-            if (!request.required) {
+            return { ok: true as const };
+        }),
+        setPolicy: i.setPolicy.handler(async ({ input, context }) => {
+            await ensureOwner(services, context.headers);
+            if (!input.required) {
                 await services.passkeys.setRequired(false);
                 await services.passkeys.setRecovery([]);
-                return c.json({ required: false });
+                return { required: false };
             }
             // The one guard against locking the owner out on the spot: the switch needs something to open the door.
             const owner = await services.ownerEmail();
             if (owner === undefined || !(await services.passkeys.list()).some((credential) => sameEmail(credential.email, owner))) {
-                return c.json({ error: "add a passkey of your own before requiring one" }, 409);
+                throw new ORPCError("CONFLICT", { message: "add a passkey of your own before requiring one" });
             }
             const { codes, hashes } = mintRecoveryCodes();
             await services.passkeys.setRequired(true);
@@ -260,36 +172,87 @@ const createPasskeyRoutes = (services: PasskeyRoutesDeps) => {
             services.auth?.connections.revoke();
             services.wsTickets.revoke();
             services.mediaTickets.revoke();
-            return c.json({ required: true, codes });
-        },
-        /** POST /system/passkeys/recovery, owner: a fresh set of codes, the old ones forgotten */
-        regenerateRecovery: async (c: Context<AppEnv>): Promise<Response> => {
-            const gate = await ownershipDenied(services, c);
-            if (gate !== undefined) {
-                return gate;
-            }
+            return { required: true, codes: [...codes] };
+        }),
+        // A fresh set of codes, the old ones forgotten.
+        mintRecovery: i.mintRecovery.handler(async ({ context }) => {
+            await ensureOwner(services, context.headers);
             if (!(await services.passkeys.required())) {
-                return c.json({ error: "recovery codes exist only while a passkey is required" }, 409);
+                throw new ORPCError("CONFLICT", { message: "recovery codes exist only while a passkey is required" });
             }
             const { codes, hashes } = mintRecoveryCodes();
             await services.passkeys.setRecovery(hashes);
-            return c.json({ codes });
-        },
+            return { codes: [...codes] };
+        }),
     };
 };
 
-// Passkeys: each member's own, the anonymous sign-in doors, the owner's require switch and its recovery codes.
-export const passkeyRawRoutes = defineRawRoutes((services: PasskeyRoutesDeps) => {
-    const passkeys = createPasskeyRoutes(services);
-    return {
-        "GET /system/passkeys": passkeys.list,
-        "POST /system/passkeys/register/options": passkeys.registerOptions,
-        "POST /system/passkeys/register": passkeys.register,
-        "POST /system/passkeys/assert/options": passkeys.assertOptions,
-        "POST /system/passkeys/assert": passkeys.assert,
-        "POST /system/passkeys/policy": passkeys.setPolicy,
-        "POST /system/passkeys/recovery": passkeys.regenerateRecovery,
-        "DELETE /system/passkeys/{id}": passkeys.remove,
-        "POST /system/session/recover": passkeys.recover,
-    };
-});
+// The anonymous doors: signing in with a passkey, and the owner's way back in with a recovery code.
+export const passkeyRawRoutes = defineRawRoutes((services: PasskeyRoutesDeps) => ({
+    "POST /system/passkeys/assert/options": async (c: Context<AppEnv>) => {
+        if (services.auth === undefined) {
+            return c.json({ error: "this daemon has no sign-in" }, 404);
+        }
+        try {
+            return c.json(await services.passkeyCeremonies.authenticationOptions(c.req.header("origin")));
+        } catch (error) {
+            return refused(c, error);
+        }
+    },
+    // A passkey assertion becomes a session.
+    "POST /system/passkeys/assert": async (c: Context<AppEnv>) => {
+        if (services.auth === undefined) {
+            return c.json({ error: "this daemon has no sign-in" }, 404);
+        }
+        const request = await bodyOf(c, PasskeyAssertRequestSchema);
+        if (request === undefined) {
+            return c.json({ error: "a WebAuthn authentication response is required" }, 400);
+        }
+        let credential: StoredCredential;
+        try {
+            credential = await services.passkeyCeremonies.authenticate({ origin: c.req.header("origin"), response: request.response });
+        } catch (error) {
+            return refused(c, error);
+        }
+        const proof: Proof = {
+            email: credential.email,
+            ...(credential.name !== undefined ? { name: credential.name } : {}),
+            ...(credential.picture !== undefined ? { picture: credential.picture } : {}),
+            methods: ["passkey"],
+            credentialId: credential.id,
+        };
+        // Named before the roster is asked, so a passkey refused for its holder is recorded against them too.
+        noteAudit({ actor: { kind: "member", email: credential.email.toLowerCase(), role: "unverified" }, details: { method: "passkey" } });
+        try {
+            const caller = await services.auth.authorizeProven(proof);
+            noteAudit({ actor: { kind: "member", email: caller.email.toLowerCase(), role: caller.tier } });
+            return c.json(sessionOf(await services.auth.mintSession(caller), caller.email));
+        } catch (error) {
+            return denied(c, error);
+        }
+    },
+    // The owner's Google proof plus one recovery code becomes a session.
+    "POST /system/session/recover": async (c: Context<AppEnv>) => {
+        if (services.auth === undefined) {
+            return c.json({ error: "this daemon has no sign-in" }, 404);
+        }
+        const request = await bodyOf(c, PasskeyRecoverRequestSchema);
+        if (request === undefined) {
+            return c.json({ error: "a recovery code is required" }, 400);
+        }
+        try {
+            const caller = await services.auth.authorizeRecovery(bearerFrom(c.req.header("authorization")), listenerOf((name) => c.req.header(name)));
+            noteAudit({ actor: { kind: "member", email: caller.email.toLowerCase(), role: caller.tier }, details: { method: "recovery" } });
+            if (!(await services.passkeyCeremonies.spendRecoveryCode(request.code))) {
+                return c.json({ error: "that recovery code is not one of yours, or was already used" }, 403);
+            }
+            const proof: Proof = { ...caller, methods: [...caller.methods, "recovery"] };
+            return c.json({ ...sessionOf(await services.auth.mintSession(proof), caller.email), remaining: await unspentRecovery(services) });
+        } catch (error) {
+            if (error instanceof PasskeyError) {
+                return refused(c, error);
+            }
+            return denied(c, error);
+        }
+    },
+}));

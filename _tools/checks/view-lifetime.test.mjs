@@ -5,13 +5,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contractMethods } from "./lib/contract-methods.mjs";
 import { CHECK, viewLifetimeSites } from "./lib/lifetime-writes.mjs";
-import { installedModule, packages, root } from "./lib/repo.mjs";
+import { parsers } from "./lib/parsers.mjs";
+import { root } from "./lib/repo.mjs";
+import { workingTree } from "./lib/tree.mjs";
 import { CHECKS } from "./manifest.mjs";
+import { rules } from "./view-lifetime.mjs";
 
-const vueHost = packages.find(({ pkg }) => pkg.dependencies?.vue !== undefined || pkg.devDependencies?.vue !== undefined);
-const sfc = vueHost === undefined ? undefined : installedModule(vueHost.dir, `vue/compiler-sfc`);
-const ts = vueHost === undefined ? undefined : installedModule(vueHost.dir, `typescript`);
-const skip = sfc === undefined || ts === undefined ? `vue/compiler-sfc and typescript need node_modules` : false;
+const skip = parsers() === undefined ? `vue/compiler-sfc and typescript need node_modules` : false;
 
 // A contract as small as the cases need: one read and one write per group.
 const METHODS = new Map([
@@ -22,7 +22,7 @@ const METHODS = new Map([
 ]);
 
 const component = (...script) => [`<script setup lang="ts">`, ...script, `</script>`, `<template><div /></template>`].join(`\n`);
-const sitesOf = (text, path = `Probe.vue`) => viewLifetimeSites({ ts, sfc }, text, path, METHODS);
+const sitesOf = (text, path = `Probe.vue`) => viewLifetimeSites(parsers(), text, path, METHODS);
 // Each site as `line hazard`, the lines counted in the whole file (the `<script setup>` tag is line 1).
 const found = (text, path) => sitesOf(text, path).map(({ line, hazard }) => `${line} ${hazard}`);
 
@@ -275,7 +275,7 @@ test("a component with no <script setup> has nothing of its own to read", { skip
 });
 
 test("the contract is read off its source: a GET procedure reads, every other method writes, groups and spreads included", { skip }, () => {
-    const methods = contractMethods(ts, root);
+    const methods = contractMethods(parsers().ts, workingTree(root));
     assert.equal(methods.get(`agents.list`), `GET`);
     assert.equal(methods.get(`git.push`), `POST`);
     assert.equal(methods.get(`git.pushState`), `GET`);
@@ -285,12 +285,10 @@ test("the contract is read off its source: a GET procedure reads, every other me
     assert.ok([...methods.values()].filter((method) => method !== `GET`).length > 100);
 });
 
-test("the check is listed: it needs the install, reads files on their own and holds a baseline", () => {
-    const entry = CHECKS.find(({ id }) => id === `view-lifetime`);
-    assert.equal(entry?.needs, `node_modules`);
-    assert.equal(entry?.scoped, true);
-    assert.equal(entry?.ratchet, true);
-    assert.equal(entry?.applies.test(`_editor/web/src/features/chat/panel/ChatContinueStrip.vue`), true);
-    assert.equal(entry?.applies.test(`_extensions/passwords/src/app/PasswordDetail.vue`), true);
-    assert.equal(entry?.applies.test(`_editor/web/src/models/changes/useChanges.ts`), false);
+test("the check is listed as one that needs the install, and reads the views and what they set up", () => {
+    assert.equal(CHECKS.find(({ id }) => id === CHECK)?.needs, `node_modules`);
+    const [{ subjects }] = rules;
+    assert.equal(subjects(`_editor/web/src/features/chat/panel/ChatContinueStrip.vue`), true);
+    assert.equal(subjects(`_extensions/passwords/src/app/PasswordDetail.vue`), true);
+    assert.equal(subjects(`_editor/web/src/models/changes/useChanges.ts`), false);
 });

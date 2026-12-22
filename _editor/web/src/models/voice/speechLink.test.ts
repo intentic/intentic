@@ -441,10 +441,8 @@ describe(`on a daemon without the stream`, () => {
         const { said, events } = recorder();
         const link = openSpeechLink(`en`, events, {
             socketUrl: async () => undefined,
-            raw: asRaw(async (key: string) => {
-                if (key === `GET /speech/status`) {
-                    return READY;
-                }
+            status: async () => READY,
+            raw: asRaw(async () => {
                 posting.resolve();
                 return await transcript.promise;
             }),
@@ -466,9 +464,6 @@ describe(`on a daemon without the stream`, () => {
         ];
         const posted: number[] = [];
         const raw = jest.fn(async (key: string, call?: { readonly query?: { readonly lang?: string }; readonly input?: unknown }): Promise<unknown> => {
-            if (key === `GET /speech/status` && call?.query?.lang === `pl`) {
-                return statuses.shift() ?? READY;
-            }
             if (key === `POST /speech/transcribe` && call?.query?.lang === `pl`) {
                 const wav = call.input as ArrayBuffer;
                 posted.push((wav.byteLength - 44) / 2);
@@ -486,6 +481,7 @@ describe(`on a daemon without the stream`, () => {
                 queueMicrotask(() => socket.refuse());
                 return asSocket(socket);
             },
+            status: async ({ lang }) => (lang === `pl` ? (statuses.shift() ?? READY) : Promise.reject(new Error(`unexpected locale ${lang}`))),
             raw: asRaw(raw),
             pollMs: 5,
         });
@@ -509,10 +505,7 @@ describe(`on a daemon without the stream`, () => {
 
     it(`keeps a phrase the daemon says is early (409) and posts it once the model is back`, async () => {
         let transcribes = 0;
-        const raw = jest.fn(async (key: string): Promise<unknown> => {
-            if (key === `GET /speech/status`) {
-                return READY;
-            }
+        const raw = jest.fn(async (): Promise<unknown> => {
             transcribes += 1;
             if (transcribes === 1) {
                 throw new SandboxHttpError(409, `Conflict`);
@@ -520,7 +513,7 @@ describe(`on a daemon without the stream`, () => {
             return { text: `kept` };
         });
         const { said, events } = recorder();
-        const link = openSpeechLink(`en`, events, { raw: asRaw(raw), pollMs: 5 });
+        const link = openSpeechLink(`en`, events, { status: async () => READY, raw: asRaw(raw), pollMs: 5 });
         link.begin(0, samples(10));
         link.end(0, samples(10));
         await waitFor(() => expect(said).toContainEqual([`final`, 0, `kept`]));
@@ -530,11 +523,11 @@ describe(`on a daemon without the stream`, () => {
 
     it(`reads a daemon without speech routes as unavailable, and one without a runtime as unprovisioned`, async () => {
         const missing = recorder();
-        openSpeechLink(`en`, missing.events, { raw: asRaw(() => Promise.reject(new SandboxHttpError(404, `Not Found`))) });
+        openSpeechLink(`en`, missing.events, { status: () => Promise.reject(new SandboxHttpError(404, `Not Found`)) });
         await waitFor(() => expect(missing.said).toContainEqual([`failed`, undefined, `unavailable`]));
 
         const bare = recorder();
-        openSpeechLink(`en`, bare.events, { raw: asRaw(async () => ({ provisioned: false, model: `absent` })) });
+        openSpeechLink(`en`, bare.events, { status: async () => ({ provisioned: false, model: `absent` }) });
         await waitFor(() => expect(bare.said).toContainEqual([`failed`, undefined, `unprovisioned`]));
     });
 });

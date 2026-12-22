@@ -212,11 +212,20 @@ Questions go to the controlling terminal (`/dev/tty`, or `CONIN$` on Windows), n
 
 A question nobody can answer is a stop, not a cancel. The run exits `1` with `problem: nobody is at this terminal to answer` and a `fix:` naming the flag that answers it (`--yes`, or `--confirm <name>`).
 
+## Events, for a program
+
+`INTENTIC_EVENTS=1` in `ic`'s environment asks it for events: every line it would have printed comes as one JSON object on a line of its own, on the stream the line would have gone to. `event` names the kind, `text` is exactly the plain line, and the rest is what the line says: `step` (with its `weight` in the plan's seconds, when this run knows it better), `stage` (an update's `download`, `check` or `swap`), `note`, `bytes` (`done` of `total`), `layer`, `requirement`, `requirementState`, `prefetch`, `move`, `prepared`, `unfinished`, `stop` (`headline`, `problem`, `fix`, and `items` for a list) and `result`. Anything `ic` passes through (docker's build output, a table) stays the line it is.
+
+- The types are Rust's, in [`_hosts/ic/ic-client`](../../_hosts/ic/ic-client), which the desktop app reads them with. That crate's tests write the TypeScript in `_shared/sandbox-run/src/generated`.
+- `ic features --json` names `events`. Asking does not depend on it: an older `ic` ignores the variable and prints its plain lines.
+- `ic` takes the variable out of its own environment, so nothing it starts is asked for events. The install scripts and `intentic-machine` print plain lines only.
+- A reader takes a plain line through the one reader its language has: `Line::read` and `StopReader` in Rust, `eventOf` in `@intentic/sandbox-run/ic-events` in TypeScript. `deviceUpdateStages.ts` adds the update sentences of an `ic` from before events.
+
 ## The plain marker stream
 
-Line by line, for a reader with no screen:
+What the same events are as text, line by line, for a reader with no screen:
 
-- `intentic: [<phase>] <sentence>` on stdout is a step. The desktop app moves its checklist cursor on these, and the phase ids are pinned by `_shared/sandbox-run/src/setup-progress.fixture.json`.
+- `intentic: [<phase>] <sentence>` on stdout is a step. The phase ids are `SetupPhase` in `_hosts/ic/ic-client/src/plan.rs`, which `ic`, the desktop app and (generated) the editor share.
   One more is outside the setup plan: `recreate.sh` and `recreate.ps1` print `[running-ic]` as they hand over to `ic`
   (never in front of `list` or `--json` output), so the desktop app's `desktop_recreate_finished` names `running-ic`
   as its `failedStep` when `ic` itself failed, and `fetching-ic` only when the download did (2026-11-20). Its `reason`
@@ -226,13 +235,13 @@ Line by line, for a reader with no screen:
 - `intentic-prefetch: {"state","done","total"}` comes from `ic image prefetch`, about every two seconds: `state` is `fetching`, `ready`, `elsewhere` (another prefetch holds the cache), `skipped` (Docker Desktop is installed and nothing was half-fetched, so Docker pulls it) or `failed`; `done` and `total` are bytes.
 - `intentic-move:`, `intentic-fix:` and `intentic-prepare-summary:` carry one JSON object each, for the desktop app and the machine agent.
 - `ic uninstall` prints no markers: the Windows uninstaller reads its inventory from `--dry-run --ini <path>` and shows the run's human lines as they come. (2026-10-21: the `intentic-uninstall: {json}` lines and `--dry-run --json` went with the desktop app's own Uninstall dialog.)
-- Docker's pull and build lines pass through verbatim; the desktop app reads layer states from them.
+- Docker's pull and build lines pass through verbatim; as an event, a pull's layer line is a `layer`.
 - Warnings go to stderr with the `intentic: ` prefix. A stopped run ends with `error: <message>` on stderr; the desktop app shows the text after `error: ` to the person.
 
 A few plain sentences are read by name and must not change without their reader:
 
 - `ic sandbox list` prints `removed   <slug> (<n> day(s) left)`.
-- `ic sandbox update` narrates in `intentic: ` lines that `deviceUpdateStages.ts` follows, and ends with `sandbox updated to …`, `sandbox rolled back to …` or `no newer sandbox image is available yet`.
+- `ic sandbox update` narrates in `intentic: ` lines, which `deviceUpdateStages.ts` follows by name only from an `ic` older than events, and ends with `sandbox updated to …`, `sandbox rolled back to …` or `no newer sandbox image is available yet`.
 - `the setup code is invalid or expired`.
 - `administrator permission`.
 

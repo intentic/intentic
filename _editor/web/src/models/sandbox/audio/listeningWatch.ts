@@ -1,7 +1,7 @@
 import type { AudioWatchFrame } from "@intentic/sandbox-contract/schemas/audio-sessions";
 import type { ShallowRef } from "vue";
-import { createWatchStore, followWatch, retryDelay, type WatchSeams, type WatchStore, watchPerScope } from "../live/watchStream";
-import { audioApiOf } from "./audioApi";
+import { createWatchStore, followWatch, retryDelay, sharedWatch, type WatchSeams, type WatchStore } from "../live/watchStream";
+import { audioApi } from "./audioApi";
 
 // WHAT THE SANDBOX IS HEARING, KEPT LIVE (2026-12-01): one `audio.watch` stream to a sandbox for as long as anything on
 // screen reads it (the rail's sensing tile, which every sandbox shell draws, and the device page), holding its last
@@ -18,5 +18,5 @@ export const followListening = (seams: ListeningSeams, signal: AbortSignal, onFr
 /** A store over its seams: `follow(key)` with a sandbox's key starts following it, with undefined stops. */
 export const createListeningStore = (seams: ListeningSeams): ListeningStore => createWatchStore(seams);
 
-/** The live listening frame of the sandbox the calling component stands in, held for as long as the component lives. */
-export const useListening: () => ShallowRef<AudioWatchFrame | undefined> = watchPerScope(`audio.watch`, (scope, signal) => audioApiOf(scope).watch(signal));
+/** The live listening frame of the sandbox on screen, held for as long as the calling component lives. */
+export const useListening: () => ShallowRef<AudioWatchFrame | undefined> = sharedWatch(`audio.watch`, audioApi.watch);

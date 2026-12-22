@@ -2,7 +2,9 @@ import { z } from "zod";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
-import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
+import type { Person } from "../../agent/person/person.js";
+import { opt } from "../../opt.js";
+import { yielding } from "../decorators/vendor-ask.js";
 import type { PiEvent, PiProcess } from "./pi-rpc.js";
 
 // Pi's extension UI sub-protocol (its rpc.md, "Extension UI Protocol") onto the runtime-neutral agent UI lane
@@ -10,31 +12,19 @@ import type { PiEvent, PiProcess } from "./pi-rpc.js";
 // - `notify` is a notice; `setStatus` a status entry by its key; `setWidget` a status entry too, its lines joined, under
 //   a `widget:` key so it never replaces a status of the same name. Placement (above or below the editor) has no
 //   counterpart beside a composer, so it is dropped.
-// - `select`, `confirm` and `input` park on a question card, the same card, registry and dismissal Codex's questions and
-//   the ask tool use, and the pick goes back as `extension_ui_response`. An unattended turn's card waits for the owner
-//   like any other card. A dismissal is the protocol's `cancelled`.
+// - `select`, `confirm` and `input` are put to the person on a question card (agent/person/person.ts), and the pick goes
+//   back as `extension_ui_response`; a `confirm` asks for a yes, so night hours leave it to them. An unattended turn's card
+//   waits for the owner like any other card. A dismissal is the protocol's `cancelled`.
 // - `editor` (a multi-line text editor over a prefill) has no card that fits, so it keeps the honest floor: cancelled,
 //   which the extension reads as the user dismissing it.
 // - `setTitle` names a terminal tab, and the conversation's title is the owner's; `set_editor_text` would write into the
 //   person's composer over whatever they are typing. Both are dropped.
 
-// What a dialog needs from the turn: where its card parks, whose conversation it is raised on, and the turn's cancel.
-export interface PiDialogContext {
-    readonly cards: Pick<ParkedCards, "create">;
-    readonly conversationId: string | undefined;
-    readonly signal: AbortSignal;
-}
-
-// A dialog parked on a card: `ask` streams the card and the resolved frame, then sends Pi its reply. Kept apart from the
-// frames so the caller can hold its watchdog for exactly as long as a person is being waited on.
-export interface PiDialog {
-    readonly ask: () => AsyncGenerator<AgentEvent>;
-}
-
-// What answering one request produced: the frames to stream, and for a dialog the card it parks on.
-export interface PiUiAnswer {
-    readonly frames: readonly AgentEvent[];
-    readonly dialog?: PiDialog;
+// Who answers a turn's dialogs, and the running prompt's watchdog hold, taken while one is open: the turn is waiting on
+// a person then, not on Pi.
+export interface PiDialogs {
+    readonly person: Person;
+    readonly hold: () => () => void;
 }
 
 // A dialog's common fields. Pi resolves one carrying `timeout` (ms) by itself once it passes, and never says so.
@@ -108,43 +98,42 @@ const responseOf = (request: PiDialogRequest, question: AskQuestion, reply: Extr
         : { type: "extension_ui_response", id: request.id, value: pick };
 };
 
-const parkDialog = (proc: PiProcess, request: PiDialogRequest, question: AskQuestion, context: PiDialogContext): PiDialog => ({
-    async *ask() {
-        const { id, wait } = context.cards.create("question", { kind: "question", requestId: "", cancelled: true }, context.conversationId);
-        yield { kind: "question", requestId: id, questions: [question] };
-        // Pi's own timeout resolves the dialog on its side; the card goes with it.
-        const signal = request.timeout === undefined ? context.signal : AbortSignal.any([context.signal, AbortSignal.timeout(request.timeout)]);
-        const { reply, resolved } = await wait(signal);
-        // The resolved frame first, so a replayed transcript freezes the card before anything that follows it.
-        yield resolved;
-        // A dialog Pi already resolved by its own timeout wants no reply; an unknown id would only be noise to it.
-        if (!signal.aborted || context.signal.aborted) {
-            proc.send(responseOf(request, question, reply));
-        }
-    },
-});
+const answerDialog = async function* (proc: PiProcess, request: PiDialogRequest, question: AskQuestion, { person, hold }: PiDialogs): AsyncGenerator<AgentEvent> {
+    // Pi's own timeout resolves the dialog on its side; the card goes with it.
+    const signal = request.timeout === undefined ? undefined : AbortSignal.timeout(request.timeout);
+    const reply = yield* yielding((push) => person.ask({ questions: [question], consent: request.method === "confirm", ...opt("signal", signal) }, { push, hold }));
+    // A dialog Pi already resolved by its own timeout wants no reply; an unknown id would only be noise to it.
+    if (signal?.aborted !== true) {
+        proc.send(responseOf(request, question, reply));
+    }
+};
 
-// Answers one `extension_ui_request`: the frames it maps to, and the dialog to park on when it asks a person.
-export const answerExtensionUi = (proc: PiProcess, event: PiEvent, context: PiDialogContext): PiUiAnswer => {
+// Answers one `extension_ui_request`: the frames it maps to, or the person's answer to what it asks.
+export async function* answerExtensionUi(proc: PiProcess, event: PiEvent, dialogs: PiDialogs): AsyncGenerator<AgentEvent> {
     const parsed = PiUiRequestSchema.safeParse(event);
     if (!parsed.success) {
-        return { frames: [] };
+        return;
     }
     const request = parsed.data;
     switch (request.method) {
         case "notify":
-            return { frames: request.message.trim() === "" ? [] : [{ kind: "agent_notice", level: request.notifyType, text: request.message }] };
+            if (request.message.trim() !== "") {
+                yield { kind: "agent_notice", level: request.notifyType, text: request.message };
+            }
+            return;
         case "setStatus":
-            return { frames: [{ kind: "agent_status", key: request.statusKey, text: request.statusText ?? null }] };
+            yield { kind: "agent_status", key: request.statusKey, text: request.statusText ?? null };
+            return;
         case "setWidget":
-            return { frames: [{ kind: "agent_status", key: `widget:${request.widgetKey}`, text: request.widgetLines?.join("\n") ?? null }] };
+            yield { kind: "agent_status", key: `widget:${request.widgetKey}`, text: request.widgetLines?.join("\n") ?? null };
+            return;
         default: {
             const question = questionOf(request);
             if (question === undefined) {
                 proc.send(cancelled(request.id));
-                return { frames: [] };
+                return;
             }
-            return { frames: [], dialog: parkDialog(proc, request, question, context) };
+            yield* answerDialog(proc, request, question, dialogs);
         }
     }
-};
+}

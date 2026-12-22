@@ -1,5 +1,6 @@
 import { computed, ref, watch } from "vue";
-import { parseStep, type RunEvent } from "../desktop";
+import { eventOf } from "@intentic/sandbox-run/ic-events";
+import type { RunEvent } from "../desktop";
 import { refresh } from "./machine";
 
 // THE APP'S SCRIPT RUNS ON THIS MACHINE (scripts.rs): a setup, a sync enrollment, a sandbox started, recreated or removed.
@@ -64,7 +65,10 @@ export interface RunOutcome {
 }
 
 // Last phase id before a failure, not the sentence, so wording changes don't break funnel comparisons.
-const stepOf = (event: RunEvent): string | undefined => (event.kind === `line` && event.stream === `stdout` ? parseStep(event.text)?.phase : undefined);
+const stepOf = (event: RunEvent): string | undefined => {
+    const said = event.kind === `line` ? eventOf(event) : undefined;
+    return said?.event === `step` ? said.phase : undefined;
+};
 
 export const runOutcome = (id: string, ok: boolean, startedAt: number): RunOutcome => {
     const events = eventsOf(id);

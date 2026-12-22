@@ -30,7 +30,7 @@ export interface AgentRun {
     readonly failure?: { readonly notice: NoticeModel; readonly command?: string | undefined } | undefined;
     /** When it was pressed: what the strip's "so far" counts from, and what its deadline is measured against. */
     readonly startedAt?: number | undefined;
-    /** Still waiting, past the deadline (deviceWork.ts): no longer work in flight, and worth a word of its own. */
+    /** Still waiting, past the deadline (agentPress.ts): no longer work in flight, and worth a word of its own. */
     readonly expired?: boolean | undefined;
 }
 

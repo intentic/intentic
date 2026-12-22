@@ -10,6 +10,7 @@ import { defineRawRoutes } from "../http/raw-route-server.js";
 import { runDiagnosticsQuery } from "../logs/diagnostics-queries.js";
 import { routeAdmissionOf } from "./admit-route.js";
 
+// compat(daemon<1.437.0): the whole file; a sandbox with contacts reads over a `records.*` call (links/contacts/contact-calls.ts).
 /* ROUTING AS A PERSON, A READ (2026-11-24, docs/architecture/account-routing.md): another sandbox the person is in reading
  * this one's conversations and records as that person, without starting a turn: `agents ls|find|show|bundle --on` and
  * `diagnostics --on` over there. Admitted by a read pass beside their pairing (admit-route.ts), then answered with what

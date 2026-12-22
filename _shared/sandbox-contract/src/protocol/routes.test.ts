@@ -389,14 +389,7 @@ describe(`the real sandbox contract`, () => {
 
     it(`fingerprints every hand-written route whose schemas can be expressed`, () => {
         const prints = rawRouteFingerprints();
-        // The two exceptions are `z.custom()` (schemas/system.ts: the WebAuthn options the browser's own parser reads,
-        // checked here for a challenge and nothing else), which has no JSON Schema to hash. They are still advertised
-        // by name, so a daemon that lacks them is caught; only a change in their fields passes unnoticed. A third name
-        // here is a schema that quietly stopped being comparable, not a licence to add one.
-        expect(Object.keys(RAW_JSON_ROUTES).filter((name) => !(name in prints))).toEqual([
-            `POST /system/passkeys/register/options`,
-            `POST /system/passkeys/assert/options`,
-        ]);
+        expect(Object.keys(RAW_JSON_ROUTES).filter((name) => !(name in prints))).toEqual([]);
         // Only those: a WebSocket upgrade or a byte stream declares nothing to compare, and an unfingerprinted route
         // is compared on nothing rather than read as a disagreement.
         expect(Object.keys(prints).every((name) => name in RAW_JSON_ROUTES)).toBe(true);
@@ -405,7 +398,7 @@ describe(`the real sandbox contract`, () => {
     it(`fingerprints a route by what it carries, so a changed field is a different print`, () => {
         const prints = rawRouteFingerprints();
         expect(prints[`GET /system/links`]).toEqual(expect.any(String));
-        expect(prints[`GET /system/links`]).not.toBe(prints[`GET /members`]);
+        expect(prints[`GET /system/links`]).not.toBe(prints[`GET /link`]);
         // A body of bytes has no input schema, and the answer alone decides its print.
         expect(prints[`POST /workspace/upload`]).toBe(prints[`POST /workspace/upload-archive`]);
     });

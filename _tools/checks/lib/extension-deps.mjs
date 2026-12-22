@@ -2,11 +2,9 @@
 // `_extensions/**` no-restricted-imports override in .oxlintrc.json, which holds the imports (extension-deps.test.mjs
 // keeps the two in step): the extension SDK, what it declares, the wire contract, @intentic/base, which has no
 // dependencies of its own and which extension-manifest itself stands on, and (2026-12-04) @intentic/network-protocol, the
-// pure intentic-network/2 library the network extension runs a node of and the daemon's contacts will speak, and
-// (2026-12-05) @intentic/network-ledger, its consensus tier, pure as well, which the same node runs as a witness.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { wireOf } from "../../../_shared/extension-ui/check/extension.mjs";
+// pure intentic-network/2 library the network extension runs a node of and the daemon's contacts will speak.
+import { EXTENSION_WIRE } from "../../../_shared/extension-api/src/wire.ts";
+import { delivered } from "../../scripts/image/payload.mjs";
 import { root } from "./repo.mjs";
 
 export const SHIPPED = [
@@ -15,16 +13,14 @@ export const SHIPPED = [
     "@intentic/extension-api",
     "@intentic/extension-manifest",
     "@intentic/extension-ui",
-    "@intentic/network-ledger",
     "@intentic/network-protocol",
     "@intentic/sandbox-contract",
 ];
 
-// Of @intentic/sandbox-contract, the specifiers an extension may import: extension-api's EXTENSION_WIRE, read off the
-// newest surface record's `wireExports` (surface-guard.test.ts holds the two equal) so no build is needed. Every other
-// SHIPPED package is allowed with all its subpaths; this one only bare and with these.
+// Of @intentic/sandbox-contract, the specifiers an extension may import: extension-api's EXTENSION_WIRE, from its source
+// so no build is needed. Every other SHIPPED package is allowed with all its subpaths; this one only bare and with these.
 export const CONTRACT = "@intentic/sandbox-contract";
-export const WIRE = [...wireOf(JSON.parse(readFileSync(join(root, "_shared/extension-api/src/surface.json"), "utf8")))].sort();
+export const WIRE = [...EXTENSION_WIRE].sort();
 
 // What a build or a suite stands on and nothing ships: the test kit and the shared compiler settings.
 export const BUILD_ONLY = ["@intentic/testing", "@intentic/tsconfig"];
@@ -46,15 +42,15 @@ const lineOf = (lines, field, dep) => {
     return (named === -1 ? opens : named) + 1;
 };
 
-/** `path:line` findings for one extension manifest's text: every @intentic/* name a field may not hold. */
-export const manifestFindings = (path, text) => {
+/** `{ line, why }` for one extension manifest's text: every @intentic/* name a field may not hold. */
+export const manifestFindings = (text) => {
     const manifest = JSON.parse(text);
     const lines = text.split("\n");
     return Object.entries(ALLOWED).flatMap(([field, allowed]) =>
         Object.keys(manifest[field] ?? {})
             .filter((dep) => dep.startsWith(SCOPE) && !allowed.has(dep))
             .sort()
-            .map((dep) => `${path}:${lineOf(lines, field, dep)} ${manifest.name} names ${dep} in ${field}`),
+            .map((dep) => ({ line: lineOf(lines, field, dep), why: `${manifest.name} names ${dep} in ${field}` })),
     );
 };
 
@@ -62,12 +58,13 @@ const EXTENSION = /^@intentic\/ext-[^/]+$/;
 
 // Outside _extensions, the packages that may depend on an extension at all, and through which import specifiers. An
 // extension is the end of the line: it stands on the SDK and nothing stands on it, apart from its hosts. The web app
-// compiles the UI extensions into its bundle (_editor/web/src/extension-host/builtins.ts), so it may name any of them.
+// compiles the UI extensions into its bundle (_editor/web/src/extension-host/builtins.ts), so it may name any that ships in
+// the image (_extensions/delivery.json): a `registry` one arrives as its own bundle, and one compiled in too would run twice.
 // The desktop app's files sidecar runs ONLYOFFICE's browser engine for folders on the user's own disk, with no sandbox,
 // through the one entry the extension exports for it: the engine is the extension's (about 3,000 lines it also runs in
 // a sandbox), so it stays there, and this keeps a second host from reaching past that entry or a third from appearing.
 export const CONSUMERS = new Map([
-    ["_editor/web", { extensions: undefined, specifiers: undefined }],
+    ["_editor/web", { extensions: new Set(delivered(root, "image").map((name) => `@intentic/ext-${name}`)), specifiers: undefined }],
     ["_devices/local-files", { extensions: new Set(["@intentic/ext-onlyoffice"]), specifiers: new Set(["@intentic/ext-onlyoffice/local-office"]) }],
     // The desktop app mounts the Passwords app on this computer's own vault, over its Tauri port. The package is no
     // extension any more (no sandbox hosts Passwords), but stays on the extension SDK, and this is its one entry.
@@ -85,25 +82,25 @@ export const CONSUMERS = new Map([
     ],
 ]);
 
-/** `path:line` findings for a manifest outside _extensions: every extension it names that CONSUMERS does not allow it. */
-export const consumerFindings = (path, text, dir = path.replace(/\/package\.json$/, "")) => {
+/** `{ line, why }` for a manifest outside _extensions, in `dir`: every extension it names that CONSUMERS does not allow it. */
+export const consumerFindings = (text, dir) => {
     const manifest = JSON.parse(text);
     const lines = text.split("\n");
     const allowed = CONSUMERS.get(dir);
     return Object.keys(ALLOWED).flatMap((field) =>
         Object.keys(manifest[field] ?? {})
-            .filter((dep) => EXTENSION.test(dep) && (allowed === undefined || (allowed.extensions !== undefined && !allowed.extensions.has(dep))))
+            .filter((dep) => EXTENSION.test(dep) && !allowed?.extensions.has(dep))
             .sort()
-            .map((dep) => `${path}:${lineOf(lines, field, dep)} ${manifest.name} names the extension ${dep} in ${field}`),
+            .map((dep) => ({ line: lineOf(lines, field, dep), why: `${manifest.name} names the extension ${dep} in ${field}` })),
     );
 };
 
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'](@intentic\/ext-[^"']+)["']/g;
 
-/** `path:line` findings for a source file of a CONSUMERS package: every extension specifier outside its allowed set. */
-export const specifierFindings = (path, text, specifiers) =>
+/** `{ line, why }` for a source file of a CONSUMERS package: every extension specifier outside its allowed set. */
+export const specifierFindings = (text, specifiers) =>
     text
         .split("\n")
         .flatMap((line, at) =>
-            [...line.matchAll(SPECIFIER)].filter((match) => !specifiers.has(match[1])).map((match) => `${path}:${at + 1} imports ${match[1]}`),
+            [...line.matchAll(SPECIFIER)].filter((match) => !specifiers.has(match[1])).map((match) => ({ line: at + 1, why: `imports ${match[1]}` })),
         );

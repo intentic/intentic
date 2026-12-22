@@ -9,8 +9,8 @@ import { foldText, locatorFor, selectorFor, type PathStep } from "./element-loca
 // agent driving the same tab sees nothing of it and its own screenshots carry no trace.
 //
 // A point arrives in the picture's own pixels with the size of the picture they were measured on, so it lands on the
-// page in proportion to the page's viewport whichever way the picture travels (video, frames, castd) and whatever phone
-// it wears: each path's picture is the viewport alone.
+// page in proportion to the page's viewport whatever pixel ratio the picture has and whatever phone the page wears: the
+// picture is the viewport alone.
 
 // The message an inspection answers with, less the id the socket stamps on it.
 export type Inspection = Omit<Extract<BrowserViewServerMessage, { type: "inspected" }>, "type" | "id">;
@@ -248,37 +248,6 @@ const elementAt = async (session: CDPSession, x: number, y: number): Promise<Ins
         // allow(silent-catch): a page gone takes its objects with it; there is nothing left to release.
         void session.send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => undefined);
     }
-};
-
-// A still of part of the picture taken from the page itself, for a picture with no display behind it (the frames
-// path): Chromium's compositor output for that CSS rectangle, as PNG.
-export const captureFromPage = async (session: CDPSession, rect: PictureRect, picture: PictureSize): Promise<Buffer | undefined> => {
-    const read = await readViewport(session);
-    if (read === undefined || picture.width <= 0 || picture.height <= 0) {
-        return undefined;
-    }
-    const clip = pageRectOf(rect, picture, read.viewport);
-    const shot = await session
-        .send("Page.captureScreenshot", { format: `png`, clip: { ...clip, scale: 1 }, captureBeyondViewport: false })
-        // allow(silent-catch): a page that closes or navigates under the grab gives no still, which the answer says by having none.
-        .catch(() => undefined);
-    return shot === undefined ? undefined : Buffer.from(shot.data, `base64`);
-};
-
-// A display rectangle for part of the picture, when the picture is `region` of a display: the same share of it, kept
-// inside it and at least two pixels each way, which is what a grab can take.
-export const displayRectOf = <R extends PictureRect>(region: R, rect: PictureRect, picture: PictureSize): R => {
-    const sx = region.width / picture.width;
-    const sy = region.height / picture.height;
-    const x = clamp(Math.round(rect.x * sx), 0, region.width - 2);
-    const y = clamp(Math.round(rect.y * sy), 0, region.height - 2);
-    return {
-        ...region,
-        x: region.x + x,
-        y: region.y + y,
-        width: clamp(Math.round(rect.width * sx), 2, region.width - x),
-        height: clamp(Math.round(rect.height * sy), 2, region.height - y),
-    };
 };
 
 // One CDP session per page this socket's person points at, opened on the first point and closed with the page or the

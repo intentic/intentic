@@ -67,7 +67,7 @@ const serves = async (services: Services, provider: NativeProvider, model: strin
     return (await moveTarget(services, provider, model, judged.filter((row) => allows(row.id)))) !== undefined;
 };
 
-const moveOf = async (services: Services, turn: RoutedTurn & { readonly conversationId: string }): Promise<KeyMove | undefined> => {
+const moveOf = async (services: Services, turn: RoutedTurn): Promise<KeyMove | undefined> => {
     const entry = services.agents.entry(turn.conversationId);
     const named = turn.model ?? entry?.profile.model;
     if (entry === undefined || !keyRefused(entry.ending) || entry.profile.provider !== turn.agent || named === undefined || named === "") {
@@ -93,7 +93,7 @@ const moveOf = async (services: Services, turn: RoutedTurn & { readonly conversa
  * The move a turn on a conversation its API key refused takes (see above), or undefined to leave it where it was routed.
  * A read that fails leaves it too: the key then answers for itself, as it would have.
  */
-export const keyMoveFor = async (services: Services, turn: RoutedTurn & { readonly conversationId: string }): Promise<KeyMove | undefined> => {
+export const keyMoveFor = async (services: Services, turn: RoutedTurn): Promise<KeyMove | undefined> => {
     try {
         return await moveOf(services, turn);
     } catch (error) {
@@ -113,10 +113,10 @@ export const movedOffKey = <T extends RoutedTurn>(
 
 /**
  * The turn as it goes: moved off the key onto its sign-in where the move above applies, else as it was routed. Asked by
- * every door a conversation's own turns start through (turn-resume.ts startConversationTurn, turn-doors.ts `run`), after
+ * every run of a conversation's own turn, whichever door starts it (conversation-run.ts), after
  * routing and before the session is chosen.
  */
-export const offRefusedKey = async <T extends RoutedTurn & { readonly conversationId: string }>(services: Services, turn: T) => {
+export const offRefusedKey = async <T extends RoutedTurn>(services: Services, turn: T) => {
     const move = await keyMoveFor(services, turn);
     if (move === undefined) {
         return turn;

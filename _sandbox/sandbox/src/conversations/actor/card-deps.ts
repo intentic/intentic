@@ -3,8 +3,8 @@ import type { CardDeps } from "../../guard/card-offers.js";
 import type { ConversationActors } from "./conversation-actors.js";
 import { soleLiveConversation, turnRunOf } from "./conversation-holdings.js";
 
-// The real CardDeps a gate raises its cards through (guard/card-offers.ts has the mechanics): where a card lands, how
-// its frames reach the conversation's actor, and how the owner's devices hear of it.
+// The real CardDeps a card is raised through outside the turn generator (guard/card-offers.ts has the mechanics): where it
+// lands, how its frames reach the conversation's actor, and how the owner's devices hear of it.
 
 // The real `observe`: every frame raised outside the pump reaches the conversation's actor as its own frames do.
 export const actorObserver =
@@ -22,11 +22,10 @@ export const liveRequestRun =
         return id === undefined || run === undefined || run.done ? undefined : { conversationId: id, push: (event) => run.push(event) };
     };
 
-// The real seams, as every gate that raises a card outside the turn generator takes them.
+// The real seams, all of them.
 export const cardDeps = (services: Pick<Services, "conversations" | "cards" | "events">): CardDeps => ({
     liveRun: liveRequestRun(services.conversations),
     observe: actorObserver(services.conversations),
     cards: services.cards,
-    awaiting: (conversationId, kind, requestId, insist) =>
-        services.events.publish("turn.awaiting", { conversationId, awaiting: kind, requestId, ...(insist === true ? { insist } : {}) }),
+    awaiting: (conversationId, kind, requestId) => services.events.publish("turn.awaiting", { conversationId, awaiting: kind, requestId }),
 });

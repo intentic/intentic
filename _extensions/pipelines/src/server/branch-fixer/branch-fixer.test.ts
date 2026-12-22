@@ -4,7 +4,7 @@ import { agentCard, pipelineRun } from "../../testing.js";
 import { type BranchPicture, branchCandidates } from "./branch-fixer.js";
 import type { CiProject } from "../repair.js";
 
-/* Which failing branches the backend puts a fix agent on by itself (2026-12-21): the ones the Inbox would call nobody's,
+/* Which failing branches a fix agent may start on without a press (2026-12-21): the ones the Inbox would call nobody's,
    one candidate a branch, and never a main line, a release, a fork's commit, or a branch somebody was already put on. */
 
 const WEB: CiProject = { repo: `web`, host: `github`, project: `acme/shop-web`, branches: [`main`], named: true, concluded: [] };
@@ -14,11 +14,11 @@ const onBranch = (runId: number, over: Partial<PipelineRun> = {}): PipelineRun =
 
 const candidatesOf = (runs: readonly PipelineRun[], over: Partial<BranchPicture> = {}) => branchCandidates({ runs, lines: [WEB], roster: [], archivedIds: [], ...over });
 // The run each candidate's agent would be handed.
-const runsOf = (runs: readonly PipelineRun[], over: Partial<BranchPicture> = {}): number[] => candidatesOf(runs, over).map((candidate) => candidate.of.run.runId);
+const runsOf = (runs: readonly PipelineRun[], over: Partial<BranchPicture> = {}): number[] => candidatesOf(runs, over).map((candidate) => candidate.run.runId);
 
 test("a failed run on a branch nobody is on is a candidate, named as the press would name its agent", () => {
     const failed = onBranch(7, { createdAt: 7_000 });
-    expect(candidatesOf([failed])).toEqual([{ base: ciFixConversationId(`web`, 7), since: 7_000, of: { project: WEB, run: failed } }]);
+    expect(candidatesOf([failed])).toEqual([{ id: ciFixConversationId(`web`, 7), since: 7_000, project: WEB, run: failed }]);
 });
 
 test("a main line's failure is main's own fix agent's, and a repository no longer mapped is nobody's", () => {

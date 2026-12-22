@@ -4,6 +4,7 @@ import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { INBOUND_LINKS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 
+// compat(daemon<1.437.0): the whole file; no sandbox holds a link then.
 // The other sandboxes' links into this one (GET /system/links), as one shared cache entry: Sandbox ▸ Map draws them, the
 // Messages page lists them under Older sandboxes, and its tab counts the tasks on them that wait for the owner's yes.
 // Whatever mints, re-terms or revokes one, or answers a task on it, marks this stale (`inboundLinksChanged`).

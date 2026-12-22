@@ -1945,6 +1945,7 @@ dependencies = [
  "iana-time-zone",
  "intentic-bounded",
  "intentic-docker-host",
+ "intentic-ic-client",
  "intentic-sway-ipc",
  "libc",
  "libloading",
@@ -1979,6 +1980,15 @@ dependencies = [
 [[package]]
 name = "intentic-docker-host"
 version = "0.0.0"
+
+[[package]]
+name = "intentic-ic-client"
+version = "0.0.0"
+dependencies = [
+ "intentic-bounded",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "intentic-sway-ipc"

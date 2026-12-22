@@ -10,7 +10,8 @@ import type { CommandGuard } from "../../guard/command-guard.js";
 import { createLogger } from "../../logger.js";
 import type { SecretAccess } from "../../secrets/secret-access.js";
 import { AMBIGUOUS_TURN } from "../daemon-tools/policy-gate.js";
-import type { CursorOwner, CursorToolAsk } from "./turn/cursor-approvals.js";
+import type { CallAsk } from "../../agent/person/person.js";
+import type { CursorOwner } from "./turn/cursor-approvals.js";
 import { unshieldedCommand } from "./cursor-hook-script.js";
 import { type CursorGateTurn, createCursorHookService, type CursorHookService, LIST_HOOKS } from "./cursor-hooks.js";
 import { cursorSecrets } from "./turn/cursor-secrets.js";
@@ -241,11 +242,11 @@ describe("a turn's stored secrets", () => {
 describe("a turn sent in default mode", () => {
     // A person who answers every card the same way, and the cards they were shown.
     const owner = (answer: boolean) => {
-        const asked: CursorToolAsk[] = [];
+        const asked: CallAsk[] = [];
         const person: CursorOwner = {
             approve: async (ask) => {
                 asked.push(ask);
-                return answer ? { allow: true } : { allow: false, reason: "Not that one." };
+                return answer ? { allow: true, always: false } : { allow: false, reason: "Not that one." };
             },
         };
         return { asked, owner: person };

@@ -8,7 +8,7 @@ import type { Services } from "../../../composition.js";
 import { beginTurn } from "../../../conversations/actor/conversation-actors.testing.js";
 import { conversationEntry } from "../../../conversations/registry/agents-store.testing.js";
 import type { ConversationState } from "../../../conversations/actor/conversation-state.js";
-import { onHeldRepointed } from "../../../conversations/actor/held-decide.js";
+import { onHeldRepointed } from "../../../conversations/actor/decide/held-decide.js";
 import { limitBooking, reopenedBy, sendableAt } from "../../../conversations/actor/limit-booking.js";
 import { switchAccount } from "./switch-account.js";
 

@@ -19,23 +19,14 @@ packages:
   - "_site/*"
   - "_tools/*"
 
-# EVERY WORKSPACE DEPENDENCY IS INSTALLED AS A COPY under node_modules/.pnpm, not a link to its folder. Deliberately:
-# `pnpm deploy` (without `--legacy`), which builds the image's and the platform's production trees, needs it, and a
-# copy resolves its peers (vue, typescript) from the dependent that installed it, one copy per set. A copy does not
-# follow its source: pnpm refreshes it only after the scripts named below, and _tools/scripts/build/injected-copies.mjs
-# does the rest (after emit-declarations, before `suites` runs a package's tests, after a land). Its README section
-# "Installed copies of the workspace packages" (_tools/scripts/README.md) says why that matters.
-injectWorkspacePackages: true
-
-# EVERY `build` TASK IS ALSO A PNPM LINKING PASS, and turbo runs a dozen of them at once. After a script named
-# here, pnpm re-materializes the injected copies and re-links the .bin directories that hang off them — the
-# root's included — so parallel builds have several pnpm processes writing the same shims. pnpm 12.1.0 wrote a
-# shim as remove → write → chmod and reported another writer's remove as a failure, so a passing tree died on
-# ERR_PNPM_CMD_SHIM_CHMOD for a shim that exists (`.bin/knip`, `.bin/tsserver`) — twice in one pipeline, in
-# builds that had nothing to do with the package whose shim it named. 12.2.0 treats the vanished path as the
-# concurrent writer it is (pnpm/pnpm#14353), which is the floor the packageManager pin has to stay above.
-syncInjectedDepsAfterScripts:
-  - build
+# EVERY WORKSPACE DEPENDENCY IS A LINK TO ITS FOLDER, so a dependent reads the source as it stands. A package that peers
+# on vue then resolves the vue of its own folder, which must be its dependents' vue: vue peers on typescript, so every
+# package here with vue in its manifest takes `catalog:typescript6` (its checkers need that one anyway).
+# `pnpm deploy` (without `--legacy`), which builds the image's and the platform's production trees, wants copies instead:
+# each of its callers passes `--config.inject-workspace-packages=true` for that one run (_tools/scripts/README.md).
+# (Until 2026-12-21 copies were on for every install. pnpm made one only where a dependent's typescript differed, 37 of
+# them, none following its source.)
+injectWorkspacePackages: false
 
 # An agent conversation runs in a git worktree, which checks out TRACKED files only — so its node_modules are
 # symlinks mirroring the main checkout's (conversations/worktrees/worktrees.ts). Resolution works through them, but pnpm's
@@ -296,6 +287,9 @@ catalog:
     "@noble/curves": 2.2.0
     "@noble/hashes": 2.4.0
     "@noble/post-quantum": 0.6.1
+    # The Network extension's feed parser (RSS, Atom) and the canonical JSON Atlas Protocol hashes envelopes over.
+    htmlparser2: 10.1.0
+    safe-stable-stringify: 2.5.0
     "@openai/codex-sdk": 0.179.0
     "@opencode/client": 2.6.3
     "@opentelemetry/api": 1.10.0
@@ -360,6 +354,9 @@ catalog:
     "@xterm/headless": 6.0.0
     "@xterm/xterm": 6.0.0
     astro: 7.4.7
+    # The WhatsApp gateway's protocol library. Its `latest` tag is a release candidate — 7.0.0 has been in rc for
+    # the whole of the 7.x line — so the pin looks provisional but is in fact the newest published build.
+    baileys: 7.0.0-rc14
     better-auth: 1.7.12
     bun: 1.5.0
     chokidar: 6.0.0

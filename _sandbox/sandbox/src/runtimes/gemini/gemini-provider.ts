@@ -2,23 +2,17 @@ import { join } from "node:path";
 import { withOpenCodeToolNames } from "../opencode/opencode-mcp.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { PROVIDER_ACCESS } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     attemptProbe,
-    armPlan,
     type AgentAdapter,
     healthReady,
     healthUnavailable,
     healthUnknown,
     privacyTurnRefusal,
-    type TurnArmPlan,
-    type TurnContext,
 } from "../../agent/providers/adapter.js";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
-import { withAttachments } from "../../sessions/vocabulary/attachment-note.js";
-import { releasingMounts } from "../../agent/tools/turn-mounts.js";
-import { doorToolsOf, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
+import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import {
     engineMissing,
     enginesReady,
@@ -59,15 +53,10 @@ export const createGeminiSlice = (input: {
 // Gemini on the same OpenCode loop Grok runs on, pointed at the translator instead of xAI; OpenCode holds no
 // credential, CLIProxyAPI does, the same as a routed turn. Exists because the Claude Code loop's baked-in identity line
 // gets every Google account refused as a false quota error.
-// What a Gemini turn is planned from: the translator's accounts, the Google catalog it serves, and the turn's MCP mounts.
+// What a Gemini turn is planned from: the translator's accounts, and the Google catalog it serves.
 export type GeminiPlanDeps = DoorToolsDeps & Pick<Services, "cliProxy" | "config" | "geminiAgent" | "geminiModels" | "openCode" | "privacyShield">;
 
-export const planGeminiTurn = async (
-    services: GeminiPlanDeps,
-    input: AgentTurn,
-    context: TurnContext,
-    granted: readonly Capability[],
-): Promise<TurnArmPlan> => {
+export const planGeminiTurn = doorServed<GeminiPlanDeps, ContainerCredential, AgentTurn>(async (services, input, context) => {
     if (services.config.translator.url === "") {
         return {
             ok: false,
@@ -106,28 +95,17 @@ export const planGeminiTurn = async (
     }
     // Never empty, so this always resolves.
     const model = pinned ?? catalog.default;
-    // A sealed request reads nothing past its prompt, so nothing is mounted for it.
-    if (context.base.policy.sealed === true) {
-        return armPlan(services.geminiAgent, { ...context.base, spec: { ...context.base.spec, model }, credential: { kind: "container" } });
-    }
-    // The turn's remote MCP servers and the daemon's own, as Grok's (daemon-tools/door-tools.ts, no gate server); leased
-    // last, once nothing can refuse the turn, since only the loop it arms releases it.
-    const { mounted, tools, hooks } = await doorToolsOf(services, input, context, granted, false);
-    return armPlan(
-        releasingMounts(services.geminiAgent, mounted),
-        withAttachments(
-            {
-                ...context.base,
-                // The turn's steering queue, which the OpenCode loop sends on as steers (capabilities.steering).
-                spec: { ...context.base.spec, model, ...opt("steering", context.steering) },
-                tools: withOpenCodeToolNames(tools, input.conversationId),
-                hooks,
-                credential: { kind: "container" },
-            },
-            context.attachmentPaths,
-        ),
-    );
-};
+    return {
+        ok: true,
+        loop: services.geminiAgent,
+        request: {
+            ...context.base,
+            spec: { ...context.base.spec, model },
+            tools: withOpenCodeToolNames(context.base.tools, input.conversationId),
+            credential: { kind: "container" },
+        },
+    };
+});
 
 // Own adapter row, not a second provider on Grok's, since health is keyed by runtime: sharing one entry would grey
 // Gemini out over a missing xAI sign-in, or Grok out over a missing Google account. OpenCode holds no Gemini credential
@@ -137,9 +115,9 @@ export type GeminiAdapterDeps = GeminiPlanDeps & Pick<Services, "openCode">;
 
 const OPENCODE_GEMINI_ADAPTER: AgentAdapter<"opencode-gemini", GeminiAdapterDeps> = {
     runtime: "opencode-gemini",
-    // Serves helpers too: planGeminiTurn and the OpenCode loop read `policy.sealed`.
+    // Serves helpers too: the OpenCode loop reads `policy.sealed`.
     sealed: true,
-    preflight: (services, input, context, granted) => planGeminiTurn(services, input, context, granted),
+    preflight: planGeminiTurn,
     health: async (services) => {
         if (services.config.translator.url === "") {
             return healthUnavailable("This sandbox has no model translator: run one built from the published image to use Gemini.");

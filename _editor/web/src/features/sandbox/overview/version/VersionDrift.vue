@@ -21,8 +21,6 @@ import { useEnvironment } from "../../../../models/sandbox/environment/useEnviro
 import RunCommand from "../../../../components/RunCommand.vue";
 import { runSeveringDeviceCommand, useDevices, useHostHolding } from "../../../../models/sandbox/devices/useDevices";
 import { useOperation } from "../../../../workbench/operations/operations";
-import { activeSandboxId } from "../../../../app/storage/activeSandbox";
-import { expectRestart } from "../../../../models/sandbox/live/sandboxRestart";
 import ConnectDeviceHint from "../../../../parts/sandbox/ConnectDeviceHint.vue";
 import { useT } from "@intentic/ui/i18n";
 import { DEV_VERSION } from "@intentic/sandbox-contract/state/versions";
@@ -125,7 +123,6 @@ const showCommand = computed(() => hostId.value === undefined || failed.value !=
 
 const restartOnDevice = async (): Promise<void> => {
     const id = hostId.value;
-    const sandbox = activeSandboxId.value;
     if (id === undefined || restarting.value) {
         return;
     }
@@ -133,29 +130,12 @@ const restartOnDevice = async (): Promise<void> => {
     await restart.run({
         what,
         failed: (error) => noticeFrom(error, t(`sandbox.sandboxBehindCard.couldntRestart`), { tone: `warning` }),
+        // The silence this causes is the restart, said so by every surface rather than read as a fault: from the ask, since
+        // the machine can take the sandbox down before its answer arrives, until the sandbox answers again.
+        endsInRestart: { quiet: { title: what, detail: t(`sandbox.sandboxBehindCard.restartingOn`, { hostId: id }) }, untilAnswered: true },
         task: async () => {
-            // The silence this causes is the restart, said so by every surface rather than read as a fault. Armed for
-            // the whole run, since the machine can take the sandbox down before its answer arrives; once the ask went
-            // through, the sandbox answering again is what ends it.
-            const restartWork =
-                sandbox === undefined
-                    ? undefined
-                    : {
-                          sandbox,
-                          id: `dev-rebuild` as const,
-                          what,
-                          quiet: { title: what, detail: t(`sandbox.sandboxBehindCard.restartingOn`, { hostId: id }) },
-                      };
-            const settle = restartWork === undefined ? undefined : expectRestart(restartWork);
-            try {
-                // Undefined is the expected ending: the container being restarted is the one answering this request.
-                await runSeveringDeviceCommand(id, `dev-restart`);
-                if (restartWork !== undefined) {
-                    expectRestart({ ...restartWork, untilAnswered: true });
-                }
-            } finally {
-                settle?.();
-            }
+            // Undefined is the expected ending: the container being restarted is the one answering this request.
+            await runSeveringDeviceCommand(id, `dev-restart`);
         },
     });
 };

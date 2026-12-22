@@ -22,19 +22,14 @@ export const RAW_ROUTES = {
     "GET /editor": { auth: "door", beforeBoot: true },
     "GET /editor/*": { auth: "door", beforeBoot: true },
     "GET /diff/raw": { lane: "bulk" },
-    // Arming the dictation model is a read any tier makes; dictating is writing a message, the collaborator's grant.
-    "GET /speech/status": { guest: true },
-    "POST /speech/prepare": { guest: true },
+    // Dictating is writing a message, the collaborator's grant.
     "POST /speech/transcribe": { floor: "collaborator", guest: true },
-    // A device claiming a wake word it heard (schemas/speech.ts): what it opens is a turn, so the collaborator's.
-    "POST /speech/wake": { floor: "collaborator" },
     // The live phrase stream (schemas/speech.ts): a WebSocket, so the query ticket, floored at the collaborator in the
     // handler like the transcribe it streams.
     "GET /speech/stream": { auth: "door" },
-    // Speaking (schemas/voice.ts): the voices to choose from is a read any tier makes; speech costs this box's CPU or
-    // the owner's provider credits, so saying anything is the collaborator's, like dictating. The WebSocket floors its
-    // query ticket in the handler; the HTTP door is Discord's calls and anything without a socket.
-    "GET /speech/voices": { guest: true },
+    // Speaking (schemas/voice.ts): speech costs this box's CPU or the owner's provider credits, so saying anything is the
+    // collaborator's, like dictating. The WebSocket floors its query ticket in the handler; the HTTP door is Discord's
+    // calls and anything without a socket.
     "POST /speech/say": { floor: "collaborator" },
     "GET /speech/say": { auth: "door" },
     // A conversation's recorded documents as bytes, for whoever owns it, a guest with no Files included; the route
@@ -108,60 +103,12 @@ export const RAW_ROUTES = {
     // route's own declaration (size, rate window, daily ceiling, an automation's allowlist or key, proof of work, a
     // provider's signature) before the backend hears of it, and embedded, so a page elsewhere may call one.
     "ALL /door/*": { auth: "door", embedded: true },
-    // The roster is for whoever runs people and access (Full access, or the People & access right) to read and change;
-    // giving up one's own grant is every tier's. Reading it is floored here as well as in its handler (members.routes.ts),
-    // so the editor knows before asking; what someone below Full access may change is the handler's (peopleChangeRefusal).
-    "GET /members": { floor: "maintainer", right: "people", panel: false, control: "never" },
-    "POST /members": { right: "people", panel: false, control: "never" },
-    "DELETE /members": { right: "people", panel: false, control: "never" },
-    "DELETE /members/self": { floor: "viewer", guest: true, control: "never" },
-    // What one's own grant allows, read by the editor to offer only what will be taken.
-    "GET /members/self": { floor: "viewer", guest: true, control: "never" },
-    // Asking for more access is every member's, a guest's included, from wherever they were refused; reading and
-    // dismissing the requests is for whoever runs people and access, beside the roster they are answered on.
-    "POST /members/requests": { floor: "viewer", guest: true, control: "never" },
-    "GET /members/requests": { floor: "maintainer", right: "people", panel: false, control: "never" },
-    "DELETE /members/requests": { right: "people", panel: false, control: "never" },
     // The owner's Reconnect: register with the platform now, having it adopt the sandbox first when it holds no record.
     "POST /platform/relink": { floor: "owner", panel: false, control: "never" },
-    "GET /environment": {},
-    "GET /environment/contents": {},
-    // What each custom block gives and whether the Nix profile does: `environment retire --check`'s read; retiring is a need.
-    "GET /environment/nix-coverage": { agent: true },
-    // A person's yes to a build step the image runs as root: never an extension's to give.
-    "POST /environment/approve": { extension: false },
-    "POST /environment/reject": {},
-    "POST /environment/runtime-install": {},
-    "POST /environment/remove": {},
-    "POST /environment/rebuild-when-idle": {},
-    "DELETE /environment/rebuild-when-idle": {},
-    "POST /environment/dev-swap-when-idle": {},
-    "DELETE /environment/dev-swap-when-idle": {},
-    "GET /engines": {},
-    "POST /engines/channel": {},
-    "POST /engines/update": {},
-    "POST /engines/update-all": {},
-    "POST /engines/revert": {},
-    // An export can carry every vault (the owner's choice), and its ticket is the download's credential: never a panel's.
-    "GET /bundles": { floor: "maintainer", control: "never" },
-    "POST /bundles": { panel: false, control: "never" },
-    "DELETE /bundles": { control: "never" },
-    "POST /bundles/ticket": { panel: false, control: "never" },
     // Navigated to by the browser, so no header: its ticket is checked in the handler.
     "GET /bundles/download": { auth: "door", control: "never", lane: "bulk" },
-    "GET /definition": {},
     "POST /definition/diff": {},
-    "GET /definition/workspace": {},
-    "POST /definition/workspace/publish": {},
     "POST /arrivals/plan": {},
-    "GET /arrivals/hosts": {},
-    "POST /arrivals/scan": {},
-    "POST /arrivals/apply": {},
-    // Model API keys on the owner's devices, and turning the picked ones into model endpoints: each reads credential
-    // files off the owner's computers, so never a panel process's.
-    "GET /arrivals/keys": { panel: false },
-    "POST /arrivals/keys/apply": { panel: false },
-    "DELETE /arrivals": {},
     "GET /extensions/{id}/bundle": { lane: "bulk" },
     // An extension backend's own namespace, proxied verbatim.
     "ALL /x/*": {},
@@ -292,6 +239,10 @@ export const RAW_ROUTES = {
     "POST /extension/jobs/{id}": { floor: "maintainer", panel: false, control: "never" },
     // (2026-11-26) A row in the activity feed, written as the calling extension's own. Reached the same way, undeclared.
     "POST /extension/activity": { floor: "maintainer", panel: false, control: "never" },
+    // (2026-12-21) An agent on a problem the calling extension found, and its word that what is owed one moved. Reached the
+    // same way; each also needs `POST /agent` in its `permissions.daemon`.
+    "POST /extension/problems/attempts": { floor: "maintainer", panel: false, control: "never" },
+    "POST /extension/problems/owed": { floor: "maintainer", panel: false, control: "never" },
     // (2026-11-27) Hosted sleep as an extension's own code meets it (extension-protocol.ts): the public URL of one of its
     // `wakes` routes with its wake secret, what this boot follows, and the before-sleep watch it answers ready on.
     // Reached the same way, undeclared, each answering only about the extension asking.
@@ -313,41 +264,26 @@ export const RAW_ROUTES = {
     // Where an MCP server's authorization server sends the browser back (capabilities/mcp-oauth/): gated by the state of
     // a sign-in this daemon started, and worth nothing without the PKCE verifier only the daemon holds.
     "GET /oauth/mcp/callback": { auth: "door", control: "never" },
-    // Below maintainer a pairing is capped to port-mirror, so a collaborator may mint a preview tunnel.
-    "POST /system/sync/pair": { floor: "collaborator", panel: false, control: "never" },
     // A copy-paste command's short code, redeemed by the install script it was handed to: a device's first contact,
     // gated by the code itself and a limit on failed attempts (peers/redeem-codes.ts).
     "POST /system/redeem/{code}": { auth: "door", control: "never" },
-    // The peer doors: a device, browser or runner redeems its pairing at `enroll` and dials `connect` with the token.
-    "POST /system/hosts/pair": { panel: false, control: "never" },
+    // The peer doors: a device, browser or runner redeems its pairing at `enroll` and dials `connect` with the token. What a
+    // person does with them is contracts/peers.contract.ts.
     "POST /system/hosts/enroll": { auth: "door", control: "never" },
-    "GET /system/hosts": { control: "never" },
-    "DELETE /system/hosts/{id}": { panel: false, control: "never" },
     // A peer's socket reconnects on its own backoff, so it answers before boot.
     "GET /system/hosts/connect": { auth: "door", beforeBoot: true, control: "never" },
     "POST /system/hosts/keyring-changed": { auth: "door", control: "never" },
     "POST /system/hosts/leaving": { auth: "door", control: "never" },
-    "POST /system/webext/pair": { panel: false, control: "never" },
     "POST /system/webext/enroll": { auth: "door", control: "never" },
-    "GET /system/webext": { control: "never" },
-    "DELETE /system/webext/{id}": { panel: false, control: "never" },
     "GET /system/webext/connect": { auth: "door", beforeBoot: true, control: "never" },
-    "POST /system/phones/pair": { panel: false, control: "never" },
     "POST /system/phones/enroll": { auth: "door", control: "never" },
-    "GET /system/phones": { control: "never" },
-    "DELETE /system/phones/{id}": { panel: false, control: "never" },
     "GET /system/phones/connect": { auth: "door", beforeBoot: true, control: "never" },
-    // The editor hands over the push-relay channel it registered for a phone, so the sandbox can wake it.
-    "POST /system/phones/{id}/wake": { control: "never" },
     // The phone as Android's autofill service (schemas/phone-passwords.ts): each checks the phone's enrollment token itself.
     "GET /system/phones/passwords/keyrings": { auth: "door", control: "never" },
     "POST /system/phones/passwords/pair": { auth: "door", control: "never" },
     "POST /system/phones/passwords/capture": { auth: "door", control: "never" },
     "POST /system/phones/passwords/fill": { auth: "door", control: "never" },
-    "POST /system/runners/pair": { panel: false, control: "never" },
     "POST /system/runners/enroll": { auth: "door", control: "never" },
-    "GET /system/runners": { control: "never" },
-    "DELETE /system/runners/{id}": { panel: false, control: "never" },
     "GET /system/runners/connect": { auth: "door", beforeBoot: true, control: "never" },
     // Every MCP server the daemon hosts for a turn (its browser routers, the machines and browsers it was granted, its
     // extension cards' endpoints), by server name: the handler checks the conversation's mount bearer the turn's tool
@@ -374,8 +310,6 @@ export const RAW_ROUTES = {
     // This sandbox's keyring keys (schemas/keyring.ts), public halves only: a keyring fetches them here over TLS, from the
     // sandbox's own address, before it shares anything with it, rather than take them from whoever relays the share.
     "GET /keyring/keys": { auth: "door", control: "never" },
-    "POST /system/runners/{id}/definition/sync": { control: "never" },
-    "POST /system/runners/{id}/label": { control: "never" },
     // A runner's git door and credential doors, each on the runner's own bearer.
     "GET /system/runners/git/{repo}/info/refs": { auth: "door", control: "never", lane: "bulk" },
     "POST /system/runners/git/{repo}/git-upload-pack": { auth: "door", control: "never", lane: "bulk" },
@@ -411,6 +345,8 @@ export const RAW_ROUTES = {
     // too, both checked in the handler. Each request naming a model is placed on one of the provider's accounts before
     // the translator sees it, so a refusal names the account that gave it. Held open while a model streams its answer.
     "ALL /translator-gateway/{session}/*": { auth: "door", control: "never", stream: true },
+    // compat(daemon<1.437.0): every `/system/links`, `/link` and `/account/{report,task,drop,read}` door below; a
+    // sandbox with contacts speaks over /s2s (raw-routes-s2s.ts).
     // Inbound links: another of the owner's sandboxes handing this one tasks (schemas/links.ts). Minted, re-termed and
     // revoked by the owner alone, checked in the handler like a control token; a waiting task is the owner's to allow.
     "GET /system/links": { control: "never" },
@@ -430,35 +366,10 @@ export const RAW_ROUTES = {
     "POST /account/task/{id}/messages": { auth: "door", control: "never" },
     "POST /account/task/{id}/answer": { auth: "door", control: "never" },
     "POST /account/task/{id}/stop": { auth: "door", control: "never" },
-    // The sending side, for the `projects` command on the agent's PATH: report a problem to whichever sandbox claims a
-    // project (delivered now or kept in the outbox), what is still waiting, and the projects this sandbox claims.
-    "POST /account/outbox": { agent: true, control: "never" },
-    "GET /account/outbox": { agent: true, control: "never" },
-    "GET /account/projects": { agent: true, control: "never" },
-    // The projects this workspace's repos could claim, from their remotes: for Settings ▸ Projects and `projects suggest`.
-    "GET /account/projects/suggest": { floor: "maintainer", agent: true, control: "never" },
-    // Routing as a person (schemas/account-routes.ts). The receiving side: the signed-in person pairs an asking sandbox
-    // with themselves (never a guest, who reaches nothing a pass would open), lists their own pairings, revokes one; the
-    // handler lets a maintainer list and revoke anyone's. The asking side: the same person, signed in here, keeps the
-    // secret they minted over there, and anyone reads what is held, never a secret. No agent and no control token reaches
-    // any of them: a pairing is the person's own word.
-    "POST /account/pairings": { floor: "viewer", panel: false, control: "never" },
-    "GET /account/pairings": { floor: "viewer", panel: false, control: "never" },
-    "DELETE /account/pairings/{from}": { floor: "viewer", panel: false, control: "never" },
-    "POST /account/routes/secret": { floor: "viewer", panel: false, control: "never" },
-    "GET /account/routes": { floor: "viewer", control: "never" },
     // Routing as a person, a drop (schemas/account-routes.ts): another sandbox the person is in handing a note and files
     // into this one, admitted in the handler by a drop pass beside the person's pairing (admit-route.ts); it starts no
-    // turn, and lands as a message in its sender's thread (2026-11-27). The sending side, for `contacts send` on the
-    // agent's PATH. The old inbox, which nothing files into since: each drop shown to the people it names and to
-    // maintainers, the handler cutting the list.
+    // turn, and lands as a message in its sender's thread (2026-11-27).
     "POST /account/drop": { auth: "door", control: "never", lane: "bulk" },
-    "POST /account/drops": { agent: true, control: "never" },
-    "GET /account/inbox": { floor: "viewer", agent: true, control: "never" },
-    "GET /account/inbox/{id}": { floor: "viewer", agent: true, control: "never" },
-    "GET /account/inbox/{id}/files": { floor: "viewer", agent: true, control: "never", lane: "bulk" },
-    "POST /account/inbox/{id}/take": { floor: "collaborator", agent: true, control: "never" },
-    "DELETE /account/inbox/{id}": { floor: "collaborator", agent: true, control: "never" },
     // Routing as a person, a read: another sandbox the person is in reading the conversations and records they may read
     // here, admitted in the handler by a read pass beside their pairing. None can change anything; diagnostics are a
     // maintainer's, as this sandbox's own logs are.
@@ -492,21 +403,9 @@ export const RAW_ROUTES = {
     "POST /link/operate/write": { auth: "door", control: "never" },
     // SANDBOX-TO-SANDBOX: its own table (raw-routes-s2s.ts), spread here so it registers in this place.
     ...S2S_RAW_ROUTES,
-    "POST /system/control/tokens": { panel: false, control: "never" },
-    "GET /system/control/tokens": { floor: "maintainer", panel: false, control: "never" },
-    "DELETE /system/control/tokens/{id}": { panel: false, control: "never" },
-    // One's own passkeys are identity, like staying signed in; the policy and recovery codes are the owner's own door, so
-    // they stay ownership's whoever else runs the sandbox.
-    "GET /system/passkeys": { guest: true, panel: false, control: "never" },
-    "POST /system/passkeys/register/options": { floor: "viewer", guest: true, enrolment: true, panel: false, control: "never" },
-    "POST /system/passkeys/register": { floor: "viewer", guest: true, enrolment: true, panel: false, control: "never" },
-    // The assertion has no bearer yet, since it is how one is minted.
+    // A passkey's assertion has no bearer yet, since it is how one is minted.
     "POST /system/passkeys/assert/options": { auth: "door", beforeBoot: true, control: "never" },
     "POST /system/passkeys/assert": { auth: "door", beforeBoot: true, control: "never" },
-    "POST /system/passkeys/policy": { floor: "owner", panel: false, control: "never" },
-    "POST /system/passkeys/recovery": { floor: "owner", panel: false, control: "never" },
-    // One's own passkey; the handler holds another member's to whoever runs people and access, and the owner's to the owner.
-    "DELETE /system/passkeys/{id}": { floor: "viewer", guest: true, panel: false, control: "never" },
     // Checks its own bearer, since the require-passkey policy would otherwise hold out the owner it exists for.
     "POST /system/session/recover": { auth: "door", beforeBoot: true, control: "never" },
     // A one-time sign-in code for the owner, minted for the machine that runs the sandbox alone: the handler takes only a
@@ -514,20 +413,16 @@ export const RAW_ROUTES = {
     "POST /system/session/codes": { floor: "owner", panel: false, control: "never" },
     // That code typed on another device becomes the owner's session there: no bearer yet, since it is how one is minted.
     "POST /system/session/code": { auth: "door", beforeBoot: true, control: "never" },
-    "POST /system/sessions/revoke": { panel: false, control: "never" },
     // Stays repeatable after a partial attempt; the handler does its own owner check.
     "POST /system/access/disable": { auth: "door", control: "never" },
     // The desktop-sync agent: redeems a one-time pairing, and later revokes with its own token.
     "POST /system/authorized-key": { auth: "door", control: "never" },
-    "GET /system/sync": { control: "never" },
     // The sync agent's own machine report, the daemon's only view of SYNC_DIR.
     "POST /system/sync/report": { sync: "poll", control: "never" },
     // The workspace's change signal (devices.ts SyncChangesSchema): a long poll the sync agent holds open, so the request
     // timer leaves it out, and like the byte pipe no check-in; the ports poll beside it is the heartbeat.
     "GET /system/sync/changes": { sync: "pipe", control: "never", stream: true },
     "DELETE /system/authorized-key": { auth: "door", control: "never" },
-    // The owner revoking one machine is no door: it goes through the session middleware.
-    "DELETE /system/authorized-key/{machine}": { panel: false, control: "never" },
 } as const satisfies Readonly<Record<`${"GET" | "POST" | "PUT" | "DELETE" | "ALL"} /${string}`, RouteMeta>>;
 
 export type RawRouteKey = keyof typeof RAW_ROUTES;

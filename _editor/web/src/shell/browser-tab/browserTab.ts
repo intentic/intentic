@@ -1,7 +1,8 @@
 import { useTheme } from "@intentic/ui/theme";
 import { computed, onScopeDispose, ref, watch } from "vue";
 import { laneOf } from "../../models/agent-status/agentStatus-lanes";
-import { callsFor, heardBy, type Reader } from "../../models/agent-status/notifyAudience";
+import { callsFor } from "@intentic/sandbox-contract/models/board/places";
+import { heardBy, type Reader } from "@intentic/sandbox-contract/schemas/agent-people";
 import { useAuth } from "../../client/auth/useAuth";
 import { useTier } from "../../client/sandbox/useTier";
 import { type AgentStanding, turnWorking } from "../../models/agent-status/agentStatus-standing";
@@ -34,7 +35,7 @@ import { countPlate } from "./tabIcon";
 // A Stop the reader pressed files its card in Attention, which is no news to them.
 const endedByHand = (agent: AgentStanding): boolean => agent.status === `stopping` || agent.status === `stopped`;
 
-// Only the calls that wait on the reader (notifyAudience.ts): a card in somebody else's conversation is theirs to hear.
+// Only the calls that wait on the reader (board/places.ts callsFor): a card in somebody else's conversation is theirs to hear.
 const askKeys = (agents: readonly FleetAgent[], reader: Reader): ReadonlySet<string> => {
     const byId = new Map(agents.map((agent) => [agent.id, agent] as const));
     return new Set(
@@ -48,7 +49,7 @@ const askKeys = (agents: readonly FleetAgent[], reader: Reader): ReadonlySet<str
 };
 
 // A turn the reader is waiting on: one a person started, not an automation's or a workflow step's, not a subagent whose
-// parent is on the board to hear how it went, and one they took part in or follow (notifyAudience.ts).
+// parent is on the board to hear how it went, and one they took part in or follow (agent-people.ts heardBy).
 const awaited = (agent: FleetAgent, ids: ReadonlySet<string>, reader: Reader): boolean => {
     const parent = parentOf(agent.startedBy);
     return agent.origin === undefined && agent.workflow === undefined && (parent === undefined || !ids.has(parent)) && heardBy(agent, reader, `finished`);

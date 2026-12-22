@@ -1,20 +1,18 @@
 import { AgentAttentionSchema, type AgentSummary, AgentSummarySchema } from "@intentic/sandbox-contract/schemas/agents";
 import { type Capability, DeviceConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
-import { ProgramArgumentsSchema, type ProgramReading, programInCall } from "@intentic/sandbox-contract/policy/device-programs";
+import { ProgramArgumentsSchema, type ProgramReading } from "@intentic/sandbox-contract/policy/device-programs";
+import { programInCall } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { startTurnRun } from "../../agent/run/turn/turn-runs.js";
 import { openSpawnedChild, resetSubagents } from "../../agent/subagents/subagents.js";
 import { workingNames } from "../../bootstrap/working-now.js";
 import type { Services } from "../../composition.js";
-import { cardDeps } from "../../conversations/actor/card-deps.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
-import { parkedCards } from "../../conversations/actor/parked-cards.js";
-import { clearTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
+import { clearTurnTaint } from "../../guard/turn-taint.js";
 import { createDomainEvents } from "../../seams/domain-events.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { createHeldCards } from "../../guard/held-cards.js";
-import { unqueued } from "../../guard/queue/queued-needs.testing.js";
+import { askHarness, noTo, personGateCases, raisedCard, yesTo } from "../../guard/person-gate.testing.js";
 import type { HostGuardDeps } from "../host-guard-deps.js";
 import { DeviceToolCallSchema, judgeHostRestart, restartInCall, restartInProgram } from "../host-restart-guard.js";
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
@@ -36,7 +34,8 @@ const REBUILD = { tool: "swap_sandbox", op: "rebuild", doing: "Rebuild" };
 const ASKED = { machine: MACHINE, call: REBUILD, conversationId: CALLER };
 
 const fleet = memoryFleet();
-const cards = parkedCards(fleet.conversations);
+// The caller's turn as its question sees it, and the needs it is kept in.
+const h = askHarness({ conversationId: CALLER });
 
 // The board's rows for the three conversations; which of them is mid-turn is the actors' own reading, not this list's.
 const summary = (id: string, title: string): AgentSummary =>
@@ -77,8 +76,6 @@ const services = unstubbed<Services>("services", {
     }),
     hosts: unstubbed<Services["hosts"]>("hosts", { cardFor: (id: string) => id }),
     capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [deviceCard()] }),
-    cards,
-    events: createDomainEvents(() => {}),
     guardrails,
     logger: unstubbed<Services["logger"]>("logger", {
         info: (_fields: unknown, message?: string) => void logged.push(message ?? ""),
@@ -89,13 +86,9 @@ const services = unstubbed<Services>("services", {
     }),
 });
 
-// What the gate takes from above the host layer, as app.ts fills it: the real cards and the published turn.
+// What the gate takes from above the host layer, as app.ts fills it.
 const guards: HostGuardDeps = {
-    cards: cardDeps(services),
-    // A restart card is not held for the turn's close: nothing here registers one.
-    held: createHeldCards(async () => {}),
-    queue: unqueued,
-    turnRun: (conversationId) => turnRunOf(fleet.conversations, conversationId),
+    asks: h.deps,
     // The daemon's one answer to what a restart would cut, as app.ts fills it.
     working: (except) => workingNames(services, "restart", except),
     // A restart is never put to the judge.
@@ -126,31 +119,20 @@ const endTurn = async (conversationId: string): Promise<void> => {
 };
 
 // The card the gate raised on the caller's turn, once it is up.
-const cardUp = async (): Promise<{
-    readonly requestId: string;
-    readonly title: string | undefined;
-    readonly description: string | undefined;
-    readonly toolName: string;
-    readonly program: string | undefined;
-}> => {
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-        const card = turnRunOf(fleet.conversations, CALLER)
-            ?.rows.map((row) => row.permission)
-            .find((permission) => permission?.status === "pending");
-        if (card !== undefined) {
-            return { requestId: card.requestId, title: card.title, description: card.description, toolName: card.toolName, program: card.program?.text };
-        }
-        await new Promise((resolve) => setTimeout(resolve, 5));
+const cardUp = async () => {
+    const card = await raisedCard(h);
+    if (card.kind !== "permission") {
+        throw new Error(`the gate raised a ${card.kind}, not a permission card`);
     }
-    throw new Error("the gate raised no card on the turn");
+    return card;
 };
 
 beforeEach(async () => {
     await setGuardrails(SECURE);
+    h.reset();
     logged.length = 0;
     resumeAsks.length = 0;
     liveTurn(CALLER);
-    publishTurnTaint(CALLER, NO_TAINT);
 });
 
 afterEach(async () => {
@@ -229,7 +211,7 @@ describe("which calls restart this sandbox", () => {
 describe("nobody else is working", () => {
     it("forwards the call: the caller alone is stopped, and it chose to be", async () => {
         expect(await judgeHostRestart(services, guards, ASKED)).toBeUndefined();
-        expect(turnRunOf(fleet.conversations, CALLER)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
+        expect(h.raised()).toEqual([]);
     });
 });
 
@@ -243,7 +225,7 @@ describe("another agent is mid-turn", () => {
         expect(card.description).toBe(
             "It restarts the sandbox on rog, which stops the agent working in it now: LEDGERLY. Its work is kept, and it waits to be continued once the sandbox is back.",
         );
-        expect(cards.resolve({ kind: "permission", requestId: card.requestId, decision: "once" })).toBe("settled");
+        expect(await h.reply(yesTo(card))).toBe("settled");
         expect(await judged).toBeUndefined();
     });
 
@@ -255,35 +237,24 @@ describe("another agent is mid-turn", () => {
         expect(card.description).toBe(
             "It restarts the sandbox on rog, which stops the 2 agents working in it now: LEDGERLY, Done already. They pick up again by themselves once the sandbox is back.",
         );
-        expect(cards.resolve({ kind: "permission", requestId: card.requestId, decision: "once" })).toBe("settled");
+        expect(await h.reply(yesTo(card))).toBe("settled");
         expect(await judged).toBeUndefined();
     });
 
-    it("hands the agent the owner's no, and tells it not to find another way", async () => {
-        const judged = judgeHostRestart(services, guards, ASKED);
-        expect(cards.resolve({ kind: "permission", requestId: (await cardUp()).requestId, decision: "deny" })).toBe("settled");
-        expect(await judged).toEqual({
-            refusal: "The owner declined: not now. Do not restart the sandbox another way.",
+    describe("its card", () => {
+        personGateCases({
+            harness: h,
+            call: (signal) => judgeHostRestart(services, guards, ASKED, signal === undefined ? undefined : 20),
+            ran: (answer) => answer === undefined,
+            said: (answer) => answer?.refusal ?? "",
+            standing: "none",
         });
-    });
 
-    it("holds it without a card when nobody is in the turn to ask", async () => {
-        clearTurnTaint(CALLER);
-        expect(await judgeHostRestart(services, guards, ASKED)).toEqual({
-            refusal:
-                "Held for the owner: this would restart the sandbox you run in, which stops 1 other agent working now (LEDGERLY), and there is " +
-                "nobody in this turn to ask.",
+        it("tells the agent not to find another way, and outside a live turn what the restart would have stopped", async () => {
+            const judge = (conversationId: string | undefined) => judgeHostRestart(services, guards, { ...ASKED, conversationId }, 20);
+            expect(await judge(CALLER)).toMatchObject({ refusal: expect.stringMatching(/Do not restart the sandbox another way\.$/) });
+            expect(await judge(undefined)).toMatchObject({ refusal: expect.stringMatching(/^It restarts the sandbox on rog, which stops the 2 agents working in it now: ORCHESTRATOR, LEDGERLY\..*so the sandbox was not restarted\.$/) });
         });
-    });
-
-    it("answers before the agent's client gives up, and the same call again collects the owner's yes", async () => {
-        expect(await judgeHostRestart(services, guards, ASKED, 20)).toEqual({
-            refusal:
-                'Still waiting for the owner: a card asks them to approve swap_sandbox rebuild on "rog", and nothing has run yet. Their answer is ' +
-                "kept for this exact call: make it again with the same arguments to wait for it. Do not restart the sandbox another way.",
-        });
-        expect(cards.resolve({ kind: "permission", requestId: (await cardUp()).requestId, decision: "once" })).toBe("settled");
-        expect(await judgeHostRestart(services, guards, ASKED, 20)).toBeUndefined();
     });
 });
 
@@ -304,7 +275,7 @@ describe("work that is not a turn", () => {
             expect(card.description).toBe(
                 "It restarts the sandbox on rog, which stops the agent working in it now: Shipping the docs. Its work is kept, and it waits to be continued once the sandbox is back.",
             );
-            expect(cards.resolve({ kind: "permission", requestId: card.requestId, decision: "once" })).toBe("settled");
+            expect(await h.reply(yesTo(card))).toBe("settled");
             expect(await judged).toBeUndefined();
         } finally {
             finishLanding();
@@ -408,20 +379,20 @@ describe("the same restart spelled as a shell command", () => {
         expect(card).toMatchObject({
             title: "Restart this sandbox now?",
             toolName: "rog__run_command",
-            program: "ic sandbox restart work",
+            program: { text: "ic sandbox restart work" },
             description:
                 "It restarts the sandbox on rog, which stops the agent working in it now: LEDGERLY. Its work is kept, and it waits to be continued once the sandbox is back.",
         });
-        expect(cards.resolve({ kind: "permission", requestId: card.requestId, decision: "once" })).toBe("settled");
+        expect(await h.reply(yesTo(card))).toBe("settled");
         expect(await judged).toBeUndefined();
     });
 
     it("keeps the owner's answer for that command alone", async () => {
         liveTurn(OTHER);
         expect(await judgeHostRestart(services, guards, { machine: MACHINE, call: SHELL, conversationId: CALLER }, 20)).toMatchObject({
-            refusal: expect.stringMatching(/^Still waiting for the owner: a card asks them to approve run_command restart on "rog"/),
+            refusal: expect.stringMatching(/^Still waiting for the owner: a card asks them to allow run_command restart of this sandbox on "rog"/),
         });
-        expect(cards.resolve({ kind: "permission", requestId: (await cardUp()).requestId, decision: "once" })).toBe("settled");
+        expect(await h.reply(yesTo(await cardUp()))).toBe("settled");
         // The same restart from another command is a different call, asked about afresh.
         const other = { ...SHELL, commandLine: "ic sandbox restart work --no-resume" };
         expect(await judgeHostRestart(services, guards, { machine: MACHINE, call: other, conversationId: CALLER }, 20)).toMatchObject({
@@ -445,7 +416,7 @@ describe("the device would refuse it anyway", () => {
                 'Refused: this would rebuild the sandbox you run in on "rog", and its "Manage sandboxes on this device" switch is off, so the device would refuse it even if the owner approved. ' +
                 "Only the owner can turn it on, on rog's card on the Connections page. Do not look for another spelling that gets past it.",
         });
-        expect(turnRunOf(fleet.conversations, CALLER)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
+        expect(h.raised()).toEqual([]);
     });
 });
 
@@ -457,7 +428,7 @@ describe("the owner's guardrails", () => {
     it("Comfort restarts with no card while another agent works, asks the next boot to resume what it cuts, and logs why", async () => {
         await setGuardrails({});
         expect(await judgeHostRestart(services, guards, ASKED)).toBeUndefined();
-        expect(turnRunOf(fleet.conversations, CALLER)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
+        expect(h.raised()).toEqual([]);
         expect(resumeAsks).toHaveLength(1);
         expect(logged).toEqual(["sandbox restart: allowed without asking, by the sandbox's guardrail posture (sandbox.restart); the turns it cuts resume after it"]);
     });
@@ -473,7 +444,7 @@ describe("the owner's guardrails", () => {
         const judged = judgeHostRestart(services, guards, ASKED);
         expect((await cardUp()).title).toBe("Rebuild this sandbox now?");
         expect(resumeAsks).toEqual([]);
-        expect(cards.resolve({ kind: "permission", requestId: (await cardUp()).requestId, decision: "deny" })).toBe("settled");
+        expect(await h.reply(noTo(await cardUp()))).toBe("settled");
         expect(await judged).toMatchObject({ refusal: expect.stringContaining("The owner declined") });
     });
 

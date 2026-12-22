@@ -9,10 +9,10 @@
 //   card, sections nothing spaces, a row's own height, an icon nudged by hand);
 // - a name imported from the kit or the API that the manifest's `engines.intentic` floor does not have, read off the
 //   API's surface record (surface.json), so a bundle never reaches a host whose link would fail;
-// - a @intentic/sandbox-contract subpath outside the slice the extension API versions (`wireExports` in the newest
-//   surface record, extension-api's EXTENSION_WIRE): the contract moves with the product release, so a schema read from
-//   any other subpath can change under a `^1.x` range with nothing saying so.
-// Pure: the caller hands in the files, the manifest and the surface record. check/cli.mjs is the command around it.
+// - a @intentic/sandbox-contract subpath extension-api's EXTENSION_WIRE does not list: the contract keeps those within a
+//   major of the extension API, and any other can go in a product release, under a `^1.x` range, with nothing saying so.
+// Pure: the caller hands in the files, the manifest, the surface record and the wire list. check/cli.mjs is the command
+// around it.
 import { extensionUiDeprecated, extensionUiNames, extensionUiRetired } from "../names.mjs";
 import { glyphFindings, sectionFindings } from "./kit-decisions.mjs";
 import { blank } from "./scan.mjs";
@@ -51,21 +51,11 @@ const compare = (a, b) => {
     return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 };
 
-// The first recorded version each name of one grain appears in, and the version the grain was first recorded at (a name
-// already there may be older than the record, so it says nothing about a floor below it).
-const firstSeen = (surface, grain) => {
-    const versions = Object.keys(surface)
-        .filter((version) => Array.isArray(surface[version]?.[grain]))
-        .toSorted(compare);
-    const seen = new Map();
-    for (const version of versions) {
-        for (const name of surface[version][grain]) {
-            if (!seen.has(name)) {
-                seen.set(name, version);
-            }
-        }
-    }
-    return { seen, start: versions[0] };
+// When each name of one group arrived, and when the group was first recorded (a name dated to that version may be older
+// than the record, so it says nothing about a floor below it).
+const arrivals = (names) => {
+    const since = new Map(Object.entries(names));
+    return { since, start: [...since.values()].toSorted(compare)[0] };
 };
 
 const DEPRECATED = new Map(extensionUiDeprecated.map((entry) => [entry.name, entry]));
@@ -134,20 +124,18 @@ const enginesFindings = (files, range, surface) => {
         return [{ at: MANIFEST, why: `engines.intentic "${range}" is neither an exact version nor a caret range, the two the host reads: it refuses the extension` }];
     }
     const imports = files.flatMap((file) => importsOf(file.text).map((entry) => ({ ...entry, file })));
-    if (surface === undefined) {
+    if (surface?.since === undefined) {
         return imports.length === 0
             ? []
-            : [{ at: MANIFEST, why: `${API}'s surface record (surface.json) could not be read, so whether engines.intentic "${range}" promises every name imported is unjudged: install the extension's dependencies` }];
+            : [{ at: MANIFEST, why: `${API}'s surface record (surface.json) could not be read, so whether engines.intentic "${range}" promises every name imported is unjudged: install the extension's dependencies, ${API} at the release of ${KIT} or newer` }];
     }
-    const newest = Object.keys(surface).toSorted(compare).at(-1);
-    if (surface[floor] === undefined && compare(floor, newest) > 0) {
+    if (compare(floor, surface.version) > 0) {
         return [{ at: MANIFEST, why: `engines.intentic "${range}" asks for an extension API newer than the ${API} installed here records: update ${API}` }];
     }
-    const grains = { [KIT]: firstSeen(surface, `uiKitExports`), [API]: firstSeen(surface, `moduleExports`) };
-    // Names the floor's host lacks, each with where it is imported and the version that brought it. A name already there
-    // when its grain was first recorded may be older than the record, so it says nothing about a floor below it.
+    const groups = { [KIT]: arrivals(surface.since.uiKitExports), [API]: arrivals(surface.since.moduleExports) };
+    // Names the floor's host lacks, each with where it is imported and the version that brought it.
     const needs = imports
-        .map(({ name, from, index, file }) => ({ name, at: `${file.path}:${lineOf(file.text, index)}`, since: grains[from].seen.get(name), start: grains[from].start }))
+        .map(({ name, from, index, file }) => ({ name, at: `${file.path}:${lineOf(file.text, index)}`, since: groups[from].since.get(name), start: groups[from].start }))
         .filter(({ since, start }) => since !== undefined && since !== start && compare(since, floor) > 0);
     const highest = needs.map(({ since }) => since).toSorted(compare).at(-1);
     if (highest === undefined) {
@@ -157,47 +145,33 @@ const enginesFindings = (files, range, surface) => {
     return [{ at: MANIFEST, why: `engines.intentic "${range}" admits hosts from ${floor}, which lack ${lacked}: such a host refuses the bundle at link, so raise it to "^${highest}"` }];
 };
 
-/**
- * The @intentic/sandbox-contract specifiers an extension may import, as the newest surface record that has them lists
- * (`wireExports`, from 2.44.0), or undefined when no record does: an API from before the wire was versioned holds an
- * extension to nothing, and the intentic repository's own checks hold its list equal to the linter's.
- */
-export const wireOf = (surface) => {
-    const version = Object.keys(surface ?? {})
-        .filter((entry) => surface[entry]?.wireExports !== undefined)
-        .toSorted(compare)
-        .at(-1);
-    return version === undefined ? undefined : new Set(Object.keys(surface[version].wireExports));
-};
-
 // Every specifier naming the wire contract, from an import, a re-export, a side-effect import or a dynamic one; a
-// type-only import counts too, since a reshaped type is the change the record exists to catch.
+// type-only import counts too, since a subpath that went breaks the extension's typecheck as well.
 const CONTRACT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](@intentic\/sandbox-contract(?:\/[^"']*)?)["']/gu;
 
-// A wire subpath the extension API does not version, imported.
+// A wire subpath kept for no extension, imported.
 const wireFindings = (file, wire) =>
     wire === undefined
         ? []
         : sourceFindings(
               file,
               [...file.text.matchAll(CONTRACT_SPECIFIER)]
-                  .filter((match) => !wire.has(match[1]))
+                  .filter((match) => !wire.includes(match[1]))
                   .map((match) => ({
                       index: match.index,
-                      why: `\`${match[1]}\` is a part of ${CONTRACT} the extension API does not version, so it can change under the extension with nothing saying so: import from the subpaths EXTENSION_WIRE lists (${API}/wire), or have it added there`,
+                      why: `\`${match[1]}\` is a part of ${CONTRACT} not kept for extensions, so it can go under the extension with nothing saying so: import from the subpaths EXTENSION_WIRE lists (${API}/wire), or have it added there`,
                   })),
           );
 
 /**
  * Every place an extension's sources leave the kit's decisions or its engines floor, as `{ at: "path:line", why }`.
- * `files` are `{ path, text }` (.vue and .ts/.mts/.js/.mjs; tests and declarations are the caller's to leave out),
- * `manifest` the parsed intentic-extension.json, `surface` the parsed surface.json of the extension API it builds
- * against, or undefined when that cannot be read (the engines rule then says so instead of judging).
+ * `files` are `{ path, text }` (.vue and .ts/.mts/.js/.mjs; tests and declarations are the caller's to leave out) and
+ * `manifest` the parsed intentic-extension.json. The other two come from the extension API it builds against: `surface`
+ * the parsed surface.json, or undefined when that cannot be read (the engines rule then says so instead of judging), and
+ * `wire` its EXTENSION_WIRE, or undefined for an API from before the list, which holds an extension to nothing.
  */
-export const extensionFindings = ({ files, manifest, surface }) => {
-    const wire = wireOf(surface);
-    return [
+export const extensionFindings = ({ files, manifest, surface, wire }) =>
+    [
         ...enginesFindings(files, manifest?.engines?.intentic, surface),
         ...files.flatMap((file) => [...importFindings(file), ...memberFindings(file), ...templateFindings(file), ...wireFindings(file, wire)]),
     ].toSorted((a, b) => a.at.localeCompare(b.at, undefined, { numeric: true }));
-};

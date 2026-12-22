@@ -1,9 +1,10 @@
 // What an update's stream says about where it is. The lines are `ic`'s own (recreate.rs, preflight.rs, backup.rs) and
 // docker's non-interactive pull, as a machine streams them to the Devices page.
+import type { IcEvent, IcLine } from "@intentic/sandbox-run/ic-events";
 import { type DeviceUpdateRun, foldUpdateLine, settleUpdateRun, startUpdateRun, updateDetail } from "./deviceUpdateStages";
 
 const fold = (run: DeviceUpdateRun, lines: readonly string[], at = 0): DeviceUpdateRun =>
-    lines.reduce((acc, line, index) => foldUpdateLine(acc, line, at + index), run);
+    lines.reduce((acc, line, index) => foldUpdateLine(acc, { text: line }, at + index), run);
 
 const PULL = [
     `intentic: pulling ghcr.io/intentic/sandbox:stable…`,
@@ -22,6 +23,20 @@ const SWAP = [
     `intentic: recreating the sandbox from ghcr.io/intentic/sandbox:stable…`,
     `intentic: waiting for the sandbox daemon to come up…`,
 ];
+
+// An ic that says its events names the step itself: the live update's sentences, which no older reader knew.
+it(`takes the step an event names, whatever its sentence says, and its result as the run's end`, () => {
+    const said = (event: IcEvent & { readonly said: string }): IcLine => ({ text: `intentic: ${event.said}`, event });
+    const stages: readonly IcLine[] = [
+        said({ event: `stage`, stage: `check`, said: `copying the new release's files into the sandbox beside the ones it runs…` }),
+        said({ event: `stage`, stage: `swap`, said: `restarting the sandbox's daemon onto the new release…` }),
+        said({ event: `note`, said: `pre-flighting is only a word here` }),
+    ];
+    const run = stages.reduce((acc, line, index) => foldUpdateLine(acc, line, index), startUpdateRun(`update`, 0));
+    expect([run.stage, run.stageAt, run.finished]).toEqual([`swap`, { download: 0, check: 0, swap: 1 }, false]);
+    expect(updateDetail(run)).toBe(`pre-flighting is only a word here`);
+    expect(foldUpdateLine(run, said({ event: `result`, said: `the sandbox runs 1.500.0 now.` }), 9).finished).toBe(true);
+});
 
 it(`starts an update on its download, timed from the press`, () => {
     const run = startUpdateRun(`update`, 1000);

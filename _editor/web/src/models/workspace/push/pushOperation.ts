@@ -7,7 +7,7 @@ import { watch } from "vue";
 import { SHARED_SCOPE, scopeOfView, scopeSegment, type ViewScope } from "../../../app/workspaceScope";
 import { nextRuntimeChange, pushesDomain } from "../../../client/sandbox/daemon/runtimePushes";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
-import { sandboxScopeOf } from "../../../client/sandbox/scope/useSandboxScope";
+import { sandboxScopeOf } from "../../../client/sandbox/scope/sandboxScopeOf";
 import { supportsRouteAt } from "../../../client/sandbox/useDaemonRoutes";
 import { operationAt, operationKey, type ReattachContext, type RunOptions, runOperation } from "../../../workbench/operations/operations";
 import { refusalSummary } from "./refusalSummary";

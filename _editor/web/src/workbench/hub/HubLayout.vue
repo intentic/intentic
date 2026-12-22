@@ -9,7 +9,7 @@ import { type HubTab, hubRowOf, hubRowSections } from "./hubNav";
 import HubIndex from "./HubIndex.vue";
 import HubRailRow from "./HubRailRow.vue";
 import HubSectionSwitcher from "./HubSectionSwitcher.vue";
-import { hubWorkKey, provideHubSection } from "./hubWork";
+import { hubWorkKey, provideHubSection } from "../operations/hubSection";
 import { settingOfHash } from "./hubSearch";
 import HubSearchField from "./HubSearchField.vue";
 import HubSearchResults from "./HubSearchResults.vue";

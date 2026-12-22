@@ -49,6 +49,7 @@
         "intentic": "tsc -b tsconfig.libs.json && node _sandbox/cli/dist/cli.js",
         "publish:images": "bash _tools/scripts/image/publish-images.sh",
         "publish:platform-images": "turbo run docker:release --filter=@intentic/api --filter=@intentic/web --filter=@intentic/ingress",
+        "extension:standalone": "node _tools/scripts/build/standalone-extension.mjs",
         "build:sandbox": "bash _tools/scripts/image/build-sandbox-image.sh",
         "try:onboarding": "node _tools/scripts/desktop/try-onboarding.mjs",
         "dev:sandbox": "node _sandbox/sandbox/scripts/dev-sandbox.mjs",

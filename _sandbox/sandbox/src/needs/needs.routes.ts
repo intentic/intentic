@@ -1,10 +1,12 @@
 import { needsContract } from "@intentic/sandbox-contract/contracts/needs.contract";
+import { gateCardOf } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
 import { opt } from "../opt.js";
 import { provenTurnOrRefuse } from "../auth/scope/proven-turn.js";
-import { NeedRefusal, type Needs } from "./needs.js";
+import { NeedRefusal } from "../seams/gates/need-refusal.js";
+import type { Needs } from "./needs.js";
 import { isOwnerRevoke, revokeGrant, standingGrants, type StandingGrantsDeps } from "./standing-grants.js";
 
 // The needs door (docs/architecture/needs.md): the agent's CLIs raise and withdraw on the agent token, naming their
@@ -76,7 +78,8 @@ export const createNeedsRoutes = ({ needs, grants, visible, maintains }: NeedsRo
         withdraw: i.withdraw.handler(({ input, context }) => answered(needs.withdraw(input.id, owningTurn(context)))),
         done: i.done.handler(({ input, context }) => answered(needs.done(input.id, owningTurn(context), input.how))),
         list: i.list.handler(async ({ input, context }) => ({
-            needs: (await needs.list(input)).filter((need) => visible(context.identity, need.conversationId)),
+            // An editor from before a gate's ask was a need asks for none, and draws it as its card alone.
+            needs: (await needs.list(input)).filter((need) => (input.asks === true || gateCardOf(need) === undefined) && visible(context.identity, need.conversationId)),
         })),
         answer: i.answer.handler(async ({ input, context }) => {
             await seen(input.id, context);

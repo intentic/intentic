@@ -3,8 +3,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buttonRankFindings } from "./lib/button-ranks.mjs";
+import { findSites } from "./lib/file-rules.mjs";
 
-const whys = (template) => buttonRankFindings(`X.vue`, `<template>\n${template}\n</template>`).map(({ at, why }) => `${at.split(`:`)[1]} ${why.split(`:`)[0]}`);
+const rule = { id: `buttons`, tagged: /\.vue$/u, find: buttonRankFindings };
+const whys = (template) => findSites(rule, `X.vue`, `<template>\n${template}\n</template>`).sites.map(({ line, why }) => `${line} ${why.split(`:`)[0]}`);
 
 test("a Button that names no tier is found; a literal, a bound tier, a spread look and gilded all name one", () => {
     assert.deepEqual(whys(`<Button label="Save" />`), [`2 <Button> names no tier, so it is bright by default`]);

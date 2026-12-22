@@ -706,18 +706,21 @@ describe(`turn runs`, () => {
         expect(heard.closed).toBe(false);
     });
 
-    // A gate raises its card outside the turn generator, onto the run itself; a restart must find it all the same.
-    it(`journals a card a gate pushed onto the run, and takes it off when it resolves`, async () => {
+    // A card can be raised outside the turn generator, onto the run itself; a restart must find it all the same. A gate's
+    // ask is a need, which outlives a restart by its own record: its card is drawn from there and never journalled.
+    it(`journals a card pushed onto the run and takes it off when it resolves, and leaves a need's card to the need`, async () => {
         const { turnFn, push, close } = crankedTurn();
         const { entries, journalDeps, beginning, conversations } = journalledFleet();
         startTurnRun(journalDeps, beginning(turnFn), turn(`c-gated`), { journalled: true });
         push({ kind: `session`, sessionId: `sess-g` });
         await waitFor(() => expect(entries.at(-1)?.sessionId).toBe(`sess-g`));
         const run = turnRunOf(conversations, `c-gated`)!;
-        const offer = { url: `https://api.test/report`, payTo: `0xabc`, network: `eip155:8453`, asset: `0xusdc`, assetName: `USDC`, amountUsd: `0.10`, spentTodayUsd: `0`, dailyCapUsd: `5` };
-        run.push({ kind: `payment_offer`, requestId: `r-pay`, offer });
-        expect(entries.at(-1)?.parked?.map((card) => card.requestId)).toEqual([`r-pay`]);
-        run.push({ kind: `resolved`, requestId: `r-pay` });
+        const card = { kind: `permission`, toolName: `Bash`, title: `Run it?` } as const;
+        run.push({ ...card, requestId: `r-child` });
+        expect(entries.at(-1)?.parked?.map((parked) => parked.requestId)).toEqual([`r-child`]);
+        run.push({ ...card, requestId: `need-a1b2c` });
+        expect(entries.at(-1)?.parked?.map((parked) => parked.requestId)).toEqual([`r-child`]);
+        run.push({ kind: `resolved`, requestId: `r-child` });
         expect(entries.at(-1)?.parked).toBeUndefined();
         push({ kind: `done` });
         close();

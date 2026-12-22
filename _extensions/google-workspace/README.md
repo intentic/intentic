@@ -18,6 +18,11 @@ flowchart LR
 - The watcher polls because Gmail push needs a public endpoint the sandbox lacks. Mail follows Gmail's `history.list` cursor; calendar looks a short window ahead. A watermark file per connection means a restart neither replays the inbox nor skips mail. It runs only while an automation listens to `google`.
 - The manifest ships a "Morning brief" automation template. The built tree ships in the `messaging` image pack; a core image has only the card.
 
+- **Who decides a send.** The card declares what `gw` does out in the world (`commandActions`: sending and replying to mail, creating, changing or
+  deleting events, uploading to Drive and sharing a file), so the command guard holds each to the owner's rule for it
+  and records it in Activity, as it does the other senders' (2026-12-21: until then `gw mail send` was the one mail
+  sender no rule reached). It reads the command as typed, so a send inside a script is not seen.
+
 ## Key files
 
 - [src/cli.ts](src/cli.ts) — the `gw` router: account choice, write guard, error output.

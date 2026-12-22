@@ -2,8 +2,8 @@
 // (_editor/web/scripts/generate-ext-shims.mjs), hostModules' dev-time coverage assertion and the loader's check of a
 // bundle's imports (extension-host/bundleLinks.ts). Update alongside src/index.ts; the assertion catches drift on the
 // next dev boot, and extensionUiNames.test.ts fails it in CI. A bundle links these by name, so they are versioned with
-// the extension API: surface.json records them per extensionApiVersion (`uiKitExports`), a new one is a minor, and one
-// leaves only from the deprecated list below, in a major (surface-guard.test.ts).
+// the extension API: its surface.json dates each to the version it arrived in (`uiKitExports`), a new one is a minor, and
+// one leaves only from the deprecated list below, in a major (surface-guard.test.ts).
 export const extensionUiNames = [
     "AgentRunButton",
     "AnchoredOverlay",
@@ -149,10 +149,9 @@ export const extensionUiNames = [
 ];
 
 // Names kept only so extensions built against them still link: what to use instead, when it was deprecated, the
-// extension API version an author first reads it as deprecated in (`since`, recorded per version in extension-api's
-// surface.json as `uiKitDeprecated`), and the first version that may drop it. A name leaves the kit only from this
-// list, and only in a major at or past its floor; the entry stays after it goes, as the record that its going was
-// declared. `intentic-kit-check` (check/cli.mjs) refuses an extension importing one.
+// extension API version an author first reads it as deprecated in (`since`), and the first version that may drop it. A
+// name leaves the kit only from this list, and only in a major at or past its floor; the entry stays after it goes, as
+// the record that its going was declared. `intentic-kit-check` (check/cli.mjs) refuses an extension importing one.
 export const extensionUiDeprecated = [
     {
         name: "errorMessage",
@@ -204,8 +203,7 @@ export const extensionUiDeprecated = [
 
 // What a view may no longer decide at a call site although the name it is on still links: a component's prop that was
 // removed (an older bundle passing it has it ignored, as a stray attribute) and a recipe drawn by hand where a component
-// now owns the look. `since` is the extension API version an author first reads it in (surface.json's
-// `uiKitDeprecated`); `why` is what the kit's own checks say where a call site still does it (check/kit-decisions.mjs
+// now owns the look. `since` is the extension API version an author first reads it in; `why` is what the kit's own checks say where a call site still does it (check/kit-decisions.mjs
 // for props, check/extension.mjs for members), so the reason is written once.
 export const extensionUiRetired = [
     {

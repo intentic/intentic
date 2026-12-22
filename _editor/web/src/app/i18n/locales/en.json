@@ -12323,6 +12323,7 @@
                 "mailSend": "Sending mail",
                 "calendarWrite": "Changing the calendar",
                 "filesUpload": "Uploading files",
+                "filesShare": "Sharing files",
                 "documentRegisterIncoming": "Registering incoming mail",
                 "documentRegisterOutgoing": "Registering outgoing mail",
                 "caseAttachDraft": "Adding a draft to a case",

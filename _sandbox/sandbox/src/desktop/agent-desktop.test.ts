@@ -1,4 +1,4 @@
-import { activeWindow, assertAgentMayDrive, clientCount, clientIds, DesktopHeldError, ownerDriving, ownerHandedBack, ownerHoldOpen, ownerHolds, windowPlace } from "./agent-desktop.js";
+import { activeWindow, assertAgentMayDrive, clientCount, clientIds, DesktopHeldError, ownerHoldOpen, ownerHolds, windowPlace } from "./agent-desktop.js";
 
 /* What is on the sandbox desktop, read off `xprop -root -spy _NET_CLIENT_LIST _NET_ACTIVE_WINDOW` as it prints: the
    lines below are the ones it printed on a live display as windows opened, took the focus and closed. */
@@ -75,34 +75,21 @@ describe(`windowPlace`, () => {
 });
 
 describe(`ownerHoldOpen`, () => {
-    test(`a view driving through input the daemon never sees holds the desktop until it lets go, with no idle lapse`, () => {
-        ownerHandedBack();
-        const now = 1_000_000;
+    test(`a view that took the desktop holds the agent out until it lets go`, () => {
         const release = ownerHoldOpen();
         try {
-            // Long past any idle window, the hold stands, and the agent is told to wait for a hand back.
-            expect(ownerHolds(now + 10 * 60_000)).toBe(true);
-            expect(() => assertAgentMayDrive(now)).toThrow(DesktopHeldError);
-            expect(() => assertAgentMayDrive(now)).toThrow(/when they press Hand back or close their view/);
+            expect(ownerHolds()).toBe(true);
+            expect(() => assertAgentMayDrive()).toThrow(DesktopHeldError);
+            expect(() => assertAgentMayDrive()).toThrow(/when they press Hand back or close their view/);
         } finally {
             release();
         }
-        expect(ownerHolds(now)).toBe(false);
+        expect(ownerHolds()).toBe(false);
         // Released twice is released once: another view's hold is never let go by it.
         const other = ownerHoldOpen();
         release();
-        expect(ownerHolds(now)).toBe(true);
+        expect(ownerHolds()).toBe(true);
         other();
-        expect(ownerHolds(now)).toBe(false);
-    });
-
-    test(`input the daemon sees still holds for the idle window after it`, () => {
-        ownerHandedBack();
-        const now = 2_000_000;
-        ownerDriving(20_000, now);
-        expect(ownerHolds(now + 19_000)).toBe(true);
-        expect(() => assertAgentMayDrive(now + 15_000)).toThrow(/about 5s after their last input/);
-        expect(ownerHolds(now + 21_000)).toBe(false);
-        ownerHandedBack();
+        expect(ownerHolds()).toBe(false);
     });
 });

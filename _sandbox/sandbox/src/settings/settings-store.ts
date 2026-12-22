@@ -10,6 +10,9 @@ import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js
 
 // The sandbox-owned agent-settings manifest (<workspace>/.intentic/config/settings.json). Mirrors the automations
 // store: a small JSON file the /settings routes edit and streamAgent reads. No secrets, so not on the denylist.
+// It holds only what differs from the defaults (`sparse`): `get` fills in the rest, so a key the file names was chosen,
+// and a new default reaches every sandbox that never chose. Until 2026-12-21 every save wrote all of them; such a file is
+// pruned as it is read (`wholeSavesPruned` in SETTINGS_HISTORY) and written so by its next save.
 
 // Its conversions are the contract's (SETTINGS_HISTORY), shared with a sandbox.toml's [settings] table, then this file's
 // own: the project map turned on for new sandboxes on 2026-11-04, and a file from before that does not name it keeps it
@@ -21,13 +24,24 @@ export const settingsDocument = defineDocument({
     schema: SandboxSettingsSchema,
     // allow(stored-history): the nightHours pin is retired; the off it wrote converts to the new default like any stored `on`
     history: [...SETTINGS_HISTORY, pinDefault("workspaceMap", false)],
+    sparse: true,
 });
+
+// What a write found and what it left, both as `get` answers them.
+export interface SettingsWrite {
+    readonly before: SandboxSettings;
+    readonly after: SandboxSettings;
+}
 
 export interface SandboxSettingsStore {
     readonly get: () => Promise<SandboxSettings>;
     // `get` plus whether the value stands in for a file this build could not read; boot acts on nothing it did not read.
     readonly load: () => Promise<{ readonly settings: SandboxSettings; readonly unreadable: boolean }>;
-    readonly set: (settings: SandboxSettings) => Promise<void>;
+    // Every setting at once: one the given settings hold at its default is no longer chosen.
+    readonly set: (settings: SandboxSettings) => Promise<SettingsWrite>;
+    // Changes the fields `change` answers and no other, worked out from the settings as they stand under the file's own
+    // queue, so a save made meanwhile is never written over; none writes nothing.
+    readonly patch: (change: (current: SandboxSettings) => Partial<SandboxSettings>) => Promise<SettingsWrite>;
     // Hears every write once it is down; answers the unsubscribe. What a pass that acts by a setting (the resume pass's
     // answers to a wall) re-reads on, instead of on its next beat (2026-10-20).
     readonly onSet: (listener: () => void) => () => void;
@@ -82,6 +96,28 @@ export const fileSandboxSettingsStore = (path: string, pin?: Pin<SandboxSettings
         return outcome.value;
     };
     const written = new Set<() => void>();
+    const patch: SandboxSettingsStore["patch"] = async (change) => {
+        let before = asRun(await file.read());
+        // The pins are asked for before the queue is taken, since asking waits; what they hold is applied inside it.
+        const held = pin === undefined ? (settings: SandboxSettings) => settings : (await pin(before)).reapply;
+        let asked = before;
+        let after = before;
+        await file.update((stored) => {
+            before = held(asRun(stored));
+            const fields = change(before);
+            asked = Object.keys(fields).length === 0 ? before : asWritten({ ...before, ...fields });
+            after = held(asked);
+            return asked === before ? stored : after;
+        });
+        if (asked !== before) {
+            // As a read does of the file: a write that asked for something looser than the pins is recorded, and held to them.
+            await pin?.(asked);
+            for (const listener of written) {
+                listener();
+            }
+        }
+        return { before, after };
+    };
     return {
         get: async () => {
             const { value, unreadable } = await file.state();
@@ -91,14 +127,8 @@ export const fileSandboxSettingsStore = (path: string, pin?: Pin<SandboxSettings
             const { value, unreadable } = await file.state();
             return { settings: await pinned(value, unreadable), unreadable };
         },
-        set: async (settings) => {
-            const run = asWritten(settings);
-            const stored = pin === undefined ? run : (await pin(run)).value;
-            await file.update(() => stored);
-            for (const listener of written) {
-                listener();
-            }
-        },
+        set: (settings) => patch(() => settings),
+        patch,
         onSet: (listener) => {
             written.add(listener);
             return () => {

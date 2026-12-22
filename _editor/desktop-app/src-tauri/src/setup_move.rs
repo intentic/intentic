@@ -1,10 +1,11 @@
 //! THE MOVE A PC'S SETUP CARRIES, READ (2026-10-26). `ic docker prepare` moves this PC's sandboxes off Docker Desktop as
-//! its `engine-move` row, in its own process, and prints the same `intentic-move:` lines a move from the engine card does
+//! its `engine-move` row, in its own process, and says the same steps a move from the engine card does
 //! (ic's engine/moves.rs `say`). The setup used to drop them. Its bar sat where the row began for the whole move (50% on a
 //! PC with two rows to do, "8 min left" beside it, for minutes), the line above it was ic's English sentence, and only a
 //! reload showed the engine card, which knew no more than that a move ran. Folded here into the sandbox in hand, of how
 //! many, its step and its bytes, and how far through the row that is (onboarding.rs draws the row with it). Pure.
 
+use intentic_ic_client::MoveStep;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -41,27 +42,25 @@ pub struct SetupMove {
     copied: u64,
 }
 
-/// Whether a move is still under way after this `intentic-move:` line: every step but its end (`done`, `failed`) says it
+/// Whether a move is still under way after this step of it: every step but its end (`done`, `failed`) says it
 /// is, from Docker Desktop started to read the sandboxes through the last one started again. Pure.
-pub fn still_moving(event: &Value) -> bool {
-    !matches!(event["step"].as_str(), Some("done" | "failed") | None)
+pub fn still_moving(step: &MoveStep) -> bool {
+    !matches!(step.step.as_str(), "done" | "failed")
 }
 
-fn amount(event: &Value, key: &str) -> Option<u64> {
-    event.get(key).and_then(Value::as_u64)
+fn amount(said: &MoveStep, key: &str) -> Option<u64> {
+    said.detail.get(key).and_then(Value::as_u64)
 }
 
 impl SetupMove {
-    /// One `intentic-move:` line, as engine.rs `parse_move_line` reads it. `done` and `failed` end the move, which the
-    /// row's own marker says next; anything else ic may add later is left alone.
-    pub fn hear(&mut self, event: &Value) {
-        let Some(step) = event["step"].as_str() else {
-            return;
-        };
+    /// One step of the move. `done` and `failed` end it, which the row's own state says next; anything else ic may add
+    /// later is left alone.
+    pub fn hear(&mut self, event: &MoveStep) {
+        let step = event.step.as_str();
         match step {
             "begin" => {
                 *self = SetupMove {
-                    slug: event["slug"].as_str().map(str::to_string),
+                    slug: Some(event.slug.clone()),
                     index: amount(event, "index"),
                     count: amount(event, "count"),
                     step: Some(step.to_string()),
@@ -131,10 +130,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn step(said: &Value) -> MoveStep {
+        serde_json::from_value(said.clone()).expect("a step of the move")
+    }
+
     fn heard(lines: &[Value]) -> SetupMove {
         let mut moving = SetupMove::default();
         for line in lines {
-            moving.hear(line);
+            moving.hear(&step(line));
         }
         moving
     }
@@ -142,18 +145,18 @@ mod tests {
     /// A quit asks about a move from its first step to its end (windows/quit.rs, issue #48).
     #[test]
     fn a_move_is_under_way_until_it_says_how_it_ended() {
-        for step in [
+        for name in [
             "source", "engine", "begin", "stopping", "image", "volume", "starting", "moved",
         ] {
             assert!(
-                still_moving(&json!({ "slug": "work", "step": step })),
-                "{step}"
+                still_moving(&step(&json!({ "slug": "work", "step": name }))),
+                "{name}"
             );
         }
-        assert!(!still_moving(&json!({ "slug": "", "step": "done" })));
-        assert!(!still_moving(
+        assert!(!still_moving(&step(&json!({ "slug": "", "step": "done" }))));
+        assert!(!still_moving(&step(
             &json!({ "slug": "", "step": "failed", "reason": "x" })
-        ));
+        )));
     }
 
     #[test]
@@ -239,9 +242,10 @@ mod tests {
             json!({ "slug": "work", "step": "begin", "index": 0, "count": 1, "bytes": 10 }),
         ]);
         let mut after = begun.clone();
-        after.hear(&json!({ "slug": "", "step": "done", "engine": "intentic", "count": 1 }));
-        after.hear(&json!({ "slug": "work", "step": "someday" }));
-        after.hear(&json!({ "slug": "work" }));
+        after.hear(&step(
+            &json!({ "slug": "", "step": "done", "engine": "intentic", "count": 1 }),
+        ));
+        after.hear(&step(&json!({ "slug": "work", "step": "someday" })));
         assert_eq!(after, begun);
     }
 }

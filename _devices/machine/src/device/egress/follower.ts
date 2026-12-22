@@ -3,7 +3,7 @@ import { homeDir, type Log } from "@intentic/local-agent";
 import { DEVICE_FEATURE_EGRESS } from "@intentic/sandbox-contract/schemas/hosts";
 import { icEgressFollowArgs } from "@intentic/sandbox-contract/schemas/egress";
 import { deviceFeatures, icCandidates } from "../tools/ic-binary.js";
-import { lineSplitter } from "../tools/sandboxes.js";
+import { lineSplitter } from "../tools/ic-run.js";
 
 /* THE EGRESS FOLLOWER (2026-10-27): `ic sandbox egress --follow`, one long child of the resident agent while its ic
    advertises `egress`. ic reads docker's events through it and fences a sandbox the moment its container starts, which

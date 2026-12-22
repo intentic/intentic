@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import "@intentic/testing/dom";
+import { repoRoot } from "@intentic/constants/node";
 import type {
     CapabilityFacts,
     DocumentProviderRegistration,
@@ -106,6 +109,16 @@ const richRepo: RepoFacts = {
     userStories: true,
     docs: true,
 };
+
+// builtins.ts names its modules by static import, so the list is held here to the mark every other reader goes by.
+it(`compiles in every extension marked for the image that exports a module, and none the registry delivers`, () => {
+    const extensions = join(repoRoot(import.meta.url), `_extensions`);
+    const read = (path: string) => JSON.parse(readFileSync(join(extensions, path), `utf8`));
+    const marked = Object.entries(read(`delivery.json`) as Record<string, string>).flatMap(([name, delivery]) =>
+        delivery === `image` && read(`${name}/package.json`).exports?.[`.`] !== undefined ? [extensionIdOf(read(`${name}/intentic-extension.json`))] : [],
+    );
+    expect([...builtinModules.keys()].toSorted()).toEqual(marked.toSorted());
+});
 
 // The whole-fleet guard: createExtensionApi refuses a view whose id and surface the manifest doesn't declare, and
 // loadBuiltins swallows the throw into a console.error, so a drifted registration silently costs an extension every

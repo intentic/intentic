@@ -6,7 +6,7 @@ import { Notice, timeAgo, ui, vAction, vTooltip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, useId } from "vue";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useExtensions } from "../../../models/extensions/useExtensions";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useExtensionUpdates } from "./useExtensionUpdates";
@@ -32,10 +32,9 @@ const emit = defineEmits<{
 
 const { extensions, updateDefaults } = useExtensions();
 const { setUpdateDefaults } = useExtensionUpdates();
-const scope = useSandboxScope();
 // An older daemon sends no defaults and has no route to set them: the line keeps only its counts there.
 // compat(daemon<1.432.0): no `updateDefaults` on the extensions list and no `extensions.setUpdateDefaults` route.
-const served = computed(() => updateDefaults.value !== undefined && scope.supportsRoute(`extensions.setUpdateDefaults`));
+const served = computed(() => updateDefaults.value !== undefined && supportsRoute(`extensions.setUpdateDefaults`));
 const automatic = computed(() => updateDefaults.value?.updates === `auto`);
 
 // A setting written in a moment, whose end is the switch itself; in the ledger so a refusal outlives a remount.

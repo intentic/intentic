@@ -1,7 +1,7 @@
 import { sandboxRef, sandboxValue } from "@intentic/extension-api";
 import { z } from "zod";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { recentFilesKey, storedJson, storeJson } from "../../../app/storage/browserStorage";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { KEEP, remembered } from "./recentFiles";
 
 // Where quick-open's remembered files live (recentFiles.ts has the rule): per sandbox, since a path names a file in one
@@ -11,9 +11,8 @@ import { KEEP, remembered } from "./recentFiles";
 const StoredRecentSchema = z.array(z.unknown()).transform((entries) => entries.filter((entry): entry is string => typeof entry === `string`));
 
 // Read once per sandbox scope; the sandbox is recorded at restore, not read live, so a write mid-switch cannot land in
-// the incoming sandbox's key. A module-level store: the scope it stands in is the active sandbox's, as the tabs' is.
-const scope = useSandboxScope();
-const scopedSandboxId = sandboxValue<string | undefined>(() => scope.id.value);
+// the incoming sandbox's key.
+const scopedSandboxId = sandboxValue<string | undefined>(() => activeSandboxId.value);
 const recent = sandboxRef<readonly string[]>(() => {
     const id = scopedSandboxId.value;
     return id === undefined ? [] : (storedJson(recentFilesKey(id), StoredRecentSchema) ?? []).slice(0, KEEP);

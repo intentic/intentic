@@ -233,12 +233,12 @@ const collect = async (
 };
 // A turn as the runner gets it, its functions read for whether they are there and its environment (the daemon's own,
 // whole) for the conversation's stamp in it.
-const turnAsHanded = ({ gate, taint: _taint, relay, shell, ask, approve, env, ...turn }: OpenCodeTurn) => ({
+const turnAsHanded = ({ gate, taint: _taint, relay, shell, person, approves, env, ...turn }: OpenCodeTurn) => ({
     gated: gate !== undefined,
     relayed: relay !== undefined,
     shelled: shell !== undefined,
-    asks: ask !== undefined,
-    approves: approve !== undefined,
+    asks: person !== undefined,
+    approves: approves === true,
     stamp: env === undefined ? "no environment" : (env[WORKLOAD_ENV] ?? "unstamped"),
     ...turn,
 });
@@ -773,7 +773,7 @@ test("a card still open when the turn ends is settled with it", async () => {
         hooks: { cards, judge: async () => ({ decision: "ask", sentence: "Rewrites the shared history." }) },
     });
 
-    expect(await consulted).toEqual({ allow: false, reason: "The turn ended before you answered." });
+    expect(await consulted).toEqual({ allow: false, reason: "The turn ended before anyone answered about running this command, so it did not run." });
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

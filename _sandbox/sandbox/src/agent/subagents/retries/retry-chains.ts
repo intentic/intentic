@@ -1,7 +1,7 @@
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { ROSTER } from "../../../conversations/actor/subagent-roster.js";
 import { opt } from "../../../opt.js";
-import { CHILDREN } from "../child-records.js";
+import { childOf, childrenOf } from "../child-records.js";
 import { taskLine } from "../child-spec.js";
 import type { ChildRecord, ChildSpawnSpec } from "../children.js";
 
@@ -31,10 +31,8 @@ interface Member {
 
 // One parent's children in a chain, most recently started first.
 const membersOf = (actors: Actors, parent: string, task: string): readonly Member[] =>
-    actors
-        .holdings(CHILDREN)
-        .entries()
-        .filter(([id, kid]) => kid.parent === parent && chainOf(id, kid) === task)
+    childrenOf(actors, parent)
+        .filter(([id, kid]) => chainOf(id, kid) === task)
         .map(([id, kid]) => ({ id, kid }))
         .toSorted((left, right) => right.kid.startedAt - left.kid.startedAt);
 
@@ -79,10 +77,8 @@ export type RetryLink = { readonly spec: ChildSpawnSpec; readonly note?: string 
 const lookalike = (actors: Actors, parent: string, spec: ChildSpawnSpec): string | undefined => {
     const line = taskLine(spec);
     const chains = new Set(
-        actors
-            .holdings(CHILDREN)
-            .entries()
-            .filter(([, kid]) => kid.parent === parent && taskLine(kid.spec) === line)
+        childrenOf(actors, parent)
+            .filter(([, kid]) => taskLine(kid.spec) === line)
             .map(([id, kid]) => chainOf(id, kid)),
     );
     for (const task of chains) {
@@ -107,8 +103,8 @@ export const retryLink = (actors: Actors, parent: string, spec: ChildSpawnSpec):
     if (retryOf === undefined) {
         return { spec: rest, ...opt("note", lookalike(actors, parent, rest)) };
     }
-    const retried = actors.holdings(CHILDREN).get(retryOf);
-    if (retried === undefined || retried.parent !== parent) {
+    const retried = childOf(actors, parent, retryOf);
+    if (retried === undefined) {
         return { refused: `\`retryOf\` names \`${retryOf}\`, which is no subagent of yours on record, so nothing was started. Name the failed child this spawn replaces, or leave it out.` };
     }
     const status = actors.holdings(ROSTER).get(retryOf)?.status;

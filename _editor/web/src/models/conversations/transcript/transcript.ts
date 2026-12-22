@@ -1,5 +1,5 @@
-import { cancelledRequests } from "@intentic/sandbox-contract/policy/request-status";
-import { editorContextPointer, holdsRequest, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { settledRequests } from "@intentic/sandbox-contract/policy/request-status";
+import { editorContextPointer, holdsRequest, isAwaitingDecision, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { EditorContext } from "@intentic/sandbox-contract/schemas/agent";
 import type { TodoItem } from "@intentic/sandbox-contract/events/requests";
 import { formatDate } from "@intentic/ui/format";
@@ -213,13 +213,11 @@ export const sentBubble = (text: string, attachments: readonly ChatAttachment[],
     return row;
 };
 
-// Freezes any cards a stopped bubble is parked on as `cancelled`, since the aborted stream will never answer them.
-// Returns the same message when it holds none, so a Stop only re-renders bubbles that actually changed.
-export const withCancelledCards = (message: ChatMessage): ChatMessage => {
-    const cards = cancelledRequests(message);
-
-    return cards === message ? message : { ...message, ...cards };
-};
+// Freezes the card a stopped bubble is parked on as `cancelled`, a gate's with the rest (a Stop withdraws the asks its turn
+// raised), since the aborted stream will never answer it. Returns the same message when it holds none, so a Stop only
+// re-renders bubbles that actually changed.
+export const withCancelledCards = (message: ChatMessage): ChatMessage =>
+    isAwaitingDecision(message) ? { ...message, ...settledRequests(message, undefined) } : message;
 
 // One exchange: a user prompt and everything produced in reply, up to the next prompt. Grouped so the prompt can pin to
 // the scroller's top while its answer scrolls beneath; identified by its opening message's id.

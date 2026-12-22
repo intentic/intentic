@@ -12,13 +12,13 @@ import {
     PasskeyRequiredSchema,
     PLATFORM_KEY_UNKNOWN,
 } from "@intentic/sandbox-contract/schemas/system";
-import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { t } from "@intentic/ui/i18n";
 import { z } from "zod";
 import { accountPartition, daemonSessionKey, removeStoredValue, storedKeys, storedValue, storeValue } from "../../app/storage/browserStorage";
 import { accountWaysIn, emailOnly, signsInByEmail } from "../auth/signInMethods";
 import { useGoogleIdentity } from "../auth/useGoogleIdentity";
 import { healthAnswers, sandboxIdOf } from "../endpoint/endpoint";
+import { removalRequest } from "./accessRemoval";
 import { type DaemonDoor, readDaemonDoor, takesEmailProof } from "./daemonDoor";
 import { passkeyOffered } from "./passkeySignIn";
 import {
@@ -723,18 +723,6 @@ if (channel !== undefined) {
         }
     });
 }
-
-const removalRequest = async (sandbox: SandboxSummary, base: string, bearer: string): Promise<Response> => {
-    const route = sandbox.tier === `owner` ? (`POST /system/access/disable` as const) : (`DELETE /members/self` as const);
-    // allow(daemon-doors): aimed at the address of a sandbox that is not the active one, with that sandbox's own bearer, so
-    // the active session and target the client carries would be the wrong ones.
-    return fetch(`${base.replace(/\/$/, ``)}${rawRouteUrl(route)}`, {
-        method: route.slice(0, route.indexOf(` `)),
-        // A member's row carries no connect token, and the daemon it reaches is bound already: nothing to send.
-        headers: { authorization: `Bearer ${bearer}`, ...(sandbox.token === null ? {} : { "x-intentic-connect": sandbox.token }) },
-        signal: AbortSignal.timeout(10_000),
-    });
-};
 
 // The proof to retire access with when this browser holds no live session there: Google's own for an account that has
 // it, and for one with no Google sign-in a fresh session from the platform's identity assertion (the assertion opens

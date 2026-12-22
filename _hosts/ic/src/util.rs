@@ -23,8 +23,8 @@ macro_rules! bail {
 pub(crate) use bail;
 
 /* A PHASE OF THE FLOW, ANNOUNCED ONCE — prose for the terminal, and a name for anything watching. */
-pub fn step(phase: &str, message: &str) {
-    crate::ui::step(phase, message);
+pub fn step(phase: intentic_ic_client::SetupPhase, message: &str) {
+    crate::ui::step(phase.id(), message);
 }
 
 /// "1 sandbox" / "3 sandboxes"; sibilant endings (s, x, z, ch, sh) take -es. Mirrors `plural` in

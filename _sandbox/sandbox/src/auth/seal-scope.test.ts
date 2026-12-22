@@ -83,6 +83,15 @@ describe("sealedCard", () => {
         expect(card.seal).toEqual({ sealed: true, readers: [{ email: "anna@example.com", name: "Anna" }] });
     });
 
+    // Its lane is read off what it shows, so standing in Attention never says a need or work left undone it leaves out.
+    test("is placed by what it shows, under the card it rides", () => {
+        const board = { lane: "attention", rides: { under: "p", asks: "attention" } } as const;
+        const attention = { ...summary().attention, conflict: false, need: true, leftOpen: true };
+        expect(sealedCard(summary({ attention, board }), ola).board).toEqual({ lane: "finished", rides: { under: "p", asks: "finished" } });
+        expect(sealedCard(summary({ board }), ola).board).toEqual(board);
+        expect(sealedCard(summary(), ola).board).toBeUndefined();
+    });
+
     test("tells the owner it may open it without asking, and nobody else", () => {
         expect(sealedCard(summary(), owner).seal?.canOpen).toBe(true);
         expect(sealedCard(summary(), full).seal?.canOpen).toBeUndefined();

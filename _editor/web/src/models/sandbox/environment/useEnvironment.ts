@@ -1,7 +1,7 @@
 import { rebuildPending } from "@intentic/sandbox-contract/state/sandbox-build";
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import { computed } from "vue";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { ENVIRONMENT } from "../../../lib/queryKeys";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 
@@ -14,7 +14,7 @@ export const ENVIRONMENT_KEY = ENVIRONMENT.of();
 export function useEnvironment() {
     const { query, loaded } = useSandboxQuery({
         queryKey: ENVIRONMENT_KEY,
-        queryFn: () => sandboxRaw(`GET /environment`),
+        queryFn: () => sandboxRpc.environment.view(),
     });
     const state = computed(() => query.data.value);
 

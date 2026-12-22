@@ -24,7 +24,7 @@ export const AgentsListSchema = z.object({
 });
 export type AgentsList = z.infer<typeof AgentsListSchema>;
 
-// What the fleet owes its owner, counted by the board's own rules (models/agent-lanes.ts `fleetAttention`): what the
+// What the fleet owes its owner, counted by the board's own rules (models/board/places.ts `fleetAttention`): what the
 // desktop app's status bar and `ic sandbox attention` read over the loopback port, so neither has to fetch the whole
 // roster and fold it the way the board does.
 export const AgentsAttentionSchema = z.object({

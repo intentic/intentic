@@ -8,10 +8,11 @@ import {
     hostConnectionKey,
     parseHostConnection,
 } from "@intentic/sandbox-contract/schemas/hosts";
-import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
+import { GPU_PAUSE_MAX } from "@intentic/sandbox-contract/schemas/settings";
 import { HOST_CRASHES_FILE } from "../../system/boot/restarts/restart-record.js";
 import { type HostCrashRow, readHostCrashes } from "../../system/boot/restarts/host-crash-rows.js";
 import type { Pinged } from "../../peers/peer-hub.js";
+import type { GpuPause } from "./gpu-pause.js";
 import { type GpuHold, type GpuUseSpan, heldAround } from "./gpu-use.js";
 
 /* THE HOST'S CRASHES AND GPU RESETS, KEPT AND ACTED ON (2026-11-03). On 2026-11-02 rog's display GPU hung under a page an
@@ -20,8 +21,8 @@ import { type GpuHold, type GpuUseSpan, heldAround } from "./gpu-use.js";
    what Windows logged of the last day (DevicePingSchema `crashes`, environments/windows-crash-events.ts in
    @intentic/machine). This keeps each event once, in HOST_CRASHES_FILE beside the restart record, where the diagnostics
    `restarts` tool names it as the cause of a run killed without warning; and the first time it hears of a GPU reset on
-   the computer running this sandbox, it pauses GPU work (settings `gpu.pausedFor`, which gpu-run refuses on) until the
-   owner resumes it.
+   the computer running this sandbox, it pauses GPU work (gpu-pause.ts, which gpu-run refuses on) until the owner
+   resumes it.
 
    (2026-12-21) Only a sandbox that was using the GPU when it reset pauses (gpu-use.ts keeps who had it): a reset with
    nothing of this sandbox's on the GPU (rog's that day came while the laptop slept) is kept and logged, and GPU work
@@ -60,8 +61,6 @@ export const unheard = (kept: readonly HostCrashRow[], card: string, events: rea
 // Every pause this daemon writes says what in this sandbox had the GPU, in these words; one written before it did lacks them.
 const HELD_HERE = "in this sandbox had the GPU";
 const PAUSE_TAIL = "A GPU hang can freeze or power off that computer, so gpu-run is paused until you look.";
-// GpuSettingsSchema's bound on `pausedFor`.
-const PAUSE_MAX = 400;
 
 // The names, the first three and how many more.
 const named = (names: readonly string[]): string => {
@@ -69,15 +68,15 @@ const named = (names: readonly string[]): string => {
     return names.length > 3 ? `${shown} and ${String(names.length - 3)} more` : shown;
 };
 
-/** The sentence GPU work is paused for: the event, and what in this sandbox had the GPU then. At most PAUSE_MAX. Pure. */
+/** The sentence GPU work is paused for: the event, and what in this sandbox had the GPU then. At most GPU_PAUSE_MAX. Pure. */
 export const pauseReason = (card: string, event: HostCrashEvent, hold: GpuHold): string => {
     const head = `${card} reported a GPU reset at ${event.at} (${event.code}`;
     const held = hold.down
         ? `); this sandbox went down at ${hold.span.to} while ${named(hold.names)} ${HELD_HERE}. ${PAUSE_TAIL}`
         : `) while ${named(hold.names)} ${HELD_HERE}. ${PAUSE_TAIL}`;
-    const room = PAUSE_MAX - head.length - held.length - 2;
+    const room = GPU_PAUSE_MAX - head.length - held.length - 2;
     const detail = event.detail === undefined || room < 20 ? "" : `: ${event.detail.slice(0, room)}`;
-    return `${head}${detail}${held}`.slice(0, PAUSE_MAX);
+    return `${head}${detail}${held}`.slice(0, GPU_PAUSE_MAX);
 };
 
 /**
@@ -87,11 +86,11 @@ export const pauseReason = (card: string, event: HostCrashEvent, hold: GpuHold):
  */
 export const resetToPause = (
     fresh: readonly HostCrashEvent[],
-    gpu: SandboxSettings["gpu"],
+    pausedFor: string | undefined,
     now: number,
     held: (event: HostCrashEvent) => GpuHold | undefined,
 ): { readonly event: HostCrashEvent; readonly hold: GpuHold } | undefined => {
-    if (gpu.pausedFor !== undefined) {
+    if (pausedFor !== undefined) {
         return undefined;
     }
     for (const event of fresh
@@ -109,8 +108,8 @@ export const resetToPause = (
  * Whether a standing pause is one the daemon wrote before it knew who had the GPU, in a sandbox with no GPU of its own:
  * every sandbox on rog paused on any reset then, and nothing here could have been on that GPU. Pure.
  */
-export const liftsUnheldPause = (gpu: SandboxSettings["gpu"], gpuHere: boolean): boolean =>
-    !gpuHere && gpu.pausedFor !== undefined && !gpu.pausedFor.includes(HELD_HERE) && / reported a GPU reset at /u.test(gpu.pausedFor);
+export const liftsUnheldPause = (pausedFor: string | undefined, gpuHere: boolean): boolean =>
+    !gpuHere && pausedFor !== undefined && !pausedFor.includes(HELD_HERE) && / reported a GPU reset at /u.test(pausedFor);
 
 // Appends, and rewrites the file whole once it holds more than it keeps.
 const keepRows = async (logsDir: string, kept: readonly HostCrashRow[], added: readonly HostCrashRow[]): Promise<void> => {
@@ -139,7 +138,7 @@ export interface CrashWatchDeps {
     readonly findSelf: () => void;
     readonly pinged: (door: string) => Pinged | undefined;
     readonly connected: () => readonly string[];
-    readonly settings: { readonly get: () => Promise<SandboxSettings>; readonly set: (settings: SandboxSettings) => Promise<void> };
+    readonly pause: Pick<GpuPause, "reason" | "set">;
     // What used a GPU from this sandbox, and when (gpu-use.ts): only a reset that found it using one pauses GPU work.
     readonly gpuUse: () => readonly GpuUseSpan[];
     readonly log: { readonly warn: (fields: CrashLogFields, message: string) => void };
@@ -155,12 +154,11 @@ const pauseIfHeld = async (deps: CrashWatchDeps, card: string, fresh: readonly H
     for (const event of fresh.filter((one) => one.kind === "gpu-reset" && held(one) === undefined)) {
         deps.log.warn({ host: card, code: event.code, at: event.at, kind: event.kind }, `gpu: nothing in this sandbox had the GPU when ${card}'s GPU reset at ${event.at}, so GPU work here carries on`);
     }
-    const settings = await deps.settings.get();
-    const reset = resetToPause(fresh, settings.gpu, now, held);
+    const reset = resetToPause(fresh, await deps.pause.reason(), now, held);
     if (reset === undefined) {
         return;
     }
-    await deps.settings.set({ ...settings, gpu: { ...settings.gpu, pausedFor: pauseReason(card, reset.event, reset.hold) } });
+    await deps.pause.set(pauseReason(card, reset.event, reset.hold));
     deps.log.warn(
         { host: card, code: reset.event.code, at: reset.event.at },
         `gpu: GPU work paused after the host's GPU reset, which came while ${reset.hold.names.join(", ")} in this sandbox had the GPU; gpu-run refuses until the owner resumes it`,

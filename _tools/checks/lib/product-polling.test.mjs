@@ -141,7 +141,6 @@ test("product scope leaves out tests, harnesses, build scripts and output; shell
         "_tools/checks/a.mjs",
         "_site/site/src/a.ts",
         "_devices/remoted/src/camera/tests.rs",
-        "_editor/android-native/bridge-bench/bench.ts",
         "_editor/web/vite.shared.ts",
         "_editor/desktop-app/local/devDesktop.ts",
         "_hosts/os-image/view.sh",

@@ -14,7 +14,7 @@ import { createAttentionRoutes } from "./attention.routes.js";
 import { conversationEntry } from "./registry/agents-store.testing.js";
 
 // What the desktop app's status bar reads over the loopback port: the board's Attention cards plus held wakes, and the
-// turns producing something, counted by the contract's own rules (models/agent-lanes.ts), for the owner alone.
+// turns producing something, counted by the contract's own rules (models/board/places.ts), for the owner alone.
 
 const NONE = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 

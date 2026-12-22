@@ -1,0 +1,296 @@
+{
+    "recordedAt": "2026-12-02T00:10:00Z",
+    "source": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=bsky.app&limit=10&filter=posts_no_replies",
+    "pds": "https://puffball.us-east.host.bsky.network",
+    "did": "did:plc:z72i7hdynmk6r22z27h6tvur",
+    "posts": [
+        {
+            "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3n2m24be4e223",
+            "cid": "bafyreidmek54k7omtngzcobp6dwrszrcmulo77uhgo2uttgmm5vwkwcdda",
+            "appView": {
+                "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3n2m24be4e223",
+                "cid": "bafyreidmek54k7omtngzcobp6dwrszrcmulo77uhgo2uttgmm5vwkwcdda",
+                "author": {
+                    "did": "did:plc:z72i7hdynmk6r22z27h6tvur",
+                    "handle": "bsky.app",
+                    "displayName": "Bluesky",
+                    "avatar": "https://cdn.bsky.app/img/avatar/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreihwihm6kpd6zuwhhlro75p5qks5qtrcu55jp3gddbfjsieiv7wuka",
+                    "associated": {
+                        "chat": {
+                            "allowIncoming": "none"
+                        },
+                        "activitySubscription": {
+                            "allowSubscriptions": "followers"
+                        }
+                    },
+                    "labels": [],
+                    "createdAt": "2023-04-12T04:53:57.057Z",
+                    "verification": {
+                        "verifications": [],
+                        "verifiedStatus": "none",
+                        "trustedVerifierStatus": "valid"
+                    },
+                    "status": {
+                        "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.actor.status/self",
+                        "cid": "bafyreihkojqw7p22odgjcbzjh5sh4vrntow24sd4nvntpqnddrd5pqma44",
+                        "record": {
+                            "$type": "app.bsky.actor.status",
+                            "createdAt": "2026-10-20T16:00:37.680Z",
+                            "durationMinutes": 60,
+                            "embed": {
+                                "$type": "app.bsky.embed.external",
+                                "external": {
+                                    "$type": "app.bsky.embed.external#external",
+                                    "description": "Elon Take The Wheel Livestream: Alex Gibney, Director of \"MUSK\"",
+                                    "thumb": {
+                                        "$type": "blob",
+                                        "ref": {
+                                            "$link": "bafkreifbiu2m3dnnhmzq4dk6u4227p3xuq3zzqhhzvibhuojnz6unengny"
+                                        },
+                                        "mimeType": "image/jpeg",
+                                        "size": 195438
+                                    },
+                                    "title": "e.w. niedermeyer is live on Streamplace",
+                                    "uri": "https://stream.place/niedermeyer.online"
+                                }
+                            },
+                            "status": "app.bsky.actor.status#live"
+                        },
+                        "status": "app.bsky.actor.status#live",
+                        "embed": {
+                            "external": {
+                                "uri": "https://stream.place/niedermeyer.online",
+                                "title": "e.w. niedermeyer is live on Streamplace",
+                                "description": "Elon Take The Wheel Livestream: Alex Gibney, Director of \"MUSK\"",
+                                "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreifbiu2m3dnnhmzq4dk6u4227p3xuq3zzqhhzvibhuojnz6unengny"
+                            },
+                            "$type": "app.bsky.embed.external#view"
+                        },
+                        "labels": [],
+                        "expiresAt": "2026-10-20T17:00:37.680Z",
+                        "isActive": false
+                    }
+                },
+                "record": {
+                    "$type": "app.bsky.feed.post",
+                    "createdAt": "2026-11-18T17:05:26.596Z",
+                    "embed": {
+                        "$type": "app.bsky.embed.images",
+                        "images": [
+                            {
+                                "alt": "Graphic showing the Germ DM button at the top of a Bluesky profile.",
+                                "aspectRatio": {
+                                    "height": 2400,
+                                    "width": 2400
+                                },
+                                "image": {
+                                    "$type": "blob",
+                                    "ref": {
+                                        "$link": "bafkreiau3zyexluy3ri4q4az2fiiagzsmn5x4drfv2pttv7z4bzxd7nopu"
+                                    },
+                                    "mimeType": "image/jpeg",
+                                    "size": 1216309
+                                }
+                            }
+                        ]
+                    },
+                    "facets": [
+                        {
+                            "$type": "app.bsky.richtext.facet",
+                            "features": [
+                                {
+                                    "$type": "app.bsky.richtext.facet#mention",
+                                    "did": "did:plc:4yvwfwxfz5sney4twepuzdu7"
+                                }
+                            ],
+                            "index": {
+                                "byteEnd": 281,
+                                "byteStart": 265
+                            }
+                        }
+                    ],
+                    "langs": [
+                        "en"
+                    ],
+                    "text": "Encrypted DMs from your Bluesky profile—now for Android and iOS!\n\nOur friends at Germ have built end-to-end encrypted messaging, including voice notes, on the same open protocol as Bluesky. Log in to Germ with your Bluesky account for fully private DMs.\n\nTry it: @germnetwork.com"
+                },
+                "embed": {
+                    "images": [
+                        {
+                            "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreiau3zyexluy3ri4q4az2fiiagzsmn5x4drfv2pttv7z4bzxd7nopu",
+                            "fullsize": "https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreiau3zyexluy3ri4q4az2fiiagzsmn5x4drfv2pttv7z4bzxd7nopu",
+                            "alt": "Graphic showing the Germ DM button at the top of a Bluesky profile.",
+                            "aspectRatio": {
+                                "height": 2400,
+                                "width": 2400
+                            }
+                        }
+                    ],
+                    "$type": "app.bsky.embed.images#view"
+                },
+                "bookmarkCount": 511,
+                "replyCount": 137,
+                "repostCount": 544,
+                "likeCount": 3376,
+                "quoteCount": 144,
+                "indexedAt": "2026-11-18T17:05:30.047Z",
+                "labels": [],
+                "threadgate": {
+                    "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.threadgate/3n2m24be4e223",
+                    "cid": "bafyreidmo3dikc6jk6arxupivpnoe6ldnxqtwealo4wjnsbuhlgyfaxtxi",
+                    "record": {
+                        "$type": "app.bsky.feed.threadgate",
+                        "createdAt": "2026-11-19T04:14:14.523Z",
+                        "hiddenReplies": [
+                            "at://did:plc:mmdoq2ungwugguqmhlihjza4/app.bsky.feed.post/3n2mogpoggt23"
+                        ],
+                        "post": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3n2m24be4e223"
+                    },
+                    "lists": []
+                }
+            },
+            "car": "OqJlcm9vdHOB2CpYJQABcRIg8dZu1FtHbTyJlgjXHZpJO7/Lbv0kUdLB4wPPx5TtGV9ndmVyc2lvbgHgAQFxEiDx1m7UW0dtPImWCNcdmkk7v8tu/SRR0sHjA8/HlO0ZX6ZjZGlkeCBkaWQ6cGxjOno3Mmk3aGR5bm1rNnIyMnoyN2g2dHZ1cmNyZXZtM24zbmJscXJqdGEyYWNzaWdYQJAySvrCQx7uw8vGVaHnoWNE8Mlg+tqJJgGuCipcB4A5Liwy2IDM+45x9IgfYg1aWxdZxen7vbHlEmeOQTSY3n1kZGF0YdgqWCUAAXESIKSdZ/Wl/4CJchX/GhoDZ1zS/RZ5Cf8u7Yb4oXXRnqx+ZHByZXb2Z3ZlcnNpb24DnQYBcRIgbCK7xX3Mm02ROC/w7RlmImUW7/6HM7VJzMxna2VYQximZHRleHR5ARlFbmNyeXB0ZWQgRE1zIGZyb20geW91ciBCbHVlc2t5IHByb2ZpbGXigJRub3cgZm9yIEFuZHJvaWQgYW5kIGlPUyEKCk91ciBmcmllbmRzIGF0IEdlcm0gaGF2ZSBidWlsdCBlbmQtdG8tZW5kIGVuY3J5cHRlZCBtZXNzYWdpbmcsIGluY2x1ZGluZyB2b2ljZSBub3Rlcywgb24gdGhlIHNhbWUgb3BlbiBwcm90b2NvbCBhcyBCbHVlc2t5LiBMb2cgaW4gdG8gR2VybSB3aXRoIHlvdXIgQmx1ZXNreSBhY2NvdW50IGZvciBmdWxseSBwcml2YXRlIERNcy4KClRyeSBpdDogQGdlcm1uZXR3b3JrLmNvbWUkdHlwZXJhcHAuYnNreS5mZWVkLnBvc3RlZW1iZWSiZSR0eXBldWFwcC5ic2t5LmVtYmVkLmltYWdlc2ZpbWFnZXOBo2NhbHR4Q0dyYXBoaWMgc2hvd2luZyB0aGUgR2VybSBETSBidXR0b24gYXQgdGhlIHRvcCBvZiBhIEJsdWVza3kgcHJvZmlsZS5laW1hZ2WkY3JlZtgqWCUAAVUSIBTecEuumNxRyHAZ0VCAGzJje34OJa6fOdf54HNx/a59ZHNpemUaABKPNWUkdHlwZWRibG9iaG1pbWVUeXBlamltYWdlL2pwZWdrYXNwZWN0UmF0aW+iZXdpZHRoGQlgZmhlaWdodBkJYGVsYW5nc4FiZW5mZmFjZXRzgaNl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"
+        },
+        {
+            "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3n2opitxdyc2j",
+            "cid": "bafyreihjpuz225u5djer7b6oqj5aszoqcblsjogyzlkr2ipw65cz3sk45m",
+            "appView": {
+                "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3n2opitxdyc2j",
+                "cid": "bafyreihjpuz225u5djer7b6oqj5aszoqcblsjogyzlkr2ipw65cz3sk45m",
+                "author": {
+                    "did": "did:plc:z72i7hdynmk6r22z27h6tvur",
+                    "handle": "bsky.app",
+                    "displayName": "Bluesky",
+                    "avatar": "https://cdn.bsky.app/img/avatar/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreihwihm6kpd6zuwhhlro75p5qks5qtrcu55jp3gddbfjsieiv7wuka",
+                    "associated": {
+                        "chat": {
+                            "allowIncoming": "none"
+                        },
+                        "activitySubscription": {
+                            "allowSubscriptions": "followers"
+                        }
+                    },
+                    "labels": [],
+                    "createdAt": "2023-04-12T04:53:57.057Z",
+                    "verification": {
+                        "verifications": [],
+                        "verifiedStatus": "none",
+                        "trustedVerifierStatus": "valid"
+                    },
+                    "status": {
+                        "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.actor.status/self",
+                        "cid": "bafyreihkojqw7p22odgjcbzjh5sh4vrntow24sd4nvntpqnddrd5pqma44",
+                        "record": {
+                            "$type": "app.bsky.actor.status",
+                            "createdAt": "2026-10-20T16:00:37.680Z",
+                            "durationMinutes": 60,
+                            "embed": {
+                                "$type": "app.bsky.embed.external",
+                                "external": {
+                                    "$type": "app.bsky.embed.external#external",
+                                    "description": "Elon Take The Wheel Livestream: Alex Gibney, Director of \"MUSK\"",
+                                    "thumb": {
+                                        "$type": "blob",
+                                        "ref": {
+                                            "$link": "bafkreifbiu2m3dnnhmzq4dk6u4227p3xuq3zzqhhzvibhuojnz6unengny"
+                                        },
+                                        "mimeType": "image/jpeg",
+                                        "size": 195438
+                                    },
+                                    "title": "e.w. niedermeyer is live on Streamplace",
+                                    "uri": "https://stream.place/niedermeyer.online"
+                                }
+                            },
+                            "status": "app.bsky.actor.status#live"
+                        },
+                        "status": "app.bsky.actor.status#live",
+                        "embed": {
+                            "external": {
+                                "uri": "https://stream.place/niedermeyer.online",
+                                "title": "e.w. niedermeyer is live on Streamplace",
+                                "description": "Elon Take The Wheel Livestream: Alex Gibney, Director of \"MUSK\"",
+                                "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreifbiu2m3dnnhmzq4dk6u4227p3xuq3zzqhhzvibhuojnz6unengny"
+                            },
+                            "$type": "app.bsky.embed.external#view"
+                        },
+                        "labels": [],
+                        "expiresAt": "2026-10-20T17:00:37.680Z",
+                        "isActive": false
+                    }
+                },
+                "record": {
+                    "$type": "app.bsky.feed.post",
+                    "createdAt": "2026-11-19T18:33:36.813Z",
+                    "embed": {
+                        "$type": "app.bsky.embed.video",
+                        "alt": "A video demonstrating the new post views feature—now in beta. Hoagie the dog has posted, \"Day 47 of asking for a second breakfast. Morale remains high.\" We zoom in and see the view count pop up in small gray type between the date and the reply settings.",
+                        "aspectRatio": {
+                            "height": 1728,
+                            "width": 1080
+                        },
+                        "presentation": "default",
+                        "video": {
+                            "$type": "blob",
+                            "ref": {
+                                "$link": "bafkreiavlqznqay24hdpwzzr7tjsy65gbjggiwug2djr6nfw7lszaztrk4"
+                            },
+                            "mimeType": "video/mp4",
+                            "size": 2269702
+                        }
+                    },
+                    "facets": [
+                        {
+                            "features": [
+                                {
+                                    "$type": "app.bsky.richtext.facet#link",
+                                    "uri": "https://bsky.app/settings/beta-features"
+                                }
+                            ],
+                            "index": {
+                                "byteEnd": 257,
+                                "byteStart": 233
+                            }
+                        }
+                    ],
+                    "langs": [
+                        "en"
+                    ],
+                    "text": "v1.138 is live!\n\nView counts are available in beta! Now you can see how many people your posts are reaching. The numbers are private — they only appear on your own posts and only to you. To turn them on, enable beta features here: bsky.app/settings/bet.... Let us know what you think."
+                },
+                "embed": {
+                    "cid": "bafkreiavlqznqay24hdpwzzr7tjsy65gbjggiwug2djr6nfw7lszaztrk4",
+                    "playlist": "https://video.bsky.app/watch/did%3Aplc%3Az72i7hdynmk6r22z27h6tvur/bafkreiavlqznqay24hdpwzzr7tjsy65gbjggiwug2djr6nfw7lszaztrk4/playlist.m3u8",
+                    "thumbnail": "https://video.bsky.app/watch/did%3Aplc%3Az72i7hdynmk6r22z27h6tvur/bafkreiavlqznqay24hdpwzzr7tjsy65gbjggiwug2djr6nfw7lszaztrk4/thumbnail.jpg",
+                    "alt": "A video demonstrating the new post views feature—now in beta. Hoagie the dog has posted, \"Day 47 of asking for a second breakfast. Morale remains high.\" We zoom in and see the view count pop up in small gray type between the date and the reply settings.",
+                    "aspectRatio": {
+                        "height": 1728,
+                        "width": 1080
+                    },
+                    "presentation": "default",
+                    "$type": "app.bsky.embed.video#view"
+                },
+                "bookmarkCount": 222,
+                "replyCount": 794,
+                "repostCount": 379,
+                "likeCount": 2898,
+                "quoteCount": 1180,
+                "indexedAt": "2026-11-19T18:33:38.543Z",
+                "labels": [],
+                "threadgate": {
+                    "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.threadgate/3n2opitxdyc2j",
+                    "cid": "bafyreidxct6gv2dpd2avrof3eotx4cga2gaw4smafvqagevgxeegqckuxi",
+                    "record": {
+                        "$type": "app.bsky.feed.threadgate",
+                        "createdAt": "2026-11-22T00:49:18.001Z",
+                        "hiddenReplies": [
+                            "at://did:plc:tiu2alxqdxwbxctgom5pqxyj/app.bsky.feed.post/3n2p5exql3c2s"
+                        ],
+                        "post": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3n2opitxdyc2j"
+                    },
+                    "lists": []
+                }
+            },
+            "car": "OqJlcm9vdHOB2CpYJQABcRIg8dZu1FtHbTyJlgjXHZpJO7/Lbv0kUdLB4wPPx5TtGV9ndmVyc2lvbgHgAQFxEiDx1m7UW0dtPImWCNcdmkk7v8tu/SRR0sHjA8/HlO0ZX6ZjZGlkeCBkaWQ6cGxjOno3Mmk3aGR5bm1rNnIyMnoyN2g2dHZ1cmNyZXZtM24zbmJscXJqdGEyYWNzaWdYQJAySvrCQx7uw8vGVaHnoWNE8Mlg+tqJJgGuCipcB4A5Liwy2IDM+45x9IgfYg1aWxdZxen7vbHlEmeOQTSY3n1kZGF0YdgqWCUAAXESIKSdZ/Wl/4CJchX/GhoDZ1zS/RZ5Cf8u7Yb4oXXRnqx+ZHByZXb2Z3ZlcnNpb24DzQcBcRIg6X0zrXadGkkfh86Cegll0BBXJLjYytUdIfb3RZ3JXOumZHRleHR5AR52MS4xMzggaXMgbGl2ZSEKClZpZXcgY291bnRzIGFyZSBhdmFpbGFibGUgaW4gYmV0YSEgTm93IHlvdSBjYW4gc2VlIGhvdyBtYW55IHBlb3BsZSB5b3VyIHBvc3RzIGFyZSByZWFjaGluZy4gVGhlIG51bWJlcnMgYXJlIHByaXZhdGUg4oCUIHRoZXkgb25seSBhcHBlYXIgb24geW91ciBvd24gcG9zdHMgYW5kIG9ubHkgdG8geW91LiBUbyB0dXJuIHRoZW0gb24sIGVuYWJsZSBiZXRhIGZlYXR1cmVzIGhlcmU6IGJza3kuYXBwL3NldHRpbmdzL2JldC4uLi4gTGV0IHVzIGtub3cgd2hhdCB5b3UgdGhpbmsuZSR0eXBlcmFwcC5ic2t5LmZlZWQucG9zdGVlbWJlZKVjYWx0eP9BIHZpZGVvIGRlbW9uc3RyYXRpbmcgdGhlIG5ldyBwb3N0IHZpZXdzIGZlYXR1cmXigJRub3cgaW4gYmV0YS4gSG9hZ2llIHRoZSBkb2cgaGFzIHBvc3RlZCwgIkRheSA0NyBvZiBhc2tpbmcgZm9yIGEgc2Vjb25kIGJyZWFrZmFzdC4gTW9yYWxlIHJlbWFpbnMgaGlnaC4iIFdlIHpvb20gaW4gYW5kIHNlZSB0aGUgdmlldyBjb3VudCBwb3AgdXAgaW4gc21hbGwgZ3JheSB0eXBlIGJldHdlZW4gdGhlIGRhdGUgYW5kIHRoZSByZXBseSBzZXR0aW5ncy5lJHR5cGV0YXBwLmJza3kuZW1iZWQudmlkZW9ldmlkZW+kY3JlZtgqWCUAAVUSIBVcMtgDGuHG+2cx/NMse6YKTGRahtDTHzS2+uWQZnFXZHNpemUaACKiBmUkdHlwZWRibG9iaG1pbWVUeXBlaXZpZGVvL21wNGthc3BlY3RSYXRpb6Jld2lkdGgZBDhmaGVpZ2h0GQbAbHByZXNlbnRhdGlvbmdkZWZhdWx0ZWxhbmdzgWJlbmZmYWNldHOBomVpbmRleKJnYnl0ZUVuZBkBAWlieXRlU3RhcnQY6WhmZWF0dXJlc4GiY3VyaXgnaHR0cHM6Ly9ic2t5LmFwcC9zZXR0aW5ncy9iZXRhLWZlYXR1cmVzZSR0eXBleBxhcHAuYnNreS5yaWNodGV4dC5mYWNldCNsaW5raWNyZWF0ZWRBdHgYMjAyNi0xMS0xOVQxODozMzozNi44MTNa4AsBcRIgpJ1n9aX/gIlyFf8aGgNnXNL9FnkJ/y7thvihddGerH6iYWWNpGFrWCBhcHAuYnNreS5mZWVkLnBvc3QvM21vZTRzMjJzbHAyZ2FwAGF02CpYJQABcRIgCATuoHYdIFuW4GLAmhmaz42Z6E9/Umkosz+PANfMeEFhdtgqWCUAAXESIJjApyf7fRUUw9MZvXId31eyAFVm9vF2mSAhfqz7EKT0pGFrWBhncmFwaC5saXN0LzNtemR2bGRyejRmMjJhcAlhdNgqWCUAAXESIDmurl1ZSYk+o/SBZlg8nPTyuok/4tm8IaT+t+Z2A0OHYXbYKlglAAFxEiAbYQpqPZhzztEPc/S03aBTqQtQgtd1l7WXZ2YQE4ObpaRha1JpdGVtLzNtdjNxNWNxNGk2MnhhcBNhdNgqWCUAAXESIPG744sLHKlWShDhj24qZZl03tsYPGm9WywwtBhF0+PdYXbYKlglAAFxEiBHN2BAIV8iQPWnqzFFv38pQ61ijTn/oz9kAJpeEBkZfqRha1gadmVyaWZpY2F0aW9uLzNsdmM1ZnVuZXpyMmphcA9hdNgqWCUAAXESINOO8NLqpGxE6F2X99HP5zfsaLi3v0gbgyU514O08o7SYXbYKlglAAFxEiCrEA6GKgIHWMl7e8fm1uA5UiPbSzGjGAVFwOzQhDelz6Rha0p5Y2o2dm55azJuYXAYH2F02CpYJQABcRIgNsVWAXcz6fWr2X35U0z0TmGShlXOeASlT+AEuYr+sOthdtgqWCUAAXESIJq/fP43yJpFWIYA38pQ1aRw0WA2Zc2AVTLCU6sXR4iSpGFrS3kybHE3ZG0yZTJmYXAYHmF02CpYJQABcRIg0nASvNZPq/vr/LR7qfQfeEpm0c6YWfzFKWgwGwGxaRhhdtgqWCUAAXESIK4TW5Zko6wLuXKqKlb49wkzqwATZbxSJ9ZGXVfIPGXKpGFrTG01eWs3a3dkd3gyY2FwGB1hdNgqWCUAAXESIIP+yRjTHRwJ3OnOPz+nwixbZn7VDTJ0qBm3RBt+xRmrYXbYKlglAAFxEiApPMWagna8EJux/FNm14X3/zwvO2dz0BnQqEnSyn4slKRha0thN280eGlvY3UycGFwGB5hdNgqWCUAAXESIExao3wEiJN39KXp/CnZ3A7IX+yeqRPyftEjlA2oCFBGYXbYKlglAAFxEiDiDPWZUnbTX7phUT+FKdTPmWT71cwwTcTI/XQxm6RV4aRha0tiemRmdjQ1M3YyNGFwGB5hdNgqWCUAAXESIHIS4ai1Sr/u8fExxYBdjJgRHQF9DHhn8nUvxqOLtLg1YXbYKlglAAFxEiDLiByuU3pFQQbTqBJTdJlZ81po+Iw4fmo+33FSXpmyKaRha0tkbTdqYzRiMncya2FwGB5hdNgqWCUAAXESIKeVoUzgcxE53k/2KXHQ2x0sI+sT2sv6c6SOIlds6zHTYXbYKlglAAFxEiCvvsJLc2iyJ/gMJ2UPxH2tBK8SmvirURAfEi9SLoLdraRha0tsNnJtcTJ6ankybmFwGB5hdNgqWCUAAXESIC48M8XY6kp4PlF5H0WNMKlDEzweMH+C1R0OfLWvdf5YYXbYKlglAAFxEiDLfd3rNxK0OEDWhY6GWMQ4RfAQDv2PH5VihOBFORjAu6Rha0t5bDJ6a3kycWkyZGFwGB5hdNgqWCUAAXESIPD6ixkOGHba0hBj/zQf8ihvh61fmnNUP52K9X4zj+SmYXbYKlglAAFxEiDtBmgAKOOm2ccZyVnBu4dB8yANBz0HKk5ToAI1WTAJMaRha0xuMjdldWwzNzR5MnRhcBgdYXTYKlglAAFxEiD5xCoCI+I9wLvlnQXGiCTe2xoiml5r2W4iAiO28ufcqmF22CpYJQABcRIgfA8bQ1w19QmPGRaiosuI6wcaHcWhqNx5Vqr6yPk/Tt5hbNgqWCUAAXESICWM4hC/FlOtUeZqb9cWiNwgv+udLBB219U+dmbtegQw0wEBcRIgCATuoHYdIFuW4GLAmhmaz42Z6E9/Umkosz+PANfMeEGiYWWBpGFrWCJhcHAuYnNreS5mZWVkLnJlcG9zdC8zbTNvNnV3bDZ5czJnYXAAYXTYKlglAAFxEiCiroPD12u09eaocfzpy0pPMO19SLsPmZmg36GtRyoMZmF22CpYJQABcRIgQXVQVQyyriAHlkIxyfGBa9MfBHMn+lg0elEp0BENIrxhbNgqWCUAAXESIAGuColn4c37CS/o2AXVf09dpkGeg6d0Hjf9jJGsVKY/0QEBcRIgAa4KiWfhzfsJL+jYBdV/T12mQZ6Dp3QeN/2MkaxUpj+iYWWBpGFrWCBhcHAuYnNreS5mZWVkLnBvc3QvM24ybWtnZmI0dGsyZGFwAGF02CpYJQABcRIgb7LE1Mf//n9ZCyEpSQEQBwE0jhM6FkigA4m7OndlO6dhdtgqWCUAAXESILqSJJrCsjsaiSJb4yfkRl187l2BpQm5B0aZSzyvA65DYWzYKlglAAFxEiAKQsWoipgP1rBYycTmHUgoKb5iYA3glUSEvAKCcHlqL7sCAXESIG+yxNTH//5/WQshKUkBEAcBNI4TOhZIoAOJuzp3ZTunomFlgqRha1giYXBwLmJza3kuZmVlZC5yZXBvc3QvM2x5N2x0b3E2aHIybWFwAGF02CpYJQABcRIgSUlhSkv1pDmZ11FROxKwK1mGPtzQkoUGssGL1fbvRathdtgqWCUAAXESIDAwpgAPi8IHkb4H52s4J9ZUzTbkzg1/9ZJx0KcUPbx0pGFrS3pveWFoNHlqcTJnYXAXYXTYKlglAAFxEiBYaKpK72KjR+lCvezwTF1Xzz0ancOSf3B2XAuvp6mUMWF22CpYJQABcRIgR/CK6VfqnoiAVG9e/wTNPq3NgKAW2gfWCUpY9xzWb59hbNgqWCUAAXESIKjSsURBs8XoFQvOznX9+F3dbXoJrd5YFIB9FMpSukAw+ggBcRIgqNKxREGzxegVC87Odf34Xd1tegmt3lgUgH0UylK6QDCiYWWKpGFrWCJhcHAuYnNreS5mZWVkLnJlcG9zdC8zanRjMmp1a3Y3cjJvYXAAYXTYKlglAAFxEiCptrD82hR1x03XxrRLzlj988UOVqK+5MEDXQc6eavnKGF22CpYJQABcRIgDOILy2S/HRg/h5DMLH96B7uFjjkp76VvdCVQIOFrC8ukYWtIa2Q3bjd6MnlhcBgaYXTYKlglAAFxEiC9ZqsZfVjHaNc1ffjsNDOMLFa/z+Ku0y/V8HbQyJbGVGF22CpYJQABcRIgMYgzdhuftHyRixY8YJOehdDJNtakSdmyxNwAfj4XJjikYWtLdmh0Mzd6ZzU2MnRhcBdhdNgqWCUAAXESIE4PgiBXsjhTG6kGi9UQK5/eJNwi+YjGPOxLbJ9zEr4TYXbYKlglAAFxEiCtOH9tENq1fr324WJTvb9yevQblAfik1VDrRus/hM3r6Rha0xsYXdpb2U1bXR2MnFhcBZhdNgqWCUAAXESIBzzbUi4lztdlQO4deuEAFU+/IITptuPY8MfMiobyOCAYXbYKlglAAFxEiCrcBKE1Vc7xxXc5wQU+YasCXizQo2oD+scXIDmzS/Wf6Rha0tpbjI0eDJocDQydWFwF2F02CpYJQABcRIgFsFdzY+OscnIRj9vQf0g9pIUS5a27vVklDn5Ik3e/xphdtgqWCUAAXESIBUoeqII32P+fIPe7RA40EhDMGSDwZRjTrUjgCDiJZdSpGFrS2szYzVsZGxoYzJ1YXAXYXTYKlglAAFxEiA0B27ePXfg75yL8tjmkOvFLqkT/oCHmc7Ds1b1POT7kWF22CpYJQABcRIgtXgeb1JRnMTNwfMzUuj3dherGz9wo7AHaIy0zvG0F9qkYWtLdTRpaXF2NGhlMnFhcBdhdNgqWCUAAXESIMkHKTiT5N6D3XlCf9E/1DacRgQUsSfqMPpApnvpecaKYXbYKlglAAFxEiAjKR3i5/T+ddqkTz8g4GRPqerMJrE42P4k8Rp2bzOjMKRha0t2cmNod3R3M2gyZGFwF2F02CpYJQABcRIg42M7gx9XbdS8Rx5Soq+7dwEIpbjsQK/Rr+G1habnpj5hdtgqWCUAAXESICoIpSoQzlLnId9HHuYxRAEGuxELPaTeDuB+3OXuIyJnpGFrS3dlc2t6eG81cTIzYXAXYXTYKlglAAFxEiAr5lk5q9ldKNO3pDsqtDDrvnJJiD8A8/pOLP1IxPXJ+mF22CpYJQABcRIgHTT0qT0zEj5cxNbnBt31CeHXhhEIvrJlwS5HD2X+Dd2kYWtKaGQ1bmwyN3cybWFwGBhhdNgqWCUAAXESIMImTs8wWGBSGcarmufkvif146JCF824gcueRTtP74sCYXbYKlglAAFxEiBHAFUUVtBlCdD8a5Rb2f0MN7qyY1b4LC6+2igaSJjJHWFs2CpYJQABcRIgorO0zCdgtbsAp/EETy6KkrcpiSgWjRyfjEOpgKL1hiu7AgFxEiCis7TMJ2C1uwCn8QRPLoqStymJKBaNHJ+MQ6mAovWGK6JhZYSkYWtYIGFwcC5ic2t5LmZlZWQucG9zdC8zbjJvcGl0eGR5YzJqYXAAYXT2YXbYKlglAAFxEiDpfTOtdp0aSR+HzoJ6CWXQEFckuNjK1R0h9vdFnclc66Rha0Z5c3VjMmphcBgaYXT2YXbYKlglAAFxEiBUVGMUQcHA/xarByOlsBaUDW0YDGw9UpVenAvn4OdJbKRha0l6dWduY3IyMmphcBdhdPZhdtgqWCUAAXESIGLFz3cmUEIEAuAH5IHoQLz/Gs+oDKlGNQGQzi08ri03pGFrSzNmYnBxeG9qMjI3YXAVYXT2YXbYKlglAAFxEiBtby/Mh0Q15TeaxwcCWmtb0ysOovg0iVnwNXSrnDYyrWFs9g=="
+        }
+    ]
+}

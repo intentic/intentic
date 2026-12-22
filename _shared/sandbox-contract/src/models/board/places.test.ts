@@ -1,0 +1,157 @@
+import { heardBy, type Reader } from "../../schemas/agent-people.js";
+import { attentionCalls, callsFor, cardIn, cardsFor, type PlacedAgent, placeShown, placesOf } from "./places.js";
+import { NO_ATTENTION } from "../agent-lanes.js";
+
+describe("placesOf", () => {
+    const agent = (id: string, over: Partial<PlacedAgent> = {}): PlacedAgent => ({ id, status: "idle", attention: NO_ATTENTION, updatedAt: 1_000, ...over });
+    const child = (id: string, parent: string, over: Partial<PlacedAgent> = {}): PlacedAgent => agent(id, { startedBy: `agent:${parent}`, ...over });
+    // The roster as the daemon sends it: every card with its place on it.
+    const sent = (...fleet: PlacedAgent[]): PlacedAgent[] => {
+        const places = placesOf(fleet);
+        return fleet.map((card) => ({ ...card, board: places.get(card.id) }));
+    };
+    const stopped = { status: "error", failureCode: "rate_limit" } as const;
+
+    it("files each card by its own standing, and says what a rider asks of the card it rides under", () => {
+        const places = placesOf([
+            agent("p", { status: "running" }),
+            child("works", "p", { status: "running" }),
+            child("asks", "p", { status: "awaiting", attention: { ...NO_ATTENTION, permission: true } }),
+            child("stopped", "p", { ...stopped, updatedAt: 2_000 }),
+            child("heard", "p", stopped),
+            child("done", "p"),
+            child("ready", "p", { status: "ready" }),
+            child("deep", "works"),
+        ].map((card) => (card.id === "p" ? { ...card, updatedAt: 1_500 } : card)));
+        expect(Object.fromEntries(places)).toEqual({
+            p: { lane: "active" },
+            works: { lane: "active", rides: { under: "p", asks: "active" } },
+            asks: { lane: "attention", rides: { under: "p", asks: "attention" } },
+            stopped: { lane: "attention", rides: { under: "p", asks: "active" } },
+            heard: { lane: "attention", rides: { under: "p", asks: "finished" } },
+            done: { lane: "finished", rides: { under: "p", asks: "finished" } },
+            ready: { lane: "finished" },
+            deep: { lane: "finished", rides: { under: "works", asks: "finished" } },
+        });
+        expect(cardIn(places, "deep")).toBe("p");
+        expect(cardIn(places, "ready")).toBe("ready");
+    });
+
+    // The four readings the phone's own rules had missed by 2026-12-21.
+    it("reads work left open, an agent whose children work, an orchestrator's review and an automation's earlier run", () => {
+        const origin = { automationId: "nightly", provider: "schedule" };
+        const places = placesOf([
+            agent("left", { attention: { ...NO_ATTENTION, leftOpen: true } }),
+            agent("orchestrator", { subagents: { running: 2 } }),
+            agent("work", { startedBy: "agent:orchestrator" }),
+            child("review", "work", { status: "stopped", fresh: { of: "work", by: "orchestrator" }, updatedAt: 2_000 }),
+            agent("early", { status: "error", origin }),
+            agent("late", { origin, updatedAt: 2_000 }),
+        ]);
+        expect(places.get("left")).toEqual({ lane: "attention" });
+        expect(places.get("orchestrator")).toEqual({ lane: "active" });
+        expect(places.get("review")).toEqual({ lane: "attention", rides: { under: "work", asks: "active" } });
+        expect(places.get("early")).toEqual({ lane: "attention", rides: { under: "late", asks: "finished" } });
+    });
+
+    it("keeps the daemon's word on a card over the rules of the client reading it", () => {
+        const [parent, spent] = sent(agent("p"), child("c", "p", stopped));
+        expect(spent?.board).toEqual({ lane: "attention", rides: { under: "p", asks: "attention" } });
+        const said = { lane: "active", rides: { under: "p", asks: "finished" } } as const;
+        expect(placesOf([parent!, { ...spent!, board: said }]).get("c")).toBe(said);
+        expect(attentionCalls([parent!, { ...spent!, board: said }])).toEqual([]);
+    });
+
+    it("reads again by the rules only what a changed card touches", () => {
+        const roster = sent(agent("p"), child("c", "p", stopped), agent("q"), child("d", "q", stopped));
+        const places = placesOf(roster.map((card) => (card.id === "p" ? { ...card, status: "running", board: undefined } : card)));
+        expect(places.get("p")).toEqual({ lane: "active" });
+        // Its parent works again, so the stop is its parent's news.
+        expect(places.get("c")).toEqual({ lane: "attention", rides: { under: "p", asks: "active" } });
+        expect(places.get("d")).toBe(roster[3]!.board);
+    });
+
+    it("stands a rider alone where the board lacks its card, or this reader's own words wait in it", () => {
+        const roster = sent(agent("p"), child("c", "p"), child("deep", "c"));
+        const narrowed = placesOf(roster.slice(1));
+        expect(narrowed.get("c")).toEqual({ lane: "finished" });
+        expect(cardIn(narrowed, "deep")).toBe("c");
+        expect(placesOf(roster.map((card) => (card.id === "c" ? { ...card, unsent: true } : card))).get("c")).toEqual({ lane: "finished" });
+    });
+
+    it("moves a stack to the run that is the latest now", () => {
+        const origin = { automationId: "nightly", provider: "schedule" };
+        const roster = sent(agent("a", { origin }), agent("b", { origin, updatedAt: 2_000 }), agent("c", { origin, updatedAt: 3_000 }));
+        expect(cardIn(placesOf(roster), "a")).toBe("c");
+        const again = placesOf(roster.map((card) => (card.id === "b" ? { ...card, status: "running", startedAt: 9_000, board: undefined } : card)));
+        expect(["a", "b", "c"].map((id) => cardIn(again, id))).toEqual(["b", "b", "b"]);
+    });
+
+    it("gives records naming each other as their parents one card between them", () => {
+        const places = placesOf([child("a", "c"), child("b", "a"), child("c", "b"), child("tail", "b")]);
+        expect(["a", "b", "c", "tail"].map((id) => cardIn(places, id))).toEqual(["a", "a", "a", "a"]);
+    });
+
+    it("hangs a filed child under its filed parent whatever it owes, asking nothing", () => {
+        const places = placesOf([agent("p", { archivedAt: 1 }), child("ready", "p", { status: "ready", archivedAt: 1 }), child("spent", "p", { ...stopped, archivedAt: 1 })]);
+        expect([places.get("ready")?.rides, places.get("spent")?.rides]).toEqual([
+            { under: "p", asks: "finished" },
+            { under: "p", asks: "finished" },
+        ]);
+    });
+});
+
+// A card shown with less on it than it has must not say through its lane what it leaves out.
+test("a card shown with less on it is placed by what it shows, asking its family for no more", () => {
+    const shown = { status: "idle", attention: NO_ATTENTION } as const;
+    expect(placeShown(shown, { lane: "attention", rides: { under: "p", asks: "attention" } })).toEqual({ lane: "finished", rides: { under: "p", asks: "finished" } });
+    expect(placeShown({ ...shown, status: "running" }, { lane: "active", rides: { under: "p", asks: "attention" } })).toEqual({
+        lane: "active",
+        rides: { under: "p", asks: "active" },
+    });
+    // What it asks of its family stays the daemon's word where it asks for less than its lane would.
+    expect(placeShown({ ...shown, status: "error" }, { lane: "attention", rides: { under: "p", asks: "finished" } })).toEqual({
+        lane: "attention",
+        rides: { under: "p", asks: "finished" },
+    });
+    expect(placeShown(shown, { lane: "attention" })).toEqual({ lane: "finished" });
+});
+
+// The tab rings, and the Agents badge counts, only what the daemon would push to the same person: the conversations they
+// took part in or follow, as much of each as they asked for; a card nobody took part in is the operators'.
+
+const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
+const asking = { status: `awaiting` as const, attention: { ...none, question: true }, updatedAt: 1_000 };
+const ADA: Reader = { email: `ada@example.com`, operates: false };
+const OWNER: Reader = { email: `own@example.com`, operates: true };
+
+const fleet = [
+    { id: `mine`, ...asking, owner: { email: `ada@example.com`, since: 1 } },
+    { id: `bobs`, ...asking, owner: { email: `bob@example.com`, since: 1 } },
+    { id: `joined`, ...asking, owner: { email: `bob@example.com`, since: 1 }, participants: [{ email: `ada@example.com`, since: 2, via: `answer` as const }] },
+    { id: `muted`, ...asking, owner: { email: `ada@example.com`, since: 1 }, notify: [{ email: `ada@example.com`, level: `none` as const, at: 3 }] },
+    { id: `program`, ...asking, startedBy: `token:deploy-bot` },
+];
+
+test("a reader hears the cards of what they took part in and did not turn off, and nothing of anyone else's", () => {
+    expect(callsFor(fleet, ADA).map((call) => call.id)).toEqual([`mine`, `joined`]);
+    expect(cardsFor(fleet, ADA)).toBe(2);
+});
+
+// As on the daemon: a card nobody hears is an agent stopped for good, so one whose only person turned it off goes up too.
+test("a card nobody took part in, or whose people all turned it off, waits on whoever runs the sandbox", () => {
+    expect(callsFor(fleet, OWNER).map((call) => call.id)).toEqual([`muted`, `program`]);
+    expect(callsFor(fleet, { ...OWNER, operates: false })).toEqual([]);
+});
+
+test("the owner's own tools, signed in as nobody, hear everything", () => {
+    expect(cardsFor(fleet, { email: undefined, operates: true })).toBe(5);
+});
+
+test("asking only for what waits on you keeps the cards and drops the finished turns", () => {
+    const quiet = { owner: { email: `ada@example.com`, since: 1 }, notify: [{ email: `ada@example.com`, level: `asks` as const }] };
+    expect(heardBy(quiet, ADA, `asks`)).toBe(true);
+    expect(heardBy(quiet, ADA, `finished`)).toBe(false);
+    // Following a conversation one took no part in hears all of it.
+    expect(heardBy({ notify: [{ email: `ada@example.com`, level: `all` }] }, ADA, `finished`)).toBe(true);
+});

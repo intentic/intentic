@@ -3,7 +3,7 @@ import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { here, page } from "../../../../lib/routes/links";
 import { approvalRefusal, paymentSubject, useWalletApproval } from "../../../wallet/walletApproval";
@@ -29,7 +29,7 @@ const { isOwner } = useTier();
 // owner's "without your approval" ceiling only against an approval of exactly this payment, made here. A daemon from
 // before that names no host and takes the bare yes, as it always did. Whatever stops the approval leaves the card
 // waiting, with the reason under it; Skip never needs one.
-const scope = useSandboxScope();
+const { activeSandboxId } = useSandbox();
 const approveOnWallet = useWalletApproval();
 const approving = ref(false);
 const refusal = ref<string | undefined>(undefined);
@@ -38,7 +38,7 @@ const approvalIdFor = async (): Promise<{ approvalId?: string } | undefined> => 
     if (offer.host === undefined) {
         return {};
     }
-    const sandboxId = scope.id.value;
+    const sandboxId = activeSandboxId.value;
     if (sandboxId === undefined) {
         return undefined;
     }

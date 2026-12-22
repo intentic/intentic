@@ -277,7 +277,7 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   (`FixtureAsks`), so the answer sheet walks them and an answered card moves on to Active.
   `bench` is the release build with its own id (`dev.intentic.app.bench`) and the debug key, since a debuggable
   build's frame times say nothing about the one people get. Its conversation preview takes the spike bench's extras
-  and logs `SPIKE_READY`, so `../android-native/bench` can time the real app as one more arm. The board's preview opens
+  and logs `SPIKE_READY` at the first frame with rows, which a timing run reads off `adb logcat`. The board's preview opens
   the New agent sheet with `--ez newagent true` (or `--ez dictate true`) and hands a share sent to it on to the app.
   There the sandbox's answers the sheet needs (models, runners, Seal, uploads, drafts, a new agent's Send) come from
   `Calls.preview`, so Send puts a card on the fixture's board; its model picker reads a fixed list.

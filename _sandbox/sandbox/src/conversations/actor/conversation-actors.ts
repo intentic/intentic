@@ -3,10 +3,11 @@ import type { ActiveTurn } from "../../agent/checkpoints/agent-steering.js";
 import type { JournalledTurn } from "../../store/journals/turn-journal.js";
 import { recordConversationPrompt, recordPrompt } from "../../sessions/search/transcript-search.js";
 import type { PersistedAgent, PriorEnding } from "../registry/agents-store.js";
-import { type BeginTurn, type ConversationEffect, type ConversationEvent, decide, refusesArchived, type ReplyOf, type SettleFlush } from "./conversation-decide.js";
+import { type BeginTurn, type ConversationEffect, type ConversationEvent, decide, type ReplyOf, type SettleFlush } from "./conversation-decide.js";
 import { createHoldingsIndex, type Holding, type Holdings, type Share, STEER_HEARD, turnsArrive } from "./conversation-holdings.js";
 import { type Booking, bookingOfItem, holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "./conversation-queue.js";
-import { type ConversationState, type HeldRecord, idleConversation, writing } from "./conversation-state.js";
+import { type ConversationState, type HeldRecord, idleConversation, turnInFlight, writing } from "./conversation-state.js";
+import { refusesArchived } from "./decide/holder-decide.js";
 import type { StoredLimitHold } from "./limit-hold.js";
 
 // One actor per conversation, each holding the conversation's state and applying events to it through `decide`, the
@@ -90,16 +91,17 @@ export interface ConversationActors {
     // Holds the conversation against its own turns while a rewind restores files; refused (undefined) under a live turn
     // or another rewind.
     readonly withRewindLease: <T>(conversationId: string, fn: () => Promise<T>) => Promise<T | undefined>;
-    // Lends the conversation's live turn its hard-cancel and steering seam, once its begin is granted; last-wins, and the
-    // unregister it returns is bound to this turn, so a stale one can't clobber its successor. The turn starts unwatched.
-    readonly registerTurn: (conversationId: string, turn: ActiveTurn) => () => void;
+    // Lends the conversation's live turn its hard-cancel and steering seam, once its begin is granted; both go as the turn's
+    // phase ends.
+    readonly registerTurn: (conversationId: string, turn: ActiveTurn) => void;
     // Words into the live turn's steering queue; false when no turn with one is live.
     readonly steer: (conversationId: string, text: string) => boolean;
     // Hard-cancels the live turn; false when nothing is registered.
     readonly abort: (conversationId: string) => boolean;
-    // Turns registered right now; a machine mid-turn is never idle.
+    // Whether a turn is in flight here, from its claim until its run has unwound (conversation-state.ts), and how many are
+    // across the fleet; a machine mid-turn is never idle.
+    readonly turnInFlight: (conversationId: string) => boolean;
     readonly activeTurnCount: () => number;
-    readonly turnActive: (conversationId: string) => boolean;
     // Every held turn, first recorded first (a re-record keeps its place); a snapshot, since the pass moves what it reads.
     readonly stranded: () => readonly Stranded[];
     // Every person's scheduled send waiting in a queue, one per message, with what it waits for: what the resume pass lets
@@ -300,6 +302,9 @@ export const createConversationActors = (books: ConversationBooks): Conversation
         const before = actor.state;
         const decision = decide(before, event, now, books.entry(id));
         actor.state = decision.state;
+        if (turnInFlight(before) && !turnInFlight(decision.state)) {
+            actor.activeTurn = undefined;
+        }
         indexStranded(id, decision.state);
         observing.told(id, event, before, decision.state);
         return { reply: decision.reply, settled: run(id, decision.effects, now).then(() => decision.reply) };
@@ -354,14 +359,7 @@ export const createConversationActors = (books: ConversationBooks): Conversation
             }
         },
         registerTurn: (id, turn) => {
-            send(id, { kind: "turn-registered" });
             actorOf(id).activeTurn = turn;
-            return () => {
-                const actor = actors.get(id);
-                if (actor?.activeTurn === turn) {
-                    actor.activeTurn = undefined;
-                }
-            };
         },
         steer: (id, text) => {
             const taken = actors.get(id)?.activeTurn?.steering?.push(text) ?? false;
@@ -378,8 +376,8 @@ export const createConversationActors = (books: ConversationBooks): Conversation
             turn?.abort();
             return turn !== undefined;
         },
-        activeTurnCount: () => [...actors.values()].filter((actor) => actor.activeTurn !== undefined).length,
-        turnActive: (id) => actors.get(id)?.activeTurn !== undefined,
+        turnInFlight: (id) => turnInFlight(actors.get(id)?.state),
+        activeTurnCount: () => [...actors.values()].filter((actor) => turnInFlight(actor.state)).length,
         stranded: () =>
             [...strandedOrder].flatMap((conversationId) => {
                 const record = actors.get(conversationId)?.state.resume.held;

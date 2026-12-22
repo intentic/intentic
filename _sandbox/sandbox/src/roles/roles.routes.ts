@@ -6,12 +6,9 @@ import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { hasSession } from "../browser/sessions/session-store.js";
-import { versionedSettingsWrite } from "../seams/config-commits/settings-versions.js";
-import { stateRelPath } from "../state-paths.js";
 import { revised, StaleRevision, staleCurrent } from "../store/record-revision.js";
 import { opt } from "../opt.js";
 import { assistantsOf, reachableRoles } from "./role-reach.js";
-import { rolesDocument } from "./roles-store.js";
 import { refuseBuiltInId, refuseUnlessRemovable } from "./role-wearers.js";
 import {
     listRoleSkills,
@@ -42,13 +39,6 @@ export const createRolesRoutes = (services: Services) => {
         return found;
     };
 
-    // Every write here is the Roles page's own, so each is committed as it lands (settings-versions.ts): left
-    // uncommitted, a land touching roles.json was refused as the owner's edits. Only where the paths held nothing
-    // uncommitted before it: a kit folder an agent's land left changes in is not the page's to commit unreviewed.
-    const kitPath = (id: string): string => stateRelPath(".intentic/config/roles/", id);
-    const versioned = <T>(paths: readonly string[], subject: string, write: () => Promise<T>): Promise<T> =>
-        versionedSettingsWrite(services, paths, `Settings: ${subject}`, write);
-
     return {
         list: i.list.handler(async ({ context }) => {
             // A fenced member is shown the roles that work in the part of the workspace they hold, and nothing about
@@ -76,7 +66,7 @@ export const createRolesRoutes = (services: Services) => {
             refuseBuiltInId(role.id);
             noteAudit({ target: role.id });
             try {
-                const revision = await versioned([rolesDocument.path], `role ${role.label ?? role.id}`, () => services.roles.upsertAt(role, base));
+                const revision = await services.roles.upsertAt(role, base);
                 return { ok: true as const, revision };
             } catch (error) {
                 if (error instanceof StaleRevision) {
@@ -87,11 +77,8 @@ export const createRolesRoutes = (services: Services) => {
         }),
         remove: i.remove.handler(async ({ input }) => {
             await refuseUnlessRemovable(services, input.id);
-            const removed = await services.roles.get(input.id);
-            await versioned([rolesDocument.path, kitPath(input.id)], `removed role ${removed?.label ?? input.id}`, async () => {
-                await services.roles.remove(input.id);
-                await removeRoleKit(root, input.id);
-            });
+            await services.roles.remove(input.id);
+            await removeRoleKit(root, input.id);
             return { ok: true as const };
         }),
         kit: i.kit.handler(async ({ input }) => {
@@ -101,9 +88,7 @@ export const createRolesRoutes = (services: Services) => {
         savePrompt: i.savePrompt.handler(async ({ input }) => {
             const role = await requireRole(input.id);
             // Emptying deletes the file; storing "" would leave it on a blank custom prompt, not "not written yet".
-            await versioned([kitPath(input.id)], `role ${role.label ?? role.id} prompt`, () =>
-                input.prompt.trim() === "" ? removeRolePrompt(root, input.id) : writeRolePrompt(root, input.id, role.label, input.prompt),
-            );
+            await (input.prompt.trim() === "" ? removeRolePrompt(root, input.id) : writeRolePrompt(root, input.id, role.label, input.prompt));
             return { ok: true as const };
         }),
         readSkill: i.readSkill.handler(async ({ input }) => {
@@ -115,13 +100,11 @@ export const createRolesRoutes = (services: Services) => {
         }),
         saveSkill: i.saveSkill.handler(async ({ input }) => {
             const role = await requireRole(input.id);
-            await versioned([kitPath(input.id)], `role ${role.label ?? role.id} skill ${input.name}`, () =>
-                writeRoleSkill(root, input.id, role.label, { name: input.name, description: input.description, body: input.body }),
-            );
+            await writeRoleSkill(root, input.id, role.label, { name: input.name, description: input.description, body: input.body });
             return { ok: true as const };
         }),
         removeSkill: i.removeSkill.handler(async ({ input }) => {
-            await versioned([kitPath(input.id)], `removed skill ${input.name} from role ${input.id}`, () => removeRoleSkill(root, input.id, input.name));
+            await removeRoleSkill(root, input.id, input.name);
             return { ok: true as const };
         }),
     };

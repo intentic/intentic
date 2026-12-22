@@ -32,7 +32,7 @@ import dev.intentic.app.core.RequestOpenFixtureInner
 import dev.intentic.app.core.RequestOpenSpecimenInner
 
 /**
- * Debug builds only. The conversation screen over the spike's fixture (`_editor/android-native/fixture`), which the
+ * Debug builds only. The conversation screen over the spike's fixture (`_editor/mobile-core/fixtures/soft-deletes.json`), which the
  * core opens and streams itself (OpenFixture), so no sandbox or sign-in is needed. It takes the spike bench's extras
  * and says `SPIKE_READY` as the spike's arms do, so the bench can measure the real app as one more arm:
  * `adb shell am start -S -W -n dev.intentic.app/.PreviewConversation --ei rows 2000 --ez stream true`. With
@@ -119,7 +119,7 @@ class PreviewConversation : ConversationActivity() {
         }
     }
 
-    // The spike's start rule (_editor/android-native, ConversationActivity.reportWhenDrawn): process start to the first
+    // The spike's start rule (_editor/mobile-core/README.md): process start to the first
     // frame with rows, read as the spike reads it, first thing after that frame.
     override fun rowsDrawn(count: Int) {
         super.rowsDrawn(count)

@@ -4,6 +4,7 @@ use std::io::{BufReader, Read, Write};
 use std::path::Path;
 use std::process::Stdio;
 
+use intentic_ic_client::UpdateStage;
 use serde_json::json;
 
 use crate::docker;
@@ -528,7 +529,10 @@ pub fn run(slug: String, hash: String) -> Result<()> {
     // now: only then are the new build's lower layers the running build's own (layered.rs).
     let target = format!("intentic-sandbox-env-{slug}:{}", &hash[..12]);
     let layout = layered::running_layout(&overlay, &base, &running_id, &log);
-    ui::note(&format!("building {target} from the approved overlay…"));
+    ui::stage(
+        UpdateStage::Download,
+        &format!("building {target} from the approved overlay…"),
+    );
     recreate::build_overlay_laid_out(&target, &slug, &overlay_path, false, &base, &log, layout)?;
 
     let Some(running) = inspect_image(&running_id) else {

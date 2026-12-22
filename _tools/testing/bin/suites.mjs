@@ -13,7 +13,6 @@ import { INTEGRATION_MARKERS, INTEGRATION_NAME, MANUAL_MARKERS, MANUAL_NAME, STO
 import { junitFile, SOURCE_CONDITION } from "../../scripts/verify/failure-units.mjs";
 import { staleDist } from "../../scripts/build/dist-staleness.mjs";
 import { rebuildNote, rebuildStale } from "../../scripts/build/dist-rebuild.mjs";
-import { syncInjected, syncNote } from "../../scripts/build/injected-copies.mjs";
 import { explainExit, watchProgress } from "../../scripts/lib/bun-progress.mjs";
 import { ceilingBytes, formatGiB, formatSize, processTree, watchMemory } from "../../scripts/lib/memory-ceiling.mjs";
 import { acquireAtLeast, poolOf, SLOT_BYTES } from "../../scripts/lib/test-memory-pool.mjs";
@@ -326,18 +325,6 @@ if (process.env.CI !== "true") {
         }
     } catch (error) {
         process.stderr.write(`suites: could not check for stale dist (${error instanceof Error ? error.message : String(error)})\n`);
-    }
-    // The tests import every workspace package through pnpm's installed copy of it, `src` included (the `@intentic/src`
-    // condition), which neither an edit to that source nor `tsc -b` touches (injected-copies.mjs): brought to the source
-    // here for what this package reads, said only when it changed something. INTENTIC_DIST_REBUILD=0 only reports.
-    try {
-        const check = process.env.INTENTIC_DIST_REBUILD === "0";
-        const synced = syncInjected({ forPackage: process.cwd(), check });
-        if (synced.changed.length > 0) {
-            process.stderr.write(`suites: ${syncNote(synced, { check })}\n`);
-        }
-    } catch (error) {
-        process.stderr.write(`suites: could not refresh the installed copies (${error instanceof Error ? error.message : String(error)})\n`);
     }
 }
 

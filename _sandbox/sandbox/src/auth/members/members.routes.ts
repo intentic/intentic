@@ -1,14 +1,9 @@
 import { noteAudit } from "../../audit/audit-http.js";
+import { membersContract } from "@intentic/sandbox-contract/contracts/members.contract";
 import {
-    AccessAskSchema,
     accessRefusal,
-    type AgentAccess,
-    type CredentialReach,
-    type EditScope,
-    type ManageRight,
     type MemberSelf,
     MANAGE_RIGHTS,
-    MemberGrantInputSchema,
     MemberRowSchema,
     memberAccess,
     peopleChangeRefusal,
@@ -17,14 +12,13 @@ import {
 import type { GrantedTier } from "@intentic/sandbox-contract/schemas/shared";
 import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
 import { orgMembersOnlyRefusal } from "@intentic/sandbox-contract/policy/org-locks";
-import type { Context } from "hono";
+import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
-import type { AppEnv } from "../../app-env.js";
+import type { OrpcContext } from "../../app-env.js";
 import { assistantsRefusal, type RoleReachDeps, reachableRoles } from "../../roles/role-reach.js";
 import { profileGrant } from "../../access/profile-grant.js";
-import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
-import { rightDenied, unavailableIfUnreadable } from "../owner-gates.js";
-import { defineRawRoutes } from "../../http/raw-route-server.js";
+import type { MemberGrant } from "../auth.js";
+import { ensureRight, orUnavailable } from "../owner-gates.js";
 import { orgAdmits } from "../../org/org-roster.js";
 import { revokeHeld } from "./revoke-held.js";
 import { callerLands } from "../operator.js";
@@ -49,45 +43,12 @@ const settleRequest = async (services: MembersRoutesDeps, email: string): Promis
     publishRuntimeChange("access-requests");
 };
 
-// The lowercased email in a member-management request body, or undefined when absent/malformed.
-const memberEmail = async (c: Context): Promise<string | undefined> => {
-    const body = (await c.req.json().catch(() => undefined)) as { email?: unknown } | undefined;
-    return typeof body?.email === "string" ? body.email.toLowerCase() : undefined;
-};
-
-// A grant request's email + tier + the areas it is fenced to (the contract's MemberGrantSchema), or undefined if any is
-// missing or malformed. Tier is required: a grant is a tier decision, and a default here would be a policy nobody
-// chose. An editor from before 2026-11-18 sends it as `role`, which reads as the tier (MemberGrantInputSchema). Areas are optional, and their absence is the whole workspace — which is also every assistant, since which
-// cards a person may wear is read off their fence (roles/role-reach.ts) rather than listed per person.
-// `emailSignIn` lets the platform's identity assertion open this sandbox for them; absent keeps what their row says.
-const memberGrant = async (c: Context): Promise<MemberGrantRequest | undefined> => {
-    const body = MemberGrantInputSchema.safeParse(await c.req.json().catch(() => undefined));
-    if (!body.success) {
-        return undefined;
-    }
-    const { email, tier, areas, agents, edit, lands, emailSignIn, credentials, aiAccounts, tools, assistants, profile, manages, revision } = body.data;
-    return { email: email.toLowerCase(), tier, areas, agents, edit, lands, emailSignIn, credentials, aiAccounts, tools, assistants, profile, manages, revision };
-};
-
-// A grant as the route reads it: who, at what tier, fenced to what, whether email sign-in is theirs, what their
-// conversations may spend and which AI accounts they run on (absent: what their row already says).
-interface MemberGrantRequest {
-    readonly email: string;
-    readonly tier: GrantedTier;
-    readonly areas?: readonly string[] | undefined;
-    readonly agents?: AgentAccess | undefined;
-    readonly edit?: EditScope | undefined;
-    readonly lands?: boolean | undefined;
-    readonly emailSignIn?: boolean | undefined;
-    readonly credentials?: CredentialReach | "all" | undefined;
-    readonly aiAccounts?: readonly string[] | "all" | undefined;
-    readonly tools?: ToolCeiling | "all" | undefined;
-    readonly assistants?: readonly string[] | "all" | undefined;
-    readonly profile?: string | undefined;
-    readonly manages?: readonly ManageRight[] | undefined;
-    // The revision of their row the grant was made from (schemas/revisions.ts); absent writes whatever the row holds.
-    readonly revision?: string | undefined;
-}
+// A grant as the contract parsed it, its email lowercased as the roster holds it: who, at what tier, fenced to what,
+// whether email sign-in is theirs, what their conversations may spend and which AI accounts they run on. Tier is
+// required: a grant is a tier decision, and a default here would be a policy nobody chose. Areas are optional, and their
+// absence is the whole workspace — which is also every assistant, since which cards a person may wear is read off their
+// fence (roles/role-reach.ts) rather than listed per person. Any other answer absent keeps what their row says.
+type MemberGrantRequest = MemberGrant & { readonly email: string };
 
 // The roster as a read or a write answers it: each row at the revision it is stored at, which a grant made from it names.
 const rosterRows = async (services: Pick<MembersRoutesDeps, "members">) => (await services.members.list()).map(revised);
@@ -102,27 +63,6 @@ const grantDetails = (grant: MemberGrantRequest, previous: GrantedTier | undefin
     ...opt("profile", grant.profile),
     ...opt("manages", grant.manages?.join(",")),
 });
-
-// Writes the grant, made from the row at `base` when it names one, and answers the roster. A row moved since is answered
-// with how it stands now (409, MemberConflictSchema as `data`): nothing is written, settled or revoked.
-const grantAt = async (c: Context<AppEnv>, services: MembersRoutesDeps, grant: MemberGrantRequest, base: string | undefined, before: GrantedTier | undefined): Promise<Response> => {
-    try {
-        await services.members.add(grant.email, grant, base);
-    } catch (error) {
-        if (!(error instanceof StaleRevision)) {
-            throw error;
-        }
-        const data = { reason: STALE_WRITE, ...opt("current", staleCurrent(error, MemberRowSchema)) };
-        return c.json({ error: "their access changed since it was read", data }, 409);
-    }
-    noteAudit({ target: grant.email.toLowerCase(), details: grantDetails(grant, before) });
-    // Granting the person anything is the owner's answer to what they asked, whatever they asked.
-    await settleRequest(services, grant.email);
-    // A tier is frozen into an open socket/ticket; closing both re-enters the authorizer with the new tier. A media
-    // ticket names a file the new tier may no longer reach.
-    revokeHeld(services, grant.email);
-    return c.json({ members: await rosterRows(services) });
-};
 
 // The refusals an access makes on its face, in the order a reader fixes them: a writer named with nowhere to write (what
 // an editor that predates `edit` sends), an access no grant could make (chatting with no area, editing outside what they
@@ -245,10 +185,12 @@ const withRowFacts = (self: MemberSelf, row: RosterRow | undefined, connected: r
 // than the identity, which carries only what a route's floor reads; a roster that cannot be read leaves them out, and
 // the turn's own planning still refuses what is not theirs. Whether they have asked the owner for more rides along, so
 // the editor draws "asked" rather than offering the ask again.
-const selfAccess = async (services: Pick<MembersRoutesDeps, "members" | "accessRequests" | "accountConnectors">, c: Context<AppEnv>): Promise<Response> => {
-    const identity = c.get("identity");
+const selfAccess = async (
+    services: Pick<MembersRoutesDeps, "members" | "accessRequests" | "accountConnectors">,
+    { identity }: Pick<OrpcContext, "identity">,
+): Promise<MemberSelf> => {
     if (identity === undefined || identity.tier === "owner") {
-        return c.json({ tier: identity?.tier ?? "owner", agents: "run", edit: "all", lands: true, manages: [...MANAGE_RIGHTS] } satisfies MemberSelf);
+        return { tier: identity?.tier ?? "owner", agents: "run", edit: "all", lands: true, manages: [...MANAGE_RIGHTS] };
     }
     const edits = identity.edits ?? "all";
     const self: MemberSelf = { tier: identity.tier, agents: identity.agents ?? "run", edit: edits === "all" || edits === "none" ? edits : [...edits] };
@@ -274,15 +216,14 @@ const selfAccess = async (services: Pick<MembersRoutesDeps, "members" | "accessR
     if (asked !== undefined) {
         self.askedAt = asked.at;
     }
-    return c.json(self);
+    return self;
 };
 
 // Who is changing the roster, as peopleChangeRefusal reads them: the person the request named, or on a daemon nobody
 // signs in to, the one person at it. (2026-11-24) A request a machine credential admitted names nobody, and was read as
 // the owner: a member given People & access who sent the panel token beside their own bearer (any repo process holds
 // it) passed the right check as themselves and changed the roster as the owner. Undefined refuses it.
-const managerOf = (services: MembersRoutesDeps, c: Context<AppEnv>): Parameters<typeof peopleChangeRefusal>[0] | undefined => {
-    const identity = c.get("identity");
+const managerOf = (services: MembersRoutesDeps, { identity }: Pick<OrpcContext, "identity">): Parameters<typeof peopleChangeRefusal>[0] | undefined => {
     if (identity !== undefined) {
         return { email: identity.email, tier: identity.tier, manages: identity.manages };
     }
@@ -291,166 +232,128 @@ const managerOf = (services: MembersRoutesDeps, c: Context<AppEnv>): Parameters<
 
 const NAMELESS_CHANGE = "A change to the people on this sandbox is a signed-in person's own: this request names nobody.";
 
-// Why this request may not make `change`, or undefined when it may: peopleChangeRefusal's answer for the person it
-// names, and a refusal of its own for a request that names nobody (`managerOf`).
-const changeRefusal = (services: MembersRoutesDeps, c: Context<AppEnv>, change: Parameters<typeof peopleChangeRefusal>[1]): string | undefined => {
-    const manager = managerOf(services, c);
-    return manager === undefined ? NAMELESS_CHANGE : peopleChangeRefusal(manager, change);
+// Refuses a request that may not make `change`: with peopleChangeRefusal's answer for the person it names, and a refusal
+// of its own for a request that names nobody (`managerOf`).
+const ensureChange = (services: MembersRoutesDeps, context: Pick<OrpcContext, "identity">, change: Parameters<typeof peopleChangeRefusal>[1]): void => {
+    const manager = managerOf(services, context);
+    const refusal = manager === undefined ? NAMELESS_CHANGE : peopleChangeRefusal(manager, change);
+    if (refusal !== undefined) {
+        throw new ORPCError("FORBIDDEN", { message: refusal });
+    }
 };
 
-// A roster this build cannot read is refused rather than replaced (auth.ts `fileMembersStore`), so a grant or a removal
-// over it answers 503 (`unavailableIfUnreadable`) and leaves every socket and ticket as it was.
-const createMembersRoutes = (services: MembersRoutesDeps) => ({
-    /** GET /members */
-    list: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await rightDenied(services, c, "people");
-        if (denied !== undefined) {
-            return denied;
-        }
-        // The owner rides along here since ownership is an identity fact the members file never holds; without it no
-        // approver list could name the owner.
-        // Undefined before first sign-in reads as a roster with no owner yet, not an error (loopback and test daemons).
-        const owner = await services.ownerEmail();
-        return c.json({ members: await rosterRows(services), ...(owner !== undefined ? { owner } : {}) });
-    },
-    /** POST /members */
-    add: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await rightDenied(services, c, "people");
-        if (denied !== undefined) {
-            return denied;
-        }
-        const asked = await memberGrant(c);
-        if (asked === undefined) {
-            return c.json({ error: "email and tier required" }, 400);
-        }
-        const resolved = await resolvedGrant(services, asked);
-        if ("refusal" in resolved) {
-            return c.json({ error: resolved.refusal }, 400);
-        }
-        const { grant } = resolved;
-        // The free refusal first, then the two that read a manifest; reach last, since it needs both of them.
-        const refusal = accessRefused(grant) ?? reachRefusal(grant) ?? (await areaRefusal(services, grant)) ?? (await guestReachRefusal(services, grant));
-        if (refusal !== undefined) {
-            return c.json({ error: refusal }, 400);
-        }
-        // A bound sandbox whose organisation keeps it to its own people grants nobody else (org/org-roster.ts): the
-        // grant would be written and then never read, so it is refused where the owner can see why.
-        const policy = await services.orgPolicy?.current();
-        if (policy !== undefined && !orgAdmits(policy, grant.email)) {
-            return c.json(orgMembersOnlyRefusal(policy), 403);
-        }
-        return unavailableIfUnreadable(c, async () => {
-            const before = (await services.members.list()).find((member) => member.email === grant.email.toLowerCase());
-            const bounded = changeRefusal(services, c, { email: grant.email, before, after: { tier: grant.tier, manages: grant.manages } });
-            if (bounded !== undefined) {
-                return c.json({ error: bounded }, 403);
-            }
-            return grantAt(c, services, grant, asked.revision, before?.tier);
-        });
-    },
-    /** DELETE /members */
-    remove: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await rightDenied(services, c, "people");
-        if (denied !== undefined) {
-            return denied;
-        }
-        const email = await memberEmail(c);
-        if (email === undefined) {
-            return c.json({ error: "email required" }, 400);
-        }
-        return unavailableIfUnreadable(c, async () => {
-            const before = (await services.members.list()).find((member) => member.email === email);
-            const bounded = changeRefusal(services, c, { email, before });
-            if (bounded !== undefined) {
-                return c.json({ error: bounded }, 403);
-            }
-            await services.members.remove(email);
-            noteAudit({ target: email.toLowerCase() });
-            await settleRequest(services, email);
-            revokeHeld(services, email);
-            return c.json({ members: await rosterRows(services) });
-        });
-    },
-    /** GET /members/self */
-    self: (c: Context<AppEnv>): Promise<Response> => selfAccess(services, c),
-    /** DELETE /members/self */
-    removeSelf: async (c: Context<AppEnv>): Promise<Response> => {
-        const identity = c.get("identity");
-        if (identity === undefined) {
-            return c.json({ error: "verified member required" }, 401);
-        }
-        if (identity.tier === "owner") {
-            return c.json({ error: "the owner must retire the sandbox instead" }, 400);
-        }
-        // Normalized: the roster holds lowercase, but identity carries Google's claim as sent; raw form hits no row.
-        return unavailableIfUnreadable(c, async () => {
-            await services.members.remove(identity.email.toLowerCase());
-            await settleRequest(services, identity.email);
-            revokeHeld(services, identity.email);
-            return c.json({ ok: true });
-        });
-    },
-});
+// The person a change to their own access is for: a caller the sandbox cannot name has none, and the owner's is not a
+// row anyone gives up or asks to have widened.
+const ownRow = ({ identity }: Pick<OrpcContext, "identity">, owners: string): string => {
+    if (identity === undefined) {
+        throw new ORPCError("UNAUTHORIZED", { message: "verified member required" });
+    }
+    if (identity.tier === "owner") {
+        throw new ORPCError("BAD_REQUEST", { message: owners });
+    }
+    return identity.email;
+};
 
-// What people on the roster ask for, and the list of it (members/access-requests.ts). Asking is every member's own, a
-// guest's included; reading and dismissing is for whoever runs people and access, beside the roster a grant answers them on.
-const createRequestRoutes = (services: MembersRoutesDeps) => ({
-    /** POST /members/requests */
-    ask: async (c: Context<AppEnv>): Promise<Response> => {
-        const identity = c.get("identity");
-        if (identity === undefined) {
-            return c.json({ error: "verified member required" }, 401);
-        }
-        if (identity.tier === "owner") {
-            return c.json({ error: "the owner already holds every access here" }, 400);
-        }
-        // allow(silent-catch): a body that is not JSON is refused below as one that says nothing, which it is.
-        const asked = AccessAskSchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!asked.success) {
-            return c.json({ error: "say what you are asking for, and where you were" }, 400);
-        }
-        if (services.accessRequests === undefined) {
-            return c.json({ error: "this sandbox cannot take requests for access" }, 503);
-        }
-        await services.accessRequests.ask(identity.email, asked.data, Date.now());
-        publishRuntimeChange("access-requests");
-        return selfAccess(services, c);
-    },
-    /** GET /members/requests */
-    list: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await rightDenied(services, c, "people");
-        if (denied !== undefined) {
-            return denied;
-        }
-        return c.json({ requests: (await services.accessRequests?.list()) ?? [] });
-    },
-    /** DELETE /members/requests */
-    dismiss: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await rightDenied(services, c, "people");
-        if (denied !== undefined) {
-            return denied;
-        }
-        const email = await memberEmail(c);
-        if (email === undefined) {
-            return c.json({ error: "email required" }, 400);
-        }
-        await settleRequest(services, email);
-        return c.json({ requests: (await services.accessRequests?.list()) ?? [] });
-    },
-});
-
-// Shared-access roster, gated by the People & access right (held by the owner and Full access too).
-export const membersRawRoutes = defineRawRoutes((services: MembersRoutesDeps) => {
-    const members = createMembersRoutes(services);
-    const requests = createRequestRoutes(services);
+// Shared-access roster, gated by the People & access right (held by the owner and Full access too). A roster this build
+// cannot read is refused rather than replaced (auth.ts `fileMembersStore`), so a grant or a removal over it answers 503
+// (`orUnavailable`) and leaves every socket and ticket as it was.
+export const createMembersRoutes = (services: MembersRoutesDeps) => {
+    const i = implement(membersContract).$context<OrpcContext>();
+    const rosterRow = async (email: string) => (await services.members.list()).find((member) => member.email === email);
+    const openRequests = async () => ({ requests: (await services.accessRequests?.list()) ?? [] });
     return {
-        "GET /members": members.list,
-        "POST /members": members.add,
-        "DELETE /members": members.remove,
-        "DELETE /members/self": members.removeSelf,
-        "GET /members/self": members.self,
-        "POST /members/requests": requests.ask,
-        "GET /members/requests": requests.list,
-        "DELETE /members/requests": requests.dismiss,
+        list: i.list.handler(async ({ context }) => {
+            await ensureRight(services, context.headers, "people");
+            // The owner rides along here since ownership is an identity fact the members file never holds; without it no
+            // approver list could name the owner.
+            // Undefined before first sign-in reads as a roster with no owner yet, not an error (loopback and test daemons).
+            const owner = await services.ownerEmail();
+            return { members: await rosterRows(services), ...(owner !== undefined ? { owner } : {}) };
+        }),
+        grant: i.grant.handler(async ({ input, context, errors }) => {
+            await ensureRight(services, context.headers, "people");
+            const resolved = await resolvedGrant(services, { ...input, email: input.email.toLowerCase() });
+            if ("refusal" in resolved) {
+                throw new ORPCError("BAD_REQUEST", { message: resolved.refusal });
+            }
+            const { grant } = resolved;
+            // The free refusal first, then the two that read a manifest; reach last, since it needs both of them.
+            const refusal = accessRefused(grant) ?? reachRefusal(grant) ?? (await areaRefusal(services, grant)) ?? (await guestReachRefusal(services, grant));
+            if (refusal !== undefined) {
+                throw new ORPCError("BAD_REQUEST", { message: refusal });
+            }
+            // A bound sandbox whose organisation keeps it to its own people grants nobody else (org/org-roster.ts): the
+            // grant would be written and then never read, so it is refused where the owner can see why.
+            const policy = await services.orgPolicy?.current();
+            if (policy !== undefined && !orgAdmits(policy, grant.email)) {
+                const { error: message, ...data } = orgMembersOnlyRefusal(policy);
+                throw new ORPCError("FORBIDDEN", { message, data });
+            }
+            return orUnavailable(async () => {
+                const before = await rosterRow(grant.email);
+                ensureChange(services, context, { email: grant.email, before, after: { tier: grant.tier, manages: grant.manages } });
+                // Made from the row at `revision` when the grant names one. A row moved since is answered with how it
+                // stands now: nothing is written, settled or revoked.
+                try {
+                    await services.members.add(grant.email, grant, input.revision);
+                } catch (error) {
+                    if (error instanceof StaleRevision) {
+                        throw errors.CONFLICT({ data: { reason: STALE_WRITE, ...opt("current", staleCurrent(error, MemberRowSchema)) } });
+                    }
+                    throw error;
+                }
+                noteAudit({ target: grant.email, details: grantDetails(grant, before?.tier) });
+                // Granting the person anything is the owner's answer to what they asked, whatever they asked.
+                await settleRequest(services, grant.email);
+                // A tier is frozen into an open socket/ticket; closing both re-enters the authorizer with the new tier. A
+                // media ticket names a file the new tier may no longer reach.
+                revokeHeld(services, grant.email);
+                return { members: await rosterRows(services) };
+            });
+        }),
+        revoke: i.revoke.handler(async ({ input, context }) => {
+            await ensureRight(services, context.headers, "people");
+            const email = input.email.toLowerCase();
+            return orUnavailable(async () => {
+                ensureChange(services, context, { email, before: await rosterRow(email) });
+                await services.members.remove(email);
+                noteAudit({ target: email });
+                await settleRequest(services, email);
+                revokeHeld(services, email);
+                return { members: await rosterRows(services) };
+            });
+        }),
+        self: i.self.handler(({ context }) => selfAccess(services, context)),
+        leave: i.leave.handler(async ({ context }) => {
+            const email = ownRow(context, "the owner must retire the sandbox instead");
+            return orUnavailable(async () => {
+                // Normalized: the roster holds lowercase, but identity carries Google's claim as sent; raw form hits no row.
+                await services.members.remove(email.toLowerCase());
+                await settleRequest(services, email);
+                revokeHeld(services, email);
+                return { ok: true as const };
+            });
+        }),
+        // What people on the roster ask for, and the list of it (members/access-requests.ts). Asking is every member's own,
+        // a guest's included; reading and dismissing is for whoever runs people and access, beside the roster a grant
+        // answers them on.
+        ask: i.ask.handler(async ({ input, context }) => {
+            const email = ownRow(context, "the owner already holds every access here");
+            if (services.accessRequests === undefined) {
+                throw new ORPCError("SERVICE_UNAVAILABLE", { message: "this sandbox cannot take requests for access" });
+            }
+            await services.accessRequests.ask(email, input, Date.now());
+            publishRuntimeChange("access-requests");
+            return selfAccess(services, context);
+        }),
+        requests: i.requests.handler(async ({ context }) => {
+            await ensureRight(services, context.headers, "people");
+            return openRequests();
+        }),
+        dismissRequest: i.dismissRequest.handler(async ({ input, context }) => {
+            await ensureRight(services, context.headers, "people");
+            await settleRequest(services, input.email.toLowerCase());
+            return openRequests();
+        }),
     };
-});
+};

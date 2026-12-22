@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // No hand-spelled roots (`/work`, `.intentic`, etc., typed literally in hundreds of places) and no counting depth with
 // `../..` from a file's own location, which resolves silently wrong when the file moves. Use
 // `repoRoot()`/`packageRoot()` from @intentic/constants/node, or `_tools/scripts/lib/repo-root.sh` in shell.
@@ -7,15 +6,6 @@
 // `join(x, "..")` where x is computed — an operation, not a position claim
 // files that cannot import (see MAY_SPELL_A_ROOT below)
 // `homedir()`-based `.intentic`, a different directory from the workspace state dir
-import { readFileSync } from "node:fs";
-import { repoRoot } from "../constants/src/node.mjs";
-import { ADOPTING, ratchet } from "./lib/ratchet.mjs";
-import { subjectFiles } from "./lib/repo.mjs";
-
-const root = repoRoot(import.meta.url);
-
-// Standing spellings the constants sweep didn't finish are held per file in this baseline: a count may only shrink or
-// be deleted, never grow. `--write-baseline --reason "<why>"` adopts the current findings, for the one occasion that's legitimate.
 
 // Files allowed to spell a root literally, each for a reason about reach, not taste.
 const MAY_SPELL_A_ROOT = new Set([
@@ -96,84 +86,43 @@ const isComment = (line) => {
 // location. Per line, with a reason: `// path-literals: content, <why>`, on the line or the one above it.
 const CONTENT_PRAGMA = /path-literals: content/;
 
-const tracked = subjectFiles();
+const isShell = (path) => SHELL.test(path) || path.startsWith(`_site/site/public/scripts/`);
 
-const findings = [];
-for (const path of tracked) {
-    if (MAY_SPELL_A_ROOT.has(path) || GENERATED.some((prefix) => path.startsWith(prefix))) {
-        continue;
+// What one line of code spells, `expected` for a test's expectation, which may spell a root; a fixture still goes through
+// the constants.
+const spelledIn = (content, path, expected) => {
+    if (isShell(path)) {
+        // A shell script has no import to reach the named constants through.
+        return COUNTED_SH.some((pattern) => pattern.test(content)) ? [`counts its way to the repo root: source _tools/scripts/lib/repo-root.sh and call repo_root`] : [];
     }
-    const shell = SHELL.test(path) || path.startsWith(`_site/site/public/scripts/`);
-    if (!CODE.test(path) && !shell) {
-        continue;
-    }
-    let lines;
-    try {
-        lines = readFileSync(`${root}/${path}`, `utf8`).split(`\n`);
-    } catch {
-        continue; // a symlink to nowhere, or a path removed since `ls-files` answered
-    }
-    const test = TEST.test(path);
-    for (const [i, line] of lines.entries()) {
-        if (isComment(line)) {
-            continue;
-        }
-        if (CONTENT_PRAGMA.test(line) || (i > 0 && CONTENT_PRAGMA.test(lines[i - 1]))) {
-            continue;
-        }
-        const at = `${path}:${i + 1}`;
-        for (const pattern of shell ? COUNTED_SH : COUNTED_JS) {
-            if (pattern.test(line)) {
-                findings.push({
-                    at,
-                    why: shell
-                        ? `counts its way to the repo root: source _tools/scripts/lib/repo-root.sh and call repo_root`
-                        : `counts its way to a root, use repoRoot()/packageRoot() from @intentic/constants/node`,
-                });
-                break;
-            }
-        }
-        if (shell) {
-            continue; // a shell script has no import to reach the named constants through
-        }
-        // A test's expectation may spell a root; a fixture still goes through the constants.
-        if (test && isAssertion(lines, i)) {
-            continue;
-        }
-        if (SPELLED_ROOT.test(line) && !ROUTE_CONTEXT.test(line)) {
-            findings.push({ at, why: `spells a root, import WORKSPACE_ROOT / HISTORY_ROOT / HOST_STATE_ROOT from @intentic/constants` });
-        }
-        if (SPELLED_STATE.test(line) && !/homedir/i.test(line) && !TYPED_STATE_PATH.test(line) && !STATE_TABLE_FILES.has(path)) {
-            findings.push({ at, why: `spells the state dir, import STATE_DIR from @intentic/constants (or use the daemon's statePath())` });
-        }
-    }
-}
+    const counted = COUNTED_JS.some((pattern) => pattern.test(content));
+    const root = !expected && SPELLED_ROOT.test(content) && !ROUTE_CONTEXT.test(content);
+    const state = !expected && SPELLED_STATE.test(content) && !/homedir/i.test(content) && !TYPED_STATE_PATH.test(content) && !STATE_TABLE_FILES.has(path);
+    return [
+        ...(counted ? [`counts its way to a root, use repoRoot()/packageRoot() from @intentic/constants/node`] : []),
+        ...(root ? [`spells a root, import WORKSPACE_ROOT / HISTORY_ROOT / HOST_STATE_ROOT from @intentic/constants`] : []),
+        ...(state ? [`spells the state dir, import STATE_DIR from @intentic/constants (or use the daemon's statePath())`] : []),
+    ];
+};
 
-// Findings per file, the baseline's unit: a line number shifts with every edit above it.
-const perFile = new Map();
-for (const { at } of findings) {
-    const path = at.slice(0, at.lastIndexOf(":"));
-    perFile.set(path, (perFile.get(path) ?? 0) + 1);
-}
-const { grown: over } = ratchet("path-literals", "path-literals", perFile);
-if (ADOPTING) {
-    process.exit(0);
-}
-const grown = over.flatMap(({ key, count, allowed }) => [
-    ...findings.filter(({ at }) => at.startsWith(`${key}:`)).map(({ at, why }) => `${at}  ${why}`),
-    `  ${key}: ${count} spelling(s), the baseline allows ${allowed}`,
-]);
-
-if (grown.length > 0) {
-    for (const line of grown) {
-        console.error(line);
-    }
-    console.error(
-        `\nA new hardcoded path. A location spelled in two files becomes two locations; a counted root breaks silently when its file moves. Use the constants; the baseline only covers what predates the rule.`,
+const spelledRoots = (text, path) => {
+    const lines = text.split(`\n`);
+    const content = (line) => line !== undefined && CONTENT_PRAGMA.test(line);
+    return lines.flatMap((line, i) =>
+        isComment(line) || content(line) || content(lines[i - 1])
+            ? []
+            : spelledIn(line, path, TEST.test(path) && isAssertion(lines, i)).map((why) => ({ line: i + 1, why })),
     );
-    process.exit(1);
-}
+};
 
-console.log(
-    `${tracked.length} tracked files, no new hand-spelled roots and no counted ones (${findings.length} standing in ${perFile.size} files, held by the baseline)`,
-);
+export const rules = [
+    {
+        id: "paths",
+        subjects: (path) => !MAY_SPELL_A_ROOT.has(path) && !GENERATED.some((prefix) => path.startsWith(prefix)) && (CODE.test(path) || isShell(path)),
+        // It has a pragma of its own, CONTENT_PRAGMA, for what looks like a path and is text.
+        allow: false,
+        standing: true,
+        find: spelledRoots,
+        heading: `a new hardcoded path. A location spelled in two files becomes two locations; a counted root breaks silently when its file moves. Use the constants`,
+    },
+];

@@ -18,12 +18,13 @@ import type { ContactRefusal, ContactsCore } from "../../s2s/contacts/contacts.j
 import type { S2sFetch } from "../../s2s/messages/outbox.js";
 import { type AdmitRoute, routeAdmissionOf } from "../admit-route.js";
 import { filePairingsStore, type PairingsStore } from "../pairings-store.js";
-import type { RouteAnswer } from "../route-client.js";
-import type { RouteSecretsStore } from "../route-secrets.js";
+import { type RouteAnswer, routeClientOf } from "../route-client.js";
+import { type RouteSecretsStore, routeSecretsOf } from "../route-secrets.js";
 
+// compat(daemon<1.437.0): nothing makes a pairing any more (2026-12-21); this turns the ones made before into contacts.
 // A ROUTE PAIRING BECOMES A PERSON-SCOPED CONTACT (the pairing itself is pairings-store.ts and route-secrets.ts). A
 // route pairing is one person's leave for one sandbox to act as them in another: the platform's pass says who, the
-// secret they minted there says they allowed it. Once both sandboxes speak s2s/1 that is exactly a person-scoped
+// secret they minted there says they allowed it. Once both sandboxes speak contacts that is exactly a person-scoped
 // contact, so the sandbox holding the secret posts its identity document to `POST /account/pairings/upgrade` under a
 // read pass and the secret; the other confirms the document at its own address (the handshake's rule), files the
 // person's contact, and answers its own document, wake secret and grants. The asking side files its half from the
@@ -223,3 +224,19 @@ export const upgradeRoutePairing = async (deps: PairingUpgradeOutDeps, held: { r
     deps.logger.info({ target: held.target, person: held.person, contact: row.id }, "route pairing upgraded into a contact");
     return { kind: "upgraded", contact: row.id };
 };
+
+/** One pairing this daemon holds, offered to its far side as a contact: at boot and on a backoff (links/upgrade/upgrade-sweep.ts), and when a send needs it (person-contact.ts). */
+export const upgradeHeldPairing = (
+    services: Pick<Services, "config" | "workspace" | "logger"> & { readonly s2s: Pick<Services["s2s"], "core"> },
+    held: { readonly target: string; readonly person: string },
+): Promise<UpgradeOutcome> =>
+    upgradeRoutePairing(
+        {
+            core: services.s2s.core,
+            secrets: routeSecretsOf(services),
+            locate: (target, person) => routeClientOf(services).routeTo({ scope: "read", person, sandbox: target }),
+            fetch: async (url, init) => fetch(url, init),
+            logger: services.logger,
+        },
+        held,
+    );

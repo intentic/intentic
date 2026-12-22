@@ -12,10 +12,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use intentic_ic_client::engine::{self, STALE_HEARTBEAT_MS};
+use intentic_ic_client::{Event, MoveStep};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{paths, Kind};
+use super::Kind;
 use crate::docker::{self, Target};
 use crate::logfile::Log;
 use crate::sandbox::at_rest::key_file;
@@ -32,8 +34,6 @@ pub const KEEP_DAYS: u64 = 7;
 /// the docker this ic runs against.
 pub const DEVICE_FROM: &str = "device";
 pub(crate) const DAY_MS: u64 = 24 * 60 * 60 * 1000;
-/// A running move says it is alive at least this often; one silent for longer died with its ic.
-pub(crate) const STALE_HEARTBEAT_MS: u64 = 10 * 60 * 1000;
 /// A copy that moves no byte for this long is stuck, not slow.
 pub(crate) const STALL: Duration = Duration::from_secs(10 * 60);
 /// Free space the target must keep beyond what is copied onto it.
@@ -255,17 +255,16 @@ pub struct Moved {
 }
 
 pub(crate) fn load_journal() -> Journal {
-    paths::moves_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
+    engine::dir()
+        .and_then(|dir| std::fs::read_to_string(dir.join(engine::MOVES)).ok())
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
 }
 
 fn save_journal(journal: &Journal) -> Result<()> {
-    let path = paths::moves_path().ok_or_else(|| Fail("no home folder".to_string()))?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    let dir = engine::dir().ok_or_else(|| Fail("no home folder".to_string()))?;
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(engine::MOVES);
     let staged = path.with_extension("json.new");
     std::fs::write(&staged, serde_json::to_string_pretty(journal)?)?;
     std::fs::rename(&staged, &path)?;
@@ -3125,16 +3124,13 @@ fn record_progress(moving: &mut Moving, carry: &Carried) {
     }
 }
 
-/// One `intentic-move:` line for the desktop app's card.
+/// One step of a move, for the desktop app's card and the daemon at the other end.
 pub(crate) fn say(slug: &str, step: &str, detail: Value) {
-    let mut line = json!({ "slug": slug, "step": step });
-    if let (Some(line), Some(detail)) = (line.as_object_mut(), detail.as_object()) {
-        for (key, value) in detail {
-            line.insert(key.clone(), value.clone());
-        }
-    }
-    // allow(terminal-output): a column-0 marker the desktop app parses (engine.rs).
-    println!("intentic-move: {line}");
+    ui::tell(&Event::Move(MoveStep {
+        slug: slug.to_string(),
+        step: step.to_string(),
+        detail: detail.as_object().cloned().unwrap_or_default(),
+    }));
 }
 
 fn plural(count: usize, one: &str, many: &str) -> String {
@@ -3520,6 +3516,14 @@ mod tests {
             state_of(&entry, stale, alive),
             MoveState::Interrupted(Interruption::HeartbeatStale)
         );
+        // The desktop app reads the same journal, by the heartbeat alone.
+        let journal = serde_json::to_string(&Journal {
+            moving: Some(entry.clone()),
+            ..Journal::default()
+        })
+        .unwrap();
+        assert!(engine::move_running_in(&journal, fresh));
+        assert!(!engine::move_running_in(&journal, stale));
         assert_eq!(
             state_of(&entry, stale, dead),
             MoveState::Interrupted(Interruption::ProcessGone)

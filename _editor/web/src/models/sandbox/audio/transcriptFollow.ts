@@ -4,7 +4,7 @@ import type { ListeningSession, TranscriptSegment } from "@intentic/sandbox-cont
 import { TRANSCRIPT_QUERY_WAIT_MAX_SECONDS, type TranscriptQuery, type TranscriptRead } from "@intentic/sandbox-contract/schemas/audio-sessions";
 import { type MaybeRefOrGetter, onScopeDispose, shallowRef, type ShallowRef, toValue, watch } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
-import { useAudioApi } from "./audioApi";
+import { audioApi } from "./audioApi";
 
 // A LISTENING SESSION'S TRANSCRIPT AS IT GROWS (2026-12-01): its final segments, read from the start and then from the
 // last one in hand, and the running guess at speech still going on, which the next final of the same id replaces. While
@@ -104,8 +104,7 @@ export async function* transcriptViews(seams: TranscriptSeams, id: string, signa
 
 /** Session `id`'s transcript, read while the calling component lives and started afresh when `id` changes. */
 export const useTranscript = (id: MaybeRefOrGetter<string | undefined>): ShallowRef<TranscriptView> => {
-    const api = useAudioApi();
-    const seams: TranscriptSeams = { read: (input, signal) => api.transcript(input, signal), wait: (ms, signal) => sleep(ms, { signal }) };
+    const seams: TranscriptSeams = { read: (input, signal) => audioApi.transcript(input, signal), wait: (ms, signal) => sleep(ms, { signal }) };
     const view = shallowRef<TranscriptView>(EMPTY);
     let run: AbortController | undefined;
     const stop = (): void => {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DropTakeSchema, DropTakenSchema } from "./account-routes.js";
+import { DropTakeSchema, DropTakenSchema, DropWakeSchema } from "./account-routes.js";
 import { S2sMirrorStatusSchema } from "./s2s-files.js";
 import {
     S2sAddressSchema,
@@ -294,6 +294,7 @@ export const S2sMessageSendSchema = z.object({
     thread: S2sRefSchema.optional().describe("The thread it continues; absent opens a new one."),
     replyTo: S2sEnvelopeIdSchema.optional(),
     files: z.array(S2sAttachmentSchema).max(S2S_MESSAGE_FILES_MAX).default([]).describe("Each file's own name and its bytes in base64."),
+    wake: DropWakeSchema.optional().describe("Over a person's contact: also queue it into this conversation of theirs there, while a turn of it runs."),
 });
 export type S2sMessageSend = z.infer<typeof S2sMessageSendSchema>;
 export const S2sMessageSendOutcomeSchema = z.discriminatedUnion("state", [

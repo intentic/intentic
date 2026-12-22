@@ -5,8 +5,6 @@ import type { OrpcContext } from "../app-env.js";
 import { noteAudit } from "../audit/audit-http.js";
 import { actorOf } from "../auth/principal.js";
 import type { Services } from "../composition.js";
-import { versionedSettingsWrite } from "../seams/config-commits/settings-versions.js";
-import { settingsDocument } from "../settings/settings-store.js";
 import { documentFilename, renderDocument } from "./drafts.js";
 import { markdownToDocx } from "./docx.js";
 import { type FactsServices, gatherFacts } from "./facts.js";
@@ -79,10 +77,11 @@ export const createComplianceRoutes = (
             };
             const outcome = applyPreset(state, input.items, true);
             if (outcome.settingsChanged) {
-                await versionedSettingsWrite(services, [settingsDocument.path], "Settings: public-office preset", () => services.sandboxSettings.set(outcome.settings));
+                // The applied items again over the settings as they stand when written, so a change saved meanwhile stays.
+                await services.sandboxSettings.patch((current) => applyPreset({ ...state, settings: current }, outcome.applied, true).settings);
             }
             if (outcome.guardrailsChanged) {
-                // The applied items again over the document as it stands when written, so a change saved meanwhile stays.
+                // The same over the guardrails.
                 await services.guardrails.update((current) => applyPreset({ ...state, guardrails: current }, outcome.applied, true).guardrails);
             }
             if (outcome.privacyChanged) {

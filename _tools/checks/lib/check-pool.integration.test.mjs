@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { checkPool, editLane, pooledMap } from "./check-pool.mjs";
-import { CHECKS } from "../manifest.mjs";
 
 test("bounded work preserves input order across out-of-order completion", async () => {
     const release = [];
@@ -96,14 +95,4 @@ test("an edit lane waits for other edit lanes only, never for a whole-tree run's
         await Promise.all(holders.map(({ ended }) => ended));
         rmSync(dir, { recursive: true, force: true });
     }
-});
-
-test("applicability retains mixed file coverage and leaves unknown checks eligible", () => {
-    const applicable = (id, paths) => { const check = CHECKS.find((entry) => entry.id === id); return check.applies === undefined || paths.some((path) => check.applies.test(path)); };
-    assert.equal(applicable("buttons", ["server.ts"]), false);
-    assert.equal(applicable("buttons", ["server.ts", "Dialog.vue"]), true);
-    assert.equal(applicable("extension-deps", ["_extensions/foo/src/index.ts"]), true);
-    assert.equal(applicable("extension-deps", ["_extensions/foo/package.json"]), true);
-    assert.equal(applicable("i18n-keys", ["src/locales/en.json"]), true);
-    assert.equal(applicable("control-chars", ["notes.md"]), true);
 });

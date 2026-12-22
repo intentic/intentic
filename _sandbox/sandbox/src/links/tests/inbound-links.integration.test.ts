@@ -48,19 +48,19 @@ test("a task asked twice under one id is filed once, and a link finds only the t
     const { links } = store();
     const one = await links.mint("one", {});
     const two = await links.mint("two", {});
-    const first = await links.addTask(one.id, task("r1"));
-    const again = await links.addTask(one.id, { ...task("r1"), conversationId: "link-other" });
+    const first = await links.addTask({ id: one.id }, task("r1"));
+    const again = await links.addTask({ id: one.id }, { ...task("r1"), conversationId: "link-other" });
     expect(again?.conversationId).toBe(first?.conversationId);
     expect(await links.task(one.id, { conversationId: "link-r1" })).toMatchObject({ requestId: "r1", state: "running" });
     // The other link's doors answer for none of this one's conversations.
     expect(await links.task(two.id, { conversationId: "link-r1" })).toBeUndefined();
-    expect(await links.linkOf("link-r1")).toMatchObject({ linkId: one.id });
+    expect(await links.ownerOf("link-r1")).toMatchObject({ id: one.id });
 });
 
 test("a held task keeps its words for the owner's yes and lists them; a start forgets them; a move bumps the version", async () => {
     const { links } = store();
     const minted = await links.mint("dev", {});
-    await links.addTask(minted.id, task("r1", true));
+    await links.addTask({ id: minted.id }, task("r1", true));
     const listed = (await links.list())[0];
     expect(listed?.requests).toEqual([expect.objectContaining({ id: "r1", task: "the whole of r1", title: "do r1" })]);
     expect(listed?.conversations).toBe(0);

@@ -24,6 +24,7 @@ import { applyTrim, promptTrim, trimState, type TurnTrim, type TurnTrimState, tu
 import { spawnNote } from "../../subagents/spawn-note.js";
 import type { TurnBase } from "../../providers/agent-request.js";
 import { opt } from "../../../opt.js";
+import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import { privacyTurnRefusal, type TurnContext, type TurnRefusal } from "../../providers/adapter.js";
 import { TRIAL_ENDED } from "../../providers/routes/model-routes.js";
 import type { TurnExperimentStamps } from "../turn/turn-plan.js";
@@ -62,7 +63,7 @@ export interface TurnDecision extends DecidedEffects {
     readonly provider: AgentProvider;
     readonly harness: AgentHarness;
     // As its arm is called with it: the conversation's latched account filled in where the turn named none.
-    readonly input: RoutedAgentTurn;
+    readonly input: RoutedTurn;
     // Where the conversation is moved before this turn, and why (blocked-account.ts, account-placement.ts,
     // account-reach.ts); the planner records the move and says it in the chat.
     readonly accountMove?: AccountMove;
@@ -99,7 +100,7 @@ const underRepoChecks = (settings: SandboxSettings, declared: readonly Rule[]): 
 // the one its conversation runs on for this provider, else none, which the credential resolver answers by serviceability.
 // A session resumes only under the account that minted it, so a turn naming none must not wander, except off an account
 // that can no longer serve it (blocked-account.ts), onto the ready one the conversation is moved to.
-export const routedInput = (input: RoutedAgentTurn, entry: ConversationEntry | undefined, route: ReachedRoute | undefined): RoutedAgentTurn => {
+export const routedInput = (input: RoutedTurn, entry: ConversationEntry | undefined, route: ReachedRoute | undefined): RoutedTurn => {
     const account = route?.kind === "move" || route?.kind === "pin" ? route.to : routingFor(entry?.profile, input).account;
     return account === undefined || account === input.account ? input : { ...input, account };
 };
@@ -207,15 +208,13 @@ const sharedContext = (
     harnessProfile: premise.harnessProfile,
 });
 
-// The turn index only for a turn in a conversation; the map's size off the notes as they will be sent, trimmed. The
+// The map's size off the notes as they will be sent, trimmed. The
 const experimentsOf = (
-    facts: AdmittedTurnFacts,
-    input: AgentTurn,
     runtime: TurnRuntime,
     premise: TurnPremise,
     sent: readonly TurnNote[] | undefined,
 ): TurnExperimentStamps =>
-    experimentStamps(input.conversationId === undefined ? undefined : runtime.conversationTurns, {
+    experimentStamps(runtime.conversationTurns, {
         workspaceMap: { arm: premise.arms.map, notes: sent },
         toolSearch: { arm: premise.arms.toolSearch },
         stablePrompt: { arm: premise.arms.stablePrompt },
@@ -348,7 +347,7 @@ const servedModelRefusal = (facts: AdmittedTurnFacts, input: RoutedAgentTurn, ru
     return effortRefusal(facts, input, runtime, effort);
 };
 
-export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: TurnContext): TurnDecision | DecidedRefusal => {
+export const decideTurn = (facts: TurnFacts, input: RoutedTurn, context: TurnContext): TurnDecision | DecidedRefusal => {
     if ("held" in facts) {
         // Spread whole: the reading rides through to the composer's notice, which can only size a raise it was told.
         return { ok: false, code: "sandbox-memory-low", ...facts.held, warnings: [], spawn: false };
@@ -400,7 +399,7 @@ export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: Tu
     const reached = withinReach(reachable, facts.reach).kept;
     const mounts = gatedCapabilities(reached, facts.gates, facts.releases, input.conversationId);
     // A child is a whole agent holding shell and write, so spawning needs the delegate shelf and full agency.
-    const spawn = context.children !== undefined && input.conversationId !== undefined && mayDelegate(role);
+    const spawn = context.children !== undefined && mayDelegate(role);
     const prompt = profilePrompt(rolePrompt(role.role, facts.rolePrompt, facts.settings), harnessProfile);
     const shared = sharedContext(context, facts, settings, premise, runtime, trim);
     // The card's briefing, then the window's filter: what a small window left out is named by building what it would send.
@@ -433,7 +432,7 @@ export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: Tu
         spawn,
         briefing: premise.briefing,
         ...opt("contextTrim", composed.contextTrim),
-        experiments: experimentsOf(facts, input, runtime, premise, planned.base.spec.notes),
+        experiments: experimentsOf(runtime, premise, planned.base.spec.notes),
         warnings,
     };
 };

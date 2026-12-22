@@ -416,12 +416,12 @@ export const CURSOR: AgentCapabilities = {
     permissions: "modes",
     // True since the daemon supplies its own ask tool; Cursor's own can fabricate an answer, so it's disallowed.
     questions: true,
-    // The turn's remote MCP servers, the daemon's own door servers among them (accounts, secrets, watch, deps,
-    // diagnostics), plus host callbacks for the three it runs in the daemon's process instead (ask, code, the subagent
-    // tools: cursor-tools.ts); everything but a Claude Code plugin checkout.
+    // The turn's remote MCP servers and the daemon's own; the ones among those whose calls outlast Cursor's MCP client
+    // (a card, a child, a script) run in the daemon's process as custom tools (cursor-tools.ts). Everything but a Claude
+    // Code plugin checkout.
     mcp: "tools",
-    // The JS backend rides Cursor's custom-tool seam rather than an MCP server, and consults the rulebook in its
-    // handler, since the hook file only covers the shell.
+    // The JS backend is one of those, each script asked of the turn's gate before it runs, since the hook file only
+    // covers the shell.
     execution: ["shell", "js"],
     // Cursor publishes effort as model parameters, not one scale; true here just means it's forwardable at all.
     effort: true,

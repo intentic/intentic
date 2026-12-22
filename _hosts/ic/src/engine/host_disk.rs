@@ -53,7 +53,7 @@ pub fn measure(_engine: super::Kind) -> Option<HostDisk> {
 fn backing_path(engine: super::Kind) -> Option<PathBuf> {
     match engine {
         super::Kind::Intentic => {
-            let record = super::EngineRecord::load()?;
+            let record = intentic_ic_client::engine::EngineRecord::load()?;
             super::paths::wsl_store_for(&record.distro).map(|store| store.join("ext4.vhdx"))
         }
         super::Kind::DockerDesktop => {
@@ -121,7 +121,7 @@ fn drive_space(drive: &str) -> Option<(u64, u64)> {
 /// Refreshes every known Windows engine hint. A failed write only leaves the sandbox with its guest-side reading.
 #[cfg(windows)]
 pub fn refresh_hints() {
-    if let Some(home) = super::paths::home() {
+    if let Some(home) = intentic_ic_client::engine::home() {
         if let Err(error) = std::fs::create_dir_all(home.join(".intentic").join("host")) {
             crate::ui::note(&format!(
                 "could not create the Windows host disk hint directory: {error}"
@@ -146,7 +146,7 @@ pub fn refresh_hints() {}
 #[cfg(windows)]
 fn write_hint(engine: super::Kind, disk: &HostDisk) -> std::result::Result<(), String> {
     use std::io::Write as _;
-    let home = super::paths::home().ok_or("USERPROFILE is not set")?;
+    let home = intentic_ic_client::engine::home().ok_or("USERPROFILE is not set")?;
     let dir = home.join(".intentic").join("host");
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let path = dir.join(format!("disk-{}.json", engine.id()));
@@ -177,7 +177,7 @@ fn write_hint(engine: super::Kind, disk: &HostDisk) -> std::result::Result<(), S
 pub fn mount_args() -> Vec<String> {
     #[cfg(windows)]
     {
-        let Some(home) = super::paths::home() else {
+        let Some(home) = intentic_ic_client::engine::home() else {
             return Vec::new();
         };
         let dir = home.join(".intentic").join("host");

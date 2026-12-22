@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use intentic_docker_host::refusal::Refusal;
+use intentic_ic_client::engine::{self, EngineRecord, DISTRO};
+use intentic_ic_client::{Event as IcEvent, Line, MoveStep, Ran, StopReader};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager};
@@ -37,11 +39,18 @@ pub enum RunEvent {
         run: String,
         stream: Stream,
         text: String,
+        /// What the line means, when it means something to a program (ic-client's `Event`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        event: Option<IcEvent>,
     },
     Exit {
         run: String,
         code: Option<i32>,
         ok: bool,
+        /// Why it stopped ([`StopReader::why`]), and whether that is a stop it said rather than its last words.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+        stopped: bool,
     },
 }
 
@@ -203,15 +212,12 @@ fn forget(id: &str) {
     crate::changes::said();
 }
 
-/// One line of the run `id`: an `intentic-move:` line says whether a move between engines is under way in it. A setup
-/// runs one inside `ic docker prepare` (setup_move.rs), and a quit that stops the setup stops the move with it.
-fn hear_move(id: &str, line: &str) {
-    let Some(event) = crate::engine::parse_move_line(line) else {
-        return;
-    };
+/// A step of a move between engines in the run `id` says whether one is under way in it. A setup runs one inside
+/// `ic docker prepare` (setup_move.rs), and a quit that stops the setup stops the move with it.
+fn hear_move(id: &str, step: &MoveStep) {
     let moved = running().lock().is_ok_and(|mut live| {
         live.get_mut(id).is_some_and(|run| {
-            let moving = crate::setup_move::still_moving(&event);
+            let moving = crate::setup_move::still_moving(step);
             std::mem::replace(&mut run.moving, moving) != moving
         })
     });
@@ -559,6 +565,30 @@ pub fn capture(what: &str, command: Command, limit: Duration) -> Result<Captured
     })
 }
 
+/// [`capture`] of an `ic`, with what it said read (ic-client's `Ran`).
+pub(crate) fn asked(what: &str, ic: Command, limit: Duration) -> Result<Ran, Unanswered> {
+    answered(what, limit, intentic_ic_client::ask(ic, limit))
+}
+
+pub(crate) fn answered(
+    what: &str,
+    limit: Duration,
+    ran: std::io::Result<Ran>,
+) -> Result<Ran, Unanswered> {
+    let ran = ran.map_err(|error| Unanswered::NotStarted {
+        what: what.to_string(),
+        reason: error.to_string(),
+        kind: error.kind(),
+    })?;
+    if ran.timed_out {
+        return Err(Unanswered::TimedOut {
+            what: what.to_string(),
+            limit,
+        });
+    }
+    Ok(ran)
+}
+
 /// Which script family a run targets, and therefore which argument convention and which interpreter. Every
 /// flow has a `.sh` and a `.ps1` sibling in `_site/site/public/scripts/`, and this is the only platform branch
 /// in this app.
@@ -712,83 +742,14 @@ fn tcp_listening(docker_host: &str) -> bool {
     std::net::TcpStream::connect_timeout(&address, Duration::from_millis(400)).is_ok()
 }
 
-/// Our engine was stopped on purpose (`ic engine stop`): ic's `~/.intentic/engine/held`, which nothing that keeps the
-/// engine running may override.
-pub(crate) fn engine_held() -> bool {
-    engine_home().is_some_and(|home| home.join(".intentic").join("engine").join("held").exists())
-}
-
-/// When our engine runs, as ic's `~/.intentic/engine/background.json` says (ic's engine/background.rs): `always`,
-/// `whenOpen` or `off`. None before ic first wrote one, which is a PC that keeps doing what it did: starting it.
-pub(crate) fn engine_mode() -> Option<String> {
-    let home = engine_home()?;
-    let text = std::fs::read_to_string(
-        home.join(".intentic")
-            .join("engine")
-            .join("background.json"),
-    )
-    .ok()?;
-    mode_in(&text)
-}
-
-fn mode_in(text: &str) -> Option<String> {
-    serde_json::from_str::<serde_json::Value>(text)
-        .ok()?
-        .get("mode")?
-        .as_str()
-        .filter(|mode| matches!(*mode, "always" | "whenOpen" | "off"))
-        .map(str::to_string)
-}
-
-/// The kind of hold on our engine, from its held file's first word (ic's background.rs `HoldKind`): `off`, `closed`,
-/// or a person's own `stopped`. None when it is not held.
-pub(crate) fn engine_hold_kind() -> Option<&'static str> {
-    let path = engine_home()?.join(".intentic").join("engine").join("held");
-    if !path.exists() {
-        return None;
-    }
-    Some(hold_kind_in(
-        &std::fs::read_to_string(path).unwrap_or_default(),
-    ))
-}
-
-fn hold_kind_in(text: &str) -> &'static str {
-    let first = text.trim_start();
-    if first.starts_with("off:") {
-        "off"
-    } else if first.starts_with("closed:") {
-        "closed"
-    } else {
-        "stopped"
-    }
-}
-
-/// The WSL distro our engine runs in, from its record; the default one when the record does not say.
+/// The WSL distro our engine runs in, from its record; the default one when there is none.
 pub(crate) fn engine_distro() -> String {
-    our_engine_record()
-        .and_then(|record| record.get("distro")?.as_str().map(str::to_string))
-        .unwrap_or_else(|| "intentic-engine".to_string())
+    our_engine_record().map_or_else(|| DISTRO.to_string(), |record| record.distro)
 }
 
-/// A move between engines is running (ic's `~/.intentic/engine/moves.json`, a `moving` entry whose heartbeat is
-/// under ten minutes old): every container is in somebody's hands, and nothing here starts or restarts one.
+/// A move between engines is running: nothing here starts or restarts a container.
 pub(crate) fn engine_move_running() -> bool {
-    let Some(home) = engine_home() else {
-        return false;
-    };
-    let Ok(text) =
-        std::fs::read_to_string(home.join(".intentic").join("engine").join("moves.json"))
-    else {
-        return false;
-    };
-    move_running_in(&text, now_ms())
-}
-
-fn move_running_in(text: &str, now: u64) -> bool {
-    serde_json::from_str::<serde_json::Value>(text)
-        .ok()
-        .and_then(|journal| journal["moving"]["heartbeat"].as_u64())
-        .is_some_and(|beat| now.saturating_sub(beat) < 10 * 60 * 1000)
+    engine::move_running(now_ms())
 }
 
 fn now_ms() -> u64 {
@@ -798,18 +759,11 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn engine_home() -> Option<PathBuf> {
-    std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .ok()
-        .map(PathBuf::from)
-}
-
 /// `ic engine start` for our engine, bounded: the installed ic, or the one beside this app. `quiet` is the background
 /// start, which leaves an engine stopped on purpose (or not switched on) alone; without it the start is a person's
 /// own, and ends any hold.
-/// Why `ic engine start` left the engine down: what it said (see [`engine_start_said`]) and, for the few failures counted
-/// by kind, which one it was ([`engine_failure_cause`]).
+/// Why `ic engine start` left the engine down: its stop, else its last words, and, for the few failures counted by kind,
+/// which one it was ([`engine_failure_cause`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EngineStartFailure {
     pub said: String,
@@ -821,22 +775,6 @@ impl EngineStartFailure {
         let cause = engine_failure_cause(&said);
         Self { said, cause }
     }
-}
-
-/// Pure: what a failed `ic engine start` said about why: its stop block on stderr whole (setup_progress.rs `stop_block`:
-/// its headline, `problem:` and `fix:`), else its last stderr line, else its last stdout line. _(2026-11-21) It took the
-/// last line of either stream, stdout's first, so a note ic printed on its way (`intentic: could not refresh the
-/// engine's keeper (…); starting the one it has.`) stood in for the error that stopped it, 20 times a day on one PC._
-pub(crate) fn engine_start_said(stderr: &str, stdout: &str) -> String {
-    let last = |text: &str| {
-        text.lines()
-            .rfind(|line| !line.trim().is_empty())
-            .map(|line| line.trim().to_string())
-    };
-    crate::setup_progress::stop_block(stderr.lines())
-        .or_else(|| last(stderr))
-        .or_else(|| last(stdout))
-        .unwrap_or_else(|| "ic engine start failed".to_string())
 }
 
 /// The distro's keeper is wedged: the keeper a start ran found one already running (its lock held), and the engine never
@@ -863,8 +801,7 @@ pub(crate) fn engine_failure_cause(said: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn start_our_engine(quiet: bool, limit: Duration) -> Result<(), EngineStartFailure> {
-    let home = engine_home().map(|home| home.to_string_lossy().into_owned());
-    let installed = ic_candidates(Host::current(), home.as_deref())
+    let installed = installed_ics()
         .into_iter()
         .find(|candidate| Path::new(candidate).is_file());
     let ic = installed
@@ -907,11 +844,11 @@ fn ic_engine_start(ic: &Path, args: &[&str], limit: Duration) -> Result<(), Engi
     command.args(args);
     // `ic engine start` or `ic engine restart`.
     let what = format!("ic {}", args[..args.len().min(2)].join(" "));
-    match capture(&what, command, limit) {
-        Ok(answer) if answer.success => Ok(()),
-        Ok(answer) => Err(EngineStartFailure {
-            said: engine_start_said(&answer.stderr, &answer.stdout),
-            cause: engine_failure_cause(&format!("{}\n{}", answer.stderr, answer.stdout)),
+    match asked(&what, command, limit) {
+        Ok(ran) if ran.success() => Ok(()),
+        Ok(ran) => Err(EngineStartFailure {
+            said: ran.why(&what),
+            cause: engine_failure_cause(&ran.said),
         }),
         Err(silence) => Err(EngineStartFailure::plain(format!(
             "{what} did not finish: {silence}"
@@ -1018,6 +955,15 @@ pub(crate) struct EngineEnv {
 }
 
 impl EngineEnv {
+    fn of(record: EngineRecord) -> EngineEnv {
+        EngineEnv {
+            docker_host: record.host,
+            cert_path: record.cert_path,
+            bin_dir: PathBuf::from(record.bin),
+            pipe: record.pipe,
+        }
+    }
+
     /// `DOCKER_HOST`, and the TLS pair when it is the TLS endpoint: the pipe while the relay serves it, asked per spawn.
     fn endpoint(&self) -> (&str, bool) {
         use intentic_docker_host::engine_pipe::{self, Endpoint};
@@ -1062,71 +1008,27 @@ impl EngineEnv {
 
 /// Our engine's record as it is, active or not: what it answers on, and the WSL distros it serves (ic's
 /// engine/wsl_integration.rs). `None` when there is none, or it is not ours.
-fn our_engine_record() -> Option<serde_json::Value> {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .ok()?;
-    let text = std::fs::read_to_string(engine_record_path(Path::new(&home))).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    (value.get("engine")?.as_str()? == "intentic").then_some(value)
+fn our_engine_record() -> Option<EngineRecord> {
+    EngineRecord::load().filter(EngineRecord::is_ours)
 }
 
 /// Our engine is some WSL distro's Docker (`ic engine wsl enable`), so it is to be kept up even while this PC's own
 /// sandboxes run on Docker Desktop.
 pub(crate) fn engine_serves_wsl() -> bool {
-    our_engine_record()
-        .and_then(|record| {
-            record
-                .get("wsl")?
-                .as_array()
-                .map(|distros| !distros.is_empty())
-        })
-        .unwrap_or(false)
+    our_engine_record().is_some_and(|record| !record.wsl.is_empty())
 }
 
 /// Our engine's TLS endpoint takes a connection, active or not.
 pub(crate) fn our_engine_listening() -> bool {
-    our_engine_record()
-        .and_then(|record| record.get("host")?.as_str().map(tcp_listening))
-        .unwrap_or(false)
+    our_engine_record().is_some_and(|record| tcp_listening(&record.host))
 }
 
-/// The intentic engine record, when present and valid. `None` when the file is missing, malformed, or not our engine.
+/// How to reach our engine, while this account's sandboxes run on it. Installed beside Docker Desktop and not switched
+/// on, it is `None`: the sandboxes still run on Docker Desktop, and so does every `docker` this app spawns.
 pub(crate) fn engine_env() -> Option<EngineEnv> {
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .ok()?;
-    engine_env_at(Path::new(&home))
-}
-
-fn engine_env_at(home: &Path) -> Option<EngineEnv> {
-    let record = std::fs::read_to_string(engine_record_path(home)).ok()?;
-    parse_engine_record(&record)
-}
-
-fn engine_record_path(home: &Path) -> PathBuf {
-    home.join(".intentic").join("engine").join("engine.json")
-}
-
-fn parse_engine_record(text: &str) -> Option<EngineEnv> {
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    if value.get("engine")?.as_str()? != "intentic" {
-        return None;
-    }
-    // Installed beside Docker Desktop and not switched on (ic's engine/record.rs `active`): the sandboxes still run on
-    // Docker Desktop, and so does every `docker` this app spawns. A record from before the switch is an active one.
-    if value.get("active").and_then(serde_json::Value::as_bool) == Some(false) {
-        return None;
-    }
-    Some(EngineEnv {
-        docker_host: value.get("host")?.as_str()?.to_string(),
-        cert_path: value.get("certPath")?.as_str()?.to_string(),
-        bin_dir: PathBuf::from(value.get("bin")?.as_str()?),
-        pipe: value
-            .get("pipe")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string),
-    })
+    EngineRecord::load()
+        .filter(EngineRecord::is_active)
+        .map(EngineEnv::of)
 }
 
 fn path_with_bin_first(bin_dir: &Path) -> Option<String> {
@@ -1889,8 +1791,8 @@ pub fn run_told(
 }
 
 /// What hears every line of a run as it arrives, beside the window and the transcript: the stream it came on, and
-/// the line.
-pub type Heard = Arc<dyn Fn(Stream, &str) + Send + Sync>;
+/// the line, read.
+pub type Heard = Arc<dyn Fn(Stream, &Line) + Send + Sync>;
 
 /// A run's child, the moment it started: its pid and the two files it writes to (folder_setup.rs keeps them in its
 /// run lock, so a launch after a crash finds the run still going and follows it there).
@@ -1954,6 +1856,8 @@ pub struct Ended {
     pub timed_out: bool,
     /// Where its transcript was written, when it could be.
     pub log: Option<String>,
+    /// Why it stopped, when it did: its stop, else its last words.
+    pub said: StopReader,
 }
 
 /// Follow a spawned run under `id` to its exit: every line its child writes to its files, to the window and to the
@@ -1994,6 +1898,7 @@ fn follow(
         },
     );
 
+    let said = Arc::new(Mutex::new(StopReader::default()));
     let exited = Arc::new(AtomicBool::new(false));
     let reader = |path: PathBuf, stream: Stream| {
         let app = app.clone();
@@ -2001,36 +1906,45 @@ fn follow(
         let exited = Arc::clone(&exited);
         let transcript = transcript.clone();
         let heard = heard.clone();
+        let said = Arc::clone(&said);
         std::thread::spawn(move || {
-            tail(&path, &exited, |line| {
+            tail(&path, &exited, |raw| {
+                let line = Line::read(raw);
                 // To disk first: the window is the copy that can be closed, and the whole point of the file is that it
                 // outlives whoever was watching.
                 if let Some(file) = &transcript {
                     if let Ok(mut file) = file.lock() {
-                        let _ = writeln!(
-                            file,
-                            "{}{line}",
-                            match stream {
-                                Stream::Stdout => "",
-                                Stream::Stderr => "! ",
-                            }
-                        );
+                        let mark = match stream {
+                            Stream::Stdout => "",
+                            Stream::Stderr => "! ",
+                        };
+                        // A stop is one event of several lines.
+                        for text in line.text.split('\n') {
+                            let _ = writeln!(file, "{mark}{text}");
+                        }
                     }
                 }
-                hear_move(&id, line);
-                if let Some(heard) = &heard {
-                    heard(stream, line);
+                if let Ok(mut said) = said.lock() {
+                    said.hear(&line, stream == Stream::Stderr);
                 }
-                // Security software refusing the machine agent is the computer's, whichever run met it.
-                if stream == Stream::Stdout {
-                    crate::agent_install::hear(&app, line);
+                match &line.event {
+                    Some(IcEvent::Move(step)) => hear_move(&id, step),
+                    // Security software refusing the machine agent is the computer's, whichever run met it.
+                    Some(IcEvent::Requirement(requirement)) => {
+                        crate::agent_install::hear(&app, requirement);
+                    }
+                    _ => {}
+                }
+                if let Some(heard) = &heard {
+                    heard(stream, &line);
                 }
                 let _ = app.emit(
                     RUN_EVENT,
                     RunEvent::Line {
                         run: id.clone(),
                         stream,
-                        text: line.to_string(),
+                        text: line.text,
+                        event: line.event,
                     },
                 );
             });
@@ -2087,12 +2001,15 @@ fn follow(
     }
     prune_logs();
 
+    let said = said.lock().map(|said| said.clone()).unwrap_or_default();
     let _ = app.emit(
         RUN_EVENT,
         RunEvent::Exit {
             run: id.to_string(),
             code: status.code(),
             ok: status.success(),
+            why: said.why(),
+            stopped: said.stop().is_some(),
         },
     );
     Ok(Ended {
@@ -2100,6 +2017,7 @@ fn follow(
         success: status.success() && !timed_out,
         timed_out,
         log: spool.log.map(|path| path.to_string_lossy().to_string()),
+        said,
     })
 }
 
@@ -2161,91 +2079,67 @@ const IC_FETCH_LIMIT: Duration = Duration::from_secs(300);
 /// clap's exit code for an argument it does not know: what an `ic` from before `list --json` answers.
 const USAGE_ERROR: i32 = 2;
 
+/// Where the installed `ic` is looked for on this computer ([`ic_candidates`]).
+fn installed_ics() -> Vec<String> {
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok();
+    ic_candidates(Host::current(), home.as_deref())
+}
+
+/// Ask the installed `ic` a short question; None on a machine with no `ic` anywhere it is installed. BLOCKING.
+fn ask_installed(args: &[&str], limit: Duration) -> Option<Ran> {
+    installed_ics().into_iter().find_map(|candidate| {
+        let mut command = quiet(Command::new(candidate));
+        command.args(args);
+        intentic_ic_client::ask(command, limit).ok()
+    })
+}
+
 /// Every sandbox on this machine, as the installed `ic` lists them. When there is none, or it is too old to know
 /// `--json`, the listing runs through `fallback` (the recreate shim's `--list`), whose fetch of this app's own `ic`
 /// is what brings the installed one level for every listing after it. Any other failure is ic's own sentence.
 pub fn ic_listing(app: &AppHandle, fallback: ScriptRun) -> Result<Vec<serde_json::Value>, String> {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok();
-    for candidate in ic_candidates(Host::current(), home.as_deref()) {
-        let mut command = quiet(Command::new(&candidate));
-        command.args(["sandbox", "list", "--json"]);
-        match intentic_bounded::capture(command, IC_LIST_LIMIT, intentic_bounded::Reach::Tree) {
-            // Not at this path: the next one.
-            Err(_) => continue,
-            Ok(ran) if ran.timed_out => {
-                return Err(format!(
-                    "ic did not list this machine's sandboxes within {}s",
-                    IC_LIST_LIMIT.as_secs()
-                ))
-            }
-            Ok(ran) => match listing_from(&ran.stdout) {
-                Some(rows) if ran.success() => return Ok(rows),
-                _ if ran.code == Some(USAGE_ERROR) => break,
-                _ => return Err(ran.stderr.trim().to_string()),
-            },
+    match ask_installed(&["sandbox", "list", "--json"], IC_LIST_LIMIT) {
+        Some(ran) if ran.timed_out => {
+            return Err(format!(
+                "ic did not list this machine's sandboxes within {}s",
+                IC_LIST_LIMIT.as_secs()
+            ))
         }
+        Some(ran) if ran.code != Some(USAGE_ERROR) => {
+            return match listing_from(&ran.answer) {
+                Some(rows) if ran.success() => Ok(rows),
+                _ => Err(ran.why("ic sandbox list")),
+            }
+        }
+        _ => {}
     }
     // Never a run as root (recreate's `--list`), so there is no stdin to hand it.
     let command = command_for(app, &fallback)?.command;
-    let ran = capture("ic sandbox list", command, IC_FETCH_LIMIT)
-        .map_err(|silence| silence.to_string())?;
-    match listing_from(&ran.stdout) {
-        Some(rows) if ran.success => Ok(rows),
+    let ran =
+        asked("ic sandbox list", command, IC_FETCH_LIMIT).map_err(|silence| silence.to_string())?;
+    match listing_from(&ran.answer) {
+        Some(rows) if ran.success() => Ok(rows),
         _ => Err(format!(
             "ic could not list this machine's sandboxes: {}",
-            ran.stderr.trim()
+            ran.why("ic sandbox list")
         )),
     }
 }
 
-/// Run the installed `ic` with `args` and nothing to show for it: no run id, no transcript, stopped with everything it
-/// started once it has run for `limit`. BLOCKING. For a command whose effect is the point and whose words nobody
-/// reads (`ic sandbox wakes`, sandbox_wakes.rs). `ic` is looked for where [`ic_listing`] looks; `Err` is a machine with
-/// no `ic`, one that ran out of time, or one that said why it failed.
-pub fn run_ic_quietly(args: &[&str], limit: Duration) -> Result<(), String> {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok();
-    for candidate in ic_candidates(Host::current(), home.as_deref()) {
-        let mut command = quiet(Command::new(&candidate));
-        command.args(args);
-        match intentic_bounded::capture(command, limit, intentic_bounded::Reach::Tree) {
-            // Not at this path: the next one.
-            Err(_) => continue,
-            Ok(ran) if ran.timed_out => {
-                return Err(format!("ic did not finish within {}s", limit.as_secs()))
-            }
-            Ok(ran) if ran.success() => return Ok(()),
-            Ok(ran) => return Err(ran.stderr.trim().to_string()),
-        }
-    }
-    Err(IC_MISSING.to_string())
-}
-
 /// Run the installed `ic` with `args` and answer what it printed on stdout, stopped with everything it started once it
 /// has run for `limit`. BLOCKING. For a verb that answers one line of JSON a caller reads (`ic sandbox session --json`,
-/// machine_face.rs); `Err` is a machine with no `ic`, one that ran out of time, or ic's own sentence for why it failed.
-/// Nothing it printed is logged here: such an answer can be a credential.
+/// machine_face.rs), or one whose effect is the point (`ic sandbox wakes`, sandbox_wakes.rs); `Err` is a machine with no
+/// `ic`, one that ran out of time, or why it stopped. Nothing it printed is logged here: such an answer can be a
+/// credential.
 pub fn ic_answer(args: &[&str], limit: Duration) -> Result<String, String> {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok();
-    for candidate in ic_candidates(Host::current(), home.as_deref()) {
-        let mut command = quiet(Command::new(&candidate));
-        command.args(args);
-        match intentic_bounded::capture(command, limit, intentic_bounded::Reach::Tree) {
-            // Not at this path: the next one.
-            Err(_) => continue,
-            Ok(ran) if ran.timed_out => {
-                return Err(format!("ic did not finish within {}s", limit.as_secs()))
-            }
-            Ok(ran) if ran.success() => return Ok(ran.stdout),
-            Ok(ran) => return Err(ran.stderr.trim().to_string()),
-        }
+    match ask_installed(args, limit) {
+        None => Err(IC_MISSING.to_string()),
+        Some(ran) if ran.timed_out => Err(format!("ic did not finish within {}s", limit.as_secs())),
+        Some(ran) if ran.success() => Ok(ran.answer),
+        Some(ran) => Err(ran.why("ic")),
     }
-    Err(IC_MISSING.to_string())
 }
 
 /// Run the installed `ic` with `args`, streamed and transcribed under `id` as a script run is, and stopped with
@@ -2259,14 +2153,11 @@ pub fn run_ic(
     env: &[(String, String)],
     limit: Duration,
 ) -> Result<Ended, String> {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok();
     // Its words go to files, as every run's do (see `Spool`): `ic` prints with `println!`, the one writer here that a
     // dead pipe would end mid-flow.
     let spool = Spool::open(id)
         .map_err(|error| format!("ic would not start: nowhere to write what it says ({error})"))?;
-    for candidate in ic_candidates(Host::current(), home.as_deref()) {
+    for candidate in installed_ics() {
         let mut command = own_group(quiet(Command::new(&candidate)));
         command.args(args);
         command.envs(
@@ -2739,37 +2630,11 @@ mod tests {
         std::fs::remove_dir_all(&cache).unwrap();
     }
 
-    #[test]
-    fn the_background_setting_and_the_hold_read_as_ic_writes_them() {
-        // ic's engine/background.rs writes these: `{"mode":"whenOpen"}`, and a held file whose first word is its kind.
-        assert_eq!(
-            super::mode_in(r#"{"mode":"whenOpen"}"#).as_deref(),
-            Some("whenOpen")
-        );
-        assert_eq!(super::mode_in(r#"{"mode":"sometimes"}"#), None);
-        assert_eq!(super::mode_in("not json"), None);
-        assert_eq!(super::hold_kind_in("off: set to Off"), "off");
-        assert_eq!(super::hold_kind_in("closed: the app closed"), "closed");
-        assert_eq!(
-            super::hold_kind_in("stopped by `ic engine stop`"),
-            "stopped"
-        );
-    }
-
-    /// A failed engine start is said by its stop block on stderr, never by a note ic printed on stdout on its way, and the
-    /// note still counts towards its cause (2026-11-21: "could not refresh the engine's keeper (… getpwnam(root) failed
+    /// A note ic printed on its way still counts towards what broke a failed engine start (2026-11-21: "could not refresh the engine's keeper (… getpwnam(root) failed
     /// 5)" stood in for the error 20 times a day on one PC).
     #[test]
-    fn a_failed_engine_start_is_said_by_its_stop_block_not_a_note() {
+    fn a_failed_engine_start_counts_under_what_broke_it() {
         let stdout = "intentic: could not refresh the engine's keeper (<3>WSL (12) ERROR: CreateProcessParseCommon:1067: getpwnam(root) failed 5); starting the one it has.\n";
-        let stderr =
-            "error: the engine stopped as it started (exit -1)\n   problem: p\n   fix:     f\n";
-        assert_eq!(
-            super::engine_start_said(stderr, stdout),
-            "the engine stopped as it started (exit -1)\nproblem: p\nfix:     f"
-        );
-        assert_eq!(super::engine_start_said("", stdout), stdout.trim());
-        assert_eq!(super::engine_start_said("", ""), "ic engine start failed");
         assert_eq!(super::engine_failure_cause(stdout), Some("wsl-user-lookup"));
         assert_eq!(
             super::engine_failure_cause("Kod błędu: Wsl/Service/0x80072747"),
@@ -3540,37 +3405,9 @@ mod tests {
     }
 
     #[test]
-    fn engine_record_is_read_when_valid_and_ignored_when_not() {
-        let dir = std::env::temp_dir().join(format!("intentic-engine-env-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join(".intentic/engine")).unwrap();
-        let record = r#"{"engine":"intentic","host":"tcp://127.0.0.1:2376","certPath":"/home/me/.intentic/engine/certs","bin":"/home/me/.intentic/engine/bin","version":"1.2.3"}"#;
-        std::fs::write(dir.join(".intentic/engine/engine.json"), record).unwrap();
-        let parsed = engine_env_at(&dir).expect("intentic record");
-        assert_eq!(parsed.docker_host, "tcp://127.0.0.1:2376");
-        assert_eq!(parsed.cert_path, "/home/me/.intentic/engine/certs");
-        assert_eq!(
-            parsed.bin_dir,
-            PathBuf::from("/home/me/.intentic/engine/bin")
-        );
-
-        std::fs::write(
-            dir.join(".intentic/engine/engine.json"),
-            r#"{"engine":"dockerDesktop","host":"npipe:////./pipe/docker_engine"}"#,
-        )
-        .unwrap();
-        assert_eq!(engine_env_at(&dir), None);
-
-        std::fs::write(dir.join(".intentic/engine/engine.json"), "{not json").unwrap();
-        assert_eq!(engine_env_at(&dir), None);
-
-        std::fs::remove_dir_all(&dir).ok();
-        assert_eq!(engine_env_at(&dir), None);
-    }
-
-    #[test]
     fn the_engines_pipe_is_read_and_used_only_while_its_relay_serves_it() {
         let record = r#"{"engine":"intentic","host":"tcp://127.0.0.1:2378","certPath":"C:\\tls","bin":"C:\\bin","version":"1.1.0","pipe":"npipe:////./pipe/intentic-engine.me"}"#;
-        let env = parse_engine_record(record).expect("intentic record");
+        let env = EngineEnv::of(serde_json::from_str(record).expect("intentic record"));
         assert_eq!(
             env.pipe.as_deref(),
             Some("npipe:////./pipe/intentic-engine.me")
@@ -3580,7 +3417,8 @@ mod tests {
         assert!(pairs.contains(&("DOCKER_HOST".into(), "tcp://127.0.0.1:2378".into())));
         assert!(pairs.iter().any(|(name, _)| name == "DOCKER_TLS_VERIFY"));
         let older = r#"{"engine":"intentic","host":"tcp://127.0.0.1:2378","certPath":"c","bin":"b","version":"1.0.0"}"#;
-        assert_eq!(parse_engine_record(older).expect("record").pipe, None);
+        let older = EngineEnv::of(serde_json::from_str(older).expect("record"));
+        assert_eq!(older.pipe, None);
     }
 
     /// The `Add-IntenticPath` function, up to the brace that closes it. None for a script that has no such

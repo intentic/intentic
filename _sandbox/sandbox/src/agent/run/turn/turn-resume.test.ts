@@ -1,4 +1,3 @@
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { RESUME_NOTES } from "@intentic/sandbox-contract/events/resume";
 import { laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
@@ -154,11 +153,9 @@ describe("the resume pass fires only the hold it judged", () => {
     const pausedChildren = async () => {
         const pair = await twoHeld({ c0: "first", c1: "second" }, "acct-a");
         const { conversations, services } = pair;
-        const parent = { conversationId: "parent", cwd: WORKSPACE_ROOT };
         for (const id of ["c0", "c1"]) {
-            const kid = childRecordOf(parent, { prompt: id, provider: "claude", model: "opus", account: "acct-a" }, 1);
-            kid.running = false;
-            conversations.holdings(CHILDREN).hold(parent.conversationId, id, kid, id);
+            const kid = childRecordOf({ prompt: id, provider: "claude", model: "opus", account: "acct-a" }, 1);
+            conversations.holdings(CHILDREN).hold("parent", id, kid, id);
         }
         // Exactly enough room for one more turn. The first claim must count before its pulse appears.
         const reading = claudeReading({ five_hour: { utilization: 75, resetsAt: Math.floor(Date.now() / 1000) + 3600 } });

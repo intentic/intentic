@@ -9,7 +9,7 @@ import { useAsks } from "../../features/asks/useAsks";
 import { inboxClaims } from "../../features/inbox/inboxSources";
 import { runBadgeOf } from "../../features/run/runBadge";
 import { useRunLanes } from "../../features/run/useRunLanes";
-import { devicesWorking } from "../../models/sandbox/devices/deviceWork";
+import { devicesWorking } from "../../models/sandbox/devices/work/deviceWork";
 import { pushBadge } from "../../features/workspace/push/pushBadge";
 import { here, page } from "../../lib/routes/links";
 import { usePushFlow } from "../../models/changes/usePushFlow";
@@ -103,7 +103,7 @@ function useWorkspaceBadge(): ComputedRef<ViewBadge | undefined> {
 // THE MACHINES THIS SANDBOX REACHES, said on the Connections door (2026-12-19; a Devices tile of its own until then, which
 // the Connections page's Devices filter replaced): the count of ports another of your sandboxes took, and the turning mark
 // while one of the machines is being worked on, since an agent update outlives the page that pressed it by a minute or
-// more (models/sandbox/devices/deviceWork.ts).
+// more (models/sandbox/devices/work/deviceWork.ts).
 export function useConnectionsBadge(): ComputedRef<ViewBadge | undefined> {
     const t = useT();
     const { heldPorts } = useSyncHealth();

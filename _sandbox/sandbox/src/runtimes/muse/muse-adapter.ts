@@ -1,31 +1,17 @@
 import { errorMessage } from "@intentic/base/errors";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import {
-    type AgentAdapter,
-    armPlan,
-    attemptProbe,
-    healthReady,
-    healthUnavailable,
-    healthUnknown,
-    type TurnArmPlan,
-    type TurnContext,
-} from "../../agent/providers/adapter.js";
+import { type AgentAdapter, attemptProbe, healthReady, healthUnavailable, healthUnknown, type TurnRefusal } from "../../agent/providers/adapter.js";
 import type { MuseCredential } from "../../agent/providers/agent-request.js";
 import { routedModel } from "../../agent/providers/harness-credentials.js";
-import { withAttachments } from "../../sessions/vocabulary/attachment-note.js";
-import { releasingMounts } from "../../agent/tools/turn-mounts.js";
-import { turnToolsOf, type TurnToolsDeps } from "../../agent/tools/turn-tools.js";
 import type { Services } from "../../composition.js";
 import { endpointModelId } from "../../endpoints/endpoint-translator.js";
 import { endpointConfigOf } from "../../endpoints/local-model.js";
 import { opt } from "../../opt.js";
-import { turnRole } from "../../roles/roles.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
 import { unnamedPlacement } from "../../agent/providers/accounts/placement.js";
 import { assertAgentExecutionContext } from "../../workload/agent-execution.js";
-import { daemonServersFor, type DaemonServersDeps } from "../daemon-tools/daemon-servers.js";
+import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { createMuseAgent } from "./muse-agent.js";
 import { ensureMuseCli, MUSE_CLI_MISSING, museCli } from "./muse-cli.js";
 
@@ -38,14 +24,10 @@ import { ensureMuseCli, MUSE_CLI_MISSING, museCli } from "./muse-cli.js";
 // The loop every Muse turn runs; one per daemon, since a turn's host lives and dies inside the turn.
 const runMuseAgent = createMuseAgent();
 
-// What the Muse adapter reads: Meta's minted accounts, the endpoint capabilities and their catalogs, the translator,
-// and the seams the turn's MCP servers and the daemon's own tools are mounted from.
-export type MuseAdapterDeps = TurnToolsDeps &
-    DaemonServersDeps &
-    ServiceabilityDeps &
-    Pick<Services, "capabilities" | "config" | "endpointModels" | "minted" | "sandboxSettings" | "wakeLocalModel" | "workspace">;
+// What the Muse adapter reads: Meta's minted accounts, the endpoint capabilities and their catalogs, and the translator.
+export type MuseAdapterDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "capabilities" | "config" | "endpointModels" | "minted" | "wakeLocalModel">;
 
-type MuseCredentialPlan = { readonly ok: true; readonly credential: MuseCredential; readonly model?: string; readonly account?: string } | Extract<TurnArmPlan, { ok: false }>;
+type MuseCredentialPlan = { readonly ok: true; readonly credential: MuseCredential; readonly model?: string; readonly account?: string } | TurnRefusal;
 
 const META_REQUIRED = "Connect your Muse Code subscription in Sandbox ▸ Agent to run Muse Code.";
 
@@ -125,7 +107,7 @@ const credentialOf = async (services: MuseAdapterDeps, input: RoutedAgentTurn): 
     return { ok: false, message: `${input.agent} does not run on Muse Code.` };
 };
 
-export const planMuseTurn = async (services: MuseAdapterDeps, input: RoutedAgentTurn, context: TurnContext, granted: readonly Capability[]): Promise<TurnArmPlan> => {
+export const planMuseTurn = doorServed<MuseAdapterDeps, MuseCredential>(async (services, input, context) => {
     const credential = await credentialOf(services, input);
     if (!credential.ok) {
         return credential;
@@ -136,33 +118,14 @@ export const planMuseTurn = async (services: MuseAdapterDeps, input: RoutedAgent
     } catch (error) {
         return { ok: false, message: `${MUSE_CLI_MISSING} (${errorMessage(error)})` };
     }
-    const role = context.role ?? turnRole({ roles: [], actsAs: undefined, unattended: false });
-    const mounted = await turnToolsOf(services, granted, {
-        conversationId: input.conversationId,
-        anonymousBrowser: role.powers.browser,
-        shell: role.powers.shell,
-        extensions: role.powers.extensions,
-    });
-    const settings = context.settings ?? (await services.sandboxSettings.get());
-    // Muse asks about commands over its own approval channel, answered in-process (muse-asks.ts), so no gate server.
-    const daemon = daemonServersFor(services, { input, context, role, granted, settings, mounted, gate: false });
-    const remote = [...mounted.tools, ...daemon.tools];
-    return armPlan(
-        releasingMounts(runMuseAgent, mounted),
-        withAttachments(
-            {
-                ...context.base,
-                spec: { ...context.base.spec, ...opt("model", credential.model), ...opt("steering", context.steering) },
-                tools: { ...context.base.tools, ...opt("remote", remote.length > 0 ? remote : undefined), diagnostics: daemon.diagnostics },
-                hooks: { ...context.base.hooks, ...daemon.hooks },
-                credential: credential.credential,
-            },
-            context.attachmentPaths,
-        ),
+    return {
+        ok: true,
+        loop: runMuseAgent,
+        request: { ...context.base, spec: { ...context.base.spec, ...opt("model", credential.model) }, credential: credential.credential },
         // The real account id for Meta, so usage and refusal frames name the connection that served; none for an endpoint.
-        credential.account,
-    );
-};
+        account: credential.account,
+    };
+});
 
 // One answer to whether Muse can serve a turn, in the order that names the right fix: nothing to run it on (connect),
 // then the program itself (it installs on first use, or the rebuild bakes it).
@@ -179,7 +142,7 @@ const museReadiness = async (services: Pick<Services, "capabilities" | "minted">
 
 export const MUSE_ADAPTER: AgentAdapter<"muse", MuseAdapterDeps> = {
     runtime: "muse",
-    preflight: (services, input, context, granted) => planMuseTurn(services, input, context, granted),
+    preflight: planMuseTurn,
     health: async (services) => {
         const readiness = await attemptProbe(() => museReadiness(services));
         if (readiness === undefined) {

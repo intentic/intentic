@@ -1,5 +1,5 @@
-<!-- A queued need's own answer: a call the owner's guardrails held for them (docs/architecture/guardrails.md "How a gate
-     queues"). It did not run, the agent's turn went on and may have ended, and nothing waits on a clock. The card quotes
+<!-- A queued need's own answer: a call the owner's guardrails held for them (docs/architecture/guardrails.md "Asking a
+     person"). It did not run, the agent's turn went on and may have ended, and nothing waits on a clock. The card quotes
      the call exactly as the agent made it, says why it waited (the daemon's own clause: outside content and what it was,
      a payment over the cap) and which guardrail holds such calls, one press from the Guardrails page. The yes wakes the
      agent to make exactly that call, which then goes through once; the no beside it, with an optional word, is refused
@@ -10,7 +10,7 @@ import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";
 import { here, page } from "../../../lib/routes/links";
 import { useCaseTitle } from "../../../models/sandbox/guardrails/guardrailWords";
@@ -48,11 +48,11 @@ const { busy, notice, answer } = useNeedAnswer(() => props.need);
 
 // A payment's or a card purchase's yes is the owner's approval of exactly that on the platform first, as its chat card's
 // is (walletApproval.ts), its id carried with the answer; a passkey cancelled or a refusal leaves the need open, saying why.
-const scope = useSandboxScope();
+const { activeSandboxId } = useSandbox();
 const approveOnWallet = useWalletApproval();
 const approvalOf = async (id: string): Promise<{ approvalId?: string }> => {
     const call = props.subject.call;
-    const sandboxId = scope.id.value;
+    const sandboxId = activeSandboxId.value;
     const subject = call.gate === `payment` ? paymentSubject(call) : call.gate === `card` ? cardSubject(call) : undefined;
     if (subject === undefined || sandboxId === undefined) {
         return {};

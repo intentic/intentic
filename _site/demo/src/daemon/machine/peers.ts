@@ -1,8 +1,7 @@
 import type { SyncStatus } from "@intentic/sandbox-contract/schemas/devices";
 import type { PhoneSummary } from "@intentic/sandbox-contract/schemas/phone";
-import type { RunnerSummary } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
-import type { RawJsonOutput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
-import { SHORT_CODE_ALPHABET, SHORT_CODE_LENGTH } from "@intentic/sandbox-contract/schemas/short-codes";
+import type { RunnerDefinitionApplied, RunnerSummary } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { type PeerPairingAnswer, SHORT_CODE_ALPHABET, SHORT_CODE_LENGTH, type SyncPairAnswer } from "@intentic/sandbox-contract/schemas/short-codes";
 import { refuse } from "@intentic/contract-serve";
 import { demoDevices, switchDemoPairings } from "../../fixture/devices";
 import { pause, pushDomains } from "./machineKit";
@@ -44,7 +43,7 @@ export const syncStatus = (): SyncStatus => {
 };
 
 /** A pairing for the Add device card's command; a mirror is what was asked when the card asks for one. */
-export const syncPairing = (mirror: boolean): RawJsonOutput<`POST /system/sync/pair`> => ({
+export const syncPairing = (mirror: boolean): SyncPairAnswer => ({
     token: token(`sync`),
     expiresIn: PAIRING_SECONDS,
     code: shortCode(),
@@ -52,7 +51,7 @@ export const syncPairing = (mirror: boolean): RawJsonOutput<`POST /system/sync/p
 });
 
 /** Drops one machine's sync key: its folder stops mirroring, as the machine notices on its next poll. */
-export const revokeSyncMachine = (machine: string): RawJsonOutput<`DELETE /system/authorized-key/{machine}`> => {
+export const revokeSyncMachine = (machine: string): { ok: true } => {
     const held = demoDevices(Date.now()).filter((device) => device.report?.hostname === machine);
     if (held.length === 0) {
         return refuse(`no machine is enrolled under that name`, 404);
@@ -106,7 +105,7 @@ export const addDemoRunner = (id: string, host: string): void => {
     pushDomains(`runners`);
 };
 
-export const forgetRunner = (id: string): RawJsonOutput<`DELETE /system/runners/{id}`> => {
+export const forgetRunner = (id: string): { ok: true } => {
     const at = runners.findIndex((runner) => runner.id === id);
     if (at === -1) {
         return refuse(`no runner by that id`, 404);
@@ -117,7 +116,7 @@ export const forgetRunner = (id: string): RawJsonOutput<`DELETE /system/runners/
 };
 
 /** A runner's name for people, kept beside it (its id never changes); empty, or its id, clears it, as the daemon does. */
-export const labelRunner = (id: string, label: string): RawJsonOutput<`POST /system/runners/{id}/label`> => {
+export const labelRunner = (id: string, label: string): { ok: true } => {
     const runner = runners.find((candidate) => candidate.id === id) ?? refuse(`this sandbox has no runner with that id`, 404);
     const trimmed = label.trim();
     if (trimmed === `` || trimmed === id) {
@@ -130,7 +129,7 @@ export const labelRunner = (id: string, label: string): RawJsonOutput<`POST /sys
 };
 
 /** Pushes this sandbox's settings over the runner's live link; an offline one is refused, as the daemon's 409. */
-export const syncRunnerDefinition = async (id: string): Promise<RawJsonOutput<`POST /system/runners/{id}/definition/sync`>> => {
+export const syncRunnerDefinition = async (id: string): Promise<RunnerDefinitionApplied> => {
     const runner = runners.find((candidate) => candidate.id === id) ?? refuse(`no runner by that id`, 404);
     if (!runner.online) {
         return refuse(`${id} is offline; its settings can be pushed once it connects again`, 409);
@@ -170,7 +169,7 @@ const pixel = (id: string): PhoneSummary => ({
 
 export const phonesList = (): PhoneSummary[] => [...phones.values()];
 
-export const pairPhone = (id: string): RawJsonOutput<`POST /system/phones/pair`> => {
+export const pairPhone = (id: string): PeerPairingAnswer => {
     setTimeout(() => {
         phones.set(id, pixel(id));
         pushDomains(`phones`);
@@ -178,14 +177,14 @@ export const pairPhone = (id: string): RawJsonOutput<`POST /system/phones/pair`>
     return { token: token(`phone`), expiresIn: PAIRING_SECONDS };
 };
 
-export const unpairPhone = (id: string): RawJsonOutput<`DELETE /system/phones/{id}`> => {
+export const unpairPhone = (id: string): { ok: true } => {
     phones.delete(id);
     pushDomains(`phones`);
     return { ok: true };
 };
 
 /** The phone's wake registered through the push relay, so the sandbox can wake it when a tool needs it. */
-export const registerPhoneWake = (id: string): RawJsonOutput<`POST /system/phones/{id}/wake`> => {
+export const registerPhoneWake = (id: string): { ok: true } => {
     const phone = phones.get(id) ?? refuse(`no phone by that id is paired`, 404);
     phones.set(id, { ...phone, wake: `ready` });
     pushDomains(`phones`);

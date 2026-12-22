@@ -15,8 +15,8 @@ const liveStatus = (stopping: StopEnding | undefined, parked: readonly unknown[]
 
 // Precedence: live turn, armed resume, shown land lease (a turn's own land stays `running`), a turn on its way, ending,
 // land standing. Only `idle` yields to the standing, and its `ready` (finished work awaiting a land) is `idle` while the
-// conversation wakes. `coming`: the sandbox has a turn on its way to it that has not begun (conversation-holdings.ts), which reads
-// as a resume does, since it is the sandbox carrying the conversation on by itself, and outranks the ending it answers.
+// conversation wakes. `coming`: the sandbox has a turn on its way to it that has no run yet (conversation-holdings.ts), which
+// reads as a resume does, as one whose run has not begun it does, and outranks the ending it answers.
 export const conversationStatus = (
     state: ConversationState | undefined,
     entryStatus: EndingStatus,
@@ -32,7 +32,7 @@ export const conversationStatus = (
     if (state?.turn.landing === true) {
         return "landing";
     }
-    if (coming) {
+    if (coming || state?.phase.kind === "starting") {
         return "resuming";
     }
     if (entryStatus !== "idle") {
@@ -44,6 +44,10 @@ export const conversationStatus = (
 // What the card's attention lanes read: the kinds of every card parked right now, none outside a live turn.
 export const parkedKinds = (state: ConversationState | undefined): readonly ParkKind[] =>
     state?.phase.kind === "running" ? state.phase.parked.map((card) => card.kind) : [];
+
+// Whether it waits on a need its live turn draws no card for: a gate's ask shown there is that card's own lane.
+export const needsUndrawn = (state: ConversationState | undefined): boolean =>
+    state?.needs.some((need) => state.phase.kind !== "running" || !state.phase.parked.some((card) => card.requestId === need.id)) === true;
 
 // The oldest permission parked right now, as a card can answer it (AgentSummary.permissionAsk); none outside a live
 // turn, and none a stop is already unwinding, whose cards no answer reaches.

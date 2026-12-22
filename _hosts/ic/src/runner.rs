@@ -1,5 +1,7 @@
 /* `ic runner` starts sandbox-image containers for a parent sandbox. */
 
+use intentic_ic_client::SetupPhase;
+
 use crate::contract::{self, RunRequest};
 use crate::docker;
 use crate::health;
@@ -177,8 +179,8 @@ pub fn up(args: Up) -> Result<()> {
             let workdir = tempfile::tempdir()?;
             let overlay_path = workdir.path().join("overlay.Dockerfile");
             std::fs::write(&overlay_path, content)?;
-            ui::step(
-                "building-environment",
+            crate::util::step(
+                SetupPhase::BuildingEnvironment,
                 &format!(
                     "building {} from the parent's approved overlay…",
                     verified.target
@@ -270,7 +272,10 @@ pub fn up(args: Up) -> Result<()> {
     // Its volumes too, labelled like a sandbox's; a launch that never starts leaves none of the ones it made.
     let mut made = sandbox::connect::make_volumes(&slug);
     made.extend(sandbox::nix_store::make(&slug));
-    ui::step("starting-sandbox", &format!("starting runner {name}…"));
+    crate::util::step(
+        SetupPhase::StartingSandbox,
+        &format!("starting runner {name}…"),
+    );
     log.section(&format!("docker run {run_image}"));
     match docker::run_argv(&argv, &log) {
         Err(refusal) => {
@@ -284,8 +289,8 @@ pub fn up(args: Up) -> Result<()> {
         // A runner is a sandbox container too, with the same bound the engine may have dropped (containment.rs).
         Ok(said) => sandbox::containment::after_launch(&slug, &argv, &said),
     }
-    ui::step(
-        "waiting-health",
+    crate::util::step(
+        SetupPhase::WaitingHealth,
         "waiting for the runner daemon to come up…",
     );
     health::wait_answering(&container, &log, "")?;

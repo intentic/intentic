@@ -71,7 +71,7 @@ const turnRecording = (services: () => RouterServices): TurnRecordingDeps => ({
     display: displayOf,
     holdDisplay,
     page: browserAccountPage,
-    region: async (page, display) => (await readRegion(page, { width: display.width, height: display.height }))?.region,
+    region: readRegion,
     now: () => new Date(),
     keep: async (file, recorded) => {
         await keepRecording(file, recorded);

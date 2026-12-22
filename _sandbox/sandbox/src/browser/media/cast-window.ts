@@ -1,16 +1,14 @@
 import { BROWSER_MEDIA_PATH } from "@intentic/sandbox-contract/browser-wire";
-import type { Workload } from "../../workload/workload-class.js";
 import { releaseWindowSound, windowSoundOf } from "./cast-audio.js";
-import { type Castd, castdDir, type CastFraming, type CastGeometry, castdOf, ensureCastd, stopCastd } from "./castd.js";
+import { type Castd, castdDir, type CastGeometry, castdOf, ensureCastd, stopCastd } from "./castd.js";
 import { type Display, onDisplayRelease, WINDOW_HEIGHT, WINDOW_WIDTH } from "../cast/display.js";
-import type { Size } from "../cast/emulation.js";
 import { untilReady } from "../events/until-ready.js";
 import { watchXEvents } from "../events/x-events.js";
 import { fitWindows, type ScaleSetting, screenChanges, startScaleSetting } from "./screen-fit.js";
 
-/* A window's display as castd serves it, with what the daemon does around castd: its sound, and for a window that is
-   its screen (a kiosk the daemon launched) the fit and the pixel ratio (screen-fit.ts). One per display key, made the
-   first time a view of the window opens (live-view.ts), ended with the display. */
+/* A browser window's display as castd serves it, the window (a kiosk the daemon launched) being its screen, with what
+   the daemon does around castd: the window's sound, its fit and its pixel ratio (screen-fit.ts). One per display key,
+   made the first time a view of the window opens (live-view.ts), ended with the display. */
 
 // A watched screen's geometry is read again for a change the daemon must answer (a viewer's resize or pixel ratio, which
 // castd hears on the media socket and the daemon does not): at once when the display's root window is resized (RandR,
@@ -21,7 +19,8 @@ const RATIO_BACKSTOP_MS = 2_000;
 export interface CastWindow {
     readonly castd: Castd;
     // Resolves once castd answers and the screen is set up after its start (held at a box, the window fitted to it):
-    // what a viewer is handed the media socket after, so its first picture is the window's.
+    // what a viewer is handed the media socket after, so its first picture is the window's. False from a castd that did
+    // not come up.
     readonly ready: () => Promise<boolean>;
     // The media socket's path on the sandbox's address: browser-wire's media path and castd's session.
     readonly path: string;
@@ -31,6 +30,11 @@ export interface CastWindow {
     readonly phone: (size: { readonly width: number; readonly height: number } | undefined) => Promise<void>;
     // Makes the browser's windows cover the screen as it is now: a window just put back into fullscreen.
     readonly fit: () => Promise<void>;
+}
+
+interface Size {
+    readonly width: number;
+    readonly height: number;
 }
 
 interface Entry extends CastWindow {
@@ -128,7 +132,7 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
 
     return {
         ready: async () => {
-            const up = await castd.ready();
+            const up = await castd.comesUp();
             await settled;
             return up;
         },
@@ -177,22 +181,12 @@ const followScreen = (display: Display, castd: Castd): Pick<Entry, "watch" | "ph
     };
 };
 
-// A cropped window's castd: nothing to follow, since the daemon moves the crop itself as the window moves.
-const followNothing = (castd: Castd): Pick<Entry, "watch" | "phone" | "stop" | "ready" | "fit"> => ({
-    ready: () => castd.ready(),
-    fit: async () => undefined,
-    watch: () => () => undefined,
-    phone: async () => undefined,
-    stop: () => undefined,
-});
-
-// The window on `display` as castd serves it, castd started if it is not running; undefined without a castd binary,
-// which leaves the window on the old path.
-export const castWindow = (key: string, display: Display, framing: CastFraming, workload?: Workload): CastWindow | undefined => {
+// The window on `display` as castd serves it, the window being castd's screen, castd started if it is not running;
+// undefined without a castd binary. A key whose display came back on another number (its X server died) is served
+// afresh, as ensureCastd does, and so is one whose castd was started for something else (a turn recorded unwatched).
+export const castWindow = (key: string, display: Display): CastWindow | undefined => {
     const existing = windows.get(key);
-    // The window's own crop is its view's to move (media-view.ts), never set back here by the next view to open. A key
-    // whose display came back on another number (its X server died) is served afresh, as ensureCastd does.
-    if (existing !== undefined && existing.castd.display === display.name && existing.castd.framing().kind === framing.kind && castdOf(key) === existing.castd) {
+    if (existing !== undefined && existing.castd.display === display.name && castdOf(key) === existing.castd) {
         return existing;
     }
     existing?.stop();
@@ -200,16 +194,14 @@ export const castWindow = (key: string, display: Display, framing: CastFraming, 
     const castd = ensureCastd({
         key,
         display: display.name,
-        framing,
+        framing: { kind: "screen" },
         maxSize: { width: display.width, height: display.height },
         audio: windowSoundOf(display.name, castdDir()),
-        workload,
     });
     if (castd === undefined) {
         return undefined;
     }
-    const followed = framing.kind === "screen" ? followScreen(display, castd) : followNothing(castd);
-    const entry: Entry = { castd, path: `${BROWSER_MEDIA_PATH}/${castd.session}`, ...followed };
+    const entry: Entry = { castd, path: `${BROWSER_MEDIA_PATH}/${castd.session}`, ...followScreen(display, castd) };
     windows.set(key, entry);
     return entry;
 };

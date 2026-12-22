@@ -1,4 +1,4 @@
-import type { ChildRecord } from "../children.js";
+import type { ChildSpawnSpec } from "../children.js";
 import { childOpening, movesOn, onOwnLane, ownLaneOf, parentLaneOf } from "../child-spec.js";
 
 test("a child's opening turn carries its checkout scope to the conversation identity", () => {
@@ -65,9 +65,8 @@ describe("a spawn on its parent's own lane", () => {
 // A routed provider whose accounts left all wait on their owner's verification refuses every re-run alike until the owner
 // acts: a child with fallbacks moves to the next one, as for an account refused outright.
 test("a child with fallbacks moves on from an account its provider wants verified, and one without ends", () => {
-    const child = (fallbacks: number): Pick<ChildRecord, "spec" | "cancelled"> => ({
-        spec: { prompt: "p", provider: "gemini", model: "gemini-3-pro", fallbacks: Array.from({ length: fallbacks }, () => ({ provider: "claude", model: "opus" })) },
-        cancelled: false,
+    const child = (fallbacks: number): Pick<ChildSpawnSpec, "fallbacks"> => ({
+        fallbacks: Array.from({ length: fallbacks }, () => ({ provider: "claude", model: "opus" })),
     });
     const verify = { kind: "error", code: "account-not-verified", message: "Verify your account to continue." } as const;
     expect(movesOn(child(1), verify)).toBe(true);

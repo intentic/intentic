@@ -74,10 +74,9 @@ interface ContinuationParams {
 
 const summaryForContinuation = (services: Services, execution: AgentExecutionContext, params: ContinuationParams) => {
     const { input, history, held, way, rollover } = params;
-    const conversationId = input.conversationId;
-    return (way === "summary" || rollover?.summarize === true) && history.length > 0 && conversationId !== undefined
+    return (way === "summary" || rollover?.summarize === true) && history.length > 0
             ? summaryNote(services, execution, {
-                  conversationId,
+                  conversationId: input.conversationId,
                   rows: history,
                   contextTokens: rollover?.from ?? held?.contextTokens,
                   signal: params.signal,
@@ -94,7 +93,6 @@ export const continuationOf = async (
     params: ContinuationParams,
 ): Promise<Continuation> => {
     const { input, held, way, rollover, delivery } = params;
-    const conversationId = input.conversationId;
     const helpers = await continuationHelperNote(services, params);
     const summarized = await summaryForContinuation(services, execution, params);
     if (rollover === undefined) {
@@ -106,7 +104,7 @@ export const continuationOf = async (
         };
     }
     // A home's fresh session cannot remember the subagents it started, which it goes on supervising by id.
-    const work = conversationId === undefined ? undefined : homeWorkNote(services, conversationId);
+    const work = homeWorkNote(services, input.conversationId);
     const written = summarized?.note;
     return {
         notes: [written, work, helpers].filter((note): note is TurnNote => note !== undefined),

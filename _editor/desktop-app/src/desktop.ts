@@ -1,6 +1,6 @@
-import { parseJsonOr } from "@intentic/base/json";
 import type { ResourcesForm } from "@intentic/ui";
 import type { DeviceReport, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
+import type { IcEvent } from "@intentic/sandbox-run/ic-events";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { LocalFirstTask, LocalFolderCopy, LocalFound, LocalPcSetupRow } from "@intentic/web/local-host";
@@ -116,8 +116,11 @@ export interface DeviceStatus {
 // progress from stderr failures. `started` carries the transcript path before the first line arrives.
 export type RunEvent =
     | { kind: `started`; run: string; log: string | null }
-    | { kind: `line`; run: string; stream: `stdout` | `stderr`; text: string }
-    | { kind: `exit`; run: string; code: number | null; ok: boolean };
+    // `event` is what the line says, where it says something to a program (scripts.rs reads it off every run).
+    | { kind: `line`; run: string; stream: `stdout` | `stderr`; text: string; event?: IcEvent }
+    // `why` is why it stopped, in at most 600 characters: its stop's headline, problem and fix, a line each (`stopped`), else
+    // the last thing it said on stderr.
+    | { kind: `exit`; run: string; code: number | null; ok: boolean; why?: string; stopped?: boolean };
 
 // Two install outcomes exit non-zero by design (needs consent, needs restart); codes are ic's (prepare/mod.rs).
 export const EXIT_NEEDS_CONSENT = 3;
@@ -543,7 +546,7 @@ export type FolderSetup = FolderStanding & {
     readonly startedAt?: number;
     /** Unix milliseconds of the last change: an older answer never replaces a newer one. */
     readonly updatedAt: number;
-    /** What a setup stopped on a question said this computer needs, as `intentic-requirement:` objects. */
+    /** What a setup stopped on a question said this computer needs (ic's `requirement` events). */
     readonly requirements?: readonly unknown[];
     /** The first copy's status: paused, or Mutagen's word while it runs. */
     readonly status?: string;
@@ -607,13 +610,6 @@ export const onUpdate = (handler: (stage: UpdateStage) => void): Promise<Unliste
 // a failed install comes back as a message for the screen, and a failed one also turns the stage `manual`.
 export const updateInstall = (): Promise<void> => invoke(`update_install`);
 
-// Format: `intentic: [<phase>] <sentence>`; unphased output is detail under the running step, not a step itself. The
-// reader is sandbox-run's setup-progress.ts, which the web's press on a connected machine reads the same lines with.
-export { parseStep } from "@intentic/sandbox-run/setup-progress";
-
-// One line per unmet requirement, emitted only when piped; `action` drives the UI, separate from phase lines.
-const REQUIREMENT = /^intentic-requirement: (\{.*\})$/;
-
 /** How an unmet requirement gets met. Mirrors ic's `prepare::plan::Action`, same strings, same meanings. */
 export type RequirementAction =
     | `fix` // we can do it, right now
@@ -638,8 +634,6 @@ export interface Requirement {
 }
 
 // Live progress for an already-reported requirement; `detail` is the changing measurement underneath.
-const REQUIREMENT_STATE = /^intentic-requirement-state: (\{.*\})$/;
-
 export type RequirementState = `running` | `done` | `failed`;
 
 export interface RequirementProgress {
@@ -653,29 +647,18 @@ export interface RequirementProgress {
 }
 
 const STATES = new Set<string>([`running`, `done`, `failed`]);
+const isState = (state: string): state is RequirementState => STATES.has(state);
 
-export const parseRequirementState = (line: string): RequirementProgress | undefined => {
-    const found = REQUIREMENT_STATE.exec(line);
-    if (found === null) {
-        return undefined;
-    }
-    try {
-        const parsed = JSON.parse(found[1] ?? ``) as Partial<RequirementProgress> & { needs?: unknown; percent?: unknown };
-        if (typeof parsed.id !== `string` || parsed.id === `` || !STATES.has(parsed.state ?? ``)) {
-            return undefined;
-        }
-        const percent = typeof parsed.percent === `number` && Number.isFinite(parsed.percent) ? Math.min(100, Math.max(0, parsed.percent)) : undefined;
-        return {
-            id: parsed.id,
-            state: parsed.state as RequirementState,
-            ...(parsed.detail ? { detail: parsed.detail } : {}),
-            ...(parsed.needs === `you` ? { needsYou: true } : {}),
-            ...(percent === undefined ? {} : { percent }),
-        };
-    } catch {
-        return undefined;
-    }
-};
+const progressOf = ({ id, state, detail, needs, percent }: IcEvent & { readonly event: `requirementState` }): RequirementProgress | undefined =>
+    id === `` || !isState(state)
+        ? undefined
+        : {
+              id,
+              state,
+              ...(detail ? { detail } : {}),
+              ...(needs === `you` ? { needsYou: true } : {}),
+              ...(percent === undefined ? {} : { percent: Math.min(100, percent) }),
+          };
 
 /** A requirement's object, as a line carries it or the app kept it (folder_setup.rs `requirements`), made whole. */
 export const requirementOf = (value: unknown): Requirement | undefined => {
@@ -687,35 +670,26 @@ export const requirementOf = (value: unknown): Requirement | undefined => {
     return typeof parsed.id === `string` && parsed.id !== ``
         ? {
               id: parsed.id,
-              title: parsed.title ?? parsed.id,
+              title: parsed.title || parsed.id,
               problem: parsed.problem ?? ``,
               remedy: parsed.remedy ?? ``,
-              action: parsed.action ?? `user`,
+              action: parsed.action || `user`,
               ...(parsed.detail ? { detail: parsed.detail } : {}),
           }
         : undefined;
 };
 
-export const parseRequirement = (line: string): Requirement | undefined => {
-    const found = REQUIREMENT.exec(line);
-    if (found === null) {
-        return undefined;
-    }
-    // A truncated line (pipe closed mid-write) is not worth a broken screen.
-    return requirementOf(parseJsonOr(found[1] ?? ``, undefined));
-};
-
 // Answers once whether a line is a marker for this window rather than transcript text, so a recognised line never
-// reaches the log pane and the caller doesn't parse twice.
+// reaches the log pane.
 export type RunMarker =
     { readonly kind: `requirement`; readonly requirement: Requirement } | { readonly kind: `state`; readonly state: RequirementProgress };
 
-export const readMarker = (line: string): RunMarker | undefined => {
-    const requirement = parseRequirement(line);
+export const readMarker = (event: IcEvent | undefined): RunMarker | undefined => {
+    const requirement = event?.event === `requirement` ? requirementOf(event) : undefined;
     if (requirement !== undefined) {
         return { kind: `requirement`, requirement };
     }
-    const state = parseRequirementState(line);
+    const state = event?.event === `requirementState` ? progressOf(event) : undefined;
     return state === undefined ? undefined : { kind: `state`, state };
 };
 

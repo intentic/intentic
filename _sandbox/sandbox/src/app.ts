@@ -24,7 +24,7 @@ import { type AppEnv, buildOrpcContext } from "./app-env.js";
 import { auditRequests } from "./audit/audit-http.js";
 import { commitConfigWrites } from "./seams/config-commits/config-write-commits.js";
 import { createRouter } from "./router.js";
-import { verifySyncToken } from "./peers/desktop-sync.js";
+import { verifySyncToken } from "./hosts/enrollment/file-access.js";
 import { logContext } from "./logger.js";
 import { appRawRoutes } from "./app-raw-routes.js";
 import { DEVTOOLS_PATH } from "./browser/devtools/devtools-proxy.js";
@@ -203,7 +203,7 @@ export const createApp = (services: Services): Hono<AppEnv> => {
             panelToken: services.panelToken,
             agentToken: services.agentToken,
             controlTokens: services.controlTokens,
-            verifySync: (presented, checkedIn) => verifySyncToken(services.config.historyRoot, presented, checkedIn),
+            verifySync: (presented, checkedIn) => verifySyncToken(services, presented, checkedIn),
             verifyExtension: (presented) => services.extensionBackend.verifyExtensionToken(presented),
         });
         app.use("*", async (c, next) => {
@@ -266,8 +266,8 @@ export const createApp = (services: Services): Hono<AppEnv> => {
     // An organisation's locks, for every credential alike, the owner's included (org/org-locks.middleware.ts).
     app.use("*", orgLocks(services.orgPolicy));
 
-    // A page's or a card's write to a tracked config file is committed as it lands (seams/config-commits/config-write-commits.ts), below
-    // authentication and the locks, so a refused request costs no git call.
+    // What a request writes to the tracked config files is committed before it is answered (seams/config-commits/config-write-commits.ts),
+    // below authentication and the locks, so a refused request costs no git call.
     app.use("*", commitConfigWrites(services));
 
     // Every raw route, each under its declaration and in RAW_ROUTES order, so none exists without a policy and the

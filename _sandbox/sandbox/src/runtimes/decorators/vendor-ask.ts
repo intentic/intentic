@@ -1,6 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { z } from "zod";
+import { EventQueue } from "../../agent/run/event-queue.js";
 import { type CommandGuard, consultWith, type GuardOutcome, vendorSubject } from "../../guard/command-guard.js";
 
 // The one answer to a vendor CLI's own permission ask (ACP's session/request_permission, OpenCode's permission.asked),
@@ -77,8 +78,10 @@ export interface AskJudge {
 }
 
 // `lasting` is whether a standing yes may be given ("always"): only when no rule is watching. Once the rulebook
-// enforces, an "always" would let the vendor skip asking about later commands, so they would never reach it.
-export type VendorAnswer = { readonly allow: true; readonly lasting: boolean } | { readonly allow: false; readonly reason: string };
+// enforces, an "always" would let the vendor skip asking about later commands, so they would never reach it. `asked` is
+// whether the rulebook already put the call to a person on its own card: their yes there is the yes, so a turn in
+// `default` mode does not ask them again.
+export type VendorAnswer = { readonly allow: true; readonly lasting: boolean; readonly asked: boolean } | { readonly allow: false; readonly reason: string };
 
 // Fail closed: a consult that threw has no verdict to stand on, and an unanswered ask would stall the turn instead.
 export const CONSULT_FAILED =
@@ -90,20 +93,36 @@ export const CONSULT_FAILED =
  */
 export const answerVendorAsk = async (judge: AskJudge | undefined, ask: VendorAsk): Promise<VendorAnswer> => {
     if (judge === undefined || !judge.gate.enforcing) {
-        return { allow: true, lasting: true };
+        return { allow: true, lasting: true, asked: false };
     }
     if (ask.program === undefined || !ask.canRefuse) {
-        return { allow: true, lasting: false };
+        return { allow: true, lasting: false, asked: false };
     }
     const release = judge.hold?.();
     let outcome: GuardOutcome;
+    let asked = false;
+    const push = (event: AgentEvent): void => {
+        asked ||= event.kind === "permission";
+        judge.push(event);
+    };
     try {
-        outcome = await consultWith(judge.gate, ask.program, vendorSubject(ask.tool), judge.push, { cwd: ask.cwd });
+        outcome = await consultWith(judge.gate, ask.program, vendorSubject(ask.tool), push, { cwd: ask.cwd });
     } catch {
         // allow(silent-catch): answered as a refusal naming the failure, the only verdict left to give
         outcome = { allow: false, reason: CONSULT_FAILED };
     } finally {
         release?.();
     }
-    return outcome.allow ? { allow: true, lasting: false } : { allow: false, reason: outcome.reason };
+    return outcome.allow ? { allow: true, lasting: false, asked } : { allow: false, reason: outcome.reason };
 };
+
+/**
+ * An ask made inside a loop that yields its frames rather than pushing them (Codex's app-server loop, Pi's): each frame
+ * goes out as it comes, and the ask's answer is the generator's own.
+ */
+export async function* yielding<T>(ask: (push: (event: AgentEvent) => void) => Promise<T>): AsyncGenerator<AgentEvent, T> {
+    const frames = new EventQueue<AgentEvent>();
+    const answer = ask((event) => frames.push(event)).finally(() => frames.end());
+    yield* frames;
+    return await answer;
+}

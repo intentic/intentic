@@ -2,8 +2,7 @@ import { composeAsk } from "./agent-ask.js";
 
 // An extension update, read as a diff between the installed and proposed commits, manifest delta leading (a new
 // `permissions.sandbox` entry is reach never approved). Lives here, not the web app, because both the update card's
-// button and the daemon's agent-prepared update policy build this same read. In the `chores` subpath until 2026-11-26,
-// which still re-exports it until extension API 3.0.0.
+// button and the daemon's agent-prepared update policy build this same read.
 const UPDATE_INVARIANTS =
     `This turn reads and reports; it changes nothing and installs nothing. Clone into a scratch directory ` +
     `outside the workspace and read the diff between the two commits: the installed code was approved once ` +

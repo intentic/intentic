@@ -37,9 +37,9 @@ export const StateSchema = z.object({
     snoozed: z.record(z.string(), z.number()).default({}),
     // The claim PostHog handed out when an agent of this sandbox took an Inbox report, by finding.
     claims: z.record(z.string(), z.string()).default({}),
-    // The `Owner step:` line an attempt's last turn ended on, by conversation (fix.ts).
+    // The `Owner step:` line an attempt's last turn ended on, by conversation (service.ts).
     ownerSteps: z.record(z.string(), z.string()).default({}),
-    // The conversation an automation's wake on a finding opened (wake.ts): its agent, when no Fix press started one.
+    // The conversation an automation's wake on a finding opened (service.ts): its agent, when no Fix press started one.
     woken: z.record(z.string(), z.string()).default({}),
     // When each finding was first seen, so a wake fires once, when it appears; pruned once it has been gone a while.
     seen: z.record(z.string(), z.number()).default({}),

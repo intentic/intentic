@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xml:lang="en-us" xmlns="http://www.w3.org/2005/Atom"><title>Simon Willison's Weblog</title><link href="http://simonwillison.net/" rel="alternate"/><link href="http://simonwillison.net/atom/everything/" rel="self"/><id>http://simonwillison.net/</id><updated>2026-12-01T21:53:09+00:00</updated><author><name>Simon Willison</name></author><entry><title>ty 1.0</title><link href="https://simonwillison.net/2026/Dec/1/ty/" rel="alternate"/><published>2026-12-01T21:53:09+00:00</published><updated>2026-12-01T21:53:09+00:00</updated><id>https://simonwillison.net/2026/Dec/1/ty/</id><summary type="html">
+    
+&lt;p&gt;&lt;strong&gt;&lt;a href="https://astral.sh/blog/ty-1.0"&gt;ty 1.0&lt;/a&gt;&lt;/strong&gt;&lt;/p&gt;
+Astral's fast type checker for Python has hit 1.0, and they now "recommend it for production use".&lt;/p&gt;
+&lt;blockquote&gt;
+&lt;p&gt;&lt;a href="https://github.com/astral-sh/ty"&gt;ty&lt;/a&gt; is now the default and most widely-deployed type checker at OpenAI, providing coverage for many millions of lines of critical Python. Internally, migrating to ty resulted in a median &lt;strong&gt;24x speedup&lt;/strong&gt; and &lt;strong&gt;73% reduction in peak memory usage&lt;/strong&gt;.&lt;/p&gt;
+&lt;/blockquote&gt;
+&lt;p&gt;It has &lt;a href="https://docs.astral.sh/ty/features/third-party/django/"&gt;built-in support for Django&lt;/a&gt; provided the &lt;a href="https://pypi.org/project/django-types/"&gt;django-types&lt;/a&gt; package is also installed.
+
+    &lt;p&gt;&lt;small&gt;&lt;/small&gt;Via &lt;a href="https://news.ycombinator.com/item?id=50717444"&gt;Hacker News&lt;/a&gt;&lt;/small&gt;&lt;/p&gt;
+
+
+    &lt;p&gt;Tags: &lt;a href="https://simonwillison.net/tags/django"&gt;django&lt;/a&gt;, &lt;a href="https://simonwillison.net/tags/python"&gt;python&lt;/a&gt;, &lt;a href="https://simonwillison.net/tags/openai"&gt;openai&lt;/a&gt;, &lt;a href="https://simonwillison.net/tags/astral"&gt;astral&lt;/a&gt;, &lt;a href="https://simonwillison.net/tags/ty"&gt;ty&lt;/a&gt;&lt;/p&gt;
+
+
+
+</summary><category term="django"/><category term="python"/><category term="openai"/><category term="astral"/><category term="ty"/></entry><entry><title>datasette 1.0a45</title><link href="https://simonwillison.net/2026/Dec/1/datasette/" rel="alternate"/><published>2026-12-01T00:04:32+00:00</published><updated>2026-12-01T00:04:32+00:00</updated><id>https://simonwillison.net/2026/Dec/1/datasette/</id><summary type="html">
+    
+        &lt;p&gt;&lt;strong&gt;Release:&lt;/strong&gt; &lt;a href="https://github.com/simonw/datasette/releases/tag/1.0a45"&gt;datasette 1.0a45&lt;/a&gt;&lt;/p&gt;
+        &lt;p&gt;This alpha introduces a major new feature: &lt;strong&gt;many-to-many relationship&lt;/strong&gt; display and editing across both tables and row pages.&lt;/p&gt;
+&lt;p&gt;The &lt;a href="https://docs.datasette.io/en/latest/many_to_many.html"&gt;documentation&lt;/a&gt; has details and screenshots, or you can watch a demo video &lt;a href="https://github.com/simonw/datasette/pull/3133"&gt;in the PR for the new feature&lt;/a&gt;. Here's what it looks like on a table:&lt;/p&gt;
+&lt;p&gt;&lt;img alt="A movies table in Datasette. A column headed &amp;quot;people via movie_actors&amp;quot; shows each movie's actors as pills split in two, such as &amp;quot;Sigourney Weaver | Ripley&amp;quot;, and a column headed &amp;quot;genres via movie_genres&amp;quot; shows plain pills such as &amp;quot;Science fiction&amp;quot;." src="https://docs.datasette.io/en/latest/_images/many-to-many-table.webp" /&gt;&lt;/p&gt;
+    
+    
+        &lt;p&gt;Tags: &lt;a href="https://simonwillison.net/tags/datasette"&gt;datasette&lt;/a&gt;&lt;/p&gt;
+    
+
+</summary><category term="datasette"/></entry><entry><title>Week Progress</title><link href="https://simonwillison.net/2026/Nov/30/week-progress/" rel="alternate"/><published>2026-11-30T19:57:27+00:00</published><updated>2026-11-30T19:57:27+00:00</updated><id>https://simonwillison.net/2026/Nov/30/week-progress/</id><summary type="html">
+    
+        &lt;p&gt;&lt;strong&gt;Tool:&lt;/strong&gt; &lt;a href="https://tools.simonwillison.net/week-progress"&gt;Week Progress&lt;/a&gt;&lt;/p&gt;
+        &lt;p&gt;Another extremely specific tool: my Anthropic subscription limits reset every Wednesday at 11am, but Claude Code reports quotas in terms of percentages. I'm currently 72% of the way through my allowance and it's Monday at 2:30pm - so I built this tool to visualize my progress through the week as a percentage that I can compare with my Anthropic allowance.&lt;/p&gt;
+&lt;p&gt;&lt;img alt="Week progress dashboard showing 73.52% complete. A horizontal progress bar, labeled Wed through the following Wed, is filled with a blue-to-purple gradient up to partway through Monday. Four cards below read: Time remaining 1d 20h 29m 02s; Time elapsed 5d 3h 30m 57s; Week started Wed, Nov 25 at 11:00 AM; Week ends Wed, Dec 2 at 11:00 AM." src="https://static.simonwillison.net/static/2026-11-30/image_crop_1896x888_w1896_q1.0.webp" /&gt;&lt;/p&gt;
+    
+    
+        &lt;p&gt;Tags: &lt;a href="https://simonwillison.net/tags/anthropic"&gt;anthropic&lt;/a&gt;, &lt;a href="https://simonwillison.net/tags/tools"&gt;tools&lt;/a&gt;&lt;/p&gt;
+    
+
+</summary><category term="anthropic"/><category term="tools"/></entry></feed>

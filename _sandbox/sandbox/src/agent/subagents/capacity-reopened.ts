@@ -4,7 +4,7 @@ import type { ConversationActors } from "../../conversations/actor/conversation-
 import { deliverWake, type WakeDoors } from "../../seams/wake-delivery.js";
 import type { AccountReopened } from "../../usage/serviceability/state-log.js";
 import { ROSTER } from "../../conversations/actor/subagent-roster.js";
-import { CAPACITY_FAILED, CHILDREN } from "./child-records.js";
+import { CAPACITY_FAILED, CHILDREN, childrenOf, parentOf } from "./child-records.js";
 import { chainOf } from "./retries/retry-chains.js";
 import type { SubagentRecord } from "./subagents.js";
 import { parentsWaitingOn } from "./waiting/subagent-waits.js";
@@ -43,14 +43,13 @@ const noticeOf = (event: AccountReopened, children: readonly string[]): string =
 // Whether a later child of the same parent retries this failed one by its chain (see the note at the top).
 const retriedInChain = (conversations: CapacityNoticeDeps["conversations"], record: SubagentRecord, endedAt: number): boolean => {
     const kid = conversations.holdings(CHILDREN).get(record.id);
-    if (kid === undefined) {
+    const parent = parentOf(conversations, record.id);
+    if (kid === undefined || parent === undefined) {
         return false;
     }
     const task = chainOf(record.id, kid);
-    return conversations
-        .holdings(CHILDREN)
-        .entries()
-        .some(([id, other]) => id !== record.id && other.parent === kid.parent && (other.spec.retryOf === record.id || (chainOf(id, other) === task && other.startedAt >= endedAt)));
+    return childrenOf(conversations, parent)
+        .some(([id, other]) => id !== record.id && (other.spec.retryOf === record.id || (chainOf(id, other) === task && other.startedAt >= endedAt)));
 };
 
 // Whether a later child of the same parent took over this failed one's task (see the note at the top).

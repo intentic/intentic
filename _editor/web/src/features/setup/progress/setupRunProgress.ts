@@ -1,11 +1,14 @@
-import { type SetupStep, setupSteps } from "@intentic/sandbox-run/setup-progress";
+import type { IcLine } from "@intentic/sandbox-run/ic-events";
+import { advance, type Progress, type SetupStep, setupSteps, startProgress } from "@intentic/sandbox-run/setup-progress";
 import { t } from "@intentic/ui/i18n";
 import type { ProgressStep } from "../../../components/progress/stagedSteps";
 
 // A SANDBOX BEING SET UP ON A COMPUTER, AS THE READER SEES IT: the run's own lines read by the same engine the desktop
 // app reads its install with (sandbox-run's setup-progress.ts), said in this page's words, and drawn by the card every
 // long run on a machine is drawn with (<StagedProgress>: its steps, a bar sized by them, the log one press away). Pure,
-// so every state is tested by value (setupRunProgress.test.ts); useSetupRunProgress.ts feeds it the lines and the clock.
+// so every state is tested by value (setupRunProgress.test.ts). Each line is folded in as it is heard, into the run's own
+// entry in the ledger (flow/useSetupOnMachine.ts), since the engine times a quiet step by when its line came;
+// useSetupRunProgress.ts reads it against the clock.
 
 /**
  * The plan of a press on a computer that is already connected: it runs `ic sandbox connect` itself, so there is no
@@ -54,19 +57,25 @@ export const stagedPlan = (plan: readonly SetupStep[]): readonly ProgressStep[] 
     return plan.map((step) => ({ key: step.phase, label: stepLabel(step.phase), note: ``, weight: step.weight / whole }));
 };
 
-/**
- * The lines of `next` that were not in `prev`: the run's log only ever grows at its end, but it is a window of its last
- * few hundred lines, so once full it slides rather than grows. `undefined` when `next` is not a continuation of `prev`
- * at all (a new run), whose lines are then read from the start.
- */
-export const appendedLines = (prev: readonly string[], next: readonly string[]): readonly string[] | undefined => {
-    const last = prev.at(-1);
-    if (last === undefined) {
-        return next;
-    }
-    if (next.length >= prev.length && next[0] === prev[0] && next[prev.length - 1] === last) {
-        return next.slice(prev.length);
-    }
-    const at = next.lastIndexOf(last);
-    return at < 0 ? undefined : next.slice(at + 1);
+/** A press's run as the ledger keeps it: the engine's own state, and when each of its steps was first heard. */
+export interface SetupRun {
+    readonly progress: Progress;
+    readonly stageAt: Partial<Record<string, number>>;
+    readonly endedAt: number | undefined;
+}
+
+export const startSetupRun = (now: number): SetupRun => ({ progress: startProgress(machinePlan(), now), stageAt: {}, endedAt: undefined });
+
+export const foldSetupRun = (run: SetupRun, line: IcLine, now: number): SetupRun => {
+    const progress = advance(run.progress, { kind: `line`, ...line }, now);
+    const phase = progress.plan[progress.index]?.phase;
+    const heard = phase === undefined || run.stageAt[phase] !== undefined;
+    return { ...run, progress, stageAt: heard ? run.stageAt : { ...run.stageAt, [phase]: now } };
 };
+
+/** The run ended, by the machine's own word on how it went. */
+export const settleSetupRun = (run: SetupRun, ok: boolean, now: number): SetupRun => ({
+    ...run,
+    progress: advance(run.progress, { kind: `exit`, ok }, now),
+    endedAt: now,
+});

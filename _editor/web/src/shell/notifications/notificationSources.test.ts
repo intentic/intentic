@@ -3,7 +3,8 @@
 import "@intentic/testing/dom";
 import SandboxRecovery from "../../features/sandbox/gates/SandboxRecovery.vue";
 import OutageWait from "../../features/sandbox/gates/OutageWait.vue";
-import { RESTART_PATIENCE_MS, type RestartWork } from "../../models/sandbox/live/sandboxRestart";
+import { RESTART_PATIENCE_MS } from "../../models/sandbox/live/sandboxRestart";
+import type { RestartWork } from "../../workbench/operations/operationRestarts";
 import type { DiagnosisNotice } from "../../features/sandbox/diagnosis/presentation";
 import {
     BUSY_CARD_AFTER_MS,
@@ -73,7 +74,7 @@ describe(`the card for a sandbox that has gone quiet`, () => {
     it(`leaves a swap that never dropped the sandbox to the silence rule once the press has settled`, () => {
         // The record that waits for the sandbox to answer is ended only by an answer after a drop: shown over a live
         // sandbox, it could stand forever.
-        expect(restartCard({ ...rebuild, id: `recreate`, fromPress: true, untilAnswered: true }, `live`, 0)).toBeUndefined();
+        expect(restartCard({ ...rebuild, id: `recreate`, fromPress: false }, `live`, 0)).toBeUndefined();
     });
 
     it(`claims nothing about a silence nobody here asked for`, () => {

@@ -15,7 +15,8 @@ import { analyticsAvailable, analyticsChoice, chooseAnalytics } from "../../app/
 import { hold, type NotificationInput, type NotificationTone } from "../../workbench/notifications/notifications";
 import { onScreen } from "../../workbench/window/onScreen";
 import { type SandboxAvailability, sandboxRequiresGate } from "../../features/sandbox/overview/availability";
-import { RESTART_PATIENCE_MS, RESTART_STORY, restartExpected, type RestartWork } from "../../models/sandbox/live/sandboxRestart";
+import { RESTART_PATIENCE_MS, RESTART_STORY, restartExpected } from "../../models/sandbox/live/sandboxRestart";
+import type { RestartWork } from "../../workbench/operations/operationRestarts";
 import { useLocalShortcut } from "../../client/endpoint/localShortcut";
 import { useEndpoint } from "../../client/endpoint/useEndpoint";
 import { useSandbox } from "../../client/sandbox/useSandbox";
@@ -35,7 +36,7 @@ import { directMode } from "../../client/directory/directState";
 import { platformHealth } from "../../lib/platform/platformHealth";
 import { diagnosisEvidence } from "../../features/sandbox/diagnosis/useDiagnosis";
 import { openThisComputersSandboxes, thisComputerOffered } from "../../app/environments/thisComputer";
-import { useHandover } from "../../features/sandbox/placement/handoverWatch";
+import { useHandover } from "../../features/sandbox/placement/useSandboxMove";
 
 // Every standing fact and open question this app floats, declared in one place as pure conditions fed to `hold`;
 // the lane draws them, in this file's registration order. Registered once from the root, above the router and
@@ -180,7 +181,7 @@ export const restartCard = (restart: RestartWork | undefined, availability: Sand
     if (QUIET.has(availability)) {
         return { ...card, body: OutageWait };
     }
-    return restart.fromPress === true && restart.untilAnswered !== true ? card : undefined;
+    return restart.fromPress === true ? card : undefined;
 };
 
 // How long a sandbox the diagnosis saw ALIVE stays quiet in the lane: it is catching up, the switcher's dot already says

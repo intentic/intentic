@@ -12,13 +12,14 @@ import { CAST_DIR, ensureMediaKey } from "./media-token.js";
    editor's media socket to (browser-wire's BROWSER_MEDIA_PATH). This module keeps one per display key and finds the
    binary; castd-process.ts starts, adopts, restarts and stops it. Nothing here reads a frame.
 
-   Without a castd binary nothing starts, and every window is shown the old way (live-view.ts: ffmpeg and stills). */
+   Every sandbox image carries castd. Without it (a developer's machine, `INTENTIC_CASTD` set empty) nothing starts, and
+   a window's live view says so (live-view.ts). */
 
-export type { CastdSpec, CastFraming } from "./castd-process.js";
+export type { CastdSpec } from "./castd-process.js";
 export type { CastGeometry } from "./castd-control.js";
 export type Castd = CastdProcess;
 
-// The image installs castd here, beside its patched Xvfb and x264 (image-packs/castd.Dockerfile).
+// The image installs castd here, beside its patched Xvfb and x264 (the core Dockerfile).
 export const IMAGE_CASTD = "/opt/castd/bin/castd";
 // A developer's build in the checkout (`cargo build --release` in _sandbox/castd, the sandbox package's sibling). An
 // installed daemon (the image's /opt/sandbox) has no such sibling, and the path names nothing there.
@@ -82,10 +83,6 @@ const depsNow = (): CastdDeps => {
 export const configureCastd = (overrides: Partial<CastdDeps>): void => {
     deps = { ...depsNow(), ...overrides };
 };
-
-// Whether castd can serve this sandbox's windows: its binary is there. Read where a choice is made once (a window's
-// launch flags, the size of a display), never cached past it.
-export const castdAvailable = (): boolean => depsNow().binary() !== undefined;
 
 // The castd serving `key`'s display, started now if it is not running; undefined without a castd binary. A running one
 // asked for a different crop moves it; asked for the other framing, or for a display that came back on another number

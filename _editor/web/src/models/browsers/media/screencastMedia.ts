@@ -4,15 +4,15 @@ import { useEndpoint } from "../../../client/endpoint/useEndpoint";
 import { type MediaHello, MediaOfferSchema } from "./mediaMessages";
 import { mediaPicture, type MediaPicture, type MediaPictureOptions } from "./mediaPicture";
 
-// THE MEDIA PATH AS A SCREENCAST SEES IT (useScreencast.ts). A window's own socket opened with `media=1` answers, where
-// castd serves the window, with `media` and no pictures; one from before castd, or a window castd does not serve,
-// ignores the query and sends `ready` and pictures as it always has, which is the fallback with nothing to decide. The
-// one thing to guard is a media socket that never comes up (a netd that cannot route it, a castd that refuses this
-// browser): with no `hello` within GIVE_UP_MS of the offer, the window's socket is dialled again without `media=1`, and
-// stays on its own pictures until the view moves to another window. A decoder that cannot read castd's stream falls
-// back the same way, where the window's own path says what this browser cannot play. Either fallback is reported to the
-// sandbox's browser diagnostics with its reason and the stream castd described, since the pane goes on to say only what
-// the window's own path made of its own stream, and the reason castd's was refused is otherwise seen by nobody.
+// THE MEDIA PATH AS A SCREENCAST SEES IT (useScreencast.ts). A window's own socket, opened with `media=1`, answers with
+// `media`: where castd serves the window's picture, and a token for it. The one thing to guard is a media socket that
+// never comes up (a netd that cannot route it, a castd that refuses this browser): with no `hello` within GIVE_UP_MS of
+// the offer, or a stream this browser's decoder cannot read, the window's socket is dialled again without `media=1`, and
+// the daemon answers that with why there is no picture. The reason is reported to the sandbox's browser diagnostics with
+// the stream castd described, since the pane's words do not carry it.
+//
+// compat(daemon<1.468.0): one from before castd, or a window castd did not serve, ignores the query and sends `ready` and
+// pictures of its own (videoSink.ts), and so does one dialled again without it, until the view moves to another window.
 
 export const GIVE_UP_MS = 15_000;
 

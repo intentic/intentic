@@ -350,7 +350,8 @@ test("a Codex subscription turn carries its allowance, read for the model it run
         }),
     });
 
-    const plan = await planTurn(services, turn({ agent: "codex" }), context);
+    // A person's own message, which goes whatever the records say: one the sandbox starts is held at the door (spent-door.ts).
+    const plan = await planTurn(services, { ...turn({ agent: "codex" }), speaker: { kind: "person", email: "owner@example.com" } }, context);
 
     const credential = (plan as { request: AgentRequest }).request.credential;
     expect(credential.kind === "codex-endpoint" ? await credential.allowance?.capacity?.() : undefined).toEqual({
@@ -491,6 +492,7 @@ test("Grok receives the connected browser granted to its role, and no other acco
     const daemonOwn = new Set([
         "chatgpt",
         "inbox",
+        "network",
         "product-health",
         "ui",
         "accounts",
@@ -1276,4 +1278,18 @@ test("a sealed request on the harness arm is planned with its credential and not
     expect(plan.request.spec).toMatchObject({ model: "claude-haiku-4-5", systemPromptMode: "custom", systemPrompt: "Answer exactly." });
     expect(Object.keys(plan.request.hooks)).toEqual(["cards"]);
     expect(browserServers).not.toHaveBeenCalled();
+});
+
+// Planning goes on after the arm mounted the turn's tools; a plan that never reaches its loop had nothing to release them.
+test("a turn whose guidance cannot be composed gives back the tools its arm mounted", async () => {
+    const services = codexServices({
+        agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
+        hostReach: async () => {
+            throw new Error("the roster is unreadable");
+        },
+    });
+    const lease = jest.spyOn(services.turnMounts, "lease");
+    await expect(planTurn(services, turn({ agent: "codex", conversationId: "conv-lost" }), context)).rejects.toThrow("the roster is unreadable");
+    expect(lease).toHaveBeenCalledTimes(1);
+    expect(services.turnMounts.mountedIn("conv-lost").size).toBe(0);
 });

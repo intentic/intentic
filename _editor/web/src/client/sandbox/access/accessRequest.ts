@@ -3,7 +3,7 @@ import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, type MaybeRefOrGetter, ref, type Ref, toValue } from "vue";
 import { ACCESS_REQUESTS, SANDBOX_SELF_ACCESS } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
-import { sandboxRaw } from "../sandboxRaw";
+import { sandboxRpc } from "../sandboxRpc";
 import { supportsRoute } from "../useDaemonRoutes";
 import { selfMember } from "../useMembers";
 import { useSandboxQuery } from "../useSandboxQuery";
@@ -62,7 +62,7 @@ export const useAccessRequest = (): AccessRequest => {
         failure.value = undefined;
         try {
             // The answer is the person's own access, now carrying when they asked: every press in every window reads it.
-            queryClient.setQueryData<MemberSelf>(SANDBOX_SELF_ACCESS.of(), await sandboxRaw(`POST /members/requests`, { input: { want, place: place.slice(0, 80) } }));
+            queryClient.setQueryData<MemberSelf>(SANDBOX_SELF_ACCESS.of(), await sandboxRpc.members.ask({ want, place: place.slice(0, 80) }));
         } catch {
             failure.value = t(`common.access.askFailed`);
         } finally {
@@ -80,12 +80,12 @@ export const useAccessRequest = (): AccessRequest => {
 export const useAccessRequests = (enabled: MaybeRefOrGetter<boolean>) => {
     const { query, loaded } = useSandboxQuery<AccessRequests>({
         queryKey: ACCESS_REQUESTS.of(),
-        queryFn: () => sandboxRaw(`GET /members/requests`),
-        // compat(daemon<1.365.0): GET /members/requests
-        enabled: computed(() => toValue(enabled) && supportsRoute(`GET /members/requests`)),
+        queryFn: () => sandboxRpc.members.requests(),
+        // compat(daemon<1.365.0): members.requests
+        enabled: computed(() => toValue(enabled) && supportsRoute(`members.requests`)),
     });
     const dismiss = async (email: string): Promise<void> => {
-        queryClient.setQueryData<AccessRequests>(ACCESS_REQUESTS.of(), await sandboxRaw(`DELETE /members/requests`, { input: { email } }));
+        queryClient.setQueryData<AccessRequests>(ACCESS_REQUESTS.of(), await sandboxRpc.members.dismissRequest({ email }));
     };
     return { requests: computed(() => query.data.value?.requests ?? []), loaded, dismiss };
 };

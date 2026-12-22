@@ -2,7 +2,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
 import { t } from "@intentic/ui/i18n";
 import { ref } from "vue";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { reclaimWords } from "./fleetWords";
 
 // "Free memory" on the composer's strip (POST /system/memory/reclaim, offered by fleetWords.ts offersReclaim): one press
@@ -15,14 +15,8 @@ export type FreeMemoryState =
     | { readonly kind: `done`; readonly text: string }
     | { readonly kind: `failed`; readonly text: string };
 
-// The press of the sandbox the strip stands in, read at setup.
-const scopedReclaim = (): (() => Promise<MemoryReclaimResult>) => {
-    const { rpc } = useSandboxScope();
-    return () => rpc.system.reclaimMemory();
-};
-
 // `reclaim` is the daemon's press, swapped in a test.
-export const useFreeMemory = (reclaim: () => Promise<MemoryReclaimResult> = scopedReclaim()) => {
+export const useFreeMemory = (reclaim: () => Promise<MemoryReclaimResult> = () => sandboxRpc.system.reclaimMemory()) => {
     const state = ref<FreeMemoryState>({ kind: `idle` });
     const press = async (): Promise<void> => {
         if (state.value.kind === `running`) {

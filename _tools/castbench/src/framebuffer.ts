@@ -54,14 +54,14 @@ export interface DisplayProbe {
     readonly stop: () => void;
 }
 
-// Polls the marker on the display at `origin` (the viewport's top-left on the screen) every millisecond.
-export const probeDisplay = (path: string, origin: { readonly x: number; readonly y: number }, clock: () => number): DisplayProbe => {
+// Polls the marker on the display every millisecond.
+export const probeDisplay = (path: string, clock: () => number): DisplayProbe => {
     const file = Bun.mmap(path, { shared: true });
     const layout = parseXwdHeader(file);
     const seen = new Map<number, number>();
     let last: number | undefined;
     const timer = setInterval(() => {
-        const value = readFramebufferMarker(file, layout, origin.x + MARKER.x, origin.y + MARKER.y);
+        const value = readFramebufferMarker(file, layout, MARKER.x, MARKER.y);
         if (value !== undefined && value.frame !== last) {
             last = value.frame;
             if (!seen.has(value.frame)) {

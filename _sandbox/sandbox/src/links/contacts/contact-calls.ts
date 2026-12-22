@@ -20,7 +20,7 @@ export interface ContactCallDeps {
     // Every Services member the fleet's reads reach: they are this sandbox's `agents` command's own.
     readonly services: Services;
     readonly operator: Operator;
-    readonly taking: Pick<TakingDeps, "link" | "person">;
+    readonly taking: Pick<TakingDeps, "link">;
 }
 
 const NO_SUCH_TASK = "This sandbox holds no task by that id that your sandbox handed it.";
@@ -54,7 +54,7 @@ export const operateCallHandlers = (operator: Operator): CallHandlers => ({
 });
 
 /** `task.watch`: one of the calling contact's tasks, its live status. */
-export const taskCallHandlers = (taking: Pick<TakingDeps, "link" | "person">): CallHandlers => ({
+export const taskCallHandlers = (taking: Pick<TakingDeps, "link">): CallHandlers => ({
     "task.watch": async (input, caller, signal) => {
         const status = await watchContactTask(taking, caller.row, input.task, { after: input.after, waitS: input.waitS }, signal);
         return status === undefined ? { status: 404, body: { error: NO_SUCH_TASK } } : { status: 200, body: status };

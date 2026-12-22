@@ -7,7 +7,7 @@ import { spawnAs } from "../../workload/workload-class.js";
 import { probe } from "./display-command.js";
 
 /* Screen = viewport, the daemon's half (castd's is the RandR resize). A window the daemon launches starts fullscreen
-   (chromiumWindowArgs): no tab strip, no toolbar, so the X screen is the page's viewport and castd resizes the screen to
+   (CHROMIUM_WINDOW_ARGS): no tab strip, no toolbar, so the X screen is the page's viewport and castd resizes the screen to
    the driving viewer's box × pixel ratio. Measured on Chromium 1248 against a bare Xvfb (2026-11-19, no window manager):
 
    - Chromium does not follow a RandR resize by itself in any mode (--kiosk, --start-fullscreen, CDP fullscreen), and
@@ -17,7 +17,7 @@ import { probe } from "./display-command.js";
      covers no screen (it opens at about half the screen at 10,10) and RandR puts a dead castd's screen back.
    - --kiosk drops the page's context menu; --start-fullscreen keeps it (with an "Exit full screen" item, and Chromium's
      "press and hold Esc" bubble for the first seconds). A window someone took out of fullscreen is put back while it
-     is watched (media-view.ts).
+     is watched (live-view.ts).
    - The device pixel ratio follows XSETTINGS `Xft/DPI` live (96 × ratio × 1024): 1 → 2 → 1.5 without a relaunch,
      pixel-exact. So the daemon keeps an xsettingsd per display at castd's scale, unless castd publishes it itself.
 

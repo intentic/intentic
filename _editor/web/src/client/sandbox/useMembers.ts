@@ -3,7 +3,7 @@ import { computed, type ComputedRef, effectScope, type MaybeRefOrGetter, toValue
 import { invalidatePushedQueries } from "../../lib/pushInvalidation";
 import { SANDBOX_MEMBERS, SANDBOX_SELF_ACCESS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
-import { sandboxRaw } from "./sandboxRaw";
+import { sandboxRpc } from "./sandboxRpc";
 import { useSandbox } from "./useSandbox";
 import { useSandboxQuery } from "./useSandboxQuery";
 
@@ -17,7 +17,7 @@ import { useSandboxQuery } from "./useSandboxQuery";
 export function useMembers(options: { readonly enabled?: MaybeRefOrGetter<boolean> } = {}) {
     const { query, error } = useSandboxQuery({
         queryKey: SANDBOX_MEMBERS.of(),
-        queryFn: () => sandboxRaw(`GET /members`),
+        queryFn: () => sandboxRpc.members.list(),
         enabled: computed(() => toValue(options.enabled ?? true)),
     });
     return {
@@ -48,9 +48,9 @@ const adopt = async (answer: MembersList): Promise<MembersList> => {
 };
 
 // A grant replaces the person's whole row, areas included, so a caller sends the fence it means to keep.
-export const grantMember = async (grant: MemberGrant): Promise<MembersList> => adopt(await sandboxRaw(`POST /members`, { input: grant }));
+export const grantMember = async (grant: MemberGrant): Promise<MembersList> => adopt(await sandboxRpc.members.grant(grant));
 
-export const revokeMember = async (email: string): Promise<MembersList> => adopt(await sandboxRaw(`DELETE /members`, { input: { email } }));
+export const revokeMember = async (email: string): Promise<MembersList> => adopt(await sandboxRpc.members.revoke({ email }));
 
 // WHETHER THE SIGNED-IN PERSON RUNS AGENTS, for the two tiers whose name does not say: a writer edits files by hand and
 // may or may not drive agents, and a guest either chats with the assistants in its areas or has only its home
@@ -74,7 +74,7 @@ const selfRead = (): SelfRead => {
             const { active } = useSandbox();
             const { query } = useSandboxQuery<MemberSelf>({
                 queryKey: SANDBOX_SELF_ACCESS.of(),
-                queryFn: () => sandboxRaw(`GET /members/self`),
+                queryFn: () => sandboxRpc.members.self(),
                 enabled: computed(() => {
                     const tier = active.value?.tier;
                     return tier !== undefined && tier !== `owner`;

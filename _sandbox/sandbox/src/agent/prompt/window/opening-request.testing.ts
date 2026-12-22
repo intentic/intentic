@@ -7,7 +7,7 @@ import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
 import type { Services } from "../../../composition.js";
 import { testConfig } from "../../../env.config.testing.js";
-import type { TurnInput } from "../../../seams/turn-starter.js";
+import type { ConversationTurn } from "../../../seams/turn-starter.js";
 import type { AgentExecutionContext } from "../../../workload/agent-execution.js";
 import type { AgentRequest } from "../../providers/agent-request.js";
 import { sdkToolListing } from "../../run/harness/sdk-tool-listing.js";
@@ -125,7 +125,7 @@ export const openingMarker = ({ profile, loop }: Pick<OpeningTurn, "profile" | "
 export const runOpening = async (services: Services, turn: OpeningTurn): Promise<readonly AgentEvent[]> => {
     const conversationId = `opening-${turn.profile}-${turn.loop}`;
     const prompt = `${openingMarker(turn)}: say done`;
-    const input: TurnInput = { prompt, agent: "endpoint/bench", harness: turn.loop, model: OPENING_MODEL, conversationId };
+    const input: ConversationTurn = { prompt, agent: "endpoint/bench", harness: turn.loop, model: OPENING_MODEL, conversationId };
     const plan = await planTurn(services, input, {
         ...planContext,
         // A person's conversation: a supervisor for its children and its scripted fan-outs, which nothing here calls.

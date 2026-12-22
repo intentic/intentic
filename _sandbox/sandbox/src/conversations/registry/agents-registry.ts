@@ -9,6 +9,7 @@ import type { LandingDelivery } from "@intentic/sandbox-contract/schemas/project
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { RosterFrames } from "@intentic/sandbox-contract/events/system-events";
 import { type RosterListener, rosterSends } from "./projection/roster-sends.js";
+import { placedRoster } from "./projection/board-places.js";
 import { withGitCallerPart } from "@intentic/base/git";
 import { freshness } from "@intentic/base/held";
 import { oneLine } from "@intentic/base/one-line";
@@ -34,7 +35,7 @@ import { repeatedFailure, turnedAwayEntry, withdrawnEntry } from "../actor/turn-
 import { unfinishedOf } from "./unfinished-work.js";
 import { identityOf, peopleOfConversation, servicesOfConversation } from "../actor/identity-latch.js";
 import { activityLive, NO_USAGE } from "../actor/conversation-state.js";
-import { conversationStatus, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
+import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
 import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type Landing, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social, type StoredProfile } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
 import { countsOf, rankedModules } from "../land/change-modules.js";
@@ -991,8 +992,8 @@ export const createFleet = (
                 credential: parked.includes("credential_offer"),
                 // Reads the derived verdict, not a stored status; a cached status here was the original bug's shape.
                 conflict: status === "conflict",
-                // Stands while the turn is idle too: a need outlives the turn that raised it.
-                ...((state?.needs.length ?? 0) > 0 ? { need: true } : {}),
+                // Stands while the turn is idle too. One the turn shows as a gate's card is that card's own flag above.
+                ...(needsUndrawn(state) ? { need: true } : {}),
                 ...leftOpenFlag(entry, state),
             },
             // The oldest permission beside the flag, so the card can answer it where it is drawn.
@@ -1009,7 +1010,7 @@ export const createFleet = (
             ...spentBy(entry.totals, state?.turn.usage ?? NO_USAGE, subagentCountsOf(conversations, entry.id).running),
             ...liveReadings(entry, state),
             // Only while its turn runs: a settled card must not name the run it just finished as under way.
-            ...(state?.phase.kind === "running" ? opt("run", liveRunOf(conversations, entry.id)?.id) : {}),
+            ...(state?.phase.kind === "running" ? opt("run", state.phase.run) : {}),
             ...queueClause(entry),
             ...landingClause(entry, status),
         };
@@ -1025,14 +1026,12 @@ export const createFleet = (
         return { ...card, press: pressOf(facts, state?.resume.held) };
     };
 
-    const list = (): AgentSummary[] => entries.filter((entry) => entry.archivedAt === undefined).map(summaryOf);
+    const list = (): AgentSummary[] => placedRoster(entries.filter((entry) => entry.archivedAt === undefined).map(summaryOf));
 
-    // The cards these conversations show, for those still on the board.
-    const cardsOf = (ids: readonly string[]): AgentSummary[] =>
-        ids.flatMap((id) => {
-            const entry = entryOf(id);
-            return entry === undefined || entry.archivedAt !== undefined ? [] : [summaryOf(entry)];
-        });
+    // The cards these conversations show, for those still on the board; and one card answered alone, placed where the
+    // listeners were last told it belongs, since a place is read off the whole roster, which one card must not cost.
+    const cardsOf = (ids: readonly string[]): AgentSummary[] => ids.map(entryOf).flatMap((entry) => (entry === undefined || entry.archivedAt !== undefined ? [] : [summaryOf(entry)]));
+    const cardOf = (entry: PersistedAgent): AgentSummary => ({ ...summaryOf(entry), ...opt("board", sends.placeOf(entry.id)) });
 
     // Applies `change` to the entry and writes it, answering the summary it left; undefined for an unknown id.
     const amend = async (id: string, change: (entry: PersistedAgent) => PersistedAgent): Promise<AgentSummary | undefined> => {
@@ -1043,13 +1042,13 @@ export const createFleet = (
         const next = replace(change(entry));
         await persist();
         broadcast();
-        return summaryOf(next);
+        return cardOf(next);
     };
     // `amend` for a change that may be none: undefined from `change` writes nothing and answers the card as it stands.
     const amendIf = async (id: string, change: (entry: PersistedAgent) => PersistedAgent | undefined): Promise<AgentSummary | undefined> => {
         const entry = entryOf(id);
         const next = entry === undefined ? undefined : change(entry);
-        return next === undefined ? (entry === undefined ? undefined : summaryOf(entry)) : amend(id, () => next);
+        return next === undefined ? (entry === undefined ? undefined : cardOf(entry)) : amend(id, () => next);
     };
 
     const agents: AgentsRegistry = {
@@ -1101,7 +1100,7 @@ export const createFleet = (
                 .map(summaryOf),
         get: (id) => {
             const entry = entryOf(id);
-            return entry === undefined ? undefined : summaryOf(entry);
+            return entry === undefined ? undefined : cardOf(entry);
         },
         entry: entryOf,
         entryOpened,
@@ -1141,7 +1140,7 @@ export const createFleet = (
                 broadcast();
             }
             const entry = entryOf(id);
-            return entry === undefined ? undefined : summaryOf(entry);
+            return entry === undefined ? undefined : cardOf(entry);
         },
         setLandedSubject: async (id, draft) => {
             const entry = entryOf(id);
@@ -1240,7 +1239,7 @@ export const createFleet = (
             const mine = (mark: { emoji: string; email: string }): boolean => mark.emoji === emoji && mark.email === by.email;
             // Already where the caller is asking for: no write, no broadcast, and the same answer the first press gave.
             if (held.some(mine) === on) {
-                return summaryOf(entry);
+                return cardOf(entry);
             }
             const reactions = on ? [...held, { emoji, email: by.email, ...opt("name", by.name), at }] : held.filter((mark) => !mine(mark));
             return amend(id, (current) => ({ ...current, social: { ...current.social, reactions } }));

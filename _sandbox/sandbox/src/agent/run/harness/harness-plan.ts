@@ -306,7 +306,7 @@ export const planHarnessTurn = async (
             deps.guardrails.rule("capabilities.extensions").rule === "allow",
         ),
     );
-    return armPlan(
+    const plan = armPlan(
         releasingMounts(deps.agent, mounted),
         {
             ...context.base,
@@ -322,4 +322,5 @@ export const planHarnessTurn = async (
         },
         resolved.credentials.account,
     );
+    return { ...plan, release: mounted.release };
 };

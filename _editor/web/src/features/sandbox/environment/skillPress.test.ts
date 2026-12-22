@@ -40,14 +40,14 @@ const held = () => {
 };
 
 const switchOwn = jest.fn<(input: SkillSwitch) => Promise<void>>();
-const saveSettings = jest.fn<(settings: SandboxSettings) => Promise<void>>();
+const saveSkills = jest.fn<(skills: string[]) => Promise<void>>();
 let stop: (() => void) | undefined;
 
 // The list as the daemon last answered it, on a client of the suite's own, and the press handed the fake doors.
 const pressed = (settings: SandboxSettings | undefined) => {
     const client = new QueryClient();
     client.setQueryData(rpcKey(`skills.list`), [OWN, BUILTIN]);
-    const setUp = inSetup(() => useSkillPress({ settings: computed(() => settings), switchOwn, saveSettings, client }));
+    const setUp = inSetup(() => useSkillPress({ settings: computed(() => settings), switchOwn, saveSkills, client }));
     stop = setUp.stop;
     const enabledOf = (id: string): boolean | undefined => client.getQueryData<SkillSummary[]>(rpcKey(`skills.list`))?.find((entry) => entry.id === id)?.enabled;
     return { ...setUp.result, enabledOf };
@@ -56,7 +56,7 @@ const pressed = (settings: SandboxSettings | undefined) => {
 afterEach(() => {
     stop?.();
     switchOwn.mockReset();
-    saveSettings.mockReset();
+    saveSkills.mockReset();
 });
 
 test("a refused switch of one of the owner's own goes back and says why", async () => {
@@ -74,13 +74,13 @@ test("a refused switch of one of the owner's own goes back and says why", async 
     expect(refusal.value?.tone).toBe(`danger`);
     expect(enabledOf(`notes`)).toBe(true);
     expect(switchOwn).toHaveBeenCalledWith({ name: `notes`, on: false });
-    expect(saveSettings).not.toHaveBeenCalled();
+    expect(saveSkills).not.toHaveBeenCalled();
 });
 
 test("a refused switch of a built-in tool goes back and says why, and the next press clears it", async () => {
     const unreadable = `settings.json could not be read by this build`;
     const daemon = held();
-    saveSettings.mockImplementation(daemon.write);
+    saveSkills.mockImplementation(daemon.write);
     const { setEnabled, refusal, enabledOf } = pressed(SETTINGS);
 
     setEnabled(BUILTIN, false);
@@ -90,12 +90,11 @@ test("a refused switch of a built-in tool goes back and says why, and the next p
     await waitFor(() => expect(refusal.value?.detail).toBe(unreadable));
     expect(refusal.value?.title).toBe(`Couldn't switch lsp`);
     expect(enabledOf(`lsp`)).toBe(true);
-    // The whole settings object, with only the built-in list changed: the route replaces it entirely.
-    expect(saveSettings).toHaveBeenCalledWith({ ...SETTINGS, skills: [] });
+    expect(saveSkills).toHaveBeenCalledWith([]);
     expect(switchOwn).not.toHaveBeenCalled();
 
     // A second press is a new attempt: the old reason goes while it runs.
-    saveSettings.mockImplementation(() => NEVER);
+    saveSkills.mockImplementation(() => NEVER);
     setEnabled(BUILTIN, false);
     await waitFor(() => expect(refusal.value).toBeUndefined());
 });
@@ -106,7 +105,7 @@ test("a built-in tool's press writes nothing before the settings are read", asyn
     setEnabled(BUILTIN, false);
 
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(saveSettings).not.toHaveBeenCalled();
+    expect(saveSkills).not.toHaveBeenCalled();
     expect(enabledOf(`lsp`)).toBe(true);
     expect(refusal.value).toBeUndefined();
 });

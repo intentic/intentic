@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { AUTH_STATE_FILES } from "@intentic/sandbox-contract/state/auth-state";
 import { type Portability, type StateFile, stateFileFor } from "@intentic/sandbox-contract/state/state-portability";
-import { WORKSPACE_STATE_FILES } from "@intentic/sandbox-contract/state/workspace-state";
+import { WORKSPACE_STATE_FILES, type WorkspaceStateFile } from "@intentic/sandbox-contract/state/workspace-state";
 import type { z } from "zod";
 import type { Conversion, Granularity } from "./conversions.js";
 
@@ -16,6 +16,8 @@ import type { Conversion, Granularity } from "./conversions.js";
 // Which volume a document's path is relative to: the workspace (/work), the history volume, or the AI-auth root
 // (`.intentic/secrets/auth/` unless AGENT_AUTH_DIR moved it).
 export type DocumentRoot = "workspace" | "history" | "auth";
+
+type DocumentStateFile = StateFile & Pick<WorkspaceStateFile, "versioned">;
 
 export interface DocumentSpec<
     Schema extends z.ZodType = z.ZodType,
@@ -50,11 +52,17 @@ export interface DocumentSpec<
     // dotted paths (`trigger.token`). Not a conversion, since a reader that ran it without the step (a guest) would lose
     // the value; declared so the shape check (conversion-types.ts, VanishedKeys) knows the key left on purpose.
     readonly movedByStep: MovedByStep;
+    // Holds only what differs from the defaults (settings.json): a write leaves out every key that says what leaving it
+    // out says (absent-keys.ts), so what the file names was chosen and a changed `.default(…)` reaches everyone who never
+    // chose. So a later default needs no `pinDefault` here, and must not get one: it would read a key a write left out as
+    // the old default.
+    readonly sparse: boolean;
     // Whether it travels in a bundle, and for a workspace file which views it invalidates. A history document says so on
     // its own definition (Placement below), and the bundle's table is generated from those (history-state.ts beside this); a
     // workspace or auth one is found by its path in the contract's tables (WORKSPACE_STATE_FILES, AUTH_STATE_FILES).
-    // Undefined for a workspace or auth path no entry claims, which the registry's test refuses.
-    readonly stateFile: StateFile | undefined;
+    // Undefined for a workspace or auth path no entry claims, which the registry's test refuses. `versioned` is the
+    // workspace table's own: the root repo tracks the file, so a write of it is told (document-writes.ts).
+    readonly stateFile: DocumentStateFile | undefined;
 }
 
 // Where a document lives, and for one on the history volume whether it travels in a bundle and what the bundle report
@@ -81,11 +89,12 @@ export type DocumentDefinition<
     readonly movedFrom?: readonly string[];
     readonly horizon?: string;
     readonly movedByStep?: MovedByStep;
+    readonly sparse?: boolean;
 };
 
 // What a definition says of its own portability on the history volume, else the contract's entry for its path: the
 // longest one that claims it.
-const stateFileOf = (placement: Placement, path: string): StateFile | undefined => {
+const stateFileOf = (placement: Placement, path: string): DocumentStateFile | undefined => {
     if (placement.root === "history") {
         const declared = { path, portability: placement.portability };
         return placement.note === undefined ? declared : { ...declared, note: placement.note };
@@ -119,6 +128,7 @@ export const defineDocument = <
         history: definition.history ?? ([] as readonly Conversion[] as History),
         movedFrom: definition.movedFrom ?? [],
         horizon: definition.horizon,
+        sparse: definition.sparse ?? false,
         // SAFETY: an absent list is its type parameter's default, the empty tuple.
         // oxlint-disable-next-line anti-slop/no-chained-type-assertions -- the empty tuple widens through readonly string[] to reach a type parameter
         movedByStep: definition.movedByStep ?? ([] as readonly string[] as MovedByStep),

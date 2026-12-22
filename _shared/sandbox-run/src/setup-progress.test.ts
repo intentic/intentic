@@ -1,13 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
-    LAYER_DONE,
     advance,
     approach,
     downloadOf,
-    parseDownload,
-    parseLayer,
-    parseStep,
     type Progress,
     type ProgressEvent,
     remainingMsOf,
@@ -21,41 +15,23 @@ import {
 const line = (text: string): ProgressEvent => ({ kind: `line`, text });
 const MIB = 1024 * 1024;
 
-/* THE SETUP-PROGRESS RECORD: the phases, weights and pull lines ic's ui.rs, the desktop app's setup_progress.rs and the
-web's agentHouse.ts are tested against as well, so the tables cannot drift apart again. */
-// SAFETY: the fixture is this package's own file, and the assertions below fail on any field it lacks.
-const SHARED = JSON.parse(readFileSync(join(import.meta.dirname, `setup-progress.fixture.json`), `utf8`)) as {
-    phases: string[];
-    plans: { input: { os: string; dockerReady: boolean; syncing: boolean; imageReady: boolean }; steps: [string, number][] }[];
-    steps: ({ line: string; phase: string; message: string } | { line: string; phase: null })[];
-    layerDone: Record<string, number>;
-    layers: ({ line: string; id: string; done: number } | { line: string; id: null })[];
-};
-
-describe(`the shared setup-progress record`, () => {
-    it(`draws every plan it records, phase by phase and weight by weight`, () => {
-        for (const { input, steps } of SHARED.plans) {
-            expect(setupSteps(input).map((step) => [step.phase, step.weight])).toEqual(steps);
-        }
-    });
-
-    it(`draws only phases it lists`, () => {
-        const drawn = new Set(SHARED.plans.flatMap(({ input }) => setupSteps(input).map((step) => step.phase)));
-        expect([...drawn].filter((phase) => !SHARED.phases.includes(phase))).toEqual([]);
-    });
-
-    it(`reads a step line as it records`, () => {
-        for (const step of SHARED.steps) {
-            expect(parseStep(step.line)).toEqual(step.phase === null ? undefined : { phase: step.phase, message: step.message });
-        }
-    });
-
-    it(`reads a pull line as it records, layer ids in either case`, () => {
-        for (const layer of SHARED.layers) {
-            expect(parseLayer(layer.line)).toEqual(layer.id === null ? undefined : { id: layer.id, done: layer.done });
-        }
-        expect(SHARED.layerDone).toEqual(LAYER_DONE);
-    });
+it(`draws a machine's plan in the order its setup runs, with only the steps it will take`, () => {
+    const phases = (input: Parameters<typeof setupSteps>[0]) => setupSteps(input).map((step) => step.phase);
+    expect(phases({ os: `windows`, dockerReady: false, syncing: true })).toEqual([
+        `fetching-ic`,
+        `checking-docker`,
+        `installing-docker`,
+        `preflight`,
+        `claiming-code`,
+        `pulling-image`,
+        `starting-sandbox`,
+        `waiting-health`,
+        `desktop-sync`,
+        `verifying`,
+        `connecting-machine`,
+    ]);
+    // Only Windows needs the installer to check Docker with.
+    expect(phases({ os: `macos`, dockerReady: true, syncing: false }).slice(0, 2)).toEqual([`checking-docker`, `fetching-ic`]);
 });
 
 it(`weighs a cached sandbox image as reuse, and an absent or unknown one as a download`, () => {
@@ -103,6 +79,17 @@ describe(`a run read line by line`, () => {
     });
 });
 
+it(`takes an event as it takes the older line for it, and a step's weight from an ic that says one`, () => {
+    const plan = setupSteps({ dockerReady: true, syncing: false, os: `linux` });
+    const text = `intentic: [pulling-image] using the image already here.`;
+    const step = { event: `step`, phase: `pulling-image`, said: `using the image already here.` } as const;
+    const from = startProgress(plan, 0);
+    expect(advance(from, { kind: `line`, text, event: step }, 1_000)).toEqual(advance(from, line(text), 1_000));
+    const weighed = advance(from, { kind: `line`, text, event: { ...step, weight: 2 } }, 1_000);
+    expect(weighed.plan[weighed.index]).toEqual({ phase: `pulling-image`, weight: 2 });
+    expect(advance(from, { kind: `line`, text: `intentic: hello`, event: { event: `note`, said: `hello` } }, 1_000)).toBe(from);
+});
+
 describe(`the pull's bytes`, () => {
     const PULL_PLAN = [
         { phase: `claiming-code`, weight: 5 },
@@ -112,12 +99,6 @@ describe(`the pull's bytes`, () => {
     const reading = (mb: number, total = 2200): ProgressEvent => line(`      downloading the sandbox image: ${mb} of ${total} MB (8.0 MB/s)`);
     const pulling = (at = 0): Progress =>
         advance(advance(startProgress(PULL_PLAN, 0), line(`intentic: [claiming-code] redeeming`), 0), line(`intentic: [pulling-image] using the image`), at);
-
-    it(`are read off ic's line, its megabytes being 1024 × 1024 bytes, and nothing else is`, () => {
-        expect(parseDownload(`      downloading the sandbox image: 812 of 2140 MB (11.2 MB/s)`)).toEqual({ done: 812 * MIB, total: 2140 * MIB });
-        expect(parseDownload(`downloading the sandbox image: 5 of 0 MB`)).toBeUndefined();
-        expect(parseDownload(`a1f1879bd7bf: Downloading [====>    ]  12.3MB/45.6MB`)).toBeUndefined();
-    });
 
     it(`move the bar with every reading, and report the rate once they span ten seconds`, () => {
         let state = tick(pulling(1_000), 181_000);

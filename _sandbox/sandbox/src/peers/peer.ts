@@ -1,7 +1,7 @@
 import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
 import { CAPABILITY_KIND_TRAITS, PEER_KINDS, type PeerKind } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { z } from "zod";
-import type { BurnDocument, CardRule, EnrollmentsDocument } from "./enrollment.js";
+import type { BurnDocument, CardRule, EnrollmentsDocument, RecordRules } from "./enrollment.js";
 
 // A peer is something of the user's that dials this sandbox and serves a contract back over the socket it opened: their
 // computer (hosts/), their browser (webext/), their phone (phones/), or one of this sandbox's own runners (runners/). A door is the data that
@@ -32,6 +32,8 @@ export interface PeerStoreSpec<Shape extends z.ZodRawShape> {
     // Which capability card each enrollment is a connection of, read off its record; absent ⇒ each enrollment is its own
     // card, which is every door but the hosts one (a machine card holds every OS install on that computer).
     readonly card?: CardRule<z.infer<z.ZodObject<Shape>>>;
+    // What this door adds to every write of its records, for the store under this history root.
+    readonly rules?: (historyRoot: string) => RecordRules<z.infer<z.ZodObject<Shape>>>;
 }
 
 export interface PeerHubSpec {
@@ -54,8 +56,6 @@ export interface PeerMcpSpec {
 export interface PeerDoor<Hello extends { readonly token: string }, Announced, Shape extends z.ZodRawShape> {
     readonly slug: PeerSlug;
     readonly noun: string;
-    // The key the roster answers under: `{ hosts: [...] }`, `{ browsers: [...] }`, `{ runners: [...] }`.
-    readonly listKey: string;
     readonly store: PeerStoreSpec<Shape>;
     readonly hub: PeerHubSpec;
     readonly hello: {

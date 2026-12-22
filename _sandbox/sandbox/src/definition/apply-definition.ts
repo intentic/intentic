@@ -7,6 +7,7 @@ import type { DefinitionDiff, DefinitionExport, SandboxDefinition } from "@inten
 import type { NeedsAction } from "@intentic/sandbox-contract/policy/needs-action";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../composition.js";
+import { present } from "../opt.js";
 import { syncEndpointCompat } from "../endpoints/endpoint-translator.js";
 import { draftsDir } from "../environment/environment.js";
 import { composeEnvironment } from "../environment/overlay.js";
@@ -18,9 +19,6 @@ import { type AdoptionDocuments, adoptWorkspaceRemote, workspaceIsPristine, work
 // Parser and apply loop for sandbox.toml, one of the arrival pipeline's four sources. Apply re-derives its checklist
 // from the held document, never the wire plan; nothing lands verbatim, so it's all editable afterward. Lands beside
 // what a sandbox already has, never over it; the overlay lands as a draft, not an approved custom section.
-
-const strippedSettings = (definition: SandboxDefinition): Record<string, unknown> =>
-    Object.fromEntries(Object.entries(definition.settings).filter(([, value]) => value !== undefined));
 
 const dockerfileOf = (definition: SandboxDefinition): string => (definition.environment.dockerfile ?? "").trim();
 
@@ -85,7 +83,7 @@ export const definitionItems = async (services: Services, definition: SandboxDef
             ...(exists ? { reason: "a connection with this id already exists" } : {}),
         }));
     }
-    const settingsKeys = Object.keys(strippedSettings(definition)).toSorted();
+    const settingsKeys = Object.keys(present(definition.settings)).toSorted();
     if (settingsKeys.length > 0) {
         items.push(row({
             id: "settings",
@@ -186,8 +184,7 @@ export const applyDefinitionItems = async (
                 await services.capabilities.upsert(capability);
                 touchedCapabilities = true;
             } else {
-                const merged = SandboxSettingsSchema.parse({ ...(await services.sandboxSettings.get()), ...strippedSettings(definition) });
-                await services.sandboxSettings.set(merged);
+                await services.sandboxSettings.patch(() => present(definition.settings));
             }
             applied.push({ id: item.id, group: item.group, label: item.label });
         } catch (error) {
@@ -207,9 +204,9 @@ export const applyDefinitionItems = async (
 // Replaces settings rather than merging beside them: a runner's parent is its whole authority, so keys it no longer
 // sets must revert to default via schema parsing. Returns the keys now holding non-default values.
 export const adoptDefinitionSettings = async (services: Services, definition: SandboxDefinition): Promise<string[]> => {
-    const stripped = strippedSettings(definition);
-    await services.sandboxSettings.set(SandboxSettingsSchema.parse(stripped));
-    return Object.keys(stripped).toSorted();
+    const given = present(definition.settings);
+    await services.sandboxSettings.set(SandboxSettingsSchema.parse(given));
+    return Object.keys(given).toSorted();
 };
 
 // Both `derive` and `diff` only read: one emits what this sandbox is, the other compares it to a file; applying a

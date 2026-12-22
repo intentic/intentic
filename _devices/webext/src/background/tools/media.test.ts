@@ -1,4 +1,4 @@
-import { collectPage } from "../../page/driver.js";
+import { collectPage } from "@intentic/browser/in-page";
 import { dropStaged, findFileInput, mediaOfRef, putFile, readStaged, receiveFileSlice, stageMedia } from "../../page/media-driver.js";
 import { askConfirm } from "../../page/overlay.js";
 import { handleMcpMessage } from "../mcp.js";

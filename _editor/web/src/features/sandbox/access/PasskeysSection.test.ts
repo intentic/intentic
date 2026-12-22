@@ -5,6 +5,7 @@ import PrimeVue from "primevue/config";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
+import { namedSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // Import chain touches a media query (UI barrel's useDevice) at module eval; hence jsdom.
 
@@ -27,34 +28,35 @@ const THEIRS = {
 
 const state = {
     list: { passkeys: [] as unknown[], required: false, recovery: undefined as { remaining: number } | undefined },
-    calls: [] as { path: string; init?: RequestInit }[],
+    calls: [] as { procedure: string; input?: unknown }[],
     adopted: [] as unknown[],
     supported: true,
     // What the list read throws instead of answering, when set.
     listFails: undefined as Error | undefined,
 };
 
-jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({
-    sandboxJson: async (path: string, init?: RequestInit) => {
-        state.calls.push({ path, init });
-        if (path === `/system/passkeys` && init === undefined) {
-            if (state.listFails !== undefined) {
-                throw state.listFails;
+// allow(editor-module-mock): the section reads and presses through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
+    sandboxRpc: namedSandboxRpc(async (procedure, input) => {
+        state.calls.push({ procedure, input });
+        switch (procedure) {
+            case `passkeys.list`:
+                if (state.listFails !== undefined) {
+                    throw state.listFails;
+                }
+                return state.list;
+            case `passkeys.registerOptions`:
+                return { rp: { id: `app.test` }, challenge: `AQ` };
+            case `passkeys.register`:
+                return { passkey: OWN, session: { token: `sess-up`, expiresAt: 1, email: `owner@example.com` } };
+            case `passkeys.setPolicy`: {
+                const { required } = input as { required: boolean };
+                return required ? { required, codes: [`abcde-fghjk-mnpqr-stuvw`, `bcdef-ghjkm-npqrs-tuvwx`] } : { required };
             }
-            return state.list;
+            default:
+                return { ok: true };
         }
-        if (path === `/system/passkeys/register/options`) {
-            return { rp: { id: `app.test` }, challenge: `AQ` };
-        }
-        if (path === `/system/passkeys/register`) {
-            return { passkey: OWN, session: { token: `sess-up`, expiresAt: 1, email: `owner@example.com` } };
-        }
-        if (path === `/system/passkeys/policy`) {
-            const required = (JSON.parse(String(init?.body)) as { required: boolean }).required;
-            return required ? { required, codes: [`abcde-fghjk-mnpqr-stuvw`, `bcdef-ghjkm-npqrs-tuvwx`] } : { required };
-        }
-        return { ok: true };
-    },
+    }),
 }));
 jest.doMock(`../../../client/session/passkeySignIn`, () => ({
     browserSupportsPasskeys: () => state.supported,
@@ -119,7 +121,7 @@ it(`lists every passkey the daemon returned, naming another member's, and remove
     const removes = [...document.body.querySelectorAll(`button`)].filter((button) => button.textContent?.trim() === `Remove`);
     removes[1]?.click();
     await settle();
-    expect(state.calls.map((call) => [call.path, call.init?.method])).toContainEqual([`/system/passkeys/member-1`, `DELETE`]);
+    expect(state.calls).toContainEqual({ procedure: `passkeys.remove`, input: { id: `member-1` } });
 });
 
 it(`adds a passkey through the ceremony, sends the label, and keeps the upgraded session`, async () => {
@@ -137,8 +139,7 @@ it(`adds a passkey through the ceremony, sends the label, and keeps the upgraded
     await settle();
     await settle();
 
-    const register = state.calls.find((call) => call.path === `/system/passkeys/register`);
-    expect(JSON.parse(String(register?.init?.body))).toEqual({
+    expect(state.calls.find((call) => call.procedure === `passkeys.register`)?.input).toEqual({
         response: { id: `new`, rawId: `new`, type: `public-key`, response: { clientDataJSON: `AQ`, attestationObject: `AA` } },
         label: `work laptop`,
     });
@@ -184,7 +185,7 @@ it(`the owner's require switch needs a passkey of their own, then hands out the 
     await settle();
     await settle();
 
-    expect(JSON.parse(String(state.calls.find((call) => call.path === `/system/passkeys/policy`)?.init?.body))).toEqual({ required: true });
+    expect(state.calls.find((call) => call.procedure === `passkeys.setPolicy`)?.input).toEqual({ required: true });
     expect(shown()).toContain(`Save these now.`);
     expect(shown()).toContain(`8 unused`);
     expect(buttonLabelled(`Stop requiring`)?.disabled).toBe(false);

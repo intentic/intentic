@@ -5,7 +5,8 @@ import { RouterLink } from "vue-router";
 import { type BoardEnvironment, boardBody, machineMark, machineSpecs, machineVerdict, type MachineRow, manySided } from "../../../../models/sandbox/devices/deviceRows";
 import { deviceRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import { lastSeenNote, osTitle } from "../../../../models/sandbox/devices/deviceFacts";
-import { environmentWorking, machineWork } from "../../../../models/sandbox/devices/deviceWork";
+import { agentInFlight } from "../../../../models/sandbox/devices/work/agentPress";
+import { machineWork } from "../../../../models/sandbox/devices/work/deviceWork";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useT } from "@intentic/ui/i18n";
 
@@ -164,7 +165,7 @@ const selfTip = computed<Tip | undefined>(() =>
                 class="inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-md bg-content/5 pl-1.5 pr-2 text-2xs leading-4 text-content"
             >
                 <span class="inline-flex size-4 shrink-0 items-center justify-center">
-                    <Icon v-if="environmentWorking(side.key)" name="spinner" spin class="text-xs text-muted" aria-hidden="true" />
+                    <Icon v-if="agentInFlight(side.key) !== undefined" name="spinner" spin class="text-xs text-muted" aria-hidden="true" />
                     <BrandMark
                         v-else
                         :size="16"

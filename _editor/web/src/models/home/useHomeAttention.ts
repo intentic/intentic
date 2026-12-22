@@ -2,7 +2,7 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { useQueries } from "@tanstack/vue-query";
 import { computed, type Ref, watch } from "vue";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { sandboxScopeOf } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxScopeOf } from "../../client/sandbox/scope/sandboxScopeOf";
 import { sleepOfSandbox } from "../../client/sandbox/wake/sandboxAnswer";
 import { queryClient } from "../../lib/queryPersistence";
 import { onScreen } from "../../workbench/window/onScreen";
@@ -42,7 +42,7 @@ const attentionSource = (): AttentionSource => {
         sandboxes,
         reachable: (id) => sandboxScopeOf(id).reachable.value,
         onScreen,
-        read: (id, fresh) => attentionRead(sandboxScopeOf(id), fresh),
+        read: attentionRead,
         // allow(silent-catch): the list is best effort here; the read's own failure is what the tile already says
         relist: () => void Promise.resolve().then(() => list()).catch(() => undefined),
     };

@@ -13,8 +13,12 @@ import { t } from "@intentic/ui/i18n";
 import { useMutation } from "@tanstack/vue-query";
 import { computed, type ComputedRef, hasInjectionContext, inject, type InjectionKey } from "vue";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { rpcQuery } from "../../../client/sandbox/rpcQuery";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import { rpcKey } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import { releasePosture } from "./heldPosture";
 
@@ -60,16 +64,15 @@ export function useGuardrails(): GuardrailsModel {
     if (handed !== undefined) {
         return handed;
     }
-    const scope = useSandboxScope();
-    const served = computed(() => scope.supportsRoute(`guardrails.get`));
-    const { query, loaded } = useSandboxQuery({ ...scope.query(`guardrails.get`), enabled: served }, scope.at);
+    const served = computed(() => supportsRoute(`guardrails.get`));
+    const { query, loaded } = useSandboxQuery({ ...rpcQuery(`guardrails.get`), enabled: served });
     const access = useAccess();
 
     const view = computed<GuardrailsView | undefined>(() => (served.value ? query.data.value : undefined));
     const document = computed(() => view.value?.guardrails);
 
     const call = (change: GuardrailWrite): Promise<GuardrailsView> => {
-        const rpc = scope.rpc.guardrails;
+        const rpc = sandboxRpc.guardrails;
         switch (change.kind) {
             case `posture`:
                 return rpc.setPosture({ posture: change.posture });
@@ -92,9 +95,9 @@ export function useGuardrails(): GuardrailsModel {
         {
             mutationFn: call,
             onSuccess: (next, change) => {
-                queryClient.setQueryData(scope.key(`guardrails.get`), next);
+                queryClient.setQueryData(rpcKey(`guardrails.get`), next);
                 // The owner's own posture answers over the one the sandbox was made with, not yet written (heldPosture.ts).
-                const id = scope.id.value;
+                const id = activeSandboxId.value;
                 if (change.kind === `posture` && id !== undefined) {
                     releasePosture(id);
                 }
@@ -106,7 +109,7 @@ export function useGuardrails(): GuardrailsModel {
 
     return {
         served,
-        conversationCapServed: computed(() => served.value && scope.supportsRoute(`guardrails.setPaymentConversationCap`)),
+        conversationCapServed: computed(() => served.value && supportsRoute(`guardrails.setPaymentConversationCap`)),
         view,
         document,
         canSet: computed(() => served.value && access.can(`guardrails.setItem`)),

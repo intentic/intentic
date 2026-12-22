@@ -1381,7 +1381,7 @@
           "type": "object"
         },
         {
-          "description": "A fresh `media` now: the viewer must dial its media socket again and the token it holds has lapsed. Answered\nonly where the window has a castd; elsewhere it is nothing.",
+          "description": "A fresh `media` now: the viewer must dial its media socket again and the token it holds has lapsed.",
           "properties": {
             "type": {
               "const": "media",
@@ -1517,7 +1517,7 @@
           "type": "object"
         },
         "PictureKind": {
-          "description": "Which decoder a picture needs.",
+          "description": "Which decoder a picture on this socket needs (a sandbox older than 1.468's, or the recorded demo's).",
           "oneOf": [
             {
               "const": "video",
@@ -1616,7 +1616,7 @@
           "type": "object"
         }
       },
-      "description": "What a browser view socket sends as JSON text; the pictures travel as binary messages, each starting with one of\n[`BROWSER_FRAME_TAGS`].",
+      "description": "What a browser view socket sends as JSON text. The pictures are on the media socket `media` names; a sandbox older\nthan 1.468 may send them here instead, as binary messages each starting with one of [`BROWSER_FRAME_TAGS`].",
       "oneOf": [
         {
           "description": "What the pictures after this one are: their decoder, and their size in the display's pixels, `scale` of them per\nCSS pixel, which is what pointer coordinates are in. `codec` is read off the stream, on the video path only.",
@@ -1790,7 +1790,7 @@
           "type": "object"
         },
         {
-          "description": "This window's pictures, sound, pointer, keys and clipboard travel on a media socket of their own, answered by the\nwindow's media daemon (castd) rather than by Node: dial `path` with `?token=`, and expect no pictures on this\nsocket. Sent once the window has a castd, and again with a fresh token before the last one expires; absent while\nthe window is shown the old way (no castd on this sandbox, or a browser with no display), whose pictures keep\narriving here. What drives the browser as a program (tabs, addresses, dialogs, `emulate`) stays on this socket.",
+          "description": "This window's pictures, sound, pointer, keys and clipboard travel on a media socket of their own, answered by the\nwindow's media daemon (castd) rather than by Node: dial `path` with `?token=`. Sent once castd answers, and again\nwith a fresh token before the last one expires; a window castd cannot show is answered with `error` instead. What\ndrives the browser as a program (tabs, addresses, dialogs, `emulate`) stays on this socket. A sandbox older than\n1.468 may send `ready` and pictures here in its place.",
           "properties": {
             "expiresAt": {
               "description": "When the token stops being accepted for a new connection, in milliseconds since the epoch. A socket already\nopen is not closed by it. A JSON number: milliseconds since the epoch stay far inside a double's exact range.",

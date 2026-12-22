@@ -13,7 +13,6 @@ import {
 import { z } from "zod";
 import { type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
 import { ciFailureEvidence, type FixJob, jointEvidence, PIPELINE_REPAIR, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
-import { AttemptRefused } from "./fix-attempts.js";
 import { fixPressed, forgetFailure, mainFailures, streakFixerFor, streakRunsBeside } from "./main-fixer.js";
 import { workflowOf } from "./main-streak.js";
 import { opt } from "./opt.js";
@@ -101,27 +100,16 @@ export const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCa
     const pushTo = run !== undefined && streak !== undefined && (await repair.pushFixes()) ? run.branch : undefined;
     const job: FixJob | undefined = streak === undefined ? undefined : PIPELINE_REPAIR;
     const start = () =>
-        startCiFix(repair, {
-            project,
-            runId: input.runId,
-            run,
-            ...opt("base", streak),
-            ...opt("pushTo", pushTo),
-            ...opt("job", job),
-            evidence,
-            // Never `unattended`: somebody pressed Fix and is watching the board it started from. The pick's fields ARE the
-            // turn's, spread verbatim; a model with no allowance left was chosen for later, booked as a composer's send is.
-            turn: { ...input.pick, ...opt("sendAt", input.sendAt), ...opt("sendAtReopen", input.sendAtReopen) },
-            pressedBy: caller,
-            resume: input.mode,
-        });
-    try {
-        const outcome = run !== undefined && streak !== undefined ? await fixPressed(repair, run, handed, start) : await start();
-        // In words, not as a bug: the reader is sent to the attempt in play rather than handed a second one.
-        return outcome.kind === "busy" ? json(409, { error: outcome.reason }) : json(200, { conversationId: outcome.conversationId });
-    } catch (error) {
-        return error instanceof AttemptRefused ? json(409, { error: error.message }) : json(statusOf(AnsweredSchema.safeParse(error)), { error: errorMessage(error) });
-    }
+        startCiFix(
+            repair,
+            { project, runId: input.runId, run, ...opt("base", streak), ...opt("pushTo", pushTo), ...opt("job", job), evidence },
+            // A model with no allowance left was chosen for later, booked as a composer's send is.
+            { as: caller, mode: input.mode, pick: input.pick, sendAt: input.sendAt, sendAtReopen: input.sendAtReopen },
+        );
+    const outcome = run !== undefined && streak !== undefined ? await fixPressed(repair, run, handed, start) : await start();
+    // In words, not as a bug: the reader is sent to the attempt in play rather than handed a second one, and told why the
+    // sandbox would not start one.
+    return outcome.kind === "started" ? json(200, { conversationId: outcome.conversationId }) : json(409, { error: outcome.reason });
 };
 
 /** Whether a failed run is the code's, as a Fix press on it would read it (pressEvidence), asked before the press so the

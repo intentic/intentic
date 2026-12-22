@@ -91,7 +91,7 @@ const DIAGRAM_ICONS = {
     code: "code",
     api: "ports",
     extensions: "extensions",
-    // The network extension's own mark in the app (extensions/network/intentic-extension.json).
+    // The network extension's own mark in the app (_extensions/network/intentic-extension.json).
     network: "globe",
     branch: "git-branch",
     command: "terminal",

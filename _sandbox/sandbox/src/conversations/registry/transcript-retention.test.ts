@@ -36,8 +36,7 @@ const rosterDeps = (live: readonly AgentSummary[], archived: readonly AgentSumma
     unstubbed<TranscriptRetentionDeps>("retention", {
         agents: unstubbed<TranscriptRetentionDeps["agents"]>("agents", { list: () => [...live], listArchived: () => [...archived] }),
         conversations: unstubbed<TranscriptRetentionDeps["conversations"]>("conversations", {
-            running: (id) => running.includes(id),
-            turnActive: () => false,
+            turnInFlight: (id) => running.includes(id),
             queued: () => ({ items: [], revision: 1 }),
         }),
     });

@@ -1,6 +1,5 @@
-import { sha256 } from "@noble/hashes/sha2.js";
 import { z } from "zod";
-import { canonicalBytes, HEX32, toHex } from "./bytes.js";
+import { canonicalBytes } from "./bytes.js";
 import { type Hash, leafHash } from "./merkle.js";
 import { RecordKeySchema } from "./record-key.js";
 import { RecordSchema } from "./records.js";
@@ -18,10 +17,8 @@ import { SealedSchema } from "./sealed.js";
    about 32 bytes per doubling of the log, where a hybrid signature (hsig/1: Ed25519 and ML-DSA-87) is 4.7 KB, which a
    like cannot afford. One checkpoint signature covers every entry before it.
 
-   `cosign` is opaque here: the host's proof that a person approved this entry (s2s's passkey co-signature over
-   `entryDigest`). A reader that knows its form checks it; one that does not still verifies the entry. */
-
-export const PROTOCOL = "intentic-network/2";
+   `cosign` is opaque here: the host's proof that a person approved this entry (s2s's passkey co-signature over what the
+   author chose). A reader that knows its form checks it; one that does not still verifies the entry. */
 
 const Seq = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
@@ -35,7 +32,7 @@ export const EntrySchema = z
         record: RecordSchema.optional().describe("The record a put sets, readable by all; never on a del."),
         sealed: SealedSchema.optional().describe("Instead of `record`: the record sealed to its recipients (sealed.ts)."),
         erases: z.array(Seq).min(1).max(64).optional().describe("Earlier positions whose payload the host erases, ascending."),
-        cosign: z.json().optional().describe("The host's proof that a person approved `entryDigest` of this entry."),
+        cosign: z.json().optional().describe("The host's proof that a person approved this entry."),
     })
     .superRefine((entry, context) => {
         const carried = Number(entry.record !== undefined) + Number(entry.sealed !== undefined);
@@ -49,21 +46,5 @@ export const EntrySchema = z
     });
 export type Entry = z.infer<typeof EntrySchema>;
 
-// What a reader is served for one position: the entry, or for one a later entry erased, its leaf hash only.
-export const ServedEntrySchema = z.union([
-    z.object({ seq: Seq, entry: EntrySchema }),
-    z.object({ seq: Seq, erased: z.literal(true), leaf: z.string().regex(HEX32) }),
-]);
-export type ServedEntry = z.infer<typeof ServedEntrySchema>;
-
 // The leaf the tree hashes: the entry's canonical JSON, every field it was served with included.
 export const entryLeaf = (entry: Entry): Hash => leafHash(canonicalBytes(entry));
-
-// What a person approves for an entry, and what a co-signature names: everything the author chose, nothing the log
-// assigns (its position and time), SHA-256 hex.
-export type EntryChoice = Pick<Entry, "op" | "key" | "record" | "sealed" | "erases">;
-export const entryDigest = ({ op, key, record, sealed, erases }: EntryChoice): string => {
-    const base = { protocol: PROTOCOL, op, key };
-    const withRecord = record === undefined ? (sealed === undefined ? base : { ...base, sealed }) : { ...base, record };
-    return toHex(sha256(canonicalBytes(erases === undefined ? withRecord : { ...withRecord, erases })));
-};

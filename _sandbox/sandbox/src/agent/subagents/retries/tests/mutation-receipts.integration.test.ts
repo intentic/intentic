@@ -127,7 +127,7 @@ describe("the receipted supervisor", () => {
         // The pending receipt is hashed over the spec exactly as the supervisor sees it.
         await writeFile(join(dir, subagentReceiptsDocument.path), JSON.stringify({ [name]: { hash: payloadHash(spec), state: "pending", at } }));
         // SAFETY: the recovery reads only the parent, the prompt and when it started.
-        actors.holdings(CHILDREN).hold("parent-1", "sub-started", { parent: "parent-1", spec, startedAt: at + 10 } as ChildRecord, "sub-started");
+        actors.holdings(CHILDREN).hold("parent-1", "sub-started", { spec, startedAt: at + 10 } as ChildRecord, "sub-started");
         const spawned: string[] = [];
         const wrapped = receiptedSupervisor({ conversations: actors, historyRoot: dir, logger }, "parent-1", "call-9", supervisor(spawned));
         expect(await wrapped.spawn(spec)).toMatchObject({ ok: true, id: "sub-started" });

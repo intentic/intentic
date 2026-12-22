@@ -1,7 +1,5 @@
 import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import { EXPIRED, type TurnWatchdog, whenDue } from "../decorators/turn-watchdog.js";
@@ -10,6 +8,7 @@ import type { EventOf } from "./opencode-frames.js";
 import { sessionOf } from "./opencode-frames.js";
 import { retryHandover } from "./opencode-failures.js";
 import { outsideSourceOf } from "../../guard/outside-results.js";
+import type { Person } from "../../agent/person/person.js";
 import { contextOverflowFrame } from "../../agent/run/frames/error-frames.js";
 
 // The parts of reading one OpenCode turn that are about waiting rather than about frames: what the turn's queue holds,
@@ -127,17 +126,13 @@ const SHELL_DEFAULT_TIMEOUT_MS = 120_000;
 // asks for none): a command still silent past this is read as stuck, as any silence is.
 export const FOREGROUND_SHELL_MAX_MS = 20 * 60_000;
 
-// What a turn's card for a form or a default-mode ask goes to: the turn's own card registry, with the frames pushed on
-// the turn's stream in order.
-export type TurnAsk = (questions: readonly AskQuestion[], push: (frame: AgentEvent) => void) => Promise<Extract<AgentReply, { kind: "question" }>>;
-
 export interface TurnReading {
     readonly client: OpenCodeClient;
     readonly sessionId: string;
     readonly queue: TurnQueue;
     readonly clock: TurnWatchdog;
     // Who answers a form: a person on a question card; absent, every form is cancelled, since nobody would answer it.
-    readonly ask: TurnAsk | undefined;
+    readonly person: Person | undefined;
     // The family's sessions, read back after a reopened stream.
     readonly members: () => ReadonlySet<string>;
     readonly signal: AbortSignal;
@@ -347,25 +342,23 @@ const replyToForm = async (client: OpenCodeClient, form: OpenCodeForm, answer: R
  */
 export const answerForm = (reading: TurnReading, progress: TurnProgress, form: OpenCodeForm): void => {
     const questions = formQuestions(form);
-    const ask = reading.ask;
-    if (questions === undefined || ask === undefined) {
+    const { person } = reading;
+    if (questions === undefined || person === undefined) {
         // allow(silent-catch): a form that could not be cancelled is one OpenCode already settled
         void cancelForm(reading.client, form, FORM_UNRENDERABLE).catch(() => {});
         return;
     }
     progress.forms += 1;
-    const release = reading.clock.hold();
     void (async () => {
         try {
-            const reply = await ask(
-                questions.map((entry) => entry.question),
-                (frame) => reading.queue.push({ type: "intentic.frame", frame }),
+            const reply = await person.ask(
+                { questions: questions.map((entry) => entry.question) },
+                { push: (frame) => reading.queue.push({ type: "intentic.frame", frame }), hold: reading.clock.hold },
             );
             await replyToForm(reading.client, form, formAnswer(questions, reply));
         } catch {
             // allow(silent-catch): an unanswered form is the session's to give up on; the turn is not failed for it
         } finally {
-            release();
             progress.forms -= 1;
             reading.queue.push({ type: "intentic.wake" });
         }

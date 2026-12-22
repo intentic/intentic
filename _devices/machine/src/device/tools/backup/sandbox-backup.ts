@@ -14,7 +14,8 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import { withSwitches } from "../../../environments/commands.js";
 import { updateMachineConfig } from "../../../environments/machine.js";
 import { assertScope } from "../../policy.js";
-import { fleet, findIn, icFlow, runIc } from "../sandboxes.js";
+import { runIc } from "../ic-run.js";
+import { fleet, findIn, icFlow } from "../sandboxes.js";
 
 /* BACKUPS ONTO A DRIVE AND BACK (2026-12-15, the editor's Backups section on a computer's page). Each op is one `ic` run
 (ic's sandbox/backup_drive.rs, backup_kit.rs, device_move/from_backup.rs) whose `--json` lines this agent passes on as

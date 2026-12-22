@@ -1,20 +1,15 @@
-import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { Device, DeviceFlowLine, DeviceSandbox, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
 import type { CliAnswer } from "../http/cli-answer.js";
-import { waitFor } from "@intentic/testing/bun";
 import { z } from "zod";
 import { approveMove, createMoveLedger, type MoveAsk, type MoveCardDeps, type RelayEnd } from "./move-gate.js";
 import { moveCliAnswer, type MoveProgress, progressOf, runMove as runOutcome } from "./move-run.js";
-import { parkedCards } from "../conversations/actor/parked-cards.js";
-import { createHeldCards } from "../guard/held-cards.js";
-import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
+import { ASKED_IN, type AskHarness, askHarness, personGateCases, raisedCard } from "../guard/person-gate.testing.js";
+import { opt } from "../opt.js";
 
 // The gate's job is to refuse before anything moves, to show the owner the size on the card, and, after a yes, to
 // carry the two computers' public keys between their flows and relay their bytes when they cannot meet, without ever
 // handing a key back to the CLI. Each computer's ic does the copy and rolls itself back; that is ic's own suite.
-
-const cards = parkedCards(memoryFleet().conversations);
 
 const MOVE = (step: Record<string, unknown>): DeviceFlowLine => ({ kind: "line", text: `intentic-move: ${JSON.stringify(step)}` });
 const PLAN = { v: 1, slug: "sandbox-850b3ad46a90", bytes: 12_400_000_000, running: true };
@@ -52,17 +47,12 @@ const runMove = async (...args: Parameters<typeof runOutcome>): Promise<CliAnswe
 
 // Each op answers with its scripted lines; `move-in` and the relay are recorded so the hand-offs can be asserted.
 const fake = (over: Partial<MoveCardDeps> = {}, flows: Flows = {}) => {
-    const frames: AgentEvent[] = [];
+    const h = askHarness();
     const sent: { readonly id: string; readonly flow: DeviceSandboxFlow }[] = [];
     const relays: [RelayEnd, RelayEnd][] = [];
     const closed: number[] = [];
-    const turn = Promise.withResolvers<void>();
     const deps: MoveCardDeps = {
-        cards,
-        liveRun: (conversationId) => ({ conversationId: conversationId ?? "sole-conv", push: (event) => frames.push(event) }),
-        observe: () => {},
-        awaiting: () => {},
-        hold: { held: createHeldCards(async () => undefined), finished: () => turn.promise },
+        ...h.deps,
         devices: async () => [ROG, Z440],
         manages: async () => true,
         selfSlug: () => "sandbox-aaaaaaaaaaaa",
@@ -79,7 +69,7 @@ const fake = (over: Partial<MoveCardDeps> = {}, flows: Flows = {}) => {
         },
         ...over,
     };
-    return { deps, frames, sent, relays, closed, endTurn: () => turn.resolve() };
+    return { deps, h, sent, relays, closed };
 };
 
 const ask = (over: Partial<MoveAsk> = {}): MoveAsk => ({
@@ -87,21 +77,20 @@ const ask = (over: Partial<MoveAsk> = {}): MoveAsk => ({
     to: "z440",
     manager: undefined,
     why: "z440 has the disk and stays on",
-    conversationId: "conv-1",
+    conversationId: ASKED_IN,
     signal: new AbortController().signal,
     ...over,
 });
 
 const planned = { "move-out:plan": () => [MOVE({ step: "plan", plan: PLAN }), { kind: "result", message: "planned" }] } satisfies Flows;
 
-const answerCard = async (frames: AgentEvent[], label: string): Promise<string> => {
-    await waitFor(() => expect(frames).toHaveLength(1));
-    const raised = frames[0]!;
+const answerCard = async (h: AskHarness, label: string): Promise<string> => {
+    const raised = await raisedCard(h);
     if (raised.kind !== "question") {
         throw new Error(`expected a question frame, got ${raised.kind}`);
     }
     const question = raised.questions[0]!;
-    cards.resolve({ kind: "question", requestId: raised.requestId, answers: { [question.question]: [label] } });
+    await h.reply({ kind: "question", requestId: raised.requestId, answers: { [question.question]: [label] } });
     return `${question.question}\n${question.options.map((option) => option.description).join("\n")}`;
 };
 
@@ -170,29 +159,29 @@ describe("refusals before anything moves", () => {
     });
 
     it("refuses a sandbox already moving, before any plan or card", async () => {
-        const { deps, sent, frames } = fake();
+        const { deps, sent, h } = fake();
         deps.ledger.claim({ slug: "sandbox-850b3ad46a90", label: "translations", source: "rog", target: "omen" });
         const refused = refusalOf(await approveMove(deps, ask()));
         expect(refused).toMatchObject({ status: 409, type: "busy" });
         expect(refused.message).toContain(`"translations" is already moving from rog to omen`);
         expect(sent).toEqual([]);
-        expect(frames).toEqual([]);
+        expect(h.frames).toEqual([]);
     });
 
     it("answers the source's own failure to plan, before any card", async () => {
-        const { deps, frames } = fake({}, { "move-out:plan": () => [{ kind: "error", message: "docker is not running" }] });
+        const { deps, h } = fake({}, { "move-out:plan": () => [{ kind: "error", message: "docker is not running" }] });
         const refused = refusalOf(await approveMove(deps, ask()));
         expect(refused.type).toBe("plan_failed");
         expect(refused.message).toContain("docker is not running");
-        expect(frames).toEqual([]);
+        expect(h.frames).toEqual([]);
     });
 });
 
 describe("the owner's card", () => {
     it("names the sandbox, both computers, the size and that it is offline for the copy, after the plan", async () => {
-        const { deps, frames, sent } = fake({}, planned);
+        const { deps, h, sent } = fake({}, planned);
         const approved = approveMove(deps, ask());
-        const text = await answerCard(frames, "Move it");
+        const text = await answerCard(h, "Move it");
         expect(text).toContain(`Move the sandbox "translations" from rog to z440?`);
         expect(text).toContain("about 12.4 GB");
         expect(text).toContain("offline for the whole copy");
@@ -207,20 +196,32 @@ describe("the owner's card", () => {
 
     it("says the sandbox keeps running through most of the copy when both computers move warm", async () => {
         const warm = facts(["sandbox-move", "sandbox-move-pq", "sandbox-move-warm"]);
-        const { deps, frames } = fake({ devices: async () => [{ ...ROG, facts: warm }, { ...Z440, facts: warm }] }, planned);
+        const { deps, h } = fake({ devices: async () => [{ ...ROG, facts: warm }, { ...Z440, facts: warm }] }, planned);
         const approved = approveMove(deps, ask());
-        const text = await answerCard(frames, "Move it");
+        const text = await answerCard(h, "Move it");
         expect(text).toContain("keeps running while its files copy");
         expect(text).not.toContain("offline for the whole copy");
         await approved;
     });
 
     it("moves nothing on a no", async () => {
-        const { deps, frames, sent } = fake({}, planned);
+        const { deps, h, sent } = fake({}, planned);
         const approved = approveMove(deps, ask());
-        await answerCard(frames, "Not now");
+        await answerCard(h, "Not now");
         expect(refusalOf(await approved).type).toBe("declined");
         expect(sent).toHaveLength(1);
+    });
+});
+
+describe("the move's card", () => {
+    const h = askHarness();
+    beforeEach(() => h.reset());
+    personGateCases({
+        harness: h,
+        call: (signal) => approveMove(fake({ ...h.deps }, planned).deps, ask(opt("signal", signal))),
+        ran: (answer) => "plan" in answer,
+        said: (answer) => ("body" in answer ? answer.body : ""),
+        standing: "none",
     });
 });
 

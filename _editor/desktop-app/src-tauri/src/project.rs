@@ -849,9 +849,9 @@ pub async fn project_preview(app: AppHandle, window: Webview) -> Result<Preview,
     });
     let session = crate::account::learn_account(&app, &window).await;
     let ((files, bytes), image_ready) = weighing.await.map_err(|error| error.to_string())?;
-    let seconds = crate::setup_progress::plan(cfg!(windows), image_ready)
+    let seconds = crate::setup_progress::plan(image_ready)
         .iter()
-        .map(|(_, weight)| weight)
+        .map(|step| step.weight)
         .sum();
     let signed_in = match session {
         crate::account::Session::Someone(_) => true,

@@ -2,7 +2,6 @@ import type { SubagentStatus } from "@intentic/sandbox-contract/schemas/terminal
 import { listSubagentSessions } from "../agent/subagents/subagents.js";
 import { armedWatcherCount } from "../agent/verification/watchers.js";
 import type { Services } from "../composition.js";
-import { liveRunOf } from "../conversations/actor/conversation-holdings.js";
 import { runningWorkflows } from "../workflows/workflow-runner.js";
 import { subagentRunning } from "../conversations/actor/subagent-roster.js";
 import { extensionHolds, holdName } from "../extensions/runtime/extension-holds.js";
@@ -38,11 +37,6 @@ const WAITS_FOR: Readonly<Record<WorkPurpose, ReadonlySet<WorkKind>>> = {
 
 export type WorkingNowDeps = Pick<Services, "agents" | "conversations">;
 
-// A turn by any of the three marks the actors keep for one, each of which one of the earlier definitions read alone: its
-// live run (the update, the rebuild), its running phase (the keeper), a registered turn (idle-stop).
-const turnLive = (conversations: WorkingNowDeps["conversations"], id: string): boolean =>
-    liveRunOf(conversations, id) !== undefined || conversations.running(id) || conversations.turnActive(id);
-
 // Everything in flight, by kind, read off the actors and the runners at one moment.
 export interface WorkSnapshot {
     readonly turns: readonly string[];
@@ -60,7 +54,7 @@ export interface WorkSnapshot {
 export const snapshotOf = ({ agents, conversations }: WorkingNowDeps, except?: string): WorkSnapshot => {
     const named = agents.list().map((agent) => ({ id: agent.id, name: agent.title ?? agent.id }));
     return {
-        turns: named.filter(({ id }) => id !== except && turnLive(conversations, id)).map(({ name }) => name),
+        turns: named.filter(({ id }) => id !== except && conversations.turnInFlight(id)).map(({ name }) => name),
         lands: named.filter(({ id }) => conversations.landing(id)).map(({ name }) => name),
         subagents: listSubagentSessions(conversations)
             .filter((session) => session.id !== except)

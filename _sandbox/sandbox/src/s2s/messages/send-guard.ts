@@ -21,7 +21,7 @@ import type { ContactRow } from "../contacts/contacts-store.js";
 const S2S_SEND_ACTION = { provider: "messages", type: "message.send" } as const;
 
 // What of a send the guard weighs: everything that leaves, not only its words.
-export type GuardedSend = Pick<S2sMessageSend, "text" | "subject" | "thread" | "replyTo" | "files">;
+export type GuardedSend = Pick<S2sMessageSend, "text" | "subject" | "thread" | "replyTo" | "files" | "wake">;
 
 export interface SendGuard {
     // The owner's guardrail on an agent's send from one conversation to one contact: the refusal (never, queued, a
@@ -34,15 +34,16 @@ export interface SendGuard {
 
 /**
  * A send as the outward gate holds it: the question names the contact; the key the owner's yes is kept under is the whole
- * send (its words, subject, thread and every file by its name and a digest of its bytes), so a yes for a message is never
- * spent on the same words with a file added; and a queued need shows all of it but the files' bytes. Pure.
+ * send (its words, subject, thread, the conversation it is said into and every file by its name and a digest of its bytes),
+ * so a yes for a message is never spent on the same words with a file added; and a queued need shows all of it but the files' bytes. Pure.
  */
 export const sendAsk = (conversationId: string, contact: string, message: GuardedSend, toOrigin = false): OutwardAsk => {
     const files = message.files.map((file) => ({ name: file.name, bytes: Buffer.byteLength(file.data, "base64"), sha256: createHash("sha256").update(file.data).digest("hex") }));
-    const key = canonicalJson({ contact, text: message.text, subject: message.subject ?? null, thread: message.thread ?? null, replyTo: message.replyTo ?? null, files });
+    const key = canonicalJson({ contact, text: message.text, subject: message.subject ?? null, thread: message.thread ?? null, replyTo: message.replyTo ?? null, files, ...opt("wake", message.wake) });
     const shown = [
         `To ${contact}`,
         ...(message.subject === undefined ? [] : [`Subject: ${message.subject}`]),
+        ...(message.wake === undefined ? [] : [`Said into the conversation ${message.wake} there, if it is running`]),
         "",
         message.text,
         ...(files.length === 0 ? [] : ["", `Files: ${files.map((file) => `${file.name} (${String(file.bytes)} bytes)`).join(", ")}`]),

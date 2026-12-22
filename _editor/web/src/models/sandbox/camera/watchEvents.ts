@@ -4,7 +4,7 @@ import type { WatchEvent, WatchingSession } from "@intentic/sandbox-contract/sch
 import { WATCH_EVENTS_MAX, type WatchEventsQuery, type WatchEventsRead } from "@intentic/sandbox-contract/schemas/camera-sessions";
 import { type MaybeRefOrGetter, onScopeDispose, shallowRef, type ShallowRef, toValue, watch } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
-import { useCameraApi } from "./cameraApi";
+import { cameraApi } from "./cameraApi";
 import { eventTime } from "./seeing";
 import { onScreen } from "../../../workbench/window/onScreen";
 
@@ -81,7 +81,6 @@ export async function* watchEventsViews(seams: WatchEventsSeams, id: string, sig
  * watch says of the session now, as a key (its frame count and state), whose change is the cue to read again.
  */
 export const useWatchEvents = (id: MaybeRefOrGetter<string | undefined>, moved: () => string): ShallowRef<WatchEventsView> => {
-    const api = useCameraApi();
     // The cue's waiters: a change of `moved` lets each go.
     let cued: (() => void)[] = [];
     watch(moved, () => {
@@ -92,7 +91,7 @@ export const useWatchEvents = (id: MaybeRefOrGetter<string | undefined>, moved: 
         }
     });
     const seams: WatchEventsSeams = {
-        read: (input, signal) => api.events(input, signal),
+        read: (input, signal) => cameraApi.events(input, signal),
         next: (signal) =>
             new Promise<void>((resolve) => {
                 // The fallback runs only while the window is seen; the watch's cue lets it go whenever it comes.

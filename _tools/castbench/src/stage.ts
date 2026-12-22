@@ -3,21 +3,13 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type BrowserContext, type CDPSession, chromium, type Page } from "playwright";
-import type { Daemon, Region } from "./daemon.js";
+import { chromium } from "playwright";
 import { processesWithArg, readStat } from "./proc.js";
 
-// The workload's side of a run: an X display of its own and a headful Chromium on it, laid out the way a sandbox lays
-// out a browser window, with the viewport cropped out as the picture.
-//
-// - `daemon` (today): Xvfb at the daemon's 2560x1600 screen, the window placed by display.ts's chromiumWindowArgs in the
-//   screen's bottom-right corner and resized so its viewport is `size`, the picture cropped to that viewport
-//   (region.ts) with Chromium's toolbar left out.
-// - `window` (castd's): Xvfb exactly `size`, Chromium in kiosk mode filling it, the picture the whole screen.
+// The workload's side of a run: an X display of its own, exactly the picture's size, and a headful Chromium in kiosk mode
+// filling it, as castd's screen is its window in a sandbox.
 //
 // One display and one Chromium at a time: this machine is shared.
-
-export type StageKind = "daemon" | "window";
 
 // A picture's size in pixels.
 export interface Size {
@@ -26,7 +18,6 @@ export interface Size {
 }
 
 export interface StageOptions {
-    readonly kind: StageKind;
     readonly size: Size;
     readonly chromium: string;
     // Start Xvfb with its framebuffer in a file, for the display probe (framebuffer.ts).
@@ -34,13 +25,9 @@ export interface StageOptions {
 }
 
 export interface Stage {
-    readonly display: { readonly name: string; readonly width: number; readonly height: number };
+    readonly display: { readonly name: string } & Size;
     readonly xvfbPid: number;
     readonly chromiumPid: number | undefined;
-    readonly context: BrowserContext;
-    readonly page: Page;
-    readonly cdp: CDPSession;
-    readonly region: Region;
     // The XWD file Xvfb keeps its screen in, when started with one.
     readonly framebuffer: string | undefined;
     readonly show: (url: string) => Promise<void>;
@@ -75,11 +62,9 @@ const waitFor = async (what: string, ready: () => boolean, timeoutMs: number): P
 // own settings, which change nothing the stream sees.
 const BASE_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled", "--disable-infobars", "--no-first-run", "--no-default-browser-check"];
 
-export const startStage = async (daemon: Daemon, options: StageOptions): Promise<Stage> => {
+export const startStage = async (options: StageOptions): Promise<Stage> => {
     const number = freeDisplay();
-    const screen =
-        options.kind === "daemon" ? { width: daemon.display.DISPLAY_WIDTH, height: daemon.display.DISPLAY_HEIGHT } : { width: options.size.width, height: options.size.height };
-    const display = { name: `:${number}`, ...screen };
+    const display = { name: `:${number}`, width: options.size.width, height: options.size.height };
     const scratch = mkdtempSync(join(existsSync("/dev/shm") ? "/dev/shm" : tmpdir(), "castbench-"));
     const profile = join(scratch, "profile");
     const fbdir = options.framebuffer ? join(scratch, "fb") : undefined;
@@ -90,7 +75,7 @@ export const startStage = async (daemon: Daemon, options: StageOptions): Promise
     // than anonymous memory, which changes where the pixels live and nothing about drawing them.
     const xvfb: ChildProcess = spawn(
         "Xvfb",
-        [display.name, "-screen", "0", `${screen.width}x${screen.height}x24`, "-nolisten", "tcp", "-ac", ...(fbdir === undefined ? [] : ["-fbdir", fbdir])],
+        [display.name, "-screen", "0", `${display.width}x${display.height}x24`, "-nolisten", "tcp", "-ac", ...(fbdir === undefined ? [] : ["-fbdir", fbdir])],
         { stdio: "ignore" },
     );
     // SIGTERM lets Xvfb remove its socket and lock file; one that ignores it is killed, and the two files it leaves are
@@ -104,10 +89,6 @@ export const startStage = async (daemon: Daemon, options: StageOptions): Promise
     };
     try {
         await waitFor(`Xvfb on ${display.name}`, () => existsSync(`/tmp/.X11-unix/X${number}`), 10_000);
-        const windowArgs =
-            options.kind === "daemon"
-                ? daemon.display.chromiumWindowArgs(display)
-                : ["--kiosk", "--window-position=0,0", `--window-size=${screen.width},${screen.height}`];
         const context = await chromium.launchPersistentContext(profile, {
             headless: false,
             executablePath: options.chromium,
@@ -115,33 +96,15 @@ export const startStage = async (daemon: Daemon, options: StageOptions): Promise
             // Playwright's automation infobar would sit between the toolbar and the page, a strip no sandbox window has.
             ignoreDefaultArgs: ["--enable-automation"],
             env: { ...process.env, DISPLAY: display.name },
-            args: [...BASE_ARGS, ...windowArgs],
+            args: [...BASE_ARGS, "--kiosk", "--window-position=0,0", `--window-size=${display.width},${display.height}`],
         });
         const page = context.pages()[0] ?? (await context.newPage());
-        const cdp = await context.newCDPSession(page);
         await page.goto("about:blank");
-        let geometry = await daemon.region.readGeometry(page);
-        if (geometry === undefined) {
-            throw new Error("the stage's window reported no geometry");
-        }
-        if (options.kind === "daemon") {
-            // The viewer's box asks for its viewport size, and the window grows its chrome around it (live-view.ts's
-            // sizing): the same here, so the picture is `size` exactly.
-            await daemon.region.resizeWindow(cdp, daemon.region.windowBoundsFor(options.size, geometry, screen));
-            await sleep(500);
-            geometry = (await daemon.region.readGeometry(page)) ?? geometry;
-        }
-        // castd's picture is its whole screen, whatever border the kiosk window reports.
-        const region = options.kind === "daemon" ? daemon.region.regionOf(geometry, screen) : { x: 0, y: 0, width: screen.width, height: screen.height, scale: 1 };
         const chromiumPid = processesWithArg("chrome", profile).find((pid) => readStat(pid)?.ppid === process.pid);
         return {
             display,
             xvfbPid: xvfb.pid ?? 0,
             chromiumPid,
-            context,
-            page,
-            cdp,
-            region,
             framebuffer: fbdir === undefined ? undefined : join(fbdir, "Xvfb_screen0"),
             show: async (url) => {
                 await page.goto(url);

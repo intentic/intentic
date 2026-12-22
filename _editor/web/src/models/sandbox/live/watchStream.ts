@@ -1,7 +1,9 @@
 import { sleep } from "@intentic/base/async";
 import { effectScope, type EffectScope, onScopeDispose, shallowRef, type ShallowRef, watch } from "vue";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
-import { type SandboxScope, useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useTier } from "../../../client/sandbox/useTier";
 import { acquireStreamSlot } from "../../../lib/streamBudget";
 
@@ -95,30 +97,31 @@ export const createWatchStore = <Frame>(seams: WatchSeams<Frame>): WatchStore<Fr
 };
 
 /**
- * The live frame of route `route`'s stream, per sandbox scope: `use()` returns the frame of the sandbox the calling
- * component stands in, held for as long as the component lives. One store per scope and the readers holding it open: its
- * stream runs while at least one is mounted, so the rail's tile and a device page of the same sandbox share one stream.
- * Followed only where it can answer: the sandbox reachable, a daemon that serves the route, and a reader the route admits
- * (a guest is below its floor). The key is the sandbox, so a switch is a new stream with nothing carried over.
+ * The live frame of route `route`'s stream of the sandbox on screen: `use()` returns it, held for as long as the calling
+ * component lives. One store and the readers holding it open: its stream runs while at least one is mounted, so the
+ * rail's tile and a device page share one stream. Followed only where it can answer: the sandbox reachable, a daemon that
+ * serves the route, and a reader the route admits (a guest is below its floor). The key is the sandbox, so a switch is a
+ * new stream with nothing carried over.
  */
-export const watchPerScope = <Frame>(route: string, open: (scope: SandboxScope, signal: AbortSignal) => Promise<AsyncIterable<Frame>>) => {
+export const sharedWatch = <Frame>(route: string, open: (signal: AbortSignal) => Promise<AsyncIterable<Frame>>) => {
     interface Followed {
         readonly store: WatchStore<Frame>;
         readonly effects: EffectScope;
         readers: number;
     }
-    const followed = new Map<SandboxScope, Followed>();
-    const startFollowing = (scope: SandboxScope): Followed => {
+    let followed: Followed | undefined;
+    const startFollowing = (): Followed => {
         const store = createWatchStore<Frame>({
-            open: (signal) => open(scope, signal),
+            open,
             permit: (signal) => acquireStreamSlot(`attach`, signal),
             wait: (ms, signal) => sleep(ms, { signal }),
         });
         const effects = effectScope(true);
         effects.run(() => {
             const { isGuest } = useTier();
+            const { reachable } = useSandbox();
             watch(
-                () => (scope.reachable.value && !isGuest.value && scope.supportsRoute(route) ? scope.id.value : undefined),
+                () => (reachable.value && !isGuest.value && supportsRoute(route) ? activeSandboxId.value : undefined),
                 (key) => store.follow(key),
                 { immediate: true },
             );
@@ -126,14 +129,12 @@ export const watchPerScope = <Frame>(route: string, open: (scope: SandboxScope, 
         return { store, effects, readers: 0 };
     };
     return (): ShallowRef<Frame | undefined> => {
-        const scope = useSandboxScope();
-        const held = followed.get(scope) ?? startFollowing(scope);
-        followed.set(scope, held);
+        const held = (followed ??= startFollowing());
         held.readers += 1;
         onScopeDispose(() => {
             held.readers -= 1;
-            if (held.readers === 0 && followed.get(scope) === held) {
-                followed.delete(scope);
+            if (held.readers === 0 && followed === held) {
+                followed = undefined;
                 held.effects.stop();
                 held.store.follow(undefined);
             }

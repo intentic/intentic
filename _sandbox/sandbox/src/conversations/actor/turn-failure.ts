@@ -5,7 +5,7 @@ import type { Ending, FailedEnding, PersistedAgent, PriorEnding } from "../regis
 import type { ConversationEffect, ConversationEvent, Decision } from "./conversation-decide.js";
 import { returned, waitingOf } from "./conversation-queue.js";
 import type { ConversationState } from "./conversation-state.js";
-import { BROADCAST, withQueue } from "./decision-parts.js";
+import { BROADCAST, withQueue } from "./decide/decision-parts.js";
 
 // What a failed turn's ending records on its conversation, read off the turn's error frame (conversation-decide.ts).
 
@@ -144,6 +144,9 @@ export const withdrawnEntry = (entry: PersistedAgent): PersistedAgent => {
     return { ...entry, ending: over.kind === "limited" ? { ...over, held: false } : over };
 };
 
+// A begun turn or a rewind has the card; one starting or unwinding leaves it to the ending.
+const held = ({ phase }: ConversationState): boolean => phase.kind === "running" || phase.kind === "rewinding";
+
 // How the conversation's events move such a refusal: the words coming back mark it (turn-admission.ts handBack), and a
 // change that leaves none of them waiting withdraws it.
 
@@ -155,7 +158,7 @@ export const withdrawnEntry = (entry: PersistedAgent): PersistedAgent => {
 export const onReturned = (state: ConversationState, items: Extract<ConversationEvent, { kind: "queue-returned" }>["items"]): Decision<undefined> => {
     const back = withQueue(state, returned(state.queue, items), undefined);
     const over = state.turn.endingBefore;
-    if (over === undefined || state.phase.kind !== "idle") {
+    if (over === undefined || held(state)) {
         return back;
     }
     // The entry first, so the persist that writes the queue carries both.
@@ -178,7 +181,7 @@ export const withdrawRefusal = <R>(before: ConversationState, decision: Decision
     if (
         entry?.ending.kind !== "failed" ||
         entry.ending.over === undefined ||
-        state.phase.kind !== "idle" ||
+        held(state) ||
         state.resume.held !== undefined ||
         waitingOf(before.queue).length === 0 ||
         waitingOf(state.queue).length > 0

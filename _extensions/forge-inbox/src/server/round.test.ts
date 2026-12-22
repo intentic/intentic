@@ -1,8 +1,7 @@
 import { anAlert, anIssue, aPull, NOW } from "../item.testing.js";
 import type { ForgeRepo } from "./daemon.js";
-import { keptRead } from "./round.js";
+import { keptRead, transitionsOf } from "./round.js";
 import { freshState, type State } from "./state.js";
-import { transitionsOf } from "./wake.js";
 
 /* What one repository's read makes of the kept state: what it lists, what is new for the listener, and what a person
    closed from here a moment ago. */

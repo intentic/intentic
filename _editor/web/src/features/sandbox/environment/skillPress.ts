@@ -14,30 +14,30 @@ export interface SkillPressSeams {
     readonly settings: ComputedRef<SandboxSettings | undefined>;
     /** One of the owner's own: its own call, since the settings list has no say over the owner's files. */
     readonly switchOwn: (input: SkillSwitch) => Promise<void>;
-    /** A baked tool: the whole settings object, which the route replaces entirely. */
-    readonly saveSettings: (settings: SandboxSettings) => Promise<void>;
+    /** A baked tool: the settings' own list of them. */
+    readonly saveSkills: (skills: string[]) => Promise<void>;
     /** The client the skills list lives on. */
     readonly client: QueryClient;
 }
 
-// One press. `settings` is the whole object a baked tool's press writes; one of the owner's own carries none.
+// One press. `named` is the list a baked tool's press writes; one of the owner's own carries none.
 interface SkillPress {
     readonly skill: SkillSummary;
     readonly on: boolean;
-    readonly settings?: SandboxSettings;
+    readonly named?: string[];
 }
 
-export const useSkillPress = ({ settings, switchOwn, saveSettings, client }: SkillPressSeams) => {
+export const useSkillPress = ({ settings, switchOwn, saveSkills, client }: SkillPressSeams) => {
     // A switch draws its row's `enabled`, so the row is what a press moves: at once, and back when the sandbox refuses
     // it. The switch keeps the place it was pressed to until that value changes, so a refusal left in the settings alone
     // would leave it claiming a skill the sandbox did not switch. Re-read once settled: the daemon's join decides.
     const press = useMutation(
         {
-            mutationFn: ({ skill, on, settings: next }: SkillPress) =>
+            mutationFn: ({ skill, on, named }: SkillPress) =>
                 optimisticUpdate(
                     rpcKey(`skills.list`),
                     (rows: SkillSummary[]) => rows.map((row) => (row.id === skill.id ? { ...row, enabled: on } : row)),
-                    () => (next === undefined ? switchOwn({ name: skill.name, on }) : saveSettings(next)),
+                    () => (named === undefined ? switchOwn({ name: skill.name, on }) : saveSkills(named)),
                     { undo: restoreRows((row: SkillSummary) => row.id, [skill.id]), settle: true, client },
                 ),
         },
@@ -56,7 +56,7 @@ export const useSkillPress = ({ settings, switchOwn, saveSettings, client }: Ski
             return;
         }
         const named = enabled ? [...new Set([...current.skills, skill.name])] : current.skills.filter((entry) => entry !== skill.name);
-        press.mutate({ skill, on: enabled, settings: { ...current, skills: named } });
+        press.mutate({ skill, on: enabled, named });
     };
 
     // The last press as the sandbox refused it, in its own words, for the view whose switch made it: the switch has

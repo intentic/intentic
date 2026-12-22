@@ -3,8 +3,8 @@ import type { BrowserMediaClientMessage, BrowserViewClientMessage } from "@inten
 // THE PERSON'S INPUT ON A LIVE BROWSER, WHICHEVER SOCKET CARRIES IT. The input layer (inputSink.ts, wheelSteps.ts,
 // touchGestures.ts) speaks browser-wire's media vocabulary, the one castd answers on /system/browser-media: pointer,
 // precise scroll, keys with an action, committed text, the clipboard, and letting go of everything. One small adapter
-// per socket turns that into what the socket takes: `mediaInput` passes it through, and `viewInput` folds it into
-// today's /system/browser-view messages, which the Node daemon replays over CDP and xdotool.
+// per socket turns that into what the socket takes: `mediaInput` passes it through, and `viewInput` folds it into the
+// messages an older daemon takes on /system/browser-view.
 
 export type InputMessage = Extract<BrowserMediaClientMessage, { type: `mouse` | `scroll` | `key` | `text` | `clipboard` | `releaseAll` }>;
 export type KeyMessage = Extract<InputMessage, { type: `key` }>;
@@ -46,7 +46,7 @@ export interface ViewInputOptions {
 }
 
 /**
- * The browser view socket, which has no scroll, no key action, no clipboard and no releaseAll of its own: a scroll is a
+ * compat(daemon<1.468.0): the browser view socket, which has no scroll, no key action, no clipboard and no releaseAll of its own: a scroll is a
  * wheel event with exact pixel deltas, a held modifier is a flag on what follows, pasted text is inserted (the chord
  * after it would paste the sandbox's own clipboard), and letting go releases the buttons this adapter saw pressed.
  */

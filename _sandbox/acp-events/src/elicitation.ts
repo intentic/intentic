@@ -17,6 +17,10 @@ import { z } from "zod";
 const HEADER = "Agent question";
 const YES = "Yes";
 const NO = "No";
+const YES_NO: AskQuestion["options"] = [
+    { label: YES, description: "" },
+    { label: NO, description: "" },
+];
 
 // The two answers that carry no content: the form cannot be asked or was answered with what its schema cannot take, and
 // the person put the card away (or the turn ended first).
@@ -116,10 +120,7 @@ const fieldOf = (key: string, property: Property, required: boolean): Field | un
                 ...base,
                 question: {
                     multiSelect: false,
-                    options: [
-                        { label: YES, description: "" },
-                        { label: NO, description: "" },
-                    ],
+                    options: YES_NO,
                 },
                 // An answer in the person's own words is neither.
                 read: (picks) => (picks[0] === YES ? true : picks[0] === NO ? false : undefined),
@@ -142,7 +143,15 @@ const fieldOf = (key: string, property: Property, required: boolean): Field | un
 // The card for one form, and how its reply becomes the agent's content; undefined when the card cannot ask it.
 export const elicitationForm = (
     request: CreateElicitationRequest,
-): { readonly questions: readonly AskQuestion[]; readonly answer: (reply: Extract<AgentReply, { kind: "question" }>) => CreateElicitationResponse } | undefined => {
+):
+    | {
+          readonly questions: readonly AskQuestion[];
+          // Nothing but a yes or a no is asked, so only a person may answer it: a form with no field to fill, or one of
+          // checkboxes alone, is how an agent asks to be allowed something.
+          readonly consent: boolean;
+          readonly answer: (reply: Extract<AgentReply, { kind: "question" }>) => CreateElicitationResponse;
+      }
+    | undefined => {
     if (request.mode !== "form" || !("requestedSchema" in request)) {
         return undefined;
     }
@@ -174,9 +183,10 @@ export const elicitationForm = (
     const questions: AskQuestion[] =
         asked.length > 0
             ? asked.map((entry) => entry.question)
-            : [{ question: request.message, header: HEADER, multiSelect: false, options: [{ label: YES, description: "" }, { label: NO, description: "" }] }];
+            : [{ question: request.message, header: HEADER, multiSelect: false, options: YES_NO }];
     return {
         questions,
+        consent: fields.every((field) => field.question.options === YES_NO),
         answer: (reply) => {
             if (reply.cancelled === true) {
                 return ELICITATION_CANCELLED;

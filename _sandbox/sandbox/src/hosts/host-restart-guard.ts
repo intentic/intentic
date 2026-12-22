@@ -2,14 +2,10 @@ import { mayReachSandbox, type OwnSandbox, SANDBOX_POWER_DOING, sandboxPowerComm
 import { ProgramArgumentsSchema, type ProgramReading } from "@intentic/sandbox-contract/policy/device-programs";
 import { z } from "zod";
 import type { Services } from "../composition.js";
-import { raiseRequest } from "../guard/card-offers.js";
-import type { LiveRun } from "../conversations/actor/conversation-holdings.js";
-import { type HeldAnswer, createHeldAsks } from "../guard/held-asks.js";
-import { wakeWords } from "../guard/held-cards.js";
+import { askPerson, type Question } from "../guard/ask-person.js";
 import { opt } from "../opt.js";
 import { excerptProgram } from "../safety/safety-log.js";
-import { conversationUnattended } from "../guard/turn-taint.js";
-import { deviceScopesOf, type HostGateRefusal } from "./host-command-guard.js";
+import { CALL_BUDGET_MS, deviceScopesOf, type HostGateRefusal, refusal } from "./host-command-guard.js";
 import { guardrailSourceWords } from "../guardrails/guardrail-gates.js";
 import type { HostGuardDeps } from "./host-guard-deps.js";
 
@@ -24,11 +20,6 @@ import type { HostGuardDeps } from "./host-guard-deps.js";
 // carry a program (restartInProgram). Matched by slug alone, so the same slug on another of the owner's devices is asked
 // about too, which is the safe way to be wrong. So is a reboot of an Intentic OS machine (os_update apply, os_rollback
 // apply, os_reboot, or `ic os reboot` typed), which names no sandbox and stops every one on it.
-
-// How long one call waits here before answering: under the minute an agent's MCP client gives a call before reporting
-// a timeout of its own. The card stays up until it is answered, and the same call again collects its answer
-// (guard/held-asks.ts).
-const CALL_BUDGET_MS = 45_000;
 
 // The one MCP message this gate reads: a tools/call naming a device tool, and of its arguments only the fields that say
 // which sandbox and which op. The rest is the machine's to validate. Every field is read loosely, a wrong type as absent:
@@ -125,15 +116,6 @@ export const restartInProgram = (reading: ProgramReading, own: OwnSandbox | unde
     return hit === undefined ? undefined : { tool: reading.tool, op: hit.op, doing: SANDBOX_POWER_DOING[hit.op], commandLine: reading.commandLine };
 };
 
-const refusal = (text: string): HostGateRefusal => ({ refusal: text });
-
-// Cards still open (or answered and not yet collected) by the call that raised them (guard/held-asks.ts).
-const heldAsks = createHeldAsks<HostGateRefusal | undefined>();
-
-const stillWaiting = (machine: string, call: RestartCall): string =>
-    `Still waiting for the owner: a card asks them to approve ${call.tool} ${call.op} on "${machine}", and nothing has run yet. ` +
-    `Their answer is kept for this exact call: make it again with the same arguments to wait for it. Do not restart the sandbox another way.`;
-
 // What the agent reads when the device's own "Manage sandboxes on this device" switch is off: the device refuses every one
 // of these however the owner answers, so no card is raised for a yes that cannot work.
 const switchedOff = (machine: string, call: RestartCall): string =>
@@ -142,7 +124,6 @@ const switchedOff = (machine: string, call: RestartCall): string =>
     `Do not look for another spelling that gets past it.`;
 
 interface RestartAsk {
-    readonly conversationId: string;
     readonly machine: string;
     readonly call: RestartCall;
     // What is in flight here besides the caller, by the name the board or the run shows it under.
@@ -165,48 +146,21 @@ const stoppingSaid = (ask: RestartAsk): string => {
     return `It restarts the sandbox on ${ask.machine}, which stops ${who} working in it now: ${ask.stopping.join(", ")}. ${after}`;
 };
 
-// `ended` settles the card at once: the turn's end (a yes given after it would restart the sandbox for nobody) or a stop
-// while the turn's close held for it.
-const askOwner = async (guards: HostGuardDeps, run: LiveRun, ended: AbortSignal, ask: RestartAsk): Promise<HeldAnswer<HostGateRefusal | undefined>> => {
-    const { doing } = ask.call;
-    const answered = await raiseRequest(
-        guards.cards,
-        { conversationId: ask.conversationId, push: (event) => run.push(event) },
-        {
+const questionOf = (ask: RestartAsk): Pick<Question, "explain" | "card"> => {
+    const { doing, commandLine, tool } = ask.call;
+    const said = stoppingSaid(ask);
+    return {
+        explain: said,
+        card: {
             kind: "permission",
-            onAbort: { kind: "permission", requestId: "", decision: "deny" },
-            raised: (requestId) => ({
-                kind: "permission",
-                requestId,
-                toolName: `${ask.machine}__${ask.call.tool}`,
-                title: `${doing} this sandbox now?`,
-                displayName: `${doing} this sandbox`,
-                description: stoppingSaid(ask),
-                // A restart spelled as a command shows the command, since the tool's name alone does not say which.
-                ...opt("program", ask.call.commandLine === undefined ? undefined : { text: excerptProgram(ask.call.commandLine), language: "bash" as const, truncated: false, spans: [] }),
-            }),
-            approves: (answer) => answer.decision !== "deny",
-            // Other conversations' turns stop with it, so nothing standing in this conversation answers it, not even its
-            // auto-approve mark.
-            alwaysAsks: true,
-            reachesOthers: true,
-            signal: ended,
+            toolName: `${ask.machine}__${tool}`,
+            title: `${doing} this sandbox now?`,
+            displayName: `${doing} this sandbox`,
+            description: said,
+            // A restart spelled as a command shows the command, since the tool's name alone does not say which.
+            ...opt("program", commandLine === undefined ? undefined : { text: excerptProgram(commandLine), language: "bash" as const, truncated: false, spans: [] }),
         },
-    );
-    if (answered.decision === "unanswered") {
-        return {
-            answer: refusal(`The turn ended before anyone answered, so the sandbox was not restarted.`),
-            outcome: { decision: "unanswered" },
-        };
-    }
-    if (answered.decision === "declined") {
-        const feedback = answered.reply.feedback?.trim();
-        return {
-            answer: refusal(feedback || `The owner declined: not now. Do not restart the sandbox another way.`),
-            outcome: { decision: "declined", ...opt("feedback", feedback === "" ? undefined : feedback) },
-        };
-    }
-    return { answer: undefined, outcome: { decision: "approved" } };
+    };
 };
 
 // A restart the guardrails let through: the next boot is asked to resume what it cuts, and the log says who it stops and
@@ -228,7 +182,8 @@ const resumeAfter = async (
 
 /**
  * Holds an agent's restart of this sandbox for the owner while anything else is in flight in it, as the owner's
- * guardrails say; undefined forwards the call to the device, whose own switch still decides.
+ * guardrails say; undefined forwards the call to the device, whose own switch still decides. Asked whoever started the
+ * turn: an unattended one's card waits for the owner like any other's (2026-12-21: this gate alone refused there).
  */
 export const judgeHostRestart = async (
     services: Pick<Services, "capabilities" | "guardrails" | "hosts" | "logger" | "sandboxSettings">,
@@ -236,56 +191,48 @@ export const judgeHostRestart = async (
     input: { readonly machine: string; readonly call: RestartCall; readonly conversationId: string | undefined },
     budgetMs: number = CALL_BUDGET_MS,
 ): Promise<HostGateRefusal | undefined> => {
-    const at = Date.now();
+    const arrivedAt = Date.now();
     const { conversationId, machine, call } = input;
-    const asked = (id: string) => ({
-        conversationId: id,
+    const asked = await askPerson(guards.asks, {
+        gate: "restart",
+        conversationId,
+        onlyNamed: true,
         key: `${machine}\u0000${call.tool}\u0000${call.op}\u0000${call.commandLine ?? ""}`,
-        waiting: () => refusal(stillWaiting(machine, call)),
-        budgetMs,
-        arrivedAt: at,
-    });
-    const open = conversationId === undefined ? undefined : heldAsks.reattach(asked(conversationId));
-    if (open !== undefined) {
-        return open;
-    }
-    const stopping = guards.working(conversationId);
-    if (stopping.length === 0) {
-        return undefined;
-    }
-    // What the device refuses without its "Manage sandboxes" switch, asked first for the reason the command gate asks about
-    // its destructive one: a card here could only end in a yes followed by the device refusing anyway.
-    if ((await deviceScopesOf(services, machine))?.sandboxes === "off") {
-        return refusal(switchedOff(machine, call));
-    }
-    // The owner's guardrail for `sandbox.restart` (docs/architecture/guardrails.md): allowed, it goes ahead with no card,
-    // and the turns it cuts run again after it, whatever autoResumeOnRestart says. The device's own switch, above, is the
-    // floor no answer reaches.
-    const rule = services.guardrails.rule("sandbox.restart");
-    if (rule.rule === "allow") {
-        await resumeAfter(services, guards, { machine, call, stopping, source: guardrailSourceWords(rule) });
-        return undefined;
-    }
-    const run = conversationId === undefined ? undefined : guards.turnRun(conversationId);
-    if (conversationId === undefined || run === undefined || run.done || conversationUnattended(conversationId)) {
-        return refusal(
-            `Held for the owner: this would restart the sandbox you run in, which stops ${stopping.length} other ` +
-                `${stopping.length === 1 ? "agent" : "agents"} working now (${stopping.join(", ")}), and there is nobody in this turn to ask.`,
-        );
-    }
-    const { autoResumeOnRestart } = await services.sandboxSettings.get();
-    // An answer nobody came back for is dropped with its turn: a later turn's same call is asked about afresh.
-    return heldAsks.ask(asked(conversationId), {
-        raise: (ended) => askOwner(guards, run, ended, { conversationId, machine, call, stopping, resumes: autoResumeOnRestart }),
-        told: wakeWords({
+        words: {
             doing: `${call.tool} ${call.op} of this sandbox on "${machine}"`,
             ...opt("call", call.commandLine),
             notYet: "Nothing has run yet",
             again: "Make the same call now, with the same arguments.",
             declinedSo: "the sandbox was not restarted",
-            refrain: "Do not restart the sandbox another way.",
-        }),
-        held: guards.held,
-        finished: run.waitUntilFinished(),
+            another: "restart the sandbox another way",
+        },
+        // Other conversations' turns stop with it, so nothing standing in this conversation answers it, not even its
+        // auto-approve mark.
+        standing: "none",
+        wait: { budgetMs, arrivedAt },
+        // The owner's guardrail for `sandbox.restart` (docs/architecture/guardrails.md).
+        rule: () => services.guardrails.rule("sandbox.restart"),
+        judge: async () => {
+            const stopping = guards.working(conversationId);
+            if (stopping.length === 0) {
+                return { run: true };
+            }
+            // What the device refuses without its "Manage sandboxes" switch, asked first for the reason the command gate asks
+            // about its destructive one: a card here could only end in a yes followed by the device refusing anyway.
+            if ((await deviceScopesOf(services, machine))?.sandboxes === "off") {
+                return { refuse: switchedOff(machine, call) };
+            }
+            const { autoResumeOnRestart } = await services.sandboxSettings.get();
+            return {
+                ...questionOf({ machine, call, stopping, resumes: autoResumeOnRestart }),
+                // Allowed, it goes ahead with no card, and the turns it cuts run again after it, whatever autoResumeOnRestart says.
+                decided: async (how) => {
+                    if (how === "allowed") {
+                        await resumeAfter(services, guards, { machine, call, stopping, source: guardrailSourceWords(services.guardrails.rule("sandbox.restart")) });
+                    }
+                },
+            };
+        },
     });
+    return asked.yes ? undefined : refusal(asked.text);
 };

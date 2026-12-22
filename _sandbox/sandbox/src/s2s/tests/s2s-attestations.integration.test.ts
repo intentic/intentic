@@ -154,7 +154,7 @@ test("a vouch that does not verify for its receiver is refused at the door, and 
     const request = await arrived(b, "attestation.request");
     expect(await b.http(OWNER_B, "POST", "/s2s/me/attestations", { message: request?.id })).toEqual({
         status: 404,
-        body: { error: `no attestation a contact sent is filed as message ${request?.id ?? ""}` },
+        body: expect.objectContaining({ message: `no attestation a contact sent is filed as message ${request?.id ?? ""}` }),
     });
     expect((await a.http(OWNER_A, "GET", "/s2s/me/attestations")).body).toEqual({ attestations: [] });
 });
@@ -165,16 +165,16 @@ test("refuses a vouch for longer than a year, for a contact not accepted, or for
     const { bToA } = await handshake(a, b);
     expect(await b.http(OWNER_B, "POST", "/s2s/attestations/issue", { contact: bToA, claims: {}, validUntil: Date.now() + 400 * DAY })).toEqual({
         status: 400,
-        body: { error: "a vouch is valid from now for at most a year: pick a later date within that" },
+        body: expect.objectContaining({ message: "a vouch is valid from now for at most a year: pick a later date within that" }),
     });
     expect(await b.http(OWNER_B, "POST", "/s2s/attestations/issue", { contact: bToA, claims: { Kind: "person" }, validUntil: Date.now() + DAY })).toMatchObject({ status: 400 });
     expect(await b.http(OWNER_B, "POST", "/s2s/attestations/issue", { contact: "c-nobody", claims: {}, validUntil: Date.now() + DAY })).toEqual({
         status: 404,
-        body: { error: "no sandbox contact c-nobody here: a person's own route carries no attestations" },
+        body: expect.objectContaining({ message: "no sandbox contact c-nobody here: a person's own route carries no attestations" }),
     });
     await b.http(OWNER_B, "POST", `/s2s/contacts/${bToA}/block`);
     expect(await b.http(OWNER_B, "POST", "/s2s/me/attestations/ask", { contact: bToA, claims: {} })).toEqual({
         status: 409,
-        body: { error: `${a.host} is blocked here: an attestation goes to an accepted contact` },
+        body: expect.objectContaining({ message: `${a.host} is blocked here: an attestation goes to an accepted contact` }),
     });
 });

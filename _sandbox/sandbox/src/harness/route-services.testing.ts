@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { portSlotsFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { unstubbed } from "@intentic/testing";
 import { type ProvidersFakeOverrides, providersSliceFake } from "../agent/providers/providers-slice.testing.js";
@@ -58,7 +57,7 @@ import { s2sSliceFake } from "../s2s/s2s-slice.testing.js";
 import { depsSliceFake } from "../workspace/deps/deps-slice.testing.js";
 import { workspaceSliceFake } from "../workspace/workspace-slice.testing.js";
 import { fakeHistory } from "./route-fakes.testing.js";
-import { memoryAccessProfiles, memoryAreasStore, memoryRolesStore, memorySshKeyStore } from "./route-stores.testing.js";
+import { memoryAccessProfiles, memoryAreasStore, memoryRolesStore, memorySettingsStore, memorySshKeyStore } from "./route-stores.testing.js";
 import type { SliceFakeContext } from "./slice-fake.testing.js";
 import { createAgentExecutionService } from "../workload/agent-execution.js";
 
@@ -236,12 +235,8 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         // Not a runner, as a sandbox is until runner mode names its parent: its own words start its own turns
         // (runners/ownership/wake.ts), and no turn mirrors a parent's.
         runnerParent: {},
-        // Schema's own defaults: parsing an empty object is exactly what an unwritten settings file reads as.
-        sandboxSettings: unstubbed("sandboxSettings", {
-            get: async () => SandboxSettingsSchema.parse({ nightHours: { daily: false } }),
-            set: async () => {},
-            ...sandboxSettings,
-        }),
+        // The schema's own defaults, which is what an unwritten settings file reads as.
+        sandboxSettings: { ...memorySettingsStore({ nightHours: { daily: false } }), ...sandboxSettings },
         // The owner's guardrails as Secure with nothing set: what every gate asked, and every turn was told, before they
         // existed, so a suite about something else runs as it always did. A suite about the posture passes its own.
         guardrails: guardrailsAt({ posture: "secure" }),

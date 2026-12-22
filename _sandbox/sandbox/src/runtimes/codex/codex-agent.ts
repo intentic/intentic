@@ -45,13 +45,14 @@ import { persistCodexImageArtifact } from "./codex-image-artifacts.js";
 import { aboutSubagent, codexSubagentFrames, codexSubagents, subagentSpend } from "./codex-subagent-frames.js";
 import { codexInstructions, PROJECT_DOC_CONFIG } from "./codex-instructions.js";
 import { sealedConfig } from "./turn/codex-sealed.js";
-import { answerCommand, answerFileChange, answerPermissions, codexPosture, type CodexPosture, type OwnerApprovals } from "./codex-approvals.js";
+import { answerCommand, answerFileChange, answerPermissions, codexPosture, type CodexPosture } from "./codex-approvals.js";
 import { codexAllowlistConfig, codexHooksConfig, type CodexHookSession, createCodexHookSession, HOOK_TRUST_WARNING, listKeepsImageGeneration } from "./codex-hooks.js";
 import { GATE_SERVER } from "../daemon-tools/policy-gate-server.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
 import { CODEX_FAST_TIER } from "./codex-model-list.js";
 import { CODEX_ADVISORY, CODEX_COMPACTION_NOTICE, CODEX_MODEL_RESUMED_ELSEWHERE, CODEX_RECONNECTING, isCodexModelInvalid, isCodexSafetyFlag } from "./codex-models.js";
-import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
+import { type Person, personOfTurn } from "../../agent/person/person.js";
+import { yielding } from "../decorators/vendor-ask.js";
 import { nightPickedNote } from "../../sessions/vocabulary/question-answers.js";
 import { containerKeyEnv } from "../../seams/sealed-env.js";
 
@@ -398,8 +399,8 @@ interface ImageArtifactContext {
 // answers approvals.
 interface CodexStreamContext {
     readonly cwd: string;
-    // Where a question card is parked, so the reply finds it.
-    readonly cards: Pick<ParkedCards, "create">;
+    // Who answers the run's question cards and per-tool cards: one person for every phase of it.
+    readonly person: Person;
     readonly imageArtifacts: ImageArtifactContext;
     // Where this turn's screenshots land; absent on a turn with no browser tools.
     readonly browserOutputDir?: string;
@@ -409,9 +410,8 @@ interface CodexStreamContext {
     readonly browser?: CodexBrowserContext;
     // One gate for the whole turn, so an "always" from planning still holds while executing.
     readonly gate?: CommandGuard;
-    // How this phase answers Codex's approval requests, and the run's per-tool cards they may raise.
+    // How this phase answers Codex's approval requests.
     readonly posture: CodexPosture;
-    readonly owner: OwnerApprovals;
     // The run's side of its per-thread hooks (codex-hooks.ts): what the gate answered each call. Absent where the turn
     // has no gate mounted (a bench run, a test), which leaves the approval channel judging as it always did.
     readonly hooks?: CodexHookSession;
@@ -427,9 +427,7 @@ interface CodexStreamContext {
     readonly hosted?: true;
 }
 
-// Same card, registry and dismissal the `ask` tool uses, so a question reads the same across runtimes. The stream parks
-// on the await (app-server is blocked on it too), and the resolved frame goes out before the answer, to freeze the card
-// in a replayed transcript.
+// Codex's own question for the person. The stream parks on the answer, since app-server is blocked on it too.
 async function* codexQuestionCard(
     request: Extract<CodexEvent, { type: "user_input.requested" }>,
     context: CodexStreamContext,
@@ -439,12 +437,7 @@ async function* codexQuestionCard(
         request.respond(Object.fromEntries(request.questions.map((question) => [question.id, [SECRET_REFUSED]])));
         return;
     }
-    const questions = asked.map(askQuestion);
-    // Codex's own clarifying question, so night hours may answer it while the owner sleeps (agent/night).
-    const { id, wait } = context.cards.create("question", { kind: "question", requestId: "", cancelled: true }, context.conversationId, { night: { questions } });
-    yield { kind: "question", requestId: id, questions };
-    const { reply, resolved } = await wait(context.signal);
-    yield resolved;
+    const reply = yield* yielding((push) => context.person.ask({ questions: asked.map(askQuestion) }, { push }));
     request.respond(codexAnswers(request.questions, reply));
 }
 
@@ -758,11 +751,11 @@ async function* approvalFrames(
 ): AsyncGenerator<AgentEvent> {
     const records = context.hooks?.record;
     if (event.type === "command_approval.requested") {
-        yield* answerCommand(event, context.posture, context.gate, context.owner, records);
+        yield* answerCommand(event, context.posture, context.gate, context.person, records);
     } else if (event.type === "file_change_approval.requested") {
-        yield* answerFileChange(event, context.posture, state.patches.get(event.item_id), context.owner, records);
+        yield* answerFileChange(event, context.posture, state.patches.get(event.item_id), context.person, records);
     } else {
-        yield* answerPermissions(event, context.posture, context.owner);
+        yield* answerPermissions(event, context.posture, context.person);
     }
 }
 
@@ -1215,22 +1208,13 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
             yield { kind: "done" };
             return;
         }
-        // The run's per-tool cards: one set of "don't ask again" answers for every phase of it.
-        const owner: OwnerApprovals = {
-            cards: request.hooks.cards,
-            ...opt("conversationId", request.spec.conversationId),
-            signal: request.signal,
-            ...opt("restoredGrant", request.hooks.restoredGrant),
-            always: new Set(),
-        };
         const context: Omit<CodexStreamContext, "holdMessages" | "browser" | "posture"> = {
             cwd: request.spec.cwd,
-            cards: request.hooks.cards,
+            person: personOfTurn(request),
             imageArtifacts,
             ...opt("browserOutputDir", request.tools.browserOutputDir),
             signal: request.signal,
             gate,
-            owner,
             taint,
             ...opt("hooks", runGate?.session),
             ...opt("halt", runGate?.halt),

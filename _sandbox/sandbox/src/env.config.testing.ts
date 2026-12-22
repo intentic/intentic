@@ -4,7 +4,8 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { repoRoot } from "@intentic/constants/node";
 import type { Config } from "./env.config.js";
 
-// Real first-party _extensions tree, so a capability fixture resolves against what the daemon ships.
+// Real first-party _extensions tree, so a capability fixture resolves against the manifests a sandbox reads. It holds the
+// registry's extensions beside the image's (_extensions/delivery.json).
 const EXTENSIONS_DIR = join(repoRoot(import.meta.url), "_extensions");
 
 // historyRoot alone is diverted from its default, to a temp dir, so writes stay off the real workspace.

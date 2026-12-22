@@ -15,7 +15,7 @@ import { type WindowGpu, windowGpu } from "./rendering/window-gpu.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { untilReady, watchEntry } from "../events/until-ready.js";
 import { ensureWindowSound } from "../media/cast-audio.js";
-import { castdAvailable, castdDir } from "../media/castd.js";
+import { castdDir } from "../media/castd.js";
 import { parseJsonWith } from "@intentic/base/json";
 import { readTextIfExists } from "@intentic/base/fs";
 
@@ -46,7 +46,7 @@ export interface OwnerBrowserOptions {
     readonly fingerprint: BrowserFingerprint;
     // socks5://127.0.0.1:<port> of a bound exit; absent leaves by the sandbox's own address.
     readonly proxy?: string | undefined;
-    // Window placement on the display (chromiumWindowArgs).
+    // The window's own flags (display.ts CHROMIUM_WINDOW_ARGS).
     readonly windowArgs: readonly string[];
     // Unpacked extensions the window loads: the person's own window's tab helper (tab-helper.ts). Not seen by pages: an
     // extension with no content script and no web-accessible resource has nothing a site can probe for.
@@ -276,9 +276,8 @@ export const launchOwnerBrowser = async (playwright: typeof import("playwright")
         TZ: options.fingerprint.timezoneId,
         LANGUAGE: localeEnv(options.fingerprint.locale),
     };
-    // Its sound into a sink of its own, which the display's castd sends to whoever watches (cast-audio.ts). Only where
-    // castd serves the window: without it nothing would hear the sink, and the window stays as it was.
-    const sound = castdAvailable() ? await ensureWindowSound(options.display, castdDir()) : undefined;
+    // Its sound into a sink of its own, which the display's castd sends to whoever watches (cast-audio.ts).
+    const sound = await ensureWindowSound(options.display, castdDir());
     if (sound !== undefined) {
         env["PULSE_SERVER"] = sound.server;
         env["PULSE_SINK"] = sound.sink;

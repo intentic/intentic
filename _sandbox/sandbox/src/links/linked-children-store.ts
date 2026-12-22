@@ -3,7 +3,7 @@ import { z } from "zod";
 import { opt } from "../opt.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
-import { REPORT_KEPT } from "./inbound-links.js";
+import { REPORT_KEPT } from "./task-book.js";
 
 // The asking side's file of tasks handed to linked sandboxes (linked-children.ts): which far conversations this sandbox's
 // agents are still waiting on, and how the settled ones ended.
@@ -23,12 +23,11 @@ const StoredChildSchema = z.object({
     url: z.string().optional(),
     sandbox: z.string(),
     sandboxId: z.string().optional(),
-    // Handed over as the person the parent acts for, on the `/account/task` doors, rather than over a link card
-    // (linked-destinations.ts, 2026-11-24): `link` is then `route:<sandboxId>`, and every later call asks the platform for
-    // a pass naming `person` and carries their pairing secret.
-    // Since 2026-11-27 also handed to a contact (`contact`, its id here) as a `task.request` message, its status pushed
-    // back as `task.update` messages rather than followed: `link` is then `contact:<id>`, and `remote` is unknown until
-    // the first update names the conversation the far side opened.
+    // Handed to a contact (`contact`, its id here) as a `task.request` message rather than over a link card, its status
+    // pushed back as `task.update` messages rather than followed: `link` is then `contact:<id>`, and `remote` is unknown
+    // until the first update names the conversation the far side opened. `person` is whose contact it is, when it is one
+    // person's. `via: "person"` is a record from before 2026-12-21, handed over on the `/account/task` doors a daemon from
+    // before contacts still serves: nothing writes one now, and one still unsettled ends as failed (linked-destinations.ts).
     via: z.enum(["person", "contact"]).optional(),
     person: z.string().optional(),
     contact: z.string().optional(),
@@ -70,7 +69,7 @@ export const linkedChildrenDocument = defineDocument({
 });
 
 // What the asking side knows of one task between status reads, in memory beside its stored record: the last status, the
-// report it settled on, and the follower's handle (a link's or a person route's; a contact's status is pushed instead).
+// report it settled on, and the follower's handle (a link's; a contact's status is pushed instead).
 export interface Live {
     stored: AskedChild;
     last: LinkTaskStatus | undefined;

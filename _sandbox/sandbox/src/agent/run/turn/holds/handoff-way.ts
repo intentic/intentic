@@ -86,11 +86,10 @@ export const handoffWayOf = (input: RoutedTurn, held: HeldTurn | undefined): Han
 
 /**
  * Supersedes every pending resume of the turn's conversation, as the turn begins: the hold it answers with is what the
- * turn goes on from (a fresh session gets what the dead turn's ledgers measured). Nothing for a turn with no conversation.
+ * turn goes on from (a fresh session gets what the dead turn's ledgers measured).
  */
 export const replaceHeld = (services: Pick<Services, "conversations">, input: RoutedTurn): Replaced => {
-    const held: HeldTurn | undefined =
-        input.conversationId === undefined ? undefined : services.conversations.send(input.conversationId, { kind: "resume-superseded" }).reply;
+    const held: HeldTurn | undefined = services.conversations.send(input.conversationId, { kind: "resume-superseded" }).reply;
     return { held, way: handoffWayOf(input, held) };
 };
 

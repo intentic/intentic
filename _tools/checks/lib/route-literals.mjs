@@ -1,7 +1,6 @@
 // The literals a file spells, and which of them name a sandbox contract route (contract-paths.mjs). Read without a
 // parser, since the checks run pre-install: comments skipped, a template's substitutions become HOLE, and a `/` after
 // an operand is division while anywhere else it opens a regex literal, whose quotes are not strings.
-import { allowedAt } from "./allow.mjs";
 
 // Stands for one `${…}` of a template literal: whatever it holds, it is one segment's worth.
 export const HOLE = "\u0000";
@@ -199,9 +198,19 @@ export const scan = (text) => {
     return scanner.found;
 };
 
-// The code of a file: a Vue component's script blocks, whose template attributes are markup rather than literals.
-export const codeOf = (path, text) =>
-    path.endsWith(".vue") ? [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/gi)].map((match) => match[1]).join("\n") : text;
+// The code of a file: a Vue component's script blocks on their own lines, whose template attributes are markup rather
+// than literals.
+export const codeOf = (path, text) => {
+    if (!path.endsWith(".vue")) {
+        return text;
+    }
+    let code = "";
+    for (const { 1: script, index, 0: block } of text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/gi)) {
+        const from = index + block.indexOf(">") + 1;
+        code += text.slice(code.length, from).replace(/[^\n]/g, " ") + script;
+    }
+    return code;
+};
 
 /* Matching a literal to a route, segment by segment; the query is dropped. */
 
@@ -245,8 +254,7 @@ const literalsIn = (text, above = 0) =>
 
 /**
  * The contract routes `code` spells, each at its 1-based line: `routes` are the contract's paths, `appRoutes` the app's
- * own screens, a literal naming one of which is navigation unless its line hands it to a daemon call. A site that
- * carries `// allow(contract-paths): <reason>` is excused.
+ * own screens, a literal naming one of which is navigation unless its line hands it to a daemon call.
  */
 export const spelledRoutes = (code, { routes, appRoutes }) => {
     const contractRoute = (path) => {
@@ -261,7 +269,7 @@ export const spelledRoutes = (code, { routes, appRoutes }) => {
     return literalsIn(code).flatMap(({ value, line }) => {
         const path = spelledPath(value);
         const route = path === undefined ? undefined : contractRoute(path);
-        if (route === undefined || isNavigation(path, lines[line - 1] ?? "") || allowedAt(lines, line, "contract-paths")) {
+        if (route === undefined || isNavigation(path, lines[line - 1] ?? "")) {
             return [];
         }
         return [{ line, route }];

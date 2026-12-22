@@ -55,10 +55,9 @@ describe("a call a hook sees", () => {
         expect(hookToolRefusal(["Read", "Bash"], "ReadLints", undefined)).toContain("not on this turn's tool list");
     });
 
-    test("an MCP call is named as the Claude loop names it, the daemon's own tools by their own servers", () => {
+    test("an MCP call is named as the Claude loop names it, the daemon's own tools by the name they are given", () => {
         expect(mcpToolName("browser", "click")).toBe("mcp__browser__click");
-        expect(mcpToolName(CUSTOM_TOOLS_SERVER, "ask")).toBe("mcp__ui__ask");
-        expect(mcpToolName(CUSTOM_TOOLS_SERVER, "spawn")).toBe("mcp__subagents__spawn");
+        expect(mcpToolName(CUSTOM_TOOLS_SERVER, "mcp__ui__ask")).toBe("mcp__ui__ask");
         expect(mcpToolRefusal(["mcp__browser"], "browser", "click")).toBeUndefined();
         expect(mcpToolRefusal(["mcp__browser__snapshot"], "browser", "click")).toContain("not on this turn's tool list");
         expect(mcpToolRefusal(["mcp__browser"], "crm", "list")).toContain("not on this turn's tool list");
@@ -82,10 +81,10 @@ describe("what a list mounts", () => {
                 return "ran";
             },
         });
-        const listed = listedCustomTools({ ask: tool("ask"), spawn: tool("spawn") }, ["mcp__ui__ask"]);
-        expect(Object.keys(listed)).toEqual(["ask"]);
+        const listed = listedCustomTools({ mcp__ui__ask: tool("ask"), mcp__subagents__spawn: tool("spawn") }, ["mcp__ui__ask"]);
+        expect(Object.keys(listed)).toEqual(["mcp__ui__ask"]);
         // SAFETY: the stand-in tools read nothing of the call's context.
-        expect(await listed["ask"]?.execute({}, undefined as never)).toBe("ran");
+        expect(await listed["mcp__ui__ask"]?.execute({}, undefined as never)).toBe("ran");
         expect(ran).toEqual(["ask"]);
     });
 });

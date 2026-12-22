@@ -7,7 +7,7 @@ import { checkResult, type ResultSchema, type ResultValue, turnResult } from "./
 import { seatLine } from "./child-admission.js";
 import { CHILD_RERUN_HORIZON_HOURS } from "./starting/limits.js";
 import type { ChildRecord } from "./children.js";
-import { type SpawnedChild, spawnedChildren, specOnFile } from "./spawned-children.js";
+import { type SpawnedChild, spawnedChildren, specOnFile, type StartHold } from "./spawned-children.js";
 import { markSubagentEndingReported, settleSpawnedChild, type SubagentRecord } from "./subagents.js";
 
 // A spawned child's record as everything beside the child engine reads it (children.ts drives it): where it is held, how
@@ -19,6 +19,30 @@ type Actors = Pick<ConversationActors, "holdings">;
 
 // A spawned child's record, held by its parent and filed about the child, so either one's dispose takes it.
 export const CHILDREN: Holding<ChildRecord> = { name: "children" };
+
+/** Who spawned a child and supervises it, the only conversation that may reach it: the one its record is held by. */
+export const parentOf = (actors: Actors, childId: string): string | undefined => actors.holdings(CHILDREN).holder(childId);
+
+/** A child's record, where this conversation is its parent. */
+export const childOf = (actors: Actors, parent: string, childId: string): ChildRecord | undefined =>
+    parentOf(actors, childId) === parent ? actors.holdings(CHILDREN).get(childId) : undefined;
+
+/** A parent's children with their ids, in the order each was first held. */
+export const childrenOf = (actors: Actors, parent: string): readonly (readonly [string, ChildRecord])[] =>
+    actors
+        .holdings(CHILDREN)
+        .entries()
+        .filter(([childId]) => parentOf(actors, childId) === parent);
+
+/**
+ * Whether a waiting start was called off: cancelled, or its record gone with a parent disposed while it waited, which
+ * starting it would bring back.
+ */
+export const calledOff = (actors: Actors, childId: string): boolean => {
+    const kid = actors.holdings(CHILDREN).get(childId);
+    return kid === undefined || kid.turn?.cancelled === true;
+};
+
 // A parent's child turns, live and lifetime, held by the parent under its own id.
 export const SEATS: Holding<{ readonly live: number; readonly total: number }> = { name: "child seats" };
 // The run a person started in a spawned child's own chat, held by the child under its own id. A parent leaving stops the
@@ -106,8 +130,8 @@ export const FAR_RERUN_MS = 90 * 60_000;
  * sandbox's horizon, or, for a child spawned with fallbacks, the 90 minutes after which it moves to them rather than wait.
  * Undefined for a conversation nobody spawned.
  */
-export const childRerunHorizonMs = (actors: Actors, conversationId: string | undefined): number | undefined => {
-    const kid = conversationId === undefined ? undefined : actors.holdings(CHILDREN).get(conversationId);
+export const childRerunHorizonMs = (actors: Actors, conversationId: string): number | undefined => {
+    const kid = actors.holdings(CHILDREN).get(conversationId);
     if (kid === undefined) {
         return undefined;
     }
@@ -139,27 +163,32 @@ const endingOf = (row: SubagentRecordLike | undefined): SpawnedChild["ending"] =
 };
 
 // The roster row fields a child's file carries.
-type SubagentRecordLike = Pick<SubagentRecord, "status" | "summary" | "error" | "verification" | "endedAt" | "activityAt">;
+type SubagentRecordLike = Pick<SubagentRecord, "status" | "summary" | "error" | "wall" | "verification" | "endedAt" | "activityAt">;
 
-// A child as its file states it: its record, and how its roster row last ended.
 let startOrder = Date.now() * 1_000;
 
-const childOnFile = (kid: ChildRecord, row: SubagentRecordLike | undefined, now: number): SpawnedChild => {
-    const state = kid.startHold !== undefined ? "held" : kid.paused !== undefined ? "paused" : kid.running ? "running" : "settled";
+/** A start filed as waiting, after every start filed before it. */
+export const newStartHold = (kind: StartHold["kind"], after: readonly string[] | undefined): StartHold => ({
+    kind,
+    order: ++startOrder,
+    ...opt("after", after === undefined ? undefined : [...after]),
+});
+
+// A child as its file states it: its record, and how its roster row last ended or what it is paused on.
+const childOnFile = (parent: string, kid: ChildRecord, row: SubagentRecordLike | undefined, now: number): SpawnedChild => {
+    const state = kid.startHold !== undefined ? "held" : kid.turn !== undefined ? "running" : row?.status === "paused" ? "paused" : "settled";
     const entry: SpawnedChild = {
-        parent: kid.parent,
+        parent,
         spec: specOnFile(kid.spec),
         depth: kid.depth,
-        cwd: kid.cwd,
+        cwd: "",
+        opened: kid.opened,
         startedAt: kid.startedAt,
         state,
         turns: kid.turns,
         briefRead: kid.briefRead === true,
         at: now,
     };
-    if (kid.sessionId !== undefined) {
-        entry.sessionId = kid.sessionId;
-    }
     if (kid.startHold !== undefined) {
         entry.startHold = kid.startHold;
     }
@@ -167,8 +196,8 @@ const childOnFile = (kid: ChildRecord, row: SubagentRecordLike | undefined, now:
     if (ending !== undefined) {
         entry.ending = ending;
     }
-    if (kid.paused !== undefined) {
-        entry.pausedOn = kid.paused.failure;
+    if (state === "paused" && row?.wall !== undefined) {
+        entry.pausedOn = row.wall;
     }
     if (kid.report !== undefined && kid.report !== "") {
         entry.report = kid.report;
@@ -180,21 +209,19 @@ const childOnFile = (kid: ChildRecord, row: SubagentRecordLike | undefined, now:
 };
 
 /** Binds the history writer without changing a restored record before its turn has been adopted. */
-export const bindChildFile = (services: KeepDeps, childId: string, kid: ChildRecord): void => {
-    kid.persist = () => ledgerOf(services).write(childId, childOnFile(kid, services.conversations.holdings(ROSTER).get(childId), Date.now()));
+export const bindChildFile = (services: KeepDeps, childId: string, parent: string, kid: ChildRecord): void => {
+    startOrder = Math.max(startOrder, kid.startHold?.order ?? 0);
+    kid.persist = () => ledgerOf(services).write(childId, childOnFile(parent, kid, services.conversations.holdings(ROSTER).get(childId), Date.now()));
 };
 
 /** Writes a child down as it stands now: what the next boot restores it from. Never throws, never waits. */
 export const keepChild = (services: KeepDeps, childId: string): void => {
     const kid = services.conversations.holdings(CHILDREN).get(childId);
-    if (kid === undefined) {
+    const parent = parentOf(services.conversations, childId);
+    if (kid === undefined || parent === undefined) {
         return;
     }
-    if (kid.held === "seat" || kid.held === "lane" || kid.held === "start" || kid.held === "after") {
-        kid.startHold ??= { kind: kid.held, order: ++startOrder, ...opt("after", kid.after === undefined ? undefined : [...kid.after]) };
-        startOrder = Math.max(startOrder, kid.startHold.order);
-    }
-    bindChildFile(services, childId, kid);
+    bindChildFile(services, childId, parent, kid);
     kid.persist?.();
 };
 
@@ -264,8 +291,7 @@ export const childResultOf = (actors: Actors, childId: string): ChildRecord["res
 export const closeUnstarted = (actors: Pick<ConversationActors, "holdings">, id: string): void => {
     const kid = actors.holdings(CHILDREN).get(id);
     if (kid !== undefined) {
-        kid.running = false;
-        kid.held = undefined;
+        kid.turn = undefined;
         kid.startHold = undefined;
         kid.persist?.();
         actors.holdings(CHILDREN).drop(id);

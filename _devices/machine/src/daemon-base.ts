@@ -100,8 +100,9 @@ export const resolveDaemonBase = async (sandboxUrl: string, token: string | unde
 export interface WarmingAsk {
     // What the retry notes say is being done, e.g. "connecting".
     readonly doing: string;
-    // Thrown on a 401: an expired pairing token is definitive, and retrying it only delays the fresh one.
-    readonly expired: string;
+    // Thrown on a 401: an expired pairing token is definitive, and retrying it only delays the fresh one. Absent, the 401 is
+    // the caller's, which has another door to try the pairing at.
+    readonly expired?: string;
     // Where each retry is narrated: the command's renderer, so it lands above its live line rather than across it.
     readonly say?: Log | undefined;
     readonly attempts?: number | undefined;
@@ -135,7 +136,7 @@ export const postWhileWarming = async (sandboxUrl: string, path: string, init: R
     if (outcome.kind === "unreachable") {
         throw outcome.error;
     }
-    if (outcome.response.status === 401) {
+    if (outcome.response.status === 401 && expired !== undefined) {
         throw new Error(expired);
     }
     return outcome.response;

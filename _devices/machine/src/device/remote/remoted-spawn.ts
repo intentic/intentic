@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, openSync, renameSync, statSync } from "node:fs";
 import { readTextIfExists } from "@intentic/base/fs";
-import { lineSplitter } from "../tools/sandboxes.js";
+import { lineSplitter } from "../tools/ic-run.js";
 import type { DetachRemoted, RemotedExit, SpawnRemoted } from "./remoted.js";
 
 /* HOW intentic-remoted IS STARTED (remoted.ts decides which): as this agent's child, ending with it, or detached, to

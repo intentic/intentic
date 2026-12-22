@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { tagFindings } from "./lib/compat-tags.mjs";
 import { peerFloors, isRelease } from "./lib/peer-floors.mjs";
 import { cannotMeasure, finish } from "./lib/report.mjs";
-import { root, subjectFiles } from "./lib/repo.mjs";
+import { root, trackedFiles } from "./lib/repo.mjs";
 import { describeRetiredForm, frozenFormsBelowStateFloor } from "./lib/state-floor.mjs";
 
 const FLOOR_FILE = "_sandbox/sandbox/src/store/evolution/state-floor.ts";
@@ -42,7 +42,7 @@ const retiredForms = frozenFormsBelowStateFloor(records, floor).map(describeReti
 const stateFloors = new Map(floors);
 stateFloors.set("state", floor);
 const retiredBranches = [];
-for (const path of subjectFiles(...SOURCES).filter((candidate) => !OWN.has(candidate))) {
+for (const path of trackedFiles(...SOURCES).filter((candidate) => !OWN.has(candidate))) {
     const text = readFileSync(join(root, path), "utf8");
     if (!text.includes("compat(state<")) {
         continue;

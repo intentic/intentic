@@ -21,6 +21,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use intentic_ic_client::engine::{hold_kind, mode, HoldKind, Mode};
 use serde::Serialize;
 use tauri::menu::{CheckMenuItem, MenuItem};
 use tauri::{AppHandle, Emitter, Manager, Wry};
@@ -163,7 +164,7 @@ fn run(app: AppHandle) {
     loop {
         std::thread::sleep(EVERY);
         let ours = ours();
-        let held = ours && scripts::engine_held();
+        let held = ours && hold_kind().is_some();
         let moving = ours && scripts::engine_move_running();
         let setting_up = crate::onboarding::setup_running();
         let listening = ours && !held && !moving && scripts::our_engine_listening();
@@ -192,7 +193,7 @@ fn run(app: AppHandle) {
         }
         if std::mem::take(&mut seen_up) {
             let vm_down = !distro_running(&scripts::engine_distro());
-            match stopped_under_us(scripts::engine_mode().as_deref(), vm_down, told_restart) {
+            match stopped_under_us(mode().map(Mode::id), vm_down, told_restart) {
                 UnderUs::LeaveStopped => {
                     if let Err(problem) = crate::engine::stop_until_app_opens() {
                         eprintln!(
@@ -261,7 +262,7 @@ fn show_at_sign_in() {
     if cfg!(debug_assertions) || std::env::var("IC_ENGINE_AUTOSTART").as_deref() == Ok("0") {
         return;
     }
-    if scripts::engine_mode().as_deref() == Some("always") && !crate::autostart::starts_at_login() {
+    if mode().map(Mode::id) == Some("always") && !crate::autostart::starts_at_login() {
         if let Err(problem) = crate::autostart::set_start_at_login(true) {
             eprintln!("intentic: the app could not be put at sign-in beside its engine: {problem}");
         }
@@ -367,15 +368,15 @@ pub struct TrayEngine {
 /// the engine answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TrayReading {
-    mode: String,
+    mode: &'static str,
     hold: Option<&'static str>,
     listening: bool,
 }
 
 fn tray_reading() -> TrayReading {
-    let hold = scripts::engine_hold_kind();
+    let hold = hold_kind().map(HoldKind::id);
     TrayReading {
-        mode: scripts::engine_mode().unwrap_or_else(|| "always".to_string()),
+        mode: mode().map(Mode::id).unwrap_or("always"),
         hold,
         listening: hold.is_none() && scripts::our_engine_listening(),
     }
@@ -383,7 +384,7 @@ fn tray_reading() -> TrayReading {
 
 /// Pure: the status row's words and the toggle row's.
 fn tray_words(reading: &TrayReading) -> (&'static str, &'static str) {
-    let status = match (reading.listening, reading.hold, reading.mode.as_str()) {
+    let status = match (reading.listening, reading.hold, reading.mode) {
         (true, _, _) => "Sandboxes running",
         (false, Some("off"), _) | (false, None, "off") => "Intentic is off on this computer",
         (false, Some(_), _) => "Sandboxes stopped",
@@ -468,7 +469,7 @@ pub fn before_exit() {
         return;
     }
     let stop = stops_at_exit(
-        scripts::engine_mode().as_deref(),
+        mode().map(Mode::id),
         QUIT_STOPS.load(Ordering::SeqCst),
         RESTARTING.load(Ordering::SeqCst),
     );
@@ -577,11 +578,12 @@ mod tests {
 
     #[test]
     fn the_tray_says_what_runs_and_offers_the_other_way() {
-        let reading = |mode: &str, hold: Option<&'static str>, listening: bool| TrayReading {
-            mode: mode.to_string(),
-            hold,
-            listening,
-        };
+        let reading =
+            |mode: &'static str, hold: Option<&'static str>, listening: bool| TrayReading {
+                mode,
+                hold,
+                listening,
+            };
         assert_eq!(
             tray_words(&reading("always", None, true)),
             ("Sandboxes running", "Stop sandboxes and engine")

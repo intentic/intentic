@@ -1,8 +1,6 @@
 // Workspace dependency graph from every package.json's `workspace:` specifiers, answering which packages a set of
-// changed paths reaches (affected.mjs, for CI's commit range; licences.mjs and shared-boundary.mjs read the graph itself);
-// reads manifests directly since turbo may not be installed.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// changed paths reaches (affected.mjs, for CI's commit range; licences.mjs and the rules that judge a package's imports
+// read the graph itself); reads manifests directly since turbo may not be installed.
 
 // Dev and peer edges count too: a devDependency can compile another package's source into its own bundle.
 const WORKSPACE_DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
@@ -20,7 +18,7 @@ const assetOnly = (pkg) => {
 };
 
 // Root files with no owning package; a change to any of them invalidates every package in the graph.
-export const GLOBAL = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml", "turbo.json", "package.json", "tsconfig.libs.json"]);
+const GLOBAL = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml", "turbo.json", "package.json", "tsconfig.libs.json"]);
 
 const workspaceDeps = (pkg) => {
     const deps = new Set();
@@ -59,7 +57,6 @@ export const workspaceGlobsOf = (text) => {
     }
     return globs;
 };
-const workspaceGlobs = (root) => workspaceGlobsOf(readFileSync(join(root, WORKSPACE_FILE), "utf8"));
 
 // `*` spans one path segment, `**` any number: the subset the workspace file uses.
 const globMatcher = (glob) =>
@@ -73,8 +70,8 @@ const globMatcher = (glob) =>
 // A repository holds manifests pnpm never links: a seed template, a test fixture, a store shell held out by a negated
 // glob. Recording one as a package makes a file inside it seed a name turbo has never heard of, which fails the whole
 // run; it belongs to the member that contains it instead.
-const memberTest = (root) => {
-    const rules = workspaceGlobs(root).map((glob) => ({ include: !glob.startsWith("!"), match: globMatcher(glob.replace(/^!/, "")) }));
+const memberTest = (globs) => {
+    const rules = globs.map((glob) => ({ include: !glob.startsWith("!"), match: globMatcher(glob.replace(/^!/, "")) }));
     return (dir) => rules.reduce((member, rule) => (rule.match.test(dir) ? rule.include : member), false);
 };
 
@@ -87,29 +84,27 @@ export const unnamedPackages = (globs, dirs) => {
     return dirs.filter((dir) => !named.some((match) => match.test(dir)));
 };
 
-// Every workspace member's package.json, and the `workspace:` edges between them.
-export const readWorkspaceGraph = (root) => {
-    const isMember = memberTest(root);
+const MANIFEST = "/package.json";
+// How many directories below the root a member may sit.
+const MAX_DEPTH = 5;
+
+/** Every workspace member's package.json in `tree` (tree.mjs), and the `workspace:` edges between them. */
+export const readWorkspaceGraph = (tree) => {
+    const isMember = memberTest(workspaceGlobsOf(tree.read(WORKSPACE_FILE) ?? ""));
+    const manifests = tree.paths().filter((path) => {
+        const dir = path.endsWith(MANIFEST) ? path.slice(0, -MANIFEST.length) : undefined;
+        const parts = dir?.split("/") ?? [];
+        return dir !== undefined && parts.length <= MAX_DEPTH && !parts.some((part) => part.startsWith(".")) && isMember(dir);
+    });
+    tree.load(manifests);
     const packages = new Map(); // name -> { name, dir, deps: Set<string>, assetOnly: boolean }
     const byDir = []; // [dir, name], longest dir first
-    (function walk(dir, depth) {
-        if (depth > 4) {
-            return;
-        }
-        for (const entry of readdirSync(join(root, dir || "."), { withFileTypes: true })) {
-            if (!entry.isDirectory() || entry.name === "node_modules" || entry.name.startsWith(".")) {
-                continue;
-            }
-            const child = dir ? `${dir}/${entry.name}` : entry.name;
-            const manifest = join(root, child, "package.json");
-            if (existsSync(manifest) && isMember(child)) {
-                const pkg = JSON.parse(readFileSync(manifest, "utf8"));
-                packages.set(pkg.name, { name: pkg.name, dir: child, deps: workspaceDeps(pkg), assetOnly: assetOnly(pkg) });
-                byDir.push([child, pkg.name]);
-            }
-            walk(child, depth + 1);
-        }
-    })("", 0);
+    for (const path of manifests) {
+        const dir = path.slice(0, -MANIFEST.length);
+        const pkg = JSON.parse(tree.read(path));
+        packages.set(pkg.name, { name: pkg.name, dir, deps: workspaceDeps(pkg), assetOnly: assetOnly(pkg) });
+        byDir.push([dir, pkg.name]);
+    }
     // An empty graph means the globs were not understood, which would otherwise read as "nothing changed" and test
     // nothing at all.
     if (packages.size === 0) {

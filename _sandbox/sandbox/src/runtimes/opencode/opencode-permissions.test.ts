@@ -7,6 +7,7 @@ import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import type { CommandGuard, CommandWhere } from "../../guard/command-guard.js";
 import { createTurnGate } from "../../guard/turn-gate.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
+import type { Approval } from "../../agent/person/person.js";
 import { answerPermission, type PermissionAsk, permissionAskOf, type SessionJudge } from "./opencode-permissions.js";
 
 // Who answers OpenCode 2's permission asks: a registered session's ask goes through the same rulebook pipeline every
@@ -283,7 +284,7 @@ test("a person's no goes back to OpenCode with their words", async () => {
     );
     await answering;
 
-    expect(replies).toEqual([{ sessionID: "ses_no", requestID: "per_8", decision: "reject", message: "Open a pull request instead." }]);
+    expect(replies).toEqual([{ sessionID: "ses_no", requestID: "per_8", decision: "reject", message: expect.stringContaining("Their note: Open a pull request instead.") }]);
     expect(holds).toEqual(["held", "released"]);
 });
 
@@ -344,7 +345,7 @@ test("the directory an ask runs in reaches the check", async () => {
 // A turn in `default` mode: what the rulebook let through quietly still goes to a person on a per-tool card, as the
 // Claude loop's default mode asks; what the rulebook already put in front of a person is not asked twice.
 describe("a default-mode turn", () => {
-    const approving = (verdict: { allow: true } | { allow: false; reason: string }) => {
+    const approving = (verdict: Approval) => {
         const approved: PermissionAsk[] = [];
         const approve = async (ask: PermissionAsk) => {
             approved.push(ask);
@@ -359,7 +360,7 @@ describe("a default-mode turn", () => {
         const { approved, approve } = approving({ allow: false, reason: "Not that file." });
 
         await answerPermission(client, { ...judge, approve }, askOf(asked({ id: "per_20", sessionID: "ses_d", action: "edit", resources: ["src/a.ts"] })));
-        await answerPermission(client, { ...judge, approve: approving({ allow: true }).approve }, askOf(shellAsked("per_21", "ses_d", "pnpm build")));
+        await answerPermission(client, { ...judge, approve: approving({ allow: true, always: false }).approve }, askOf(shellAsked("per_21", "ses_d", "pnpm build")));
 
         expect(approved.map((ask) => [ask.kind, ask.resources])).toEqual([["edit", ["src/a.ts"]]]);
         expect(replies).toEqual([

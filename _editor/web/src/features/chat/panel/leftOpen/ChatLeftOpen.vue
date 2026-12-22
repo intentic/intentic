@@ -16,7 +16,6 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import { focusComposer } from "../../../../models/conversations/tabs/useChat-tabs";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import ChatDockRow from "../dock/ChatDockRow.vue";
 import { type LeftOpenGroup, leftOpenLine } from "./leftOpenLine";
 import { useRolloutsOnLanded } from "./rolloutHome";
@@ -34,7 +33,6 @@ const t = useT();
 const { conversation, streaming, draft } = usePaneView();
 const { agentById, setAsideLeftOpen } = useAgents();
 const { reachable } = useSandbox();
-const scope = useSandboxScope();
 const rolloutsOnLanded = useRolloutsOnLanded();
 
 const agent = computed(() => agentById(conversation.value.conversationId));
@@ -74,7 +72,6 @@ const setAside = (items: readonly LeftOpenItem[]): void => {
             conversation.value.conversationId,
             held,
             items.map((item) => item.id),
-            scope.at(),
         );
     }
 };

@@ -15,7 +15,7 @@ flowchart LR
     gw -->|"POST /messages · /statuses · /media"| wa
 ```
 
-- It is not the whatsapp extension (the workspace's `extensions/whatsapp`, installed on purpose since 2026-12-14), and does not replace it. An agent (WhatsApp → `Settings` →
+- It is not the whatsapp extension ([whatsapp](../whatsapp), installed on purpose from the registry), and does not replace it. An agent (WhatsApp → `Settings` →
   `Agents` → `Add agent`) is official, lives on the owner's own number and cannot be banned, but WhatsApp lets it do
   one thing: talk with the account that created it, in a chat of its own. It cannot read other chats, see contacts,
   join groups or write to anyone else (a send to anyone but the creator is refused 403, #131005). The linked device

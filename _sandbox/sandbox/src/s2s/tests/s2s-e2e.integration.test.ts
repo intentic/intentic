@@ -459,8 +459,8 @@ test("an agent's send is held to the owner's action rules, and a turn sees only 
     expect(S2sContactsListSchema.parse((await a.http(undefined, "GET", "/s2s/contacts", undefined, turn)).body).contacts.map((row) => row.id)).toEqual([aToB]);
     // A shell naming no conversation is told so, not shown an empty list (an operated shell read "No contacts yet").
     const shell = { "x-intentic-agent": "agent-token" };
-    expect(await a.http(undefined, "GET", "/s2s/contacts", undefined, shell)).toEqual({ status: 403, body: { error: expect.stringContaining("names no conversation") } });
-    expect(await a.http(undefined, "GET", "/s2s/threads", undefined, shell)).toEqual({ status: 403, body: { error: expect.stringContaining("names no conversation") } });
+    expect(await a.http(undefined, "GET", "/s2s/contacts", undefined, shell)).toEqual({ status: 403, body: expect.objectContaining({ message: expect.stringContaining("names no conversation") }) });
+    expect(await a.http(undefined, "GET", "/s2s/threads", undefined, shell)).toEqual({ status: 403, body: expect.objectContaining({ message: expect.stringContaining("names no conversation") }) });
     // A caller with neither (the editor of a daemon whose auth is off) is listed nothing, its pages drawn without a refusal.
     expect(await a.http(undefined, "GET", "/s2s/contacts")).toEqual({ status: 200, body: { contacts: [] } });
     expect(await a.http(undefined, "GET", "/s2s/threads")).toEqual({ status: 200, body: { threads: [], requests: 0 } });
@@ -470,7 +470,7 @@ test("an agent's send is held to the owner's action rules, and a turn sees only 
         status: 200,
         body: {
             state: "refused",
-            reason: "messages message.send is refused by the owner's guardrails (by a stricter rule in the workspace's settings). Do not look for another way to send it.",
+            reason: "The owner's guardrails do not allow the messages message.send action, by a stricter rule in the workspace's settings, so nothing was sent. Do not send it another way.",
         },
     });
     // A person's own send is theirs, whatever the rules say of an agent's.

@@ -5,7 +5,7 @@ import { computed, type ComputedRef, onScopeDispose, ref, shallowRef, watch } fr
 import { desktopApp } from "../../app/environments/desktop";
 import { seenOnThisComputer } from "../../client/endpoint/onThisComputer";
 import { probeWhereItRuns } from "../../client/endpoint/useEndpoint";
-import { sandboxScopeOf } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxScopeOf } from "../../client/sandbox/scope/sandboxScopeOf";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import type { SortableLiftBox } from "../../components/sortable/sortableDrag";
 import { swallowClick } from "../../lib/swallowClick";

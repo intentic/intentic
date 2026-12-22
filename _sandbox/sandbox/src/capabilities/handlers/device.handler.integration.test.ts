@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
@@ -6,7 +6,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { type Capability, deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import { stubEnv } from "@intentic/testing/bun";
 import type { ExtensionHost } from "../extension-inventory/installed-extensions.js";
-import { enrolledFleet, enrollSyncKey } from "../../peers/desktop-sync.js";
+import { fileInstalls, grantFiles } from "../../hosts/enrollment/file-access.js";
 import { HOST_PEER } from "../../hosts/host-peer.js";
 import { createPeerHub, type PeerClient } from "../../peers/peer-hub.js";
 import { filePeerStore } from "../../peers/peer-store.js";
@@ -220,55 +220,21 @@ test("renaming a device carries every OS install to the new name, each keeping i
     }
 });
 
-// (2026-10-05) A device card's computers also sync with this sandbox through a key of their own, which removing the card
-// used to leave authorized under no card at all. The card's enrollments say which computers and environments it held;
-// their sync keys go with it, and nobody else's.
+// (2026-10-05) A device card's computers also sync with this sandbox, through a key that removing the card used to leave
+// authorized under no card at all. It is on the same record now, so it goes with the card, and nobody else's does.
 test("removing a card revokes the desktop-sync keys of the computers it held, and no other's", async () => {
-    stubEnv("HOME", mkdtempSync(join(tmpdir(), "card-sync-home-")));
-    const { ctx: base } = tempCtx();
-    const historyRoot = base.historyRoot;
-    const held = [
-        { id: "rog", card: "rog", machineId: "m-rog-0001", environment: "native" },
-        { id: "rog::wsl:Ubuntu", card: "rog", machineId: "m-rog-0001", environment: "wsl:Ubuntu" },
-        { id: "omen", card: "omen", machineId: "m-omen-0001", environment: "native" },
-    ];
-    const cut: string[] = [];
-    const ctx = {
-        ...base,
-        hosts: {
-            list: async () => held,
-            revokeCard: async (card: string) => held.filter((entry) => entry.card === card).map((entry) => entry.id),
-        },
-        hostHub: { disconnect: (id: string) => void cut.push(id) },
-        logger: { info: () => undefined, warn: () => undefined },
-    } as unknown as CapabilityCtx;
-    await enrollSyncKey({
-        historyRoot,
-        key: "ssh-ed25519 AAAArog ROG",
-        mode: "sync",
-        takeover: false,
-        machineId: "m-rog-0001",
-        environment: "native",
-    });
-    await enrollSyncKey({
-        historyRoot,
-        key: "ssh-ed25519 AAAArogwsl ROG",
-        mode: "mirror",
-        takeover: false,
-        machineId: "m-rog-0001",
-        environment: "wsl:Ubuntu",
-    });
-    await enrollSyncKey({
-        historyRoot,
-        key: "ssh-ed25519 AAAAomen omen",
-        mode: "mirror",
-        takeover: false,
-        machineId: "m-omen-0001",
-        environment: "native",
-    });
+    const home = mkdtempSync(join(tmpdir(), "card-sync-home-"));
+    stubEnv("HOME", home);
+    const { ctx, hosts } = await pairedMachine();
+    for (const [id, machineId] of [["rog", "m-rog-0001"], ["rog::wsl:archlinux", "m-rog-0001"], ["rogue", "m-rogue-0001"]] as const) {
+        await hosts.amend(id, { machineId });
+    }
+    await grantFiles({ hosts }, { key: "ssh-ed25519 AAAArog ROG", mode: "sync" }, { machineId: "m-rog-0001", environment: "native" });
+    await grantFiles({ hosts }, { key: "ssh-ed25519 AAAArogwsl ROG", mode: "mirror" }, { machineId: "m-rog-0001", environment: "wsl:archlinux" });
+    await grantFiles({ hosts }, { key: "ssh-ed25519 AAAArogue rogue", mode: "mirror" }, { machineId: "m-rogue-0001", environment: "native" });
 
     await deviceHandler.remove?.(ctx, "rog", {});
 
-    expect(cut).toEqual(["rog", "rog::wsl:Ubuntu"]);
-    expect((await enrolledFleet(historyRoot)).machines.map((row) => row.machine)).toEqual(["omen"]);
+    expect((await fileInstalls({ hosts })).map(({ sync }) => sync.machine)).toEqual(["rogue"]);
+    expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8")).toBe("ssh-ed25519 AAAArogue rogue\n");
 });

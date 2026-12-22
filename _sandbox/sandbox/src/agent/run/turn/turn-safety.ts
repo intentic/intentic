@@ -11,6 +11,7 @@ import { installGrantsOf, installPlacementOf, PROJECT_INSTALL_RULE } from "../..
 import { installModeOf, judgeModeOf } from "../../../guardrails/guardrail-gates.js";
 import { commandReads } from "../../../guard/outbound-guard.js";
 import { carriedTaintSource } from "../../../guard/turn-taint.js";
+import { outcomeOf, permissionAnswered } from "../../../conversations/asks/ask-calls.js";
 import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
 import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 
@@ -22,7 +23,7 @@ import type { ResumeReason } from "@intentic/sandbox-contract/events/resume";
 
 export type TurnSafetyDeps = Pick<
     Services,
-    "secretRegistry" | "hostGuardsInForce" | "credentialGates" | "keyringLink" | "conversationGrants" | "guardrails" | "heavyCommands" | "judgeCommand" | "logger" | "outwardActions" | "outwardGate" | "ownerGrants" | "runtimeInstalls" | "safetyLog" | "safetyPolicy" | "workspace" | "config"
+    "secretRegistry" | "hostGuardsInForce" | "credentialGates" | "keyringLink" | "conversationGrants" | "guardrails" | "heavyCommands" | "judgeCommand" | "logger" | "outwardActions" | "outwardGate" | "ownerGrants" | "runtimeInstalls" | "safetyLog" | "safetyPolicy" | "workspace" | "config" | "secretHostGuards" | "hostGuards" | "auth" | "ownerEmail"
 >;
 
 // A closure over the judge, the policy text and the judge's setup rather than any of them directly, because the seam it
@@ -59,7 +60,7 @@ const outwardFor =
 // The turn as the safety layers read it: which conversation, what woke it when the owner did not, who spoke it and
 // whether it is a re-run of an earlier request.
 export interface TurnSafetyInput {
-    readonly conversationId?: string | undefined;
+    readonly conversationId: string;
     readonly outsideWake?: string | undefined;
     readonly speaker?: TurnSpeaker | undefined;
     readonly resume?: ResumeReason | undefined;
@@ -73,7 +74,7 @@ export interface TurnSafetyInput {
  * owner's guardrail after outside content (stream-agent.ts maySpawn).
  */
 const bornTaint = (input: TurnSafetyInput): string | undefined => {
-    if (input.outsideWake !== undefined || input.conversationId === undefined) {
+    if (input.outsideWake !== undefined) {
         return input.outsideWake;
     }
     return input.speaker?.kind === "person" && input.resume === undefined ? undefined : carriedTaintSource(input.conversationId);
@@ -116,19 +117,9 @@ export const withTurnSafety = async (deps: TurnSafetyDeps, input: TurnSafetyInpu
             logSafety: (entry) => {
                 void deps.safetyLog.record(entry).catch((error: unknown) => deps.logger.warn({ err: error }, "safety log: a judged command was not recorded"));
             },
-            safetyAnswered: (at, answer, outcome) => {
-                void deps.safetyLog
-                    .answered(at, answer, outcome)
-                    .catch((error: unknown) => deps.logger.warn({ err: error }, "safety log: the owner's answer was not recorded"));
-            },
             // "Always" on a command card is an owner-wide grant, kept off the workspace and listed under Access: it joins the
             // judge's policy from the next turn on, in every conversation, until the owner takes it back.
-            rememberSafety: async (line, by) => {
-                await deps.ownerGrants.allowCommandPolicy(line, by);
-            },
-            // The command already ran on the owner's yes; the line that did not stick is said, naming it.
-            rememberSafetyFailed: (line, reason) =>
-                deps.logger.warn({ line, reason }, "owner grants: a line allowed with Always on a command card was not kept, so the judge will ask again"),
+            safetyAnswered: (question, answer, by) => permissionAnswered(deps, question, outcomeOf(answer, by), conversationId),
             // Every image-scoped install attempt, appended best-effort to the runtime-install ledger; a second distinct
             // session installing the same tool is what earns an auto-drafted overlay step.
             onImageInstall: (installs, command) => {
@@ -141,7 +132,7 @@ export const withTurnSafety = async (deps: TurnSafetyDeps, input: TurnSafetyInpu
                 root: deps.workspace.root,
                 mode: installModeOf((await deps.guardrails.resolve("sandbox.installs")).rule),
                 canInstall: base.policy.dependencyInstallAllowed === true,
-                grants: conversationId === undefined ? undefined : installGrantsOf(deps.conversationGrants, conversationId),
+                grants: installGrantsOf(deps.conversationGrants, conversationId),
                 rule: PROJECT_INSTALL_RULE,
             },
         },

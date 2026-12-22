@@ -5,19 +5,14 @@ import { onChildSettled,childTurnResult,isWorker,resultWords } from "../agent/su
 import { onJobEnded } from "../agent/tools/jobs/job-ended.js";
 import {
     linkTaskDepsOf,
+    NO_ORIGIN,
     noteLinkCardSettled,
     noteLinkTurnAwaiting,
     noteLinkTurnSettled,
     noteLinkTurnStarted,
     startUnstartedTasks,
 } from "../links/link-tasks.js";
-import {
-    notePersonTurnAwaiting,
-    notePersonTurnSettled,
-    notePersonTurnStarted,
-    personTaskDepsOf,
-    startUnstartedPersonTasks,
-} from "../links/person-tasks.js";
+import { routeOriginAtBoot } from "../links/person-tasks-store.js";
 import { notePersonOpening } from "../account-routing/person-opening.js";
 import { childLandingWords, reportChildLanded } from "../conversations/land/child-lands.js";
 import { afterLanded } from "../agent/subagents/starting/child-after.js";
@@ -73,6 +68,7 @@ import { inBackground } from "../system/background-git.js";
 import { moveOwnListsOntoRungs } from "../automations/automation-save.js";
 import { publicAddressOf } from "../env.config.js";
 import { reportedPairings } from "../hosts/device-reports.js";
+import { deviceReports } from "../hosts/enrollment/file-access.js";
 import { liveTurnConversations } from "../conversations/actor/conversation-holdings.js";
 import { hostRoomSource } from "../hosts/host-memory.js";
 import { startHostReclaim } from "../hosts/reclaim/host-reclaim.js";
@@ -183,7 +179,7 @@ const projectDeliveryDeps = (services: BootPhase["services"]): ProjectDeliveryDe
     events: services.events,
     hostHub: services.hostHub,
     logger: services.logger,
-    syncFleet: services.syncFleet,
+    deviceReports: () => deviceReports(services),
     historyRoot: services.config.historyRoot,
     publicUrl: services.config.sandbox.publicUrl,
     platformId: publicAddressOf(services.config).sandboxId,
@@ -249,23 +245,22 @@ const startContainerFeeds = (phase: Pick<BootPhase, "role" | "services" | "logge
 };
 
 const startLinks = ({ role, services, logger, shutdown }: Pick<BootPhase, "role" | "services" | "logger" | "shutdown">): void => {
-    const deps = { links: services.inboundLinks, logger };
-    shutdown.push(services.events.subscribe("run.settled", (settled) => noteLinkTurnSettled(deps, settled)));
-    shutdown.push(services.events.subscribe("run.started", (started) => noteLinkTurnStarted(deps, started)));
+    // The tasks older sandboxes filed here, over a link or routed as one of their people, moved by their turns; a contact's
+    // are moved by its own subscriptions (links/contacts/contact-tasks.ts).
+    for (const links of [services.inboundLinks, services.personTasks]) {
+        shutdown.push(services.events.subscribe("run.settled", (settled) => noteLinkTurnSettled({ links, logger }, settled)));
+        shutdown.push(services.events.subscribe("run.started", (started) => noteLinkTurnStarted({ links }, started)));
+    }
     shutdown.push(services.events.subscribe("turn.awaiting", noteLinkTurnAwaiting));
     shutdown.push(services.events.subscribe("card.settled", (settled) => noteLinkCardSettled(services.conversations, settled)));
-    // The tasks other sandboxes routed here as one of their people, moved by their turns the same way (person-tasks.ts).
-    const routed = { tasks: services.personTasks };
-    shutdown.push(services.events.subscribe("run.settled", (settled) => notePersonTurnSettled(routed, settled)));
-    shutdown.push(services.events.subscribe("run.started", (started) => notePersonTurnStarted(routed, started)));
-    shutdown.push(services.events.subscribe("turn.awaiting", notePersonTurnAwaiting));
     // The words a person opened a turn with, which a redirect card offers on to the sandbox they were meant for.
     shutdown.push(services.events.subscribe("run.started", (started) => notePersonOpening(services.conversations, started)));
     shutdown.push(() => services.linkedChildren.close());
     if (role.container) {
         void services.linkedChildren.resume().catch((error: Error) => logger.warn({ err: error }, "linked tasks: not followed again"));
-        void startUnstartedTasks(linkTaskDepsOf(services)).catch((error: Error) => logger.warn({ err: error }, "link: tasks filed before a restart not started"));
-        void startUnstartedPersonTasks(personTaskDepsOf(services)).catch((error: Error) => logger.warn({ err: error }, "route: tasks filed before a restart not started"));
+        const unstarted = (error: Error): void => logger.warn({ err: error }, "link: tasks filed before a restart not started");
+        void startUnstartedTasks(linkTaskDepsOf(services, services.inboundLinks), async ({ id }) => (await services.inboundLinks.summary(id)) ?? NO_ORIGIN).catch(unstarted);
+        void startUnstartedTasks(linkTaskDepsOf(services, services.personTasks), routeOriginAtBoot(() => services)).catch(unstarted);
     }
 };
 
@@ -394,7 +389,7 @@ const startAcrossSandboxes = (services: BootPhase["services"], shutdown: BootPha
     shutdown.push(startS2s(services));
     // This sandbox's listing in the platform's directory, when a person turned it on: its card renewed and announced (s2s/directory/).
     shutdown.push(startS2sDirectory(services));
-    // Links and route pairings to sandboxes that speak s2s/1 become contacts (links/upgrade/upgrade-sweep.ts).
+    // Links and route pairings to sandboxes that take contacts become them (links/upgrade/upgrade-sweep.ts).
     shutdown.push(startUpgradeSweep(services));
     shutdown.push(registerReportKind(services.s2s, { intake: reportIntakeOf(services), logger: services.logger }));
     shutdown.push(

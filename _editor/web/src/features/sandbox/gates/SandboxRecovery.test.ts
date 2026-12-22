@@ -41,7 +41,6 @@ const looking = ref(false);
 jest.doMock(`../live/useDeviceRelays`, () => ({ useDeviceRelays: () => ({ relays: computed(() => relays.value), looking, look: async () => {} }) }));
 const manageDeviceSandbox = jest.fn(async () => `Restarted.`);
 jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({ manageDeviceSandbox }));
-jest.doMock(`../../../models/sandbox/live/sandboxRestart`, () => ({ expectRestart: () => () => {} }));
 jest.doMock(`../overview/version/HostedRollbackDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 
 const { scriptSource } = await import("../../../app/environments/scriptCommand");

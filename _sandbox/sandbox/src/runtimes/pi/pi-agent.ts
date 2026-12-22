@@ -5,6 +5,7 @@ import type { OutputRepairs } from "@intentic/sandbox-contract/schemas/providers
 import { PI } from "@intentic/sandbox-contract/models/agent-runtimes";
 import { whenAborted, withDeadline } from "@intentic/base/async";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
+import { personOfTurn } from "../../agent/person/person.js";
 import { imageBlock } from "../../agent/prompt/attachment-images.js";
 import {
     DEFAULT_TURN_TIMEOUTS,
@@ -27,7 +28,7 @@ import { opt } from "../../opt.js";
 import { withStderrTail } from "../../engines/failure-sentences.js";
 import { textPlanTurn, vendorTurn } from "../decorators/vendor-turn.js";
 import { createPiEventMapper } from "./pi-events.js";
-import { answerExtensionUi, type PiDialog } from "./pi-extension-ui.js";
+import { answerExtensionUi } from "./pi-extension-ui.js";
 import { createPiHooks, type PiHooks } from "./pi-hooks.js";
 import type { PiAgentDir } from "./pi-endpoint.js";
 import type { PiEvent, PiLaunch, PiProcess, PiResponse, PiSpawn, PiStarted } from "./pi-rpc.js";
@@ -42,12 +43,10 @@ import type { PiEvent, PiLaunch, PiProcess, PiResponse, PiSpawn, PiStarted } fro
 // repositories' `turn` checks run once as the turn is about to end, and what they found goes back to Pi as one more
 // prompt, as the Claude Code loop's Stop hook says it.
 
-// What the turn's planner decided for Pi beyond the request: the skill folders it loads, as the process sees them, the
-// daemon's own servers among its MCP mounts, whose results the door already sealed, how much of what the model writes
-// the extension mends (pi-output.ts), and, on an endpoint turn, how Pi reaches the endpoint.
+// What the turn's planner decided for Pi beyond the request: the skill folders it loads, as the process sees them, how
+// much of what the model writes the extension mends (pi-output.ts), and, on an endpoint turn, how Pi reaches the endpoint.
 export interface PiTurnOptions {
     readonly skills?: readonly string[];
-    readonly sealedAtDoor?: readonly string[];
     readonly outputRepair?: PiLaunch["outputRepair"];
     readonly endpoint?: PiEndpointLaunch;
 }
@@ -179,19 +178,6 @@ interface PiOutputRepair {
 const usageWithRepairs = (usage: AgentEvent | undefined, take: PiOutputRepair["take"]): AgentEvent | undefined =>
     usage?.kind === "usage" ? { ...usage, ...opt("outputRepairs", take()) } : usage;
 
-// A dialog parks on its card with the turn's clock held: the turn is waiting on a person, not on Pi.
-async function* askHeld(dialog: PiDialog | undefined, hold: () => () => void): AsyncGenerator<AgentEvent> {
-    if (dialog === undefined) {
-        return;
-    }
-    const release = hold();
-    try {
-        yield* dialog.ask();
-    } finally {
-        release();
-    }
-}
-
 // Sends the prompt and waits for Pi to accept it, like a setup command, though a stop ends the wait too. Answers whether
 // the turn goes on; when it does not, it has said why, unless the turn was stopped. No answer is not a refusal: the prompt
 // may already be on Pi's stdin, and Pi starts its run once the prompt's preflight (auth, a compaction, an extension's
@@ -236,9 +222,7 @@ async function* streamed(
         return false;
     }
     if (next.type === "extension_ui_request") {
-        const answer = answerExtensionUi(proc, next, { cards: request.hooks.cards, conversationId: request.spec.conversationId, signal: request.signal });
-        yield* answer.frames;
-        yield* askHeld(answer.dialog, hold);
+        yield* answerExtensionUi(proc, next, { person: personOfTurn(request), hold });
         return false;
     }
     if (next.type !== "agent_settled") {
@@ -392,7 +376,7 @@ async function* hooksReady(hooks: PiHooks, proc: PiProcess, stop: AbortSignal): 
 export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT_TURN_TIMEOUTS) =>
     async function* runPiAgent(config: AcpAgentConfig, request: AgentRequest<ContainerCredential>, options: PiTurnOptions = {}): AsyncGenerator<AgentEvent> {
         const state: PiTurnState = { queue: [], exited: false, exitCode: null, wait: idleWait() };
-        const hooks = createPiHooks(request, { tmux: tmuxRunEnabled(), sealedAtDoor: new Set(options.sealedAtDoor ?? []) });
+        const hooks = createPiHooks(request, { tmux: tmuxRunEnabled(), sealedAtDoor: new Set(request.tools.sealedAtDoor ?? []) });
         // Where the daemon's own frames enter the turn: its queue, beside Pi's events.
         const relayed = (event: AgentEvent): void => {
             state.queue.push(new Relayed(event));

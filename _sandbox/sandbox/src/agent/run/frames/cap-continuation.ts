@@ -41,7 +41,7 @@ const placeInChain = (conversationId: string, run: string | undefined): number =
 
 /**
  * The capped turn's failure frame, told what happens next, and the continuation armed for once its run has settled.
- * Any other frame, a turn with no conversation or run, and a spawned child's turn come back as they were.
+ * Any other frame, a turn with no run, and a spawned child's turn come back as they were.
  */
 export const continueCappedTurn = (
     services: Pick<Services, "agents" | "conversations" | "turns" | "events" | "logger">,
@@ -50,7 +50,7 @@ export const continueCappedTurn = (
 ): ErrorFrame => {
     const { conversationId } = turn.input;
     const { run } = turn;
-    if (!capReachedWhileActive(frame) || conversationId === undefined || run === undefined || isSpawnedChild(services.conversations, conversationId)) {
+    if (!capReachedWhileActive(frame) || run === undefined || isSpawnedChild(services.conversations, conversationId)) {
         return frame;
     }
     const count = placeInChain(conversationId, run);

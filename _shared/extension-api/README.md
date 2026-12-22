@@ -22,8 +22,8 @@ flowchart LR
   terminals. The promise rejects with the sandbox's reason for a refusal. The host keeps the session and its token.
 - The backend api is one shape wherever an extension's Node code runs. `./runtime` builds it: `createServerApi` for the
   daemon's backend host, and `connectExtensionProcess` for a declared process, which gets the same api less the
-  slots only the host serves (`ExtensionProcessApi`: no `routes`, `tools`, `approvals`, `automations`, nor the turn's
-  `browser`, `ownerBrowser` and `jobs`). Besides the daemon it carries the
+  slots only the host serves (`ExtensionProcessApi`: no `routes`, `tools`, `approvals`, `automations`, `problems`, nor the
+  turn's `browser`, `ownerBrowser` and `jobs`). Besides the daemon it carries the
   extension's own `stateDir` and `cacheDir` (keyed by its identity, made before its code runs, deleted with it),
   `document` (a JSON file there, evolved by the same `conversions` as `sandboxDocument`), `settings` (its own values,
   secrets included, and `onDidChange`) and `workspace` (file, ref and repository changes). Settings and events ride two
@@ -99,6 +99,20 @@ flowchart LR
   press refused, its message what the owner reads. `api.apps` is absent on an older host, so feature-detect it;
   `fakeExtensionApi(...).apps(request)` hands one request over as the door does (`answerAppsRequest`). A process
   serves none.
+- A backend puts an agent on a problem it found, and follows it (2026-12-21, 2.92.0): `api.problems.source({ job, owed })`
+  ([problems.ts](src/problems.ts)) hands back a desk, one source for each job of the extension's own. The extension says what the problem is (an id derived from it, which
+  its first attempt's conversation wears, a title, a brief, a nudge, whose words from outside it carries); the sandbox owns
+  the rest. `desk.start(problem, { as, mode, pick, sendAt })` opens, continues or leaves alone the attempt at it, as
+  whoever pressed (`as`, from `api.caller(request)`), and answers `started`, `busy` or `refused` in the sandbox's words; it
+  needs `POST /agent` in `permissions.daemon` and none of the routes a plan of one's own would. `owed()` answers the
+  problems an agent may start on without a press, asked for after `desk.owedChanged()`: the sandbox starts the newest, once
+  per problem, only while the job is on a rung of the model ladder, three agents at a time and twelve starts a day over
+  every source together. A source that names no `owed` starts what it starts by its own policy, and reads the owner's
+  switch itself (`jobOnLadder`, `@intentic/sandbox-contract/state/fixes/job-on-ladder`, over `GET /settings/model-roles`), as
+  main's CI repair does. `desk.wake(message)` hands a problem to the automations on the extension's own listener and
+  answers the conversation it opened. An attempt's end is heard on `api.events.onRunSettled`. `fakeExtensionApi` keeps each
+  attempt asked for (`attempts`, answered by the test's `attempt`), and `owed(job)` and `openOwed(job, id)` ask the job's
+  source as the daemon does; the plan and the bounds are the daemon's, which the fake does not stand in for.
 - An extension declares the jobs it starts agent runs for (`contributes.modelRoles`, 2026-11-26, 2.52.0): an id, a
   label, an explanation, an icon and the setup it is suggested. The owner puts each on a model setup in Sandbox ▸ Agent
   ▸ Models beside the sandbox's own jobs, a run the extension starts through POST /agent names its job as `job` (one of the ids the sandbox's own table held
@@ -173,28 +187,19 @@ flowchart LR
   refuses a denied or held command before it runs) or `"backend"` (the card's backend carries it out and asks the
   outward-action door, which decides, records it and drafts the approval on a hold), and what it comes to while no rule
   names it, `unruled: "allow"` (the default) or `"hold"` (2.52.0). `selfGated: true` is deprecated and read as both.
-- This package is published to npm, and its API only grows within a major. `extensionApiVersion` moves
-  with every surface change (additive is a minor), and a manifest's `engines.intentic` range is matched against it at
-  load, failing closed. The editor's `surface-guard.test.ts` fails when the surface moves without a new entry in
-  `src/surface.json`, which records the api's members, from 2.20.0 a digest of the whole generated manifest
-  schema, since a host's parse drops a field it does not know at any depth, from 2.21.0 `ToolDefinition`'s fields,
-  from 2.22.0 `api.sideViews`' members and `SideViewRegistration`'s fields, from 2.31.0 the names
-  [extension-ui](../extension-ui) exports (`uiKitExports`), and from 2.33.0 what an author must change as of that
-  version (`uiKitDeprecated`: each deprecated kit name and retired prop or recipe member, `<what> → <use instead>`).
-  The package exports the record as `./surface.json`, which the kit's `intentic-kit-check` reads to hold an
-  extension's `engines.intentic` floor to the names it imports.
-- From 2.44.0 the record also versions the part of `@intentic/sandbox-contract` an extension reads (`wireExports`).
-  The contract moves with the product release, so `EXTENSION_WIRE` (`./wire`, [src/wire.ts](src/wire.ts)) names the
-  bare package and the subpaths an extension may import, and the record holds, per one, its runtime export names and a
-  sha256 of every zod schema it exports as JSON Schema: a reshaped schema an extension parses fails the guard until a
-  new version is recorded. A subpath joins in a minor and leaves only in a major. The `_extensions/**` lint override
-  and `intentic-kit-check` (which reads the list off the newest record, so it needs no build) refuse any other.
-  From 2.36.0, settings choices can carry `enumItemLabels` and `enumDescriptions` for their labels and explanations.
-- A bundle links by name both this package's runtime exports (`moduleExports`) and the UI kit's, so those two grains
-  are held to semver as well: a version that adds a name is at least a minor, and one that drops a name is a major, for
-  a name declared deprecated first (the kit's in its `names.mjs`) and at or past the floor that declaration gives. The
-  guard fails naming what moved and the bump it needs. (2026-10-15: the kit's `RepoRail` was removed on 2026-10-12 with
-  no version, and installed extensions importing it failed to load; nothing recorded the kit before 2.31.0.)
+- This package is published to npm, and its API only grows within a major. `extensionApiVersion` moves when the API's own
+  members change (see [Recording a version](#recording-a-version)), and a manifest's `engines.intentic` range is matched
+  against it at load, failing closed.
+- `./surface.json` dates every member to the version it arrived in: the two api objects' members, the manifest's keys and
+  contribution points, this package's runtime exports (`moduleExports`) and the UI kit's (`uiKitExports`). The kit's
+  `intentic-kit-check` reads it to hold an extension's `engines.intentic` floor to the names it imports. A group's
+  earliest version is when its record began, so a member dated to it may be older.
+- An extension may import the bare `@intentic/sandbox-contract` and the subpaths `EXTENSION_WIRE` lists (`./wire`,
+  [src/wire.ts](src/wire.ts)); the `_extensions/**` lint override and `intentic-kit-check` refuse any other. The contract
+  moves with the product release and is held to additions by its own `contract.lock.json`, so a change to it, or a
+  subpath joining the list, needs no version here. A subpath leaves only in a major while an extension outside this repository
+  imports it.
+- From 2.36.0, settings choices can carry `enumItemLabels` and `enumDescriptions` for their labels and explanations.
 - A cached read is keyed through the api, never spelled: `api.sandbox.readKey(procedure, input)` for one contract
   read, which is the host's own key for it, so a view shares the shell's entry and every push the daemon makes for that
   procedure; `api.sandbox.key(...names)` for anything else (a `json` route, a composite). The entry holds the
@@ -336,14 +341,36 @@ Their types, the pure helpers and the fake are in [src/session](src/session).
   older host refuses to load it rather than handing it an api without them. The pipelines extension's runner presses and
   the git-history tab's push and commit actions are the first on them.
 
+## Recording a version
+
+A new version is needed when one of these changes, and for nothing else: a member of `IntenticApi` or
+`ExtensionServerApi`, a runtime export of this package, a name of the UI kit, or the manifest schema at any depth (its
+descriptions apart). To record one:
+
+1. Raise `extensionApiVersion` in [src/version.ts](src/version.ts), a minor for an addition, with a line above it on what
+   it adds.
+2. In [src/surface.json](src/surface.json), raise `version` to match and add each new member to its group, dated to that
+   version: `"openDevice": "2.80.0"` under `terminalApi`.
+3. Run `pnpm --filter @intentic/web test src/extension-host/tests/surface-guard.test.ts`. It names any member not
+   recorded yet, and prints the `manifestSchema` digest to copy in when the manifest changed.
+4. Raise the "current API" on the docs site: `host.astro` and `manifest.astro` in `_site/site/src/pages/docs/build`.
+
+A member leaves only in a major, and a name a bundle links (the kit's, this package's exports) only after it was declared
+deprecated, at or past the floor that set (the kit's list is `extensionUiDeprecated` in
+[names.mjs](../extension-ui/names.mjs)). Its line stays in `since`, and a `left` map beside it, in the same groups, names
+the major: `"left": { "uiKitExports": { "RepoRail": "3.0.0" } }`. (2026-10-15: `RepoRail` had been removed on 2026-10-12
+with no version, and installed extensions importing it failed to load.)
+
 ## Key files
 
 - [src/api.ts](src/api.ts) — `IntenticApi`, `ExtensionContext` and the module shape a bundle exports.
 - [src/server.ts](src/server.ts) — `ExtensionServerApi`, the backend half.
 - [src/runtime.ts](src/runtime.ts) — the backend api built for the host and for a process, activation and its deadlines.
+- [src/problems.ts](src/problems.ts) — `api.problems`: a problem, the agent on it, and the wake that hands it to automations.
 - [src/testing.ts](src/testing.ts) — `fakeExtensionApi`, a backend under test on a fake daemon.
 - [src/version.ts](src/version.ts) — `extensionApiVersion` and what each version added.
-- [src/surface.json](src/surface.json) — the recorded public surface, the UI kit's names included, per version.
+- [src/surface.json](src/surface.json) — the version each member of the public surface arrived in, the UI kit's names included.
+- [src/wire.ts](src/wire.ts) — the parts of the wire contract an extension may import.
 - [src/scope.ts](src/scope.ts) — module state that belongs to one sandbox.
 - [src/background.ts](src/background.ts) — `sandboxPoll` and `sandboxLedger` for work done off screen.
 - [src/session](src/session) — `api.operations`, `api.autosave` and `api.notify`'s types, `operationKey`, the draft

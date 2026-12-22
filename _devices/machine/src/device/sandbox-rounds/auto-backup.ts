@@ -6,7 +6,8 @@ import type { DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { z } from "zod";
 import { dailyBackupsOn, readMachineConfig } from "../../environments/machine.js";
 import { type IcRun, lastLine, newRoundState, type RoundState, type Rounds, runRound, startRounds } from "./ic-rounds.js";
-import { fleet, icInFlight, runIc } from "../tools/sandboxes.js";
+import { runIc } from "../tools/ic-run.js";
+import { fleet, icInFlight } from "../tools/sandboxes.js";
 
 // A copy of every sandbox on this machine once a day, only where the owner turned daily backups on (off by default:
 // `dailyBackupsOn`): `ic sandbox backup <slug> --auto` writes an encrypted, incremental backup, the one copy ic keeps, to

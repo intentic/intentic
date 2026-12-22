@@ -202,8 +202,10 @@ export const asStarted = <T extends FleetAgent>(card: T, startedAt: number): T =
     limitResetsAt: undefined,
     limitHeld: undefined,
     next: keptSends(card.next),
-    // Nothing to press while the turn it went with runs; the daemon's next card says what is.
+    // Nothing to press while the turn it went with runs, and the lane is this browser's to read, until the daemon's next
+    // card says both.
     press: undefined,
+    board: undefined,
     unfinished: undefined,
     activity: undefined,
     unread: false,
@@ -216,6 +218,7 @@ export const asEnded = <T extends FleetAgent>(card: T, ending: EndingByHand): T 
     ...card,
     status: ending,
     attention: NO_ATTENTION,
+    board: undefined,
     unread: false,
 });
 
@@ -234,7 +237,7 @@ export const endedHere = <T extends FleetAgent>(card: T, tab: TabFacts | undefin
 export const withdrawnHere = <T extends FleetAgent>(card: T, tab: TabFacts | undefined): T =>
     tab?.resumeWithdrawn === undefined || card.status !== `resuming`
         ? card
-        : { ...card, status: `error`, failure: tab.resumeWithdrawn.message, failureCode: tab.resumeWithdrawn.error, failureOwn: tab.resumeWithdrawn.own, press: undefined };
+        : { ...card, status: `error`, failure: tab.resumeWithdrawn.message, failureCode: tab.resumeWithdrawn.error, failureOwn: tab.resumeWithdrawn.own, press: undefined, board: undefined };
 
 // A land between turns: the conflict and failure a settled status carried go with it; only a running turn hides
 // `unfinished`, so it stays, and so does the press the turn left, which the daemon keeps through its land lease too.
@@ -249,6 +252,7 @@ const asLanding = <T extends FleetAgent>(card: T): T => ({
     limitResetsAt: undefined,
     limitHeld: undefined,
     next: keptSends(card.next),
+    board: undefined,
     unread: false,
 });
 
@@ -260,7 +264,7 @@ const asLanding = <T extends FleetAgent>(card: T): T => ({
 const asAnswered = <T extends FleetAgent>(card: T, park: keyof AgentAttention | undefined): T => {
     const attention = park === undefined ? card.attention : { ...card.attention, [park]: false };
     const stillParked = attention.plan || attention.question || attention.permission || attention.capability || attention.credential;
-    return { ...card, attention, status: card.status === `awaiting` && !stillParked ? `running` : card.status };
+    return { ...card, attention, status: card.status === `awaiting` && !stillParked ? `running` : card.status, board: undefined };
 };
 
 // Draws an answer this browser just gave a card in `id`'s chat, until the roster says anything newer about the

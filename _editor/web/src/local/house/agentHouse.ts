@@ -1,3 +1,5 @@
+import type { SetupPhase } from "@intentic/sandbox-run/ic-events";
+
 // THE AGENT'S HOUSE, built as the sandbox is: the picture on the page of a folder's own sandbox (AgentHouse.vue,
 // setup/LocalSandboxSetup.vue) is drawn by its setup's real phases, never by a clock of its own. Each stage is something
 // the setup has actually reached, so a page that shows a roof is a sandbox whose daemon is coming up, and one with the
@@ -22,16 +24,16 @@ export const HOUSE_STAGES = [
 
 export type HouseStage = (typeof HOUSE_STAGES)[number];
 
-// The setup's phase ids (the desktop app's setupPlan.ts, which `ic` and the scripts print; sandbox-contract's
-// setup-progress.fixture.json lists them, and a test holds this table to it) to what they build. A phase
-// this list does not know is narration under the stage already reached, never a step back.
-export const STAGE_OF_PHASE: Readonly<Record<string, HouseStage>> = {
+// What each phase of a setup builds.
+const STAGE_OF_PHASE: Readonly<Record<SetupPhase, HouseStage>> = {
     "fetching-ic": `plan`,
     "checking-docker": `plan`,
     "installing-docker": `plan`,
     preflight: `plan`,
     "claiming-code": `plan`,
     "pulling-image": `ground`,
+    "building-environment": `ground`,
+    "creating-tunnel": `ground`,
     "starting-sandbox": `walls`,
     "waiting-health": `roof`,
     // The folder's link comes right after the daemon answers (ic's connect.rs, 2026-10-21), and its first copy runs while
@@ -41,8 +43,9 @@ export const STAGE_OF_PHASE: Readonly<Record<string, HouseStage>> = {
     "connecting-machine": `moving`,
 };
 
+const isPhase = (phase: string): phase is SetupPhase => Object.hasOwn(STAGE_OF_PHASE, phase);
 /** The stage a setup's phase builds, or `plan` for one this list does not know (or none yet). */
-const stageOfPhase = (phase: string | undefined): HouseStage => (phase === undefined ? undefined : STAGE_OF_PHASE[phase]) ?? `plan`;
+const stageOfPhase = (phase: string | undefined): HouseStage => (phase === undefined || !isPhase(phase) ? `plan` : STAGE_OF_PHASE[phase]);
 
 /** The stage a build has reached: by its running phase, and `home` once it is ready, whatever phase it ended on. A
  * folder's setup that finished is its copy moving in until the folder is in (`copying`). */

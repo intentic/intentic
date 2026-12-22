@@ -41,6 +41,7 @@ export const activateServer = (api: ExtensionServerApi, context?: ExtensionServe
     const state = api.document(STATE_FILE, stateOptions);
     const service = createService({
         daemon,
+        problems: api.problems,
         state,
         workspace,
         clientOf: (connection) => postHogClient(connection),

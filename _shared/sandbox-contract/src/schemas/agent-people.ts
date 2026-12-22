@@ -111,6 +111,25 @@ export const hears = (facts: AudienceFacts, email: string, news: ConversationNew
     return level === "all" || (level === "asks" && news === "asks");
 };
 
+/** A person reading the board. */
+export interface Reader {
+    // The signed-in reader's address; undefined for the owner's own tools, which hear everything, as before.
+    readonly email: string | undefined;
+    // Whether they run the sandbox (owner or maintainer): a card nobody took part in waits on them, as on the daemon.
+    readonly operates: boolean;
+}
+
+/**
+ * Whether this news of a conversation is the reader's to hear: theirs by `hears`, or a card waiting on somebody that nobody
+ * hears, which is an agent stopped for good unless whoever runs the sandbox does (the daemon's push/push-audience.ts).
+ */
+export const heardBy = (facts: AudienceFacts, reader: Reader, news: ConversationNews): boolean => {
+    if (reader.email === undefined || hears(facts, reader.email, news)) {
+        return true;
+    }
+    return news === "asks" && reader.operates && audienceOf(facts, "asks").length === 0;
+};
+
 /** The facts the rule reads, off a stored conversation record (the daemon's registry entry). */
 export const recordFacts = (record: { readonly identity: { readonly startedBy?: string | undefined }; readonly social: Omit<AudienceFacts, "startedBy"> }): AudienceFacts => ({
     owner: record.social.owner,

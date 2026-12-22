@@ -46,12 +46,14 @@ describe("wakesResumePass", () => {
         expect(woke).toEqual(["turn-held", "held-repointed"]);
     });
 
-    it("wakes on words booked or queued, and on a land let go", () => {
+    it("wakes on words booked or queued, on a land let go, and on a rewind over", () => {
         const { conversations, woke } = watched();
         conversations.send("c1", { kind: "queue-scheduled", item: { id: "m1", voice: "person", queuedAt: 1, turn }, booking: { until: 10 } });
         conversations.send("c1", { kind: "land-leased" });
         conversations.send("c1", { kind: "land-released" });
-        expect(woke).toEqual(["queue-scheduled", "land-released"]);
+        conversations.send("c1", { kind: "rewind-leased" });
+        conversations.send("c1", { kind: "rewind-released" });
+        expect(woke).toEqual(["queue-scheduled", "land-released", "rewind-released"]);
     });
 });
 

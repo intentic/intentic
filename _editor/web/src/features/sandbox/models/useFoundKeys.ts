@@ -3,7 +3,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { ProviderKey } from "@intentic/sandbox-contract/state/arrival";
 import { useT } from "@intentic/ui/i18n";
 import { computed, type InjectionKey, ref } from "vue";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
 import { useOperation } from "../../../workbench/operations/operations";
 import { offeredKeys } from "./providerGrid";
@@ -30,7 +30,7 @@ export const useFoundKeys = (added: (key: ProviderKey, endpoint: AgentProvider |
     const readKeys = async (): Promise<void> => {
         keyLook.value = `looking`;
         // allow(silent-catch): a list that could not be read offers nothing, which is what the grid says for none.
-        keys.value = (await sandboxRaw(`GET /arrivals/keys`).catch(() => ({ keys: [] }))).keys;
+        keys.value = (await sandboxRpc.arrivals.keys().catch(() => ({ keys: [] }))).keys;
         keyLook.value = `looked`;
     };
     // Copying a key in is kept in the operations ledger rather than here: it writes the key and the endpoint and re-reads
@@ -48,7 +48,7 @@ export const useFoundKeys = (added: (key: ProviderKey, endpoint: AgentProvider |
             quiet: true,
             failed: t(`connect.connect.foundKeyFailed`),
             task: async () => {
-                const applied = await sandboxRaw(`POST /arrivals/keys/apply`, { input: { ids: [key.id] } });
+                const applied = await sandboxRpc.arrivals.applyKeys({ ids: [key.id] });
                 const failure = applied.failed[0];
                 if (failure !== undefined) {
                     throw new Error(failure.error);

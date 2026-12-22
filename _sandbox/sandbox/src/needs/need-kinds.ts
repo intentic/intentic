@@ -59,6 +59,11 @@ export interface Answerer {
     // (2026-12-02) The owner's guardrails, answering yes without a card where `capabilities.proposals` allows it
     // (needs.ts `approveUnasked`): no person, so no email, and the record says whose yes it was (`byGuardrails`).
     readonly guardrails?: true;
+    // (2026-12-21) The conversation's standing yes, given on another of its cards or put on from its own: it answers an ask
+    // still open that it reaches (queued/queued-need.ts `restand`). `email` is who gave it, where anyone is known.
+    readonly standing?: true;
+    // (2026-12-21) A reply to the card an ask is drawn as (POST /agent/reply), whose own rule says who may answer it.
+    readonly card?: true;
 }
 
 // What a person's answer did. `met` and `declined` settle the need; `working` is a yes still being carried out (a
@@ -90,8 +95,12 @@ export interface NeedKindHandler {
     // ever see it met, so a person's "it is fixed" said in the chat, and a retry that worked, are all there is. Absent:
     // never, since the daemon closes the need itself the moment it is met.
     readonly agentMayClose?: (need: Need) => boolean;
+    // Before a need the daemon raises itself is stored or drawn; a rejection raises nothing.
+    readonly raised?: (need: Need) => Promise<void>;
     // What a decline undoes, where the kind left something behind (a drafted overlay step).
     readonly declined?: (need: Need) => Promise<void>;
+    // The same for one that ended with nobody's answer.
+    readonly withdrawn?: (need: Need) => Promise<void>;
     // Whether a met need only reaches the agent on its conversation's next turn: a grant, a release, an account a turn
     // mounts at its start. Such a need continues the conversation once its current turn ends.
     readonly nextTurn: (need: Need) => boolean;
@@ -113,7 +122,7 @@ export interface NeedKindHandler {
     readonly wakesOn?: "declined";
     // (2026-12-02) What the conversation is told of the need's end, in the kind's own words, in place of the general
     // wake (contract events/need-wake.ts); undefined for an end it tells nobody of. Told whatever `continueWhenNeedMet`
-    // says: a queued call's yes (queued/queued-need.ts) is the owner's word to make the call again, which a conversation
+    // says: a yes to a call a gate asked about (queued/queued-need.ts) is the owner's word to make the call again, which a conversation
     // left asleep would never hear, and a no with a note wakes it too. A bare no still reaches a live turn alone.
     readonly wakeWith?: (need: Need) => string | undefined;
 }

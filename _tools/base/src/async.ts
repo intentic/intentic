@@ -710,13 +710,13 @@ export interface NarratedLine {
     readonly text: string;
 }
 
-// Turns a callback-reporting operation (`onLine`) into a stream: lines are queued, not dropped, when the consumer is
-// slower. A failure is the stream's terminal frame, not a thrown rejection, via `end`.
+// Turns a callback-reporting operation (`onLine`) into a stream: lines are queued, not dropped, when the consumer is slower,
+// and `beside` goes in its line's frame. A failure is the stream's terminal frame, not a thrown rejection, via `end`.
 export async function* narrate<Value, Frame>(
-    run: (onLine: (line: string) => void) => Promise<Value>,
+    run: (onLine: (line: string, beside?: object) => void) => Promise<Value>,
     end: (outcome: { readonly ok: true; readonly value: Value } | { readonly ok: false; readonly error: string }) => Frame,
 ): AsyncGenerator<NarratedLine | Frame> {
-    const queued: string[] = [];
+    const queued: NarratedLine[] = [];
     let wake: (() => void) | undefined;
     const nudge = (): void => {
         const pending = wake;
@@ -724,8 +724,8 @@ export async function* narrate<Value, Frame>(
         pending?.();
     };
     let settled: { readonly ok: true; readonly value: Value } | { readonly ok: false; readonly error: string } | undefined;
-    const finished = run((line) => {
-        queued.push(line);
+    const finished = run((line, beside) => {
+        queued.push({ ...beside, kind: "line", text: line });
         nudge();
     })
         .then((value) => ({ ok: true, value }) as const)
@@ -738,7 +738,7 @@ export async function* narrate<Value, Frame>(
     for (;;) {
         const next = queued.shift();
         if (next !== undefined) {
-            yield { kind: "line", text: next };
+            yield next;
             continue;
         }
         // Drained AND finished: every line the run produced has been sent, so the terminal frame is next.

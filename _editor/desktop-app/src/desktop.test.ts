@@ -1,106 +1,64 @@
+import type { IcEvent, Requirement, RequirementState } from "@intentic/sandbox-run/ic-events";
 import {
     EXIT_NEEDS_CONSENT,
     EXIT_NEEDS_RESTART,
     claimExpired,
     expectedStop,
     parseCommandFailure,
-    parseRequirement,
-    parseRequirementState,
-    parseStep,
+    readMarker,
 } from "./desktop";
 
-// Fixtures are unedited output from a real failed Windows install (no WSL2, no Docker, no docker-users, no running
-// engine). A parser that stops matching them can no longer explain a failed install.
+// What a real failed Windows install (no WSL2, no Docker, no docker-users, no running engine) said it needed.
+const asked = (id: string, action: string, over: Partial<Requirement> = {}): IcEvent => ({
+    event: `requirement`,
+    id,
+    action,
+    title: `Title of ${id}`,
+    problem: `what is wrong`,
+    remedy: `what fixes it`,
+    detail: null,
+    admin: false,
+    ours: true,
+    ...over,
+});
+const going = (id: string, state: string, over: Partial<RequirementState> = {}): IcEvent => ({ event: `requirementState`, id, state, detail: null, ...over });
 
-// Copied from the report, byte for byte.
-const REPORTED = [
-    `intentic: [fetching-ic] fetching the ic CLI...`,
-    `intentic: [checking-docker] checking this PC for Docker...`,
-    `intentic: Windows 10 Pro 25H2, build 26200`,
-    `  ok    This PC`,
-    `  FAIL  WSL2 — Docker runs its Linux engine inside WSL2, and the two Windows features it needs (Windows Subsystem for Linux and Virtual Machine Platform) are switched off.`,
-    `intentic-requirement: {"action":"fixElevated","detail":null,"id":"wsl-features","problem":"Docker runs its Linux engine inside WSL2, and the two Windows features it needs (Windows Subsystem for Linux and Virtual Machine Platform) are switched off.","remedy":"We will turn them on. Windows asks for permission once, and then needs a restart.","title":"Windows features for Docker"}`,
-    `intentic-requirement: {"action":"fix","detail":null,"id":"docker-desktop","problem":"Docker Desktop is not installed on this PC.","remedy":"We will download it from docker.com and install it (about 600 MB). Windows asks for permission once.","title":"Docker Desktop"}`,
-    `intentic-requirement: {"action":"fixElevated","detail":null,"id":"docker-users","problem":"vicheta-asus does not have permission to use Docker on this PC yet.","remedy":"We will grant it. Windows asks for permission once, and then you need to sign out and back in.","title":"Permission to use Docker"}`,
-    `intentic-requirement: {"action":"fix","detail":null,"id":"docker-running","problem":"Docker Desktop is not running.","remedy":"We will start it and wait for its engine to come up. If it shows a welcome screen, accept it.","title":"Docker Desktop running"}`,
-];
-
-describe(`the reported install, read back`, () => {
-    it(`finds every requirement that machine named`, () => {
-        const found = REPORTED.map(parseRequirement).filter((requirement) => requirement !== undefined);
-        expect(found.map((requirement) => requirement.id)).toEqual([`wsl-features`, `docker-desktop`, `docker-users`, `docker-running`]);
-        // Requirements needing administrator must be distinguishable, so users are warned about UAC, not surprised.
-        expect(found.map((requirement) => requirement.action)).toEqual([`fixElevated`, `fix`, `fixElevated`, `fix`]);
-        expect(found[0]?.title).toBe(`Windows features for Docker`);
-        expect(found[1]?.remedy).toContain(`600 MB`);
+describe(`what a run says this computer needs`, () => {
+    it(`is a requirement, keyed by its id, its long form only where it has one`, () => {
+        const requirement = { id: `wsl-features`, action: `fixElevated` as const, title: `Title of wsl-features`, problem: `what is wrong`, remedy: `what fixes it` };
         // `"detail":null` means no long form; it must not render as the string "null".
-        expect(found.every((requirement) => requirement.detail === undefined)).toBe(true);
+        expect(readMarker(asked(`wsl-features`, `fixElevated`))).toEqual({ kind: `requirement`, requirement });
+        expect(readMarker(asked(`wsl-features`, `fixElevated`, { detail: `1. Restart` }))).toEqual({
+            kind: `requirement`,
+            requirement: { ...requirement, detail: `1. Restart` },
+        });
+        // One an older script named by id alone.
+        expect(readMarker(asked(`x`, ``, { title: `` }))).toMatchObject({ requirement: { title: `x`, action: `user` } });
     });
 
-    it(`reads the two phases and treats everything else as narration`, () => {
-        expect(parseStep(REPORTED[0] ?? ``)?.phase).toBe(`fetching-ic`);
-        expect(parseStep(REPORTED[1] ?? ``)).toEqual({ phase: `checking-docker`, message: `checking this PC for Docker...` });
-        // Version line, checklist rows and requirement JSON are all detail under the running step, not new phases.
-        for (const line of REPORTED.slice(2)) {
-            expect(parseStep(line)).toBeUndefined();
+    it(`is nothing it cannot key or draw, and no other event`, () => {
+        for (const event of [undefined, asked(``, `fix`), going(``, `running`), going(`x`, `sideways`), { event: `step`, phase: `preflight`, said: `` } as const]) {
+            expect(readMarker(event)).toBeUndefined();
         }
-    });
-
-    it(`never confuses a requirement with a step, in either direction`, () => {
-        const requirement = REPORTED[5] ?? ``;
-        expect(parseStep(requirement)).toBeUndefined();
-        expect(parseRequirement(REPORTED[1] ?? ``)).toBeUndefined();
-        // Nor with the state marker, whose prefix differs by one hyphen.
-        expect(parseRequirement(`intentic-requirement-state: {"id":"wsl-features","state":"running","detail":null}`)).toBeUndefined();
     });
 });
 
 describe(`how one requirement is going`, () => {
-    it(`reads a row's state and the measurement under it`, () => {
-        expect(
-            parseRequirementState(`intentic-requirement-state: {"id":"docker-desktop","state":"running","detail":"downloaded 275 MB of 612 MB"}`),
-        ).toEqual({
+    it(`reads a row's state, the measurement under it, the bar to fill and whether the wait is on the person`, () => {
+        const row = (id: string, state: string, over?: Partial<RequirementState>) => {
+            const marker = readMarker(going(id, state, over));
+            return marker?.kind === `state` ? marker.state : undefined;
+        };
+        expect(row(`docker-desktop`, `running`, { detail: `212 of 598 MB`, percent: 35 })).toEqual({
             id: `docker-desktop`,
             state: `running`,
-            detail: `downloaded 275 MB of 612 MB`,
-        });
-        expect(parseRequirementState(`intentic-requirement-state: {"id":"wsl-features","state":"done","detail":null}`)).toEqual({
-            id: `wsl-features`,
-            state: `done`,
-        });
-        expect(
-            parseRequirementState(`intentic-requirement-state: {"id":"docker-running","state":"failed","detail":"its engine never came up"}`)?.state,
-        ).toBe(`failed`);
-    });
-
-    it(`reads the bar to fill and whether the wait is on the person`, () => {
-        expect(
-            parseRequirementState(
-                `intentic-requirement-state: {"detail":"Downloading Docker Desktop: 212 of 598 MB (35%) at 5.3 MB/s, about 1 minute left.","id":"docker-desktop","percent":35,"state":"running"}`,
-            ),
-        ).toEqual({
-            id: `docker-desktop`,
-            state: `running`,
-            detail: `Downloading Docker Desktop: 212 of 598 MB (35%) at 5.3 MB/s, about 1 minute left.`,
+            detail: `212 of 598 MB`,
             percent: 35,
         });
-        expect(
-            parseRequirementState(`intentic-requirement-state: {"detail":"Windows is asking","id":"docker-desktop","needs":"you","state":"running"}`)
-                ?.needsYou,
-        ).toBe(true);
+        expect(row(`wsl-features`, `done`)).toEqual({ id: `wsl-features`, state: `done` });
+        expect(row(`docker-desktop`, `running`, { needs: `you` })?.needsYou).toBe(true);
         // Anything else in those fields is ignored rather than drawn: a bar past its end, a needs nobody defined.
-        const odd = parseRequirementState(`intentic-requirement-state: {"id":"x","state":"running","percent":140,"needs":"them"}`);
-        expect(odd?.percent).toBe(100);
-        expect(odd?.needsYou).toBeUndefined();
-        expect(parseRequirementState(`intentic-requirement-state: {"id":"x","state":"running","percent":"35"}`)?.percent).toBeUndefined();
-    });
-
-    it(`refuses anything it cannot key or draw`, () => {
-        // No id: nothing to attach it to. Unknown state: nothing to draw. Truncated input must not crash it.
-        expect(parseRequirementState(`intentic-requirement-state: {"state":"running"}`)).toBeUndefined();
-        expect(parseRequirementState(`intentic-requirement-state: {"id":"x","state":"sideways"}`)).toBeUndefined();
-        expect(parseRequirementState(`intentic-requirement-state: {"id":"x","sta`)).toBeUndefined();
-        expect(parseRequirementState(`  ok    This PC`)).toBeUndefined();
+        expect(row(`x`, `running`, { percent: 140, needs: `them` })).toEqual({ id: `x`, state: `running`, percent: 100 });
     });
 });
 

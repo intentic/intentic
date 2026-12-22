@@ -199,6 +199,23 @@ export class CastdProcess {
         return this.readyNow;
     }
 
+    // As `ready`, for whoever would rather wait than do without: a castd that missed its start budget on a loaded machine,
+    // or exited at once, is started again (restartLater), and is given two more budgets to come up in.
+    async comesUp(): Promise<boolean> {
+        if (await this.readyNow) {
+            return true;
+        }
+        return new Promise((resolve) => {
+            const settle = (up: boolean): void => {
+                clearTimeout(timer);
+                unlisten();
+                resolve(up);
+            };
+            const timer = setTimeout(() => settle(false), 2 * this.deps.startMs);
+            const unlisten = this.onStarted(() => settle(true));
+        });
+    }
+
     // Calls back each time castd has (re)started and answers: a viewer's media socket died with the last one, and the
     // window may need fitting again to the screen RandR put back.
     onStarted(listener: (generation: number) => void): () => void {

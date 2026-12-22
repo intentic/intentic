@@ -13,6 +13,7 @@
     "live-apply",
     "backup-drive",
     "restore-create",
-    "backup-delete"
+    "backup-delete",
+    "events"
   ]
 }

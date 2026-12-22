@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use intentic_ic_client::{Event, Line, MoveStep, Ran};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
@@ -23,9 +24,6 @@ pub const RUN: &str = "engine-move";
 /// What every window hears of a move: each `intentic-move:` line ic prints, as its JSON with the engine it goes `to`,
 /// then how the run ended (`step: "exit"`, a [`MoveEnd`]).
 pub const EVENT: &str = "desktop://engine-move";
-
-/// How ic marks the lines of a move meant for this app (its engine/moves.rs `say`).
-const MARKER: &str = "intentic-move:";
 
 /// ic's exit when another move is running on this PC (its main.rs guard): this one never started.
 const EXIT_BUSY: i32 = 3;
@@ -87,14 +85,6 @@ fn engine_id(target: &str) -> &'static str {
     }
 }
 
-/// One line of a move as ic printed it: the JSON object after [`MARKER`], when it names its step. Pure.
-pub fn parse_move_line(line: &str) -> Option<Value> {
-    let json = line.trim().strip_prefix(MARKER)?;
-    let said: Value = serde_json::from_str(json.trim()).ok()?;
-    said.get("step")?.as_str()?;
-    Some(said)
-}
-
 /// How a move ended, for the card that started it and every window following it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,9 +120,9 @@ impl MoveEnd {
     }
 }
 
-/// What a move said that its ending is read from: `done`'s engine and count, `failed`'s reason, and ic's own `error:`
-/// line, which is all there is from a move that stopped before it had a sandbox in hand (no room on the disk, an engine
-/// that would not start) and from one that never began (another move running).
+/// What a move said that its ending is read from: `done`'s engine and count, and `failed`'s reason. A move that stopped
+/// before it had a sandbox in hand (no room on the disk, an engine that would not start), and one that never began
+/// (another move running), says why only in the stop its run ends on.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct MoveReading {
     /// Where the move goes, as ic's command line spells it.
@@ -140,7 +130,6 @@ pub struct MoveReading {
     engine: Option<String>,
     count: Option<u64>,
     failed: Option<String>,
-    error: Option<String>,
 }
 
 impl MoveReading {
@@ -152,34 +141,23 @@ impl MoveReading {
         }
     }
 
-    /// Take one line of the run; a move line comes back as its JSON, for the windows. Pure.
-    pub fn hear(&mut self, stream: Stream, line: &str) -> Option<Value> {
-        if stream == Stream::Stderr {
-            if self.error.is_none() {
-                self.error = line
-                    .trim()
-                    .strip_prefix("error:")
-                    .map(|rest| rest.trim().to_string())
-                    .filter(|rest| !rest.is_empty());
+    /// Take one step of the move. Pure.
+    pub fn hear(&mut self, step: &MoveStep) {
+        let said = |key: &str| Some(step.detail.get(key)?.as_str()?.to_string());
+        match step.step.as_str() {
+            "done" => {
+                self.engine = said("engine");
+                self.count = step.detail.get("count").and_then(Value::as_u64);
             }
-            return None;
-        }
-        let said = parse_move_line(line)?;
-        match said["step"].as_str() {
-            Some("done") => {
-                self.engine = said["engine"].as_str().map(str::to_string);
-                self.count = said["count"].as_u64();
-            }
-            Some("failed") => self.failed = said["reason"].as_str().map(str::to_string),
+            "failed" => self.failed = said("reason"),
             _ => {}
         }
-        Some(said)
     }
 
     /// How the run ended, from ic's exit and what it said on the way. Exit 1 is ic's own failure path, which puts every
     /// sandbox back before it exits (and 2, a command line it did not take, never touched one); a run killed part way, or
     /// one that died some other way, leaves them wherever it had got to. Pure.
-    pub fn end(&self, code: Option<i32>, log: Option<String>) -> MoveEnd {
+    pub fn end(&self, code: Option<i32>, log: Option<String>, stopped: Option<String>) -> MoveEnd {
         let (outcome, put_back) = match code {
             Some(0) => ("moved", false),
             Some(EXIT_BUSY) => ("busy", true),
@@ -202,7 +180,7 @@ impl MoveReading {
             reason: if outcome == "moved" {
                 None
             } else {
-                self.failed.clone().or_else(|| self.error.clone())
+                self.failed.clone().or(stopped)
             },
             log,
         }
@@ -223,7 +201,7 @@ pub(crate) fn ic_program() -> Option<PathBuf> {
 }
 
 /// `ic engine <args>`, to its exit or killed at `limit`, told what every run of this app is (`app_env`).
-fn ic_engine(args: &[&str], limit: Duration) -> Result<scripts::Captured, String> {
+fn ic_engine(args: &[&str], limit: Duration) -> Result<Ran, String> {
     let ic = ic_program().ok_or_else(|| scripts::IC_MISSING.to_string())?;
     let mut command = Command::new(&ic);
     if let Some(dir) = ic.parent() {
@@ -233,25 +211,7 @@ fn ic_engine(args: &[&str], limit: Duration) -> Result<scripts::Captured, String
     command.envs(commands::app_env(commands::VERSION));
     intentic_bounded::no_window(&mut command);
     let what = format!("ic engine {}", args.first().copied().unwrap_or_default());
-    scripts::capture(&what, command, limit).map_err(|silence| silence.to_string())
-}
-
-/// What ic said on its way out of a run that failed: its `error:` line, else its last line. Pure.
-pub(crate) fn last_words(stdout: &str, stderr: &str, what: &str) -> String {
-    let said = |text: &str| {
-        text.lines()
-            .map(str::trim)
-            .rfind(|line| !line.is_empty())
-            .map(str::to_string)
-    };
-    stderr
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("error:"))
-        .map(|reason| reason.trim().to_string())
-        .filter(|reason| !reason.is_empty())
-        .or_else(|| said(stderr))
-        .or_else(|| said(stdout))
-        .unwrap_or_else(|| format!("{what} failed"))
+    scripts::asked(&what, command, limit).map_err(|silence| silence.to_string())
 }
 
 /// The status in what `ic engine status --json` printed: an object that names the engine sandboxes run on, which an
@@ -262,14 +222,10 @@ pub fn status_from(stdout: &str) -> Option<Value> {
 
 fn read_status() -> Result<Value, String> {
     let answer = ic_engine(&["status", "--json"], STATUS_LIMIT)?;
-    if !answer.success {
-        return Err(last_words(
-            &answer.stdout,
-            &answer.stderr,
-            "ic engine status",
-        ));
+    if !answer.success() {
+        return Err(answer.why("ic engine status"));
     }
-    status_from(&answer.stdout)
+    status_from(&answer.answer)
         .ok_or_else(|| "ic engine status said nothing this app can read".to_string())
 }
 
@@ -402,8 +358,8 @@ pub(crate) fn set_mode_blocking(mode: &str) -> Result<(), String> {
         crate::autostart::set_start_at_login(true)?;
     }
     let answer = ic_engine(&["mode", word], MODE_LIMIT)?;
-    if !answer.success {
-        return Err(last_words(&answer.stdout, &answer.stderr, "ic engine mode"));
+    if !answer.success() {
+        return Err(answer.why("ic engine mode"));
     }
     if word != "always" {
         crate::autostart::set_start_at_login(false)?;
@@ -427,10 +383,10 @@ pub async fn engine_stop_now(app: AppHandle) -> Result<(), String> {
 
 pub(crate) fn stop_now_blocking() -> Result<(), String> {
     let answer = ic_engine(&["stop"], STOP_LIMIT)?;
-    if answer.success {
+    if answer.success() {
         Ok(())
     } else {
-        Err(last_words(&answer.stdout, &answer.stderr, "ic engine stop"))
+        Err(answer.why("ic engine stop"))
     }
 }
 
@@ -438,10 +394,10 @@ pub(crate) fn stop_now_blocking() -> Result<(), String> {
 /// BLOCKING.
 pub(crate) fn stop_until_app_opens() -> Result<(), String> {
     let answer = ic_engine(&["stop", "--until-app-opens"], STOP_LIMIT)?;
-    if answer.success {
+    if answer.success() {
         Ok(())
     } else {
-        Err(last_words(&answer.stdout, &answer.stderr, "ic engine stop"))
+        Err(answer.why("ic engine stop"))
     }
 }
 
@@ -463,7 +419,7 @@ pub async fn engine_start_now(app: AppHandle) -> Result<(), String> {
 fn refused() -> MoveEnd {
     MoveEnd {
         ran: false,
-        ..MoveReading::default().end(Some(EXIT_BUSY), None)
+        ..MoveReading::default().end(Some(EXIT_BUSY), None, None)
     }
 }
 
@@ -475,20 +431,20 @@ pub(crate) fn run_move(app: &AppHandle, to: &'static str) -> Result<MoveEnd, Str
     let heard: Heard = {
         let app = app.clone();
         let reading = Arc::clone(&reading);
-        Arc::new(move |stream: Stream, line: &str| {
-            let said = reading
+        Arc::new(move |_stream: Stream, line: &Line| {
+            let Some(Event::Move(step)) = &line.event else {
+                return;
+            };
+            reading
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .hear(stream, line);
-            if let Some(mut said) = said {
-                // Which way it goes, on every step: a window that opens part way through has nothing else to read it from.
-                if let Some(object) = said.as_object_mut() {
-                    object
-                        .entry("to")
-                        .or_insert_with(|| Value::from(engine_id(to)));
-                }
-                let _ = app.emit(EVENT, said);
-            }
+                .hear(step);
+            // Which way it goes, on every step: a window that opens part way through has nothing else to read it from.
+            let mut step = step.clone();
+            step.detail
+                .entry("to")
+                .or_insert_with(|| Value::from(engine_id(to)));
+            let _ = app.emit(EVENT, step);
         })
     };
     let ended = scripts::run_ic_heard(
@@ -499,10 +455,11 @@ pub(crate) fn run_move(app: &AppHandle, to: &'static str) -> Result<MoveEnd, Str
         &[],
         Some(heard),
     )?;
-    let end = reading
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .end(ended.code, ended.log);
+    let end = reading.lock().unwrap_or_else(PoisonError::into_inner).end(
+        ended.code,
+        ended.log,
+        ended.said.why(),
+    );
     let _ = app.emit(EVENT, end.as_event());
     Ok(end)
 }
@@ -532,14 +489,10 @@ pub async fn engine_prefer(engine: String) -> Result<(), String> {
     let engine = move_target(&engine)?;
     tauri::async_runtime::spawn_blocking(move || {
         let answer = ic_engine(&["prefer", engine], PREFER_LIMIT)?;
-        if answer.success {
+        if answer.success() {
             Ok(())
         } else {
-            Err(last_words(
-                &answer.stdout,
-                &answer.stderr,
-                "ic engine prefer",
-            ))
+            Err(answer.why("ic engine prefer"))
         }
     })
     .await
@@ -552,14 +505,10 @@ pub async fn engine_prefer(engine: String) -> Result<(), String> {
 pub async fn engine_cleanup() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
         let answer = ic_engine(&["cleanup", "--now"], CLEANUP_LIMIT)?;
-        if answer.success {
+        if answer.success() {
             Ok(())
         } else {
-            Err(last_words(
-                &answer.stdout,
-                &answer.stderr,
-                "ic engine cleanup",
-            ))
+            Err(answer.why("ic engine cleanup"))
         }
     })
     .await
@@ -586,16 +535,20 @@ pub fn move_digest(transcript: &str, budget: usize) -> String {
 
 /// A line that only says how far a step has got: a copy's bytes, or a sentence of installing our engine.
 fn progress_tick(line: &str) -> bool {
-    parse_move_line(line).is_some_and(|said| match said["step"].as_str() {
-        Some("image" | "volume") => said.get("done").is_some(),
-        Some("engine") => true,
+    let Some(Event::Move(said)) = Line::read(line).event else {
+        return false;
+    };
+    match said.step.as_str() {
+        "image" | "volume" => said.detail.contains_key("done"),
+        "engine" => true,
         _ => false,
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use intentic_ic_client::StopReader;
     use serde_json::json;
 
     #[test]
@@ -644,68 +597,40 @@ mod tests {
         assert_eq!(engine_id("intentic"), "intentic");
     }
 
-    #[test]
-    fn a_move_line_is_the_json_after_its_marker_and_nothing_else_is() {
-        assert_eq!(
-            parse_move_line(
-                r#"intentic-move: {"slug":"work","step":"begin","index":0,"count":2,"bytes":512}"#
-            ),
-            Some(json!({ "slug": "work", "step": "begin", "index": 0, "count": 2, "bytes": 512 }))
-        );
-        // A line as the transcript or a console hands it over: padded, with a carriage return.
-        assert_eq!(
-            parse_move_line("  intentic-move: {\"slug\":\"\",\"step\":\"done\",\"engine\":\"intentic\",\"count\":1}\r"),
-            Some(json!({ "slug": "", "step": "done", "engine": "intentic", "count": 1 }))
-        );
-        for other in [
-            "intentic: moved 1 sandbox to Intentic's engine.",
-            "intentic-move: {\"slug\":\"work\"}",
-            "intentic-move: {\"step\":3}",
-            "intentic-move: [\"step\"]",
-            "intentic-move: {\"step\":\"image\"",
-            "intentic-prefetch: {\"step\":\"done\"}",
-            "",
-        ] {
-            assert_eq!(parse_move_line(other), None, "{other:?}");
+    /// The end of a run to `to` that said these lines and left with `code`.
+    fn ended(to: &'static str, code: Option<i32>, lines: &[(Stream, &str)]) -> MoveEnd {
+        let mut reading = MoveReading::towards(to);
+        let mut stopped = StopReader::default();
+        for (stream, line) in lines {
+            let line = Line::read(line);
+            if let Some(Event::Move(step)) = &line.event {
+                reading.hear(step);
+            }
+            stopped.hear(&line, *stream == Stream::Stderr);
         }
-    }
-
-    fn read(lines: &[(Stream, &str)]) -> (MoveReading, Vec<Value>) {
-        let mut reading = MoveReading::default();
-        let said = lines
-            .iter()
-            .filter_map(|(stream, line)| reading.hear(*stream, line))
-            .collect();
-        (reading, said)
+        reading.end(code, Some("/logs/move.log".into()), stopped.why())
     }
 
     #[test]
     fn a_move_that_finished_says_where_the_pc_runs_now_and_how_many_moved() {
-        let (reading, said) = read(&[
-            (
-                Stream::Stdout,
-                r#"intentic-move: {"slug":"work","step":"begin","index":0,"count":1,"bytes":10}"#,
-            ),
-            (
-                Stream::Stdout,
-                r#"intentic-move: {"slug":"work","step":"volume","done":5,"total":10}"#,
-            ),
-            (
-                Stream::Stdout,
-                r#"intentic-move: {"slug":"work","step":"moved"}"#,
-            ),
-            (
-                Stream::Stdout,
-                r#"intentic-move: {"slug":"","step":"done","engine":"intentic","count":1}"#,
-            ),
-            (
-                Stream::Stdout,
-                "intentic: moved 1 sandbox to Intentic's engine.",
-            ),
-        ]);
-        // Every move line goes to the windows; the narration does not.
-        assert_eq!(said.len(), 4);
-        let end = reading.end(Some(0), Some("/logs/move.log".into()));
+        let end = ended(
+            "intentic",
+            Some(0),
+            &[
+                (
+                    Stream::Stdout,
+                    r#"intentic-move: {"slug":"work","step":"moved"}"#,
+                ),
+                (
+                    Stream::Stdout,
+                    r#"intentic-move: {"slug":"","step":"done","engine":"intentic","count":1}"#,
+                ),
+                (
+                    Stream::Stdout,
+                    "intentic: moved 1 sandbox to Intentic's engine.",
+                ),
+            ],
+        );
         assert_eq!(
             end,
             MoveEnd {
@@ -724,24 +649,22 @@ mod tests {
     #[test]
     fn a_move_with_nothing_to_carry_still_moved_and_says_where_the_pc_runs() {
         // ic switches the PC and says so in words only: no `done` line, exit 0.
-        let mut reading = MoveReading::towards("docker-desktop");
-        let said = reading.hear(
+        let said = [(
             Stream::Stdout,
             "intentic: no sandbox to carry — this PC now runs its sandboxes on Docker Desktop.",
-        );
-        assert_eq!(said, None);
-        let end = reading.end(Some(0), None);
+        )];
+        let end = ended("docker-desktop", Some(0), &said);
         assert_eq!(
             (end.outcome, end.count, end.reason, end.engine.as_deref()),
             ("moved", None, None, Some("dockerDesktop"))
         );
         // Only a move that moved says where the PC runs now.
-        assert_eq!(reading.end(Some(1), None).engine, None);
+        assert_eq!(ended("docker-desktop", Some(1), &said).engine, None);
     }
 
     #[test]
     fn a_move_that_failed_with_a_sandbox_in_hand_says_why_and_that_all_is_back() {
-        let (reading, _) = read(&[
+        let end = ended("intentic", Some(1), &[
             (
                 Stream::Stdout,
                 r#"intentic-move: {"slug":"work","step":"begin","index":0,"count":1,"bytes":10}"#,
@@ -759,7 +682,6 @@ mod tests {
                 "       Every sandbox is back on Docker Desktop as it was, and this PC still runs on it.",
             ),
         ]);
-        let end = reading.end(Some(1), None);
         assert_eq!(end.outcome, "failed");
         assert!(end.put_back);
         // The step's own reason, not the sentence wrapped around it.
@@ -771,16 +693,13 @@ mod tests {
 
     #[test]
     fn a_move_that_stopped_before_any_sandbox_says_ics_own_error() {
-        let (reading, said) = read(&[
+        let end = ended("intentic", Some(1), &[
             (Stream::Stderr, "! warning first"),
             (
                 Stream::Stderr,
                 "error: Intentic's engine needs about 12.0 GB free on C:\\ for the copies, and 3.1 GB is free — free some space, then try again.",
             ),
-            (Stream::Stderr, "error: a second error line is not the reason"),
         ]);
-        assert!(said.is_empty());
-        let end = reading.end(Some(1), None);
         assert_eq!(end.outcome, "failed");
         assert!(end.put_back);
         assert!(end
@@ -791,11 +710,10 @@ mod tests {
 
     #[test]
     fn another_move_running_is_busy_and_nothing_was_touched() {
-        let (reading, _) = read(&[(
+        let end = ended("intentic", Some(3), &[(
             Stream::Stderr,
             "error: a move between container engines is running on this PC: try again once it has finished (`ic engine status` shows it).",
         )]);
-        let end = reading.end(Some(3), None);
         assert_eq!(end.outcome, "busy");
         assert!(end.put_back);
         assert!(end.reason.is_some());
@@ -813,17 +731,17 @@ mod tests {
     fn a_move_cut_short_is_never_said_to_have_put_everything_back() {
         let reading = MoveReading::default();
         for code in [None, Some(101), Some(-1)] {
-            let end = reading.end(code, None);
+            let end = reading.end(code, None, None);
             assert_eq!(end.outcome, "failed", "{code:?}");
             assert!(!end.put_back, "{code:?}");
         }
         // A command line the ic did not take touched nothing.
-        assert!(reading.end(Some(2), None).put_back);
+        assert!(reading.end(Some(2), None, None).put_back);
     }
 
     #[test]
     fn the_end_reaches_the_windows_as_a_step_of_its_own_in_their_spelling() {
-        let end = MoveReading::default().end(Some(1), Some("/logs/m.log".into()));
+        let end = MoveReading::default().end(Some(1), Some("/logs/m.log".into()), None);
         assert_eq!(
             end.as_event(),
             json!({
@@ -853,26 +771,6 @@ mod tests {
         assert_eq!(status_from("Engine: dockerDesktop\nInstalled: no\n"), None);
         assert_eq!(status_from(r#"{"installed":true}"#), None);
         assert_eq!(status_from(""), None);
-    }
-
-    #[test]
-    fn a_failed_runs_last_words_are_its_error_line_first() {
-        assert_eq!(
-            last_words(
-                "intentic: removed the copy of a",
-                "warning\nerror: no home folder\n",
-                "ic engine cleanup"
-            ),
-            "no home folder"
-        );
-        assert_eq!(
-            last_words("said this\n\n", "", "ic engine prefer"),
-            "said this"
-        );
-        assert_eq!(
-            last_words("", "\n  \n", "ic engine prefer"),
-            "ic engine prefer failed"
-        );
     }
 
     #[test]

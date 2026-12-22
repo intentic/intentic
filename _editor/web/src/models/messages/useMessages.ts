@@ -18,7 +18,7 @@ import { messagesBadge, unreadThreads, waitingTasks } from "./messagesView";
 const THREADS_REFRESH_MS = 30_000;
 
 /** Whether the daemon serves messages at all: an older one leaves the Messages page and its tile out. */
-export const messagesServed = (): boolean => supportsRoute(`GET /s2s/threads`);
+export const messagesServed = (): boolean => supportsRoute(`messages.threads`);
 
 /** The threads the daemon shows the reader, and the contact requests waiting on a person. */
 export const useThreads = (enabled: MaybeRefOrGetter<boolean> = true) => {
@@ -54,7 +54,7 @@ export const useContactTasks = (enabled: MaybeRefOrGetter<boolean> = true) => {
     const { query, loaded } = useSandboxQuery({
         queryKey: S2S_TASKS.of(),
         queryFn: async () => (await api.tasks()).tasks,
-        enabled: computed(() => toValue(enabled) && !isGuest.value && supportsRoute(`GET /s2s/tasks`)),
+        enabled: computed(() => toValue(enabled) && !isGuest.value && supportsRoute(`contacts.tasks`)),
         // allow(product-polling): only for a daemon that does not push `messages` (floorUnlessPushed); none otherwise
         refetchInterval: computed(() => floorUnlessPushed(`messages`, THREADS_REFRESH_MS)),
     });
@@ -99,7 +99,7 @@ export const useContacts = (enabled: MaybeRefOrGetter<boolean> = true) => {
     const { query, loaded } = useSandboxQuery({
         queryKey: S2S_CONTACTS.of(),
         queryFn: async () => (await api.contacts()).contacts,
-        enabled: computed(() => toValue(enabled) && supportsRoute(`GET /s2s/contacts`)),
+        enabled: computed(() => toValue(enabled) && supportsRoute(`contacts.list`)),
     });
     return { loaded, contacts: computed(() => query.data.value ?? []) };
 };
@@ -110,7 +110,7 @@ export const useMe = (enabled: MaybeRefOrGetter<boolean>) => {
     const { query, loaded } = useSandboxQuery({
         queryKey: S2S_ME.of(),
         queryFn: () => api.me(),
-        enabled: computed(() => toValue(enabled) && supportsRoute(`GET /s2s/me`)),
+        enabled: computed(() => toValue(enabled) && supportsRoute(`identity.view`)),
     });
     return { loaded, me: computed(() => query.data.value) };
 };
@@ -130,7 +130,7 @@ export const useAttestations = (enabled: MaybeRefOrGetter<boolean>) => {
 };
 
 /** Whether the daemon carries attestations at all. */
-export const attestationsServed = (): boolean => supportsRoute(`GET /s2s/me/attestations`);
+export const attestationsServed = (): boolean => supportsRoute(`identity.attestations`);
 
 // By the family's own prefix: a thread's key carries its id before the sandbox's, so `of()` would not reach it. Only the
 // entries something draws are read again, which is the active sandbox's.

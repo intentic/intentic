@@ -42,9 +42,10 @@ export const EDGE_TRANSPORTS: readonly EdgeTransport[] = ["quic", "h3", "webtran
 // input back. A WebSocket, like the terminal's.
 export const BROWSER_VIEW_PATH = "/system/browser-view";
 
-// The tag byte that starts every binary message on a browser view socket, naming what the rest of it is: a whole image
-// (jpeg on the frames path, webp a sharp still over the video), the recorded demo's svg, or one H.264 access unit, which
-// a keyframe can start a decoder on and a delta cannot. The quiet pair is decoded but not painted over the still.
+// The tag byte that starts every binary message on a browser view socket, from a sandbox older than 1.468 (a newer one's
+// pictures are all on the media socket) or the recorded demo, naming what the rest of it is: a whole image (jpeg from a
+// browser with no display, webp a sharp still over the video), the demo's svg, or one H.264 access unit, which a keyframe
+// can start a decoder on and a delta cannot. The quiet pair is decoded but not painted over the still.
 export const BROWSER_FRAME_TAGS = {
     jpeg: 0,
     webp: 1,

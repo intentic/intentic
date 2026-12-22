@@ -4,7 +4,7 @@ import { storedName } from "@intentic/ui/storage";
 import { computed, type Ref } from "vue";
 import { z } from "zod";
 import { removeStoredValue, reviewMarksKey, storedJson, storeJson } from "../../../app/storage/browserStorage";
-import { activeSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
 
 // Which files of an agent's work the reader has marked reviewed in useAgentChanges, kept across review navigation, and
 // which version of each file's diff a mark was given to: a mark stands for that version only, so a file the agent
@@ -34,7 +34,7 @@ export const reviewFileVersion = (change: Pick<GitChange, "status" | "from" | "a
 };
 
 // A review can open on another sandbox without switching to it. Include that sandbox even in the in-memory key.
-const address = (agentId: string, at?: string): string => reviewMarksKey(JSON.stringify([at ?? activeSandboxScope.id.value, agentId]));
+const address = (agentId: string, at?: string): string => reviewMarksKey(JSON.stringify([at ?? activeSandboxId.value, agentId]));
 const storedMarks = z.array(z.tuple([z.string(), z.string()]));
 const read = (key: string): ReviewMarks | undefined => {
     const rows = storedJson(key, storedMarks);
@@ -70,7 +70,7 @@ export const setAgentViewed = (agentId: string, files: readonly MarkedFile[], on
             next.delete(file.key);
         }
     }
-    if ((at ?? activeSandboxScope.id.value) !== undefined) {
+    if ((at ?? activeSandboxId.value) !== undefined) {
         if (next.size === 0) {
             removeStoredValue(key);
         } else {

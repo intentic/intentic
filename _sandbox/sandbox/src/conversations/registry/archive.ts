@@ -11,6 +11,7 @@ import type { TurnStarter } from "../../seams/turn-starter.js";
 import type { ResourceReaper } from "../../system/boot/reaper.js";
 import type { ConversationActors } from "../actor/conversation-actors.js";
 import { isBooked } from "../actor/conversation-queue.js";
+import { childBusy } from "../actor/subagent-roster.js";
 import type { AgentsRegistry } from "./agents-registry.js";
 import { type IsolatedAgent, isIsolated, type PersistedAgent } from "./agents-store.js";
 import { type PruneOptions, type PruneScope, pruneBuildOutputs, removeQuietly } from "../worktrees/build-outputs/build-outputs.js";
@@ -319,18 +320,14 @@ export const stillWorking = (deps: AgentArchiveDeps, runningJobs: RunningJobs, i
     if (runningJobs(id) > 0) {
         return "a background command still runs in it";
     }
-    const booked = deps.conversations.state(id)?.resume.held;
-    if (booked !== undefined && !booked.fired) {
+    const rerunBooked = (conversation: string): boolean => deps.conversations.state(conversation)?.resume.held?.fired === false;
+    if (rerunBooked(id)) {
         return "a re-run is booked for it";
     }
     const family = familyBelow(deps, [id]);
     const live = family?.members.find(({ child }) => {
         const kid = family.records.get(child);
-        if (kid !== undefined && (kid.running || kid.held !== undefined || kid.paused !== undefined || kid.pending !== undefined)) {
-            return true;
-        }
-        const held = deps.conversations.state(child)?.resume.held;
-        return deps.conversations.running(child) || (held !== undefined && !held.fired);
+        return (kid !== undefined && childBusy(deps.conversations, child, kid)) || deps.conversations.running(child) || rerunBooked(child);
     });
     return live === undefined ? undefined : `its child ${live.child} still has work under way`;
 };

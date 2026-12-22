@@ -7,7 +7,7 @@ import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { queryClient } from "../../../lib/queryPersistence";
 import { PAIRED_BROWSERS, PAIRED_HOSTS, PAIRED_PHONES, type QueryFamily } from "../../../lib/queryKeys";
@@ -117,28 +117,28 @@ export function usePeerConnect<Summary extends PeerSummary>(door: PeerDoor<Summa
 export const HOST_DOOR: PeerDoor<HostSummary> = {
     noun: `device`,
     family: PAIRED_HOSTS,
-    read: async () => (await sandboxRaw(`GET /system/hosts`)).hosts,
-    pair: (id) => sandboxRaw(`POST /system/hosts/pair`, { query: { id } }),
+    read: async () => (await sandboxRpc.peers.hosts()).hosts,
+    pair: (id) => sandboxRpc.peers.pairHost({ query: { id } }),
     revoke: async (id) => {
-        await sandboxRaw(`DELETE /system/hosts/{id}`, { params: { id } });
+        await sandboxRpc.peers.removeHost({ id });
     },
 };
 export const WEBEXT_DOOR: PeerDoor<WebExtSummary> = {
     noun: `browser`,
     family: PAIRED_BROWSERS,
-    read: async () => (await sandboxRaw(`GET /system/webext`)).browsers,
-    pair: (id) => sandboxRaw(`POST /system/webext/pair`, { query: { id } }),
+    read: async () => (await sandboxRpc.peers.browsers()).browsers,
+    pair: (id) => sandboxRpc.peers.pairBrowser({ query: { id } }),
     revoke: async (id) => {
-        await sandboxRaw(`DELETE /system/webext/{id}`, { params: { id } });
+        await sandboxRpc.peers.removeBrowser({ id });
     },
 };
 export const PHONE_DOOR: PeerDoor<PhoneSummary> = {
     noun: `phone`,
     family: PAIRED_PHONES,
-    read: async () => (await sandboxRaw(`GET /system/phones`)).phones,
-    pair: (id) => sandboxRaw(`POST /system/phones/pair`, { query: { id } }),
+    read: async () => (await sandboxRpc.peers.phones()).phones,
+    pair: (id) => sandboxRpc.peers.pairPhone({ query: { id } }),
     revoke: async (id) => {
-        await sandboxRaw(`DELETE /system/phones/{id}`, { params: { id } });
+        await sandboxRpc.peers.removePhone({ id });
     },
 };
 

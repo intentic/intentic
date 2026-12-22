@@ -17,6 +17,8 @@ import * as useDevicesOriginal from "../../../models/sandbox/devices/useDevices"
 import type { DeviceBatchAsk, DeviceBatchLine } from "@intentic/sandbox-contract/schemas/device-batches";
 import { AsyncIteratorClass } from "@orpc/client";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 
 // Import chain touches the app's environment and a media query at module eval; jsdom covers both (see
 // daemonRestart.test.ts).
@@ -159,7 +161,7 @@ const daemon = ref<string | undefined>();
 // The account's sandbox list: what a container's row is named from, matched by the first label of each daemon URL.
 const account = ref<{ name: string; daemonUrl: string | null }[]>([]);
 jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
-    useSandbox: () => ({ daemonUrl: daemon, sandboxes: account }),
+    useSandbox: () => ({ daemonUrl: daemon, sandboxes: account, activeSandboxId }),
     sandboxKey: (name: string) => [name],
 }));
 // The release this sandbox knows about; mocked like useDevices since the subject is what a row says, and
@@ -227,14 +229,12 @@ jest.doMock(`../../../models/sandbox/devices/useRunners`, () => ({
 }));
 
 const { boardRoute, deviceRoute } = await import("../../../models/sandbox/devices/deviceLinks");
-const { activeSandboxScope, SANDBOX_SCOPE } = await import("../../../client/sandbox/scope/useSandboxScope");
 const { manageDeviceSandbox: sendVerb } = await import("../../../models/sandbox/devices/useDevices");
 
 // The sandbox runs a batch (deviceBatchRun.ts): this one runs each sandbox's op through the same recorder a single verb
 // goes through, so `verbCalls`, `holdVerb` and `releaseVerb` read a batch as they read a row. Each request it was sent is
-// kept, and `batchRoutes` off is a daemon from before the batch, where the page runs the ops itself.
+// kept; on a daemon from before the batch the page runs the ops itself.
 const batchesAsked: DeviceBatchAsk[] = [];
-let batchRoutes = true;
 const daemonBatches = {
     start: async (ask: DeviceBatchAsk) => {
         batchesAsked.push(ask);
@@ -257,13 +257,14 @@ const daemonBatches = {
         );
     },
 };
-// The page's sandbox as it finds it (useSandboxScope): the active one, its batches answered above.
-const pageScope = {
-    ...activeSandboxScope,
-    rpc: fakeSandboxRpc({ deviceBatches: daemonBatches }),
-    supportsRoute: (name: string) => (name.startsWith(`deviceBatches.`) ? batchRoutes : activeSandboxScope.supportsRoute(name)),
-};
-const { devicesWorking, forgetDeviceWork, settleAgentRuns } = await import("../../../models/sandbox/devices/deviceWork");
+// The page reaches the sandbox on screen through its plain client, whose batches are answered above.
+const realSandboxRpc = { ...(await import("../../../client/sandbox/sandboxRpc")) };
+// allow(editor-module-mock): a batch press runs through the plain client of the sandbox on screen; only its daemon stands in.
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ deviceBatches: daemonBatches }) }));
+const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
+const { rpcKey } = await import("../../../lib/queryKeys");
+const { devicesWorking } = await import("../../../models/sandbox/devices/work/deviceWork");
+const { queryClient } = await import("../../../lib/queryPersistence");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
 const { default: SandboxDevices } = await import("./SandboxDevices.vue");
 
@@ -281,7 +282,6 @@ const mount = (rows: Device[], at: Record<string, string> = {}): HTMLElement => 
     const el = document.createElement(`div`);
     document.body.append(el);
     app = createApp({ render: () => h(SandboxDevices) });
-    app.provide(SANDBOX_SCOPE, pageScope);
     app.component(`Icon`, IconStub);
     // Records what each tooltip holds instead of dropping it: this page keeps the long form of a sentence on
     // hover (a shell and home directory, why a machine is silent), so what is NOT on screen is testable too.
@@ -387,7 +387,7 @@ afterEach(() => {
     holdVerb = false;
     releaseVerb = undefined;
     batchesAsked.length = 0;
-    batchRoutes = true;
+    setDaemonRoutes(undefined);
     flow.length = 0;
     agentCalls.length = 0;
     agentAnswer = () => Promise.resolve(AGENT_UPDATED);
@@ -402,7 +402,6 @@ afterEach(() => {
     app = undefined;
     document.body.innerHTML = ``;
     // Work in flight on a machine outlives the page by design, so it would outlive the test too.
-    forgetDeviceWork();
     forgetOperations();
     // The app's clock is a module singleton; a test that faked time would hand the next one a frozen one.
     jest.useRealTimers();
@@ -2112,7 +2111,7 @@ it(`shows translated progress while a batch stop is still running`, async () => 
 // compat(daemon<1.454.0): a daemon without the batch routes is still sent each sandbox's op, one after another.
 it(`on a daemon from before the batch, sends each ticked sandbox's op from the page`, async () => {
     granted();
-    batchRoutes = false;
+    setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`deviceBatches.`)));
     const el = mount([busyMachine()]);
     await startSelecting(el);
     boxes(el)[0]?.click();
@@ -2367,8 +2366,8 @@ it(`keeps an agent update turning on the board after its page is left, and holds
         ...device,
         report: { ...device.report!, agent: { running: true, build: `1.186.0`, installed: `1.186.0` }, capturedAt: Date.now() + 1_000 },
     });
-    settleAgentRuns([back(distroSide()), back(windowsSide())].map(listedDevice), Date.now());
-    await nextTick();
+    queryClient.setQueryData(rpcKey(`system.devices`), { devices: [back(distroSide()), back(windowsSide())].map(listedDevice) });
+    await settle();
     expect(devicesWorking()).toBeUndefined();
     expect(el.textContent ?? ``).toContain(`Update finished`);
     expect(el.textContent ?? ``).not.toContain(`Waiting for its agent to come back…`);

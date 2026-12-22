@@ -1,46 +1,25 @@
 import type { HostedBuildState, HostedBuildStatus } from "@intentic/api-contract";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onScopeDispose, watch } from "vue";
+import { hubWorkKey } from "../../../workbench/operations/hubSection";
+import { followReturn, type ReturnFollow } from "../../../workbench/operations/followReturn";
+import { holdOperation } from "../../../workbench/operations/operations";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { apiClient } from "../../../lib/useApi";
-import { hostedBuildKey } from "../../../models/sandbox/environment/hostedBuildKey";
+import { hostedBuildKey, SWAP_WINDOW_MS } from "../../../models/sandbox/environment/hostedBuildKey";
 import { ENVIRONMENT_KEY } from "../../../models/sandbox/environment/useEnvironment";
-import { expectRestart, type RestartWork } from "../../../models/sandbox/live/sandboxRestart";
 import { t } from "@intentic/ui/i18n";
+import { standing } from "../../capabilities/connect/hosts/sandboxSwap";
 
 // A hosted sandbox's environment build, as followed by the Environment card: the platform builds the overlay
 // since there is no local host to run `ic sandbox rebuild`. Polls every 5s only while a build is in flight; keyed under
 // `sandbox` so the persisted cache never retains a build log.
 const POLL_MS = 5_000;
 
-// A hosted build ends with the platform swapping this sandbox onto the image it made — a restart nothing in this
-// browser is told has begun, and one no promise here resolves on. Both halves go on the restart ledger: the build,
-// which interrupts nothing, and the swap, which is over only when the sandbox answers again.
-const buildingWork = (sandbox: string): Omit<RestartWork, "startedAt"> => ({
-    sandbox,
-    id: `hosted-build`,
-    what: t(`sandbox.useHostedBuild.buildingEnvironment`),
-    quiet: {
-        title: t(`sandbox.useHostedBuild.buildingEnvironment`),
-        detail: t(`common.restartQuiet.detail`),
-    },
-});
-
-const switchingWork = (sandbox: string): Omit<RestartWork, "startedAt"> => ({
-    sandbox,
-    id: `hosted-build`,
-    what: t(`sandbox.useHostedBuild.restartingOntoNewEnvironment`),
-    quiet: {
-        title: t(`sandbox.useHostedBuild.restartingOntoNewEnvironment`),
-        detail: t(`common.restartQuiet.detail`),
-    },
-    untilAnswered: true,
-});
-
-// How long after a build finishes its swap is still the explanation for a quiet sandbox. `built` is a resting state,
-// true of the last successful build for as long as it stands; without a window, opening this screen a week later
-// would announce a restart that happened a week ago.
-const SWAP_WINDOW_MS = 5 * 60_000;
-
+// Whether the platform is swapping the sandbox onto a build it finished. `built` is a resting state, true of the last
+// successful build for as long as it stands; without a window, opening this screen a week later would announce a restart
+// that happened a week ago.
 const swapping = (state: HostedBuildState | undefined, applied: string | null | undefined): boolean => {
     if (state?.state !== `built` || applied !== state.hash || state.finishedAt === undefined) {
         return false;
@@ -49,44 +28,20 @@ const swapping = (state: HostedBuildState | undefined, applied: string | null | 
     return Number.isFinite(finished) && Date.now() - finished < SWAP_WINDOW_MS;
 };
 
-export function useHostedBuild(sandboxId: () => string | undefined) {
+type HostedBuilds = Pick<typeof apiClient.sandbox, `hostedBuildStatus` | `hostedRebuild`>;
+
+export function useHostedBuild(sandboxId: () => string | undefined, api: HostedBuilds = apiClient.sandbox) {
     const queryClient = useQueryClient();
     const key = computed(() => hostedBuildKey(sandboxId() ?? ``));
     const query = useQuery({
         queryKey: key,
-        queryFn: async (): Promise<HostedBuildStatus> => apiClient.sandbox.hostedBuildStatus({ sandboxId: sandboxId() ?? `` }),
+        queryFn: async (): Promise<HostedBuildStatus> => api.hostedBuildStatus({ sandboxId: sandboxId() ?? `` }),
         enabled: computed(() => sandboxId() !== undefined),
         // allow(product-polling): a hosted build runs on the platform, which pushes nothing to a page; only while it builds
         refetchInterval: (current) => (current.state.data?.build?.state === `building` ? POLL_MS : false),
     });
     const build = computed(() => query.data.value?.build ?? undefined);
     const applied = computed(() => query.data.value?.applied ?? undefined);
-
-    // One claim on the ledger, moved as the build moves; every surface holding this composable declares the same
-    // work, and the ledger counts them rather than replacing.
-    let release: (() => void) | undefined;
-    const expect = (work: Omit<RestartWork, "startedAt"> | undefined): void => {
-        release?.();
-        release = work === undefined ? undefined : expectRestart(work);
-    };
-    watch(
-        [build, applied, () => sandboxId()],
-        ([state, appliedHash, id]) => {
-            if (id === undefined) {
-                expect(undefined);
-                return;
-            }
-            if (state?.state === `building`) {
-                expect(buildingWork(id));
-                return;
-            }
-            expect(swapping(state, appliedHash) ? switchingWork(id) : undefined);
-        },
-        { immediate: true },
-    );
-    // A surface letting go of the build is not the build stopping: the ledger keeps the record while any other holder
-    // remains, and the root follow is one.
-    onScopeDispose(() => expect(undefined));
 
     // Re-fetches the environment query when a build finishes, since `applied` comes from the daemon, not this build
     // status.
@@ -105,10 +60,66 @@ export function useHostedBuild(sandboxId: () => string | undefined) {
         if (id === undefined) {
             throw new Error(`no sandbox is active`);
         }
-        const state = await apiClient.sandbox.hostedRebuild({ sandboxId: id, hash, content });
+        const state = await api.hostedRebuild({ sandboxId: id, hash, content });
         queryClient.setQueryData<HostedBuildStatus>(hostedBuildKey(id), (current) => ({ build: state, applied: current?.applied ?? null }));
         return state;
     };
 
     return { build, applied, rebuild, isLoading: computed(() => query.isLoading.value) };
 }
+
+/**
+ * A hosted build as a run, for the session (restartWatch.ts), marking the Environment row while it goes: the build, which
+ * interrupts nothing and which only the platform's status tells of, then the platform swapping this sandbox onto the
+ * image it made, a restart nothing in this browser is told has begun. It is over once the sandbox answers on that image,
+ * or was given the time a swap takes; the card says a build that never got there by its own clock (hostedBuildPhase.ts).
+ */
+export const followHostedBuild = (sandboxId: () => string | undefined, api?: HostedBuilds): void => {
+    const { build, applied } = useHostedBuild(sandboxId, api);
+    const { reachable } = useSandbox();
+    let going: { readonly id: string; readonly follow: ReturnFollow<boolean>; readonly end: () => void } | undefined;
+    const start = (id: string, hash: string): NonNullable<typeof going> => {
+        const stands = standing(hash);
+        const says = (over: boolean) => {
+            const what = over ? t(`sandbox.useHostedBuild.restartingOntoNewEnvironment`) : t(`sandbox.useHostedBuild.buildingEnvironment`);
+            return { what, endsInRestart: { quiet: { title: what, detail: t(`common.restartQuiet.detail`) } } };
+        };
+        const run = holdOperation(`sandbox/${id}/hosted-build`, says(false), { hub: hubWorkKey(`sandbox`, `environment`) });
+        const follow = followReturn<boolean>({
+            reachable: () => (activeSandboxId.value === id ? reachable.value : undefined),
+            work: `silent`,
+            patience: { leaving: SWAP_WINDOW_MS },
+            moved: ({ work }) => run.facts(says(work === `over`)),
+            landed: async (at) => (at.phase !== `working` && (await stands(at)) === `landed` ? true : undefined),
+            // A sandbox can sleep and wake while the platform builds, for as long as that takes.
+            gaveUp: ({ work }) => (work === `over` ? false : undefined),
+        });
+        void follow.ended.then(() => run.end());
+        const end = (): void => {
+            follow.stop();
+            run.end();
+        };
+        return { id, follow, end };
+    };
+    const letGo = (): void => {
+        going?.end();
+        going = undefined;
+    };
+    watch(
+        [sandboxId, () => (build.value?.state === `building` || swapping(build.value, applied.value) ? build.value?.hash : undefined), () => build.value?.state] as const,
+        ([id, hash, state]) => {
+            if (id === undefined || hash === undefined || going?.id !== id) {
+                letGo();
+            }
+            if (id === undefined || hash === undefined) {
+                return;
+            }
+            going ??= start(id, hash);
+            if (state === `built`) {
+                going.follow.over();
+            }
+        },
+        { immediate: true },
+    );
+    onScopeDispose(letGo);
+};

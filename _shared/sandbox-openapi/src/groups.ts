@@ -2,6 +2,7 @@
 // is editorial, not alphabetical; shelves are consecutive runs of it, enforced by spec.test.ts, which also fails a
 // contract group missing here or an entry with no routes.
 
+import { CONNECTION_GROUPS } from "./connection-groups.js";
 import { SPEC_SHELVES, type SpecShelf } from "./shelves.js";
 
 export interface SpecGroup {
@@ -164,6 +165,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "An area is a name over a set of folders, and it is the unit access is handed out in: widening what a team sees is one edit here rather than one edit per person. Reading them is anybody's, since a fenced person is shown the name of the fence they are behind; writing one changes who sees what on their next request, so both writes are the sandbox owner's. An area people still hold cannot be deleted, because a grant pointing at nothing is a fence with no answer.",
     },
     {
+        name: "members",
+        shelf: "workspace",
+        label: "People",
+        summary: "Who besides the owner may reach this sandbox, and what each may do",
+        description:
+            "One row per person: the tier their access makes, the areas they are fenced to, and what their agents may use. Whoever runs people and access grants and revokes; anyone may read their own access, give it up, or ask for more.",
+    },
+    {
         name: "accessProfiles",
         shelf: "workspace",
         label: "Access profiles",
@@ -254,103 +263,7 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "A personal sandbox answers unbound. One an organisation manages answers with that organisation's policy as this sandbox enforces it, section by section, and when that edition arrived. The platform hands the policy over; this is the daemon's own copy, the one that decides which changes to a held section are refused, so the editor locks and hides what the daemon will refuse rather than what the platform last said. A guest may read it: it names the organisation and which sections are held, nothing about anyone.",
     },
 
-    // Connected systems
-    {
-        name: "capabilities",
-        shelf: "connections",
-        label: "Connections",
-        summary: "The outside systems this sandbox is wired into, and connecting a new one",
-        description:
-            "A connection (a capability, in the routes' own names) is a system the agent can reach: a forge account, a chat server, a database, one of your own machines. These routes connect and disconnect them, carry the credential each needs, report whether a connection is live, and drive the interactive parts of a sign-in, including a one-time code.",
-    },
-    {
-        name: "needs",
-        shelf: "connections",
-        label: "Needs",
-        summary: "What an agent asked you to connect or provide before it can go on",
-        description:
-            "An agent raises a need when a task stops on something only you can give: a capability, a credential, a change to its environment. These routes raise one and list an agent's own, list what is open for you, answer one or hand over its secret, withdraw one, and read or revoke the standing grants an answer left behind.",
-    },
-    {
-        name: "alerts",
-        shelf: "connections",
-        label: "Alerts",
-        summary: "What needs your hand in the next few minutes, and what happens if you let it pass",
-        description:
-            "An agent raises an alert for something that is only worth answering for a short while, with the words you could send ready and what happens when the time runs out. These routes raise one, wait for its answer and say what came of it, list the ones standing now, and answer one. Anything that can wait is a need, an approval or a finding instead.",
-    },
-    {
-        name: "secrets",
-        shelf: "connections",
-        label: "Secrets",
-        summary: "Stored values the agent can use without ever reading them",
-        description:
-            "Write a secret, list which names exist, delete one. Revealing a value is the deliberate exception and the only route that hands one back; everywhere else the daemon substitutes a secret by reference at the moment a command runs.",
-    },
-    {
-        name: "stackGrants",
-        shelf: "connections",
-        label: "Secrets for stacks",
-        summary: "Which secrets each managed stack may receive when it deploys",
-        description:
-            "A managed stack (the Deployments extension's) deploys with `{{secret:…}}` references, and the daemon fills in only the names the owner granted that stack, from that repository, on that computer. Moving the stack to another computer or declaring it in another repository needs a grant of its own, and a stack that starts reading one more secret is refused until that one is granted too. Reading the grants shows names, never a value. An agent asks for a grant on a card; granting and revoking are a person's with the Secrets right, never a machine credential's. A revoked stack's next deploy is refused, while what already runs keeps its `.env`.",
-    },
-    {
-        name: "vpn",
-        shelf: "connections",
-        label: "VPN",
-        summary: "Corporate tunnels the sandbox can hold open",
-        description:
-            "What is configured, dialling and dropping one, and reading connections out of an exported client configuration. Link state is read back from the operating system, not from memory.",
-    },
-    {
-        name: "netdisk",
-        shelf: "connections",
-        label: "Network disks",
-        summary: "Shares on a file server the sandbox can hold mounted",
-        description:
-            "What is configured, mounting and unmounting one. Mount state is read back from the kernel's mount table, not from memory, and a disk added as read-only is mounted read-only.",
-    },
-    {
-        name: "exit",
-        shelf: "connections",
-        label: "Exit locations",
-        summary: "Sending the sandbox's outbound traffic out of a chosen country",
-        description:
-            "Which countries a provider offers, bringing an exit up, moving it, taking a fresh address in the same country, and checking where the world actually sees you. That last check is what the others are judged against: a switch that quietly left traffic where it was is the failure this exists to rule out.",
-    },
-    {
-        name: "remote",
-        shelf: "connections",
-        label: "Remote access",
-        summary: "Screens and terminals on the owner's connected computers, opened by a person",
-        description:
-            "Opening a screen or a terminal answers where its socket opens and the token it opens with; the picture and the keystrokes pass between the computer and your browser without going through the daemon. A screen can be watched by anyone who sees the device, read-only unless the caller has Full access and the device allows control. Terminals are Full access only, where the device allows them. On Windows, remote access's own service lets a screen reach the sign-in and lock screen, Ctrl+Alt+Del and administrator prompts, and installing it waits for an administrator's yes at that computer. The last route fixes settings that can cut a computer off. Every open, close and change is recorded in the audit log.",
-    },
-    {
-        name: "audio",
-        shelf: "connections",
-        label: "Sound",
-        summary: "What the owner's computers play and hear, transcribed while a session runs",
-        description:
-            "Each connected computer's sources (what it plays, its microphone, single programs playing sound), and for one that cannot be heard, why, naming the card switch to turn on. A listening session opens one source, and the computer shows it is listening for as long as the session runs; what it hears goes into a transcript, read a few segments at a time. It stops by itself at its time limit or when the switch goes off. Seeing which sessions run, following them and stopping one is anyone's who sees the sandbox; starting one and reading what it heard are the owner's or a maintainer's, in person. Raw sound is not here: programs in the sandbox record it with `host-audio`.",
-    },
-    {
-        name: "camera",
-        shelf: "connections",
-        label: "Cameras",
-        summary: "The owner's computers' cameras: their controls, and sessions that keep frames",
-        description:
-            "Each connected computer's cameras, and for one that cannot be opened, why. A camera's controls (zoom, focus, exposure, pan, tilt and the rest) can be read and set. A watching session lights the camera and keeps a frame every few seconds and whenever the picture changes, until its time limit or the switch goes off. As with sound, seeing which sessions run and stopping one is anyone's who sees the sandbox, while starting one, reading what it kept and touching the controls are the owner's or a maintainer's. The frames, a snapshot and the live preview are raw routes outside this contract.",
-    },
-    {
-        name: "nativeApps",
-        shelf: "connections",
-        label: "Apps",
-        summary: "Programs with a window, installed in this sandbox or on the owner's computers",
-        description:
-            "What each place (this sandbox and each connected computer) has installed, and the catalog every source offers, with how each app would run in each place. Installing, opening, removing, stopping an install, lifting what blocks an app in a place and asking an agent to fix a failed one are the presses here; each answers at once, and its progress arrives through the state read.",
-    },
+    ...CONNECTION_GROUPS,
 
     // Models and accounts
     {
@@ -470,6 +383,54 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "The group with the widest job. The identity read is what the daemon says it is, including the routes it implements, which is the one call that tells a newer client what this sandbox can do. The event stream is the sandbox-wide live feed. The rest is the machinery an agent leaves running: terminals and their history, browsers, and the records of helpers it delegated to.",
     },
     {
+        name: "engines",
+        shelf: "daemon",
+        label: "Agent engines",
+        summary: "Which version of each agent engine runs here, and moving it",
+        description:
+            "The engines are the programs that run a conversation: Claude Code, Codex and the rest. Each comes with the sandbox's image, and a newer version can be installed over it without a rebuild. A channel says where versions come from, and the version before an update is kept to go back to.",
+    },
+    {
+        name: "environment",
+        shelf: "daemon",
+        label: "The sandbox's image",
+        summary: "What is installed here, what an agent proposed adding, and the rebuild that adds it",
+        description:
+            "A sandbox is built from an image, and an agent that needs a tool proposes the step that installs it. A person approves or declines the proposal; the next rebuild builds what was approved, on the computer the sandbox runs on, and can wait until no agent is working.",
+    },
+    {
+        name: "passkeys",
+        shelf: "daemon",
+        label: "Passkeys",
+        summary: "The passkeys that open this sandbox, and whether one is required",
+        description:
+            "Anyone who can sign in may add a passkey of their own. The owner can require one to open the sandbox, which signs out every browser that has not proved one, and is given one-time recovery codes in case the passkeys are lost. Signing in with a passkey happens before there is a session and so is not here.",
+    },
+    {
+        name: "signIn",
+        shelf: "daemon",
+        label: "Signed-in browsers",
+        summary: "Sign out every browser at once",
+        description:
+            "One write. It ends every browser session this sandbox has given out, the caller's included, so each has to sign in again. Access tokens and paired machines keep working.",
+    },
+    {
+        name: "controlTokens",
+        shelf: "daemon",
+        label: "Access tokens",
+        summary: "The tokens programs use to call this sandbox, minted and revoked",
+        description:
+            "A program calls the sandbox with a token rather than a person's session. Each has a scope that bounds what it may do and can be made to act as a service. The token itself is shown once, when it is minted; the list only names them. Revoking one takes effect on its next call.",
+    },
+    {
+        name: "speech",
+        shelf: "daemon",
+        label: "Speech",
+        summary: "Whether speech can be heard here yet, the voices it can speak with, and wake words",
+        description:
+            "Dictation and spoken answers run on models kept inside the sandbox. These routes say how far a model has got, start loading it ahead of the first phrase, list the voices, and settle which of several listening devices answers a wake word. The audio itself is not here: those routes carry sound and sit outside this contract.",
+    },
+    {
         name: "deviceBatches",
         shelf: "daemon",
         label: "Device sandbox batches",
@@ -555,6 +516,30 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         summary: "Back up sandboxes to a drive and restore them on another computer",
         description:
             "Back up a computer's sandboxes to a folder, list the backups it holds, and restore a sandbox from one. A passphrase-protected recovery kit carries the keys to another computer. The remaining routes control daily backups and delete a sandbox's backup from the computer's own disk.",
+    },
+    {
+        name: "bundles",
+        shelf: "daemon",
+        label: "Exports",
+        summary: "Pack this sandbox into one file, and download it",
+        description:
+            "An export holds the workspace and its history, for moving the sandbox somewhere else or keeping a copy. It is packed on the sandbox and stays there until it is deleted. The credentials are left out unless you ask for them.",
+    },
+    {
+        name: "definition",
+        shelf: "daemon",
+        label: "Sandbox definition",
+        summary: "This sandbox written down as a file another can be made from",
+        description:
+            "The definition is a sandbox.toml: the repositories, the steps added to the image, the settings and the names of what is connected, never a secret. It names where the workspace itself is kept, so publishing the workspace to a git remote is here too.",
+    },
+    {
+        name: "arrivals",
+        shelf: "daemon",
+        label: "Moving in",
+        summary: "Bring an assistant or model API keys over from another computer",
+        description:
+            "Everything that arrives is read into a plan first: what it would add, change or skip. You tick what you want and apply the plan by its token. Model API keys that tools on your computers already hold can be connected the same way, and are never shown.",
     },
 ];
 

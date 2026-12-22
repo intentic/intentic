@@ -2,12 +2,11 @@ import { SANDBOX_RECOVERY_DAYS as RECOVERY_DAYS, type SandboxSummary } from "@in
 import { type NoticeModel, noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { shallowReactive } from "vue";
-import { beginDeviceWork } from "../../../../models/sandbox/devices/deviceWork";
 import { manageDeviceSandbox } from "../../../../models/sandbox/devices/useDevices";
 import { askRemoveSandbox, closeRemoveSandbox, removeSandboxAsked } from "../../../../models/sandbox/removal/removeSandbox";
 import { connectedByAddress } from "../../../../models/sandbox/removal/connectedByAddress";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
-import { dismissOperation, startOperation } from "../../../../workbench/operations/operations";
+import { dismissOperation, type OperationReport, startOperation } from "../../../../workbench/operations/operations";
 import type { MachineDoor } from "../../live/sandboxDoors";
 import { enterStep, expectedMs, finishStep, REMOVAL_GIVE_UP_MS, removalKey, type RemovalProgress, type RemovalStep, startProgress, stepsLeft } from "./removalPlan";
 
@@ -46,15 +45,11 @@ const doors = shallowReactive(new Map<string, RemovalDoor>());
 /** Where the removal of `id` deletes, as it was when it began; undefined before one began here. */
 export const removalDoorOf = (id: string | undefined): RemovalDoor | undefined => (id === undefined ? undefined : doors.get(id));
 
-const deleteThere = async (row: SandboxSummary, door: MachineDoor, slug: string, seams: RemovalSeams, line: (text: string) => void): Promise<void> => {
-    const doing = t(`sandbox.deviceOps.workingRemove`, { name: row.name });
-    // The machine's card and the Devices tile carry it while the reader looks elsewhere.
-    const endMark = beginDeviceWork({
-        machine: door.machineKey,
-        sandboxes: [row.id],
-        doing,
-        what: t(`sandbox.deviceOps.doingOn`, { doing, machine: door.machineLabel }),
-    });
+type Report = Pick<OperationReport<RemovalProgress>, `line` | `facts`>;
+
+const deleteThere = async (row: SandboxSummary, door: MachineDoor, slug: string, seams: RemovalSeams, report: Report): Promise<void> => {
+    // The machine's card and the Devices tile carry it while the reader looks elsewhere, for as long as this step takes.
+    report.facts({ machines: { on: [door.machineKey], sandboxes: [row.id], doing: t(`sandbox.deviceOps.workingRemove`, { name: row.name }) } });
     try {
         // Carried by the door itself where it can (this computer, through the app, from a local window), else by whichever
         // of the owner's sandboxes reaches that machine. When that is the box being deleted, its daemon dies relaying the
@@ -64,15 +59,15 @@ const deleteThere = async (row: SandboxSummary, door: MachineDoor, slug: string,
             manageDeviceSandbox(door.hostId, slug, `remove`, {
                 severing: door.severs,
                 at: door.relay === seams.onScreen() ? undefined : door.relay,
-                onLine: line,
+                onLine: report.line,
             }));
     } finally {
-        endMark();
+        report.facts({ machines: undefined });
     }
 };
 
 // One step of a plan: the container out there, or the account row.
-const runStep = async (plan: RemovalPlan, step: RemovalStep, seams: RemovalSeams, line: (text: string) => void): Promise<void> => {
+const runStep = async (plan: RemovalPlan, step: RemovalStep, seams: RemovalSeams, report: Report): Promise<void> => {
     if (step === `account`) {
         await seams.removeRow(plan.row);
         return;
@@ -80,7 +75,7 @@ const runStep = async (plan: RemovalPlan, step: RemovalStep, seams: RemovalSeams
     if (plan.door === undefined || plan.slug === undefined) {
         throw new Error(t(`sandbox.removeSandbox.machineGone`));
     }
-    await deleteThere(plan.row, plan.door, plan.slug, seams, line);
+    await deleteThere(plan.row, plan.door, plan.slug, seams, report);
 };
 
 // The app's sentence for a step that failed: whose step it was, in the reader's words.
@@ -159,7 +154,7 @@ export const runRemoval = async (plan: RemovalPlan, seams: RemovalSeams): Promis
             for (const step of left) {
                 at = step;
                 report.progress((previous) => enterStep(previous ?? begun(), step, Date.now()));
-                await runStep(plan, step, seams, report.line);
+                await runStep(plan, step, seams, report);
                 report.progress((previous) => finishStep(previous ?? begun(), step));
             }
         },

@@ -13,7 +13,8 @@ import { useT } from "@intentic/ui/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, ref, useId, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { rpcKey } from "../../lib/queryKeys";
 import { here, page } from "../../lib/routes/links";
 import { answerShareLink, awaitShareLink, shareLinkAsk, type ShareLinkTarget } from "../../models/share-links/shareLinkAsk";
 import { defaultHow, liveHeld, PAGE_TITLE_MAX, type ShareHow, type ShareSource, snapshotHeld } from "../../models/share-links/shareHow";
@@ -27,7 +28,6 @@ import ShareLinkFrame from "./ShareLinkFrame.vue";
 
 const t = useT();
 // The Share dialog speaks to the sandbox it was opened in: the active one, where the shell mounts it.
-const scope = useSandboxScope();
 const queryClient = useQueryClient();
 
 const { target, anchor } = defineProps<{ target: ShareLinkTarget; anchor?: HTMLElement | undefined }>();
@@ -202,7 +202,7 @@ const create = async (): Promise<void> => {
         task: async () => {
             let link: ShareLink | undefined;
             try {
-                link = (list.value ?? (await answered())).available ? await scope.rpc.shareLinks.create(input) : undefined;
+                link = (list.value ?? (await answered())).available ? await sandboxRpc.shareLinks.create(input) : undefined;
             } finally {
                 answerShareLink(ask, link, false);
             }
@@ -234,7 +234,7 @@ const save = (): void => {
         task: async () => {
             let saved: ShareLink | undefined;
             try {
-                saved = await scope.rpc.shareLinks.settings(input);
+                saved = await sandboxRpc.shareLinks.settings(input);
             } finally {
                 answerShareLink(ask, saved, true);
             }
@@ -254,20 +254,20 @@ const tryAgain = async (): Promise<void> => {
         what: t(`shareLinks.shareLinkDialog.sharing`, { title: link.title }),
         failed: t(`shareLinks.shareLinkDialog.couldNotShare`),
         keep: true,
-        task: () => scope.rpc.shareLinks.update({ id: link.id }),
+        task: () => sandboxRpc.shareLinks.update({ id: link.id }),
     });
     void invalidate();
 };
 
 const refresh = (procedure: `share.list` | `public.list` | `ports.list`): void => {
-    void queryClient.invalidateQueries({ queryKey: scope.key(procedure) });
+    void queryClient.invalidateQueries({ queryKey: rpcKey(procedure) });
 };
 
 // LIVE, from this sandbox: a conversation as a page in `public/`, a file or folder copied there, an app's port forwarded
 // (or the address it already has).
 const goLive = async (at: ShareSource): Promise<LiveMade> => {
     if (at.kind === `conversation`) {
-        const shared = await scope.rpc.share.create(pageInput(at, draft.value));
+        const shared = await sandboxRpc.share.create(pageInput(at, draft.value));
         refresh(`share.list`);
         return { url: shared.url };
     }
@@ -275,11 +275,11 @@ const goLive = async (at: ShareSource): Promise<LiveMade> => {
         if (at.url !== undefined || at.port === undefined) {
             return { url: at.url };
         }
-        const { previewUrl } = await scope.rpc.ports.forward(at.runner === undefined ? { port: at.port } : { port: at.port, runner: at.runner });
+        const { previewUrl } = await sandboxRpc.ports.forward(at.runner === undefined ? { port: at.port } : { port: at.port, runner: at.runner });
         refresh(`ports.list`);
         return { url: previewUrl };
     }
-    const placed = await scope.rpc.public.publish({ path: at.path });
+    const placed = await sandboxRpc.public.publish({ path: at.path });
     refresh(`public.list`);
     return { url: placed.url, path: placed.path };
 };

@@ -10,6 +10,7 @@ import type { InboundLinks } from "../inbound-links.js";
 import { presentedLink } from "../link-door.js";
 import { type LinkUpgradeInDeps, linkUpgradeIn } from "./link-upgrade-in.js";
 
+// compat(daemon<1.437.0): the whole file, as link-upgrade-in.ts.
 // `POST /link/upgrade` (link-upgrade-in.ts): the link's own token, then the asking sandbox's identity document. A token
 // already upgraded is admitted here alone, and only for a while, to read the answer it got again; every other link door
 // refuses it, and so does this one once that while is over.

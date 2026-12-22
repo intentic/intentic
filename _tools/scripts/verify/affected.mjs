@@ -3,10 +3,12 @@
 // regex, so a moved or newly-dependent package is affected by construction. Not `turbo --affected`: this runs before
 // install, and turbo lives in node_modules. The regexes below only cover what the graph can't answer.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { workingTree } from "../../checks/lib/tree.mjs";
 import { affectedBy, readWorkspaceGraph } from "../../checks/lib/workspace-graph.mjs";
 import { repoRoot } from "../../constants/src/node.mjs";
+import { imagePayload as readImagePayload } from "../image/payload.mjs";
 
 const root = repoRoot(import.meta.url);
 const [base, head, ...flags] = process.argv.slice(2);
@@ -35,7 +37,7 @@ const usable =
 const changed = (usable ? git("diff", "--name-only", base, head) : git("ls-files")).split("\n").filter(Boolean);
 note(usable ? `base ${base} → head ${head}: ${changed.length} changed paths` : `no usable base (${base}), treating every tracked path as changed`);
 
-const graph = readWorkspaceGraph(root);
+const graph = readWorkspaceGraph(workingTree(root));
 note(`workspace: ${graph.packages.size} packages`);
 const { global, seeds, affected } = affectedBy(graph, changed);
 if (global !== undefined) {
@@ -45,30 +47,12 @@ if (global !== undefined) {
     note(`affected including dependents (${affected.size}): ${[...affected].sort().join(", ") || "none"}`);
 }
 
-// Reads TREES/BUNDLES back from prepare-image-trees.sh instead of keeping a third copy; an unrecognized shape is
-// reported, not silently skipped.
-const payloadScript = readFileSync(join(root, "_tools/scripts/image/prepare-image-trees.sh"), "utf8");
-const treesBlock = payloadScript.match(/^TREES="\n([\s\S]*?)^"/m);
-const bundlesLine = payloadScript.match(/^BUNDLES="([^"]*)"/m);
-if (!treesBlock || !bundlesLine) {
-    console.error(
-        "affected.mjs: cannot read TREES/BUNDLES out of _tools/scripts/image/prepare-image-trees.sh, the shape changed, so the `images` trigger can no longer be derived from it",
-    );
-    process.exit(1);
-}
-const imagePayload = new Set([
-    ...treesBlock[1]
-        .split("\n")
-        .map((line) => line.split(":")[0].trim())
-        .filter(Boolean),
-    ...bundlesLine[1]
-        .split(/\s+/)
-        .filter(Boolean)
-        .map((ext) => `@intentic/ext-${ext}`),
-]);
+// The list prepare-image-trees.sh builds from.
+const { trees, bundles } = readImagePayload(root);
+const imagePayload = new Set([...trees.keys(), ...bundles.map((ext) => `@intentic/ext-${ext}`)]);
 for (const name of imagePayload) {
     if (!graph.packages.has(name)) {
-        console.error(`affected.mjs: prepare-image-trees.sh names ${name}, which is not a workspace package`);
+        console.error(`affected.mjs: the image payload names ${name}, which is not a workspace package`);
         process.exit(1);
     }
 }
@@ -93,7 +77,7 @@ const LOOSE = {
         /^(_hosts\/ic\/|_site\/site\/public\/scripts\/|_tools\/ci-desktop\/|_tools\/scripts\/(desktop\/|build\/build-ic\.sh|build\/build-intentic-engine\.sh|lib\/desktop-artifacts\.sh)|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|nightly|release|windows-smoke)\.yml))/,
     ic: /^(_hosts\/ic\/|_devices\/(win-launcher|remoted)\/|_sandbox\/netd\/crates\/(tunnel|browser-wire)\/|_shared\/relay\/|_shared\/pq-suite\/|_shared\/sandbox-contract\/golden\/admin-grant\.json|_site\/site\/public\/scripts\/)/,
     netd: /^(_sandbox\/netd\/|_sandbox\/sandbox\/src\/(netd|git\/feed|hosts\/remote)\/|_devices\/remoted\/|_platform\/ingress\/|_shared\/relay\/|_shared\/pq-suite\/|_shared\/sandbox-contract\/golden\/crypto-suites\.json|_shared\/sandbox-contract\/src\/(netd\/|ids\/hostnames\.fixture\.json|protocol\/ingress-contract\.(fixture\.json|ts))|\.github\/workflows\/ci\.yml)/,
-    images: /^(_sandbox\/sandbox\/(Dockerfile|packs\/)|_sandbox\/netd\/|_shared\/relay\/|_tools\/scripts\/image\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|release)\.yml))/,
+    images: /^(_extensions\/delivery\.json$|_sandbox\/sandbox\/(Dockerfile|packs\/)|_sandbox\/netd\/|_shared\/relay\/|_tools\/scripts\/image\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|release)\.yml))/,
     platform: /^(_tools\/scripts\/platform\/|_sandbox\/netd\/crates\/(tunnel|browser-wire)\/|_shared\/relay\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|release)\.yml))/,
     // The tier's own spec and harness live in @intentic/e2e, which nothing of the face depends on.
     "local-face": /^(_tools\/e2e\/local-face\/|\.github\/workflows\/ci\.yml)/,

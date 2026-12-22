@@ -47,7 +47,7 @@ export const setupRefusalSentence = (reading: Load | undefined, resends: boolean
 // Whether the turn this refuses is held for the room release to send: a person's, on a conversation whose answer to the
 // memory wall is to resend. Anything else is said as it stands, with nothing promised.
 const resendsByItself = async (services: Pick<Services, "agents" | "sandboxSettings">, input: RoutedTurn): Promise<boolean> =>
-    input.unattended !== true && input.conversationId !== undefined && breakArmed(await breakPolicyFor(services, input.conversationId, "memory"));
+    input.unattended !== true && breakArmed(await breakPolicyFor(services, input.conversationId, "memory"));
 
 /** The placement's answer to a holder that did not come up in time twice: logged with its facts, refused at the door. */
 export const setupRefusalOf = async (

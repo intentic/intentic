@@ -1,64 +1,67 @@
-#!/usr/bin/env node
 // What leaves the repository runs from a production install: the image's trees are `pnpm deploy --prod`
-// (prepare-image-trees.sh), and a published package is `npm install`ed, and neither carries a devDependency. A value
+// (prepare-image-trees.sh, its list in payload.mjs), and a published package is `npm install`ed, and neither carries a devDependency. A value
 // import of one passes the build, the type check and every suite, all of which run in the development install, and
 // fails the first time the shipped program loads it. On 2026-10-06 the daemon imported `ssh2`, declared only as a
 // devDependency, and a sandbox rebuilt from that checkout crashed on every boot while its state pre-flight failed on the
 // same import. So in every package a shipped unit carries that runs its own compiled output, a value import of a package
 // names one of its production dependencies. A bundled package (vite, a build script) inlines what it imports, so it may
 // import a devDependency; a type-only import erases.
-import { existsSync, readFileSync } from "node:fs";
-import { join, matchesGlob } from "node:path";
+import { matchesGlob } from "node:path";
+import { imagePayload } from "../scripts/image/payload.mjs";
 import { publishSet } from "../scripts/lib/packages.mjs";
-import { allowedAt } from "./lib/allow.mjs";
 import { importsOf } from "./lib/imports.mjs";
-import { cannotMeasure, finish } from "./lib/report.mjs";
-import { configFor, excludesOf, git, root, subjectFiles, subjectScope, TEST_FILE, workspaceGraph } from "./lib/repo.mjs";
+import { configFor, excludesOf, TEST_FILE } from "./lib/repo.mjs";
+import { perTree } from "./lib/tree.mjs";
+import { readWorkspaceGraph } from "./lib/workspace-graph.mjs";
 
 const CHECK = "runtime-deps";
 const PRODUCTION = ["dependencies", "optionalDependencies", "peerDependencies"];
 
-const graph = workspaceGraph();
-const memberAt = new Map([...graph.packages.values()].map((member) => [member.dir, member]));
-const manifestOf = (member) => JSON.parse(readFileSync(join(root, member.dir, "package.json"), "utf8"));
+const manifestOf = (tree, dir) => JSON.parse(tree.read(`${dir}/package.json`));
 
 /* ---- what ships, and how it gets there ------------------------------------------------------------------- */
 
-const units = new Map(); // package name -> where it ships
-const ship = (name, where) => {
-    if (name === undefined || !graph.packages.has(name)) {
-        cannotMeasure(`${CHECK}: a list of what ships names a package that is not a workspace member (${where}); the list moved and this check needs updating`);
+// Every package a shipped list names, with where it ships. The image's list is the checkout's for both trees: what a
+// change starts to ship is judged by what it ships in. A list that names no member, or lost its shape, moved.
+const unitsOf = (tree, graph) => {
+    const published = publishSet(tree.read);
+    if (published === undefined) {
+        throw new Error(`${CHECK}: could not read PUB out of _tools/scripts/lib/packages.sh; its shape changed and this rule needs updating`);
     }
-    units.set(name, [...new Set([...(units.get(name) ?? []), where])]);
+    const byDir = new Map(graph.byDir);
+    const unlisted = published.filter((dir) => !graph.packages.has(byDir.get(dir)));
+    if (unlisted.length > 0) {
+        throw new Error(`${CHECK}: PUB names ${unlisted.join(", ")}, which is no workspace member; the list moved and this rule needs updating`);
+    }
+    const units = new Map([...imagePayload(tree.root).trees.keys()].filter((name) => graph.packages.has(name)).map((name) => [name, new Set(["the sandbox image"])]));
+    for (const dir of published) {
+        const name = byDir.get(dir);
+        units.set(name, new Set([...(units.get(name) ?? []), "npm"]));
+    }
+    return units;
 };
-const image = readFileSync(join(root, "_tools/scripts/image/prepare-image-trees.sh"), "utf8");
-const trees = /^TREES="([^"]*)"/m.exec(image)?.[1] ?? cannotMeasure(`${CHECK}: could not read TREES in prepare-image-trees.sh; its shape changed and this check needs updating`);
-for (const entry of trees.split(/\s+/).filter((word) => word !== "")) {
-    ship(entry.split(":")[0], "the sandbox image");
-}
-for (const dir of publishSet() ?? cannotMeasure(`${CHECK}: could not read PUB out of _tools/scripts/lib/packages.sh`)) {
-    ship(memberAt.get(dir)?.name, "npm");
-}
 
-// A shipped package carries its production workspace dependencies into the same install, so they ship with it.
-const shipped = new Map(); // package name -> the unit and the path that carries it
-const carry = (name, via) => {
-    if (shipped.has(name) || !graph.packages.has(name)) {
-        return;
-    }
-    shipped.set(name, via);
-    const manifest = manifestOf(graph.packages.get(name));
-    for (const field of PRODUCTION) {
-        for (const [dependency, spec] of Object.entries(manifest[field] ?? {})) {
+// A shipped package carries its production workspace dependencies into the same install, so they ship with it: package
+// name to the unit and the path that carries it.
+const carriedBy = (tree, graph) => {
+    const shipped = new Map();
+    const carry = (name, via) => {
+        if (shipped.has(name) || !graph.packages.has(name)) {
+            return;
+        }
+        shipped.set(name, via);
+        const manifest = manifestOf(tree, graph.packages.get(name).dir);
+        for (const [dependency, spec] of PRODUCTION.flatMap((field) => Object.entries(manifest[field] ?? {}))) {
             if (String(spec).startsWith("workspace:")) {
                 carry(dependency, { ...via, path: `${via.path} > ${dependency}` });
             }
         }
+    };
+    for (const [name, where] of unitsOf(tree, graph)) {
+        carry(name, { where: [...where].join(" and "), path: name });
     }
+    return shipped;
 };
-for (const [name, where] of units) {
-    carry(name, { where: where.join(" and "), path: name });
-}
 
 /* ---- the files each one runs, and what they import ------------------------------------------------------- */
 
@@ -67,58 +70,48 @@ for (const [name, where] of units) {
 const BUNDLED = /\b(?:vite|esbuild|rollup|tsup|webpack|bun build)\b|\bnode\s/;
 const runsOwnOutput = (build) => build === undefined || (/^(?:tsgo|tsc)\b/.test(build) && !BUNDLED.test(build));
 const TEST_SUPPORT = /(?:^|\/)testing\.ts$|\.testing\.ts$/;
-const SCRIPT = /\.(?:[cm]?[jt]s|vue)$/;
+const SOURCE = /^_.*\/src\/.*\.(?:[cm]?[jt]s|vue)$/;
 const BUILTIN = /^(?:node|bun|virtual):/;
 const packageName = (specifier) => specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
 
-const scope = subjectScope();
-const findings = [];
-let packagesRead = 0;
-let filesRead = 0;
-for (const [name, via] of shipped) {
-    const member = graph.packages.get(name);
-    const manifest = manifestOf(member);
-    const build = manifest.scripts?.build;
-    if (!runsOwnOutput(build)) {
-        continue;
-    }
-    const production = new Set(PRODUCTION.flatMap((field) => Object.keys(manifest[field] ?? {})));
-    const devOnly = new Set(Object.keys(manifest.devDependencies ?? {}).filter((dependency) => !production.has(dependency)));
-    if (devOnly.size === 0) {
-        continue;
-    }
-    const config = join(root, member.dir, configFor(build?.split("&&")[0] ?? ""));
-    const excluded = existsSync(config) ? excludesOf(config).map((glob) => glob.replace(/^\.\//, "")) : [];
-    // A manifest in scope is a change to what every file of its package may import, so it brings them all.
-    const listed =
-        scope?.has(`${member.dir}/package.json`) === true
-            ? (git("ls-files", "-z", `${member.dir}/src`) ?? "").split("\0").filter((path) => path !== "" && existsSync(join(root, path)))
-            : subjectFiles(`${member.dir}/src`);
-    packagesRead += 1;
-    for (const path of listed) {
-        const local = path.slice(member.dir.length + 1);
-        if (!SCRIPT.test(path) || path.endsWith(".d.ts") || TEST_FILE.test(path) || TEST_SUPPORT.test(path) || excluded.some((glob) => matchesGlob(local, glob))) {
-            continue;
-        }
-        filesRead += 1;
-        const text = readFileSync(join(root, path), "utf8");
-        const lines = text.split("\n");
-        for (const { specifier, typeOnly, line } of importsOf(text)) {
-            const dependency = packageName(specifier);
-            if (typeOnly || BUILTIN.test(specifier) || !devOnly.has(dependency) || allowedAt(lines, line, CHECK)) {
-                continue;
-            }
-            findings.push(`${path}:${line}  ${specifier}: ${name} declares ${dependency} only as a devDependency, and ${name} ships in ${via.where} (${via.path})`);
+// Each shipped package that runs its own output and has devDependencies, by directory: what it may not import, and which
+// of its files its build leaves out.
+const heldOf = perTree((tree) => {
+    const graph = readWorkspaceGraph(tree);
+    const held = new Map();
+    for (const [name, via] of carriedBy(tree, graph)) {
+        const { dir } = graph.packages.get(name);
+        const manifest = manifestOf(tree, dir);
+        const build = manifest.scripts?.build;
+        const production = new Set(PRODUCTION.flatMap((field) => Object.keys(manifest[field] ?? {})));
+        const devOnly = new Set(Object.keys(manifest.devDependencies ?? {}).filter((dependency) => !production.has(dependency)));
+        if (runsOwnOutput(build) && devOnly.size > 0) {
+            const excluded = excludesOf(tree.read(`${dir}/${configFor(build?.split("&&")[0] ?? "")}`) ?? "").map((glob) => glob.replace(/^\.\//, ""));
+            held.set(dir, { name, via, devOnly, excluded });
         }
     }
-}
+    return held;
+});
+const dirOf = (path) => path.slice(0, path.indexOf("/src/"));
 
-finish(
-    [
-        [
-            `A package that ships imports a devDependency, which its production install does not carry: it builds and passes every test here, and fails the moment the shipped program loads it. Move the package to "dependencies", import only its types (\`import type\`), or, if that file never runs where it ships, say why with // allow(${CHECK}): <reason>`,
-            findings,
-        ],
-    ],
-    [`${CHECK}: ${filesRead} files in ${packagesRead} shipped packages with devDependencies read, every value import names a production dependency`],
-);
+export const rules = [
+    {
+        id: CHECK,
+        subjects: (path) => SOURCE.test(path) && !path.endsWith(".d.ts") && !TEST_FILE.test(path) && !TEST_SUPPORT.test(path),
+        crossFile: true,
+        // A manifest is what every file of its package may import, so a change to it brings them all.
+        brings: (path, tree) => (path.endsWith("/package.json") ? tree.paths().filter((each) => each.startsWith(path.replace(/package\.json$/, "src/"))) : []),
+        find: (text, path, { tree }) => {
+            const dir = dirOf(path);
+            const held = heldOf(tree).get(dir);
+            if (held === undefined || held.excluded.some((glob) => matchesGlob(path.slice(dir.length + 1), glob))) {
+                return [];
+            }
+            const { name, via, devOnly } = held;
+            return importsOf(text)
+                .filter(({ specifier, typeOnly }) => !typeOnly && !BUILTIN.test(specifier) && devOnly.has(packageName(specifier)))
+                .map(({ specifier, line }) => ({ line, why: `${specifier}: ${name} declares ${packageName(specifier)} only as a devDependency, and ${name} ships in ${via.where} (${via.path})` }));
+        },
+        heading: `A package that ships imports a devDependency, which its production install does not carry: it builds and passes every test here, and fails the moment the shipped program loads it. Move the package to "dependencies", import only its types (\`import type\`), or, if that file never runs where it ships, say why with // allow(${CHECK}): <reason>`,
+    },
+];

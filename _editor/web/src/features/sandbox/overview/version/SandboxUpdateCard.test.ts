@@ -123,7 +123,6 @@ const { PLANNED_DAEMON_FLOOR, setDaemonVersion } = await import("../../../../cli
 // Route drift reads as no evidence until the contract lands (daemon/contract.ts), so the drift cases below load it first.
 const contract = await (await import("../../../../client/sandbox/daemon/contract")).loadContract();
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
-const { forgetRestarts } = await import("../../../../models/sandbox/live/sandboxRestart");
 
 const HOUR = 60 * 60_000;
 const outcome = (over: Partial<UpdateOutcome> & Pick<UpdateOutcome, `result`>): UpdateOutcome => ({
@@ -135,7 +134,7 @@ const outcome = (over: Partial<UpdateOutcome> & Pick<UpdateOutcome, `result`>): 
 });
 
 let app: App | undefined;
-// `plannedFloor` stands in for a planned raise of the daemon floor (NEXT_DAEMON_FLOOR), which ships unset.
+// `plannedFloor` stands in for a planned raise of the daemon floor (NEXT_DAEMON_FLOOR), whichever one ships.
 const mount = (plannedFloor?: string): HTMLElement => {
     const el = document.createElement(`div`);
     document.body.append(el);
@@ -179,7 +178,6 @@ afterEach(() => {
     hostedAnswer = undefined;
     hostedRestarts.length = 0;
     forgetOperations();
-    forgetRestarts();
     setDaemonRoutes(undefined);
     setDaemonVersion(undefined);
 });

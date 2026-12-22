@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { packageRoot, repoRoot } from "@intentic/constants/node";
 import { z } from "zod";
 import { type DocumentSpec, documentKey } from "../evolution/documents.js";
-import { type AbsentKeys, absentKeys } from "./absent-keys.js";
+import { type AbsentKeys, absentKeys } from "../evolution/absent-keys.js";
 import { absentKeysText, type Defaults, DefaultsSchema, freezeDefaults } from "./default-releases.js";
 import { FREEZE_STAMP, freezeStamp } from "./freeze-inputs.js";
 import { ANYTHING, typeFromSchema } from "./json-schema-type.js";

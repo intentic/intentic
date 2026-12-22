@@ -9,7 +9,6 @@
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { REBUILD, staleDist, staleDistWarning } from "./dist-staleness.mjs";
-import { syncInjected, syncNote } from "./injected-copies.mjs";
 import { root } from "../../checks/lib/repo.mjs";
 
 // Generous for the whole set (p90 41 s in agents' worktrees); a scoped one is usually seconds.
@@ -42,17 +41,10 @@ export const rebuildNote = (stale, outcome) =>
         ? `rebuilt stale dist before running (${stale.map(({ name }) => name).join(", ")}; ${outcome.seconds} s)`
         : `${staleDistWarning(stale)} (the automatic rebuild failed: ${outcome.failed})`;
 
-// `node dist-rebuild.mjs`: every stale package in this checkout, rebuilt, and pnpm's installed copies of every package
-// brought to its source. What the sandbox runs in the main tree after a land that touched a package's source (fixers.mjs
-// DERIVED "dist"), so the dist and the copies every worktree overlays are current before the next turn reads them: a
-// package with no dist (an extension, the UI kit) is read from its copy's `src`, which no rebuild of a dist touches
-// (injected-copies.mjs). Always exits 0: a failure is reported, and a run's own check still catches it.
+// `node dist-rebuild.mjs`: every stale package in this checkout, rebuilt. What the sandbox runs in the main tree
+// after a land that touched a package's source (fixers.mjs DERIVED "dist"), so the dist every worktree overlays is
+// current before the next turn reads it. Always exits 0: a failure is reported, and a run's own check still catches it.
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const stale = staleDist();
     console.log(stale.length === 0 ? "dist: current for every package read from dist" : rebuildNote(stale, rebuildStale(stale)));
-    try {
-        console.log(syncNote(syncInjected()));
-    } catch (error) {
-        console.log(`installed copies: not refreshed (${error instanceof Error ? error.message : String(error)})`);
-    }
 }

@@ -1,7 +1,7 @@
 import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
 import { usePollWhile } from "@intentic/ui/async";
 import { computed } from "vue";
-import { sandboxRaw } from "../../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { ENVIRONMENT_KEY, useEnvironment } from "../../../../models/sandbox/environment/useEnvironment";
 import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
@@ -21,10 +21,10 @@ const told = async (answer: Promise<Environment>): Promise<void> => {
 };
 
 /** Asks the sandbox to let the rebuild on `host` (the device whose gate it holds) through once no agent is mid-turn. */
-export const askSwapWhenIdle = (host: string): Promise<void> => told(sandboxRaw(`POST /environment/dev-swap-when-idle`, { input: { host } }));
+export const askSwapWhenIdle = (host: string): Promise<void> => told(sandboxRpc.environment.devSwapWhenIdle({ host }));
 
 /** Takes that ask back, so the machine's own hold decides again. */
-export const withdrawSwapWhenIdle = (): Promise<void> => told(sandboxRaw(`DELETE /environment/dev-swap-when-idle`));
+export const withdrawSwapWhenIdle = (): Promise<void> => told(sandboxRpc.environment.cancelDevSwapWhenIdle());
 
 /** Whether the sandbox holds such an ask now, as last read. */
 export const swapWhenIdleAsked = (): boolean => queryClient.getQueryData<Environment>(ENVIRONMENT_KEY)?.devSwapWhenIdle !== undefined;

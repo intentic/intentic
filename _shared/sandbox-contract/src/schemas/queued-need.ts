@@ -1,12 +1,20 @@
 import { z } from "zod";
+import {
+    CardOfferRequestSchema,
+    CredentialOfferRequestSchema,
+    PaymentOfferRequestSchema,
+    PermissionRequestSchema,
+    QuestionRequestSchema,
+} from "../events/requests.js";
 import { CardRailSchema } from "../protocol/cards/card-purchase.js";
 import { GuardrailSourceSchema, GuardrailUseCaseSchema } from "./guardrails.js";
 
-// The `queued` need (schemas/needs.ts, docs/architecture/guardrails.md "How a gate queues"): a call the owner's
-// guardrails answered `queue`. It did not run, the call answered at once, and the turn went on and may end; the need
-// waits for the owner with no clock, across the turn's end and a restart, and their yes wakes the conversation to make
-// exactly the same call again, which then runs once. The gate raises it itself, never the agent, so every word here is
-// the daemon's: the call is quoted as the agent made it, which is the point of showing it.
+// The `queued` and `asked` needs (schemas/needs.ts, docs/architecture/guardrails.md "Asking a person"): a call a gate asks a
+// person about before it runs. The owner's guardrails say only how long the call holds for the answer: `queue` answers at once,
+// `ask` waits as long as the call may. The need waits with no clock either way, across the turn's end and a restart, and
+// a yes nobody was holding for wakes the conversation to make exactly the same call again, which then runs once. The gate
+// raises it itself, never the agent, so every word here is the daemon's: the call is quoted as the agent made it, which is
+// the point of showing it. An `asked` one is drawn as the card of its kind, a `queued` one as its call.
 
 // The longest call text a need carries. A longer one is clipped for the card (`clipped`); the opaque key still names the
 // whole call, so only the exact call collects the yes.
@@ -25,6 +33,59 @@ export const QueuedGateSchema = z
         "Which gate queued it: device-command (a delete on one of the owner's computers in a turn that took in outside content), secret-send (a secret going off its host list), outward (an outward action: a message as the owner, a post), payment (a payment above the cap, or every payment where the guardrails queue them), card (a card purchase, where the guardrails queue payments).",
     );
 export type QueuedGate = z.infer<typeof QueuedGateSchema>;
+
+// Every gate that asks a person: the ones a guardrail may queue, and the ones that only ever ask.
+export const AskGateSchema = z
+    .enum([...QUEUED_GATES, "command", "install", "restart", "credential", "host-guard", "program-guard", "gateway", "sandbox-create", "sandbox-remove", "sandbox-move"])
+    .describe("Which gate asked.");
+export type AskGate = z.infer<typeof AskGateSchema>;
+
+// The card an ask is drawn as: today's frame of its kind, whose `requestId` is the need's own id once it is drawn
+// (policy/guardrails/gate-card.ts). Who may answer is read off it (guard/answerers.ts), live and after a restart alike.
+export const GateCardSchema = z.discriminatedUnion("kind", [
+    PermissionRequestSchema,
+    QuestionRequestSchema,
+    PaymentOfferRequestSchema,
+    CardOfferRequestSchema,
+    CredentialOfferRequestSchema,
+]);
+export type GateCard = z.infer<typeof GateCardSchema>;
+
+// What the gate says of the call, for every way it can come out (guard/ask-words.ts builds each sentence from these), kept
+// with the need so an answer after a restart reads as one before it.
+export const AskWordsSchema = z.object({
+    who: z.string().optional().describe('Who is asked, as a sentence names them; absent is "the owner".'),
+    lead: z.string().optional().describe("What the gate says of the call ahead of any refusal, where the reason it was held helps the agent word another one."),
+    doing: z.string().describe('What was asked, as "allowed <doing>" reads it: `running this on "omen"`.'),
+    call: z.string().optional().describe("The exact call, quoted when a wake repeats it, where there is text worth quoting."),
+    notYet: z.string().describe('That nothing happened yet: "It has not run yet".'),
+    again: z.string().describe("How to make the same call again."),
+    declinedSo: z.string().describe('What anything but a yes leaves undone, as "so <declinedSo>" reads it: "it did not run".'),
+    another: z.string().optional().describe('What a different try would look like, as "do not <another>" reads it.'),
+});
+export type AskWords = z.infer<typeof AskWordsSchema>;
+
+/** Where a conversation's standing yes reaches an ask: any does, only the auto-approve mark (a call that asks every time), or none (only a person's own answer to this one). */
+export const StandingReachSchema = z.enum(["any", "mark", "none"]);
+export type StandingReach = z.infer<typeof StandingReachSchema>;
+
+// What a lasting yes leaves behind, by the gate that offers one: a line of the owner's command policy; the conversation's
+// own installs; a secret let past its host guard in this conversation, or kept on the hosts its guard lists; a pass past one
+// of the credential gateway's rules.
+export const AskKeepsSchema = z.discriminatedUnion("keeps", [
+    z.object({ keeps: z.literal("policy-line"), line: z.string() }),
+    z.object({ keeps: z.literal("installs") }),
+    z.object({ keeps: z.literal("secret-send"), secrets: z.array(z.string()), hosts: z.array(z.string()).optional() }),
+    z.object({ keeps: z.literal("gateway-rule"), capability: z.string(), rule: z.string(), said: z.string() }),
+]);
+export type AskKeeps = z.infer<typeof AskKeepsSchema>;
+
+// How far a yes goes past the one call: `always` and `keep` are what the card's own labels name, `everything` the
+// conversation-wide yes.
+export const YesReachSchema = z
+    .enum(["always", "keep", "everything"])
+    .describe("How far the yes goes past this one call: always and keep are what the card's two lasting answers name, everything allows whatever else this conversation asks. Absent is once.");
+export type YesReach = z.infer<typeof YesReachSchema>;
 
 const callText = z.string().max(QUEUED_TEXT_MAX);
 
@@ -95,23 +156,11 @@ export const QueuedCallSchema = z
     .describe("Which gate queued it and exactly what it would do, as the card shows it.");
 export type QueuedCall = z.infer<typeof QueuedCallSchema>;
 
-export const QueuedNeedSchema = z.object({
-    kind: z.literal("queued"),
-    call: QueuedCallSchema,
-    clipped: z.boolean().optional().describe("The call's text, or a device call's folder, was longer than a need carries, so the card shows its head."),
-    useCase: GuardrailUseCaseSchema.describe("The guardrail use case whose answer queued it."),
-    item: z
-        .string()
-        .max(400)
-        .optional()
-        .describe("The item that answer was read for: a computer's capability id, a secret's name, `<provider>.<type>`. Absent where the use case is read as a whole."),
+// What both kinds of ask carry: which call it is, and what its answer left on it.
+const askedAbout = {
     source: z
         .union([GuardrailSourceSchema, z.literal("allow-list")])
-        .describe("Where the queue answer came from, as the guardrails say it, or allow-list: a payment the guardrails would allow, to a host off the wallet's allow list."),
-    because: z
-        .string()
-        .max(600)
-        .describe("Why it was queued rather than run, in the daemon's words: `this turn took in outside content (a fetched web page)`, `$12.50 is above the owner's cap for payments made unasked`."),
+        .describe("Where the guardrails' answer came from, as the guardrails say it, or allow-list: a payment the guardrails would allow, to a host off the wallet's allow list."),
     explain: z
         .string()
         .max(2000)
@@ -131,5 +180,47 @@ export const QueuedNeedSchema = z.object({
         .max(64)
         .optional()
         .describe("The owner's approval of this payment on the platform (api `wallet.approve`), which their yes carried; the payment it releases spends it."),
+};
+
+export const QueuedNeedSchema = z.object({
+    kind: z.literal("queued"),
+    call: QueuedCallSchema,
+    clipped: z.boolean().optional().describe("The call's text, or a device call's folder, was longer than a need carries, so the card shows its head."),
+    useCase: GuardrailUseCaseSchema.describe("The guardrail use case whose answer queued it."),
+    item: z
+        .string()
+        .max(400)
+        .optional()
+        .describe("The item that answer was read for: a computer's capability id, a secret's name, `<provider>.<type>`. Absent where the use case is read as a whole."),
+    because: z
+        .string()
+        .max(600)
+        .describe("Why it was queued rather than run, in the daemon's words: `this turn took in outside content (a fetched web page)`, `$12.50 is above the owner's cap for payments made unasked`."),
+    gate: AskGateSchema.optional().describe("The gate that asked. Absent on one from a sandbox older than this field, whose `call` names it."),
+    words: AskWordsSchema.optional().describe("What the gate says of the call, for the words its answer reaches the agent in. Absent as `gate` is."),
+    ...askedAbout,
 });
 export type QueuedNeed = z.infer<typeof QueuedNeedSchema>;
+
+// The `asked` need: the same ask where the guardrails say `ask`, or where its gate always does.
+export const AskedNeedSchema = z.object({
+    kind: z.literal("asked"),
+    card: GateCardSchema.describe("The card it is drawn as."),
+    call: QueuedCallSchema.optional().describe("What the call would do, for a gate that may also queue it."),
+    gate: AskGateSchema,
+    words: AskWordsSchema,
+    standing: StandingReachSchema.describe("Which standing yes of the conversation's answers it."),
+    keeps: AskKeepsSchema.optional().describe("What a lasting yes leaves behind, where the card offers one."),
+    insist: z.literal(true).optional().describe("Its people's devices are told even while they work elsewhere in the editor."),
+    reach: YesReachSchema.optional(),
+    ...askedAbout,
+});
+export type AskedNeed = z.infer<typeof AskedNeedSchema>;
+
+/** A call a gate asked a person about, whichever way the guardrails had it asked. */
+export const GateNeedSchema = z.discriminatedUnion("kind", [QueuedNeedSchema, AskedNeedSchema]);
+export type GateNeed = z.infer<typeof GateNeedSchema>;
+
+/** Whether a gate raised it, about a call it holds, rather than an agent about what it lacks. */
+export const isGateNeed = <N extends { readonly subject: { readonly kind: string } }>(need: N): need is N & { readonly subject: GateNeed } =>
+    need.subject.kind === "queued" || need.subject.kind === "asked";

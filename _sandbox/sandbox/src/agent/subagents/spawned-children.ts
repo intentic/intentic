@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import { AgentHarnessSchema, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { SubagentVerificationSchema } from "@intentic/sandbox-contract/schemas/terminal";
+import { fold } from "../../store/evolution/conversions.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDirectory } from "../../store/open-document.js";
 import { opt } from "../../opt.js";
@@ -61,10 +62,10 @@ const SpawnedChildSchema = z.object({
     parent: z.string(),
     spec: ChildSpecSchema,
     depth: z.number().int().min(1),
-    // The parent turn's working tree, as its roster handle saw it.
+    // compat(state<1.468.0): written empty for a rollback, whose schema requires it; nothing reads it.
     cwd: z.string(),
-    // What a follow-up resumes, as its last turn reported it.
-    sessionId: z.string().optional(),
+    // Whether a runtime has opened a session where `spec` says it runs (children.ts ChildRecord).
+    opened: z.boolean(),
     // Whether a model has read its brief (child-brief.ts); absent on a file from before, read as whether it has a session.
     briefRead: z.boolean().optional(),
     startedAt: z.number(),
@@ -97,6 +98,7 @@ const SpawnedChildSchema = z.object({
     at: z.number(),
 });
 export type SpawnedChild = z.infer<typeof SpawnedChildSchema>;
+export type StartHold = NonNullable<SpawnedChild["startHold"]>;
 
 /** A spawn as its file holds it: every knob only where the spawn named one. */
 export const specOnFile = (spec: ChildSpawnSpec): ChildSpecOnFile => {
@@ -154,11 +156,21 @@ export const spawnedChildrenDocument = defineDocument({
     root: "history",
     path: "spawned-children/",
     // One file per agent a conversation spawned: what its parent supervises it by
-    // (its run, session, last report and result), read back at boot so a restart does not orphan it. Part of the
+    // (its start, last report and result), read back at boot so a restart does not orphan it. Part of the
     // conversations' own record, so it goes where they go.
     portability: "carry",
     directory: true,
     schema: SpawnedChildSchema,
+    history: [
+        // 2026-12-22: the session a follow-up resumes is its conversation's own (conversations/registry/routing.ts); its
+        // file keeps only whether one was opened.
+        fold("says whether a session was opened in place of naming it", {
+            from: ["sessionId"],
+            into: "opened",
+            applies: (child) => !Object.hasOwn(child, "opened"),
+            convert: ({ sessionId }) => sessionId !== undefined,
+        }),
+    ],
 });
 
 // The longest report kept on file: what a wait hands over whole before it points at a retrieval handle.

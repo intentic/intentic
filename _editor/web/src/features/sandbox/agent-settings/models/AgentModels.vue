@@ -152,7 +152,7 @@ const setupFacts = computed<readonly HintFact[]>(() => [
 const waitingFacts = computed<readonly HintFact[]>(() => [
     { icon: `ban`, text: t(`sandbox.agentModels.hint.helpersOff`) },
     { icon: `comments`, text: t(`sandbox.agentModels.hint.sessionsOnChat`) },
-    // What an extension starts by itself for a job on a rung (the contract's state/fixes/auto-fix.ts) it leaves to a press here.
+    // What an extension starts by itself for a job on a rung (the daemon's extensions/problems/) it leaves to a press here.
     { icon: `pause`, text: t(`sandbox.agentModels.hint.waitsForPress`) },
 ]);
 

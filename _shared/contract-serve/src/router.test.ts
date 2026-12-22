@@ -78,3 +78,21 @@ test(`GET checkout selectors reach the handler as objects and invalid combinatio
     expect(selected).toEqual([{ repo: `app`, branch: `feature/test` }, { agent: `session-1` }]);
     expect((await call(`view[agent]=session-1&view[branch]=feature`)).status).toBe(400);
 });
+
+// A write whose contract takes the detailed input shape is handed its query and its body apart, as oRPC's handler does.
+test(`a detailed input reads the query beside the body`, async () => {
+    const started: unknown[] = [];
+    const fixture = serve(
+        { bundles: { start: ({ query }) => { started.push(query); return { name: `box.tar.gz` }; } } },
+        {},
+        {},
+        { speaker: `Fixture`, tag: `[test]`, log: () => {} },
+    );
+    const call = async (path: string) => {
+        const url = new URL(`http://daemon.test${path}`);
+        return fixture(new Request(url, { method: `POST` }), url);
+    };
+    expect(await (await call(`/bundles?secrets=1`)).json()).toEqual({ name: `box.tar.gz` });
+    expect((await call(`/bundles`)).status).toBe(200);
+    expect(started).toEqual([{ secrets: `1` }, {}]);
+});

@@ -15,6 +15,7 @@ import type { AcpTurnOptions } from "../acp/acp-agent.js";
 import type { AcpLaunch } from "../acp/acp-spawn.js";
 import { GROK_BUILD } from "../grok-build/grok-build-cli.js";
 import { KIMI_CLI } from "../kimi-cli/kimi-cli.js";
+import type { CliParts } from "./vendor-cli-slice.js";
 import type { StoredCliAccount } from "./vendor-cli-store.js";
 import type { CliTurnDeps } from "./vendor-cli-turn.js";
 import * as vendorCliOriginal from "./vendor-cli.js";
@@ -40,7 +41,7 @@ const harness = (accounts: StoredCliAccount[], replies: AgentEvent[] = [{ kind: 
     const ran: Ran[] = [];
     const written: StoredCliAccount[] = [];
     const parts = {
-        store: unstubbed<Parameters<typeof planCliTurn>[1]["store"]>("store", {
+        store: unstubbed<CliParts["store"]>("store", {
             accounts: async () => accounts,
             read: async (id: string) => accounts.find((entry) => entry.id === id),
             write: async (stored: StoredCliAccount) => {
@@ -49,7 +50,7 @@ const harness = (accounts: StoredCliAccount[], replies: AgentEvent[] = [{ kind: 
             homeOf: (id: string) => `/auth/homes/${id}`,
             logger: createLogger(testConfig),
         }),
-        models: unstubbed<Parameters<typeof planCliTurn>[1]["models"]>("models", {
+        models: unstubbed<CliParts["models"]>("models", {
             models: async () => ({
                 models: [
                     { id: "kimi-k3", label: "Kimi K3" },
@@ -112,7 +113,7 @@ const turn = (over: Partial<AgentTurn> = {}): RoutedAgentTurn =>
     ({ prompt: "hi", conversationId: "conv-1", agent: "kimi", harness: "vendor", ...over }) as RoutedAgentTurn;
 
 const run = async (h: ReturnType<typeof harness>, input: RoutedAgentTurn, cli = KIMI_CLI): Promise<AgentEvent[]> => {
-    const plan = await planCliTurn(cli, h.parts, h.services, input, context, []);
+    const plan = await planCliTurn(cli, () => h.parts)(h.services, input, context, []);
     if (!plan.ok) {
         throw new Error(plan.message);
     }
@@ -125,7 +126,7 @@ const run = async (h: ReturnType<typeof harness>, input: RoutedAgentTurn, cli = 
 
 test("with nothing signed in the turn is refused with the sign-in fix", async () => {
     const h = harness([]);
-    const plan = await planCliTurn(KIMI_CLI, h.parts, h.services, turn(), context, []);
+    const plan = await planCliTurn(KIMI_CLI, () => h.parts)(h.services, turn(), context, []);
     expect(plan).toEqual(
         expect.objectContaining({ ok: false, code: "subscription-required", message: expect.stringContaining("Sign in to Kimi CLI") }),
     );
@@ -188,14 +189,14 @@ test("a turn refused as signed out marks the account for a new sign-in and says 
 
 test("every sign-in refused: the turn is refused before spawning, naming the new sign-in", async () => {
     const h = harness([account("a", { refusedAt: 1 })]);
-    const plan = await planCliTurn(KIMI_CLI, h.parts, h.services, turn(), context, []);
+    const plan = await planCliTurn(KIMI_CLI, () => h.parts)(h.services, turn(), context, []);
     expect(plan).toEqual({ ok: false, message: expect.stringContaining("Sign in to it again") });
     expect(h.ran).toEqual([]);
 });
 
 test("the daemon's own servers ride the turn's remote list, with the relay the loop attaches", async () => {
     const h = harness([account("a")]);
-    const plan = await planCliTurn(KIMI_CLI, h.parts, h.services, turn(), context, []);
+    const plan = await planCliTurn(KIMI_CLI, () => h.parts)(h.services, turn(), context, []);
     if (!plan.ok) {
         throw new Error(plan.message);
     }

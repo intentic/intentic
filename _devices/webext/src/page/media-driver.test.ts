@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { renderPage, toPageState } from "@intentic/browser/page";
-import { collectPage } from "./driver.js";
+import { collectPage } from "@intentic/browser/in-page";
 import { dropStaged, findFileInput, mediaOfRef, putFile, readStaged, receiveFileSlice, stageMedia } from "./media-driver.js";
 
 // The page half of moving files between a page and the sandbox, against jsdom: which pictures a snapshot lists and how

@@ -31,7 +31,7 @@ const ID = "c1";
 
 const PRINT: PromptFingerprint = { hash: "h1", parts: { version: "1.0.0", model: "claude-opus-5-5", system: "s1", day: "2026-09-24", tools: "t1" } };
 
-const INPUT: RoutedTurn = { prompt: "the last turn's words", agent: "claude", harness: "native" };
+const INPUT: RoutedTurn = { prompt: "the last turn's words", conversationId: ID, agent: "claude", harness: "native" };
 
 const CARDS: TurnHooks["cards"] = unstubbed<TurnHooks["cards"]>("cards", {});
 

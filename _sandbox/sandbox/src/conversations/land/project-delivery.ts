@@ -88,7 +88,7 @@ export interface ProjectDeliveryDeps {
     readonly logger: Pick<Services["logger"], "info" | "warn">;
     // The reports machines volunteer over desktop sync, each filed under a token this sandbox minted, so every pairing
     // in one is this sandbox's.
-    readonly syncFleet: () => Promise<{ readonly reports: readonly { readonly report: DeviceReport }[] }>;
+    readonly deviceReports: () => Promise<readonly DeviceReport[]>;
     readonly historyRoot: string;
     // The names a machine pairs this sandbox under come from its public address and its platform id.
     readonly publicUrl: string;
@@ -429,11 +429,11 @@ interface Holders {
 
 const holdersOf = async (deps: ProjectDeliveryDeps, project: string): Promise<Holders> => {
     const remoteDir = projectRemoteDir(project);
-    const fleet = await deps.syncFleet();
+    const reports = await deps.deviceReports();
     const names = ownNames(
         deps.publicUrl,
         deps.platformId,
-        fleet.reports.flatMap(({ report }) => report.pairings.map((pairing) => pairing.sandboxId)),
+        reports.flatMap((report) => report.pairings.map((pairing) => pairing.sandboxId)),
     );
     const holders = new Map<string, string | undefined>();
     const read = new Set<string>();
@@ -447,7 +447,7 @@ const holdersOf = async (deps: ProjectDeliveryDeps, project: string): Promise<Ho
             holders.set(host, held.localDir);
         }
     }
-    for (const { report } of fleet.reports) {
+    for (const report of reports) {
         const held = report.pairings.find((pairing) => deliversHere(pairing, remoteDir));
         for (const host of held === undefined ? [] : hostsOfReport(deps, report).filter((known) => !holders.has(known))) {
             holders.set(host, held?.localDir);

@@ -11,9 +11,8 @@ export const root = repoRoot(import.meta.url);
 
 // The `PUB=( ... )` array body in packages.sh, continuation backslashes folded, split on whitespace. `undefined` when
 // the array is no longer shaped that way, which each caller reports in its own words rather than guessing at a list.
-export const publishSet = () => {
-    const text = readFileSync(join(root, "_tools/scripts/lib/packages.sh"), "utf8");
-    const match = /^PUB=\(([\s\S]*?)\)/m.exec(text);
+export const publishSet = (read = (path) => readFileSync(join(root, path), "utf8")) => {
+    const match = /^PUB=\(([\s\S]*?)\)/m.exec(read("_tools/scripts/lib/packages.sh") ?? "");
     if (match === null) {
         return undefined;
     }

@@ -1,6 +1,6 @@
 import { keyedLock } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
-import type { Disposable, RunSettled } from "@intentic/extension-api";
+import type { Disposable, ProblemAttempt, RunSettled } from "@intentic/extension-api";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { ciFixBase, isCiFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import {
@@ -15,10 +15,9 @@ import {
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { z } from "zod";
-import { knownConversationIds, PIPELINE_REPAIR, startCiFix } from "./ci-fix.js";
+import { type CiFixRequest, knownConversationIds, PIPELINE_REPAIR, startCiFix } from "./ci-fix.js";
 import type { AgentRun } from "./daemon.js";
 import { digestOf, type JobExcerpt } from "./failure-digest.js";
-import type { FixAttemptOutcome } from "./fix-attempts.js";
 import { keepJobLog } from "./job-logs.js";
 import { setDown, timedApart } from "./main-ends.js";
 import { isFleetJob, judgedFleet, releaseAmbiguous, rerunFleet, resetMainFleet } from "./main-fleet.js";
@@ -72,7 +71,8 @@ import { type CiProject, isMainLine, orElse, projectOf, type Repair, tell } from
  * rung, report failures without starting repairs. Until then the extension's own `autoRepair` setting was the switch,
  * whatever rung the job was on. (2026-11-26) The daemon's ci/main-fixer.ts until it moved into the pipelines extension: it hears CI on its event
  * stream (`api.events.onCi`: a run that finished, a job that failed with what the forge said of it), reads the forge through
- * the core's routes, and starts and tells its fix agent through POST /agent. */
+ * the core's routes, starts its fix agent as any problem gets one (`api.problems`, ci-fix.ts) and tells it more through
+ * POST /agent. */
 
 // The wait before a fix agent whose turn failed or was cut off is set going again, doubling with each such turn in a row
 // up to the cap. Until 2026-12-04 such a turn handed the failure to the owner, as did a third turn: on a main that failed
@@ -225,6 +225,8 @@ interface Opening {
     readonly resume?: FixResume | undefined;
 }
 
+const NOT_STARTED = "ci repair: the fix agent did not start";
+
 // Puts a fix agent on the streak: the next attempt named for the run the streak began in, or the newest one carried on.
 // An attempt already in play is the fix agent, and `onBusy` says what then. Whether the opening reached an agent.
 const startAttempt = async (
@@ -236,24 +238,18 @@ const startAttempt = async (
     onBusy: () => Promise<boolean>,
 ): Promise<boolean> => {
     const pushTo = (await repair.pushFixes()) ? branch : undefined;
-    const outcome = await orElse(
-        repair,
-        (async () =>
-            startCiFix(repair, {
-                project,
-                runId: opening.runId,
-                base: ciFixBase(project.repo, streak.firstRunId, await knownConversationIds(repair)),
-                evidence: { failedJobs: opening.jobs, failedJobIds: opening.jobIds, logs: opening.logs, infra: false, infraReasons: [] },
-                preface: opening.preface,
-                job: PIPELINE_REPAIR,
-                ...opt("pushTo", pushTo),
-                ...opt("resume", opening.resume),
-            }))(),
-        undefined,
-        "ci repair: the fix agent did not start",
-        { repo: project.repo, runId: opening.runId },
-    );
-    if (outcome === undefined) {
+    const at = { repo: project.repo, runId: opening.runId };
+    const evidence = { failedJobs: opening.jobs, failedJobIds: opening.jobIds, logs: opening.logs, infra: false, infraReasons: [] };
+    const begin = async (): Promise<ProblemAttempt> => {
+        const base = ciFixBase(project.repo, streak.firstRunId, await knownConversationIds(repair));
+        const fix: CiFixRequest = { project, runId: opening.runId, base, evidence, preface: opening.preface, job: PIPELINE_REPAIR, ...opt("pushTo", pushTo) };
+        return startCiFix(repair, fix, { mode: opening.resume });
+    };
+    const outcome = await orElse(repair, begin(), undefined, NOT_STARTED, at);
+    if (outcome === undefined || outcome.kind === "refused") {
+        if (outcome !== undefined) {
+            repair.logger.warn({ ...at, cause: outcome.reason }, NOT_STARTED);
+        }
         return false;
     }
     const started = outcome.kind === "started";
@@ -960,11 +956,11 @@ export const fixPressed = (
     repair: Pick<Repair, "store">,
     run: Pick<PipelineRun, "repo" | "branch">,
     jobs: readonly { readonly runId: number; readonly jobId: number }[],
-    start: () => Promise<FixAttemptOutcome>,
-): Promise<FixAttemptOutcome> =>
+    start: () => Promise<ProblemAttempt>,
+): Promise<ProblemAttempt> =>
     serially(keyOf(run.repo, run.branch), async () => {
         const outcome = await start();
-        if (outcome.kind === "busy") {
+        if (outcome.kind !== "started") {
             return outcome;
         }
         const press = { jobs, conversationId: outcome.conversationId, at: Date.now() };

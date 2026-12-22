@@ -38,7 +38,7 @@ let heldRestart: Promise<undefined> | undefined;
 
 const { default: VersionDrift } = await import("./VersionDrift.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
-const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
+const { restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
 const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
 const { setDaemonVersion } = await import("../../../../client/sandbox/daemon/useDaemonVersion");
 // The contract loads beside the start (daemon/contract.ts), and until it lands route drift reads as no evidence, which
@@ -98,7 +98,6 @@ afterEach(() => {
     app = undefined;
     document.body.replaceChildren();
     forgetOperations();
-    forgetRestarts();
 });
 
 it(`says nothing at all while the two builds agree`, () => {
@@ -456,7 +455,7 @@ it(`keeps a restart going across the card closing and opening again`, async () =
     await nextTick();
     expect(el.textContent ?? ``).toContain(`Done on ada-laptop`);
     // Handed to the sandbox's own return, which nothing in this test brings.
-    expect(restartExpected(`sbx-dev`)?.untilAnswered).toBe(true);
+    expect(restartExpected(`sbx-dev`)?.what).toBe(`Restarting the sandbox`);
     expect(severingCalls).toEqual([`ada-laptop:dev-restart`]);
     activeSandboxId.value = before;
 });

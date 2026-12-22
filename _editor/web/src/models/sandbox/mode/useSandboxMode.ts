@@ -47,12 +47,11 @@ export function useSandboxMode() {
 
     // Whether the switch was kept; a refusal is `refusal`, in the daemon's words, for the editor that pressed it.
     const switchTo = async (next: SandboxMode): Promise<boolean> => {
-        const current = settings.value;
-        if (current === undefined) {
+        if (settings.value === undefined) {
             return false;
         }
         try {
-            await save.mutateAsync({ ...current, mode: next });
+            await save.mutateAsync({ mode: next });
         } catch {
             // allow(silent-catch): the refusal is on `refusal`, which the editor that pressed it shows beside its Save.
             return false;

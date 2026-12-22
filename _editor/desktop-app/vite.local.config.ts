@@ -93,7 +93,6 @@ export const contentPolicy = (policy?: Readonly<Record<string, readonly string[]
 
 // The aliases both local faces and a sandbox's own copy share: the editor's entry and the seams the desktop shell owns.
 export const LOCAL_ALIASES = {
-    ...shared.resolve.alias,
     // The editor's entry and the one module of it the bootstrap reads, source-first.
     "@intentic/web/main": fromRoot(`_editor/web/src/main.ts`),
     "@intentic/web/local": fromRoot(`_editor/web/src/app/environments/local.ts`),

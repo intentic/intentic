@@ -4,6 +4,7 @@ import type { Services } from "../composition.js";
 import { adoptDefinitionSettings } from "../definition/apply-definition.js";
 import { opt } from "../opt.js";
 import { emitDefinitionToml, parseDefinitionToml, settingsDefinition } from "../definition/definition.js";
+import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { NIX_DRIFT_SUBJECT, parentNixForTest } from "../environment/nix/nix-runner-gap.js";
 import { runnerSummaries } from "./runner-peer.js";
 
@@ -92,24 +93,18 @@ test("a claim that does not parse costs its drift lines, never the list", async 
 });
 
 test("adopt REPLACES: an omitted key returns to its default, and adopting the parent's claim ends the drift", async () => {
-    let stored: Record<string, unknown> | undefined;
-    const runner = {
-        sandboxSettings: {
-            get: async () => stored ?? { documentSearch: false },
-            set: async (settings: Record<string, unknown>) => {
-                stored = settings;
-            },
-        },
-    } as unknown as Services;
+    const sandboxSettings = memorySettingsStore({ documentSearch: false });
+    const runner = { sandboxSettings } as unknown as Services;
 
     // The parent's claim omits documentSearch and sets chatPages; the runner starts with the opposite.
     const parentClaim = await runnerClaim({ chatPages: false });
     const applied = await adoptDefinitionSettings(runner, parseDefinitionToml(parentClaim));
     expect(applied).toEqual(["chatPages"]);
-    expect(stored?.["chatPages"]).toBe(false);
-    expect(stored?.["documentSearch"]).toBe(SandboxSettingsSchema.parse({}).documentSearch);
+    const stored = await sandboxSettings.get();
+    expect(stored.chatPages).toBe(false);
+    expect(stored.documentSearch).toBe(SandboxSettingsSchema.parse({}).documentSearch);
 
-    expect(await runnerClaim(stored ?? {})).toBe(parentClaim);
+    expect(await runnerClaim(stored)).toBe(parentClaim);
 });
 
 // The badge is buildParity (state/sandbox-build.ts) over the parent's stamped build and the runner's hello: the base by

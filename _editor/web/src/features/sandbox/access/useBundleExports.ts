@@ -1,7 +1,7 @@
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useEndpoint } from "../../../client/endpoint/useEndpoint";
 import { elementAddress } from "../../../client/endpoint/elementAddress";
 import { t } from "@intentic/ui/i18n";
@@ -22,7 +22,7 @@ export function useBundleExports() {
     const queryClient = useQueryClient();
     const { query, error } = useSandboxQuery({
         queryKey: BUNDLE_EXPORTS_KEY,
-        queryFn: () => sandboxRaw(`GET /bundles`),
+        queryFn: () => sandboxRpc.bundles.list(),
         // allow(product-polling): only for a daemon that does not push `bundles` (floorUnlessPushed), and only while one packs
         refetchInterval: (state) => (state.state.data?.exports.some((entry) => entry.status === `packing`) ? floorUnlessPushed(`bundles`, PACKING_POLL_MS) : false),
     });
@@ -35,12 +35,12 @@ export function useBundleExports() {
     // Starts an export. Resolves once the daemon has named it, not once packing finishes, so the row appears
     // immediately and fills in as bytes land.
     const start = async (secrets: boolean): Promise<void> => {
-        await sandboxRaw(`POST /bundles`, { query: secrets ? { secrets: `1` } : undefined });
+        await sandboxRpc.bundles.start({ query: secrets ? { secrets: `1` } : {} });
         await invalidate();
     };
 
     const remove = async (name: string): Promise<void> => {
-        await sandboxRaw(`DELETE /bundles`, { query: { name } });
+        await sandboxRpc.bundles.remove({ query: { name } });
         await invalidate();
     };
 
@@ -50,7 +50,7 @@ export function useBundleExports() {
 // Download URL for a browser to navigate to directly, so bytes stream via its own download manager, not tab memory.
 // The ticket is a short-lived credential scoped to this bundle, since a navigation can't carry a bearer header.
 export const bundleDownloadUrl = async (name: string): Promise<string> => {
-    const { ticket } = await sandboxRaw(`POST /bundles/ticket`, { query: { name } });
+    const { ticket } = await sandboxRpc.bundles.ticket({ query: { name } });
     const base = useEndpoint().daemonBase.value;
     if (base === undefined || base === ``) {
         throw new Error(t(`sandbox.useBundleExports.notReachableYet`));

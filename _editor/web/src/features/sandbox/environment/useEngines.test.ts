@@ -1,23 +1,24 @@
 import "@intentic/testing/dom";
 import type { EngineRow, EnginesView, EngineWriteResult } from "@intentic/sandbox-contract/schemas/engines";
 import { VueQueryPlugin } from "@tanstack/vue-query";
-import { waitFor, stubGlobal, mocked, advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { waitFor, stubGlobal, advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { createApp, defineComponent, h, ref } from "vue";
 
 stubGlobal(`localStorage`, { getItem: () => null, setItem: () => {}, removeItem: () => {} });
-jest.doMock("../../../client/sandbox/sandboxClient", () => ({ sandboxJson: jest.fn() }));
+const engines = { view: jest.fn(), setChannel: jest.fn(), update: jest.fn(), updateAll: jest.fn(), revert: jest.fn() };
+// allow(editor-module-mock): the engines are read and changed through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: { engines } }));
 jest.doMock("../../../client/sandbox/useSandbox", () => ({
     sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
     useSandbox: () => ({ reachable: ref(true), activeSandboxId: ref(undefined) }),
 }));
 
-const { sandboxJson } = await import("../../../client/sandbox/sandboxClient");
-const jsonMock = mocked(sandboxJson);
 const { queryClient } = await import("../../../lib/queryPersistence");
 const { useEngines } = await import("./useEngines");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
 const { useNotifications } = await import("../../../workbench/notifications/notifications");
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
+const { loadContract } = await import("../../../client/sandbox/daemon/contract");
 const { SandboxHttpError } = await import("../../../client/sandbox/sandboxHttpError");
 
 const FIXTURE_ENGINES: EnginesView = {
@@ -63,6 +64,7 @@ const mounted = <T>(composable: () => T): { result: T; unmount: () => void } => 
 beforeEach(() => {
     queryClient.clear();
     jest.resetAllMocks();
+    engines.view.mockResolvedValue(FIXTURE_ENGINES);
     forgetOperations();
     setDaemonRoutes(undefined);
     while (useNotifications().receipt.value !== undefined) {
@@ -70,20 +72,13 @@ beforeEach(() => {
     }
 });
 
-const posted = (init?: RequestInit): boolean => init?.method === `POST`;
-
 test("in-flight update persists when navigating across views (unmount and remount)", async () => {
     let resolveUpdate: (val: unknown) => void = () => undefined;
     const updatePending = new Promise((resolve) => {
         resolveUpdate = resolve;
     });
 
-    jsonMock.mockImplementation((path: string, init?: RequestInit) => {
-        if (path === "/engines/update" && init?.method === "POST") {
-            return updatePending as Promise<never>;
-        }
-        return Promise.resolve(FIXTURE_ENGINES) as Promise<never>;
-    });
+    engines.update.mockReturnValue(updatePending);
 
     const first = mounted(() => useEngines());
     await waitFor(() => expect(first.result.engines.value.length).toBe(2));
@@ -126,17 +121,10 @@ test("in-flight update persists when navigating across views (unmount and remoun
 // "Update all" was a loop in the page: closing the tab stopped it after the engine under way, and only that engine read
 // as installing anywhere else. It is now one request the daemon carries to its end, whose refusals the card names.
 test("Update all is one request to the daemon's batch, and names the engines it could not update", async () => {
-    const asked: string[] = [];
-    jsonMock.mockImplementation((path: string, init?: RequestInit) => {
-        if (posted(init)) {
-            asked.push(path);
-            return Promise.resolve({
-                updated: [`cursor`],
-                failed: [{ id: `codex`, error: `codex 0.153.2 would not launch` }],
-                engines: FIXTURE_ENGINES,
-            }) as Promise<never>;
-        }
-        return Promise.resolve(FIXTURE_ENGINES) as Promise<never>;
+    engines.updateAll.mockResolvedValue({
+        updated: [`cursor`],
+        failed: [{ id: `codex`, error: `codex 0.153.2 would not launch` }],
+        engines: FIXTURE_ENGINES,
     });
 
     const { result, unmount } = mounted(() => useEngines());
@@ -146,7 +134,8 @@ test("Update all is one request to the daemon's batch, and names the engines it 
     expect(result.isEngineUpdating(result.engines.value[1] as EngineRow)).toBe(true);
     await pressed;
 
-    expect(asked).toEqual([`/engines/update-all`]);
+    expect(engines.updateAll).toHaveBeenCalledTimes(1);
+    expect(engines.update).not.toHaveBeenCalled();
     expect(result.updatingAll.value).toBe(false);
     expect(result.actionNotice.value).toMatchObject({ tone: `danger`, title: `Could not update Codex.`, detail: `Codex: codex 0.153.2 would not launch` });
     unmount();
@@ -154,21 +143,15 @@ test("Update all is one request to the daemon's batch, and names the engines it 
 
 // compat(daemon<1.454.0): a daemon from before the batch is still updated, one engine at a time from the page.
 test("on a daemon from before the batch, Update all updates each engine in turn", async () => {
+    await loadContract();
     setDaemonRoutes([], undefined, `sandbox`, { rawRoutes: [`GET /engines`, `POST /engines/update`] });
-    const updated: string[] = [];
-    jsonMock.mockImplementation((path: string, init?: RequestInit) => {
-        if (path === `/engines/update` && posted(init)) {
-            updated.push((JSON.parse(init?.body as string) as { id: string }).id);
-            return Promise.resolve({ applied: null, engines: FIXTURE_ENGINES }) as Promise<never>;
-        }
-        return Promise.resolve(FIXTURE_ENGINES) as Promise<never>;
-    });
+    engines.update.mockResolvedValue({ applied: null, engines: FIXTURE_ENGINES });
 
     const { result, unmount } = mounted(() => useEngines());
     await waitFor(() => expect(result.updatable.value.length).toBe(2));
     await result.updateAll();
 
-    expect(updated).toEqual([`codex`, `cursor`]);
+    expect(engines.update.mock.calls).toEqual([[{ id: `codex` }], [{ id: `cursor` }]]);
     expect(result.actionNotice.value).toBeUndefined();
     unmount();
 });
@@ -177,23 +160,18 @@ test("on a daemon from before the batch, Update all updates each engine in turn"
 // with the card closed says so where the reader is.
 test("a second press is refused while the first is out, and an install that ends unwatched leaves a receipt", async () => {
     let finish: (answer: EngineWriteResult) => void = () => undefined;
-    const updates: string[] = [];
-    jsonMock.mockImplementation((path: string, init?: RequestInit) => {
-        if (path === `/engines/update` && posted(init)) {
-            updates.push(path);
-            return new Promise<EngineWriteResult>((resolve) => {
-                finish = resolve;
-            }) as Promise<never>;
-        }
-        return Promise.resolve(FIXTURE_ENGINES) as Promise<never>;
-    });
+    engines.update.mockReturnValue(
+        new Promise<EngineWriteResult>((resolve) => {
+            finish = resolve;
+        }),
+    );
 
     const card = mounted(() => useEngines());
     await waitFor(() => expect(card.result.engines.value.length).toBe(2));
     const codex = card.result.engines.value[0] as EngineRow;
     const first = card.result.update(codex);
     await card.result.update(codex);
-    expect(updates).toHaveLength(1);
+    expect(engines.update).toHaveBeenCalledTimes(1);
 
     card.unmount();
     finish({ applied: { ok: true, version: `0.153.2`, source: `store`, fromNextTurn: true }, engines: FIXTURE_ENGINES });
@@ -203,9 +181,7 @@ test("a second press is refused while the first is out, and an install that ends
 
 // Told by the daemon's 403, not by matching its words: only a maintainer changes which engines this sandbox runs.
 test("a refusal below the maintainer tier says whose change it is", async () => {
-    jsonMock.mockImplementation((path: string, init?: RequestInit) =>
-        posted(init) ? (Promise.reject(new SandboxHttpError(403, `forbidden`)) as Promise<never>) : (Promise.resolve(FIXTURE_ENGINES) as Promise<never>),
-    );
+    engines.revert.mockRejectedValue(new SandboxHttpError(403, `forbidden`));
     const { result, unmount } = mounted(() => useEngines());
     await waitFor(() => expect(result.engines.value.length).toBe(2));
     await result.revert(result.engines.value[0] as EngineRow);
@@ -215,12 +191,8 @@ test("a refusal below the maintainer tier says whose change it is", async () => 
 
 // A read re-asks npm and GitHub for megabytes; the daemon's `engines` push, not a clock, is what re-reads the card.
 test("an install in flight is never re-read on a clock", async () => {
-    const reads: string[] = [];
     const installing: EnginesView = { ...FIXTURE_ENGINES, engines: FIXTURE_ENGINES.engines.map((engine) => ({ ...engine, installing: true })) };
-    jsonMock.mockImplementation((path: string) => {
-        reads.push(path);
-        return Promise.resolve(installing) as Promise<never>;
-    });
+    engines.view.mockResolvedValue(installing);
 
     const { result, unmount } = mounted(() => useEngines());
     await waitFor(() => expect(result.engines.value.length).toBe(2));
@@ -232,6 +204,6 @@ test("an install in flight is never re-read on a clock", async () => {
     } finally {
         jest.useRealTimers();
     }
-    expect(reads).toEqual([`/engines`]);
+    expect(engines.view).toHaveBeenCalledTimes(1);
     unmount();
 });

@@ -6,7 +6,7 @@ import { desktopSyncLink } from "../../../app/environments/desktop";
 import type { CommandOs, NoticeModel } from "@intentic/ui";
 import { bashCommand, oneLiner, oneLinerHost, psCommand } from "../../../app/environments/scriptCommand";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useSyncStatus } from "./useSyncStatus";
@@ -46,7 +46,7 @@ export const mintSyncPairing = async (mode: SyncMode, ask: SyncPairAsk = {}): Pr
     let body;
     try {
         const mirror = mode === `mirror`;
-        body = await sandboxRaw(`POST /system/sync/pair`, { query: mirror ? { mode: `mirror` } : undefined, input: mirror ? {} : sent });
+        body = await sandboxRpc.desktopSync.pair({ query: mirror ? { mode: `mirror` } : {}, body: mirror ? {} : sent });
     } catch (caught) {
         if (caught instanceof SandboxHttpError) {
             throw new Error(t(`sandbox.useDesktopSync.startFailed`, { status: String(caught.status) }), { cause: caught });

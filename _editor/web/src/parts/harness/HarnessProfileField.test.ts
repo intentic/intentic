@@ -10,7 +10,7 @@ import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick, reactive } from "vue";
 
 const { queryClient } = await import("../../lib/queryPersistence");
-const { activeSandboxScope, SANDBOX_SCOPE } = await import("../../client/sandbox/scope/useSandboxScope");
+const { rpcKey } = await import("../../lib/queryKeys");
 const { default: HarnessProfileField } = await import("./HarnessProfileField.vue");
 
 let app: App | undefined;
@@ -20,7 +20,6 @@ const mount = async (props: { kind: `endpoint` | `localmodel`; fieldKey: string;
     app = createApp({ render: () => h(HarnessProfileField, props) });
     app.use(PrimeVue);
     app.use(VueQueryPlugin, { queryClient });
-    app.provide(SANDBOX_SCOPE, activeSandboxScope);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.mount(el);
@@ -34,7 +33,7 @@ const settle = async (): Promise<void> => {
 };
 // The server's list as the editor's cache already holds it: no daemon answers here.
 const served = (id: string, models: readonly string[]): void => {
-    queryClient.setQueryData<{ models: Model[]; default: string }>(activeSandboxScope.key(`endpoints.models`, { id }), {
+    queryClient.setQueryData<{ models: Model[]; default: string }>(rpcKey(`endpoints.models`, { id }), {
         models: models.map((model) => ({ id: model, label: model })),
         default: models[0] ?? ``,
     });

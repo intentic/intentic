@@ -373,7 +373,7 @@ it(`names a run's record on the call that does its work, and on no other`, async
     resetSandboxScope();
 });
 
-// A scope of the active sandbox names its id (scope/useSandboxScope.ts): the same call as one naming none, so its refusal
+// A scope of the active sandbox names its id (scope/sandboxScopeOf.ts): the same call as one naming none, so its refusal
 // gets this daemon's reading and it carries the correlation header.
 it(`treats a call aimed at the active sandbox by its id as a call to it`, async () => {
     setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `vpn.list`));

@@ -77,11 +77,13 @@ export const HelloSchema: z.ZodObject<HelloFields, z.core.$strip> = z.object({
     workspaceId: z.string(),
     routes: z.array(z.string()).optional(),
     shapes: z.record(z.string(), z.string()).optional(),
-    // The same two for the hand-written routes (`POST /workspace/upload-diff`), which are half the daemon's surface and
-    // used to be advertised nowhere: a call onto a raw route an older daemon predates could only come back as a bare
-    // 404. Their own fields rather than more entries in `routes`, which an older browser reads as proof that it is
-    // itself the stale side. Absent means a daemon from before this field, and no evidence either way.
-    // `rawFingerprints` is what `shapes` is for a procedure, under the name the rest of the code gives it.
+    // Every address the daemon answers, `METHOD /path`, and the hand-written routes' fingerprints: without them a call
+    // onto a raw route an older daemon predates could only come back as a bare 404. Until 2026-12-22 the hand-written
+    // routes' addresses alone, so a procedure's missing here says nothing and one's found here is the procedure served
+    // by hand (sandbox-contract index.ts `ROUTE_ADDRESSES`). Their own fields rather than more entries in `routes`,
+    // which an older browser reads as proof that it is itself the stale side. Absent means a daemon from before this
+    // field, and no evidence either way. `rawFingerprints` is what `shapes` is for a procedure, under the name the rest
+    // of the code gives it.
     rawRoutes: z.array(z.string()).optional(),
     rawFingerprints: z.record(z.string(), z.string()).optional(),
     // Every route's second print, procedures and hand-written routes in one map: `[wire, core]` (protocol/routes.ts

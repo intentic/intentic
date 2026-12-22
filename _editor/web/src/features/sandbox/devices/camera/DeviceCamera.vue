@@ -12,7 +12,7 @@ import { Button, Icon, RowGroup, RowNote } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
 import { useCameras } from "../../../../models/sandbox/camera/cameraList";
@@ -29,7 +29,6 @@ const { machine } = defineProps<{ machine: MachineRow }>();
 
 const t = useT();
 const { canShip, isGuest } = useTier();
-const scope = useSandboxScope();
 
 // The names the sandbox sees this computer by: its connections, and its card.
 const names = computed(
@@ -38,7 +37,7 @@ const names = computed(
             machine.environments.flatMap((environment) => [environment.device.hostId, environment.device.card].filter((name) => name !== undefined)),
         ),
 );
-const served = computed(() => !isGuest.value && scope.supportsRoute(`camera.cameras`) && names.value.size > 0);
+const served = computed(() => !isGuest.value && supportsRoute(`camera.cameras`) && names.value.size > 0);
 const query = useCameras(served);
 const all = computed(() => query.data.value?.cameras ?? []);
 const cameras = computed(() => camerasOf(all.value, names.value));

@@ -5,7 +5,6 @@ import { type FamilyChip, familyChip } from "../../agent-status/agentStatus-chip
 import { clearable, type FleetAgent, withKeptWords } from "../useAgents-fleet";
 import { insideRun } from "../useWorkflowRuns";
 import {
-    ARCHIVE_RULES,
     cardKey,
     type ChildFold,
     FINISHED_FOLD,
@@ -56,7 +55,7 @@ export const useBoardTrays = (host: TraysHost) => {
     // parent's children ride under its card there too, every one of them: nothing in the archive asks for a press.
     const archiveFold = computed<ChildFold>((previous) => {
         const filed = host.archived.value.filter((agent) => !insideRun(agent, scope.ledgerRunIds.value)).map(withKeptWords);
-        return steadyFold(previous, foldChildren({ attention: [], active: [], finished: filed }, ARCHIVE_RULES));
+        return steadyFold(previous, foldChildren({ attention: [], active: [], finished: filed }));
     });
     const archivedCards = computed(() => archiveFold.value.lanes.finished);
     // What rides under a card: the archive's own fold for a filed card, the board's for one on it.

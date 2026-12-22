@@ -12,9 +12,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use intentic_ic_client::{Line, Ran};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
@@ -222,24 +223,6 @@ pub fn check_from(stdout: &str) -> Option<Value> {
     scripts::json_object_in(stdout).filter(|check| check["available"].is_boolean())
 }
 
-/// What ic said on its way out of a short call that failed: its `error:` line, else its last line. Pure.
-pub(crate) fn last_words(stdout: &str, stderr: &str, what: &str) -> String {
-    let mut reading = Reading::default();
-    for line in stderr.lines() {
-        reading.hear(Stream::Stderr, line);
-    }
-    reading
-        .reason()
-        .or_else(|| {
-            stdout
-                .lines()
-                .map(str::trim)
-                .rfind(|line| !line.is_empty())
-                .map(str::to_string)
-        })
-        .unwrap_or_else(|| format!("{what} failed"))
-}
-
 /// How a run ended, for the window that asked and every window following it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -281,41 +264,14 @@ pub enum Said {
     Exit(RunEnd),
 }
 
-/// What a run said that its ending is read from: ic's first `error:` line, else the last thing it said on stderr.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct Reading {
-    error: Option<String>,
-    last: Option<String>,
-}
-
-impl Reading {
-    /// Take one line of the run. Pure.
-    pub fn hear(&mut self, stream: Stream, line: &str) {
-        let line = line.trim();
-        if stream != Stream::Stderr || line.is_empty() {
-            return;
-        }
-        if self.error.is_none() {
-            self.error = line
-                .strip_prefix("error:")
-                .map(str::trim)
-                .filter(|rest| !rest.is_empty())
-                .map(str::to_string);
-        }
-        self.last = Some(line.to_string());
-    }
-
-    pub(crate) fn reason(&self) -> Option<String> {
-        self.error.clone().or_else(|| self.last.clone())
-    }
-
-    /// How the run ended, from ic's exit and what it said on the way. Pure.
-    pub fn end(
-        &self,
+impl RunEnd {
+    /// How the run ended, from ic's exit and `why` it stopped. Pure.
+    fn of(
         verb: Verb,
         code: Option<i32>,
         timed_out: bool,
         log: Option<String>,
+        why: Option<String>,
     ) -> RunEnd {
         let outcome = match code {
             Some(0) if !timed_out => "done",
@@ -328,7 +284,7 @@ impl Reading {
             outcome,
             code,
             timed_out,
-            reason: (outcome != "done").then(|| self.reason()).flatten(),
+            reason: why.filter(|_| outcome != "done"),
             log,
             ran: true,
         }
@@ -386,13 +342,9 @@ pub(crate) fn ic_os_command(image: &Image, args: &[&str]) -> Result<Command, Str
 }
 
 /// A short `ic os` call, to its exit or killed at `limit`.
-fn ic_os(
-    image: &Image,
-    args: &[&str],
-    limit: Duration,
-) -> Result<intentic_bounded::Captured, String> {
+fn ic_os(image: &Image, args: &[&str], limit: Duration) -> Result<Ran, String> {
     let command = ic_os_command(image, args)?;
-    let ran = intentic_bounded::capture(command, limit, intentic_bounded::Reach::Tree)
+    let ran = intentic_ic_client::ask(command, limit)
         .map_err(|error| format!("ic os would not run: {error}"))?;
     if ran.timed_out {
         return Err(format!(
@@ -412,9 +364,9 @@ pub(crate) fn read_status(image: &Image) -> Result<Option<Value>, String> {
         return Ok(None);
     }
     if !ran.success() {
-        return Err(last_words(&ran.stdout, &ran.stderr, "ic os status"));
+        return Err(ran.why("ic os status"));
     }
-    status_from(&ran.stdout)
+    status_from(&ran.answer)
         .map(Some)
         .ok_or_else(|| "ic os status said nothing this app can read".to_string())
 }
@@ -422,9 +374,9 @@ pub(crate) fn read_status(image: &Image) -> Result<Option<Value>, String> {
 fn read_check(image: &Image) -> Result<Value, String> {
     let ran = ic_os(image, &CHECK_ARGS, CHECK_LIMIT)?;
     if !ran.success() {
-        return Err(last_words(&ran.stdout, &ran.stderr, "ic os update --check"));
+        return Err(ran.why("ic os update --check"));
     }
-    check_from(&ran.stdout)
+    check_from(&ran.answer)
         .ok_or_else(|| "ic os update --check said nothing this app can read".to_string())
 }
 
@@ -468,21 +420,15 @@ fn run(app: &AppHandle, image: &Image, verb: Verb) -> Result<RunEnd, String> {
             channel: verb.channel(),
         },
     );
-    let reading = Arc::new(Mutex::new(Reading::default()));
     let heard: Heard = {
         let app = app.clone();
-        let reading = Arc::clone(&reading);
-        Arc::new(move |stream: Stream, line: &str| {
-            reading
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .hear(stream, line);
+        Arc::new(move |stream: Stream, line: &Line| {
             let _ = app.emit(
                 EVENT,
                 Said::Line {
                     verb: verb.name(),
                     stream,
-                    text: line.to_string(),
+                    text: line.text.clone(),
                 },
             );
         })
@@ -509,11 +455,12 @@ fn run(app: &AppHandle, image: &Image, verb: Verb) -> Result<RunEnd, String> {
             return Err(error);
         }
     };
-    let end = reading.lock().unwrap_or_else(PoisonError::into_inner).end(
+    let end = RunEnd::of(
         verb,
         ended.code,
         ended.timed_out,
         ended.log,
+        ended.said.why(),
     );
     let _ = app.emit(EVENT, Said::Exit(end.clone()));
     Ok(end)
@@ -769,17 +716,12 @@ mod tests {
 
     #[test]
     fn a_run_that_finished_is_done_and_says_no_reason() {
-        let mut reading = Reading::default();
-        reading.hear(
-            Stream::Stdout,
-            "intentic: staged 2026.10.20.0 for the next boot",
-        );
-        reading.hear(Stream::Stderr, "! a warning on the way");
-        let end = reading.end(
+        let end = RunEnd::of(
             Verb::Update { apply: false },
             Some(0),
             false,
             Some("/logs/u.log".into()),
+            Some("! a warning on the way".into()),
         );
         assert_eq!(
             end,
@@ -797,73 +739,18 @@ mod tests {
     }
 
     #[test]
-    fn a_run_that_failed_says_ics_own_error_line_first() {
-        let mut reading = Reading::default();
-        reading.hear(Stream::Stdout, "error: on stdout is not ic's error");
-        reading.hear(
-            Stream::Stderr,
-            "  error: the registry did not answer: connection refused\r",
-        );
-        reading.hear(
-            Stream::Stderr,
-            "error: a second error line is not the reason",
-        );
-        reading.hear(Stream::Stderr, "       Nothing was staged.");
-        let end = reading.end(Verb::Channel(Channel::Beta), Some(1), false, None);
-        assert_eq!(end.outcome, "failed");
-        assert_eq!(end.verb, "channel");
-        assert_eq!(
-            end.reason.as_deref(),
-            Some("the registry did not answer: connection refused")
-        );
-        // With no error line, the last thing it said on stderr.
-        let mut quiet = Reading::default();
-        quiet.hear(Stream::Stderr, "sudo: a password is required");
-        quiet.hear(Stream::Stderr, "   ");
-        assert_eq!(
-            quiet
-                .end(Verb::Reboot, Some(1), false, None)
-                .reason
-                .as_deref(),
-            Some("sudo: a password is required")
-        );
-        assert_eq!(
-            Reading::default()
-                .end(Verb::Reboot, Some(1), false, None)
-                .reason,
-            None
-        );
-    }
-
-    #[test]
     fn a_run_cut_short_or_refused_by_ic_is_never_done() {
-        let reading = Reading::default();
+        let end =
+            |verb, code, timed_out| RunEnd::of(verb, code, timed_out, None, Some("why".into()));
         for code in [None, Some(101), Some(-1)] {
-            assert_eq!(
-                reading
-                    .end(Verb::Update { apply: true }, code, false, None)
-                    .outcome,
-                "failed",
-                "{code:?}"
-            );
+            let cut = end(Verb::Update { apply: true }, code, false);
+            assert_eq!(cut.outcome, "failed", "{code:?}");
+            assert_eq!(cut.reason.as_deref(), Some("why"));
         }
-        let timed_out = reading.end(Verb::Update { apply: false }, Some(0), true, None);
+        let timed_out = end(Verb::Update { apply: false }, Some(0), true);
         assert_eq!((timed_out.outcome, timed_out.timed_out), ("failed", true));
-        let not_os = reading.end(Verb::Rollback { apply: true }, Some(3), false, None);
+        let not_os = end(Verb::Rollback { apply: true }, Some(3), false);
         assert_eq!((not_os.outcome, not_os.apply), ("notOs", true));
-    }
-
-    #[test]
-    fn a_short_calls_last_words_are_its_error_line_first() {
-        assert_eq!(
-            last_words("", "warning\nerror: bootc status failed\n", "ic os status"),
-            "bootc status failed"
-        );
-        assert_eq!(last_words("said this\n\n", "", "ic os status"), "said this");
-        assert_eq!(
-            last_words("", "\n \n", "ic os status"),
-            "ic os status failed"
-        );
     }
 
     #[test]
@@ -886,11 +773,12 @@ mod tests {
             serde_json::to_value(line).unwrap(),
             json!({ "kind": "line", "verb": "update", "stream": "stderr", "text": "! slow" })
         );
-        let end = Reading::default().end(
+        let end = RunEnd::of(
             Verb::Rollback { apply: true },
             Some(1),
             false,
             Some("/l".into()),
+            None,
         );
         assert_eq!(
             serde_json::to_value(Said::Exit(end)).unwrap(),

@@ -7,14 +7,27 @@ import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { waitFor } from "@intentic/testing/bun";
 import { AsyncIteratorClass } from "@orpc/client";
 import { heardRuntimeDomains, setPushedDomains } from "../../../../client/sandbox/daemon/runtimePushes";
-import { activeSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import * as actualSandboxRpc from "../../../../client/sandbox/sandboxRpc";
 import { machineRows } from "../../../../models/sandbox/devices/deviceRows";
 import { listedDevice } from "../../../../testing/listedDevice";
 import { fakeSandboxRpc, type SandboxRpcStubs } from "../../../../testing/sandboxRpcFake";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 import { forgetOperations, operationAt, runOperation } from "../../../../workbench/operations/operations";
 import { listKeyOf } from "../runners/deviceOpKeys";
-import { batchPressed, DEVICE_BATCH, findDeviceBatches } from "./deviceBatchRun";
+
+// The sandbox on screen's daemon, as each test says it answers.
+let daemon = fakeSandboxRpc();
+const realSandboxRpc = { ...actualSandboxRpc };
+// allow(editor-module-mock): a press runs through the plain client of the sandbox on screen; only its daemon stands in.
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
+    ...realSandboxRpc,
+    sandboxRpc: {
+        get deviceBatches() {
+            return daemon.deviceBatches;
+        },
+    },
+}));
+const { batchPressed, DEVICE_BATCH, findDeviceBatches } = await import("./deviceBatchRun");
 
 const box = (slug: string, name: string) => ({ slug, container: `intentic-sandbox-${slug}`, name, running: true, image: `img` });
 const device: Device = listedDevice({
@@ -68,10 +81,14 @@ const ALL_STOPPED: DeviceBatchLine[] = [
     { kind: `done`, settled: [`work-a`, `work-b`], refused: [] },
 ];
 
-const scopeWith = (stubs: SandboxRpcStubs, batches = true) => ({
-    ...activeSandboxScope,
-    rpc: fakeSandboxRpc(stubs),
+const daemonWith = (stubs: SandboxRpcStubs): void => {
+    daemon = fakeSandboxRpc(stubs);
+};
+// What a reattach is handed for the sandbox it asks.
+const asked = (batches = true) => () => ({
+    rpc: daemon,
     supportsRoute: (name: string) => (name.startsWith(`deviceBatches.`) ? batches : true),
+    at: () => undefined,
 });
 
 beforeEach(() => {
@@ -82,25 +99,25 @@ beforeEach(() => {
 });
 
 test(`a press is one request the sandbox runs, followed again from its start when the stream drops`, async () => {
-    const asked: string[] = [];
-    const scope = scopeWith({
+    const sent: string[] = [];
+    daemonWith({
         deviceBatches: {
             start: (ask) => {
-                asked.push(`start ${ask.op} ${ask.slugs.join(` `)}`);
+                sent.push(`start ${ask.op} ${ask.slugs.join(` `)}`);
                 // The stream drops after the first sandbox was under way; the batch goes on in the sandbox.
                 return stream(WHOLE.slice(0, 2), true);
             },
             follow: ({ batchId }) => {
-                asked.push(`follow ${batchId}`);
+                sent.push(`follow ${batchId}`);
                 return stream(WHOLE);
             },
         },
     });
     let refetched = 0;
-    const run = batchPressed({ scope, machine, hostId: `rog`, verb: `stop`, groups, refetch: () => (refetched += 1) });
+    const run = batchPressed({ machine, hostId: `rog`, verb: `stop`, groups, refetch: () => (refetched += 1) });
     const started = await runOperation(DEVICE_BATCH(machine.key), run);
 
-    expect(asked).toEqual([`start stop work-a work-b`, `follow b1`]);
+    expect(sent).toEqual([`start stop work-a work-b`, `follow b1`]);
     expect(started.kind === `ran` && started.run.state).toBe(`failed`);
     // Half worked: named by row, in the machine's words, with what did go.
     const failure = started.kind === `ran` ? started.run.failure : undefined;
@@ -114,7 +131,7 @@ test(`a press is one request the sandbox runs, followed again from its start whe
 test(`a follow the daemon does not answer is asked again once the sandbox's feed says it is back`, async () => {
     setPushedDomains([`devices`]);
     let follows = 0;
-    const scope = scopeWith({
+    daemonWith({
         deviceBatches: {
             start: () => stream(WHOLE.slice(0, 2), true),
             follow: () => {
@@ -124,7 +141,7 @@ test(`a follow the daemon does not answer is asked again once the sandbox's feed
         },
     });
     try {
-        const run = batchPressed({ scope, machine, hostId: `rog`, verb: `stop`, groups, refetch: () => undefined });
+        const run = batchPressed({ machine, hostId: `rog`, verb: `stop`, groups, refetch: () => undefined });
         const started = runOperation(DEVICE_BATCH(machine.key), run);
         // The stream broke and was followed again at once; that follow went unanswered, so nothing is asked until the
         // feed says the daemon is back.
@@ -142,7 +159,7 @@ test(`a follow the daemon does not answer is asked again once the sandbox's feed
 
 test(`on a sandbox with no feed, a follow the daemon does not answer ends the run as lost`, async () => {
     let follows = 0;
-    const scope = scopeWith({
+    daemonWith({
         deviceBatches: {
             start: () => stream(WHOLE.slice(0, 2), true),
             follow: () => {
@@ -151,21 +168,21 @@ test(`on a sandbox with no feed, a follow the daemon does not answer ends the ru
             },
         },
     });
-    const run = batchPressed({ scope, machine, hostId: `rog`, verb: `stop`, groups, refetch: () => undefined });
+    const run = batchPressed({ machine, hostId: `rog`, verb: `stop`, groups, refetch: () => undefined });
     const ended = await runOperation(DEVICE_BATCH(machine.key), run);
     expect(follows).toBe(1);
     expect(ended.kind === `ran` && ended.run.state).toBe(`failed`);
 });
 
 test(`a batch that never began is the run's failure in the sandbox's words`, async () => {
-    const scope = scopeWith({
+    daemonWith({
         deviceBatches: {
             start: () => stream([{ kind: `error`, message: `rog is already running a batch (update of 3 sandboxes): it goes on to its end first.` }]),
         },
     });
     const started = await runOperation(
         DEVICE_BATCH(machine.key),
-        batchPressed({ scope, machine, hostId: `rog`, verb: `restart`, groups, refetch: () => undefined }),
+        batchPressed({ machine, hostId: `rog`, verb: `restart`, groups, refetch: () => undefined }),
     );
     const failure = started.kind === `ran` ? started.run.failure : undefined;
     expect(failure?.notice.detail).toBe(`rog is already running a batch (update of 3 sandboxes): it goes on to its end first.`);
@@ -174,12 +191,12 @@ test(`a batch that never began is the run's failure in the sandbox's words`, asy
 // After a reload, or in the window that takes over a closed one's runs: the sandbox says what is running, and each is
 // filed under its machine's list key, where the device page reads it, and said as a receipt when it ends unwatched.
 test(`a batch still running is found again under its machine's list key, and its end is said where the reader is`, async () => {
-    const scope = scopeWith({
+    daemonWith({
         deviceBatches: { running: () => Promise.resolve({ batches: [BATCH] }), follow: () => stream(ALL_STOPPED) },
         system: { devices: () => Promise.resolve({ devices: [device] }) },
     });
     const followed: Promise<unknown>[] = [];
-    await findDeviceBatches(() => scope)({
+    await findDeviceBatches(asked())({
         sandboxId: `s1`,
         signal: new AbortController().signal,
         follow: ([machineKey], options) => {
@@ -195,8 +212,8 @@ test(`a batch still running is found again under its machine's list key, and its
 
 // compat(daemon<1.454.0): a daemon without the batch routes runs none of its own, so there is nothing to ask it.
 test(`a daemon from before the batch is not asked for batches it cannot run`, async () => {
-    const scope = scopeWith({}, false);
+    daemonWith({});
     const follow = jest.fn();
-    await findDeviceBatches(() => scope)({ sandboxId: `s1`, signal: new AbortController().signal, follow });
+    await findDeviceBatches(asked(false))({ sandboxId: `s1`, signal: new AbortController().signal, follow });
     expect(follow).not.toHaveBeenCalled();
 });

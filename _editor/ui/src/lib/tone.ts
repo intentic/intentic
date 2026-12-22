@@ -5,7 +5,7 @@ import { tv } from "tailwind-variants";
    Before this file there were thirteen tone types (`ok`/`warn` beside `success`/`warning`) and every component that
    drew a status wrote its own table: 147 hand-written tints in 78 files, at seven fill strengths and six rim strengths,
    so two boxes that both meant "danger" rarely agreed on how loudly. A tone is now chosen by NAME here and drawn by
-   one of five recipes below; `_tools/checks/tone-tiers.mjs` refuses a tint written anywhere else.
+   one of five recipes below; the `tone-tiers` check refuses a tint written anywhere else.
 
    Every value is spelled out per tone, never templated: Tailwind only emits a utility it can see used literally. */
 

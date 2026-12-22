@@ -1,4 +1,4 @@
-import { opt } from "../../opt.js";
+import { opt, present } from "../../opt.js";
 import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import type { ConversationReader } from "../../auth/scope/conversation-reader.js";
@@ -7,7 +7,7 @@ import type { PersistedAgent } from "../registry/agents-store.js";
 import { ROSTER } from "../actor/subagent-roster.js";
 import { type BundlePromptReader, conversationBundle } from "./fleet-bundle.js";
 import { resolveFleetHandle } from "./fleet-handles.js";
-import { type HandleResolution, candidateOf, fleetRecall, fleetRosterPage, fleetSearchPage, present, type RosterOptions } from "./fleet-recall.js";
+import { type HandleResolution, candidateOf, fleetRecall, fleetRosterPage, fleetSearchPage, type RosterOptions } from "./fleet-recall.js";
 import { fleetMessageDetail, fleetMessages, fleetRows } from "./fleet-transcript.js";
 import { fleetLoopOf, UNLANDED_HOURS, unlandedBefore, withLoops } from "./fleet-left-off.js";
 import { indexedPath, worktreesRootOf } from "./fleet-overlap.js";

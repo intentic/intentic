@@ -16,7 +16,7 @@ import { repairWorkspaceExecutableBits } from "../git/exec-bits/exec-bit-repair.
 import { commitRootBaseline, ensureLocalRootRepo, ensureRootRepo } from "../git/remote/root-repo.js";
 import { moveDesiredStateSecrets } from "../secrets/desired-state-secrets.js";
 import { projectDirOf } from "../system/project-dir.js";
-import { restoreAuthorizedKeys } from "../peers/desktop-sync.js";
+import { restoreAuthorizedKeys } from "../hosts/enrollment/file-access.js";
 import { automationsDocument } from "../automations/automations-store.js";
 import { applyDefinitionItems } from "../definition/apply-definition.js";
 import { settlePendingVersions } from "../conversations/land/version-landed.js";
@@ -226,7 +226,7 @@ const BOOT_STEPS: readonly BootChainStep[] = [
         key: "authorizedKeys",
         label: "Restoring desktop enrollments",
         when: ({ role }) => role.container,
-        run: ({ config }) => restoreAuthorizedKeys(config.historyRoot),
+        run: ({ services }) => restoreAuthorizedKeys(services),
         failure: "authorized_keys not restored, enrolled machines will be refused until they re-enroll",
     },
     // Before the gate: a CLI spawned mid-link would fork the session stores.

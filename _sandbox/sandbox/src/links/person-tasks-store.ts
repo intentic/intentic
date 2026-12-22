@@ -1,25 +1,29 @@
+import { scopeRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { z } from "zod";
+import { rosterReader } from "../auth/members/member-caller.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
-import { wakeLinkTaskStatus } from "./link-task-status-wait.js";
-import { filedTask, type LinkTaskMove, movedTask, type NewLinkTask, pruned, type StoredLinkTask, StoredLinkTaskSchema } from "./inbound-links.js";
+import { type LinkRefusal, PERSON_TERMS } from "./link-tasks.js";
+import { StoredLinkTaskSchema, type TaskBook, taskBookOf, type TaskList, type TaskOrigin } from "./task-book.js";
 
-/* THE TASKS OTHER SANDBOXES ROUTED HERE AS ONE OF THEIR PEOPLE (2026-11-24, docs/architecture/account-routing.md). The
- * `task` scope's taking side keeps what a link keeps for its own tasks (inbound-links.ts), keyed by (asking sandbox,
- * person) instead of by a link: that pair's task list is the whole of what its doors reach here, so the same person routed
- * from another sandbox, or another person from the same one, reaches none of it. Each task is a link task's record, moved
- * by the same rules (`filedTask`, `movedTask`, `pruned`), so a status reads the same over either door. */
+// compat(daemon<1.437.0): the whole file; a sandbox with contacts hands its tasks over a person's contact.
+/* THE TASKS OLDER SANDBOXES ROUTED HERE AS ONE OF THEIR PEOPLE (2026-11-24, docs/architecture/account-routing.md), one list
+ * per (asking sandbox, person): the same person routed from another sandbox, or another person from the same one, reaches
+ * none of it. */
 
-const PersonRouteSchema = z.object({
-    // The asking sandbox's tunnel id, as the pass names it.
-    from: z.string(),
-    fromName: z.string(),
-    // Lower-cased.
-    person: z.string(),
-    tasks: z.array(StoredLinkTaskSchema),
+const PersonTasksSchema = z.object({
+    routes: z.array(
+        z.object({
+            // The asking sandbox's tunnel id, as the pass names it.
+            from: z.string(),
+            // The name it went by at its last ask.
+            fromName: z.string(),
+            // Lower-cased.
+            person: z.string(),
+            tasks: z.array(StoredLinkTaskSchema),
+        }),
+    ),
 });
-type PersonRoute = z.infer<typeof PersonRouteSchema>;
-const PersonTasksSchema = z.object({ routes: z.array(PersonRouteSchema) });
 type PersonTasks = z.infer<typeof PersonTasksSchema>;
 
 // On the history volume beside the links: a file in the workspace would let a turn plant a task another sandbox then
@@ -33,92 +37,38 @@ export const personTasksDocument = defineDocument({
     schema: PersonTasksSchema,
 });
 
-// Who asked: the sandbox and the one person its pass routes as.
-export interface PersonRouteKey {
-    readonly from: string;
-    readonly fromName: string;
-    readonly person: string;
-}
+// The pair as one origin id, which is also what its hourly starts are booked under. A tunnel id holds no colon.
+const ROUTE_ID = /^route:([^:]*):(.*)$/su;
 
-export interface PersonTasksStore {
-    // The task this pair opened under that request id or conversation id; undefined for any other: the pair's whole reach.
-    readonly task: (key: PersonRouteKey, lookup: { readonly requestId?: string; readonly conversationId?: string }) => Promise<StoredLinkTask | undefined>;
-    readonly addTask: (key: PersonRouteKey, task: NewLinkTask, now?: number) => Promise<StoredLinkTask>;
-    readonly moveTask: (conversationId: string, move: LinkTaskMove, now?: number) => Promise<StoredLinkTask | undefined>;
-    // Every task filed to run whose first turn was never said: the daemon stopped between filing it and starting it.
-    readonly unstarted: () => Promise<readonly { readonly key: PersonRouteKey; readonly task: StoredLinkTask }[]>;
-    // Which pair opened this conversation; undefined for any other.
-    readonly ownerOf: (conversationId: string) => Promise<{ readonly key: PersonRouteKey; readonly task: StoredLinkTask } | undefined>;
-    // Every pair and its tasks: what a contact's status push looks over (links/contacts/task-push.ts).
-    readonly list: () => Promise<readonly { readonly key: PersonRouteKey; readonly tasks: readonly StoredLinkTask[] }[]>;
-}
+/** The origin id of the tasks one sandbox routed here as one person. */
+export const routeOriginId = (from: string, person: string): string => `route:${from}:${person.toLowerCase()}`;
 
-const same = (route: PersonRoute, key: Pick<PersonRouteKey, "from" | "person">): boolean => route.from === key.from && route.person === key.person.toLowerCase();
-const keyOf = (route: PersonRoute): PersonRouteKey => ({ from: route.from, fromName: route.fromName, person: route.person });
-
-export const filePersonTasks = (path: string): PersonTasksStore => {
+export const filePersonTasks = (path: string): TaskBook => {
     const file = openDocument<typeof personTasksDocument, PersonTasks>(personTasksDocument, path, { fallback: () => ({ routes: [] }), onUnreadable: "refuse" });
-    const find = async (conversationId: string): Promise<{ readonly key: PersonRouteKey; readonly task: StoredLinkTask } | undefined> => {
-        for (const route of (await file.read()).routes) {
-            const task = route.tasks.find((candidate) => candidate.conversationId === conversationId);
-            if (task !== undefined) {
-                return { key: keyOf(route), task };
-            }
-        }
-        return undefined;
-    };
-    return {
-        task: async (key, lookup) =>
-            (await file.read()).routes
-                .find((route) => same(route, key))
-                ?.tasks.find(
-                    (task) =>
-                        (lookup.requestId !== undefined && task.requestId === lookup.requestId) ||
-                        (lookup.conversationId !== undefined && task.conversationId === lookup.conversationId),
-                ),
-        addTask: async (key, task, now = Date.now()) => {
-            let added = filedTask(task, now);
-            await file.update((stored) => {
-                const route = stored.routes.find((candidate) => same(candidate, key));
-                // Asked twice under one id: the first ask stands, and nothing is filed again.
-                const earlier = route?.tasks.find((candidate) => candidate.requestId === task.requestId);
-                if (earlier !== undefined) {
-                    added = earlier;
+    return taskBookOf({
+        lists: async () => (await file.read()).routes.map((route) => ({ id: routeOriginId(route.from, route.person), label: route.fromName, tasks: route.tasks })),
+        change: async ({ id, label }, edit) =>
+            void (await file.update((stored) => {
+                const held = stored.routes.find((route) => routeOriginId(route.from, route.person) === id);
+                const [, from = "", person = ""] = ROUTE_ID.exec(id) ?? [];
+                const route = { from, person, fromName: label ?? held?.fromName ?? from, tasks: [...edit(held?.tasks ?? [])] };
+                if (held === undefined && route.tasks.length === 0) {
                     return stored;
                 }
-                if (route === undefined) {
-                    return { routes: [...stored.routes, { from: key.from, fromName: key.fromName, person: key.person.toLowerCase(), tasks: [added] }] };
-                }
-                // The name it goes by now, should the asking sandbox have been renamed.
-                const grown = { ...route, fromName: key.fromName, tasks: pruned([...route.tasks, added]) };
-                return { routes: stored.routes.map((candidate) => (candidate === route ? grown : candidate)) };
-            });
-            return added;
-        },
-        moveTask: async (conversationId, move, now = Date.now()) => {
-            let moved: StoredLinkTask | undefined;
-            await file.update((stored) => ({
-                routes: stored.routes.map((route) => ({
-                    ...route,
-                    tasks: route.tasks.map((task) => {
-                        if (task.conversationId !== conversationId) {
-                            return task;
-                        }
-                        moved = movedTask(task, move, now);
-                        return moved;
-                    }),
-                })),
-            }));
-            if (moved !== undefined) {
-                wakeLinkTaskStatus(conversationId);
-            }
-            return moved;
-        },
-        unstarted: async () =>
-            (await file.read()).routes.flatMap((route) =>
-                route.tasks.filter((task) => task.state === "running" && task.task !== undefined).map((task) => ({ key: keyOf(route), task })),
-            ),
-        ownerOf: find,
-        list: async () => (await file.read()).routes.map((route) => ({ key: keyOf(route), tasks: route.tasks })),
-    };
+                return { routes: held === undefined ? [...stored.routes, route] : stored.routes.map((each) => (each === held ? route : each)) };
+            })),
+    });
 };
+
+/**
+ * The origin of tasks a restart found unstarted, its person read off the roster again and held to the door's floor: one
+ * removed meanwhile, or now below it, starts nothing.
+ */
+export const routeOriginAtBoot =
+    (services: Parameters<typeof rosterReader>[0]) =>
+    async ({ id, label = "" }: TaskList): Promise<TaskOrigin | LinkRefusal> => {
+        const email = ROUTE_ID.exec(id)?.[2] ?? "";
+        const person = (await rosterReader(services)()).callerOf(email);
+        const refused = person === undefined ? `${email} is no longer a member of this sandbox` : scopeRefusal(person, "task")?.error;
+        return person === undefined || refused !== undefined ? { refused: 409, message: `${refused ?? ""}.` } : { id, label, terms: PERSON_TERMS, person };
+    };

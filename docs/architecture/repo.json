@@ -7,7 +7,6 @@
             "oneLiner": "The screen you actually look at — files, chat, terminals.",
             "packages": [
                 "_editor/android-app",
-                "_editor/android-native",
                 "_editor/mobile-core",
                 "_editor/desktop-app",
                 "_editor/ios-app",
@@ -36,8 +35,7 @@
                 "_sandbox/privacy-detect",
                 "_sandbox/sandbox",
                 "_sandbox/scaffold",
-                "_sandbox/speech",
-                "_sandbox/webchat-widget"
+                "_sandbox/speech"
             ]
         },
         {
@@ -84,15 +82,19 @@
                 "_extensions/google-workspace",
                 "_extensions/imap",
                 "_extensions/microsoft-365",
+                "_extensions/network",
                 "_extensions/onlyoffice",
                 "_extensions/phones",
                 "_extensions/pipelines",
                 "_extensions/preview",
                 "_extensions/product-health",
+                "_extensions/repo-apps",
                 "_extensions/slack",
                 "_extensions/social",
                 "_extensions/telegram",
                 "_extensions/viewers",
+                "_extensions/visitor-chat",
+                "_extensions/whatsapp",
                 "_extensions/whatsapp-agent",
                 "_extensions/workflows"
             ]
@@ -187,8 +189,7 @@
                 "_tools/registry-scan",
                 "_tools/scripts",
                 "_tools/testing",
-                "_tools/tsconfig",
-                "_tools/turbo-cache"
+                "_tools/tsconfig"
             ]
         }
     ],

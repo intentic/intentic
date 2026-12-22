@@ -14,7 +14,7 @@ import type { DependencyLandOrigin } from "../../workspace/deps/dependency-origi
 import { depsSliceFake } from "../../workspace/deps/deps-slice.testing.js";
 import { SteeringQueue } from "../checkpoints/agent-steering.js";
 import type { AgentRequest } from "../providers/agent-request.js";
-import type { TurnInput } from "../../seams/turn-starter.js";
+import type { ConversationTurn } from "../../seams/turn-starter.js";
 import { streamAgent } from "./stream-agent.js";
 
 // Pins where a conversation's turn runs and what happens after it: the runner, the main tree and the worktree, each
@@ -85,15 +85,6 @@ const editing = (worktree: string, frames: readonly AgentEvent[]) =>
     };
 
 const lands = (writes: ReturnType<typeof recordingTurnStores>["writes"]): unknown[] => writes.spans.filter(({ name }) => name === "agent.land");
-
-test("a runner turn without a conversation is refused before anything starts", async () => {
-    const { services: s } = placedServices(scripted([{ kind: "done" }]));
-
-    expect(await collect(streamAgent(s, { prompt: "go", placement: { kind: "runner", id: "r-1" } }, undefined))).toStrictEqual([
-        { kind: "error", message: "Running on a runner needs a conversation id — the conversation's branch is what travels.", own: true },
-        { kind: "done" },
-    ]);
-});
 
 test("a runner nobody paired is refused before the conversation exists", async () => {
     const { services: s } = placedServices(scripted([{ kind: "done" }]), {
@@ -242,15 +233,6 @@ test("a main-tree turn checkpoints before it runs, snapshots after, and raises n
     expect(emitted).toStrictEqual([]);
 });
 
-test("a main-tree turn with no conversation keeps its checkpoint unindexed and files it nowhere", async () => {
-    const { services: s, writes } = placedServices(scripted([{ kind: "delta", text: "done" }, { kind: "done" }]), {}, "snap-2");
-
-    const frames = await collect(streamAgent(s, { prompt: "tidy the readme" }, undefined));
-
-    expect(frames).toStrictEqual([MAIN_TREE_OPENING_PREAMBLE, { kind: "checkpoint", id: "snap-2" }, { kind: "delta", text: "done" }, { kind: "done" }]);
-    expect(writes.checkpoints).toStrictEqual([]);
-});
-
 test("a runtime that throws is observed as the turn's failure, and the throw reaches the caller", async () => {
     const { services: s } = placedServices(async function* () {
         yield { kind: "delta", text: "starting" };
@@ -280,7 +262,7 @@ test("a clean isolated turn rebases onto the main line, lands into the main tree
         agentWorktrees: worktrees,
     });
 
-    const input: TurnInput = { prompt: "ship the parser", conversationId: "placed-lands", isolated: true, autoLand: true };
+    const input: ConversationTurn = { prompt: "ship the parser", conversationId: "placed-lands", isolated: true, autoLand: true };
     const frames = await collect(streamAgent(s, input, undefined));
 
     expect(frames).toStrictEqual([

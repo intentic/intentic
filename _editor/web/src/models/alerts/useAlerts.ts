@@ -1,8 +1,10 @@
 import type { Alert, AlertAnswer } from "@intentic/sandbox-contract/schemas/alerts";
 import { computed } from "vue";
-import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { useTier } from "../../client/sandbox/useTier";
+import { rpcKey } from "../../lib/queryKeys";
 import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
 
 // What needs a hand in the active sandbox in the next few minutes, kept fresh by the daemon's push of its `alerts`
@@ -16,25 +18,21 @@ interface AlertsRead {
 }
 
 export const useAlerts = () => {
-    const scope = useSandboxScope();
     const { canShip } = useTier();
-    const key = (): unknown[] => scope.key(`alerts.list`, undefined, UNPERSISTED);
-    const { query } = useSandboxQuery(
-        {
-            queryKey: computed(key),
-            queryFn: async (): Promise<AlertsRead> => {
-                const { alerts, now } = await scope.rpc.alerts.list();
-                return { alerts, ahead: now - Date.now() };
-            },
-            enabled: computed(() => canShip.value && scope.supportsRoute(`alerts.list`)),
+    const key = (): unknown[] => rpcKey(`alerts.list`, undefined, UNPERSISTED);
+    const { query } = useSandboxQuery({
+        queryKey: computed(key),
+        queryFn: async (): Promise<AlertsRead> => {
+            const { alerts, now } = await sandboxRpc.alerts.list();
+            return { alerts, ahead: now - Date.now() };
         },
-        scope.at,
-    );
+        enabled: computed(() => canShip.value && supportsRoute(`alerts.list`)),
+    });
     const answer = async (id: string, reply: AlertAnswer): Promise<void> => {
         // The sandbox the card came from, named before the answer: the reader may be in another by the time it is taken.
         const answered = key();
         try {
-            await scope.rpc.alerts.answer({ id, answer: reply });
+            await sandboxRpc.alerts.answer({ id, answer: reply });
         } finally {
             // Refused too: it was refused because somebody else, or its clock, was first, and the card should say so.
             await queryClient.invalidateQueries({ queryKey: answered });

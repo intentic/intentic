@@ -3,9 +3,11 @@
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
 import { effectScope, type EffectScope } from "vue";
+import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
-const sandboxJson = jest.fn(async (_path: string) => ({ runners: [] }));
-jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson, sandboxError: jest.fn(), sandboxRequest: jest.fn() }));
+const runners = jest.fn(async () => ({ runners: [] }));
+// allow(editor-module-mock): the runners are read through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ peers: { runners } }) }));
 // The streaming verbs beside the list are not what this suite is about.
 jest.doMock(`./useDevices`, () => ({ manageDeviceSandbox: jest.fn() }));
 
@@ -26,9 +28,9 @@ test("an unreachable sandbox is not asked for its runners, and is asked once it 
     scope = effectScope();
     scope.run(() => useRunners());
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(sandboxJson).toHaveBeenCalledTimes(0);
+    expect(runners).toHaveBeenCalledTimes(0);
 
     signalConnection({ kind: `frame`, at: Date.now() });
 
-    await waitFor(() => expect(sandboxJson).toHaveBeenCalledWith(`/system/runners`));
+    await waitFor(() => expect(runners).toHaveBeenCalledTimes(1));
 });

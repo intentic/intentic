@@ -13,7 +13,7 @@ jest.doMock(`../../../../lib/useApi`, () => ({ apiClient: { sandbox: { hostedRol
 const refresh = jest.fn(async (): Promise<SandboxSummary[]> => []);
 jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ refresh }) }));
 
-const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
+const { restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
 const { default: HostedRollbackDialog } = await import("./HostedRollbackDialog.vue");
 
@@ -44,7 +44,6 @@ const confirm = async (): Promise<void> => {
 };
 
 afterEach(() => {
-    forgetRestarts();
     forgetOperations();
     hostedRollback.mockClear();
     refresh.mockClear();
@@ -58,7 +57,7 @@ it(`asks the platform, not the sandbox, and leaves the restart it causes expecte
     expect(document.body.textContent).toContain(`Its files and conversations stay.`);
     await confirm();
     expect(hostedRollback).toHaveBeenCalledWith({ sandboxId: `sb1` });
-    expect(restartExpected(`sb1`)?.untilAnswered).toBe(true);
+    expect(restartExpected(`sb1`)?.what).toBe(`Rolling this sandbox back`);
     expect(dialog.closed()).toBe(1);
     // The row says whether anything is left to go back to; it is read again rather than guessed.
     expect(refresh).toHaveBeenCalledTimes(1);

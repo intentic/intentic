@@ -76,6 +76,9 @@ export interface ArmPlan {
     // undefined for a container-env credential or an untracked translator subscription.
     readonly account?: string;
     readonly request: AgentRequest;
+    // Gives back what the arm leased for its loop. The loop does it as it ends; a plan dropped before it ran is dropped
+    // through this. Absent where nothing is leased.
+    readonly release?: () => void;
 }
 
 export type TurnArmPlan = TurnRefusal | ArmPlan;

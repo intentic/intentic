@@ -74,7 +74,7 @@ flowchart LR
   the message had been sent, and the agent sent it again. When nothing observable changed and the page gave no answer,
   the outcome is said to be UNKNOWN, with the page to check before repeating. The destination's permission is checked
   again before anything of it is read, and a page on a site not allowed is said to have moved without its address.
-- `fill` puts text where the page's own editor sees it ([`typing.ts`](src/page/typing.ts)). An input or textarea gets
+- `fill` puts text where the page's own editor sees it ([`typing.ts`](../browser/src/in-page/typing.ts)). An input or textarea gets
   its value through the native setter, past React's tracker. A contenteditable is a rich editor (ProseMirror,
   Lexical, Slate, Draft.js, Quill) that keeps its own model and ignores a direct `textContent` write, so its Send
   stayed disabled over a field that only looked filled: one line goes in with `execCommand("insertText")`, else a
@@ -91,7 +91,7 @@ flowchart LR
   `*.co.uk` cookie and for `foo.github.io` every other github.io site's.
 - A page read never reports a secret field's value, nor names the field by it: a password input whatever role the page
   gives it, any field the document has shown as one (a site's "show password" button makes it a text input still
-  holding the password; [`driver.ts`](src/page/driver.ts) remembers it for the life of the document), and any field
+  holding the password; [`page-actions.ts`](../browser/src/in-page/page-actions.ts) remembers it for the life of the document), and any field
   whose autocomplete says it holds a password or a one-time code. `fill`'s read-back follows the same rule.
 - `type_ticket` types a stored secret into the field in focus for the sandbox's own `type_secret`, and the agent's
   mount of the browser never lists it. The call carries a one-time ticket only; the extension collects the value at
@@ -273,8 +273,8 @@ flowchart LR
 - [src/background/mcp.ts](src/background/mcp.ts) — the tool surface the sandbox calls.
 - [src/background/agent-window.ts](src/background/agent-window.ts) — the agent's own window: opened, reused, remembered.
 - [src/background/asking.ts](src/background/asking.ts) — the person's yes, from the page or the popup.
-- [src/page/driver.ts](src/page/driver.ts) — what runs inside a tab: snapshot, click, keys, the document's mark.
-- [src/page/typing.ts](src/page/typing.ts) — `fill`'s steps inside a tab: focus, type into an input or a rich editor, read back, Enter.
+- [`@intentic/browser`'s in-page/](../browser/src/in-page) — what runs inside a tab in this browser and the device's own: the snapshot's walk, click, select, and `fill`'s steps (focus, type into an input or a rich editor, read back, Enter).
+- [src/page/driver.ts](src/page/driver.ts) — what only this extension runs inside a tab: what a click is worth asking about, a stored secret's field, keys, the document's mark.
 - [src/page/waiting.ts](src/page/waiting.ts) and [src/background/tools/page-wait.ts](src/background/tools/page-wait.ts) — `wait_for`: the watch in the page, and the rounds the worker asks it in.
 - [src/page/media-driver.ts](src/page/media-driver.ts) — what runs inside a tab to move a file: a ref resolved to
   media, a fetched file read out in slices, a file put into an input.

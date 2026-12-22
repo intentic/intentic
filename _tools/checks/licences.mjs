@@ -4,9 +4,11 @@
 // holds weak copyleft for review. REVIEWED is what the owner accepted, each with the licence it was read at and why.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
+import { delivered, imagePayload } from "../scripts/image/payload.mjs";
 import { publishSet } from "../scripts/lib/packages.mjs";
 import { cannotMeasure, finish } from "./lib/report.mjs";
 import { root } from "./lib/repo.mjs";
+import { workingTree } from "./lib/tree.mjs";
 import { readWorkspaceGraph } from "./lib/workspace-graph.mjs";
 
 // Keyed by package name, where `*` spans a platform suffix (each machine installs only its own binary); `licence` is the
@@ -16,7 +18,7 @@ const REVIEWED = new Map([
         "libsignal",
         {
             licence: "GPL-3.0",
-            why: "Needs an owner decision: baileys, the WhatsApp extension's protocol client, depends on it, and prepare-image-trees.sh copies extensions/whatsapp into the sandbox image, which hands a GPL-3.0 library to everyone who pulls the image.",
+            why: "Needs an owner decision: baileys, the WhatsApp extension's protocol client, depends on it, and that extension's published dist/gateway.js bundles it, which hands a GPL-3.0 library to everyone who installs the extension.",
         },
     ],
     [
@@ -65,7 +67,7 @@ const REVIEWED = new Map([
 
 /* ---- what leaves the repository, read from where each artifact is built ------------------------------------ */
 
-const graph = readWorkspaceGraph(root);
+const graph = readWorkspaceGraph(workingTree(root));
 const memberAt = new Map([...graph.packages.values()].map((member) => [member.dir, member]));
 const units = new Map();
 const ship = (member, where) => {
@@ -89,13 +91,16 @@ for (const dir of publishSet() ?? cannotMeasure("licences: could not read PUB ou
     ship(memberAt.get(dir), "on npm");
 }
 
+// A registry extension's repository carries its built bundles, with what they import inside them.
+for (const name of delivered(root, "registry")) {
+    ship(memberAt.get(`_extensions/${name}`), "in an extension's own repository");
+}
+
 // The image's trees are pruned by hand after `pnpm deploy`, and a pruned package is not handed on with the image.
 const image = read("_tools/scripts/image/prepare-image-trees.sh");
-const trees = new Map();
-for (const [name, out] of listed(image, /^TREES="([^"]*)"/m, "TREES in prepare-image-trees.sh").map((entry) => entry.split(":"))) {
-    trees.set(out.replace(/^\$out\//, ""), ship(graph.packages.get(name), "in the sandbox image"));
-}
-for (const ext of listed(image, /^BUNDLES="([^"]*)"/m, "BUNDLES in prepare-image-trees.sh")) {
+const payload = imagePayload(root);
+const trees = new Map([...payload.trees].map(([name, out]) => [out, ship(graph.packages.get(name), "in the sandbox image")]));
+for (const ext of payload.bundles) {
     ship(memberAt.get(`_extensions/${ext}`), "in the sandbox image");
 }
 const storeGlob = (store) => {

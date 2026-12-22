@@ -38,6 +38,10 @@ const idle = (turn: Partial<ConversationState["turn"]> = {}, held = 0): Conversa
     turn: { ...freshRuntime(), ...turn },
     land: { held },
 });
+// A run's turn before it begins, while it runs, and after it has settled.
+const starting = (): ConversationState => ({ ...idle(), phase: { kind: "starting", run: "run-1" } });
+const carried = (): ConversationState => ({ ...running(), phase: { kind: "running", run: "run-1", startedAt: 1_000, parked: [], stopping: undefined } });
+const closing = (): ConversationState => ({ ...idle(), phase: { kind: "closing", run: "run-1" } });
 const rewinding = (): ConversationState => ({ ...idleConversation(), phase: { kind: "rewinding" } });
 // A stopped turn the ladder is booked to retry, as the resume pass holds it.
 const STOPPED_HELD = { input: { conversationId: "c1", prompt: "go" }, reason: "stopped", ran: true, recordedAt: 1_000, fired: false, tries: 0 } as const;
@@ -614,7 +618,70 @@ const rows: readonly Row[] = [
         ],
         reply: "begun",
     },
-    { name: "a new turn starts unwatched", from: { ...idle(), steered: true }, event: { kind: "turn-registered" }, to: idle(), effects: [] },
+    {
+        name: "a run's claim holds the conversation ahead of its begin, and the card is told by whoever claims",
+        from: idle(),
+        event: { kind: "claim", run: "run-1" },
+        entry: ENTRY,
+        to: starting(),
+        effects: [],
+        reply: "claimed",
+    },
+    {
+        name: "a claim is refused on an archived conversation, which waiting cannot help",
+        from: rewinding(),
+        event: { kind: "claim", run: "run-1" },
+        entry: ARCHIVED,
+        to: rewinding(),
+        effects: [],
+        reply: "archived",
+    },
+    ...[starting(), running(), closing(), rewinding()].map((held) => ({
+        name: `a claim under a ${held.phase.kind} conversation is refused`,
+        from: held,
+        event: { kind: "claim", run: "run-2" } as const,
+        entry: ENTRY,
+        to: held,
+        effects: [],
+        reply: "busy",
+    })),
+    {
+        name: "a begin while the last turn's run unwinds is refused",
+        from: closing(),
+        event: { kind: "begin", turn: OPENING },
+        entry: ENTRY,
+        to: closing(),
+        effects: [],
+        reply: "busy",
+    },
+    {
+        name: "a run that ends with no turn begun frees the conversation, and the card reads its own ending again",
+        from: starting(),
+        event: { kind: "run-ended", run: "run-1" },
+        to: idle(),
+        effects: BROADCAST,
+    },
+    {
+        name: "a settled turn's run ending frees the conversation, which the settle told already",
+        from: closing(),
+        event: { kind: "run-ended", run: "run-1" },
+        to: idle(),
+        effects: [],
+    },
+    {
+        name: "a run that ends under a turn still running leaves it running, with no run for its settle to wait on",
+        from: carried(),
+        event: { kind: "run-ended", run: "run-1" },
+        to: running(),
+        effects: [],
+    },
+    {
+        name: "another run's ending frees nothing",
+        from: starting(),
+        event: { kind: "run-ended", run: "run-0" },
+        to: starting(),
+        effects: [],
+    },
     {
         name: "a person's words mark the turn watched",
         from: running(),
@@ -1177,6 +1244,20 @@ describe("the settle", () => {
 
     test("a settle under a rewind leaves the rewind holding the conversation", () => {
         expect(decide(rewinding(), { kind: "settle" }, NOW, ENTRY).state.phase).toStrictEqual({ kind: "rewinding" });
+    });
+
+    test("a settled turn's conversation waits for the run that carried it, and one no run carries is free at once", () => {
+        expect(decide(carried(), { kind: "settle" }, NOW, ENTRY).state.phase).toStrictEqual({ kind: "closing", run: "run-1" });
+        expect(decide(running(), { kind: "settle" }, NOW, ENTRY).state.phase).toStrictEqual({ kind: "idle" });
+        // A land by hand settles beside a turn still starting, whose claim is not its to give back.
+        expect(decide(starting(), { kind: "settle" }, NOW, ENTRY).state.phase).toStrictEqual({ kind: "starting", run: "run-1" });
+    });
+
+    test("a turn begun on a claimed run carries it, and starts unwatched", () => {
+        const { state, reply } = decide({ ...starting(), steered: true }, { kind: "begin", turn: OPENING }, NOW, ENTRY);
+        expect(reply).toBe("begun");
+        expect(state.phase).toMatchObject({ kind: "running", run: "run-1" });
+        expect(state.steered).toBe(false);
     });
 
     test("a settle for a conversation whose entry is gone writes nothing and keeps the books", () => {

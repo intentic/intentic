@@ -76,16 +76,17 @@ import { guardrailsDocument } from "../guardrails/guardrails-store.js";
 import { listeningSessionDocument, transcriptDocument } from "../hosts/audio/listening-store.js";
 import { computersAwayDocument } from "../hosts/away/away-store.js";
 import { watchEventsDocument, watchingSessionDocument } from "../hosts/camera/watching-store.js";
+import { foldSyncEnrollmentsStep, syncEnrollmentsDocument } from "../hosts/enrollment/older-sync-file.js";
+import { gpuPauseDocument, gpuPauseStep } from "../hosts/gpu/gpu-pause.js";
 import { hostSetupSeededDocument } from "../hosts/host-seed.js";
 import { connectionHubDocument } from "../hub/hub-store.js";
-import { contactTasksDocument } from "../links/contacts/contact-tasks-store.js";
+import { contactTasksDocument, contactTasksStep } from "../links/contacts/contact-tasks-store.js";
 import { inboundLinksDocument } from "../links/inbound-links.js";
 import { linkedChildrenDocument } from "../links/linked-children-store.js";
 import { personTasksDocument } from "../links/person-tasks-store.js";
 import { loopDesignsDocument, loopsDocument } from "../loops/loops-store.js";
 import { needsDocument } from "../needs/needs-store.js";
 import { commandProfilesDocument } from "../offload/command-profiles.js";
-import { syncEnrollmentsDocument } from "../peers/desktop-sync.js";
 import { hostEnrollmentsDocument, hostPairConsumedDocument, phoneEnrollmentsDocument, phonePairConsumedDocument, runnerEnrollmentsDocument, runnerPairConsumedDocument, syncPairConsumedDocument, webextEnrollmentsDocument, webextPairConsumedDocument } from "../peers/enrollment.js";
 import { peerToolsDocument } from "../peers/peer-tool-memory.js";
 import { phonePairingsDocument } from "../phones/phone-pairings.js";
@@ -262,6 +263,8 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     computersAwayDocument,
     watchEventsDocument,
     watchingSessionDocument,
+    syncEnrollmentsDocument,
+    gpuPauseDocument,
     hostSetupSeededDocument,
     connectionHubDocument,
     contactTasksDocument,
@@ -272,7 +275,6 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     loopsDocument,
     needsDocument,
     commandProfilesDocument,
-    syncEnrollmentsDocument,
     hostEnrollmentsDocument,
     hostPairConsumedDocument,
     phoneEnrollmentsDocument,
@@ -306,10 +308,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     identityAttestationsDocument,
     identityDomainsDocument,
     sandboxIdentityDocument,
-    s2sOutboxDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
@@ -387,6 +389,9 @@ export const stateSteps = (): readonly StructuralStep[] =>
         automationsRelocationStep,
         heldWakesOffWorkspaceStep,
         pre1308ImportStep,
+        foldSyncEnrollmentsStep,
+        gpuPauseStep,
+        contactTasksStep,
         roleAccessStep,
         roleKitsFolderStep,
         safetyCardLinesStep,

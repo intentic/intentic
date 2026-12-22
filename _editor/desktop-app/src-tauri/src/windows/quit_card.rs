@@ -17,6 +17,7 @@
  * engines, which a quit would lose. Work the person never started (the machine agent put in place ahead) is not asked
  * about at all. */
 
+use intentic_ic_client::engine::{hold_kind, mode, Mode};
 use serde::{Deserialize, Serialize};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use tauri::{AppHandle, Manager};
@@ -274,10 +275,9 @@ fn sandboxes_now(app: &AppHandle) -> Sandboxes {
     if !cfg!(windows) || !crate::engine_keeper::ours() {
         return Sandboxes::Keep;
     }
-    let running =
-        crate::scripts::engine_hold_kind().is_none() && crate::scripts::our_engine_listening();
+    let running = hold_kind().is_none() && crate::scripts::our_engine_listening();
     sandboxes_of(
-        crate::scripts::engine_mode().as_deref(),
+        mode().map(Mode::id),
         running,
         app.state::<AppState>().quit_engine_told(),
     )

@@ -5,11 +5,12 @@ import type { ChildRun } from "@intentic/sandbox-contract/events/requests";
 import type { LimitPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { canonicalHarness, loopLabel, loopOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { failureTraitsOf } from "@intentic/sandbox-contract/policy/failure-codes";
+import type { Services } from "../../composition.js";
 import type { TurnInput } from "../../seams/turn-starter.js";
 import { opt } from "../../opt.js";
 import { RUNNER_PREP_FAILED } from "../../runners/runner-dispatch.js";
 import { turnStandingOf } from "../../conversations/actor/turn-standing.js";
-import type { ChildParent, ChildRecord, ChildSpawnSpec, ChildTurnTally, PendingChildCard } from "./children.js";
+import type { ChildParent, ChildRecord, ChildSpawnSpec, DrivenTurn, PendingChildCard } from "./children.js";
 
 /** Another provider and model for a child's next turn, in the same worktree (sendToChild, a spawn's fallbacks). */
 export interface ChildRehome {
@@ -45,9 +46,8 @@ const REFUSED_OUTRIGHT: ReadonlySet<string> = new Set([
 ]);
 
 // Whether this failure moves the child onto its spawn's next fallback rather than ending it.
-export const movesOn = (kid: Pick<ChildRecord, "spec" | "cancelled">, event: Extract<AgentEvent, { kind: "error" }>): boolean =>
-    (kid.spec.fallbacks?.length ?? 0) > 0 &&
-    !kid.cancelled &&
+export const movesOn = (spec: Pick<ChildSpawnSpec, "fallbacks">, event: Extract<AgentEvent, { kind: "error" }>): boolean =>
+    (spec.fallbacks?.length ?? 0) > 0 &&
     event.code !== undefined &&
     (REFUSED_OUTRIGHT.has(event.code) || (event.code === "rate_limit" && event.autoResume !== "scheduled"));
 
@@ -66,14 +66,14 @@ const SANDBOX_SIDE: ReadonlySet<string> = new Set([
 // What a child's failure tells its siblings about its provider: a refusal its provider's own frame said, never a start
 // this sandbox could not make (memory, its own view of the workspace, a runner's copy of it: the shinobi-society audit's
 // spawns were told "Siblings on this provider were refused" of a runner that could not prepare, 2026-11-17).
-export const providerRefusal = (tally: ChildTurnTally): string | undefined =>
-    tally.errored && (tally.code === undefined || !SANDBOX_SIDE.has(tally.code)) && tally.failure?.startsWith(RUNNER_PREP_FAILED) !== true ? tally.failure : undefined;
+export const providerRefusal = (turn: DrivenTurn): string | undefined =>
+    turn.errored && (turn.code === undefined || !SANDBOX_SIDE.has(turn.code)) && turn.failure?.startsWith(RUNNER_PREP_FAILED) !== true ? turn.failure : undefined;
 
 // Whether a child's failure was its provider's capacity (a spent allowance, a rate limit, the provider failing past its
 // retries): the only failures an account coming back answers (capacity-reopened.ts). A runner's workspace prep failing,
 // or anything else nothing coded, is not one (2026-11-17, the shinobi-society audit).
-export const failedOnCapacity = (tally: ChildTurnTally): boolean => {
-    const traits = failureTraitsOf(tally.errored ? tally.code : undefined);
+export const failedOnCapacity = (turn: DrivenTurn): boolean => {
+    const traits = failureTraitsOf(turn.errored ? turn.code : undefined);
     return traits !== undefined && (traits.course === "limit" || traits.course === "outage" || traits.kind === "limit");
 };
 
@@ -206,7 +206,7 @@ export const wearingParent = (actors: Parameters<typeof turnStandingOf>[0], pare
 // Every child turn's profile: its own worktree, so parallel children and the parent never edit the same files, nobody at
 // a composer, and its parent's role (wearingParent). With none recorded it names none, and being unwatched wears No
 // accounts. No `runRole`: the parent's own provider and model pick decides, not a settings-row default.
-const childProfile = (spec: ChildSpawnSpec): TurnProfile => {
+export const childProfile = (spec: ChildSpawnSpec): TurnProfile => {
     const { provider, harness, model } = childRouting(spec);
     const profile: TurnProfile = {
         agent: provider,
@@ -320,18 +320,39 @@ export const rehomedSpec = (spec: ChildSpawnSpec, to: ChildRehome, fallbacks?: r
 };
 
 /** Points a settled or paused child at another provider for its next turn. Its session stays with the provider that
- *  minted it, so the next turn opens a fresh one seeded from the child's own record (routing.ts sessionFor) on top of the
- *  same worktree. Answers how to put it back, for a move whose turn could not be started. */
+ *  minted it, so the next turn opens a fresh one seeded from the child's own record (child-start.ts) on top of the same
+ *  worktree. Answers how to put it back, for a move whose turn could not be started. */
 export const rehomeChild = (kid: ChildRecord, spec: ChildSpawnSpec): (() => void) => {
-    const before = { spec: kid.spec, profile: kid.profile, sessionId: kid.sessionId };
+    const { spec: from, opened } = kid;
     const { provider, harness, model } = childRouting(spec);
     kid.spec = { ...spec, provider, harness, model };
-    kid.profile = childProfile(spec);
-    kid.sessionId = undefined;
+    kid.opened = false;
     return () => {
-        kid.spec = before.spec;
-        kid.profile = before.profile;
-        kid.sessionId = before.sessionId;
+        kid.spec = from;
+        kid.opened = opened;
+    };
+};
+
+/**
+ * A child's spec on what it runs on now. Once a runtime has opened a session where its parent named, that is its
+ * conversation's own record, so a follow-up goes on where a person or a re-run left it; until then, what the parent named.
+ * Never the account the conversation remembers: a named account is one turn's own pick, which nothing then moves
+ * (agents-store.ts conversationProfile), so the planner is left to fill it in.
+ */
+export const runsAs = (agents: Pick<Services["agents"], "entry">, childId: string, kid: Pick<ChildRecord, "spec" | "opened">): ChildSpawnSpec => {
+    const profile = kid.opened ? agents.entry(childId)?.profile : undefined;
+    if (profile === undefined) {
+        return kid.spec;
+    }
+    const { harness: _harness, effort: _effort, thinking: _thinking, fast: _fast, account: _account, ...task } = kid.spec;
+    return {
+        ...task,
+        provider: profile.provider,
+        model: profile.model ?? kid.spec.model,
+        harness: profile.harness,
+        ...opt("effort", profile.effort),
+        ...opt("thinking", profile.thinking),
+        ...opt("fast", profile.fast),
     };
 };
 
@@ -356,30 +377,40 @@ export const pendingOf = (event: AgentEvent): { readonly card: PendingChildCard;
     return undefined;
 };
 
-// A child's record, as it is filed before its first turn: resolved routing rather than the raw spec, so a follow-up
-// reaches the same provider and model without drift.
-export const childRecordOf = (parent: ChildParent, spec: ChildSpawnSpec, depth: number, held?: ChildRecord["held"]): ChildRecord => {
+// A child's record, as it is filed before its first turn: resolved routing rather than the raw spec.
+export const childRecordOf = (spec: ChildSpawnSpec, depth: number): ChildRecord => {
     const { provider, harness, model } = childRouting(spec);
     return {
-        parent: parent.conversationId,
         spec: { ...spec, provider, harness, model },
-        profile: childProfile(spec),
+        opened: false,
         depth,
-        cwd: parent.cwd,
-        sessionId: undefined,
-        running: true,
+        turn: undefined,
         startedAt: Date.now(),
-        pending: undefined,
-        queued: false,
-        behind: false,
-        held,
+        messageHeld: false,
         turns: 0,
         oomKillsAtStart: undefined,
         report: undefined,
         result: undefined,
         submitted: undefined,
-        cancelled: false,
-        movingOn: undefined,
-        paused: undefined,
     };
 };
+
+/** A turn of a child's as it is filed, before anything of it has happened; `carriesBrief`, that it opens with the child's brief. */
+export const drivenTurn = (carriesBrief: boolean): DrivenTurn => ({
+    waits: undefined,
+    pending: undefined,
+    cancelled: false,
+    movingOn: undefined,
+    bubble: "",
+    report: "",
+    toolUses: 0,
+    tokens: 0,
+    failure: undefined,
+    rerun: undefined,
+    answered: false,
+    code: undefined,
+    substituted: false,
+    errored: false,
+    carriesBrief,
+    ceiling: false,
+});

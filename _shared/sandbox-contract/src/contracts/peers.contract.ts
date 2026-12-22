@@ -1,0 +1,159 @@
+import { z } from "zod";
+import { RunnerDefinitionAppliedSchema, RunnerLabelSchema, RunnersListSchema } from "../protocol/doors/runner-protocol.js";
+import { procedure } from "../protocol/route-meta.js";
+import { HostsListSchema } from "../schemas/hosts.js";
+import { PhonesListSchema, PhoneWakeRegistrationSchema } from "../schemas/phone.js";
+import { OkSchema } from "../schemas/shared.js";
+import { PeerPairingAnswerSchema } from "../schemas/short-codes.js";
+import { WebExtsListSchema } from "../schemas/webext.js";
+
+// The machines paired with this sandbox, each kind behind a door of its own: computers (`hosts`), browsers (`webext`),
+// phones and runners. Here is what a person does with them: the roster, a single-use pairing minted for one id, and an
+// enrollment dropped. A machine's own side of its door, redeeming the pairing and dialling in, carries the machine's
+// credential and stays raw (`POST /system/<door>/enroll`, `GET /system/<door>/connect`).
+const peerRoute = procedure.meta({ control: "never" });
+const peerPress = peerRoute.meta({ panel: false });
+const PeerIdSchema = z.object({ id: z.string() });
+const PairingFor = (what: string) => z.object({ query: z.object({ id: z.string().describe(what) }) });
+
+export const peersContract = {
+    hosts: peerRoute
+        .route({
+            method: "GET",
+            path: "/system/hosts",
+            summary: "The computers connected to this sandbox",
+            description:
+                "One row per computer, online or not, with each environment on it (Windows itself, a WSL distro) and what it last said of itself: its system, its agent's version and when it was last seen.",
+        })
+        .output(HostsListSchema),
+    pairHost: peerPress
+        .route({
+            method: "POST",
+            path: "/system/hosts/pair",
+            inputStructure: "detailed",
+            summary: "Mint a pairing for a computer",
+            description:
+                "A single-use token, and a short code that stands for it in the install command. It connects one computer to the card named, and lapses unredeemed after ten minutes.",
+        })
+        .input(PairingFor("The computer's card, which has to exist already."))
+        .output(PeerPairingAnswerSchema),
+    removeHost: peerPress
+        .route({
+            method: "DELETE",
+            path: "/system/hosts/{id}",
+            summary: "Cut a computer off",
+            description: "Drops its enrollment and closes its connection. Its agent stays installed there until somebody removes it at that computer.",
+        })
+        .input(PeerIdSchema)
+        .output(OkSchema),
+    browsers: peerRoute
+        .route({
+            method: "GET",
+            path: "/system/webext",
+            summary: "The browsers connected through the extension",
+            description: "One row per browser, online or not, with what its owner allows the sandbox to do in it.",
+        })
+        .output(WebExtsListSchema),
+    pairBrowser: peerPress
+        .route({
+            method: "POST",
+            path: "/system/webext/pair",
+            inputStructure: "detailed",
+            summary: "Mint a pairing for a browser",
+            description: "A single-use token the extension redeems to connect one browser to the card named.",
+        })
+        .input(PairingFor("The browser's card, which has to exist already."))
+        .output(PeerPairingAnswerSchema),
+    removeBrowser: peerPress
+        .route({
+            method: "DELETE",
+            path: "/system/webext/{id}",
+            summary: "Cut a browser off",
+            description: "Drops its enrollment and closes its connection. The extension stays installed there.",
+        })
+        .input(PeerIdSchema)
+        .output(OkSchema),
+    phones: peerRoute
+        .route({
+            method: "GET",
+            path: "/system/phones",
+            summary: "The phones paired with this sandbox",
+            description: "One row per phone, connected now or not, with whether the sandbox can wake it.",
+        })
+        .output(PhonesListSchema),
+    pairPhone: peerPress
+        .route({
+            method: "POST",
+            path: "/system/phones/pair",
+            inputStructure: "detailed",
+            summary: "Mint a pairing for a phone",
+            description: "A single-use token the phone's app redeems, scanned from the pairing's QR code.",
+        })
+        .input(PairingFor("The phone's card, which has to exist already."))
+        .output(PeerPairingAnswerSchema),
+    removePhone: peerPress
+        .route({
+            method: "DELETE",
+            path: "/system/phones/{id}",
+            summary: "Unpair a phone",
+            description: "Drops its enrollment and closes its connection. The app stays on the phone.",
+        })
+        .input(PeerIdSchema)
+        .output(OkSchema),
+    // The editor hands over the push-relay channel it registered for a phone, so the sandbox can wake it.
+    wakePhone: peerRoute
+        .route({
+            method: "POST",
+            path: "/system/phones/{id}/wake",
+            summary: "Let this sandbox wake a phone",
+            description: "Keeps the push channel the editor registered for the phone, so a call for a sleeping phone can ask it to connect.",
+        })
+        .input(PhoneWakeRegistrationSchema.extend(PeerIdSchema.shape))
+        .output(OkSchema),
+    runners: peerRoute
+        .route({
+            method: "GET",
+            path: "/system/runners",
+            summary: "The runners a conversation can be placed on",
+            description:
+                "One row per runner: the computer it is on, whether it is connected, how full that computer is, and where its build or its settings differ from this sandbox's.",
+        })
+        .output(RunnersListSchema),
+    pairRunner: peerPress
+        .route({
+            method: "POST",
+            path: "/system/runners/pair",
+            inputStructure: "detailed",
+            summary: "Mint a pairing for a runner",
+            description: "The token a runner started by hand is given (`ic runner up --pair`). The id named is the one it is listed under from then on.",
+        })
+        .input(PairingFor("What the runner will be called here."))
+        .output(PeerPairingAnswerSchema),
+    removeRunner: peerPress
+        .route({
+            method: "DELETE",
+            path: "/system/runners/{id}",
+            summary: "Forget a runner",
+            description: "Drops its enrollment and closes its connection. The container stays on its computer until it is removed there.",
+        })
+        .input(PeerIdSchema)
+        .output(OkSchema),
+    syncRunnerDefinition: peerRoute
+        .route({
+            method: "POST",
+            path: "/system/runners/{id}/definition/sync",
+            summary: "Send this sandbox's settings to a runner",
+            description: "The runner takes them live and answers which settings it now runs. A difference in what is installed needs a rebuild there instead.",
+        })
+        .input(PeerIdSchema)
+        .output(RunnerDefinitionAppliedSchema),
+    labelRunner: peerRoute
+        .route({
+            method: "POST",
+            path: "/system/runners/{id}/label",
+            summary: "Name a runner for people",
+            description: "Its id never changes. An empty name clears the one it has, and it reads by its id again.",
+        })
+        .input(RunnerLabelSchema.extend(PeerIdSchema.shape))
+        .output(OkSchema),
+};

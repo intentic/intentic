@@ -1,4 +1,4 @@
-import { type AgentTurn, type RoutedAgentTurn, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
+import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
@@ -18,6 +18,7 @@ import type { TurnContext } from "../../providers/adapter.js";
 import { parkedCards } from "../../../conversations/actor/parked-cards.js";
 import { privacySliceFake } from "../../../privacy/privacy-slice.testing.js";
 import { brokerSliceFake } from "../../../capabilities/broker/broker-slice.testing.js";
+import type { ConversationTurn, RoutedTurn } from "../../../seams/turn-starter.js";
 import { translatorGatewayFake } from "../../providers/translator-gateway.testing.js";
 import { createGuardrailsService } from "../../../guardrails/guardrails-service.js";
 import { memoryGuardrails } from "../../../guardrails/guardrails.testing.js";
@@ -128,6 +129,8 @@ export const servicesWith = (overrides: Partial<Services> = {}): Services =>
         accountReach: everyAccount,
         // No ceiling on tools: what an owner's own turn holds.
         toolCeiling: async () => undefined,
+        // No conversation on record but the ones a suite puts there.
+        agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         // Where planning records what the turn reaches (turn-standing.ts), for the needs door to read.
         conversations: memoryFleet().conversations,
         // No conversation-level grants: what a conversation nobody has widened reads.
@@ -182,7 +185,7 @@ export const servicesWith = (overrides: Partial<Services> = {}): Services =>
     });
 
 // Routed as the port routes every turn it takes in: provider and loop named, the wire's defaults where none is given.
-export const turn = (overrides?: Partial<AgentTurn>): RoutedAgentTurn => withRuntimeDefaults({ prompt: "do the thing", ...overrides } as AgentTurn);
+export const turn = (overrides?: Partial<ConversationTurn>): RoutedTurn => withRuntimeDefaults({ prompt: "do the thing", conversationId: "conv-planned", ...overrides });
 
 // What the model actually reads: the plan's notes serialized in front of the prompt (composeWirePrompt), so assertions
 // about "what the turn is told" stay meaningful.

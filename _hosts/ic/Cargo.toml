@@ -38,6 +38,8 @@ tempfile = "3"
 intentic-bounded = { path = "bounded" }
 # What docker's refusals mean and where Docker Desktop lives, read the same way by the desktop app (docker-host/src/lib.rs).
 intentic-docker-host = { path = "docker-host" }
+# The events a program reads this binary by, and a setup's plan, shared with the desktop app (ic-client/src/lib.rs).
+intentic-ic-client = { path = "ic-client" }
 
 # What `ic os watch`, the text bar and the screen service wake on (os/events.rs): inotify, the kernel's uevents, and a
 # monitor child that dies with ic (PR_SET_PDEATHSIG); and the uid the settings verbs act as, asked of the kernel rather
@@ -71,7 +73,7 @@ lto = "thin"
 [profile.release.package.aws-lc-sys]
 opt-level = "s"
 
-# `bounded`, `docker-host` and `sway-ipc` are crates of their own because the desktop app depends on them too; members
+# `bounded`, `docker-host`, `ic-client` and `sway-ipc` are crates of their own because the desktop app depends on them too; members
 # here so they share this crate's lock and target directory, and `cargo test --workspace` / `cargo fmt --all` reach them.
 [workspace]
-members = ["bounded", "docker-host", "sway-ipc"]
+members = ["bounded", "docker-host", "ic-client", "sway-ipc"]

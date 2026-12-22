@@ -15,6 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use intentic_ic_client::{Event, Line, EVENTS_ENV};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -22,9 +23,6 @@ use crate::scripts::Host;
 
 /// What the windows hear when a prefetch ends.
 pub const EVENT: &str = "desktop://prefetch";
-
-/// The line `ic image prefetch` reports on, about every two seconds and once at its end.
-const MARKER: &str = "intentic-prefetch: ";
 
 /// One prefetch per run of this app: a second setup started while one fetches has nothing to add to it.
 static FETCHING: AtomicBool = AtomicBool::new(false);
@@ -114,21 +112,13 @@ pub struct Heard {
 pub fn heard(log: &str) -> Heard {
     let mut heard = Heard::default();
     for line in log.lines() {
-        let Some(json) = line.trim().strip_prefix(MARKER) else {
+        let Some(Event::Prefetch { state, done, .. }) = Line::read(line.trim()).event else {
             continue;
         };
-        let Ok(marker) = serde_json::from_str::<serde_json::Value>(json) else {
-            continue;
-        };
-        let Some(state) = marker["state"].as_str() else {
-            continue;
-        };
-        if matches!(state, "fetching" | "ready") {
-            if let Some(done) = marker["done"].as_u64() {
-                heard.done = done;
-            }
+        if matches!(state.as_str(), "fetching" | "ready") {
+            heard.done = done;
         }
-        heard.state = Some(state.to_string());
+        heard.state = Some(state);
     }
     heard
 }
@@ -214,6 +204,8 @@ fn spawn() -> Option<(Child, Option<PathBuf>)> {
     command
         .args(args(&crate::commands::setup_image()))
         .envs(crate::commands::app_env(crate::commands::VERSION))
+        // Straight into a log a person opens: its plain lines, not its events.
+        .env_remove(EVENTS_ENV)
         .stdin(Stdio::null())
         .stdout(stdout)
         .stderr(stderr);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import type { DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { ScopeError } from "../policy.js";
+import { lineSplitter } from "./ic-run.js";
 import {
     createSandbox,
     findIn,
@@ -15,7 +16,6 @@ import {
     icRunnerArgs,
     icBackgroundPrepareArgs,
     icSwapArgs,
-    lineSplitter,
     olderResizePlan,
     listSandboxes,
     manageSandbox,

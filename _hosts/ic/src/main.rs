@@ -1643,6 +1643,7 @@ enum RunnerCommand {
 }
 
 fn main() {
+    ui::take_events_ask();
     // Before anything can make a request: ureq's HTTPS takes the process's provider (tls.rs).
     tls::install_provider();
     let cli = Cli::parse();

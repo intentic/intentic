@@ -521,10 +521,10 @@
                                 // with a subpath (`@intentic/sandbox/src/x`). The test-file override below repeats
                                 // this group with @intentic/testing added, and _tools/checks/extension-deps.mjs holds
                                 // the manifests to the same list. @intentic/sandbox-contract is the exception: bare, and
-                                // only the subpaths EXTENSION_WIRE lists (_shared/extension-api/src/wire.ts), the slice
-                                // versioned with the extension API (surface.json `wireExports`); extension-deps.test.mjs
-                                // holds this list to it. oxlint reads every group of one rule as one list, so a second
-                                // group for the contract alone would be undone by this one's negations.
+                                // only the subpaths EXTENSION_WIRE lists (_shared/extension-api/src/wire.ts), the ones
+                                // kept for extensions; extension-deps.test.mjs holds this list to it. oxlint reads every
+                                // group of one rule as one list, so a second group for the contract alone would be undone
+                                // by this one's negations.
                                 "group": [
                                     "@intentic/*",
                                     "@intentic/*/**",
@@ -538,15 +538,13 @@
                                     "!@intentic/extension-manifest/**",
                                     "!@intentic/extension-ui",
                                     "!@intentic/extension-ui/**",
-                                    "!@intentic/network-ledger",
-                                    "!@intentic/network-ledger/**",
                                     "!@intentic/network-protocol",
                                     "!@intentic/network-protocol/**",
                                     "!@intentic/sandbox-contract",
                                     "!@intentic/sandbox-contract/app-routes",
                                     "!@intentic/sandbox-contract/batch-runs",
                                     "!@intentic/sandbox-contract/capability-env",
-                                    "!@intentic/sandbox-contract/chores",
+                                    "!@intentic/sandbox-contract/embed",
                                     "!@intentic/sandbox-contract/ids/conversation-ids",
                                     "!@intentic/sandbox-contract/ids/key-face",
                                     "!@intentic/sandbox-contract/message-limits",
@@ -584,13 +582,14 @@
                                     "!@intentic/sandbox-contract/schemas/workspace/workspace-graph",
                                     "!@intentic/sandbox-contract/schemas/workspace/workspace-repos",
                                     "!@intentic/sandbox-contract/session-names",
+                                    "!@intentic/sandbox-contract/sse",
                                     "!@intentic/sandbox-contract/state/fix-attempt-plan",
                                     "!@intentic/sandbox-contract/state/fix-stance",
-                                    "!@intentic/sandbox-contract/state/fixes/auto-fix",
+                                    "!@intentic/sandbox-contract/state/fixes/job-on-ladder",
                                     "!@intentic/sandbox-contract/time",
                                     "!@intentic/sandbox-contract/workspace-state"
                                 ],
-                                "message": "Extensions may depend only on @intentic/extension-api, @intentic/extension-manifest, @intentic/extension-ui, @intentic/connector-runtime, @intentic/sandbox-contract and @intentic/base (and their subpaths, but only the wire subpaths EXTENSION_WIRE lists in _shared/extension-api/src/wire.ts) — the extension SDK (browser and gateway halves), what it declares, the slice of the wire contract versioned with the extension API, and the dependency-free helpers the SDK itself stands on. Reaching any other @intentic/* package couples the extension to app/engine internals; another sandbox-contract subpath is versioned only with the product release, so add it to EXTENSION_WIRE with a new extension API minor first. See _extensions/README.md."
+                                "message": "Extensions may depend only on @intentic/extension-api, @intentic/extension-manifest, @intentic/extension-ui, @intentic/connector-runtime, @intentic/sandbox-contract and @intentic/base (and their subpaths, but only the wire subpaths EXTENSION_WIRE lists in _shared/extension-api/src/wire.ts) — the extension SDK (browser and gateway halves), what it declares, the part of the wire contract kept for extensions, and the dependency-free helpers the SDK itself stands on. Reaching any other @intentic/* package couples the extension to app/engine internals; another sandbox-contract subpath can go in any product release, so add it to EXTENSION_WIRE and to this list first. See _extensions/README.md."
                             },
                             {
                                 "group": [
@@ -640,15 +639,13 @@
                                     "!@intentic/extension-manifest/**",
                                     "!@intentic/extension-ui",
                                     "!@intentic/extension-ui/**",
-                                    "!@intentic/network-ledger",
-                                    "!@intentic/network-ledger/**",
                                     "!@intentic/network-protocol",
                                     "!@intentic/network-protocol/**",
                                     "!@intentic/sandbox-contract",
                                     "!@intentic/sandbox-contract/app-routes",
                                     "!@intentic/sandbox-contract/batch-runs",
                                     "!@intentic/sandbox-contract/capability-env",
-                                    "!@intentic/sandbox-contract/chores",
+                                    "!@intentic/sandbox-contract/embed",
                                     "!@intentic/sandbox-contract/ids/conversation-ids",
                                     "!@intentic/sandbox-contract/ids/key-face",
                                     "!@intentic/sandbox-contract/message-limits",
@@ -686,9 +683,10 @@
                                     "!@intentic/sandbox-contract/schemas/workspace/workspace-graph",
                                     "!@intentic/sandbox-contract/schemas/workspace/workspace-repos",
                                     "!@intentic/sandbox-contract/session-names",
+                                    "!@intentic/sandbox-contract/sse",
                                     "!@intentic/sandbox-contract/state/fix-attempt-plan",
                                     "!@intentic/sandbox-contract/state/fix-stance",
-                                    "!@intentic/sandbox-contract/state/fixes/auto-fix",
+                                    "!@intentic/sandbox-contract/state/fixes/job-on-ladder",
                                     "!@intentic/sandbox-contract/time",
                                     "!@intentic/sandbox-contract/workspace-state",
                                     "!@intentic/testing",

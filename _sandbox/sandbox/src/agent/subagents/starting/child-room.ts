@@ -7,7 +7,8 @@ import type { Services } from "../../../composition.js";
 import { deliverWake } from "../../../seams/wake-delivery.js";
 import type { WorkPlace } from "../../../workload/resource-budget.js";
 import { fairOrder } from "../../../workload/room-wait-queue.js";
-import type { ChildRecord } from "../children.js";
+import type { ChildRecord, DrivenTurn } from "../children.js";
+import { parentOf } from "../child-records.js";
 import { taskLine } from "../child-spec.js";
 import { NOT_STARTED } from "../child-words.js";
 import { markSubagentEndingReported, noteSpawnedChild, subagentEndingReported } from "../subagents.js";
@@ -112,19 +113,18 @@ const personWatches = (services: Pick<Services, "conversations">, parent: string
 export const admitChildRoom = async (
     services: Pick<Services, "conversations" | "resources">,
     childId: string,
-    kid: ChildRecord | undefined,
+    turn: DrivenTurn,
     where: WorkPlace,
     onFirst?: (first: FirstRoom) => void,
 ): Promise<RoomRefusal | { readonly waitedMs: number }> => {
-    if (kid !== undefined) {
-        kid.queued = true;
-    }
+    const parent = parentOf(services.conversations, childId);
+    turn.waits = "memory";
     const stop = new AbortController();
     STOPS.set(childId, stop);
     const onShort = (diagnosis: string, judged: RoomJudgement): void => {
         LINE.push({
             childId,
-            parent: kid?.parent,
+            parent,
             since: Date.now(),
             diagnosis,
             freeBytes: judged.freeBytes,
@@ -140,11 +140,11 @@ export const admitChildRoom = async (
         const room = await services.resources.admit({
             workload: "agentRuntime",
             attended: false,
-            reserve: !personWatches(services, kid?.parent),
+            reserve: !personWatches(services, parent),
             owner: childId,
             where,
             forTurn: true,
-            group: kid?.parent,
+            group: parent,
             wait: { onShort, deadlineMs: ROOM_CEILING_MS, signal: stop.signal },
         });
         if (room.verdict === "run") {
@@ -160,9 +160,7 @@ export const admitChildRoom = async (
         const diagnosis = room.verdict === "refuse" ? (room.diagnosis ?? room.message) : room.message;
         return { refused: ceilingWords(room.waitedMs, diagnosis), ceiling: true };
     } finally {
-        if (kid !== undefined) {
-            kid.queued = false;
-        }
+        turn.waits = undefined;
         if (STOPS.get(childId) === stop) {
             STOPS.delete(childId);
         }
@@ -177,10 +175,11 @@ export const admitChildRoom = async (
 export const wakeParentUnstarted = async (
     services: Pick<Services, "agents" | "conversations" | "turns" | "logger">,
     childId: string,
-    kid: Pick<ChildRecord, "parent" | "spec">,
+    parent: string,
+    kid: Pick<ChildRecord, "spec">,
     refused: string,
 ): Promise<void> => {
-    const entry = services.agents.entry(kid.parent);
+    const entry = services.agents.entry(parent);
     if (subagentEndingReported(services.conversations, childId) || entry === undefined || entry.archivedAt !== undefined) {
         return;
     }
@@ -188,7 +187,7 @@ export const wakeParentUnstarted = async (
         const receipt = await deliverWake(
             { turns: services.turns },
             {
-                conversationId: kid.parent,
+                conversationId: parent,
                 prompt: notStartedWords({ child: childId, title: taskLine(kid.spec) }, refused),
                 voice: "sandbox",
                 source: "subagents",

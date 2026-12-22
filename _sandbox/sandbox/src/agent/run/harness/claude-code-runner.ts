@@ -56,6 +56,7 @@ import { EventQueue } from "../event-queue.js";
 import { insideRel } from "@intentic/base/contained";
 import { planApprovalContext, type PlanApprovalContext } from "./planning/approval.js";
 import { planApprovalDecision } from "./planning/plan-decision.js";
+import { personOfTurn } from "../../person/person.js";
 import type { AgentRequest, HarnessCredential } from "../../providers/agent-request.js";
 import { harnessEnv } from "../../providers/harness-credentials.js";
 import { loopToolLists, loopTurnOf, profileLoopEnv, profileLoopSettings } from "../decide/profile-loop.js";
@@ -384,7 +385,7 @@ const sessionHooks = (spec: HarnessRequest["spec"], children: HarnessRequest["ho
 // rebase run early, so a branch that no longer rebases is resolved in this turn; then the repositories' own `turn`
 // checks, whose findings are said back for the model to fix or say why not. Nothing waits on either.
 // The command gate over this turn's own taint bit and event sink (guard/command-guard.ts), judged by the policy the turn
-// was planned with; where the turn has a conversation, a card its call stops waiting on is held for the turn's close.
+// was planned with; where the turn has a conversation, what it asks a person is a need, which outlives the call and the turn.
 const commandGate = (request: HarnessRequest, push: (event: AgentEvent) => void, taint: TurnTaint) =>
     commandGateHooks({
         policy: request.policy.safetyPolicy ?? DEFAULT_SAFETY_POLICY,
@@ -402,8 +403,6 @@ const commandGate = (request: HarnessRequest, push: (event: AgentEvent) => void,
         judge: request.hooks.judge,
         log: request.hooks.logSafety,
         answered: request.hooks.safetyAnswered,
-        remember: request.hooks.rememberSafety,
-        rememberFailed: request.hooks.rememberSafetyFailed,
         installs: request.hooks.projectInstalls,
         onImageInstall: request.hooks.onImageInstall,
         outward: request.hooks.outward,
@@ -720,44 +719,8 @@ const permissionGate = (
         await syncOnAnswer(conversations, request, push, shell, true);
         return POST_PLAN_MODE;
     });
-    // The per-tool card: the turn parks here until somebody presses a button.
-    const askOwner = async (toolName: string, input: Record<string, unknown>, options: Parameters<CanUseTool>[2]): Promise<PermissionResult> => {
-        const { id, wait } = request.hooks.cards.create("permission", {
-            kind: "permission",
-            requestId: "",
-            decision: "deny",
-            feedback: "The turn was cancelled before you answered.",
-        });
-        // Passes through the bridge's own prompt sentence, button label and reason rather than re-deriving copy.
-        const suggestions = options.suggestions ?? [];
-        const path = relativePath(options.blockedPath, request.spec.cwd);
-        push({
-            kind: "permission",
-            requestId: id,
-            toolName,
-            ...opt("title", options.title),
-            ...opt("displayName", options.displayName),
-            ...opt("description", options.description),
-            ...opt("reason", options.decisionReason),
-            ...opt("path", path),
-            // Always offered: a tool-wide rule can be written for any tool, whether or not the SDK suggested one of its
-            // own.
-            alwaysLabel: `Don't ask again for ${options.displayName ?? toolName}`,
-        });
-        const { reply, resolved } = await wait(request.signal);
-        push(resolved);
-        if (reply.decision === "deny") {
-            // Feedback means redirection and the turn continues; a bare denial means the user is stopping the turn
-            // outright.
-            return {
-                behavior: "deny",
-                message:
-                    reply.feedback?.trim() ||
-                    `The user declined ${toolName} and stopped the turn. STOP what you are doing and wait for them to say how to proceed.`,
-            };
-        }
-        return allowDecision(toolName, input, reply.decision === "always", suggestions);
-    };
+    // The CLI keeps an always as a session rule, and still asks past it for what its own safety checks hold.
+    const person = personOfTurn(request, { keepsAlways: true });
     return async (toolName, input, options) => {
         if (toolName === "ExitPlanMode") {
             return decidePlan(input);
@@ -779,12 +742,11 @@ const permissionGate = (
         if (posture.mode !== "default") {
             return { behavior: "allow", updatedInput: input };
         }
-        // Consumes an answer already given by a restored card, so the resumed turn's re-ask doesn't re-prompt.
-        const granted = request.hooks.restoredGrant?.(toolName);
-        if (granted !== undefined) {
-            return allowDecision(toolName, input, granted.always, options.suggestions ?? []);
-        }
-        return askOwner(toolName, input, options);
+        // The bridge's own prompt sentence, button label and reason, passed through rather than re-derived. The card always
+        // offers an always: a tool-wide rule can be written for any tool, whether or not the SDK suggested one of its own.
+        const { title, displayName, description, decisionReason: reason, blockedPath, suggestions = [] } = options;
+        const answer = await person.approve({ toolName, title, displayName, description, reason, path: relativePath(blockedPath, request.spec.cwd) }, { push });
+        return answer.allow ? allowDecision(toolName, input, answer.always, suggestions) : { behavior: "deny", message: answer.reason };
     };
 };
 

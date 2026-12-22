@@ -107,10 +107,8 @@ const reportCalls = sources.flatMap(({ file, text }) =>
 const { cycles, partCycles, upward, upwardSites, unplaced, valueEdges } = daemonGraphs(src, sources);
 const { nodes, cycleEdges, closes } = cycles;
 
-// Each key is one standing `from -> to`, counted in import sites. Any daemon source a land changed can lower one.
-const { grown: grownUpward } = ratchet("daemon-boundaries", "daemon-layers", upward, {
-    touchedBy: (_key, path) => path.startsWith("_sandbox/sandbox/src/"),
-});
+// Each key is one standing `from -> to`, counted in import sites.
+const { grown: grownUpward } = ratchet("daemon-boundaries", "daemon-layers", upward);
 const addedUpward = grownUpward
     .map(({ key }) => key)
     .sort()
@@ -118,20 +116,14 @@ const addedUpward = grownUpward
 const unplacedDirs = [...unplaced].sort().map((dir) => `src/${dir}/ is in no layer`);
 
 // Each baseline key is one standing edge, its value the reason it stands ("" where none was recorded).
-// An edge stops closing a cycle when any edge on its way back goes, so any daemon source a land changed can lower one.
-const { grown: newEdges } = ratchet("daemon-boundaries", "daemon-cycles", new Map([...cycleEdges.keys()].map((edge) => [edge, 1])), {
-    touchedBy: (_edge, path) => path.startsWith("_sandbox/sandbox/src/"),
-});
+const { grown: newEdges } = ratchet("daemon-boundaries", "daemon-cycles", new Map([...cycleEdges.keys()].map((edge) => [edge, 1])));
 const addedCycles = newEdges
     .map(({ key }) => key)
     .sort()
     .map((edge) => closes(cycleEdges.get(edge)));
 
-// Each key is one standing edge between two subunits of a unit, which only a change inside that unit can move.
-const unitOfPart = (edge) => DAEMON_SUBUNITS.find((unit) => edge.startsWith(`${unit}/`) || edge.startsWith(`${unit} `));
-const { grown: newPartEdges } = ratchet("daemon-boundaries", "daemon-subunits", new Map([...partCycles.cycleEdges.keys()].map((edge) => [edge, 1])), {
-    touchedBy: (edge, path) => path.startsWith(`_sandbox/sandbox/src/${unitOfPart(edge)}/`),
-});
+// Each key is one standing edge between two subunits of a unit.
+const { grown: newPartEdges } = ratchet("daemon-boundaries", "daemon-subunits", new Map([...partCycles.cycleEdges.keys()].map((edge) => [edge, 1])));
 const addedPartCycles = newPartEdges
     .map(({ key }) => key)
     .sort()

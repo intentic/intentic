@@ -33,11 +33,12 @@ import { commitStateAtBoot, convergeStateAtBoot } from "./bootstrap/state-boot.j
 import { startVersionWatches } from "./bootstrap/version-watches.js";
 import { startWorkspaceApps } from "./bootstrap/workspace-apps.js";
 import { workingNow } from "./bootstrap/working-now.js";
-import { createServices, servicesTeardown } from "./composition.js";
+import { createServices, type Services, servicesTeardown } from "./composition.js";
 import { stateDocuments, stateSteps } from "./bootstrap/state-registry.js";
 import { logsRoot } from "./logs/log-files.js";
 import { CONTAINER_SECRET_ENV, loadConfig } from "./env.config.js";
 import { adoptLiveUpdate } from "./environment/live/live-update.js";
+import { commitDocumentWrites } from "./seams/config-commits/config-write-commits.js";
 import { sealConfigSecrets } from "./seams/sealed-env.js";
 import { type BootAttempt, clearBootFailure, failBoot } from "./system/boot/boot-failure.js";
 import { reportRolledBack } from "./system/boot/restarts/rolled-back.js";
@@ -54,6 +55,7 @@ import { readCgroup } from "./system/resources/cgroup.js";
 import { startBootProfile } from "./system/resources/loop/boot-profile.js";
 import { type LoopWatchdog, startLoopWatchdog } from "./system/resources/loop/loop-watchdog.js";
 import { startDaemonCgroupKeeper } from "./system/resources/daemon-cgroup.js";
+import { readRunnerIdentity } from "./runners/runner-identity.js";
 import { type RunnerModeEnv, runnerModeRequested, startRunnerMode } from "./runners/runner-mode.js";
 import { join } from "node:path";
 import { authRootOf } from "./state-paths.js";
@@ -89,6 +91,19 @@ interface Ready {
     // Running at full rate since before the services, paced by the daemon's activity past the gate.
     readonly loopWatchdog: LoopWatchdog;
 }
+
+// What must stand around the services before any of them writes. The document commits come first, and not on a runner,
+// whose own settings and connections are the uncommitted edits its syncs put back over the parent's
+// (runners/runner-sync.ts setAsideLocalEdits): committed, the next sync would drop them. Then what composing started on
+// its own clock. Registered ahead of everything built on the services, so both stop last.
+const superviseServices = async (services: Services, historyRoot: string, runnerEnv: RunnerModeEnv | undefined, shutdown: DisposableStore): Promise<void> => {
+    if (runnerEnv === undefined && (await readRunnerIdentity(historyRoot)) === undefined) {
+        shutdown.push(commitDocumentWrites(services));
+    }
+    for (const teardown of servicesTeardown(services)) {
+        shutdown.push(teardown);
+    }
+};
 
 // Everything up to and including the gate opening. Throws whatever stops the boot short of it.
 const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): Promise<Ready> => {
@@ -169,10 +184,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     attempt.services = services;
     // From here a stall line names the perf spans across it, which only the services track.
     loopWatchdog.attribute(services.perf);
-    // What composing started on its own clock; registered first, so it stops last, after everything built on it.
-    for (const teardown of servicesTeardown(services)) {
-        shutdown.push(teardown);
-    }
+    await superviseServices(services, config.historyRoot, runnerEnv, shutdown);
     // The budget's verdict for heavy commands and test fan-outs, on a socket of its own; one per container, so the
     // daemon that claimed the container serves it. It prices a heavy command by its recent peak, and measures each one.
     if (role.container) {

@@ -21,7 +21,7 @@ flowchart LR
 - `names.mjs` lists the runtime export names by hand, because the `.vue` graph cannot load in Node. The editor's shim
   generator reads it, a dev-time assertion in `hostModules.ts` catches drift, and `extensionUiNames.test.ts` fails it.
 - A bundle links these names, so they are versioned with the extension API. `surface.json` in
-  [extension-api](../extension-api) records them per `extensionApiVersion` (`uiKitExports`, from 2.31.0), and the
+  [extension-api](../extension-api) dates each to the version it arrived in (`uiKitExports`, from 2.31.0), and the
   editor's `surface-guard.test.ts` holds them to semver: a new name moves the version a minor, and a name leaves only
   if `extensionUiDeprecated` in `names.mjs` lists it, in a major at or past the floor it gives. An extension whose
   `engines.intentic` range the host satisfies then finds every name it was built with. One that asks for a name anyway
@@ -32,13 +32,13 @@ flowchart LR
   `vSkeletonSource` and `useLoadingReveal` → `Await`, all removable in 3.0.0), and `extensionUiRetired` for props and
   recipe members that no longer do anything a view should rely on (from 2.34.0 `RowGroup`'s `count`, `caption` and
   `flat`, `NavRail`'s `stickyHeadings`, and `ui.sectionLabel` drawn by hand → `Section`/`SectionHeader`). Each entry
-  carries the extension API version it arrived in, and `surface.json` records the list per version (`uiKitDeprecated`).
+  carries the extension API version it arrived in.
 - `check/` is the kit's own judgement of an extension, published with it. `intentic-kit-check` (check/cli.mjs) reads an
   extension's `src/` and fails on a deprecated name imported, a retired prop or member used, the decided looks the
   editor is held to (check/kit-decisions.mjs: no header decision at a call site, no header drawn by hand, no card in a
   card, no unspaced sections, no row height, no icon nudged by hand), and an `engines.intentic` floor below the version
-  that brought a name the extension imports, read off the installed extension-api's `surface.json`. Every extension
-  runs it in its `typecheck`; the monorepo's `extension-kit` check runs the same code over `_extensions/*` and the
+  that brought a name the extension imports, read off the installed extension-api's `surface.json`. An extension runs it
+  from its own repository; the monorepo's `extension-kit` check runs the same code over `_extensions/*` and the
   standalone checkouts beside this repository, and `row-tiers`/`mark-alignment` read the same rules. A finding that is
   right to keep says so in place with `allow(kit-check): <reason>`. (2026-10-20: the extensions shipped from their own
   repositories still wired their waits by hand and wrote captions beside headers after the kit had decided both,

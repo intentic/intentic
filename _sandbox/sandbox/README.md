@@ -23,7 +23,7 @@ word “agent” in the UI.
 | --- | --- | --- |
 | Start, continue or recover a turn | [agent/run/stream-agent.ts](src/agent/run/stream-agent.ts) | [turn admission](src/agent/run/turn/turn-admission.ts), [resume and recovery](src/agent/run/turn/turn-resume.ts), [provider/session routing](src/conversations/registry/routing.ts) |
 | Run the Claude Code loop | [harness/claude-code-runner.ts](src/agent/run/harness/claude-code-runner.ts) | [SDK stream frames](src/agent/run/harness/claude-code-stream.ts), [harness planning](src/agent/run/harness/harness-plan.ts); this harness also serves other providers |
-| Add or repair a runtime | [runtimes/runtime-table.ts](src/runtimes/runtime-table.ts) | The selected provider adapter and its execution module; [Claude's adapter](src/runtimes/claude/claude-provider.ts) connects to the shared harness. Adding a provider is a row in the contract's `PROVIDER_SPECS` (`models/provider-specs.ts`) and one in its trait table `PROVIDER_TRAITS` (`models/providers/provider-traits.ts`: hub travel, compliance hosts, effort scale, sign-in shape, placement…), which the compiler makes complete; surfaces read a trait, never `provider === "x"` |
+| Add or repair a runtime | [runtimes/runtime-table.ts](src/runtimes/runtime-table.ts) | The selected provider adapter and its execution module; [what every adapter's turn is mounted](src/runtimes/daemon-tools/door-tools.ts); [how a loop asks a person](src/agent/person/person.ts); [Claude's adapter](src/runtimes/claude/claude-provider.ts) connects to the shared harness. Adding a provider is a row in the contract's `PROVIDER_SPECS` (`models/provider-specs.ts`) and one in its trait table `PROVIDER_TRAITS` (`models/providers/provider-traits.ts`: hub travel, compliance hosts, effort scale, sign-in shape, placement…), which the compiler makes complete; surfaces read a trait, never `provider === "x"` |
 | Change conversation state or cards | [registry/agents-registry.ts](src/conversations/registry/agents-registry.ts) | [actor decisions](src/conversations/actor/conversation-decide.ts), [title policy](src/conversations/registry/naming/title-policy.ts), [summary projection](src/conversations/registry/projection/agent-summary.ts) |
 | Page or reconstruct a transcript | [conversations/transcript-page-answer.ts](src/conversations/transcript-page-answer.ts) | [session storage](src/sessions/session-store.ts), [session readers](src/sessions/sessions.ts) |
 | Change a turn's prompt | [agent/prompt/system-prompt.ts](src/agent/prompt/system-prompt.ts) | [guidance assembly](src/agent/prompt/guidance.ts) and the selected runtime's prompt adapter |
@@ -33,6 +33,7 @@ word “agent” in the UI.
 | Know who else changes a file, or held work the main line moved under | [files-in-flight.ts](src/conversations/files-in-flight.ts) | [drift](src/conversations/overlap/branch-drift.ts), [who is told](src/conversations/overlap/branch-drift-news.ts), [the fleet's view](src/conversations/recall/fleet-overlap.ts) |
 | Carry a conversation on by itself: a loop's rounds, or a turn stopped on a large context | [loops/loop-runner.ts](src/loops/loop-runner.ts) | [context stops](src/loops/context-continue.ts), [`agents loop` and `agents continue`](src/loops/fleet-loop.routes.ts), [what a round is told](src/loops/loop-brief.ts) |
 | Schedule or fire an automation | [automations/scheduler.ts](src/automations/scheduler.ts) | [admission and concurrency](src/automations/fire/automation-fire.ts), [wake execution](src/automations/fire/run-fire.ts), [fire options](src/automations/fire/fire-options.ts) |
+| Put an agent on a problem an extension found (a failed run, an issue, an error), or see why one started by itself | [extensions/problems/problems.ts](src/extensions/problems/problems.ts) | [the rule and bounds for starts nobody pressed for](src/extensions/problems/unasked-rule.ts), [the doors of `api.problems` and what a source's backend is asked](src/extensions/problems/problems.routes.ts), [who started which conversation, and unasked](src/extensions/runtime/extension-conversations.ts); the plan for a press is the contract's `state/fix-attempt-plan.ts`. The daemon's own backup hand-over is separate (above) |
 | Snapshot or restore the apps' state (browser profiles, app settings) | [app-state/app-state.ts](src/app-state/app-state.ts) | [what is taken](src/app-state/app-state-roots.ts), [the store](src/app-state/snapshot-store.ts), [retention](src/app-state/retention.ts), [what a restore changes](src/app-state/restore-plan.ts), [App-state snapshots](#app-state-snapshots) below |
 | Install, open or remove one of the sandbox's own Linux apps from the Apps view | [native-apps/debian/linux-apps.ts](src/native-apps/debian/linux-apps.ts) | [the catalog](src/native-apps/debian/linux-catalog.ts), [jobs and cancel](src/native-apps/debian/jobs.ts), [what a run showed](src/native-apps/debian/checked.ts), [the real system](src/native-apps/sources/debian-source.ts), [The Apps view's Linux apps](#the-apps-views-linux-apps-2026-12-21) below |
 | Keep a record of long work a client started, so a reload or another computer finds it going and cannot start it twice | [undertakings/undertakings-store.ts](src/undertakings/undertakings-store.ts) | [the routes and who may call them](src/undertakings/undertakings.routes.ts), the contract's `schemas/undertakings.ts`; held in memory only, pushed as the `undertakings` runtime domain. A route whose request does a record's work wraps it in `servingUndertaking` (registering a CI runner does): a request naming the record (`x-intentic-undertaking`) holds it while it runs and settles it with its answer or refusal. Not an agent's background `jobs`, nor its `processes` |
@@ -222,16 +223,16 @@ flowchart LR
   and logo in `/history/presentation.json` (below).
 - (2026-11-24) **A machine agent asks for proof before it sends a credential to the loopback port.** `GET /health`
   with `?proof=<challenge>&proofKey=<key>` answers `proof`, an HMAC of this sandbox's id and the challenge keyed with
-  the digest an enrollment keeps (a host link's, `peers/enrollment.ts` `answerChallenge`, or a sync pairing's,
-  `proveSyncHolder`), only on a request netd marked as arriving on the loopback port, so a stranger holding the port
-  cannot borrow the answer through the tunnel (`system/boot/health.routes.ts`, the shared half in sandbox-contract's
+  the digest an enrollment keeps (of either token a computer may hold, `hosts/enrollment/file-access.ts` `proveInstall`), only on a
+  request netd marked as arriving on the loopback port, so a stranger holding the port cannot borrow the answer through
+  the tunnel (`system/boot/health.routes.ts`, the shared half in sandbox-contract's
   `protocol/doors/loopback-proof.ts`). Before it, any listener that echoed the id was handed the link token.
 - On the loopback port, and only there, CORS also admits the desktop app's bundled page (`tauri://localhost`,
   `http://tauri.localhost`): netd marks a request that arrived on that port (`x-intentic-listener: loopback`, stripped
   from anything arriving from outside), so no sandbox needs recreating with a wider `WEB_ORIGIN`
   (`auth/browser-origins.ts`). CORS decides which page may read an answer; the bearer is still the boundary.
   `GET /agents/attention` (the owner's only) counts what needs the owner and what is working by the board's own rules
-  (sandbox-contract `models/agent-lanes.ts`), for the desktop app's status bar and `ic sandbox attention`.
+  (sandbox-contract `models/board/places.ts`), for the desktop app's status bar and `ic sandbox attention`.
 - Routes that hand out a conversation's words by id (`/activity`, `/fleet`, `/loops`, `/share`, `/privacy/log`, held
   wakes, `/sessions`, `/children`, `/needs/mine`) answer someone below maintainer only for conversations the roster
   shows them (`auth/scope/conversation-reader.ts`). _(2026-10-13) They answered every member alike._
@@ -549,13 +550,25 @@ flowchart LR
   (`peers/redeem-codes.ts`). The code is 8 characters, single-use and expires in 10 minutes. The device's script spends
   it at the public `POST /system/redeem/<code>`, which is rate-limited, and gets back what the command used to carry. Codes live
   in memory only, so a restart voids them and the person copies a new command.
-- A device's enrollment is written with the machine id its agent sends when it redeems the pairing
-  (`POST /system/hosts/enroll`, `PeerEnrollmentRequestSchema`), so the computer joins its sync row as one machine card
-  from that moment, and older keys of the same computer and environment go at once (`hosts/host-dedupe.ts`). One rule
-  decides what is learned, there and at connect (`machineIdLearned` in `hosts/host-peer.ts`): a real id only, never a
-  stand-in `card:<name>` one, and only for the environment the pairing is for. An agent that sends nothing is recorded
-  under the card's stand-in id and says its own at connect. (2026-10-20: the id used to be learned only at connect,
-  which drew a freshly paired computer as two machine cards until its agent came up.)
+- (2026-12-21) **One enrollment per OS install** (`hosts/enrollment/install-records.ts`, in `/history/host-enrollments.json`). The record
+  holds up to two grants: the device card that lends the computer to this sandbox, and access to this sandbox's files
+  (`files`: an SSH key, and `sync` or `mirror`). An agent sends its key when it redeems a pairing
+  (`POST /system/hosts/enroll`, `hosts/enrollment/install-doors.ts`) and gets whatever the pairing is good for: setup's both, a
+  card's Connect the device alone, Enable sync the files alone. A member below maintainer is only ever given a `mirror`
+  pairing, so holds a record with no card. An agent from before 1.468.0 still asks for its files at
+  `POST /system/authorized-key`, which is the same grant on the same record.
+  - Dropping the file grant (the agent's `sync uninstall`, another computer taking the sync over, the Sync tab's revoke)
+    leaves the card. Removing the card ends the record, and with it the key.
+  - An enrollment unused for ninety days, through either grant, ends whole (`dropUnusedInstalls`, once a day, never
+    within an hour of a start). A computer that was off for three months keeps its folder and its card, and one Connect
+    command pairs it again.
+  - The record is written with the machine id its agent sends, and older keys of the same computer and environment go at
+    once (`hosts/host-dedupe.ts`). One rule decides what is learned, there, at connect and from a sync report
+    (`identityLearned` in `hosts/enrollment/file-access.ts`): a real id only, never a stand-in `card:<name>` one, and for a
+    device only in the environment its pairing is for. An agent that sends nothing says its own later.
+  - Releases before 1.468.0 kept the file grants in `/history/sync-enrollments.json`. A boot step folds that file into
+    the records, and every write of them rewrites it, so a sandbox put back on an older release keeps its computers
+    (`hosts/enrollment/older-sync-file.ts`).
 - A sandbox's network fence (2026-10-27, `schemas/egress.ts`) is `ic`'s on the host: the daemon only shows it and
   relays `set-egress`, gated on the agent's `egress` feature and maintainer-floored like every device op. The daemon
   sits inside the fence, so it can never loosen one by itself: a loosening carries the owner's passkey over the exact
@@ -583,7 +596,8 @@ flowchart LR
   (`system/presence.ts` `editorQuietMs`, counted from the daemon's start at the earliest), a plan the agent chose to make
   is approved and a question is answered with the option marked recommended, else the first, or with the agent's own
   judgement when it has no options (`night-answers.ts`). Under `questions: defer` a question is kept for the morning
-  instead. Permissions, held commands and plans the owner asked to review still wait. They are on in every sandbox
+  instead. Permissions, held commands, plans the owner asked to review and a runtime's bare yes-or-no (a Pi extension's
+  confirm, an ACP form of nothing but checkboxes) still wait. They are on in every sandbox
   since 2026-12-20: the switch was `nightHours.on`, which every save wrote as `false` while that was the default, so it
   became `nightHours.daily` and a stored `on` takes the new default, keeping its own hours (the contract's
   `settings-history.ts`). An owner who switches them off after that stays off.
@@ -958,6 +972,16 @@ flowchart LR
 - Archive is sticky: only a person's message un-archives a conversation. A turn the daemon starts itself (a retry,
   a nudge, an automation's thread) is refused on an archived one (`conversations/actor/conversation-decide.ts`), and a
   thread whose conversation was archived opens a fresh one instead.
+- What the daemon owes a turn on any runtime but Claude Code goes on in one step
+  (`runtimes/daemon-tools/door-tools.ts doorServed`): an adapter states its arm (credential, model, account, loop, and
+  what its MCP client needs of the mounts), and the turn's servers, the daemon's own among them, its secrets, its
+  steering and its attached files are added once the arm has agreed to serve, on one lease that ends with the loop. The
+  loop attaches its stream, its watchdog hold and its command gate to `request.hooks.relay` when it starts
+  (`turn-relay.ts`), and asks a person only through `agent/person/person.ts`: a question card, or the per-tool card of a
+  `default`-mode turn. Cursor's MCP client gives up on a call after 60 seconds, so the daemon's servers that wait longer
+  than that reach it as custom tools generated from the servers' own listings (`runtimes/cursor/cursor-tools.ts`). A
+  turn on a model endpoint has every tool listing rewritten to the JSON Schema subset local servers read
+  (`agent/tools/dialect/`).
 - An isolated turn's runtime runs in the conversation's mount namespace, where `/work` is its worktree
   (`conversations/worktrees/isolation.ts`). Cursor's SDK agent, which ran inside the daemon, moves for such a turn into
   a runtime process born there (`runtimes/cursor/cursor-host.ts`, `cursor-agent-runtime.ts`); its custom tools, hook
@@ -1257,16 +1281,25 @@ flowchart LR
   openbox on it, for programs with a window and no other way in. A turn whose role may drive a browser and run programs
   (its `browser` and `shell` powers: `open` starts any program) mounts it as the `desktop` server beside the browser
   routers (`browserServersOf`), and drives it through
-  [desktop-automation](../../_devices/desktop-automation)'s frames, the same code a connected machine's screenshots go
-  through. Its controls are read by name as a device's are: `ui_elements` lists a window's controls with refs, `ui_act`
+  [desktop-automation](../../_devices/desktop-automation)'s screen tools, the same ones a connected machine serves. Its
+  controls are read by name as a device's are: `ui_elements` lists a window's controls with refs, `ui_act`
   acts on one without the pointer, `input` clicks one by its ref (`element`), and `screenshot` with `marks` numbers the
   window's controls on the image with a legend of those refs, all through cua-driver over AT-SPI; where the desktop
-  has no reader they say so, and coordinates still work. The owner watches and drives it at `GET /system/desktop-view` (video and XTEST, as the browser view, or
-  castd's media socket for a viewer that asks with `media=1`);
-  driving it holds it, and the agent's input is refused until they hand it back or stop for 20 s. `GET /system/desktop`
+  has no reader they say so, and coordinates still work. The owner watches and drives it at `GET /system/desktop-view`, which
+  names castd's media socket as the browser view does; driving it holds it, and the agent's input is refused until they
+  hand it back or close the view. `GET /system/desktop`
   says whether it is up and how many windows are open on it, counted off openbox's client list by one `xprop -spy` and
   pushed as the `desktop` runtime domain: the editor tiles it while a window is open, and says an empty desktop is empty
   rather than showing a black screen that looks like a broken stream.
+- **castd is the one live picture of a window** ([`browser/cast/live-view.ts`](src/browser/cast/live-view.ts),
+  [`desktop/desktop-media.ts`](src/desktop/desktop-media.ts)). A browser window, an account's sign-in window and the
+  desktop are each shown by the [castd](../castd) of their X display, which every image carries at `/opt/castd` whatever
+  its profile. A viewer opens the window's own socket with `media=1` and is sent the media socket's path and a token;
+  tabs, addresses, dialogs and a phone's shape stay on the window's socket. A window castd cannot show (no display, no
+  castd, one that does not come up, a viewer that did not ask for it) is refused with an `error` whose words the editor
+  shows, and logged. Until 2026-12-22 such a window was filmed by ffmpeg with xdotool for hands, or photographed over
+  CDP. Those paths sized the window their own way, and undid castd's: a window they left out of fullscreen had its castd
+  exit and start again without end.
 - (2026-11-30) **A window's controls on that desktop, not only its pixels** ([`desktop/desktop-bus.ts`](src/desktop/desktop-bus.ts)).
   With the display come a session D-Bus and the AT-SPI accessibility bus, in `/tmp/.intentic-desktop-<N>/`, under one
   supervising shell that waits on the X server and takes them all down when the display goes. The desktop's own
@@ -1316,7 +1349,7 @@ flowchart LR
   1.6 cannot make safe against a hostile client (`docs/architecture/os.md`).
   (2026-12-07) The owner starts these apps pinned to their screen's bar too (2026-12-08; a launcher there until then).
   `system.screenApps` (`GET /system/screen/apps`) lists the graphical apps installed in the sandbox from their
-  freedesktop desktop entries (`desktop/desktop-entries.ts`, `desktop/screen-apps.ts`): the user's own
+  freedesktop desktop entries (`desktop/screen-apps.ts`, read by desktop-automation's `linux/desktop-entries.ts`): the user's own
   `~/.local/share/applications` first, then
   Flatpak's exports, then `XDG_DATA_DIRS`, where the first file of an id decides it, so a user's copy with `Hidden=true`
   takes the system's off. Entries with `NoDisplay`, `Hidden`, `Terminal`, `OnlyShowIn` or a `TryExec` that is not
@@ -1594,7 +1627,11 @@ flowchart LR
   stat identity provably has not moved (`store/memo/file-memo.ts`: racy timestamps re-read the bytes and compare); its own
   writes refill it, and every read still records its manifest problems. (2026-11-24) Before, every read re-read,
   converted and validated an unchanged file; cloning per read was rejected because passthrough pairs a write's
-  entries with the read's by reference. Families of files with one shape (the doors' enrollment and burn files, the two vaults,
+  entries with the read's by reference. (2026-12-21) A write to a document the workspace's git tracks is announced by the
+  store (`store/evolution/document-writes.ts`), and one listener commits it (`seams/config-commits/config-write-commits.ts`)
+  whoever wrote it, a page, an agent's tool or a timer: a request's writes as one commit before it is answered, any other
+  on its own. A file that already held uncommitted edits is left to whoever made them, and a runner commits none, since
+  its syncs put its own back over the parent's. Families of files with one shape (the doors' enrollment and burn files, the two vaults,
   the two install ledgers) are one spec factory each. A runtime's regrowable cache is the only file opened without a
   document (`cacheFile`); `store/documents-coverage.test.ts` fails on any other. Before any store opens, `store/evolution/state-convergence.ts` does only what a read
   cannot (documents that moved, structural steps: a regroup, a database schema, an import) under a journal a
@@ -1614,7 +1651,9 @@ flowchart LR
   contract source) reads it and records each document's shape in `store/generated/state-shapes.json` by the release
   that first shipped it, and in `store/generated/state-defaults.json` what each top-level key reads as in a file that
   never wrote it (`store/shapes/default-releases.ts`): `store/released-defaults.test.ts` fails on a default that moved
-  from its newest released value with no `pinDefault` keeping the old one. These writers run in the background after landing. Staging landed work and committing wait
+  from its newest released value with no `pinDefault` keeping the old one, except in a document of choices (`sparse`,
+  settings.json): its file holds only what differs from the defaults, so what it leaves out nobody chose, and a new
+  default is meant to reach it. These writers run in the background after landing. Staging landed work and committing wait
   for them before taking the repository lock, so generated outputs join the source changes in the same commit.
   While they run or wait, `GET /git/changes` names the repository in `deriving`, and their start and end go out on the
   `landings` push, so the Changes panel says what a Stage or Commit is waiting on, and the read after the end lists what
@@ -1777,8 +1816,8 @@ flowchart LR
 - A job an agent kept running for the person survives a restart and never expires (`agent/tools/jobs/background-jobs.ts`
   `keptJobSessions`, adopted by the boot's session sweep), and archiving, purging or discarding a conversation cancels
   the subagents it spawned (`agent/subagents/family/family-cancel.ts`, carried out by `family/child-cancel.ts`, which
-  also runs an agent's cancel down the subtree and halts what it stops, `conversations/actor/conversation-halt.ts`); a paused child's end is kept in
-  `/history/paused-children.json` so a restart still tells its parent (2026-10-05).
+  also runs an agent's cancel down the subtree and halts what it stops, `conversations/actor/conversation-halt.ts`); a paused child is
+  kept as paused on its own file (`agent/subagents/spawned-children.ts`), so a restart still tells its parent how it ended.
 - Spawned children keep their checkout warm for 20 minutes after a completed, failed or killed turn, then the periodic
   sweep commits any remainder onto `agent/<child>` and parks that branch. A quick follow-up `send` restores it through
   `ensure`; a held child remains reviewable, mergeable and landable from the branch refs. The sweep skips running or
@@ -1879,7 +1918,8 @@ flowchart LR
   `LD_LIBRARY_PATH` while the owner's own terminal does not; a turn there is told so, and `gpu-run --cpu -- <command>`
   runs one command off the GPU again (2026-12-08: shinobi-society's agents, under "all", typed `env -u
   LD_LIBRARY_PATH` before the tests that must render on the CPU). The first fresh GPU reset the host reports while something in
-  this sandbox had the GPU pauses GPU work (`gpu.pausedFor`, written by `hosts/gpu/host-crashes.ts`): gpu-run refuses with
+  this sandbox had the GPU pauses GPU work (`/history/gpu-pause.json`, `hosts/gpu/gpu-pause.ts`, which the settings read answers as
+  `gpu.pausedFor`): gpu-run refuses with
   the event's words and what had the GPU, the Overview's Host GPU row and the attention list say so, and only the
   owner's resume clears it. (2026-12-21) Who had it is `hosts/gpu/gpu-use.ts`'s record: every 15 s it looks for a process
   here holding a GPU device node open (`/dev/dxg`, `/dev/nvidia*`) and for a `gpu-run --on <device>` run in flight

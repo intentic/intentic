@@ -1,20 +1,14 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
     attemptProbe,
-    armPlan,
     type AgentAdapter,
     healthReady,
     healthUnavailable,
     healthUnknown,
     privacyTurnRefusal,
-    type TurnArmPlan,
-    type TurnContext,
 } from "../../agent/providers/adapter.js";
 import type { AgentRequest, OpenCodeCredential } from "../../agent/providers/agent-request.js";
-import { withAttachments } from "../../sessions/vocabulary/attachment-note.js";
-import { releasingMounts } from "../../agent/tools/turn-mounts.js";
 import {
     authStateRelPath,
     engineMissing,
@@ -28,7 +22,7 @@ import { type GrokAccountDeps, grokAccountDoor } from "./grok-accounts.js";
 import { OPENCODE_XAI_PROVIDER } from "../opencode/xai-models.js";
 import { withOpenCodeToolNames } from "../opencode/opencode-mcp.js";
 import { type OpenCodeHostedDeps, openCodeRouteHealth, planOpenCodeRouteTurn } from "../opencode/hosted/opencode-hosted.js";
-import { doorToolsOf, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
+import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { sharedServerRefusal } from "../../privacy/harness-route.js";
 import { opt } from "../../opt.js";
 import { requireRootAgentExecution } from "../../workload/agent-execution.js";
@@ -56,12 +50,7 @@ export interface GrokSlice {
 // turn's mounts are leased from the daemon's MCP door.
 export type GrokAdapterDeps = DoorToolsDeps & Pick<Services, "grokAgent" | "openCode" | "privacyShield">;
 
-export const planGrokTurn = async (
-    services: GrokAdapterDeps,
-    input: AgentTurn,
-    context: TurnContext,
-    granted: readonly Capability[],
-): Promise<TurnArmPlan> => {
+export const planGrokTurn = doorServed<GrokAdapterDeps, OpenCodeCredential, AgentTurn>(async (services, input, context) => {
     if (!(await services.openCode.connected(OPENCODE_XAI_PROVIDER))) {
         return {
             ok: false,
@@ -78,37 +67,25 @@ export const planGrokTurn = async (
     const catalog = await services.openCode.xaiModels();
     const valid = new Set(catalog.models.map((entry) => entry.id));
     const model = input.model !== undefined && valid.has(input.model) ? input.model : catalog.default;
-    // A sealed request reads nothing past its prompt, so nothing is mounted for it (the OpenCode loop denies every tool).
-    if (context.base.policy.sealed === true) {
-        return armPlan(services.grokAgent, { ...context.base, spec: { ...context.base.spec, model }, credential: { kind: "container" } }, OPENCODE_XAI_PROVIDER);
-    }
-    // Leased last, once nothing can refuse the turn: only the loop it arms releases it.
-    const { mounted, tools, hooks } = await doorToolsOf(services, input, context, granted, false);
-    // Overrides base's input.model with the validated id; the adapter folds attachment paths into the prompt. OpenCode
-    // holds one xAI auth, so the single Grok account is OpenCode's xAI provider id (see grok-accounts.ts).
-    return armPlan(
-        releasingMounts(services.grokAgent, mounted),
-        withAttachments(
-            {
-                ...context.base,
-                // The turn's steering queue, which the OpenCode loop sends on as steers (capabilities.steering).
-                spec: { ...context.base.spec, model, ...opt("steering", context.steering) },
-                tools: withOpenCodeToolNames(tools, input.conversationId),
-                hooks,
-                credential: { kind: "container" },
-            },
-            context.attachmentPaths,
-        ),
-        OPENCODE_XAI_PROVIDER,
-    );
-};
+    return {
+        ok: true,
+        loop: services.grokAgent,
+        request: {
+            ...context.base,
+            spec: { ...context.base.spec, model },
+            tools: withOpenCodeToolNames(context.base.tools, input.conversationId),
+            credential: { kind: "container" },
+        },
+        // OpenCode holds one xAI auth, so the single Grok account is OpenCode's xAI provider id (see grok-accounts.ts).
+        account: OPENCODE_XAI_PROVIDER,
+    };
+});
 
 // One adapter for the OpenCode runtime: Grok on OpenCode's own xAI sign-in, and every other provider OpenCode hosts on
 // its route. Health keys off the runtime, so the runtime's own answer is Grok's and each hosted provider has its own.
 const OPENCODE_ADAPTER: AgentAdapter<"opencode", GrokAdapterDeps & OpenCodeHostedDeps> = {
     runtime: "opencode",
-    // Serves helpers too (a commit subject, a title): planGrokTurn, the hosted route's plan and the OpenCode loop read
-    // `policy.sealed`.
+    // Serves helpers too (a commit subject, a title): the OpenCode loop reads `policy.sealed`, and denies every tool.
     sealed: true,
     preflight: (services, input, context, granted) =>
         input.agent === "grok" ? planGrokTurn(services, input, context, granted) : planOpenCodeRouteTurn(services, input, context, granted),

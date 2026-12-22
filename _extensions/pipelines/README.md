@@ -21,9 +21,10 @@ flowchart LR
   on it: it hears each run that finished and each job that failed on its event stream (`permissions.events: ["ci"]`)
   and, since 2026-12-09, the owner's computers come and go (`devices`), reads the forges through the daemon's CI routes
   (failed steps, passed jobs, a job's whole log, annotations, a run, the workflow file a run ran, re-run its failed
-  jobs), and starts and tells its fix agents through POST /agent under its two jobs (`pipeline-repair` for main's fix
-  agent, `pipeline-fix` for every other fix), hearing their runs end (`run`) and asking where those jobs sit on the
-  model ladder (GET /settings/model-roles). It keeps its streaks, passes, fleet re-runs and owner steps in its
+  jobs), and puts its fix agents on failures through `api.problems` (extension API 2.92.0) under its two jobs
+  (`pipeline-repair` for main's fix agent, which it tells more through POST /agent, `pipeline-fix` for every other fix),
+  hearing their runs end (`run`) and asking where the repair job sits on the model ladder (GET /settings/model-roles). It
+  keeps its streaks, passes, fleet re-runs and owner steps in its
   own `repair.json` (`src/server/repair-store.ts`), taken over once from what the daemon kept
   (`POST /ci/repair/hand-over`), holds work while a run's failures wait to be handed over (`permissions.work`), and
   claims main lines' failures while its Main CI repair job is on a rung (`POST /ci/main-lines/claim`), so no `ci`
@@ -59,18 +60,19 @@ flowchart LR
   (2026-11-20..12-04) while the failure sat handed back about twenty times, each waiting for a Continue press, with
   every newer failure reaching nobody. A failure handed back that way is picked up again at the backend's next start.
 - **A fix agent on any other failing branch** (`src/server/branch-fixer/branch-fixer.ts`, since 2026-12-21). While
-  the Pipeline fixes job is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), the backend
-  presses the board's own Fix for a failed run on a branch that is no main line, as the extension, with no browser open.
+  the Pipeline fixes job is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), the sandbox
+  starts the board's own Fix for a failed run on a branch that is no main line, as the extension, with no browser open.
   One agent a branch, on the newest failed run of its head commit, read by the rule the Inbox reads it by
   (`openFailures`), and once: a branch any attempt was ever made at on that commit (live, ended or archived) is not
   started again, so a fix that failed hands the branch to the reader instead of looping. Left alone too: a branch with a
   fix still going from an older run, one with a newer commit still running (its runs clear the failure or become it), a
   release tag, and a run of a fork's commit (`PipelineRun.fork`), whose code and logs are a stranger's, so only a
   person's press starts an agent there. A run the runner failed rather than the code starts nobody and keeps "Not the
-  code" with Re-run. The limits are the ones every source of findings shares (the contract's `state/fixes/auto-fix.ts`): only
-  what failed lately, a few fix agents at once, a day's ceiling. A pass runs at activation and after a gap in the event
-  stream, a moment after a run finishes on such a branch and when one of this extension's fix conversations settles;
-  a job put on a rung is noticed at the next of those. The agent's fix waits on its branch for
+  code" with Re-run. The bounds are the sandbox's own, over every source of problems together: only what failed in the last
+  three days, three agents at a time (main's fix agent and pressed ones count), twelve starts a day. The backend says what
+  is owed may have moved at activation and after a gap in the event stream, as a run finishes on such a branch and when one
+  of this extension's fix conversations settles; the sandbox asks a moment later, and again when an agent's turn ends while
+  something waited for room. A job put on a rung is noticed at the next of those. The agent's fix waits on its branch for
   review like every pressed branch fix: nothing is pushed, re-run or written on a forge. With the job under "Not
   assigned" a branch waits for a press again. Main's repair is the other job, and either may be on a rung without the
   other. Until then
@@ -256,7 +258,7 @@ flowchart LR
 - [src/server/server.ts](src/server/server.ts) — the backend's activation: what it hears, claims, takes over and serves.
 - [src/server/main-fixer.ts](src/server/main-fixer.ts) — main's one fix agent: streaks, handovers, retries, replacements, a person's stop.
 - [src/server/repair-switch/repair-switch.ts](src/server/repair-switch/repair-switch.ts) — the owner's switch for main's repair: its job being on a rung, the old setting carried onto it once, and the claim on main lines that follows it.
-- [src/server/branch-fixer/branch-fixer.ts](src/server/branch-fixer/branch-fixer.ts) — the fix agent any other failing branch gets without a press: which branches, and when a pass runs.
+- [src/server/branch-fixer/branch-fixer.ts](src/server/branch-fixer/branch-fixer.ts) — the fix agent any other failing branch gets without a press: which branches are owed one, and what may move that.
 - [src/server/main-words.ts](src/server/main-words.ts) — what main's fix agent is told: its opening, later failures, being set going again.
 - [src/server/owner-steps/device-return.ts](src/server/owner-steps/device-return.ts) — a computer an owner step waited on coming back, and the one wake it gives.
 - [src/server/board.ts](src/server/board.ts) — the board's backend: runs with main's failures, a run's job graph, forget, Fix.

@@ -9,13 +9,12 @@ import { Button, Notice, ResponsiveOverlay, SegmentedControl, ui } from "@intent
 import { noticeOf } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId, watch } from "vue";
-import { useCameraApi } from "../../../../models/sandbox/camera/cameraApi";
+import { cameraApi } from "../../../../models/sandbox/camera/cameraApi";
 
 const { camera, anchor } = defineProps<{ camera: Camera; anchor: HTMLElement | undefined }>();
 const open = defineModel<boolean>({ required: true });
 
 const t = useT();
-const api = useCameraApi();
 const fieldId = useId();
 // Seconds between kept frames, as typed; empty keeps changes only.
 const every = ref(`10`);
@@ -66,7 +65,7 @@ const start = async (): Promise<void> => {
     starting.value = true;
     failure.value = undefined;
     try {
-        await api.start(now.input);
+        await cameraApi.start(now.input);
         open.value = false;
     } catch (error) {
         failure.value = errorMessage(error);

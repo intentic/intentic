@@ -7,7 +7,6 @@ import {
     isDerivedMachineId,
     type DeviceFacts,
     type HostSummary,
-    type MachineIdentity,
     parseHostConnection,
 } from "@intentic/sandbox-contract/schemas/hosts";
 import { HOST_HEARTBEAT_MS, type HostHello, HostHelloSchema } from "@intentic/sandbox-contract/protocol/doors/host-protocol";
@@ -18,20 +17,20 @@ import { capabilityCtx } from "../capabilities/capability.js";
 import { opt } from "../opt.js";
 import { deviceHandler, refreshDeviceSkill } from "../capabilities/handlers/device.handler.js";
 import type { Services } from "../composition.js";
-import type { CardRule } from "../peers/enrollment.js";
-import { HostEnrollmentFieldsSchema, hostEnrollmentsDocument, hostPairConsumedDocument } from "../peers/enrollment.js";
+import { type CardRule, type HostEnrollmentFields, HostEnrollmentFieldsSchema, hostEnrollmentsDocument, hostPairConsumedDocument } from "../peers/enrollment.js";
 import { PEER_BRIDGES, type PeerDoor } from "../peers/peer.js";
 import type { PeerHub } from "../peers/peer-hub.js";
 import { createPeerRoutes } from "../peers/peer-routes.js";
 import type { PeerStore } from "../peers/peer-store.js";
 import { bootstrapEnvironments } from "./environment-bootstrap.js";
 import { warmPull } from "./device-reports.js";
+import { installRules, noteInstall } from "./enrollment/file-access.js";
 import { revokeSuperseded } from "./host-dedupe.js";
+import { enrollInstall } from "./enrollment/install-doors.js";
 import { hostCallGate } from "./host-call-gate.js";
 import { hostCallRoute } from "./host-call-route.js";
 import { DEVICE_CALL_CEILING_MS, deviceCallDeadline } from "../peers/device-call-deadline.js";
 import type { HostGuardDeps } from "./host-guard-deps.js";
-import { awayOnRoster } from "./away/computer-away.js";
 
 // The user's own computer as a peer door: @intentic/machine dials in with an enrollment token and serves `deviceContract`
 // over that socket. The grant is the `host` capability's config; a call that carries a program (`run_command`,
@@ -44,8 +43,6 @@ export interface HostAnnounced {
     readonly version: string;
 }
 export type HostHub = PeerHub<HostClient, HostAnnounced, DeviceFacts, DeviceScopes>;
-// What a host enrollment records beside its digest: which computer, which OS install on it, which card lends it.
-export type HostEnrollmentFields = { readonly card: string; readonly environment: string; readonly machineId: string };
 export type HostStore = PeerStore<HostEnrollmentFields>;
 
 // ONE CARD IS ONE COMPUTER, EACH OS INSTALL ON IT A CONNECTION OF THAT CARD, and the record says which. The owner asks to
@@ -65,13 +62,13 @@ export const HOST_CARD_RULE: CardRule<HostEnrollmentFields> = {
 export const HOST_PEER: PeerDoor<HostHello, HostAnnounced, typeof HostEnrollmentFieldsSchema.shape> = {
     slug: PEER_BRIDGES.device,
     noun: "device",
-    listKey: "hosts",
     store: {
         documents: { enrollments: hostEnrollmentsDocument, consumed: hostPairConsumedDocument },
         key: "hosts",
         prefix: "iht_",
         extra: HostEnrollmentFieldsSchema.shape,
         card: HOST_CARD_RULE,
+        rules: installRules,
     },
     hub: {
         domain: "hosts",
@@ -194,43 +191,6 @@ export const hostConnections = (summaries: readonly HostSummary[]): HostSummary[
         })),
     );
 
-// WHICH COMPUTER AN ENROLLMENT IS ON, as its agent says it: redeeming the pairing (the enroll request) or connecting
-// (`describe`'s facts), the one rule for both. Only a real machine id is learned, never a derived placeholder
-// (`card:<name>`), so an id an agent said is never replaced by one standing in for it. An agent naming its environment
-// must name the enrollment's own: its machine id under another install's record would join, and supersede, that
-// install's keys. Nothing learned leaves the enrollment as it was, learning its id at the next connect.
-export const machineIdLearned = (
-    said: MachineIdentity,
-    enrollment: { readonly environment: string } | undefined,
-): Pick<HostEnrollmentFields, "machineId"> | undefined => {
-    const { machineId, environment } = said;
-    if (machineId === undefined || isDerivedMachineId(machineId)) {
-        return undefined;
-    }
-    return environment === undefined || environment === enrollment?.environment ? { machineId } : undefined;
-};
-
-// The machine id an enrollment records, from what its agent said at connect: one write, and none when it already
-// says so, the agent is too old to say, or what it said is not an id to learn (machineIdLearned).
-export const identifyMachine = async (services: Pick<Services, "hosts">, id: string, facts: Pick<DeviceFacts, "machineId">): Promise<void> => {
-    const learned = machineIdLearned(facts, undefined);
-    if (learned !== undefined) {
-        await services.hosts.amend(id, learned);
-    }
-};
-
-// The enroll request's half: the record is written with the machine id its agent said (machineIdLearned), so it joins
-// that computer's card from its first write; and once it holds one, the keys that computer's install held before it
-// go at once (host-dedupe.ts), as they do when it connects.
-const hostEnrollment = (services: Services) => ({
-    learn: (said: MachineIdentity, pairing: HostEnrollmentFields): Partial<HostEnrollmentFields> => machineIdLearned(said, pairing) ?? {},
-    enrolled: async (enrollment: { readonly id: string } & HostEnrollmentFields): Promise<void> => {
-        if (!isDerivedMachineId(enrollment.machineId)) {
-            await revokeSuperseded(services, enrollment.id);
-        }
-    },
-});
-
 // Every device enrollment no card holds, for the Devices screen to list beside a Withdraw button (2026-10-15): a key into
 // this sandbox that no board draws, since a machine is drawn from its card. Not withdrawn here, nor at boot: the cards
 // live in a workspace file a land can rewrite for a moment, and a key withdrawn on that is a real device unpaired.
@@ -249,10 +209,11 @@ export const revokeCardlessHost = async (services: Services, id: string): Promis
     if (id === "" || !(await services.hosts.enrolled(id))) {
         return false;
     }
-    if ((await services.capabilities.list()).some((capability) => capability.kind === "device" && capability.id === id)) {
+    const card = services.hosts.cardFor(id);
+    if ((await services.capabilities.list()).some((capability) => capability.kind === "device" && capability.id === card)) {
         return false;
     }
-    await deviceHandler.remove?.(capabilityCtx(services), id, {});
+    await deviceHandler.remove?.(capabilityCtx(services), card, {});
     return true;
 };
 
@@ -261,17 +222,14 @@ export const hostPeerRoutes = (services: Services, guards: HostGuardDeps) =>
     createPeerRoutes(services, HOST_PEER, {
         store: services.hosts,
         hub: services.hostHub,
-        // With what the owner was told of each computer that went away, which the editor's attention row reads.
-        summaries: async () => awayOnRoster(await hostSummaries(services), services.computersAway),
-        codes: "device",
-        enrollment: hostEnrollment(services),
+        enroll: (c) => enrollInstall(c, services, HOST_PEER.expired),
         // One install connects the whole computer: whichever side the owner ran it on, the daemon puts an agent in
         // the rest from here (environment-bootstrap.ts). And the enrollment learns which computer it is on, replacing
         // the id it was derived with, the first time its agent says.
         onConnected: (id, facts) => {
             // Then, knowing which computer this is, the keys it held before this one go (host-dedupe.ts): the agent keeps
             // one per sandbox, so an older enrollment of the same machine environment is one nothing can present again.
-            void identifyMachine(services, id, facts)
+            void noteInstall(services, id, { machineId: facts.machineId })
                 .then(async () => await revokeSuperseded(services, id))
                 .catch((err: Error) =>
                     services.logger.warn({ err, id }, "hosts: could not record which machine connected, or drop the keys it held before"),

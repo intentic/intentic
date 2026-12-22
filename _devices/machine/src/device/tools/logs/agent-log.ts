@@ -1,7 +1,7 @@
 import { open, stat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { lineSplitter } from "../sandboxes.js";
+import { lineSplitter } from "../ic-run.js";
 
 // Byte offsets: finding where a new run begins must not read the history it is going to skip.
 export const logSize = async (path: string): Promise<number> => (await stat(path).catch(undefinedIfMissing))?.size ?? 0;

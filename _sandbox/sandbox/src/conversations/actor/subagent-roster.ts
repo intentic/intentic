@@ -1,6 +1,7 @@
 import type { SubagentSession, SubagentStatus } from "@intentic/sandbox-contract/schemas/terminal";
 import type { ConversationActors } from "./conversation-actors.js";
 import type { Holding } from "./conversation-holdings.js";
+import type { ChildRecord } from "../../agent/subagents/children.js";
 import type { SubagentRecord } from "../../agent/subagents/subagents.js";
 import type { RunnerLinkLost } from "../../runners/held-turns/runner-relay.js";
 
@@ -25,6 +26,13 @@ export const childrenAtWorkOf = (actors: Pick<ConversationActors, "holdings">, c
         .holdings(ROSTER)
         .of(conversationId)
         .filter((record) => record.kind !== "subagent" && AT_WORK.has(record.status)).length;
+
+/** Whether anything of a spawned child is under way or still to come: a turn, a start or a message that waits, or a pause. */
+export const childBusy = (
+    actors: Pick<ConversationActors, "holdings">,
+    childId: string,
+    kid: Pick<ChildRecord, "turn" | "startHold" | "messageHeld">,
+): boolean => kid.turn !== undefined || kid.startHold !== undefined || kid.messageHeld || actors.holdings(ROSTER).get(childId)?.status === "paused";
 
 /** Live and total child counts for a conversation, the fleet card's count chip, read off the actors the card is. */
 export const subagentCountsOf = (actors: Pick<ConversationActors, "holdings">, conversationId: string) => {

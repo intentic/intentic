@@ -8,7 +8,7 @@ import type { TerminalsList } from "@intentic/sandbox-contract/schemas/terminal"
 import type { SandboxPresentation } from "@intentic/sandbox-contract/schemas/system";
 import type { HeldPresentation } from "./presentation/presentation-store.js";
 import type { UsageAccount } from "@intentic/sandbox-contract/schemas/providers/usage";
-import { RAW_ROUTE_NAMES, SANDBOX_ROUTE_NAMES, sandboxRouteSurface } from "@intentic/sandbox-contract";
+import { ROUTE_ADDRESSES, SANDBOX_ROUTE_NAMES, sandboxRouteSurface } from "@intentic/sandbox-contract";
 import { systemContract } from "@intentic/sandbox-contract/contracts/system.contract";
 import { AGENT_SESSION_PREFIX, agentSessionName, JOB_SESSION_PREFIX, PANEL_SESSION_PREFIX, WEB_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
 import { errorMessage } from "@intentic/base/errors";
@@ -77,7 +77,7 @@ const helloFrame = async (services: Services, fence: Fence): Promise<Hello> => {
         workspaceId,
         routes: [...SANDBOX_ROUTE_NAMES],
         shapes: { ...fingerprints },
-        rawRoutes: [...RAW_ROUTE_NAMES],
+        rawRoutes: [...ROUTE_ADDRESSES],
         rawFingerprints: { ...rawFingerprints },
         prints: { ...prints },
         uploadEncodings: [...UPLOAD_ENCODINGS],

@@ -1,5 +1,5 @@
 import { agentsContract } from "@intentic/sandbox-contract/contracts/agents.contract";
-import { fleetAttention } from "@intentic/sandbox-contract/models/agent-lanes";
+import { fleetAttention } from "@intentic/sandbox-contract/models/board/places";
 import { implement } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { theirs, visibleTo } from "../auth/fleet-scope.js";
@@ -8,7 +8,7 @@ import { homeConversationOf } from "./home/home-conversation.js";
 import { standingsForRead } from "./standings-read.js";
 
 // `GET /agents/attention`: the two counts the desktop app's status bar reads over the loopback port (`ic sandbox
-// attention`), by the board's own rules (the contract's models/agent-lanes.ts `fleetAttention`), so the bar and the board
+// attention`), by the board's own rules (the contract's models/board/places.ts `fleetAttention`), so the bar and the board
 // cannot disagree. Over the same fleet `list` answers its caller, who is the owner (the route's floor), and the same held
 // wakes. `GET /agents/attention/mine` is every member's own share of it, which a sandbox's icon in the master view wears:
 // only the conversations the caller answers for, their subagents counted through their family's one card, and no held

@@ -75,12 +75,6 @@ export const adminDescription = (admin: AdminAsk): string => {
     return `It runs with administrator rights, with no Windows prompt at that computer.${why === undefined ? "" : ` The agent says: ${why}`}`;
 };
 
-/** What the agent reads while an admin run's card is still open. Pure. */
-export const adminStillWaiting = (machine: string, later: string): string =>
-    `Still waiting for the owner: a card asks them to approve running this as administrator on "${machine}", and it has not run yet. ` +
-    `Their answer is kept for this exact command: make the same call again, with exactly the same command and admin: true, to wait for it. ${later} ` +
-    `Do not run a different command, or raise Windows' own prompt, to do the same thing.`;
-
 // A run_command call as it crosses to the machine, read loosely so every argument it carries goes on as it came.
 export const RunCallSchema = z.looseObject({
     jsonrpc: z.literal("2.0"),

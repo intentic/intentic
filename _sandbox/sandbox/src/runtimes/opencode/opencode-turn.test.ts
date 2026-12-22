@@ -3,6 +3,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
+import type { Person } from "../../agent/person/person.js";
 import { EXPIRED, turnWatchdog } from "../decorators/turn-watchdog.js";
 import { FORM_DISMISSED, FORM_UNRENDERABLE } from "./opencode-forms.js";
 import { type EventOf, type ToolEvent, toolCards } from "./opencode-frames.js";
@@ -27,7 +28,6 @@ import {
     settling,
     THRASH_RUN,
     thrashHandover,
-    type TurnAsk,
     turnProgress,
     turnQueue,
     type TurnReading,
@@ -344,7 +344,7 @@ describe("a steer", () => {
         sessionId: "s1",
         queue: turnQueue(),
         clock: turnWatchdog(TIMEOUTS),
-        ask: undefined,
+        person: undefined,
         members: () => new Set(["s1"]),
         signal: new AbortController().signal,
     });
@@ -390,12 +390,12 @@ describe("a form the session raises", () => {
                 }),
             }),
         });
-    const reading = (client: OpenCodeClient, ask: TurnAsk | undefined): TurnReading => ({
+    const reading = (client: OpenCodeClient, ask: Person["ask"] | undefined): TurnReading => ({
         client,
         sessionId: "s1",
         queue: turnQueue(),
         clock: turnWatchdog(TIMEOUTS),
-        ask,
+        person: ask === undefined ? undefined : unstubbed<Person>("person", { ask }),
         members: () => new Set(["s1"]),
         signal: new AbortController().signal,
     });
@@ -405,11 +405,13 @@ describe("a form the session raises", () => {
         const calls: string[] = [];
         const answer = Promise.withResolvers<void>();
         let asked: AgentEvent | undefined;
-        const turn = reading(formClient(calls), async (questions, push) => {
+        const turn = reading(formClient(calls), async ({ questions }, { push, hold }) => {
             const frame: AgentEvent = { kind: "question", requestId: "r1", questions: [...questions] };
             asked = frame;
             push(frame);
+            const release = hold?.();
             await answer.promise;
+            release?.();
             return { kind: "question", requestId: "r1", answers: { "Which color?": ["Blue"] } };
         });
         const progress = turnProgress();
@@ -587,7 +589,7 @@ describe("after the server's stream reopened", () => {
         const progress = turnProgress();
         noteExecution(progress, started("s1"), "s1");
 
-        await readBack({ client, sessionId: "s1", queue, clock: turnWatchdog(TIMEOUTS), ask: undefined, members: () => new Set(["s1"]), signal: new AbortController().signal }, progress);
+        await readBack({ client, sessionId: "s1", queue, clock: turnWatchdog(TIMEOUTS), person: undefined, members: () => new Set(["s1"]), signal: new AbortController().signal }, progress);
 
         expect(await queue.next(turnWatchdog(TIMEOUTS), undefined)).toMatchObject({ type: "session.execution.succeeded", data: { sessionID: "s1" } });
     });

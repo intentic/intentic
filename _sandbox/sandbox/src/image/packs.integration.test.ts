@@ -29,13 +29,12 @@ test("profiles name real packs, and placement/overlayability inference matches e
             expect(profile, `no profile may bake the ${closed} pack: its licence grants no redistribution`).not.toContain(closed);
         }
     }
-    for (const name of ["messaging", "speech", "castd"]) {
+    for (const name of ["messaging", "speech"]) {
         expect(byName.get(name)?.overlayable, `${name} is bake-only (COPYs from the trees context)`).toBe(false);
     }
     // messaging copies per-commit deploy trees; speech copies a static layer root, which splices above them.
     expect(byName.get("messaging")?.postTrees, "messaging must splice below the tree COPYs").toBe(true);
     expect(byName.get("speech")?.postTrees, "speech copies a static layer root and must splice above the tree COPYs").toBe(false);
-    expect(byName.get("castd")?.postTrees, "castd copies a static layer root and must splice above the tree COPYs").toBe(false);
     // Privileges belong to capability handlers, not packs; rebuild executors grep for the runtime-directive token.
     for (const pack of packs) {
         expect(pack.content.includes("intentic:" + "runtime"), `${pack.name} must not carry the runtime-directive token`).toBe(false);
@@ -153,4 +152,10 @@ test("compose-image-dockerfile.mjs stamps the hashes this module computes, in th
     // The core profile is the Dockerfile unmodified: the minimal image is not a variant.
     const core = execFileSync("node", ["_tools/scripts/image/compose-image-dockerfile.mjs", "core"], { cwd: repoRoot, encoding: "utf8" });
     expect(core).toBe(readFileSync(join(sandboxRoot, "Dockerfile"), "utf8"));
+    // castd is the one way a window is shown, and an environment's recipe can add a browser to either image.
+    for (const dockerfile of [composed, core]) {
+        const castd = dockerfile.indexOf("# image-top: /opt/castd\nCOPY --link --from=trees layers/castd/ /");
+        expect(castd).toBeGreaterThan(-1);
+        expect(castd).toBeLessThan(dockerfile.indexOf("COPY --from=trees cli /opt/intentic-cli"));
+    }
 });

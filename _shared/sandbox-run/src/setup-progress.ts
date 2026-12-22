@@ -1,16 +1,17 @@
-// A SANDBOX'S SETUP, READ OFF WHAT IT PRINTS: the one reader of `ic sandbox connect`'s output for every TypeScript
-// window that shows a setup going, the desktop app's own install (its setupPlan.ts) and the web's press on a connected
-// machine (features/setup/progress) alike. Before 2026-10-21 it lived in the desktop app alone, and the web drew the
-// same run as a raw log.
+import { SETUP_PLANS } from "./generated/setup-plans.js";
+import { eventOf, type IcEvent, type IcLine } from "./ic-events.js";
+
+// A SANDBOX'S SETUP, READ OFF WHAT IT SAYS: the one reader of `ic sandbox connect`'s run for every TypeScript window that
+// shows a setup going, the desktop app's own install (its setupPlan.ts) and the web's press on a connected machine
+// (features/setup/progress) alike. Before 2026-10-21 it lived in the desktop app alone, and the web drew the same run as
+// a raw log.
 //
-// The run is a full plan drawn up front, steps that won't happen on this machine left out; ic's own
-// `intentic: [phase]` markers move a cursor down it. Weights are seconds, only ever compared to each other and to
-// observed pace, never shown, so a wrong one just skews the estimate. No words live here: each window names the steps
-// and says the estimate in its own catalog. The phases, weights and pull lines are held to setup-progress.fixture.json,
-// with ic's ui.rs and the desktop app's setup_progress.rs.
+// The run is a full plan drawn up front, steps that won't happen on this machine left out; ic's own steps move a cursor
+// down it. Weights are seconds, only ever compared to each other and to observed pace, never shown, so a wrong one just
+// skews the estimate. No words live here: each window names the steps and says the estimate in its own catalog.
 
 export interface SetupStep {
-    /** The phase id the scripts print. */
+    /** The phase id a step names it by. */
     readonly phase: string;
     /** Roughly how long it takes on a normal machine, in seconds. Only ever compared, never shown. */
     readonly weight: number;
@@ -31,93 +32,15 @@ export interface PlanInput {
     readonly imageReady?: boolean | undefined;
 }
 
-// Steps in the order the flow actually runs them; Windows checks Docker before fetching the installer since that
-// check needs the installer binary. Drawing them in real order is the screen's whole contract.
+/** The setup's plan on a machine: its steps in the order they run, from the table ic itself plans by (ic-client's plan.rs). */
 export const setupSteps = (input: PlanInput): readonly SetupStep[] => {
-    const windows = input.os === `windows`;
-    const fetch: SetupStep = { phase: `fetching-ic`, weight: 15 };
-    const check: SetupStep = { phase: `checking-docker`, weight: windows ? 12 : 5 };
-    // Can dominate the whole install (download, installer, maybe WSL2); weighted heavily so the bar doesn't stall.
-    const install: SetupStep[] = input.dockerReady ? [] : [{ phase: `installing-docker`, weight: windows ? 600 : 420 }];
-    return [
-        ...(windows ? [fetch, check, ...install] : [check, ...install, fetch]),
-        { phase: `preflight`, weight: 10 },
-        { phase: `claiming-code`, weight: 5 },
-        // The image is ~2.2 GB compressed in 118 layers, which most connections take well over 4 minutes to fetch, so 240
-        // is not how long the pull takes: it is the pull's share of the bar, and the estimate's last resort. The bar is
-        // drawn from ic's byte readings (`parseDownload`) or docker's layers (`parseLayer`) whenever there are any, and
-        // the estimate from the throughput measured over the last minute; only with neither does the weight time the
-        // step, and then the bar creeps on towards its cap rather than stopping at it (`approach`). Kept at 240 because
-        // ic's ui.rs, setup_progress.rs and the web's agentHouse.ts draw the same plan from the shared
-        // setup-progress.fixture.json: a truer weight (~480) is a change to all four at once. An image already here is a
-        // docker answer away, and weighted so: at 240 it held half the bar for a step that takes none.
-        { phase: `pulling-image`, weight: input.imageReady === true ? 2 : 240 },
-        { phase: `starting-sandbox`, weight: 25 },
-        { phase: `waiting-health`, weight: 40 },
-        // The folder's sync starts as soon as the daemon answers, ahead of the public address's checks, so its first copy
-        // runs while they wait on the edge (ic's connect.rs, 2026-10-21). Weights from the step timings the funnel heard
-        // (`desktop_install_step`, 10-09 to 10-21): folder sync 46 s, verifying 8 s, connecting the device 13 s at the median.
-        ...(input.syncing ? [{ phase: `desktop-sync`, weight: 46 }] : []),
-        { phase: `verifying`, weight: 8 },
-        // The machine agent's ~100 MB download, when this computer has none, falls in the first of the two agent steps:
-        // folder sync when there is one, else this one, sized against pulling-image so the bar doesn't stall near 99%.
-        { phase: `connecting-machine`, weight: input.syncing ? 13 : 75 },
-    ];
-};
-
-// Format: `intentic: [<phase>] <sentence>`; unphased output is detail under the running step, not a step itself.
-const STEP = /^intentic: \[([a-z-]+)\] (.*)$/;
-
-export interface StepLine {
-    /** The phase id, the same vocabulary the platform's setup report uses. */
-    readonly phase: string;
-    /** What the script said it was doing, for the reader watching one step. */
-    readonly message: string;
-}
-
-export const parseStep = (line: string): StepLine | undefined => {
-    const found = STEP.exec(line);
-    return found === null ? undefined : { phase: found[1] ?? ``, message: (found[2] ?? ``).trim() };
-};
-
-// Fraction complete per layer state; only Downloading and Extracting actually take time. The same table ic's ui.rs and
-// setup_progress.rs read docker's pull with, all three held to setup-progress.fixture.json.
-export const LAYER_DONE = {
-    "Pulling fs layer": 0,
-    Waiting: 0,
-    Downloading: 0.15,
-    "Verifying Checksum": 0.6,
-    "Download complete": 0.6,
-    Extracting: 0.8,
-    "Pull complete": 1,
-    "Already exists": 1,
-} as const satisfies Readonly<Record<string, number>>;
-
-type LayerState = keyof typeof LAYER_DONE;
-const isLayerState = (text: string): text is LayerState => Object.hasOwn(LAYER_DONE, text);
-
-// One line per layer per state change; counted for real progress, clamped monotonic against growing totals. A layer id
-// is hex in either case, as the Rust readers take it.
-const LAYER = /^([0-9a-fA-F]{6,}): (Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Extracting|Pull complete|Already exists)/;
-
-/** One line of docker's pull: its layer and how far through it is (0..1), or undefined for any other line. */
-export const parseLayer = (line: string): { readonly id: string; readonly done: number } | undefined => {
-    const found = LAYER.exec(line);
-    const state = found?.[2] ?? ``;
-    return found === null ? undefined : { id: found[1] ?? ``, done: isLayerState(state) ? LAYER_DONE[state] : 0 };
-};
-
-// ic's image cache (its image_cache.rs) finishing a download fetched ahead, or watching one still running, every two
-// seconds: `downloading the sandbox image: 812 of 2140 MB (11.2 MB/s)`, indented when piped. Its "MB" is 1024 × 1024
-// bytes. The rate in brackets is the average since that run began, so it is not read: the rate here is measured.
-const DOWNLOAD = /\bdownloading the sandbox image: (\d+) of (\d+) MB\b/;
-const MIB = 1024 * 1024;
-
-/** One of ic's download readings, in bytes, or undefined for any other line (and for a total of nothing). */
-export const parseDownload = (line: string): { readonly done: number; readonly total: number } | undefined => {
-    const found = DOWNLOAD.exec(line);
-    const total = Number(found?.[2] ?? 0) * MIB;
-    return found === null || total <= 0 ? undefined : { done: Math.min(Number(found[1]) * MIB, total), total };
+    const key = [
+        input.os === `windows` ? `windows` : `unix`,
+        ...(input.dockerReady ? [`docker`] : []),
+        ...(input.syncing ? [`sync`] : []),
+        ...(input.imageReady === true ? [`image`] : []),
+    ].join(`+`);
+    return (SETUP_PLANS[key] ?? []).map(([phase, weight]) => ({ phase, weight }));
 };
 
 /** A download reading, kept for the rate. */
@@ -145,7 +68,7 @@ export interface Download {
 }
 
 /** What the run said: a line of its output, its end, or anything else (an announcement), which moves nothing. */
-export type ProgressEvent = { readonly kind: `line`; readonly text: string } | { readonly kind: `exit`; readonly ok: boolean } | { readonly kind: `started` };
+export type ProgressEvent = ({ readonly kind: `line` } & IcLine) | { readonly kind: `exit`; readonly ok: boolean } | { readonly kind: `started` };
 
 export interface Progress<S extends SetupStep = SetupStep> {
     readonly plan: readonly S[];
@@ -285,6 +208,39 @@ const percentOf = (state: Progress, now: number): number => {
     return Math.min(99, state.floor + (100 - state.floor) * ((behind + inside) / whole));
 };
 
+// What one event moves, the percent apart; the same state for one that is no part of the plan.
+const heard = <S extends SetupStep>(state: Progress<S>, said: IcEvent | undefined, now: number): Progress<S> => {
+    switch (said?.event) {
+        case `step`: {
+            const { phase, weight } = said;
+            const at = state.plan.findIndex((planned) => planned.phase === phase);
+            // An unknown phase is narration, not a step; neither is one already passed — the cursor only moves forward.
+            if (at <= state.index) {
+                return { ...state, detail: said.said };
+            }
+            return {
+                ...state,
+                // ic says what the step weighs on this machine once it knows better than the plan did.
+                plan: weight === undefined ? state.plan : state.plan.map((planned) => (planned.phase === phase ? { ...planned, weight } : planned)),
+                index: at,
+                detail: said.said,
+                // A step's layers and bytes belong to that step, and the pull is the only step that has any.
+                layers: {},
+                download: undefined,
+                stepStartedAt: now,
+            };
+        }
+        case `bytes`:
+            return said.total <= 0 ? state : { ...state, download: foldDownload(state, { done: Math.min(said.done, said.total), total: said.total }, now) };
+        case `layer`:
+            // Docker's own pull after ic's bytes means the download fetched ahead could not be used and the pull took over:
+            // its layers are the progress now.
+            return { ...state, layers: { ...state.layers, [said.id]: said.share }, download: undefined };
+        default:
+            return state;
+    }
+};
+
 /** Fold one event of the run into the progress. Pure given `now`, so the whole model is testable. */
 export const advance = <S extends SetupStep>(state: Progress<S>, event: ProgressEvent, now: number): Progress<S> => {
     if (event.kind === `exit`) {
@@ -294,36 +250,8 @@ export const advance = <S extends SetupStep>(state: Progress<S>, event: Progress
     if (event.kind !== `line`) {
         return state;
     }
-    const step = parseStep(event.text);
-    if (step !== undefined) {
-        const at = state.plan.findIndex((planned) => planned.phase === step.phase);
-        // An unknown phase is narration, not a step; neither is one already passed — the cursor only moves forward.
-        const index = at > state.index ? at : state.index;
-        const moved = index !== state.index;
-        const next: Progress<S> = {
-            ...state,
-            index,
-            detail: step.message,
-            // A step's layers and bytes belong to that step, and the pull is the only step that has any.
-            layers: moved ? {} : state.layers,
-            download: moved ? undefined : state.download,
-            stepStartedAt: moved ? now : state.stepStartedAt,
-        };
-        return { ...next, percent: Math.max(state.percent, percentOf(next, now)) };
-    }
-    const reading = parseDownload(event.text);
-    if (reading !== undefined) {
-        const next: Progress<S> = { ...state, download: foldDownload(state, reading, now) };
-        return { ...next, percent: Math.max(state.percent, percentOf(next, now)) };
-    }
-    const layer = parseLayer(event.text);
-    if (layer !== undefined) {
-        // Docker's own pull after ic's bytes means the download fetched ahead could not be used and the pull took over:
-        // its layers are the progress now.
-        const next: Progress<S> = { ...state, layers: { ...state.layers, [layer.id]: layer.done }, download: undefined };
-        return { ...next, percent: Math.max(state.percent, percentOf(next, now)) };
-    }
-    return state;
+    const next = heard(state, eventOf(event), now);
+    return next === state ? state : { ...next, percent: Math.max(state.percent, percentOf(next, now)) };
 };
 
 /** The bar between events, so a long silent step still moves on its own clock. */

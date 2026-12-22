@@ -13,26 +13,18 @@ import {
 import { usdcEvmNonce } from "@intentic/sandbox-contract/protocol/mpp/payment-auth";
 import { canonicalJson } from "@intentic/sandbox-contract/protocol/s2s/canonical";
 import { SOLANA_USDC_NETWORKS } from "@intentic/sandbox-contract/x402";
-import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import { type WalletConfig, WalletConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { z } from "zod";
+import { unstubbed } from "@intentic/testing";
 import { opt } from "../opt.js";
 import { gatedPaidFetch, type PaymentGateDeps } from "./payment-offer.js";
 import type { PaidFetchRequest } from "./wallet-pay.js";
 import { type PaymentRow, settledRow, type WalletLedgerStore } from "./wallet-ledger.js";
 import type { SignerView, WalletSigner } from "./wallet-signer.js";
-import { parkedCards } from "../conversations/actor/parked-cards.js";
-import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
-import { createHeldCards } from "../guard/held-cards.js";
-import { queuedGateCases, queuedNeedsHarness } from "../guard/queue/queued-needs.testing.js";
+import { ASKED_IN, type AskHarness, askHarness, OWNER, personGateCases, queuedGateCases, raisedCard } from "../guard/person-gate.testing.js";
+import { askAnswered } from "../conversations/asks/ask-calls.js";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
-
-// Where a turn here parks its cards: one fleet's actors.
-const cards = parkedCards(memoryFleet().conversations);
-// Where a payment the owner's guardrails queue waits for them: real needs, fresh for every test.
-const queued = queuedNeedsHarness({ ownerEmail: "owner@corp.com" });
-beforeEach(() => queued.reset());
 
 // Drives the payment gate end to end: a signature is requested only when policy allows it and, unless the owner's
 // guardrail lets it through unasked, a click approves it; every other path spends nothing.
@@ -103,16 +95,11 @@ const memoryLedger = (seed: readonly PaymentRow[] = []): WalletLedgerStore & { r
 
 interface Fake {
     readonly deps: PaymentGateDeps;
-    readonly frames: AgentEvent[];
+    // The turn the payment is asked in, and the needs it is kept in.
+    readonly h: AskHarness;
     readonly signed: unknown[];
     readonly ledger: WalletLedgerStore & { readonly rows: PaymentRow[] };
     readonly paidHeaders: (string | null)[];
-    // Every card the owner's devices were told a turn now waits on.
-    readonly awaited: { readonly conversationId: string; readonly kind: string }[];
-    // Ends the turn the cards went up in (and starts the next, as a wake does), which settles a card nobody answered.
-    readonly endTurn: () => void;
-    readonly held: ReturnType<typeof createHeldCards>;
-    readonly woken: string[];
     // Every record the gate wrote to the audit trail.
     readonly audited: AuditEvent[];
 }
@@ -160,17 +147,19 @@ const fake = (
     endpoint?: { readonly challenge?: string; readonly retryStatus?: number; readonly settlement?: unknown; readonly retryThrows?: boolean },
 ): Fake => {
     const audited: AuditEvent[] = [];
-    const frames: AgentEvent[] = [];
     const signed: unknown[] = [];
     const paidHeaders: (string | null)[] = [];
-    const awaited: { conversationId: string; kind: string }[] = [];
     const ledger = memoryLedger();
-    let turn = Promise.withResolvers<void>();
-    const woken: string[] = [];
-    const held = createHeldCards(async (_conversationId, prompt) => void woken.push(prompt));
+    const h = askHarness({
+        answered: (need, outcome) =>
+            askAnswered(
+                unstubbed<Parameters<typeof askAnswered>[0]>("services", { walletLedger: deps.ledger, audit: unstubbed("audit", { record: (event) => void audited.push(event) }) }),
+                need,
+                outcome,
+            ),
+    });
     const deps: PaymentGateDeps = {
-        cards,
-        hold: { held, finished: () => turn.promise, queue: queued.queue },
+        ...h.deps,
         wallet: async () => wallet(),
         ledger,
         sign: async (request) => {
@@ -194,19 +183,12 @@ const fake = (
                 },
             });
         }) as unknown as typeof fetch,
-        liveRun: (conversationId) => ({ conversationId: conversationId ?? "sole-conv", push: (event) => frames.push(event) }),
-        observe: () => {},
-        awaiting: (conversationId, kind) => awaited.push({ conversationId, kind }),
         tainted: () => false,
         guardrails: ASKS,
         audit: (event) => void audited.push(event),
         ...over,
     };
-    const endTurn = (): void => {
-        turn.resolve();
-        turn = Promise.withResolvers<void>();
-    };
-    return { deps, frames, signed, ledger, paidHeaders, awaited, endTurn, held, woken, audited };
+    return { deps, h, signed, ledger, paidHeaders, audited };
 };
 
 const asked = (over: Partial<PaidFetchRequest> = {}): PaidFetchRequest => ({
@@ -216,7 +198,7 @@ const asked = (over: Partial<PaidFetchRequest> = {}): PaidFetchRequest => ({
     contentType: undefined,
     maxUsd: undefined,
     why: "the free tier has no intraday data",
-    conversationId: "conv-1",
+    conversationId: ASKED_IN,
     signal: new AbortController().signal,
     ...over,
 });
@@ -255,21 +237,15 @@ const paymentChallenge = (method: string, id: string, request: unknown, expires:
 const CredentialSchema = z.object({ challenge: z.record(z.string(), z.string()), source: z.string(), payload: z.record(z.string(), z.unknown()) });
 const credentialOf = (value: string | null | undefined) => CredentialSchema.parse(JSON.parse(Buffer.from((value ?? "").replace(/^Payment /, ""), "base64url").toString("utf8")));
 
-const answerCard = async (frames: AgentEvent[], approve: boolean, approvalId?: string): Promise<void> => {
-    while (frames.length === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1));
-    }
-    const raised = frames[0]!;
-    if (raised.kind !== "payment_offer") {
-        throw new Error(`expected a payment_offer frame, got ${raised.kind}`);
-    }
-    cards.resolve({ kind: "payment_offer", requestId: raised.requestId, approve, ...(approvalId !== undefined ? { approvalId } : {}) });
+const answerCard = async (h: AskHarness, approve: boolean, approvalId?: string): Promise<void> => {
+    const { requestId } = await raisedCard(h);
+    expect(await h.reply({ kind: "payment_offer", requestId, approve, ...opt("approvalId", approvalId) })).toBe("settled");
 };
 
 it("pays only after the click, and receipts the endpoint's own settlement", async () => {
-    const { deps, frames, signed, ledger, paidHeaders, awaited } = fake();
+    const { deps, h, signed, ledger, paidHeaders } = fake();
     const pending = gatedPaidFetch(deps, asked());
-    await answerCard(frames, true);
+    await answerCard(h, true);
     const answer = await pending;
     expect(answer.status).toBe(200);
     expect(answer.paidUsd).toBe("0.10");
@@ -278,124 +254,61 @@ it("pays only after the click, and receipts the endpoint's own settlement", asyn
     expect(paidHeaders).toEqual([null, expect.any(String)]);
     expect(signed).toHaveLength(1);
     // Every number on the card comes from the challenge; the agent's only contribution is the `why` line.
-    expect(frames[0]).toMatchObject({
+    expect(h.frames[0]).toMatchObject({
         kind: "payment_offer",
         offer: { amountUsd: "0.10", payTo: PAY_TO, network: "eip155:8453", dailyCapUsd: "5.00", why: "the free tier has no intraday data", host: "api.example.com" },
     });
-    expect(frames.map((frame) => frame.kind)).toEqual(["payment_offer", "resolved", "payment_receipt"]);
-    expect(frames[2]).toMatchObject({ kind: "payment_receipt", outcome: "paid", amountUsd: "0.10", transaction: "0xdeadbeef" });
+    expect(h.frames.map((frame) => frame.kind)).toEqual(["payment_offer", "resolved", "payment_receipt"]);
+    expect(h.frames[2]).toMatchObject({ kind: "payment_receipt", outcome: "paid", amountUsd: "0.10", transaction: "0xdeadbeef" });
     expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", amountUsd: "0.10", host: "api.example.com" });
-    // A payment card parks the turn like any other, so the owner's devices hear it waits.
-    expect(awaited).toEqual([{ conversationId: "conv-1", kind: "payment_offer" }]);
-});
-
-// The wallet that pays is the owner's, so the card that releases a payment is the owner's to answer: another member's
-// click is refused and leaves the card waiting, as a stranger's would on any card addressed to a person.
-it("takes a payment's approval from the owner alone, leaving the card up for anyone else's click", async () => {
-    const { deps, frames, signed } = fake({ ownerEmail: async () => "ada@example.com" });
-    const pending = gatedPaidFetch(deps, asked());
-    while (frames.length === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1));
-    }
-    const { requestId } = frames[0] as Extract<AgentEvent, { kind: "payment_offer" }>;
-    const approve = { kind: "payment_offer", requestId, approve: true } as const;
-    for (const role of ["maintainer", "collaborator"] as const) {
-        expect(cards.resolve(approve, { email: `${role}@example.com`, tier: role })).toEqual({ refused: "Only the owner (ada@example.com) can approve a payment from this sandbox's wallet." });
-    }
-    expect(cards.resolve(approve)).toEqual({ refused: expect.stringContaining("Only the owner") });
-    expect(signed).toEqual([]);
-    expect(cards.resolve(approve, { email: "ADA@example.com", tier: "owner" })).toBe("settled");
-    expect((await pending).status).toBe(200);
-    expect(signed).toHaveLength(1);
 });
 
 it("a skip signs nothing and says nothing was spent", async () => {
-    const { deps, frames, signed, ledger, audited } = fake();
+    const { deps, h, signed, ledger, audited } = fake();
     const pending = gatedPaidFetch(deps, asked());
-    await answerCard(frames, false);
+    await answerCard(h, false);
     const answer = await pending;
     expect(answer.status).toBe(403);
     expect(signed).toEqual([]);
     expect(answer.body).toContain("nothing was spent");
     expect(ledger.rows.at(-1)).toMatchObject({ outcome: "declined" });
     expect(audited).toEqual([
-        expect.objectContaining({ action: "wallet.payment.declined", outcome: "refused", actor: { kind: "agent", conversationId: "conv-1" }, target: "api.example.com" }),
+        expect.objectContaining({ action: "wallet.payment.declined", outcome: "refused", actor: { kind: "agent", conversationId: ASKED_IN }, target: "api.example.com" }),
     ]);
 });
 
 it("an offer nobody answered before its turn ended spends nothing, and says so", async () => {
-    const { deps, signed, frames, endTurn, ledger } = fake();
+    const { deps, signed, h, ledger } = fake();
     const pending = gatedPaidFetch(deps, asked());
-    while (frames.length === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1));
-    }
-    endTurn();
+    await raisedCard(h);
+    await h.turnStopped();
     const answer = await pending;
     expect(answer.status).toBe(408);
     expect(signed).toEqual([]);
-    expect(answer.body).toContain("The turn ended before the owner answered");
+    expect(answer.body).toContain("The turn ended before anyone answered about paying $0.10 to api.example.com, so nothing was spent.");
     expect(ledger.rows.at(-1)).toMatchObject({ outcome: "unanswered" });
 });
 
-it("waits for the owner however long it takes: an approval long past ten minutes still pays", async () => {
-    jest.useFakeTimers();
-    const { deps, frames, signed } = fake();
-    const pending = gatedPaidFetch(deps, asked());
-    try {
-        for (let tick = 0; tick < 50 && frames.length === 0; tick += 1) {
-            await Promise.resolve();
-            jest.advanceTimersByTime(1);
-        }
-        jest.advanceTimersByTime(3 * 60 * 60_000);
-    } finally {
-        jest.useRealTimers();
-    }
-    await answerCard(frames, true);
-    expect((await pending).status).toBe(200);
-    expect(signed).toHaveLength(1);
-});
-
-it("keeps the offer up when the CLI stops waiting; a late yes wakes the conversation and the same request pays once with no second card", async () => {
-    const { deps, frames, signed, held, woken, endTurn } = fake();
-    const gone = new AbortController();
-    const first = gatedPaidFetch(deps, asked({ signal: gone.signal }));
-    while (frames.length === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1));
-    }
-    gone.abort();
-    const waiting = await first;
-    expect(waiting.status).toBe(409);
-    expect(waiting.body).toContain("Still waiting for the owner");
-
-    const closing = held.hold("conv-1", undefined);
-    await answerCard(frames, true);
-    await closing;
-    endTurn();
-    expect(woken).toHaveLength(1);
-    expect(woken[0]).toContain("The owner allowed paying $0.10 to api.example.com after your turn ended.");
-
-    expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
-    expect(signed).toHaveLength(1);
-    expect(frames.filter((frame) => frame.kind === "payment_offer")).toHaveLength(1);
-    // Used once: the next request asks afresh.
-    const again = gatedPaidFetch(deps, asked());
-    while (frames.filter((frame) => frame.kind === "payment_offer").length < 2) {
-        await new Promise((resolve) => setTimeout(resolve, 1));
-    }
-    const second = frames.findLast((frame) => frame.kind === "payment_offer");
-    if (second?.kind !== "payment_offer") {
-        throw new Error("no second offer");
-    }
-    cards.resolve({ kind: "payment_offer", requestId: second.requestId, approve: false });
-    expect((await again).status).toBe(403);
+describe("the offer card", () => {
+    const h = askHarness();
+    beforeEach(() => h.reset());
+    personGateCases({
+        harness: h,
+        call: (signal) => gatedPaidFetch(fake({ ...h.deps }).deps, asked(opt("signal", signal))),
+        ran: (answer) => answer.status === 200,
+        said: (answer) => answer.body,
+        standing: "none",
+        addressedTo: OWNER,
+        forbidden: () => gatedPaidFetch(fake({ ...h.deps, guardrails: guardrailsAt({ useCases: { payments: "never" } }) }).deps, asked()),
+    });
 });
 
 it("refuses a price over the per-payment ceiling without even raising a card", async () => {
-    const { deps, frames, signed } = fake({}, { challenge: challengeFor("2500000") });
+    const { deps, h, signed } = fake({}, { challenge: challengeFor("2500000") });
     const answer = await gatedPaidFetch(deps, asked());
     expect(answer.status).toBe(403);
     expect(answer.body).toContain("per-payment ceiling");
-    expect(frames).toEqual([]);
+    expect(h.frames).toEqual([]);
     expect(signed).toEqual([]);
 });
 
@@ -405,11 +318,11 @@ it("refuses when the day's cap is already committed, counting in-flight payments
         // A pending row holds against the cap conservatively: its fate is still unknown.
         { id: "flight", at: Date.now(), url: "https://y", host: "y", payTo: PAY_TO, network: "eip155:8453", amountUsd: "0.45", outcome: "pending" },
     ]);
-    const { deps, signed, frames } = fake({ ledger });
+    const { deps, signed, h } = fake({ ledger });
     const answer = await gatedPaidFetch(deps, asked());
     expect(answer.status).toBe(403);
     expect(answer.body).toContain("daily cap");
-    expect(frames).toEqual([]);
+    expect(h.frames).toEqual([]);
     expect(signed).toEqual([]);
 });
 
@@ -422,7 +335,7 @@ it("refuses when the ledger cannot be read, even where the guardrail pays unaske
             throw new Error("the wallet ledger could not be read (the file is not valid JSON), so today's spending is unknown");
         },
     };
-    const { deps, signed, frames } = fake({ ledger: unreadable, guardrails: allowUpTo("0.25") });
+    const { deps, signed, h } = fake({ ledger: unreadable, guardrails: allowUpTo("0.25") });
     const answer = await gatedPaidFetch(deps, asked());
     expect(answer.status).toBe(500);
     expect(JSON.parse(answer.body)).toEqual({
@@ -432,7 +345,7 @@ it("refuses when the ledger cannot be read, even where the guardrail pays unaske
                 "This payment cannot be checked against the daily cap, so nothing was spent: the wallet ledger could not be read (the file is not valid JSON), so today's spending is unknown.",
         },
     });
-    expect(frames).toEqual([]);
+    expect(h.frames).toEqual([]);
     expect(signed).toEqual([]);
     expect(ledger.rows).toEqual([]);
 });
@@ -450,25 +363,25 @@ it("honours the agent's own --max as a narrowing bound", async () => {
 // waits on. A queued payment raises no card: it answers at once that nothing was paid, and waits for the owner as a need.
 describe("the owner's guardrail for payments", () => {
     it("under Comfort a payment up to the cap goes through unasked: one equal to the cap is paid", async () => {
-        const { deps, frames, signed, ledger } = fake({ guardrails: allowUpTo("0.10") });
+        const { deps, h, signed, ledger } = fake({ guardrails: allowUpTo("0.10") });
         const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(200);
         expect(signed).toHaveLength(1);
-        expect(frames).toEqual([]);
+        expect(h.frames).toEqual([]);
         expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", auto: true });
     });
 
     it("one a millionth of a dollar above the cap is queued: no card, a need only the owner answers, and their yes lets the same request pay once", async () => {
-        const { deps, frames, signed, ledger } = fake({ guardrails: allowUpTo("0.099999") });
+        const { deps, h, signed, ledger } = fake({ guardrails: allowUpTo("0.099999") });
         const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(409);
         expect(JSON.parse(answer.body)).toMatchObject({ error: { type: "queued_for_owner" } });
         expect(answer.body).toContain("Queued for the owner: $0.10 is above the owner's cap for payments made unasked");
         expect(signed).toEqual([]);
-        expect(frames).toEqual([]);
-        const [need] = await queued.all();
+        expect(h.raised()).toEqual([]);
+        const [need] = await h.all();
         expect(need).toMatchObject({
-            conversationId: "conv-1",
+            conversationId: ASKED_IN,
             title: "Pay $0.10 to api.example.com?",
             why: "the free tier has no intraday data",
             subject: {
@@ -480,74 +393,75 @@ describe("the owner's guardrail for payments", () => {
             },
         });
         // Another member with Full access cannot spend the owner's money; the owner can.
-        await expect(queued.approve(need?.id ?? "", { email: "eve@corp.com", maintainer: true })).rejects.toThrow("Only the owner (owner@corp.com)");
-        await queued.approve(need?.id ?? "");
-        expect(queued.woken[0]?.prompt).toContain("The owner allowed paying $0.10 to api.example.com");
+        await expect(h.approve(need?.id ?? "", { email: "eve@corp.com", maintainer: true })).rejects.toThrow("Only the owner (owner@corp.com)");
+        await h.approve(need?.id ?? "");
+        expect(h.woken[0]?.prompt).toContain("The owner allowed paying $0.10 to api.example.com");
         const paid = await gatedPaidFetch(deps, asked());
         expect(paid.status).toBe(200);
         expect(signed).toHaveLength(1);
-        expect(frames).toEqual([]);
+        expect(h.raised()).toEqual([]);
         expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", auto: false });
     });
 
     describe("a payment queued above the cap", () => {
         const queuing = fake({ guardrails: allowUpTo("0.05") });
+        beforeEach(() => queuing.h.reset());
         queuedGateCases({
             gate: "payment",
-            harness: queued,
-            conversationId: "conv-1",
-            heldCards: queuing.held,
+            harness: queuing.h,
             call: () => gatedPaidFetch(queuing.deps, asked()),
             ran: (answer) => answer.status === 200,
             said: (answer) => answer.body,
             standingRuns: false,
+            loosened: () => gatedPaidFetch({ ...queuing.deps, guardrails: allowUpTo("0.50") }, asked()),
+            forbidden: () => gatedPaidFetch({ ...queuing.deps, guardrails: guardrailsAt({ useCases: { payments: "never" } }) }, asked()),
         });
     });
 
     it("under Secure a payment under the cap waits on the owner's card, and is paid only after the click", async () => {
-        const { deps, frames, signed } = fake({ guardrails: guardrailsAt({ posture: "secure", paymentCapUsd: "10" }) });
+        const { deps, h, signed } = fake({ guardrails: guardrailsAt({ posture: "secure", paymentCapUsd: "10" }) });
         const pending = gatedPaidFetch(deps, asked());
-        await answerCard(frames, true);
+        await answerCard(h, true);
         expect((await pending).status).toBe(200);
-        expect(frames[0]).toMatchObject({ kind: "payment_offer", offer: { amountUsd: "0.10" } });
+        expect(h.frames[0]).toMatchObject({ kind: "payment_offer", offer: { amountUsd: "0.10" } });
         expect(signed).toHaveLength(1);
     });
 
     it("queue queues every payment, even one under the cap; never refuses it and records the refusal", async () => {
         const queuing = fake({ guardrails: guardrailsAt({ useCases: { payments: "queue" } }) });
-        const answer = await gatedPaidFetch(queuing.deps, asked({ conversationId: "conv-queue" }));
+        const answer = await gatedPaidFetch(queuing.deps, asked());
         expect(answer.status).toBe(409);
         expect(answer.body).toContain("the owner's guardrails hold payments for them as set for the whole use case");
         expect(queuing.signed).toEqual([]);
-        expect(await queued.all()).toEqual([expect.objectContaining({ conversationId: "conv-queue", subject: expect.objectContaining({ source: "useCase" }) })]);
+        expect(await queuing.h.all()).toEqual([expect.objectContaining({ conversationId: ASKED_IN, subject: expect.objectContaining({ source: "useCase" }) })]);
 
         const refusing = fake({ guardrails: guardrailsAt({ useCases: { payments: "never" } }) });
         const refused = await gatedPaidFetch(refusing.deps, asked());
         expect(refused.status).toBe(403);
         expect(JSON.parse(refused.body)).toMatchObject({ error: { type: "refused_by_guardrails" } });
-        expect(refusing.frames).toEqual([]);
+        expect(refusing.h.frames).toEqual([]);
         expect(refusing.signed).toEqual([]);
         expect(refusing.ledger.rows.at(-1)).toMatchObject({ outcome: "refused" });
     });
 
     it("a wallet card stored with the auto-approve band it once had still parses, and under ask a payment inside it waits on the card", async () => {
         const stored = WalletConfigSchema.parse({ ...wallet(), autoApproveUnderUsd: "1.00" });
-        const { deps, frames, signed } = fake({ wallet: async () => stored });
+        const { deps, h, signed } = fake({ wallet: async () => stored });
         const pending = gatedPaidFetch(deps, asked());
-        await answerCard(frames, true);
+        await answerCard(h, true);
         expect((await pending).status).toBe(200);
-        expect(frames[0]).toMatchObject({ kind: "payment_offer" });
+        expect(h.frames[0]).toMatchObject({ kind: "payment_offer" });
         expect(signed).toHaveLength(1);
     });
 
     it("on a turn that has read outside content, Comfort asks first and waits, as the band it replaced did", async () => {
         // The guardrail covers the agent's own judgment; content read from outside replaces that judgment.
-        const { deps, frames, signed } = fake({ guardrails: allowUpTo("0.25"), tainted: () => true });
+        const { deps, h, signed } = fake({ guardrails: allowUpTo("0.25"), tainted: () => true });
         const pending = gatedPaidFetch(deps, asked());
-        await answerCard(frames, true);
+        await answerCard(h, true);
         expect((await pending).status).toBe(200);
         expect(signed).toHaveLength(1);
-        expect(frames[0]).toMatchObject({ kind: "payment_offer" });
+        expect(h.frames[0]).toMatchObject({ kind: "payment_offer" });
     });
 
     // Every turn presents the same agent token: one that dropped its stamp, or a process its finished turn left behind,
@@ -555,35 +469,35 @@ describe("the owner's guardrail for payments", () => {
     it("asks first on a payment no live turn vouches for", async () => {
         const unnamed = fake({ guardrails: allowUpTo("0.25") });
         const pending = gatedPaidFetch(unnamed.deps, asked({ conversationId: undefined }));
-        await answerCard(unnamed.frames, true);
+        await answerCard(unnamed.h, true);
         expect((await pending).status).toBe(200);
-        expect(unnamed.frames[0]).toMatchObject({ kind: "payment_offer" });
+        expect(unnamed.h.frames[0]).toMatchObject({ kind: "payment_offer" });
         expect(unnamed.signed).toHaveLength(1);
         // A conversation with no live turn has nowhere to ask, so nothing is spent at all.
         const ended = fake({ guardrails: allowUpTo("0.25"), liveRun: () => undefined });
-        const answer = await gatedPaidFetch(ended.deps, asked({ conversationId: "conv-1" }));
+        const answer = await gatedPaidFetch(ended.deps, asked());
         expect(answer.status).toBe(409);
-        expect(answer.body).toContain("needs a live conversation");
+        expect(JSON.parse(answer.body)).toMatchObject({ error: { type: "no_conversation" } });
         expect(ended.signed).toEqual([]);
     });
 
     it("queues a payment under the cap when the host is not on the allow list", async () => {
-        const { deps, frames, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow: "trusted.example" }) });
-        const answer = await gatedPaidFetch(deps, asked({ conversationId: "conv-allow-list" }));
+        const { deps, h, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow: "trusted.example" }) });
+        const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(409);
         expect(answer.body).toContain("the host is not on the wallet's allow list");
         expect(signed).toEqual([]);
-        expect(frames).toEqual([]);
-        expect(await queued.all()).toEqual([expect.objectContaining({ subject: expect.objectContaining({ source: "allow-list" }) })]);
+        expect(h.raised()).toEqual([]);
+        expect(await h.all()).toEqual([expect.objectContaining({ subject: expect.objectContaining({ source: "allow-list" }) })]);
     });
 });
 
 it("refuses a denied host outright, whatever the price", async () => {
-    const { deps, signed, frames } = fake({ guardrails: allowUpTo("1.00"), wallet: async () => wallet({ deny: "example.com" }) });
+    const { deps, signed, h } = fake({ guardrails: allowUpTo("1.00"), wallet: async () => wallet({ deny: "example.com" }) });
     const answer = await gatedPaidFetch(deps, asked());
     expect(answer.status).toBe(403);
     expect(answer.body).toContain("deny list");
-    expect(frames).toEqual([]);
+    expect(h.frames).toEqual([]);
     expect(signed).toEqual([]);
 });
 
@@ -591,9 +505,9 @@ it("refuses a denied host outright, whatever the price", async () => {
 // the URL's host slipped the list and, where payments went through unasked with no allow list, paid with no card at all.
 describe("deny and allow lists read hosts the way secret host lists do", () => {
     const denied = async (deny: string, url: string) => {
-        const { deps, signed, frames } = fake({ guardrails: allowUpTo("1.00"), wallet: async () => wallet({ deny }) });
+        const { deps, signed, h } = fake({ guardrails: allowUpTo("1.00"), wallet: async () => wallet({ deny }) });
         const answer = await gatedPaidFetch(deps, asked({ url }));
-        return { answer, signed, frames };
+        return { answer, signed, h };
     };
 
     it.each([
@@ -605,11 +519,11 @@ describe("deny and allow lists read hosts the way secret host lists do", () => {
         ["Evil.com.", "https://evil.com/x"],
         ["evil.com:443", "https://evil.com/x"],
     ])("a deny entry %s refuses %s", async (deny, url) => {
-        const { answer, signed, frames } = await denied(deny, url);
+        const { answer, signed, h } = await denied(deny, url);
         expect(answer.status).toBe(403);
         expect(answer.body).toContain("deny list");
         expect(signed).toEqual([]);
-        expect(frames).toEqual([]);
+        expect(h.frames).toEqual([]);
     });
 
     it("a wildcard covers only the hosts under it, and a domain never a lookalike", async () => {
@@ -621,10 +535,10 @@ describe("deny and allow lists read hosts the way secret host lists do", () => {
 
     it("a host no list can name is never paid unasked, and is refused while a deny list stands", async () => {
         const banded = fake({ guardrails: allowUpTo("1.00") });
-        const held = await gatedPaidFetch(banded.deps, asked({ url: "https://[::1]/x", conversationId: "conv-ipv6" }));
+        const held = await gatedPaidFetch(banded.deps, asked({ url: "https://[::1]/x" }));
         expect(held.status).toBe(409);
         expect(held.body).toContain("Queued for the owner");
-        expect(await queued.all()).toHaveLength(1);
+        expect(await banded.h.all()).toHaveLength(1);
         expect(banded.signed).toEqual([]);
 
         const { answer, signed } = await denied("other.example", "https://[::1]/x");
@@ -635,19 +549,19 @@ describe("deny and allow lists read hosts the way secret host lists do", () => {
 
     it("an allow entry pasted as a URL or with a trailing dot still lets the guardrail pay unasked", async () => {
         for (const allow of ["https://api.example.com/v1", "example.com.", "*.example.com"]) {
-            const { deps, frames, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow }) });
+            const { deps, h, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow }) });
             expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
-            expect(frames).toEqual([]);
+            expect(h.raised()).toEqual([]);
             expect(signed).toHaveLength(1);
         }
     });
 
     it("an allow list of nothing readable still queues every payment", async () => {
-        const { deps, frames, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow: "not a host!" }) });
-        const answer = await gatedPaidFetch(deps, asked({ conversationId: "conv-unreadable-list" }));
+        const { deps, h, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow: "not a host!" }) });
+        const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(409);
-        expect(frames).toEqual([]);
-        expect(await queued.all()).toHaveLength(1);
+        expect(h.raised()).toEqual([]);
+        expect(await h.all()).toHaveLength(1);
         expect(signed).toEqual([]);
     });
 });
@@ -664,7 +578,7 @@ it("refuses a rail the wallet does not hold, naming what the endpoint accepts", 
 });
 
 it("passes a free endpoint straight through without a card or a signature", async () => {
-    const { deps, frames, signed } = fake({
+    const { deps, h, signed } = fake({
         fetchFn: (async () =>
             new Response(`{"free":true}`, { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch,
     });
@@ -672,16 +586,16 @@ it("passes a free endpoint straight through without a card or a signature", asyn
     expect(answer.status).toBe(200);
     expect(answer.body).toBe(`{"free":true}`);
     expect(answer.paidUsd).toBeUndefined();
-    expect(frames).toEqual([]);
+    expect(h.frames).toEqual([]);
     expect(signed).toEqual([]);
 });
 
 // (2026-12-21) This said "nothing was spent". Whoever holds the signed authorization can settle it and still answer an
 // error, so after the signature leaves only the platform or the chain can say nothing moved (wallet-reconcile.ts).
 it("a paid retry the endpoint refuses leaves the payment uncertain: it may have gone through, and it counts until reconciled", async () => {
-    const { deps, frames, ledger, audited } = fake({}, { retryStatus: 402, settlement: { success: false, errorReason: "insufficient_funds" } });
+    const { deps, h, ledger, audited } = fake({}, { retryStatus: 402, settlement: { success: false, errorReason: "insufficient_funds" } });
     const pending = gatedPaidFetch(deps, asked());
-    await answerCard(frames, true);
+    await answerCard(h, true);
     const answer = await pending;
     expect(answer.status).toBe(502);
     const said = JSON.parse(answer.body) as { error: { type: string; message: string } };
@@ -690,17 +604,17 @@ it("a paid retry the endpoint refuses leaves the payment uncertain: it may have 
     expect(said.error.message).toContain("Do not pay again for this request");
     expect(said.error.message).toContain("`wallet history` shows that outcome within minutes");
     expect(said.error.message).not.toContain("nothing was spent");
-    expect(ledger.rows.at(-1)).toMatchObject({ outcome: "uncertain", nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/), from: ADDRESS, conversationId: "conv-1" });
-    expect(frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "uncertain" });
+    expect(ledger.rows.at(-1)).toMatchObject({ outcome: "uncertain", nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/), from: ADDRESS, conversationId: ASKED_IN });
+    expect(h.frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "uncertain" });
     expect(audited.map((event) => event.action)).toEqual(["wallet.payment.signed", "wallet.payment.uncertain"]);
 });
 
 it("refuses when the platform declines to sign, without retrying the endpoint", async () => {
-    const { deps, frames, paidHeaders, ledger } = fake({
+    const { deps, h, paidHeaders, ledger } = fake({
         sign: async () => ({ status: 403, contentType: "application/json", body: `{"error":"over the daily cap"}` }),
     });
     const pending = gatedPaidFetch(deps, asked());
-    await answerCard(frames, true);
+    await answerCard(h, true);
     const answer = await pending;
     expect(answer.status).toBe(403);
     expect(answer.body).toContain("declined to sign");
@@ -710,7 +624,7 @@ it("refuses when the platform declines to sign, without retrying the endpoint", 
 
 it("refuses the payment when the ledger cannot be written: no spend without a record", async () => {
     const ledger = memoryLedger();
-    const { deps, frames, signed } = fake({
+    const { deps, h, signed } = fake({
         ledger: {
             ...ledger,
             open: async () => {
@@ -719,7 +633,7 @@ it("refuses the payment when the ledger cannot be written: no spend without a re
         },
     });
     const pending = gatedPaidFetch(deps, asked());
-    await answerCard(frames, true);
+    await answerCard(h, true);
     const answer = await pending;
     expect(answer.status).toBe(500);
     expect(signed).toEqual([]);
@@ -731,7 +645,7 @@ it("refuses without a wallet, and without a live conversation to ask in", async 
     const { deps: noRun, signed } = fake({ liveRun: () => undefined });
     const answer = await gatedPaidFetch(noRun, asked());
     expect(answer.status).toBe(409);
-    expect(answer.body).toContain("live conversation");
+    expect(answer.body).toContain("There is nowhere to ask the owner about paying $0.10 to api.example.com from here, so nothing was spent.");
     expect(signed).toEqual([]);
 });
 
@@ -746,13 +660,13 @@ it("refuses a plain-http URL: a challenge over http could be anyone's", async ()
 describe("the platform's signer", () => {
     it("bounds what is paid unasked by its own ceiling: a payment above it is queued for the owner, whatever the guardrail's cap", async () => {
         const signer = signerOf(signerStatus({ unaskedMaxUsd: "0.05" }));
-        const { deps, signed, frames } = fake({ guardrails: allowUpTo("10"), signer, wallet: async () => wallet({ unaskedMaxUsd: "5.00" }) });
-        const answer = await gatedPaidFetch(deps, asked({ conversationId: "conv-signer-cap" }));
+        const { deps, signed, h } = fake({ guardrails: allowUpTo("10"), signer, wallet: async () => wallet({ unaskedMaxUsd: "5.00" }) });
+        const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(409);
         expect(answer.body).toContain("$0.10 is above what the wallet's signer pays without the owner's approval ($0.05)");
         expect(signed).toEqual([]);
-        expect(frames).toEqual([]);
-        expect(await queued.all()).toEqual([expect.objectContaining({ subject: expect.objectContaining({ source: "cap", call: expect.objectContaining({ host: "api.example.com" }) }) })]);
+        expect(h.raised()).toEqual([]);
+        expect(await h.all()).toEqual([expect.objectContaining({ subject: expect.objectContaining({ source: "cap", call: expect.objectContaining({ host: "api.example.com" }) }) })]);
     });
 
     it("a payment within its ceiling and the guardrail's cap goes through unasked, carrying the conversation it is for", async () => {
@@ -768,9 +682,9 @@ describe("the platform's signer", () => {
         });
         const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(200);
-        expect(signed).toEqual([expect.objectContaining({ conversationId: "conv-1", host: "api.example.com", amountUsd: "0.10" })]);
+        expect(signed).toEqual([expect.objectContaining({ conversationId: ASKED_IN, host: "api.example.com", amountUsd: "0.10" })]);
         expect(signed[0]).not.toHaveProperty("approvalId");
-        expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", paymentId: "pay_1", conversationId: "conv-1" });
+        expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", paymentId: "pay_1", conversationId: ASKED_IN });
         // What the signer is told of the outcome: settled (the fake endpoint's "0xdeadbeef" is no transaction hash, so none).
         expect(signer.reported).toEqual([{ paymentId: "pay_1", seen: "settled" }]);
     });
@@ -784,7 +698,7 @@ describe("the platform's signer", () => {
         expect(denying.ledger.rows.at(-1)).toMatchObject({ outcome: "refused" });
 
         const allowing = fake({ guardrails: allowUpTo("1.00"), signer: signerOf(signerStatus({ allowHosts: ["trusted.example"] })) });
-        const held = await gatedPaidFetch(allowing.deps, asked({ conversationId: "conv-signer-allow" }));
+        const held = await gatedPaidFetch(allowing.deps, asked());
         expect(held.status).toBe(409);
         expect(held.body).toContain("the host is not on the wallet's allow list on the platform");
         expect(allowing.signed).toEqual([]);
@@ -794,55 +708,54 @@ describe("the platform's signer", () => {
         const ceiling = fake({ signer: signerOf(signerStatus({ perPaymentMaxUsd: "0.05" })) });
         const over = await gatedPaidFetch(ceiling.deps, asked());
         expect(JSON.parse(over.body)).toMatchObject({ error: { type: "over_payment_cap", message: expect.stringContaining("ceiling of $0.05") } });
-        expect(ceiling.frames).toEqual([]);
+        expect(ceiling.h.frames).toEqual([]);
 
         const spent = fake({ signer: signerOf(signerStatus({ spentTodayUsd: "4.95" })) });
         const full = await gatedPaidFetch(spent.deps, asked());
         expect(JSON.parse(full.body)).toMatchObject({ error: { type: "over_daily_cap", message: expect.stringContaining("$4.95 of the wallet's $5.00 daily cap") } });
-        expect(spent.frames).toEqual([]);
+        expect(spent.h.frames).toEqual([]);
     });
 
     it("a platform from before the route decides by the sandbox's policy, as before", async () => {
-        const { deps, signed, frames } = fake({ guardrails: allowUpTo("0.25"), signer: signerOf({ kind: "old" }) });
+        const { deps, signed, h } = fake({ guardrails: allowUpTo("0.25"), signer: signerOf({ kind: "old" }) });
         expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
-        expect(frames).toEqual([]);
+        expect(h.frames).toEqual([]);
         expect(signed).toHaveLength(1);
     });
 
     it("the card's yes carries the owner's approval to the signer", async () => {
-        const { deps, frames, signed } = fake({ signer: signerOf(signerStatus()) });
+        const { deps, h, signed } = fake({ signer: signerOf(signerStatus()) });
         const pending = gatedPaidFetch(deps, asked());
-        await answerCard(frames, true, "appr_card");
+        await answerCard(h, true, "appr_card");
         expect((await pending).status).toBe(200);
-        expect(signed).toEqual([expect.objectContaining({ approvalId: "appr_card", conversationId: "conv-1" })]);
+        expect(signed).toEqual([expect.objectContaining({ approvalId: "appr_card", conversationId: ASKED_IN })]);
     });
 
     it("the queued need's yes carries the owner's approval to the signer, given as approve or as release", async () => {
-        const { deps, signed } = fake({ guardrails: allowUpTo("0.05"), signer: signerOf(signerStatus()) });
-        expect((await gatedPaidFetch(deps, asked({ conversationId: "conv-need-yes" }))).status).toBe(409);
-        const [need] = await queued.all();
-        await queued.approve(need?.id ?? "", undefined, "appr_need");
-        expect((await queued.all())[0]).toMatchObject({ status: "met", subject: { approvalId: "appr_need" } });
-        expect((await gatedPaidFetch(deps, asked({ conversationId: "conv-need-yes" }))).status).toBe(200);
+        const { deps, h, signed } = fake({ guardrails: allowUpTo("0.05"), signer: signerOf(signerStatus()) });
+        expect((await gatedPaidFetch(deps, asked())).status).toBe(409);
+        const [need] = await h.all();
+        await h.approve(need?.id ?? "", undefined, "appr_need");
+        expect((await h.all())[0]).toMatchObject({ status: "met", subject: { approvalId: "appr_need" } });
+        expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
         expect(signed).toEqual([expect.objectContaining({ approvalId: "appr_need" })]);
 
-        queued.reset();
         const released = fake({ guardrails: allowUpTo("0.05"), signer: signerOf(signerStatus()) });
-        expect((await gatedPaidFetch(released.deps, asked({ conversationId: "conv-need-release" }))).status).toBe(409);
-        const [waiting] = await queued.all();
-        await queued.needs().answer(waiting?.id ?? "", { kind: "release", approvalId: "appr_release" }, { email: "owner@corp.com", maintainer: true });
-        expect((await gatedPaidFetch(released.deps, asked({ conversationId: "conv-need-release" }))).status).toBe(200);
+        expect((await gatedPaidFetch(released.deps, asked())).status).toBe(409);
+        const [waiting] = await released.h.all();
+        await released.h.needs().answer(waiting?.id ?? "", { kind: "release", approvalId: "appr_release" }, { email: "owner@corp.com", maintainer: true });
+        expect((await gatedPaidFetch(released.deps, asked())).status).toBe(200);
         expect(released.signed).toEqual([expect.objectContaining({ approvalId: "appr_release" })]);
     });
 
     it("an approved card the signer still wants an approval for is refused with its sentence, and nothing was spent", async () => {
         const signer = signerOf(signerStatus());
-        const { deps, frames, paidHeaders, ledger, audited } = fake({
+        const { deps, h, paidHeaders, ledger, audited } = fake({
             signer,
             sign: async () => ({ status: 428, contentType: "application/json", body: JSON.stringify({ error: "approval_required: $0.10 to api.example.com needs the owner's approval on the platform" }) }),
         });
         const pending = gatedPaidFetch(deps, asked());
-        await answerCard(frames, true);
+        await answerCard(h, true);
         const answer = await pending;
         expect(answer.status).toBe(403);
         expect(JSON.parse(answer.body)).toMatchObject({
@@ -860,7 +773,7 @@ describe("the platform's signer", () => {
     it("a payment it would not sign unasked after all (its policy moved) is held for the owner, and their yes pays it with their approval", async () => {
         const signer = signerOf(signerStatus({ unaskedMaxUsd: "1.00" }));
         const signs: unknown[] = [];
-        const { deps, frames, ledger } = fake({
+        const { deps, h, ledger } = fake({
             guardrails: allowUpTo("1.00"),
             signer,
             sign: async (request) => {
@@ -870,18 +783,18 @@ describe("the platform's signer", () => {
                     : SIGNED_WITH_ID;
             },
         });
-        const answer = await gatedPaidFetch(deps, asked({ conversationId: "conv-drift" }));
+        const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(409);
         expect(JSON.parse(answer.body)).toMatchObject({ error: { type: "queued_for_owner" } });
         expect(answer.body).toContain("the wallet's signer asks the owner to approve this payment");
         expect(signer.invalidated).toBe(1);
-        expect(frames).toEqual([]);
+        expect(h.raised()).toEqual([]);
         expect(ledger.rows.at(-1)).toMatchObject({ outcome: "refused" });
-        const [need] = await queued.all();
-        await queued.approve(need?.id ?? "", undefined, "appr_drift");
+        const [need] = await h.all();
+        await h.approve(need?.id ?? "", undefined, "appr_drift");
         // The cached view no longer pays it unasked either way: the need's yes stands for the same request.
         signer.view = signerStatus({ unaskedMaxUsd: "0.05" });
-        expect((await gatedPaidFetch(deps, asked({ conversationId: "conv-drift" }))).status).toBe(200);
+        expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
         expect(signs.at(-1)).toMatchObject({ approvalId: "appr_drift" });
     });
 });
@@ -890,12 +803,12 @@ describe("after the signature left", () => {
     it("a retry that dies is uncertain, never 'nothing spent': the row keeps what reconciling needs and the signer hears it unknown", async () => {
         const signer = signerOf(signerStatus());
         let kicked = 0;
-        const { deps, frames, ledger, audited } = fake(
+        const { deps, h, ledger, audited } = fake(
             { signer, sign: async () => SIGNED_WITH_ID, reconcile: () => void (kicked += 1) },
             { retryThrows: true },
         );
         const pending = gatedPaidFetch(deps, asked());
-        await answerCard(frames, true);
+        await answerCard(h, true);
         const answer = await pending;
         expect(answer.status).toBe(502);
         const said = JSON.parse(answer.body) as { error: { type: string; message: string } };
@@ -907,11 +820,11 @@ describe("after the signature left", () => {
             from: ADDRESS,
             nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/),
             validBefore: expect.stringMatching(/^\d+$/),
-            conversationId: "conv-1",
+            conversationId: ASKED_IN,
         });
         expect(signer.reported).toEqual([{ paymentId: "pay_1", seen: "unknown" }]);
         expect(kicked).toBe(1);
-        expect(frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "uncertain" });
+        expect(h.frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "uncertain" });
         expect(audited.map((event) => event.action)).toEqual(["wallet.payment.signed", "wallet.payment.uncertain"]);
         expect(audited[1]).toMatchObject({ outcome: "failed", details: { paymentId: "pay_1", amountUsd: "0.10" } });
     });
@@ -931,13 +844,13 @@ describe("after the signature left", () => {
         expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
         expect(audited).toEqual([
             {
-                actor: { kind: "agent", conversationId: "conv-1" },
+                actor: { kind: "agent", conversationId: ASKED_IN },
                 action: "wallet.payment.signed",
                 target: "api.example.com",
                 details: { network: "eip155:8453", amountUsd: "0.10", payTo: PAY_TO, paymentId: "pay_1", approval: "unasked" },
             },
             {
-                actor: { kind: "agent", conversationId: "conv-1" },
+                actor: { kind: "agent", conversationId: ASKED_IN },
                 action: "wallet.payment.paid",
                 target: "api.example.com",
                 details: { network: "eip155:8453", amountUsd: "0.10", payTo: PAY_TO, paymentId: "pay_1", transaction: "0xdeadbeef" },
@@ -950,7 +863,7 @@ describe("after the signature left", () => {
 // conversation whose people may not spend it is refused before anything is fetched.
 it("refuses a conversation whose reach withholds the wallet, before the endpoint is even asked", async () => {
     const asks: (string | undefined)[] = [];
-    const { deps, paidHeaders, signed, frames, audited } = fake({
+    const { deps, paidHeaders, signed, h, audited } = fake({
         guardrails: allowUpTo("1.00"),
         withheld: async (conversationId) => {
             asks.push(conversationId);
@@ -962,10 +875,10 @@ it("refuses a conversation whose reach withholds the wallet, before the endpoint
     expect(JSON.parse(answer.body)).toEqual({
         error: { type: "out_of_reach", message: '"wallet" is not available in this conversation: rin@example.com was not given it. Nothing was spent.' },
     });
-    expect(asks).toEqual(["conv-1"]);
+    expect(asks).toEqual([ASKED_IN]);
     expect(paidHeaders).toEqual([]);
     expect(signed).toEqual([]);
-    expect(frames).toEqual([]);
+    expect(h.frames).toEqual([]);
     expect(audited).toEqual([expect.objectContaining({ action: "wallet.payment.refused", outcome: "refused", details: { network: "eip155:8453", reason: "out_of_reach" } })]);
 });
 
@@ -984,7 +897,7 @@ describe("the per-conversation cap", () => {
     });
 
     it("refuses once this conversation's paid, pending and uncertain payments today would pass it; other conversations' do not count", async () => {
-        const ledger = memoryLedger([rowsFor("conv-1", "0.20", "paid"), rowsFor("conv-1", "0.10", "pending"), rowsFor("conv-1", "0.15", "uncertain"), rowsFor("conv-1", "1.00", "failed")]);
+        const ledger = memoryLedger([rowsFor(ASKED_IN, "0.20", "paid"), rowsFor(ASKED_IN, "0.10", "pending"), rowsFor(ASKED_IN, "0.15", "uncertain"), rowsFor(ASKED_IN, "1.00", "failed")]);
         const { deps, signed } = fake({ ledger, guardrails: guardrailsAt({ paymentCapUsd: "1.00", paymentConversationCapUsd: "0.50" }) });
         const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(403);
@@ -992,7 +905,7 @@ describe("the per-conversation cap", () => {
             error: { type: "over_conversation_cap", message: expect.stringContaining("already spent or has in flight $0.45 of the $0.50 one conversation may spend in a day") },
         });
         expect(signed).toEqual([]);
-        expect(ledger.rows.at(-1)).toMatchObject({ outcome: "refused", conversationId: "conv-1" });
+        expect(ledger.rows.at(-1)).toMatchObject({ outcome: "refused", conversationId: ASKED_IN });
 
         const other = memoryLedger([rowsFor("conv-2", "0.45", "paid")]);
         const elsewhere = fake({ ledger: other, guardrails: guardrailsAt({ paymentCapUsd: "1.00", paymentConversationCapUsd: "0.50" }) });
@@ -1074,7 +987,7 @@ describe("on Solana (2026-12-21)", () => {
         // The EVM signer is never asked, the Solana one once, with what the owner's approval binds to.
         expect(signed).toEqual([]);
         expect(signing.requests).toEqual([
-            { network: DEVNET.network, transaction: expect.any(String), payTo: MERCHANT, amountUsd: "0.10", host: "api.example.com", conversationId: "conv-1" },
+            { network: DEVNET.network, transaction: expect.any(String), payTo: MERCHANT, amountUsd: "0.10", host: "api.example.com", conversationId: ASKED_IN },
         ]);
         // What reached the endpoint is the platform's transaction, under the requirement echoed verbatim.
         const sent = sentPayment(paidHeaders[1]);
@@ -1174,7 +1087,7 @@ describe("on Solana (2026-12-21)", () => {
             expect(answer.status).toBe(200);
             expect(answer.transaction).toBe(LANDED);
             expect(signing.requests).toEqual([
-                { network: DEVNET.network, transaction: expect.any(String), payTo: MERCHANT, amountUsd: "0.10", host: "api.example.com", conversationId: "conv-1" },
+                { network: DEVNET.network, transaction: expect.any(String), payTo: MERCHANT, amountUsd: "0.10", host: "api.example.com", conversationId: ASKED_IN },
             ]);
             const credential = credentialOf(endpoint.sent[1]?.authorization);
             expect(credential.challenge).toMatchObject({ id: `ch_${method}`, method, intent: "charge" });
@@ -1222,21 +1135,21 @@ describe("over MPP", () => {
 
     it("pays a `usdc` charge on Base after the click: the challenge-bound authorization the platform signs, in a Payment credential, receipted", async () => {
         const endpoint = mppEndpoint(() => usdcChallenge("ch_1"), { receipt: RECEIPT });
-        const { deps, frames, signed, ledger, audited } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW });
+        const { deps, h, signed, ledger, audited } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW });
         const pending = gatedPaidFetch(deps, asked());
-        await answerCard(frames, true);
+        await answerCard(h, true);
         const answer = await pending;
         expect(answer.status).toBe(200);
         expect(answer.paidUsd).toBe("0.10");
         expect(answer.transaction).toBe(HASH);
         // The card is the one an x402 price raises: the challenge's numbers, never the model's.
-        expect(frames[0]).toMatchObject({
+        expect(h.frames[0]).toMatchObject({
             kind: "payment_offer",
             offer: { amountUsd: "0.10", payTo: PAY_TO, network: "eip155:8453", asset: USDC_BASE, description: "Premium market data", host: "api.example.com" },
         });
         const authorization = { from: ADDRESS, to: PAY_TO, value: "100000", validAfter: String(NOW / 1000 - 60), validBefore: atS("2026-12-21T12:05:00Z"), nonce: nonceOf("ch_1") };
         expect(signed).toEqual([
-            { network: "eip155:8453", asset: USDC_BASE, domainName: "USD Coin", domainVersion: "2", authorization, amountUsd: "0.10", host: "api.example.com", conversationId: "conv-1" },
+            { network: "eip155:8453", asset: USDC_BASE, domainName: "USD Coin", domainVersion: "2", authorization, amountUsd: "0.10", host: "api.example.com", conversationId: ASKED_IN },
         ]);
         expect(endpoint.sent.map((carried) => carried.authorization === null)).toEqual([true, false]);
         expect(credentialOf(endpoint.sent[1]?.authorization)).toEqual({
@@ -1252,7 +1165,7 @@ describe("over MPP", () => {
             payload: { type: "authorization", ...authorization, signature: `0x${"ab".repeat(65)}` },
         });
         expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", transaction: HASH, nonce: nonceOf("ch_1"), validBefore: atS("2026-12-21T12:05:00Z") });
-        expect(frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "paid", transaction: HASH });
+        expect(h.frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "paid", transaction: HASH });
         expect(audited.map((event) => event.action)).toEqual(["wallet.payment.signed", "wallet.payment.paid"]);
         expect(audited[0]).toMatchObject({ details: { protocol: "mpp/usdc" } });
     });
@@ -1288,7 +1201,7 @@ describe("over MPP", () => {
     it("a credential the endpoint refused after it left is uncertain, with the endpoint's problem, never 'nothing spent'", async () => {
         const problem = JSON.stringify({ type: "https://paymentauth.org/problems/verification-failed", title: "Verification failed", detail: "authorization already used" });
         const endpoint = mppEndpoint(() => usdcChallenge("ch_1"), { status: 402, body: problem });
-        const { deps, frames, ledger } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW, guardrails: allowUpTo("1.00") });
+        const { deps, h, ledger } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW, guardrails: allowUpTo("1.00") });
         const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(502);
         const said = JSON.parse(answer.body) as { error: { type: string; message: string } };
@@ -1296,7 +1209,7 @@ describe("over MPP", () => {
         expect(said.error.message).toContain("may have gone through: the endpoint answered 402 to the paid retry (verification-failed: authorization already used)");
         expect(said.error.message).not.toContain("nothing was spent");
         expect(ledger.rows.at(-1)).toMatchObject({ outcome: "uncertain", nonce: nonceOf("ch_1"), from: ADDRESS });
-        expect(frames).toEqual([]);
+        expect(h.frames).toEqual([]);
     });
 
     it("a challenge that expired while the owner was asked is asked again, and the fresh one at the same price is paid", async () => {
@@ -1304,13 +1217,11 @@ describe("over MPP", () => {
         const endpoint = mppEndpoint((probe) => (probe === 1 ? usdcChallenge("ch_1", "2026-12-21T12:01:00Z") : usdcChallenge("ch_2", "2026-12-21T12:30:00Z")), {
             receipt: RECEIPT,
         });
-        const { deps, frames, signed } = fake({ fetchFn: endpoint.fetchFn, now: () => clock.ms });
+        const { deps, h, signed } = fake({ fetchFn: endpoint.fetchFn, now: () => clock.ms });
         const pending = gatedPaidFetch(deps, asked());
-        while (frames.length === 0) {
-            await new Promise((resolve) => setTimeout(resolve, 1));
-        }
+        await raisedCard(h);
         clock.ms = NOW + 10 * 60_000;
-        await answerCard(frames, true);
+        await answerCard(h, true);
         expect((await pending).status).toBe(200);
         expect(endpoint.probes()).toBe(2);
         expect(signed).toEqual([expect.objectContaining({ authorization: expect.objectContaining({ nonce: nonceOf("ch_2"), validBefore: String(clock.ms / 1000 + 300) }) })]);
@@ -1321,13 +1232,11 @@ describe("over MPP", () => {
         const clock = { ms: NOW };
         const dearer = usdcRequest({ amount: "200000" });
         const endpoint = mppEndpoint((probe) => (probe === 1 ? usdcChallenge("ch_1", "2026-12-21T12:01:00Z") : usdcChallenge("ch_2", "2026-12-21T12:30:00Z", "", dearer)));
-        const { deps, frames, signed, ledger } = fake({ fetchFn: endpoint.fetchFn, now: () => clock.ms });
+        const { deps, h, signed, ledger } = fake({ fetchFn: endpoint.fetchFn, now: () => clock.ms });
         const pending = gatedPaidFetch(deps, asked());
-        while (frames.length === 0) {
-            await new Promise((resolve) => setTimeout(resolve, 1));
-        }
+        await raisedCard(h);
         clock.ms = NOW + 10 * 60_000;
-        await answerCard(frames, true);
+        await answerCard(h, true);
         const answer = await pending;
         expect(answer.status).toBe(409);
         expect(answer.body).toContain("challenge_expired");
@@ -1335,13 +1244,13 @@ describe("over MPP", () => {
         expect(signed).toEqual([]);
         expect(endpoint.sent.every((carried) => carried.authorization === null)).toBe(true);
         expect(ledger.rows.at(-1)).toMatchObject({ outcome: "refused" });
-        expect(frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "failed" });
+        expect(h.frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "failed" });
     });
 
     it("refuses an endpoint whose every MPP method this wallet cannot pay, naming each, and signs nothing", async () => {
         const offers = [paymentChallenge("evm", "a", usdcRequest(), "2026-12-21T12:05:00Z"), paymentChallenge("stripe", "b", {}, "2026-12-21T12:05:00Z"), paymentChallenge("tempo", "c", {}, "2026-12-21T12:05:00Z")];
         const endpoint = mppEndpoint(() => offers.join(", "));
-        const { deps, signed, frames } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW });
+        const { deps, signed, h } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW });
         const answer = await gatedPaidFetch(deps, asked());
         expect(answer.status).toBe(502);
         expect(answer.body).toContain("unsupported_protocol");
@@ -1349,7 +1258,7 @@ describe("over MPP", () => {
             expect(answer.body).toContain(named);
         }
         expect(signed).toEqual([]);
-        expect(frames).toEqual([]);
+        expect(h.frames).toEqual([]);
     });
 
     it("names a `usdc` charge on another chain as a rail this wallet does not hold, and the methods it cannot pay beside it", async () => {

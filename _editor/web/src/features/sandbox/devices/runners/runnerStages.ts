@@ -1,4 +1,5 @@
-import { advance, parseStep, type Progress, type SetupStep, setupSteps, startProgress, tick } from "@intentic/sandbox-run/setup-progress";
+import { eventOf, type IcLine, sentenceOf } from "@intentic/sandbox-run/ic-events";
+import { advance, type Progress, type SetupStep, setupSteps, startProgress, tick } from "@intentic/sandbox-run/setup-progress";
 import { t } from "@intentic/ui/i18n";
 import { setupRunView } from "../../../../components/progress/phasedRunView";
 import type { ProgressStatus, ProgressStep } from "../../../../components/progress/stagedSteps";
@@ -8,9 +9,8 @@ import type { RunnerOp } from "./runnerFailure";
 // A RUNNER BEING ADDED, UPDATED OR REMOVED, READ OFF WHAT ITS MACHINE STREAMS, so the runners list draws its long runs
 // with the same card every other long run on a machine gets (<StagedProgress>) instead of a wall of docker output.
 // Nothing here is new reading: a runner is a sandbox container, so each op is read by the engine that already reads its
-// sandbox twin. Adding one is `ic runner up`, which announces the setup's own phases (`intentic: [pulling-image]` …, held
-// to sandbox-run's setup-progress.fixture.json), so sandbox-run's setup-progress folds it as it folds `ic sandbox
-// connect`. Updating one IS `ic sandbox update runner-<name>`, folded by deviceUpdateStages.ts. Removing one is a single
+// sandbox twin. Adding one is `ic runner up`, which announces the setup's own phases, so sandbox-run's setup-progress folds
+// it as it folds `ic sandbox connect`. Updating one IS `ic sandbox update runner-<name>`, folded by deviceUpdateStages.ts. Removing one is a single
 // step. Pure, and folded line by line into the run's own entry in the ledger: a reader back from another page finds each
 // step timed from when it really began, not from when the page came back.
 
@@ -61,9 +61,6 @@ const startRun = (plan: readonly SetupStep[], now: number): RunnerRun => ({
 export const startRunnerFlow = (op: RunnerOp, name: string, now: number): RunnerFlow =>
     op === `update` ? { op, name, run: startUpdateRun(`update`, now) } : { op, name, run: startRun(op === `create` ? UP_PLAN : REMOVE_PLAN, now) };
 
-// `ic` narrates under one prefix; a line indented under it continues the sentence above and says nothing new.
-const NARRATION = /^intentic: (?! )(?:\[[a-z-]+\] )?(.+)$/;
-
 const weightOf = (plan: readonly SetupStep[]): number => plan.reduce((sum, step) => sum + step.weight, 0);
 
 // The build announced: drawn after the download, where `ic` runs it, keeping the cursor on the step it is on. The work
@@ -85,23 +82,22 @@ const withBuild = (progress: Progress): Progress => {
     };
 };
 
-const foldRun = (run: RunnerRun, line: string, now: number): RunnerRun => {
-    const marked = parseStep(line);
-    const before = marked?.phase === BUILD.phase ? withBuild(run.progress) : run.progress;
-    const progress = advance(before, { kind: `line`, text: line }, now);
+const foldRun = (run: RunnerRun, line: IcLine, now: number): RunnerRun => {
+    const event = eventOf(line);
+    const before = event?.event === `step` && event.phase === BUILD.phase ? withBuild(run.progress) : run.progress;
+    const progress = advance(before, { kind: `line`, ...line }, now);
     const phase = progress.plan[progress.index]?.phase;
-    const said = NARRATION.exec(line)?.[1]?.trim();
     return {
         ...run,
         progress,
         stageAt: phase === undefined || run.stageAt[phase] !== undefined ? run.stageAt : { ...run.stageAt, [phase]: now },
         // A new step has said nothing yet but its own marker; an older step's sentence is not this one's.
-        said: said !== undefined && said !== `` ? said : progress.index === run.progress.index ? run.said : undefined,
+        said: sentenceOf(event) ?? (progress.index === run.progress.index ? run.said : undefined),
     };
 };
 
 /** One more line from the machine. */
-export const foldRunnerFlow = (flow: RunnerFlow, line: string, now: number): RunnerFlow =>
+export const foldRunnerFlow = (flow: RunnerFlow, line: IcLine, now: number): RunnerFlow =>
     flow.op === `update` ? { ...flow, run: foldUpdateLine(flow.run, line, now) } : { ...flow, run: foldRun(flow.run, line, now) };
 
 /** The run ended. A lost stream on an update reads as its swap gone out of sight, which is what the update card draws. */

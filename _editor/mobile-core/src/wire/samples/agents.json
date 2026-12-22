@@ -78,6 +78,7 @@
                 "revision": 2
             },
             "next": { "kind": "land", "after": "cnv_soft_deletes", "count": 1 },
+            "board": { "lane": "active", "rides": { "under": "cnv_soft_deletes", "asks": "active" } },
             "updatedAt": 1760866600000,
             "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false }
         },
@@ -122,6 +123,17 @@
             "landFailure": { "reason": "your uncommitted edits touch the same lines", "at": 1760859000000 },
             "updatedAt": 1760859000000,
             "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": true }
+        },
+        "work its last turn left undone, on a person's own review of it": {
+            "id": "cnv_left",
+            "status": "landed",
+            "provider": "claude",
+            "harness": "native",
+            "startedBy": "agent:cnv_rename",
+            "fresh": { "of": "cnv_rename", "kind": "review", "at": 1760858000000 },
+            "board": { "lane": "attention", "rides": { "under": "cnv_rename", "asks": "attention" } },
+            "updatedAt": 1760859100000,
+            "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false, "leftOpen": true }
         },
         "a marked child with a workflow run, answered before it failed": {
             "id": "cnv_marked",

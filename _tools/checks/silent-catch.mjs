@@ -1,16 +1,10 @@
-#!/usr/bin/env node
 // No new handler that throws the error away: `.catch(() => undefined)`, an empty `catch {}`, a `catch` that only
 // returns a literal. Each turns every failure (EACCES, a timeout, a bug's TypeError) into the same quiet "absent", so
 // the one it was written for and the ones nobody foresaw read alike. Narrow instead (`undefinedIfMissing` from
 // @intentic/base/errors, a status check) or log what failed. A read that failed is never written back as a default, and
 // a guard fails closed. A discard that is right says why: `// allow(silent-catch): <reason>` in it, on its line, or in
 // the comment above it (lib/allow.mjs).
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { allowedAt, pragmaReason } from "./lib/allow.mjs";
-import { finish } from "./lib/report.mjs";
-import { ADOPTING, ratchet } from "./lib/ratchet.mjs";
-import { root, subjectFiles } from "./lib/repo.mjs";
+import { pragmaReason } from "./lib/allow.mjs";
 
 const CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs|vue)$/;
 // A suite asserts on failures on purpose, and generated or vendored output is fixed at its source.
@@ -34,46 +28,21 @@ const SHAPES = [
     },
 ];
 
-const excused = (handler, lines, line) => pragmaReason(handler, `silent-catch`) !== undefined || allowedAt(lines, line, `silent-catch`);
+// The runner reads a comment on the handler's line or above it; one inside its body is read here.
+const silentCatches = (text) =>
+    text.includes(`catch`)
+        ? SHAPES.flatMap(({ why, pattern }) =>
+              [...text.matchAll(pattern)].filter(([handler]) => pragmaReason(handler, `silent-catch`) === undefined).map((match) => ({ index: match.index, why })),
+          )
+        : [];
 
-const lineOf = (text, index) => text.slice(0, index).split(`\n`).length;
-
-const files = subjectFiles().filter((path) => path !== SELF && CODE.test(path) && !EXEMPT.test(path) && !GENERATED.some((prefix) => path.startsWith(prefix)));
-const found = new Map();
-for (const path of files) {
-    const text = readFileSync(join(root, path), `utf8`);
-    if (!text.includes(`catch`)) {
-        continue;
-    }
-    const lines = text.split(`\n`);
-    const findings = [];
-    for (const { why, pattern } of SHAPES) {
-        for (const match of text.matchAll(pattern)) {
-            const line = lineOf(text, match.index);
-            if (excused(match[0], lines, line)) {
-                continue;
-            }
-            findings.push({ line, why });
-        }
-    }
-    if (findings.length > 0) {
-        found.set(
-            path,
-            findings.toSorted((a, b) => a.line - b.line),
-        );
-    }
-}
-
-const { grown } = ratchet(`silent-catch`, `silent-catch`, new Map([...found].map(([path, findings]) => [path, findings.length])));
-if (ADOPTING) {
-    process.exit(0);
-}
-const problems = grown.flatMap(({ key, count, allowed }) => [
-    ...found.get(key).map(({ line, why }) => `${key}:${line}  ${why}`),
-    `${key}: ${count} silent catch(es), the baseline allows ${allowed}`,
-]);
-
-finish(
-    [[`a new silent catch: narrow it (undefinedIfMissing, a status check), log it, or say why with // allow(silent-catch): <reason>`, problems]],
-    [`${files.length} source files read: no new silent catch (${[...found.values()].reduce((sum, list) => sum + list.length, 0)} standing, held by the baseline)`],
-);
+export const rules = [
+    {
+        id: "silent-catch",
+        subjects: (path) => path !== SELF && CODE.test(path) && !EXEMPT.test(path) && !GENERATED.some((prefix) => path.startsWith(prefix)),
+        standing: true,
+        find: silentCatches,
+        sort: true,
+        heading: `a new silent catch: narrow it (undefinedIfMissing, a status check), log it, or say why with // allow(silent-catch): <reason>`,
+    },
+];

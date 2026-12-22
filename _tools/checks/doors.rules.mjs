@@ -1,6 +1,5 @@
-// The door checks, one entry per manifest id, each run by its own <check>.mjs through lib/doors.mjs. An entry names its
-// subjects (`roots`, `subjects`), what it reads past as prose (`comments`), the shapes that reach past its door
-// (`patterns`, a `find`), the `allow(<id>)` comment that excuses a site, a baseline where it keeps one, and its report.
+// The door checks, one rule per manifest id (lib/file-rules.mjs says what a rule holds and runs them): which files each
+// reads, the shapes that reach past its door, and the door to use instead.
 import { primitiveTiers } from "./lib/primitive-copies.mjs";
 import { TEST_FILE } from "./lib/repo.mjs";
 import { tags } from "./lib/templates.mjs";
@@ -8,6 +7,8 @@ import { tags } from "./lib/templates.mjs";
 const SURFACES = /^(?:_editor\/(?:web|desktop-app|share-view)\/src|_extensions\/[^/]+\/src)\//;
 const SOURCE = /\.(?:ts|mts|tsx|js|mjs|vue)$/;
 const FIXTURE = /\/(?:testing|fixtures?)\/|\.testing\.ts$|\/testing\.ts$/;
+// Everything drawn: the editor's packages and the extensions.
+const UI_AREAS = /^_(?:editor|extensions)\//;
 // The editor's surfaces (the web app, the desktop shell, the share view) and every extension, outside tests.
 const surface = (path) => SURFACES.test(path) && SOURCE.test(path) && !TEST_FILE.test(path) && !FIXTURE.test(path);
 
@@ -21,7 +22,6 @@ const surface = (path) => SURFACES.test(path) && SOURCE.test(path) && !TEST_FILE
 // `navigator.clipboard`, optional-chained or not. A site that is right to do it says why with
 // `// allow(clipboard-tiers): <reason>`.
 const clipboardTiers = {
-    roots: [],
     subjects: surface,
     // Prose is not a call site: the comments this repo writes quote the very shape it bans.
     comments: `lines`,
@@ -32,10 +32,7 @@ const clipboardTiers = {
             why: () => `navigator.clipboard belongs to this realm's document, which a popped-out window's press does not focus`,
         },
     ],
-    report: {
-        heading: `the clipboard reached directly: go through the kit (@intentic/ui/clipboard: writeClipboard, readClipboard, useCopied, clipboardOf; clipboardOf from @intentic/extension-ui in an extension), or say at the site why it must stay with \`// allow(clipboard-tiers): <reason>\``,
-        vouched: ({ files }) => `${files} files in the editor's surfaces and the extensions: every clipboard call goes through the kit`,
-    },
+    heading: `the clipboard reached directly: go through the kit (@intentic/ui/clipboard: writeClipboard, readClipboard, useCopied, clipboardOf; clipboardOf from @intentic/extension-ui in an extension), or say at the site why it must stay with \`// allow(clipboard-tiers): <reason>\``,
 };
 
 // THE PRIMARY MODIFIER IS ONE KEY PER PLATFORM: ⌘ on a Mac, Ctrl elsewhere, read by the kit's `primaryHeld`
@@ -49,7 +46,6 @@ const clipboardTiers = {
 // Linux machine, where both are its Ctrl; a trackpad pinch, which arrives as Ctrl) says why with
 // `// allow(modifier-tiers): <reason>`.
 const modifierTiers = {
-    roots: [],
     subjects: surface,
     comments: `lines`,
     patterns: [
@@ -58,10 +54,7 @@ const modifierTiers = {
             why: () => `"Ctrl or Cmd" takes ⌃ from a Mac's text fields; primaryHeld reads ⌘ on a Mac and Ctrl elsewhere`,
         },
     ],
-    report: {
-        heading: `a primary modifier read as "Ctrl or Cmd": use primaryHeld from @intentic/ui/keys (⌘ on a Mac, Ctrl elsewhere), declare the chord as a command, or say at the site why both are right with \`// allow(modifier-tiers): <reason>\``,
-        vouched: ({ files }) => `${files} files in the editor's surfaces and the extensions: every primary modifier is one key per platform`,
-    },
+    heading: `a primary modifier read as "Ctrl or Cmd": use primaryHeld from @intentic/ui/keys (⌘ on a Mac, Ctrl elsewhere), declare the chord as a command, or say at the site why both are right with \`// allow(modifier-tiers): <reason>\``,
 };
 
 // The base library's labels are English and fixed ("1.4 MB", "90s"): right for the daemon and the CLIs, which have no
@@ -84,12 +77,9 @@ const BASE_LABELS = new Map([
 //   3. `sizeLabel` / `briefDuration` imported from `@intentic/base`: fixed English labels meant for the daemon and CLIs.
 //
 // A site that is right to do it (a machine format, a prompt for an agent, a zone's offset) says why with
-// `// allow(format-tiers): <reason>`. What could not be moved yet is counted per file in baselines/format-tiers.json,
-// which may only shrink. time-zones.mjs keeps its own date rule for the rest of the repository.
+// `// allow(format-tiers): <reason>`. time-zones.mjs keeps its own date rule for the rest of the repository.
 const formatTiers = {
-    roots: [],
     subjects: surface,
-    ratchet: true,
     // Prose is not a call site: the comments this repo writes quote the very shapes it bans.
     comments: `lines`,
     // The platform's own formatters. Each one reads the BROWSER's language (or a tag spelled at the site) rather than the
@@ -102,7 +92,7 @@ const formatTiers = {
         },
         { reach: /\bIntl\.RelativeTimeFormat\b/, why: () => `a relative time built outside the kit: timeAgo already says it in every language` },
     ],
-    find: (code, path, text) =>
+    find: (text) =>
         [...text.matchAll(BASE_IMPORT)].flatMap((match) =>
             match[1]
                 .split(`,`)
@@ -120,12 +110,7 @@ const formatTiers = {
                 })),
         ),
     sort: true,
-    report: {
-        heading: `a number or a date formatted by hand where the reader's language should say it: use the kit's formatter (@intentic/ui/format, or @intentic/extension-ui/format in an extension: formatCount, formatCompact, formatMoney, formatElapsed, formatBytes, formatPercent, timeAgo, formatDate…), or say at the site why it must stay with \`// allow(format-tiers): <reason>\``,
-        baseline: (key, count, allowed) =>
-            allowed > 0 ? [`${key}: ${count} by hand, the baseline (_tools/checks/baselines/format-tiers.json) allows ${allowed}`] : [],
-        vouched: ({ files }) => `${files} files in the editor's surfaces and the extensions: every number and date formats through the kit`,
-    },
+    heading: `a number or a date formatted by hand where the reader's language should say it: use the kit's formatter (@intentic/ui/format, or @intentic/extension-ui/format in an extension: formatCount, formatCompact, formatMoney, formatElapsed, formatBytes, formatPercent, timeAgo, formatDate…), or say at the site why it must stay with \`// allow(format-tiers): <reason>\``,
 };
 
 const DAEMON = `_sandbox/sandbox/src/`;
@@ -186,7 +171,7 @@ const bindingsOf = (text, pattern = CHILD_PROCESS_IMPORT, wanted = STARTERS) => 
 };
 
 // Every hand-started process in one file, read off the comment-blanked `code` by the bindings `text` imports.
-const processStarts = (code, path, text) => {
+const processStarts = (code, text) => {
     const { named, namespaces } = bindingsOf(text);
     const found = [];
     for (const [local, imported] of named) {
@@ -213,23 +198,16 @@ const processStarts = (code, path, text) => {
 // (workload/workload-class.ts) for one it supervises, and @intentic/base/git's `exec` / `forkedExec` for a short call
 // (git, a probe). A hand-rolled `promisify(execFile)` or a bare `node:child_process` spawn/exec/execFile/execSync in
 // _sandbox/sandbox/src is how every copy runCheck replaced began: the shell alone killed at the deadline, its children
-// left holding the pipe, no class, so the work kept the daemon's own OOM rank. Standing sites are held per file in
-// baselines/process-tiers.json, which may only shrink; a site that is right says why with
+// left holding the pipe, no class, so the work kept the daemon's own OOM rank. A site that is right says why with
 // `// allow(process-tiers): <reason>` (lib/allow.mjs).
 const processTiers = {
-    roots: [`${DAEMON}*`],
-    subjects: (path) => DAEMON_CODE.test(path) && !DAEMON_EXEMPT.test(path) && !SUPERVISORS.has(path),
-    ratchet: true,
+    subjects: (path) => path.startsWith(DAEMON) && DAEMON_CODE.test(path) && !DAEMON_EXEMPT.test(path) && !SUPERVISORS.has(path),
+    standing: true,
     // Comment lines and blocks blanked to spaces, so prose naming a call is not one and every index keeps its line.
     comments: `leading`,
-    find: processStarts,
+    find: (text, path, { code }) => processStarts(code, text),
     sort: true,
-    report: {
-        heading: `a process started by hand in the daemon: runCheck (workload/run-check.ts) for a command it waits on, spawnAs for one it supervises, @intentic/base/git's exec or forkedExec for a short call, or say why with // allow(process-tiers): <reason>`,
-        baseline: (key, count, allowed) => [`${key}: ${count} hand-started process(es), the baseline allows ${allowed}`],
-        vouched: ({ files, standing }) =>
-            `${files} daemon source files read: no new hand-started process (${standing} standing, held by the baseline)`,
-    },
+    heading: `a process started by hand in the daemon: runCheck (workload/run-check.ts) for a command it waits on, spawnAs for one it supervises, @intentic/base/git's exec or forkedExec for a short call, or say why with // allow(process-tiers): <reason>`,
 };
 
 // ONE WAY TO THE HOME DIRECTORY in the device agent (_devices/machine): `homeDir()` from @intentic/local-agent, which
@@ -240,17 +218,12 @@ const processTiers = {
 // This was a suite inside @intentic/machine, which ran only when that package's tests did. A check runs as the line is
 // written, in whichever package the writer is working.
 const homeDir = {
-    roots: [`_devices/machine/src`],
-    subjects: (path) => path.endsWith(`.ts`) && !path.slice(path.lastIndexOf(`/`) + 1).includes(`.test.`),
+    subjects: (path) => path.startsWith(`_devices/machine/src/`) && path.endsWith(`.ts`) && !path.slice(path.lastIndexOf(`/`) + 1).includes(`.test.`),
     // Every `homedir(` it spells, comments included, since the rule it carries over read the whole text.
-    comments: `none`,
     allow: false,
     // `os.homedir()`, `homedir()` imported bare, and either split across a line before its parenthesis.
     patterns: [{ reach: /\bhomedir\s*\(/g, why: () => `homedir(` }],
-    report: {
-        heading: `the home directory reached past homeDir(): import { homeDir } from "@intentic/local-agent", which follows a HOME (or USERPROFILE) set after startup where os.homedir() is fixed at it`,
-        vouched: ({ files }) => `${files} sources in _devices/machine/src: every reach for the home directory goes through homeDir()`,
-    },
+    heading: `the home directory reached past homeDir(): import { homeDir } from "@intentic/local-agent", which follows a HOME (or USERPROFILE) set after startup where os.homedir() is fixed at it`,
 };
 
 /** A status colour at an opacity, behind any variant prefixes. */
@@ -272,8 +245,7 @@ const TONE_HOME = `_editor/ui/src/lib/tone.ts`;
 // <Notice>/<StatusBadge>, which already wear them. A strength that is the component's own rather than a tone's says
 // why at the site with `allow(tones): <reason>`.
 const tones = {
-    roots: [`_editor`, `_extensions`],
-    subjects: (path) => /\.(?:vue|ts|mts)$/u.test(path) && path !== TONE_HOME && !/\.(?:test|spec)\.ts$/u.test(path) && !path.includes(`/dist/`),
+    subjects: (path) => UI_AREAS.test(path) && /\.(?:vue|ts|mts)$/u.test(path) && path !== TONE_HOME && !/\.(?:test|spec)\.ts$/u.test(path) && !path.includes(`/dist/`),
     // Comments name these tokens to explain them; only code and markup count.
     comments: `markup`,
     patterns: [
@@ -283,10 +255,7 @@ const tones = {
                 `\`${token}\` writes a tone at a strength by hand: name it instead — \`toneTint(tone, "strong" | "soft")\` for a tinted box, \`toneWash(tone)\` for a glyph's disc, <StatusBadge> for a tag, \`toneHover(tone)\` for a control that turns the tone under the pointer, \`diffMark(mark)\` for a diff, or <Notice>/<StatusBadge>, which wear them already (_editor/ui/src/lib/tone.ts)`,
         },
     ],
-    report: {
-        summary: `with tone tiers. A tone at a strength is named in tone.ts, never written as an opacity.`,
-        vouched: ({ files }) => `${files} files: every tinted status colour comes from tone.ts`,
-    },
+    heading: `a status colour written as an opacity: a tone at a strength is named in tone.ts, never written as an opacity`,
 };
 
 /** The controls themselves, and the meter one of them mounts: between them they own every word below. */
@@ -315,8 +284,7 @@ const LABELS = [`Reasoning effort`, `Extended thinking`, `Fast speed`];
 // 2. An <EffortMeter> mounted anywhere but the two bindings that own it.
 // Exceptions: `allow(run-settings): <reason>` at the site.
 const runSettings = {
-    roots: [`_editor`, `_extensions`],
-    subjects: (path) => path.endsWith(`.vue`),
+    subjects: (path) => UI_AREAS.test(path) && path.endsWith(`.vue`),
     comments: `template`,
     // Each label's first appearance in a template, no `g`: one finding per label says the template draws it.
     patterns: LABELS.map((label) => ({
@@ -325,7 +293,7 @@ const runSettings = {
         why: () =>
             `"${label}" is a control of PickerRunSettings, the one place a model's run settings are drawn: mount <PickerRunSettings> (and \`usePickerRunSettings\` for whether your footer is earned) rather than drawing it again — its one switch, \`effort-row\`, is for a surface that already draws the meter, not for a second design`,
     })),
-    find: (code, path) =>
+    find: (text, path, { code }) =>
         METER_MOUNTS.has(path)
             ? []
             : [...tags(code)]
@@ -334,10 +302,7 @@ const runSettings = {
                       index,
                       why: `<EffortMeter> is bound in exactly two places — PickerRunSettings (every picker's row) and ComposerEffort (the chat's own, beside the model pill) — because the rungs a model offers and the clamp that survives a re-point are one derivation: bind it through one of those`,
                   })),
-    report: {
-        summary: `with the run settings. Effort, extended thinking and speed are one set of controls, drawn once.`,
-        vouched: ({ files }) => `${files} templates: how a model is run is asked by one control, in one vocabulary, on every picker`,
-    },
+    heading: `a run setting drawn by hand: effort, extended thinking and speed are one set of controls, drawn once`,
 };
 
 const TS_SOURCE = /\.(?:[cm]?[jt]sx?|vue)$/u;
@@ -392,10 +357,9 @@ const nodeCryptoSignatures = (code) => {
 // minisign, a version-1 form still read or written for an older peer) says so at the site with
 // `// allow(crypto-primitives): <why>` (rule 7).
 const cryptoPrimitives = {
-    roots: [],
     subjects: (path) => (TS_SOURCE.test(path) || RUST_SOURCE.test(path) || KOTLIN_SOURCE.test(path)) && !CRYPTO_HOMES.test(path) && !CRYPTO_EXEMPT.test(path),
     comments: `code`,
-    find: (code, path) => (TS_SOURCE.test(path) ? nodeCryptoSignatures(code) : []),
+    find: (text, path, { code }) => (TS_SOURCE.test(path) ? nodeCryptoSignatures(code) : []),
     sort: true,
     patterns: [
         {
@@ -446,23 +410,18 @@ const cryptoPrimitives = {
             why: (match) => `JCA's ${match[1] ?? `RSA Cipher`} is a classical primitive alone: the phone's hkem/1 is passwords/Hkem.kt`,
         },
     ],
-    report: {
-        heading: `a public-key primitive outside the named suites (docs/architecture/cryptography.md, rule 1): take hkem/1 to encrypt to a key and hsig/1 (hsig-root/1 for a root) to sign, from protocol/crypto in @intentic/sandbox-contract, pq-suite in Rust or Hkem.kt on the phone, or say at the site what fixes the algorithm (rule 7) with \`// allow(crypto-primitives): <why>\``,
-        vouched: ({ files }) => `${files} source files outside the suites: every public-key use takes hkem/1, hsig/1 or hsig-root/1, or says what fixes its algorithm`,
-    },
+    heading: `a public-key primitive outside the named suites (docs/architecture/cryptography.md, rule 1): take hkem/1 to encrypt to a key and hsig/1 (hsig-root/1 for a root) to sign, from protocol/crypto in @intentic/sandbox-contract, pq-suite in Rust or Hkem.kt on the phone, or say at the site what fixes the algorithm (rule 7) with \`// allow(crypto-primitives): <why>\``,
 };
 
-const RULES = {
-    "crypto-primitives": cryptoPrimitives,
-    "clipboard-tiers": clipboardTiers,
-    "modifier-tiers": modifierTiers,
-    "format-tiers": formatTiers,
-    "primitive-tiers": primitiveTiers,
-    "process-tiers": processTiers,
-    "home-dir": homeDir,
-    tones,
-    "run-settings": runSettings,
-};
-
-/** The rule for one manifest id, its `id` and `allow` filled in from it. */
-export const doorRule = (id) => ({ allow: id, ...RULES[id], id });
+/** The door checks, by the manifest's ids (lib/file-rules.mjs). */
+export const rules = [
+    { id: "crypto-primitives", ...cryptoPrimitives },
+    { id: "clipboard-tiers", ...clipboardTiers },
+    { id: "modifier-tiers", ...modifierTiers },
+    { id: "format-tiers", ...formatTiers },
+    { id: "primitive-tiers", ...primitiveTiers },
+    { id: "process-tiers", ...processTiers },
+    { id: "home-dir", ...homeDir },
+    { id: "tones", ...tones },
+    { id: "run-settings", ...runSettings },
+].map((rule) => ({ ...rule, idle: true }));

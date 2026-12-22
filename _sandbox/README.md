@@ -6,7 +6,7 @@ One private box per project where the code and its coding agents live, owned by 
 flowchart LR
     editor["Editor<br/>web · desktop · mobile"] --> netd["netd<br/>ports · tunnel"]
     acp["acp-bridge on a device<br/>Zed · JetBrains"] --> netd
-    embeds["webchat-widget · issue-sdk<br/>on a website"] --> netd
+    embeds["Visitor chat widget · issue-sdk<br/>on a website"] --> netd
     ci["gate · gate-action<br/>in CI"] --> netd
     ic["ic on the host<br/>_hosts/ic"] -->|"starts · updates"| netd
     netd -->|"Unix socket"| daemon(["sandbox daemon"])
@@ -30,4 +30,3 @@ The acp-bridge in the diagram runs on the user's device, so it lives in [_device
 | [output-cleaners](output-cleaners) | Trims agent Bash output, keeps the raw text retrievable, and ledgers each cleaner's saving |
 | [sandbox](sandbox) | The daemon: runs agents in worktrees, serves the workspace, lands their work |
 | [scaffold](scaffold) | App monorepo scaffolding from a template source, for the CLI and the daemon |
-| [webchat-widget](webchat-widget) | Visitor chat widget a site embeds to talk to a sandbox agent, served by the visitor-chat extension |

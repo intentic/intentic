@@ -69,7 +69,7 @@ if [ -n "$PRUNE" ]; then
     name="$(node -p "require('./package.json').name")"
     # A path that does not exist yet, so `pnpm deploy` never meets a directory it has to judge empty.
     CONTEXT="$PRUNE_ROOT/tree"
-    pnpm --filter="$name" deploy --prod "$CONTEXT"
+    pnpm --config.inject-workspace-packages=true --filter="$name" deploy --prod "$CONTEXT"
 fi
 
 tag_args=()

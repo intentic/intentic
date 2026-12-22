@@ -1,5 +1,5 @@
 import { HOST_CRASH_LOOKBACK_MS, type HostCrashEvent } from "@intentic/sandbox-contract/schemas/hosts";
-import { GpuSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { GPU_PAUSE_MAX } from "@intentic/sandbox-contract/schemas/settings";
 import { type HostCrashRow, parseCrashRows } from "../../system/boot/restarts/host-crash-rows.js";
 import type { GpuHold } from "./gpu-use.js";
 import { crashesOf, liftsUnheldPause, pauseReason, resetToPause, selfDoors, unheard } from "./host-crashes.js";
@@ -13,7 +13,6 @@ const event = (over: Partial<HostCrashEvent> = {}): HostCrashEvent => ({
     ...over,
 });
 const row = (over: Partial<HostCrashRow> = {}): HostCrashRow => ({ ...event(), host: "rog", heardAt: new Date(NOW).toISOString(), ...over });
-const gpu = GpuSettingsSchema.parse({});
 
 test("a door's heartbeat answers with its crashes; an older agent or an answer that does not parse has none", () => {
     expect(crashesOf({ at: NOW, answer: { ok: true, crashes: [event()] } })).toEqual([event()]);
@@ -39,17 +38,17 @@ const always = (): GpuHold => hold;
 
 test("a fresh GPU reset this sandbox had the GPU for pauses GPU work; a host crash alone, a stale reset or a pause already standing does not", () => {
     const newer = event({ id: "System:7", code: "Display 4101", at: new Date(NOW - 60_000).toISOString() });
-    expect(resetToPause([event(), newer, event({ id: "System:8", kind: "host-crash", code: "Kernel-Power 41" })], gpu, NOW, always)).toEqual({ event: newer, hold });
-    expect(resetToPause([event({ kind: "host-crash", code: "Kernel-Power 41" })], gpu, NOW, always)).toBeUndefined();
-    expect(resetToPause([event({ at: new Date(NOW - HOST_CRASH_LOOKBACK_MS - 1).toISOString() })], gpu, NOW, always)).toBeUndefined();
-    expect(resetToPause([event()], { ...gpu, pausedFor: "earlier" }, NOW, always)).toBeUndefined();
+    expect(resetToPause([event(), newer, event({ id: "System:8", kind: "host-crash", code: "Kernel-Power 41" })], undefined, NOW, always)).toEqual({ event: newer, hold });
+    expect(resetToPause([event({ kind: "host-crash", code: "Kernel-Power 41" })], undefined, NOW, always)).toBeUndefined();
+    expect(resetToPause([event({ at: new Date(NOW - HOST_CRASH_LOOKBACK_MS - 1).toISOString() })], undefined, NOW, always)).toBeUndefined();
+    expect(resetToPause([event()], "earlier", NOW, always)).toBeUndefined();
 });
 
 // 2026-12-21: rog's GPU reset while it slept, nothing of any sandbox's on it, and every sandbox there paused.
 test("a reset with nothing of this sandbox's on the GPU pauses nothing; the newest one it had the GPU for does", () => {
     const newer = event({ id: "System:7", at: new Date(NOW - 60_000).toISOString() });
-    expect(resetToPause([event(), newer], gpu, NOW, () => undefined)).toBeUndefined();
-    expect(resetToPause([event(), newer], gpu, NOW, (one) => (one.id === event().id ? hold : undefined))).toEqual({ event: event(), hold });
+    expect(resetToPause([event(), newer], undefined, NOW, () => undefined)).toBeUndefined();
+    expect(resetToPause([event(), newer], undefined, NOW, (one) => (one.id === event().id ? hold : undefined))).toEqual({ event: event(), hold });
 });
 
 test("the pause names the machine, the time, Windows' code and what in this sandbox had the GPU", () => {
@@ -64,17 +63,17 @@ test("the pause names the machine, the time, Windows' code and what in this sand
 
 test("the pause fits the setting's bound however long Windows' words are", () => {
     const long = pauseReason("a-very-long-machine-card-name", event({ code: "x".repeat(80), detail: "y".repeat(400) }), { ...hold, names: ["n".repeat(15), "m".repeat(15), "o".repeat(15), "p"] });
-    expect(GpuSettingsSchema.safeParse({ pausedFor: long }).success).toBe(true);
+    expect(long.length).toBeLessThanOrEqual(GPU_PAUSE_MAX);
     expect(long).toContain("in this sandbox had the GPU.");
 });
 
 test("a pause from before who had the GPU was known is lifted in a sandbox with no GPU, and no other", () => {
-    const old = { ...gpu, pausedFor: `rog reported a GPU reset at ${event().at} (LiveKernelEvent 141). A GPU hang can freeze or power off that computer, so gpu-run is paused until you look.` };
+    const old = `rog reported a GPU reset at ${event().at} (LiveKernelEvent 141). A GPU hang can freeze or power off that computer, so gpu-run is paused until you look.`;
     expect(liftsUnheldPause(old, false)).toBe(true);
     expect(liftsUnheldPause(old, true)).toBe(false);
-    expect(liftsUnheldPause({ ...gpu, pausedFor: pauseReason("rog", event(), hold) }, false)).toBe(false);
-    expect(liftsUnheldPause({ ...gpu, pausedFor: "paused by hand" }, false)).toBe(false);
-    expect(liftsUnheldPause(gpu, false)).toBe(false);
+    expect(liftsUnheldPause(pauseReason("rog", event(), hold), false)).toBe(false);
+    expect(liftsUnheldPause("paused by hand", false)).toBe(false);
+    expect(liftsUnheldPause(undefined, false)).toBe(false);
 });
 
 test("rows another build wrote are read line by line, skipping what does not parse", () => {

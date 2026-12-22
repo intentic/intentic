@@ -13,7 +13,7 @@ import { type Listener, listenerIn, listenerOf } from "./proofs/listener.js";
  *
  * `ownerDenied` is the operating gate, whatever its name says: a maintainer (Full access) is deliberately
  * owner-equivalent here. A part of the sandbox that can also be handed to someone below it (sandbox-contract
- * `ManageRightSchema`: people, secrets, privacy, AI accounts of one's own) asks `rightDenied` / `ensureRight`, which admit
+ * `ManageRightSchema`: people, secrets, privacy, AI accounts of one's own) asks `ensureRight`, which admits
  * the owner, Full access, and whoever was given that part. Ownership itself (`ownershipDenied`, `ensureOwner`) is left
  * for what is the owner's personally: the platform's record of the sandbox, the owner's own sign-in door, and the owner's
  * own computers. */
@@ -60,8 +60,6 @@ export const ownerDenied = (services: AuthDeps, c: Context): Promise<Response | 
 
 export const ownershipDenied = (services: AuthDeps, c: Context): Promise<Response | undefined> => denied(services, c, owner);
 
-export const rightDenied = (services: AuthDeps, c: Context, right: ManageRight): Promise<Response | undefined> => denied(services, c, given(right));
-
 // Throws the refusal an oRPC handler sends to anyone below the maintainer tier.
 export const requireMaintainer = async (services: AuthDeps, headers: Headers, refusal: string): Promise<void> => {
     if (services.auth === undefined) {
@@ -88,6 +86,9 @@ const refused = async (services: AuthDeps, headers: Headers, check: Check): Prom
         throw new ORPCError("UNAUTHORIZED");
     }
 };
+
+// Throws unless the bearer has Full access or is the owner, saying which refusal it is.
+export const ensureMaintainer = (services: AuthDeps, headers: Headers): Promise<void> => refused(services, headers, maintainer);
 
 // Throws unless the bearer is the owner, saying which refusal it is.
 export const ensureOwner = (services: AuthDeps, headers: Headers): Promise<void> => refused(services, headers, owner);
@@ -142,6 +143,18 @@ export const unavailableIfUnreadable = async (c: Context, answer: () => Promise<
     } catch (error) {
         if (error instanceof ManifestUnreadableError) {
             return c.json({ error: error.message }, 503);
+        }
+        throw error;
+    }
+};
+
+// The same answer from an oRPC handler.
+export const orUnavailable = async <T>(answer: () => Promise<T>): Promise<T> => {
+    try {
+        return await answer();
+    } catch (error) {
+        if (error instanceof ManifestUnreadableError) {
+            throw new ORPCError("SERVICE_UNAVAILABLE", { message: error.message });
         }
         throw error;
     }

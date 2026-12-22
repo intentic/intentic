@@ -1,5 +1,6 @@
 import { settingsContract } from "@intentic/sandbox-contract/contracts/settings.contract";
 import { roleSetupId, withOwnJobPlaced } from "@intentic/sandbox-contract/models/model-setups";
+import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { implement, ORPCError } from "@orpc/server";
 import { servedModelRoles } from "../agent/models/declared-roles.js";
 import type { OrpcContext } from "../app-env.js";
@@ -7,6 +8,7 @@ import { noteAudit } from "../audit/audit-http.js";
 import { settingsDiff } from "../audit/settings-diff.js";
 import { outwardActionKeys, settingsPinRefusal } from "../compliance/org-pins.js";
 import type { Services } from "../composition.js";
+import { opt } from "../opt.js";
 import { callingExtensionIdentity } from "../extensions/runtime/calling-extension.js";
 
 /* AN EXTENSION ARRANGING A JOB IT DECLARES ITSELF (2026-12-21, POST /settings/model-roles/own). Where a job sits on the
@@ -17,10 +19,7 @@ import { callingExtensionIdentity } from "../extensions/runtime/calling-extensio
    without a word), and off the ladder, to carry an off switch it kept in a setting of its own until then. By its own
    token alone, and only for jobs it declares; an organisation's pin on the settings refuses it as it refuses a save. */
 
-// A settings write committed as it lands (settings.routes.ts `versioned`).
-type Versioned = <T>(subject: string, write: () => Promise<T>) => Promise<T>;
-
-export const createOwnJobRoutes = (services: Services, versioned: Versioned) => {
+export const createOwnJobRoutes = (services: Services) => {
     const i = implement(settingsContract).$context<OrpcContext>();
     return {
         ownJob: i.ownJob.handler(async ({ input, context }) => {
@@ -33,16 +32,16 @@ export const createOwnJobRoutes = (services: Services, versioned: Versioned) => 
             if (!own(input.job) || (input.beside !== undefined && !own(input.beside))) {
                 throw new ORPCError("FORBIDDEN", { message: "an extension arranges only the jobs it declares itself" });
             }
-            const before = await services.sandboxSettings.get();
-            const roleSetups = withOwnJobPlaced(before, roles, input.job, input.beside);
-            const after = roleSetups === undefined ? before : { ...before, roleSetups };
-            if (roleSetups !== undefined) {
-                const pinned = await settingsPinRefusal(services.orgPolicy, after, outwardActionKeys(() => services));
+            const placed = (settings: SandboxSettings) => opt("roleSetups", withOwnJobPlaced(settings, roles, input.job, input.beside));
+            let after = await services.sandboxSettings.get();
+            if (placed(after).roleSetups !== undefined) {
+                const pinned = await settingsPinRefusal(services.orgPolicy, { ...after, ...placed(after) }, outwardActionKeys(() => services));
                 if (pinned !== undefined) {
                     throw new ORPCError("FORBIDDEN", { message: pinned.error, data: pinned });
                 }
-                await versioned(`job ${input.job} arranged by ${identity}`, () => services.sandboxSettings.set(after));
-                noteAudit({ details: { changed: settingsDiff(before, after) } });
+                const write = await services.sandboxSettings.patch(placed);
+                after = write.after;
+                noteAudit({ details: { changed: settingsDiff(write.before, after) } });
                 services.logger.info({ extension: identity, job: input.job, beside: input.beside }, "an extension arranged one of its own jobs on the model ladder");
             }
             const on = roleSetupId(after, input.job, roles.find((role) => role.id === input.job)?.setup);

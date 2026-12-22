@@ -3,9 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AuditEventSchema } from "@intentic/sandbox-contract/schemas/audit";
 import { unstubbed } from "@intentic/testing";
-import type { Services } from "../composition.js";
 import { fileAuditLog } from "../audit/audit-store.js";
-import { queuedAnswered } from "../needs/queued/queued-calls.js";
+import { askAnswered } from "../conversations/asks/ask-calls.js";
 import { WALLET_AUDIT_ACTIONS, walletActor, walletAuditEvent, type WalletAuditKind } from "./wallet-audit.js";
 import type { OpenedPayment } from "./wallet-ledger.js";
 
@@ -46,29 +45,24 @@ test("every payment outcome is a record the trail takes, chained and verified, n
 test("the owner's no on a queued payment is a declined record beside the ledger's row", async () => {
     const recorded: unknown[] = [];
     const rows: { readonly payment: OpenedPayment; readonly outcome: string }[] = [];
-    await queuedAnswered(
+    await askAnswered(
+        unstubbed<Parameters<typeof askAnswered>[0]>("services", {
+            walletLedger: unstubbed("walletLedger", { record: async (payment, outcome) => void rows.push({ payment, outcome }) }),
+            audit: unstubbed("audit", { record: (event) => void recorded.push(event) }),
+        }),
         {
-            safetyLog: unstubbed<Services["safetyLog"]>("safetyLog", {}),
-            walletLedger: {
-                record: async (payment, outcome) => void rows.push({ payment, outcome }),
-                open: async () => "",
-                settle: async () => undefined,
-                all: async () => [],
+            conversationId: "conv-7",
+            why: "the free tier has no intraday data",
+            subject: {
+                kind: "queued",
+                call: { gate: "payment", amountUsd: "0.10", payTo: FACTS.payTo, host: FACTS.host, network: FACTS.network, method: "GET", url: "https://api.example.com/x" },
+                useCase: "payments",
+                source: "cap",
+                because: "$0.10 is above the owner's cap for payments made unasked",
+                key: "k",
             },
-            audit: unstubbed<Services["audit"]>("audit", { record: (event) => void recorded.push(event) }),
-            cardStore: unstubbed<Services["cardStore"]>("cardStore", {}),
         },
-        {
-            kind: "queued",
-            call: { gate: "payment", amountUsd: "0.10", payTo: FACTS.payTo, host: FACTS.host, network: FACTS.network, method: "GET", url: "https://api.example.com/x" },
-            useCase: "payments",
-            source: "cap",
-            because: "$0.10 is above the owner's cap for payments made unasked",
-            key: "k",
-        },
-        "declined",
-        "the free tier has no intraday data",
-        "conv-7",
+        { answer: "declined" },
     );
     expect(rows).toEqual([{ payment: expect.objectContaining({ conversationId: "conv-7", amountUsd: "0.10" }), outcome: "declined" }]);
     expect(recorded).toEqual([

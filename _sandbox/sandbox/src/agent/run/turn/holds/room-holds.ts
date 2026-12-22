@@ -60,6 +60,10 @@ export const releaseRoomHolds = async (services: Services, now: number, due: Due
     }
     let next: RoomHold | undefined;
     for (const hold of holds) {
+        // Its own run still unwinding, or a rewind: nothing could start there yet, and the end of either wakes the pass.
+        if (services.conversations.state(hold.conversationId)?.phase.kind !== "idle") {
+            continue;
+        }
         // Room is not all it may wait for: on a spent account it waits for the reopen too, and the next hold gets the room.
         const answer = await breakPolicyFor(services, hold.conversationId, hold.kind === "killed" ? "memoryKill" : "memory");
         if (breakArmed(answer) && !(await waitsOnAllowance(services, hold, now))) {

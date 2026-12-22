@@ -44,7 +44,7 @@ const tellRoster = ({ user, roster }: RailTelling): void => {
     // The ACTIVE row borrows the refined placement the logo draws rather than deriving its own: they are the same sandbox,
     // and a glyph that changed between them would read as two answers.
     const placementFor = (box: SandboxSummary): SandboxPlacement =>
-        // allow(sandbox-scope): the roster marks the row this window is on, which is the active sandbox by definition
+        // The roster marks the row this window is on, which is the active sandbox by definition
         box.id === activeSandboxId.value && placement.value !== undefined ? placement.value : rowPlacement(box);
     const rows = computed(() =>
         arrangedSandboxes(sandboxes.value).map((box) => {

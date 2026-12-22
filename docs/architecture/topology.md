@@ -57,7 +57,7 @@ a file watcher, a child's exit, a socket message, a pushed notice. A timer that 
 event for that change, stops when nobody listens, backs off while nothing changes, refreshes on the event that makes new
 data likely (focus, reconnect, the person's own action), and says why at its site with
 `// allow(product-polling): <reason>`. The [`product-polling`](../../_tools/checks/product-polling.mjs) check reads
-product code for intervals, sleeping loops, self-re-arming timeouts and refetch intervals, and ratchets what stands.
+product code for intervals, sleeping loops, self-re-arming timeouts and refetch intervals, and refuses a new one.
 Two suites hold the running pieces to it on a fake clock: the daemon booted idle
 ([`idle.integration.test.ts`](../../_sandbox/sandbox/src/bootstrap/idle.integration.test.ts)) and the editor mounted,
 visible and hidden ([`App.idle.integration.test.ts`](../../_editor/web/src/App.idle.integration.test.ts)) each fail an

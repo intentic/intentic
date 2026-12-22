@@ -17,9 +17,10 @@ import * as viewers from "@intentic/ext-viewers";
 // statically imported here instead of blob-loaded. Their manifests ship baked into the sandbox image, so `GET
 // /extensions` lists them alongside daemon-side and git-installed ones with one on/off switch. A builtin can only touch
 // the public IntenticApi, never app internals.
-// Only the INCLUDED first-party set: a sandbox is not itself without these. The listed ones (acceptance, documentation,
-// e-urzad, maintenance, knowledge, deployments, issues, prawo, workflows, and since 2026-12-14 network, repo-apps and
-// visitor-chat) live outside this bundle and arrive blob-loaded like any install.
+// Only the INCLUDED first-party set: a sandbox is not itself without these. They are the extensions
+// _extensions/delivery.json marks `image` whose package exports a module (tests/builtins.test.ts holds the list to it).
+// Those it marks `registry`, and the first-party ones in repositories of their own (acceptance, documentation, e-urzad,
+// maintenance, knowledge, deployments, issues, prawo, workflows), arrive blob-loaded like any install.
 
 // The package namespace of a compiled-in extension: an ExtensionModule that also exports the manifest the daemon lists
 // it under. Typed on the array below so a package that stops exporting one fails here.

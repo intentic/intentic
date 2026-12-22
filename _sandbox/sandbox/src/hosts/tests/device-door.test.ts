@@ -2,19 +2,10 @@ import { DeviceConfigSchema } from "@intentic/sandbox-contract/schemas/capabilit
 import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { waitFor } from "@intentic/testing/bun";
 import { z } from "zod";
-import { startTurnRun } from "../../agent/run/turn/turn-runs.js";
-import { cardDeps } from "../../conversations/actor/card-deps.js";
-import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
-import { parkedCards } from "../../conversations/actor/parked-cards.js";
-import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { createHeldCards } from "../../guard/held-cards.js";
-import { unqueued } from "../../guard/queue/queued-needs.testing.js";
-import { clearTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
+import { ASKED_IN, askHarness, noTo, raisedCard, yesTo } from "../../guard/person-gate.testing.js";
 import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
 import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
-import { createDomainEvents } from "../../seams/domain-events.js";
 import { opt } from "../../opt.js";
 import { hostCallGate } from "../host-call-gate.js";
 import type { HostGuardDeps } from "../host-guard-deps.js";
@@ -131,10 +122,7 @@ test("a computer's facts reach an agent's shell by the same rule, only the part 
 // under them. It once went straight to the device, so a home-folder wipe started as an app ran under every posture.
 describe("a program the devices command starts", () => {
     const MACHINE = "rog";
-    const CONVERSATION = "conv-door";
-
-    const fleet = memoryFleet();
-    const cards = parkedCards(fleet.conversations);
+    const h = askHarness();
     const guardrails = createGuardrailsService({ store: memoryGuardrails() });
     const setGuardrails = async (document: Partial<Guardrails>): Promise<void> => {
         await guardrails.update(() => GuardrailsSchema.parse(document));
@@ -146,8 +134,7 @@ describe("a program the devices command starts", () => {
     const AnswerSchema = z.object({ error: z.string().optional() }).loose();
 
     const gated = unstubbed<Services>("services", {
-        conversations: fleet.conversations,
-        turnMounts: unstubbed<Services["turnMounts"]>("turnMounts", { reaches: (conversationId, target) => conversationId === CONVERSATION && target.id === MACHINE }),
+        turnMounts: unstubbed<Services["turnMounts"]>("turnMounts", { reaches: (conversationId, target) => conversationId === ASKED_IN && target.id === MACHINE }),
         runGrants: createRunGrants(),
         hostHub: unstubbed<Services["hostHub"]>("hostHub", {
             mcp: async (id: string, message: unknown) => {
@@ -160,8 +147,6 @@ describe("a program the devices command starts", () => {
         capabilities: unstubbed<Services["capabilities"]>("capabilities", {
             list: async () => [{ id: MACHINE, kind: "device", config: DeviceConfigSchema.parse({ platform: "windows", destructive: "on" }) }],
         }),
-        cards,
-        events: createDomainEvents(() => {}),
         guardrails,
         safetyPolicy: unstubbed<Services["safetyPolicy"]>("safetyPolicy", { text: async () => DEFAULT_SAFETY_POLICY }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
@@ -170,10 +155,7 @@ describe("a program the devices command starts", () => {
     });
 
     const guards: HostGuardDeps = {
-        cards: cardDeps(gated),
-        held: createHeldCards(async () => {}),
-        queue: unqueued,
-        turnRun: (conversationId) => turnRunOf(fleet.conversations, conversationId),
+        asks: h.deps,
         working: () => [],
         resumeAfterRestart: async () => {
             throw new Error("an app start is not a restart");
@@ -189,56 +171,23 @@ describe("a program the devices command starts", () => {
     const startApp = async (program: string, args?: readonly string[]) => {
         const response = await routes.request(`/devices/${MACHINE}/apps`, {
             method: "POST",
-            headers: { ...provenTurnHeaders(CONVERSATION), "content-type": "application/json" },
+            headers: { ...provenTurnHeaders(ASKED_IN), "content-type": "application/json" },
             body: JSON.stringify({ program, ...opt("args", args) }),
         });
         return { status: response.status, body: AnswerSchema.parse(await response.json()) };
     };
 
-    let endTurn = (): void => {};
     beforeEach(() => {
         started.length = 0;
-        const held = new Promise<void>((resolve) => {
-            endTurn = resolve;
-        });
-        startTurnRun(
-            { conversations: fleet.conversations, events: createDomainEvents(() => {}) },
-            async function* pump() {
-                await held;
-                yield { kind: "done" } as const;
-            },
-            { conversationId: CONVERSATION, prompt: "build it on rog" },
-        );
-        publishTurnTaint(CONVERSATION, NO_TAINT);
+        h.reset();
     });
-
-    afterEach(async () => {
-        endTurn();
-        await turnRunOf(fleet.conversations, CONVERSATION)?.waitUntilFinished();
-        clearTurnTaint(CONVERSATION);
-    });
-
-    const pendingCards = () =>
-        turnRunOf(fleet.conversations, CONVERSATION)
-            ?.rows.map((row) => row.permission)
-            .filter((permission) => permission?.status === "pending") ?? [];
-
-    // The card the gate raised on the turn, once it is up.
-    const cardUp = async (): Promise<string> =>
-        await waitFor(() => {
-            const card = pendingCards()[0];
-            if (card === undefined) {
-                throw new Error("the gate raised no card on the turn");
-            }
-            return card.requestId;
-        });
 
     test("under Comfort a home-folder wipe started as an app asks first, and the owner's no means it never reaches the computer", async () => {
         await setGuardrails({});
         const asked = startApp("sh", ["-c", "rm -rf ~"]);
-        expect(cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "deny" })).toBe("settled");
+        expect(await h.reply(noTo(await raisedCard(h)))).toBe("settled");
 
-        expect(await asked).toEqual({ status: 409, body: { error: expect.stringContaining("The user declined this") } });
+        expect(await asked).toEqual({ status: 409, body: { error: expect.stringContaining("The owner declined running this") } });
         expect(started).toEqual([]);
     });
 
@@ -247,7 +196,7 @@ describe("a program the devices command starts", () => {
         expect(await startApp("notepad")).toMatchObject({ status: 200 });
         expect(await startApp("powershell", ["-NoProfile", "-c", "Remove-Item -Recurse -Force $HOME\\old-builds"])).toMatchObject({ status: 200 });
 
-        expect(pendingCards()).toEqual([]);
+        expect(h.raised()).toEqual([]);
         expect(started).toEqual([
             { id: MACHINE, arguments: { program: "notepad" } },
             { id: MACHINE, arguments: { program: "powershell", args: ["-NoProfile", "-c", "Remove-Item -Recurse -Force $HOME\\old-builds"] } },
@@ -258,9 +207,9 @@ describe("a program the devices command starts", () => {
         await setGuardrails({ posture: "secure" });
         const args = ["-NoProfile", "-c", "Remove-Item -Recurse -Force $HOME\\old-builds"];
         const asked = startApp("powershell", args);
-        const requestId = await cardUp();
+        const card = await raisedCard(h);
         expect(started).toEqual([]);
-        expect(cards.resolve({ kind: "permission", requestId, decision: "once" })).toBe("settled");
+        expect(await h.reply(yesTo(card))).toBe("settled");
 
         expect(await asked).toMatchObject({ status: 200 });
         expect(started).toEqual([{ id: MACHINE, arguments: { program: "powershell", args } }]);

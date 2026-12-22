@@ -23,9 +23,9 @@ import { useMessagesApi } from "./messagesApi";
 // the daemon at the card's own address first.
 
 /** Whether the daemon serves the listing: an older one leaves the section out. */
-export const listingServed = (): boolean => supportsRoute(`GET /s2s/me/listing`);
+export const listingServed = (): boolean => supportsRoute(`directory.listing`);
 /** Whether the daemon searches the directory: an older one leaves the search out of the add-contact pane. */
-export const directoryServed = (): boolean => supportsRoute(`GET /s2s/directory`);
+export const directoryServed = (): boolean => supportsRoute(`directory.search`);
 
 // While the directory has not answered an announce yet, the listing is read again when it does (the daemon's `directory`
 // push), or this often from a daemon that does not push it, so its state moves on by itself.

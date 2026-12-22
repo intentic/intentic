@@ -8,11 +8,12 @@ import {
     type LandConflictReason,
     type LandFailure,
 } from "../schemas/agents.js";
+import type { BoardPlace } from "../schemas/agent-board.js";
 import { type AgentNext, goesBySelf } from "../schemas/agent-next.js";
 import type { AgentPress } from "../schemas/agent-press.js";
 
 // (2026-10-16) Moved here from the editor (_editor/web/src/models/agent-status/agentStatus-standing.ts, which re-exports
-// it), so the daemon counts what needs the person by the very rules the board draws with (models/agent-lanes.ts): the
+// it), so the daemon counts what needs the person by the very rules the board draws with (models/board/places.ts): the
 // desktop app's status bar asks the daemon (`agents.attention`), and the board and the bar must never disagree.
 
 // Every projection of a fleet agent's state (lane, attention label, drill-in verb, glyphs). Nothing else may
@@ -73,6 +74,10 @@ export interface AgentStanding {
     // are still live (AgentSummary.subagents); `supervising` reads both. Absent for nearly every conversation.
     readonly scriptRuns?: readonly AgentScriptRun[] | undefined;
     readonly subagents?: { readonly running: number } | undefined;
+    // Where the daemon says the card belongs (AgentSummary.board), which every lane reads before any rule of its own.
+    // Whoever draws a standing the daemon has not said yet (a press, a send still on its way) drops it with the change.
+    // Absent from a sandbox older than it, and from every card that is this browser's alone.
+    readonly board?: BoardPlace | undefined;
 }
 
 // A spent allowance, not a failure to fix: nothing broken, and it comes back. Read off `failureCode` rather than

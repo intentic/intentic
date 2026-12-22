@@ -353,12 +353,8 @@ describe("a run its owner stops", () => {
         async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
             turns.push(input);
             const stopped = Promise.withResolvers<void>();
-            const unregister = actors.registerTurn(input.conversationId ?? "", { abort: () => stopped.resolve(), steering: new SteeringQueue() });
-            try {
-                await stopped.promise;
-            } finally {
-                unregister();
-            }
+            actors.registerTurn(input.conversationId ?? "", { abort: () => stopped.resolve(), steering: new SteeringQueue() });
+            await stopped.promise;
             yield { kind: "done" };
         };
     const script = `export const meta = { name: "materialize" };\nreturn await parallel(args.folders.map((folder) => () => agent("write " + folder, { label: folder })));`;
@@ -405,22 +401,18 @@ describe("waiting on a run", () => {
             yield { kind: "done" };
         };
         const { services } = await daemon(body);
-        const unregister = actors.registerTurn(parent.conversationId, { abort: () => {}, steering: new SteeringQueue() });
-        try {
-            const run = await started(services, `export const meta = { name: "endless" };\nreturn await agent("forever");`);
-            await waitFor(() => expect(turns).toHaveLength(1), SETTLES);
-            const turn = new AbortController();
-            const waiting = awaitScriptRun(services, parent.conversationId, run, 600_000, turn.signal, actors);
-            await waitFor(() => expect(actors.holdings(STEER_HEARD).of(parent.conversationId)).toHaveLength(1), SETTLES);
-            expect(actors.steer(parent.conversationId, "Stop after this phase.")).toBe(true);
-            const status = await waiting;
-            expect(status).toMatchObject({ state: "running", waitOutcome: "message" });
-            expect("note" in status ? status.note : undefined).toContain("Something was said into your turn");
-            expect(actors.holdings(STEER_HEARD).of(parent.conversationId)).toHaveLength(0);
-            stopScriptRun(parent.conversationId, run);
-            expect(await finished(services, run)).toMatchObject({ state: "stopped", waitOutcome: "ended" });
-        } finally {
-            unregister();
-        }
+        actors.registerTurn(parent.conversationId, { abort: () => {}, steering: new SteeringQueue() });
+        const run = await started(services, `export const meta = { name: "endless" };\nreturn await agent("forever");`);
+        await waitFor(() => expect(turns).toHaveLength(1), SETTLES);
+        const turn = new AbortController();
+        const waiting = awaitScriptRun(services, parent.conversationId, run, 600_000, turn.signal, actors);
+        await waitFor(() => expect(actors.holdings(STEER_HEARD).of(parent.conversationId)).toHaveLength(1), SETTLES);
+        expect(actors.steer(parent.conversationId, "Stop after this phase.")).toBe(true);
+        const status = await waiting;
+        expect(status).toMatchObject({ state: "running", waitOutcome: "message" });
+        expect("note" in status ? status.note : undefined).toContain("Something was said into your turn");
+        expect(actors.holdings(STEER_HEARD).of(parent.conversationId)).toHaveLength(0);
+        stopScriptRun(parent.conversationId, run);
+        expect(await finished(services, run)).toMatchObject({ state: "stopped", waitOutcome: "ended" });
     });
 });

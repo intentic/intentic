@@ -3,13 +3,11 @@
 // in one left the other still offering Stop (and a second press sent a second stop). The stop is now one ledger run per
 // session (`audio/stop/<id>`, `camera/stop/<id>`), which every surface reads.
 import type { ListeningSession } from "@intentic/sandbox-contract/schemas/audio";
-import { activeSandboxScope, SANDBOX_SCOPE } from "../../../client/sandbox/scope/useSandboxScope";
-import { inSetup, provided } from "../../../testing/inSetup";
+import * as actualSandboxRpc from "../../../client/sandbox/sandboxRpc";
+import { inSetup } from "../../../testing/inSetup";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { forgetOperations } from "../../../workbench/operations/operations";
 import { useNotifications } from "../../../workbench/notifications/notifications";
-import { useWatchingStop } from "../camera/watchingStop";
-import { useSessionStop } from "./sessionStop";
 
 // The daemon's stop, answered when the test says so.
 let answer: ((outcome: Error | undefined) => void) | undefined;
@@ -20,14 +18,18 @@ const held = <T>(): Promise<T> =>
     });
 const audioStop = jest.fn(() => held<ListeningSession>());
 const cameraStop = jest.fn(() => held<Awaited<ReturnType<ReturnType<typeof fakeSandboxRpc>[`camera`][`stop`]>>>());
-const scope = {
-    ...activeSandboxScope,
-    rpc: fakeSandboxRpc({ audio: { stop: () => audioStop() }, camera: { stop: () => cameraStop() } }),
-};
+const realSandboxRpc = { ...actualSandboxRpc };
+// allow(editor-module-mock): a stop goes to the sandbox on screen through its plain client; only the daemon stands in.
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
+    ...realSandboxRpc,
+    sandboxRpc: fakeSandboxRpc({ audio: { stop: () => audioStop() }, camera: { stop: () => cameraStop() } }),
+}));
+const { useWatchingStop } = await import("../camera/watchingStop");
+const { useSessionStop } = await import("./sessionStop");
 
 const stops: (() => void)[] = [];
 const surface = <T>(use: () => T): T => {
-    const { result, stop } = inSetup(use, { provides: [provided(SANDBOX_SCOPE, scope)] });
+    const { result, stop } = inSetup(use);
     stops.push(stop);
     return result;
 };
@@ -73,7 +75,7 @@ it(`says the daemon's refusal on the other surface too, and on a surface opened 
 });
 
 it(`keeps a stop going after the surface that pressed it closed`, async () => {
-    const { result: page, stop } = inSetup(useSessionStop, { provides: [provided(SANDBOX_SCOPE, scope)] });
+    const { result: page, stop } = inSetup(useSessionStop);
     page.stop(`s2`);
     stop();
 

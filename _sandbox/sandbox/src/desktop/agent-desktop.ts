@@ -427,24 +427,14 @@ export const desktopState = async (): Promise<DesktopState> => {
     return state;
 };
 
-/* Who holds the desktop. The owner takes it by driving it from their view, and holds it until they hand it back or
-   stop for a while; while they hold it every agent action is refused, so the agent never clicks into what a person
-   is in the middle of. Looking is never refused: a screenshot changes nothing. */
+/* Who holds the desktop. The owner takes it by taking control from their view, and holds it until they hand it back or
+   close the view; while they hold it every agent action is refused, so the agent never clicks into what a person is in
+   the middle of. Looking is never refused: a screenshot changes nothing. */
 
-// How long a hold lasts past the owner's last input when the view did not say it handed back: long enough for a
-// person reading what they just did, short enough that a closed tab does not lock the agent out for good.
-export const OWNER_IDLE_MS = 20_000;
-
-let ownerUntil = 0;
-// Views driving the desktop through input the daemon never sees (castd's media socket, desktop-media.ts): each holds the
-// desktop until it hands back or closes, however long since its last input.
+// The views driving the desktop now. Their input goes to castd, which the daemon never sees, so a hold has no idle end.
 let openHolds = 0;
 
-export const ownerDriving = (forMs: number = OWNER_IDLE_MS, now: number = Date.now()): void => {
-    ownerUntil = Math.max(ownerUntil, now + forMs);
-};
-
-/** Holds the desktop for the owner until the returned release is called, with no idle lapse. */
+/** Holds the desktop for the owner until the returned release is called. */
 export const ownerHoldOpen = (): (() => void) => {
     openHolds += 1;
     let released = false;
@@ -456,23 +446,15 @@ export const ownerHoldOpen = (): (() => void) => {
     };
 };
 
-export const ownerHandedBack = (): void => {
-    ownerUntil = 0;
-};
-
-export const ownerHolds = (now: number = Date.now()): boolean => openHolds > 0 || now < ownerUntil;
+export const ownerHolds = (): boolean => openHolds > 0;
 
 export class DesktopHeldError extends DesktopError {}
 
-export const assertAgentMayDrive = (now: number = Date.now()): void => {
-    if (ownerHolds(now)) {
-        const when =
-            openHolds > 0
-                ? "when they press Hand back or close their view"
-                : `about ${Math.ceil((ownerUntil - now) / 1_000)}s after their last input, or sooner if they press Hand back`;
+export const assertAgentMayDrive = (): void => {
+    if (ownerHolds()) {
         throw new DesktopHeldError(
             `Refused: the owner is using this desktop right now, from their view in the editor. Wait for them to hand it back ` +
-                `(${when}), then take a fresh screenshot: the screen will have changed under you.`,
+                `(when they press Hand back or close their view), then take a fresh screenshot: the screen will have changed under you.`,
         );
     }
 };

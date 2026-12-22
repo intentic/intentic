@@ -509,7 +509,7 @@
         }
     },
     "AgentsAttentionSchema": { "three need you, two working": { "needsYou": 3, "working": 2 } },
-    "SandboxSettingsSchema": {
+    "ServedSettingsSchema": {
         "GPU work paused after a reset": {
             "mode": "hands-on", "timezone": "Europe/Berlin", "skills": ["lsp", "fileq"], "roleRouting": true,
             "chatPages": true, "documentSearch": true, "sleepWhenUnused": true, "systemPromptMode": "intentic", "systemPrompt": "",

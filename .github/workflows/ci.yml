@@ -56,9 +56,7 @@ env:
   PNPM_METADATA: /ci-cache/pnpm-metadata
   TURBO_CACHE_DIR: /ci-cache/turbo
   # A turbo remote cache, when the repository names one: TURBO_API and TURBO_TEAM
-  # are variables, TURBO_TOKEN a secret. Empty, turbo reads them as unset and uses /ci-cache/turbo alone. Never point
-  # them at _tools/turbo-cache's server: it also serves what sandboxes wrote, which CI may take only through that
-  # directory's import.mjs, the step that checks each entry against CI's own dry run.
+  # are variables, TURBO_TOKEN a secret. Empty, turbo reads them as unset and uses /ci-cache/turbo alone.
   TURBO_API: ${{ vars.TURBO_API }}
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -194,7 +192,7 @@ jobs:
           else
             base="$BASE_PUSH"
           fi
-          # affected.mjs derives product triggers from workspace dependency edges and the payload list in prepare-image-trees.sh.
+          # affected.mjs derives product triggers from workspace dependency edges and the image payload list (_tools/scripts/image/payload.mjs).
           # Path regexes miss transitive edges such as extensions -> extension-ui -> editor UI; keep one dependency-graph decision.
           # With no usable base, treat everything as changed. --explain writes reasoning to stderr and job outputs alone to stdout.
           node _tools/scripts/verify/affected.mjs "$base" "$HEAD_SHA" --explain >> "$GITHUB_OUTPUT"
@@ -291,16 +289,14 @@ jobs:
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         shell: bash
         run: bash _tools/scripts/verify/lint-workflows.sh
-      # THE CHECKS' OWN SUITES, and the scripts': the node:test files under _tools/checks, _tools/scripts and
-      # _tools/turbo-cache, which pin what each check refuses (a template-joined route, an extension's manifest, an editor
-      # import cycle), what verify, the fixers and the release scripts decide, and what a sandbox may put in the fleet's
-      # turbo cache. They are plumbing rather than workspace packages, so `turbo run test` never reaches them; `pnpm
+      # THE CHECKS' OWN SUITES, and the scripts': the node:test files under _tools/checks and
+      # _tools/scripts, which pin what each check refuses (a template-joined route, an extension's manifest, an editor
+      # import cycle) and what verify, the fixers and the release scripts decide. They are plumbing rather than workspace packages, so `turbo run test` never reaches them; `pnpm
       # verify` runs the same command by hand (_tools/scripts/verify/verify.mjs). Node's own runner with node's builtins,
-      # git, tar and bash: no node_modules, a few seconds (turbo-cache's turbo.test.mjs drives the real turbo where a
-      # workspace kept an install, and stands down where none is). The globs are quoted for node to expand: the shell
+      # git, tar and bash: no node_modules, a few seconds. The globs are quoted for node to expand: the shell
       # reads `**` as `*` and would skip the suites at the top of _tools/checks.
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node --test "_tools/scripts/**/*.test.mjs" "_tools/checks/**/*.test.mjs" "_tools/turbo-cache/**/*.test.mjs"
+        run: node --test "_tools/scripts/**/*.test.mjs" "_tools/checks/**/*.test.mjs"
 
   # Independently report range-based push checks: introduced tidy violations, assertion strength, changed-file lint and install-aware checks.
   # `--report`: only a check manifest.mjs lists in CI_BLOCKING fails it; the rest are annotations and a step summary (verify-push.mjs's header).

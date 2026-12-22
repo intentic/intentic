@@ -1,28 +1,22 @@
-import { wrapOutsideContent } from "@intentic/base/outside-text";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { COMMAND_CLASS_LABELS, matchCommand } from "@intentic/sandbox-contract/policy/command-classes";
 import type { CommandClass } from "@intentic/sandbox-contract/schemas/command-admission";
+import { ProgramArgumentsSchema } from "@intentic/sandbox-contract/policy/device-programs";
+import { programInCall } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { hardRuleClasses } from "@intentic/sandbox-contract/policy/safety-policy";
 import { PHONE_HEARTBEAT_MS, PHONE_WAKE_WAIT_MS, type PhoneHello, PhoneHelloSchema } from "@intentic/sandbox-contract/protocol/doors/phone-protocol";
-import {
-    type PhoneFacts,
-    type PhoneScopes,
-    PhoneScopesSchema,
-    type PhoneSummary,
-    PhoneWakeRegistrationSchema,
-} from "@intentic/sandbox-contract/schemas/phone";
+import { type PhoneFacts, type PhoneScopes, PhoneScopesSchema, type PhoneSummary } from "@intentic/sandbox-contract/schemas/phone";
 import type { phoneContract } from "@intentic/sandbox-contract/contracts/phone.contract";
 import { createORPCClient } from "@orpc/client";
 import type { ContractRouterClient } from "@orpc/contract";
-import type { Context } from "hono";
-import type { AppEnv } from "../app-env.js";
-import { ownerDenied } from "../auth/owner-gates.js";
+import { z } from "zod";
 import type { Services } from "../composition.js";
 import { phoneEnrollmentsDocument, phonePairConsumedDocument } from "../peers/enrollment.js";
 import { PEER_BRIDGES, type PeerDoor } from "../peers/peer.js";
 import type { PeerHub } from "../peers/peer-hub.js";
 import { createPeerRoutes } from "../peers/peer-routes.js";
 import type { PeerStore } from "../peers/peer-store.js";
+import { sealAnswer } from "../peers/seal-answer.js";
 import { PhoneJsonRpcLink } from "./json-rpc-link.js";
 
 // The user's own phone as a peer door, through the Intentic Device app that dials this sandbox and answers
@@ -44,7 +38,6 @@ const DESCRIBE_TIMEOUT_MS = 3_000;
 export const PHONE_PEER: PeerDoor<PhoneHello, PhoneAnnounced, Record<never, never>> = {
     slug: PEER_BRIDGES.phone,
     noun: "phone",
-    listKey: "phones",
     store: {
         documents: { enrollments: phoneEnrollmentsDocument, consumed: phonePairConsumedDocument },
         key: "phones",
@@ -64,47 +57,16 @@ export const PHONE_PEER: PeerDoor<PhoneHello, PhoneAnnounced, Record<never, neve
     expired: "that code has expired: click Connect on the phone's card in your sandbox for a fresh one.",
 };
 
-// Tools whose answer is the app's own voice, unsealed; everything else carries text the screen, another app or a
-// notification wrote, and is sealed. An allowlist, fail-closed.
-const OWN_VOICE = new Set(["describe", "ask_access", "write_file", "trash_file", "clipboard"]);
-
-// One MCP result, sealed. Text blocks only: an image has no marker to forge.
-export const sealAnswer = (id: string, tool: string, answer: unknown): unknown => {
-    if (OWN_VOICE.has(tool)) {
-        return answer;
-    }
-    const envelope = answer as { result?: { content?: unknown } };
-    const content = envelope.result?.content;
-    if (!Array.isArray(content)) {
-        return answer;
-    }
-    return {
-        ...envelope,
-        result: {
-            ...envelope.result,
-            content: content.map((block) => {
-                const part = block as { type?: unknown; text?: unknown };
-                return part.type === "text" && typeof part.text === "string"
-                    ? Object.assign({}, part, { text: wrapOutsideContent(part.text, { source: `phone:${id}` }) })
-                    : block;
-            }),
-        },
-    };
-};
+// A tool call as the text it types is read from it. No `id` is asked for: a call that expects no answer types all the same.
+const PhoneCallSchema = z.object({
+    method: z.literal("tools/call"),
+    params: z.object({ name: z.string(), arguments: ProgramArgumentsSchema.catch({}).default({}) }),
+});
 
 // The text a call would type into whatever field has focus on the phone, or undefined for any other call.
 export const typedOnPhone = (payload: unknown): string | undefined => {
-    const message = payload as { method?: unknown; params?: { name?: unknown; arguments?: Record<string, unknown> } } | undefined;
-    const args = message?.params?.arguments;
-    if (message?.method !== "tools/call") {
-        return undefined;
-    }
-    const typed =
-        (message.params?.name === "ui_act" && (args?.["action"] === "type" || args?.["action"] === "set_text")) ||
-        message.params?.name === "clipboard"
-            ? args?.["text"]
-            : undefined;
-    return typeof typed === "string" && typed.trim() !== "" ? typed : undefined;
+    const call = PhoneCallSchema.safeParse(payload);
+    return call.success ? programInCall(call.data.params.name, call.data.params.arguments, "phone")?.commandLine : undefined;
 };
 
 // The one check the app cannot make itself: whether typed text is a destructive command, by the same classifier that
@@ -203,8 +165,7 @@ export const phonePeerRoutes = (services: Services) =>
     createPeerRoutes(services, PHONE_PEER, {
         store: services.phones,
         hub: services.phoneHub,
-        summaries: () => phoneSummaries(services),
-        sealAnswer,
+        sealAnswer: sealAnswer("phone", PHONE_PEER.noun),
         client: (socket) => createORPCClient(new PhoneJsonRpcLink(socket)) as unknown as PhoneClient,
         wake: { send: (id) => services.phoneWake.send(id), waitMs: PHONE_WAKE_WAIT_MS },
         beforeCall: async (payload, call) => {
@@ -216,25 +177,3 @@ export const phonePeerRoutes = (services: Services) =>
             return refusal === undefined ? undefined : { refusal };
         },
     });
-
-// POST /system/phones/{id}/wake: the editor hands over the relay channel it registered for this phone's token. The
-// operating gate, as minting a pairing is: whoever may pair the phone may make it wakeable.
-export const createPhoneWakeRoute =
-    (services: Services) =>
-    async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await ownerDenied(services, c);
-        if (denied !== undefined) {
-            return denied;
-        }
-        const id = c.req.param("id") ?? "";
-        if (!(await services.phones.enrolled(id))) {
-            return c.json({ error: "no paired phone with that id" }, 404);
-        }
-        // allow(silent-catch): a body that is not JSON is answered as the 400 just below
-        const parsed = PhoneWakeRegistrationSchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ error: "expected { token, channel } with a relay channel" }, 400);
-        }
-        await services.phoneWake.register(id, parsed.data);
-        return c.json({ ok: true });
-    };

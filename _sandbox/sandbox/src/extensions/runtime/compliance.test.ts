@@ -53,12 +53,12 @@ describe.each(extensions)("$name", ({ dir }) => {
         expect(parsed.data === undefined || satisfiesEngines(parsed.data.engines.intentic, extensionApiVersion)).toBe(true);
     });
 
-    // Bundles are build output, absent until the package is built; everything else is source and is there now.
+    // What sits under dist/ is build output (a bundle, WhatsApp's command), absent until the package is built; everything
+    // else is source and is there now.
     test("every file it promises from source is there", () => {
         const manifest = parsed.data;
-        const built = new Set([manifest?.entry, manifest?.server].filter((path) => path !== undefined));
         const missing = (manifest === undefined ? [] : promisedPaths(manifest))
-            .filter(({ path }) => !built.has(path))
+            .filter(({ path }) => !path.startsWith("dist/"))
             .filter(({ path }) => !existsSync(join(dir, path)))
             .map(({ what, path }) => `${what} (${path})`);
         expect(missing).toEqual([]);

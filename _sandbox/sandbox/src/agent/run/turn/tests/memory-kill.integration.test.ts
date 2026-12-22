@@ -32,6 +32,8 @@ import { killSentence } from "../../../../system/resources/memory-kill-words.js"
 import { GOES_WHEN_ROOM, KILLED_AGAIN, WAITS_FOR_PRESS, waitsForRoom } from "../holds/memory-kill.js";
 import type { HeldTurn } from "../holds/held-turn.js";
 import { ROOM_SETTLE_MS } from "../holds/room-holds.js";
+import { TurnRun } from "../turn-runs.js";
+import { claimRun, freeRun } from "../../../../conversations/actor/conversation-holdings.js";
 import { resumeInterruptedTurns } from "../recovery/cut-turns.testing.js";
 import { memoryCaused, memoryRestartOf, restartResume } from "../recovery/restart-resume-policy.js";
 import { createTurnResumeScheduler } from "../turn-resume.js";
@@ -482,6 +484,24 @@ describe("a runtime memory killed while the daemon stayed up", () => {
         expect(rerun?.prompt).toContain(`What the sandbox found: ${killSentence(kill)}`);
         // Killed under a running daemon, nothing else of the sandbox's ended: the restart's losses are not told.
         expect(rerun?.prompt).not.toContain(RESTART_LOSSES);
+    });
+
+    // Room can be there already as the hold is recorded, with the killed turn's own run still unwinding.
+    test("goes once its own run is over, counted as one re-run however many passes found it unwinding", async () => {
+        const fleet = await fleetOn(["bold-wren-k2j4"]);
+        recordKills(fleet.root, [guardKill()]);
+        fleet.room.shortRecently = true;
+        await dieIn(fleet, dyingIn("bold-wren-k2j4"));
+        fleet.room.since = NOW - ROOM_SETTLE_MS;
+        const unwinding = new TurnRun([]);
+        expect(claimRun(fleet.conversations, "bold-wren-k2j4", unwinding)).toBe("claimed");
+        expect(await passAt(fleet, NOW)).toEqual([]);
+        expect(await passAt(fleet, NOW)).toEqual([]);
+
+        unwinding.finish();
+        freeRun(fleet.conversations, "bold-wren-k2j4", unwinding);
+        expect(await passAt(fleet, NOW)).toEqual(["bold-wren-k2j4"]);
+        expect(fleet.started[0]?.memoryReruns).toBe(1);
     });
 
     test("whose own process was the one killed is held for a press, with the kill on its notice", async () => {

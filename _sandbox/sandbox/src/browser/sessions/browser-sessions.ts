@@ -465,12 +465,11 @@ export const browserAccountPage = (account: string): Page | undefined => {
     return entry === undefined || entry.closed ? undefined : entry.page;
 };
 
-// Playwright Page a `bind` frame names, for the view route's screencast; undefined once the browser is gone.
 // Display key this session's browser runs on: the driving server (`web`, or a logged-in profile owner), the same key
-// browser-tools.ts requests a display with.
-// The view route uses it to tell a headed browser (real video) from a headless one; see live-view.ts.
+// browser-tools.ts requests a display with. A headless browser has none under it.
 export const browserSessionDisplayKey = (name: string): string | undefined => sessions.get(name)?.server;
 
+// Playwright Page a `bind` frame names, for the view route; undefined once the browser is gone.
 export const browserSessionPage = (name: string, pageId: string): Page | undefined => {
     const record = sessions.get(name);
     if (record === undefined || record.finishedAt !== undefined) {

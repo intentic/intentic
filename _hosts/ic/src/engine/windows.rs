@@ -3,12 +3,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use intentic_ic_client::engine::{self as kept, EngineRecord, HoldKind, Mode, DISTRO};
+
 use super::background;
 use super::fetch::{self, FetchOutcome};
 use super::install_plan::{self, InstallFacts, InstallStep};
 use super::paths;
 use super::pins;
-use super::record::{self, EngineRecord};
 use super::wsl;
 use super::{Kind, Status};
 use crate::docker::{self, EngineEnv};
@@ -56,12 +57,12 @@ pub fn status() -> Status {
         running,
         version,
         active: record.as_ref().is_some_and(EngineRecord::is_active),
-        held: record::held(),
+        held: kept::hold_kind().is_some(),
         distro,
         network,
         pipe,
         mode: record.is_some().then(|| mode().id()),
-        hold: record::hold_kind().map(background::HoldKind::id),
+        hold: kept::hold_kind().map(HoldKind::id),
         sign_in: None,
     }
 }
@@ -206,7 +207,7 @@ fn background_start(app: bool, over: bool) -> Result<(), String> {
     if !wanted {
         return Ok(());
     }
-    match background::quiet_start(mode(), record::hold_kind(), app) {
+    match background::quiet_start(mode(), kept::hold_kind(), app) {
         background::QuietStart::Skip => {
             // A sign-in entry a mode no longer wants goes now, so it does not start this again at the next sign-in.
             reconcile_sign_in(&record.distro);
@@ -214,7 +215,7 @@ fn background_start(app: bool, over: bool) -> Result<(), String> {
         }
         background::QuietStart::Start { lift_closed } => {
             if lift_closed {
-                record::release();
+                kept::release();
             }
             if over && !engine_answers(&record) {
                 terminate()?;
@@ -232,7 +233,7 @@ fn start_internal(quiet: bool) -> Result<(), String> {
         return Err("this account's engine record is not intentic's.".to_string());
     }
     // A start asked for is the end of any hold.
-    record::release();
+    kept::release();
     reconcile_sign_in(&record.distro);
     if engine_answers(&record) {
         keep_relay(&mut record, quiet);
@@ -301,13 +302,13 @@ fn keep_relay(record: &mut EngineRecord, quiet: bool) {
 /// The engine down, and held down: nothing that keeps it running (the desktop app, the machine agent's repairs, the
 /// sign-in start) brings it back until `ic engine start`.
 pub fn stop() -> Result<(), String> {
-    record::hold_as("stopped by `ic engine stop`")?;
+    kept::hold(HoldKind::Stopped, "stopped by `ic engine stop`")?;
     super::relay::stop();
     terminate()
 }
 
 pub fn hold() -> Result<(), String> {
-    record::hold_as("held by `ic engine hold`")?;
+    kept::hold(HoldKind::Stopped, "held by `ic engine hold`")?;
     super::relay::stop();
     terminate()
 }
@@ -316,14 +317,11 @@ pub fn hold() -> Result<(), String> {
 /// `whenOpen`, or when the person quitting chose to stop everything. The app's next `start --quiet --app` lifts it;
 /// the sign-in start and the agent's repairs leave it. A person's own stop or the `off` setting stays as it is.
 pub fn stop_until_app_opens() -> Result<(), String> {
-    if matches!(
-        record::hold_kind(),
-        Some(background::HoldKind::Stopped | background::HoldKind::Off)
-    ) {
+    if matches!(kept::hold_kind(), Some(HoldKind::Stopped | HoldKind::Off)) {
         return Ok(());
     }
-    record::hold(
-        background::HoldKind::Closed,
+    kept::hold(
+        HoldKind::Closed,
         "stopped as the Intentic app closed; its next start starts it again",
     )?;
     super::relay::stop();
@@ -332,18 +330,18 @@ pub fn stop_until_app_opens() -> Result<(), String> {
 
 /// The background setting: the one chosen, else what this PC did before there was one (written down then, so it is
 /// read the same way from then on).
-pub fn mode() -> background::Mode {
-    if let Some(mode) = background::stored() {
+pub fn mode() -> Mode {
+    if let Some(mode) = kept::mode() {
         return mode;
     }
     let distro = distro();
     let inferred = background::inferred(
         run_value_registered(&autostart_value(&distro))
-            || (distro == super::DISTRO && run_value_registered(APP_RUN_VALUE)),
+            || (distro == DISTRO && run_value_registered(APP_RUN_VALUE)),
     );
     // Written only once there is an engine to have a setting: a PC without one infers again when it gets one.
     if EngineRecord::load().is_some() {
-        let _ = background::save(inferred);
+        let _ = kept::save_mode(inferred);
     }
     inferred
 }
@@ -352,29 +350,29 @@ pub fn mode() -> background::Mode {
 /// any hold, puts back the sign-in start (switching it on again in Startup apps when the person had switched it off
 /// there, since choosing `always` is asking for it) and starts the engine; `whenOpen` lifts any hold and starts nothing,
 /// since the app it waits for starts it.
-pub fn set_mode(mode: background::Mode) -> Result<(), String> {
-    background::save(mode)?;
+pub fn set_mode(mode: Mode) -> Result<(), String> {
+    kept::save_mode(mode)?;
     let distro = distro();
     match mode {
-        background::Mode::Off => {
-            record::hold(
-                background::HoldKind::Off,
+        Mode::Off => {
+            kept::hold(
+                HoldKind::Off,
                 "Intentic is set to Off on this computer (ic engine mode)",
             )?;
             super::relay::stop();
             reconcile_sign_in(&distro);
             terminate()
         }
-        background::Mode::WhenOpen => {
-            record::release();
+        Mode::WhenOpen => {
+            kept::release();
             reconcile_sign_in(&distro);
             Ok(())
         }
-        background::Mode::Always => {
-            record::release();
+        Mode::Always => {
+            kept::release();
             // Whichever entry starts it (ours, or the app's), switched back on in Startup apps.
             let mut entries = vec![autostart_value(&distro)];
-            if distro == super::DISTRO {
+            if distro == DISTRO {
                 entries.push(APP_RUN_VALUE.to_string());
             }
             for value in &entries {
@@ -404,7 +402,7 @@ pub fn sign_in() -> (&'static str, bool) {
     )
     .map(|ran| ran.stdout)
     .unwrap_or_default();
-    if distro == super::DISTRO && run_value_registered(APP_RUN_VALUE) {
+    if distro == DISTRO && run_value_registered(APP_RUN_VALUE) {
         return (
             "app",
             background::startup_disabled_in(&approved, APP_RUN_VALUE),
@@ -492,7 +490,7 @@ fn nonempty<'a>(preferred: &'a str, fallback: &'a str) -> &'a str {
 pub fn update() -> Result<(), String> {
     let mut record =
         EngineRecord::load().ok_or("the intentic engine is not installed on this device.")?;
-    let was_held = record::held();
+    let was_held = kept::hold_kind().is_some();
     terminate()?;
     upgrade_in_place(&mut record)?;
     if record.is_active() {
@@ -573,7 +571,7 @@ pub fn remove(yes: bool) -> Result<(), String> {
         return Err(stderr);
     }
     EngineRecord::remove_file()?;
-    record::release();
+    kept::release();
     super::relay::remove_files();
     // The client half of the TLS pair and the CLI go with the engine they reach; the download cache stays, so a
     // reinstall does not fetch the same 90 MB again.
@@ -1163,7 +1161,7 @@ fn engine_answers(record: &EngineRecord) -> bool {
 
 /// The Run key's value: one per distro, so a test engine beside the real one never replaces its sign-in start.
 fn autostart_value(distro: &str) -> String {
-    if distro == super::DISTRO {
+    if distro == DISTRO {
         "IntenticEngine".to_string()
     } else {
         format!("IntenticEngine-{distro}")
@@ -1225,8 +1223,8 @@ fn write_autostart(distro: &str, ic: &Path) -> Result<(), String> {
 /// What an install does at its last step but one: a PC that never chose gets `always` (it was set up to run sandboxes,
 /// and a set-up PC always started its engine at sign-in), then the sign-in entry that setting wants.
 fn register_autostart(distro: &str) -> Result<(), String> {
-    if background::stored().is_none() {
-        background::save(background::Mode::Always)?;
+    if kept::mode().is_none() {
+        kept::save_mode(Mode::Always)?;
     }
     reconcile_sign_in(distro);
     Ok(())
@@ -1258,7 +1256,7 @@ fn reconcile_sign_in(distro: &str) {
         return;
     }
     let value = autostart_value(distro);
-    let app_entry = distro == super::DISTRO && run_value_registered(APP_RUN_VALUE);
+    let app_entry = distro == DISTRO && run_value_registered(APP_RUN_VALUE);
     let wanted = background::engine_entry_wanted(mode(), app_entry);
     let registered = docker::run_bounded(
         "reg",
@@ -1379,7 +1377,7 @@ mod tests {
 
     #[test]
     fn the_default_distro_keeps_its_old_run_key_and_any_other_gets_its_own() {
-        assert_eq!(autostart_value(super::super::DISTRO), "IntenticEngine");
+        assert_eq!(autostart_value(DISTRO), "IntenticEngine");
         assert_eq!(
             autostart_value("intentic-engine-ci"),
             "IntenticEngine-intentic-engine-ci"

@@ -22,7 +22,6 @@ import { type SpeakRequest, VoiceUnprovisionedError } from "@intentic/speech/voi
 import { parseJsonOr } from "@intentic/base/json";
 
 // Text in, speech out, off oRPC since audio doesn't fit its JSON contract (schemas/voice.ts).
-// - `GET /speech/voices` lists the voices to choose from, and what speaks a language nobody chose for.
 // - `POST /speech/say?as=&lang=&voice=` takes the text as its body and streams the speech back as raw mono s16le at the
 //   rate `x-sample-rate` names (one rate for the whole answer); 501 means no runtime for this machine. Discord's calls.
 // - `GET /speech/say` is the editor's player: a socket of utterances, each streamed back as it is made.
@@ -32,9 +31,7 @@ export type VoiceRoutesDeps = Pick<Services, "voice">;
 // A request's text, counted as it arrives like dictation's audio: a chunked body declares no length.
 const MAX_BODY_BYTES = MAX_SPOKEN_TEXT * 4;
 
-export const createVoiceRoute = (services: VoiceRoutesDeps): RawRouteTable<"GET /speech/voices" | "POST /speech/say"> => ({
-    "GET /speech/voices": async (c) => c.json(await services.voice.voices()),
-
+export const createVoiceRoute = (services: VoiceRoutesDeps): RawRouteTable<"POST /speech/say"> => ({
     "POST /speech/say": async (c) => {
         const body = await readBoundedBytes(c.req.raw, MAX_BODY_BYTES);
         if (body.kind !== "ok") {
@@ -223,7 +220,7 @@ export const createVoiceStreamRoute = (services: VoiceStreamDeps) =>
         };
     });
 
-// Speaking a reply aloud: the voices to choose from, the HTTP door Discord's calls read, and the editor's player.
+// Speaking a reply aloud: the HTTP door Discord's calls read, and the editor's player.
 export const voiceRawRoutes = defineRawRoutes((services: VoiceRoutesDeps & VoiceStreamDeps) => ({
     ...createVoiceRoute(services),
     "GET /speech/say": createVoiceStreamRoute(services),

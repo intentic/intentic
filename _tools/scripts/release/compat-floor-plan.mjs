@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { compatTags } from "../../checks/lib/compat-tags.mjs";
 import { compareReleases, isRelease, peerFloors } from "../../checks/lib/peer-floors.mjs";
-import { root, subjectFiles } from "../../checks/lib/repo.mjs";
+import { root, trackedFiles } from "../../checks/lib/repo.mjs";
 
 const SOURCES = ["*.ts", "*.mts", "*.cts", "*.js", "*.mjs", "*.cjs", "*.vue", "*.rs", "*.kt", "*.swift", "*.sh"];
 // Files that spell example tags rather than carry one.
@@ -38,7 +38,7 @@ if (values.floor !== undefined && !isRelease(values.floor)) {
 }
 
 const floor = peerFloors().get(PEER);
-const tags = subjectFiles(...SOURCES)
+const tags = trackedFiles(...SOURCES)
     .filter((path) => !OWN.has(path))
     .flatMap((path) => {
         const text = readFileSync(join(root, path), "utf8");

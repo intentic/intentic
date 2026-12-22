@@ -13,6 +13,7 @@ import { guidanceBlock, type GuidanceFacts, otherRuntime } from "../guidance.js"
 import { surroundingsNote } from "../surroundings.js";
 import { withRuntimeGuidance } from "../system-prompt.js";
 import { tmuxRunEnabled } from "../../tools/agent-terminals.js";
+import { mountedServers } from "../../tools/agent-tools.js";
 
 /* THE GUIDANCE A RUNTIME OTHER THAN THE CLAUDE CODE LOOP IS TOLD, FROM WHAT ITS ARM MOUNTED.
 
@@ -71,7 +72,7 @@ const browsersBehind = (turn: RuntimeGuidanceTurn, mounted: boolean): Pick<Guida
 /** The facts this turn's guidance reads, from the servers its arm mounted. */
 const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuidanceTurn): Promise<GuidanceFacts> => {
     const { capabilities, request, granted } = turn;
-    const mounted = new Set((request.tools.remote ?? []).map((tool) => tool.name));
+    const mounted = mountedServers(request.tools);
     const browsers = mounted.has(ROUTED_BROWSER_SERVER);
     const [hostDevices, ownBrowsers, ownPhones, pressure] = await Promise.all([
         deps.hostReach(granted),

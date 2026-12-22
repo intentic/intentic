@@ -184,7 +184,7 @@ export const openingName = (
     if (editing !== undefined) {
         return { name: editing.id, chosen: false };
     }
-    // A machine that already syncs arrives with its own name: both doors named alike fold into one row (mergeDevices).
+    // A machine that already syncs arrives with its own name, so its card goes by what it is known as here.
     return device === `` ? { name: suggestName(entry, instances), chosen: false } : { name: device, chosen: true };
 };
 

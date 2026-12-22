@@ -23,7 +23,10 @@ jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({ runDeviceC
 
 const { OUT_OF_CONTACT_MS, outOfContact, rebuildRunning, useDevRebuild: followRebuild } = await import("./useDevRebuild");
 const { REBUILD_POLICY } = await import("./devRebuildLevers");
-const { operationAt } = await import("../../../../workbench/operations/operations");
+const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
+const { forgetReturns } = await import("../../../../workbench/operations/followReturn");
+const { restartFinished } = await import("../../../../workbench/operations/operationRestarts");
+const { forgetOperations, operationAt } = await import("../../../../workbench/operations/operations");
 const { useNotifications } = await import("../../../../workbench/notifications/notifications");
 // The same module evaluated a second time: the page after a reload, its memory gone and this browser's storage intact.
 // Imported here rather than inside the test that reloads, so the load is not charged to that test's clock.
@@ -48,6 +51,24 @@ const killed = {
     ok: false,
     refused: false,
     message: `The command was killed after 60s. It either takes longer than that, or it is waiting for input that nobody can type: there is no terminal on this end.`,
+};
+
+const SANDBOX = `sbx-1`;
+const keptKey = (slug: string): string => `intentic.restart.${SANDBOX}.sandbox/${slug}/checkout-rebuild`;
+/** What this browser keeps of the rebuild for a reload to go on from. */
+const kept = (slug: string): unknown => JSON.parse(localStorage.getItem(keptKey(slug)) ?? `{}`).follow;
+const keep = (slug: string, follow: object): void => {
+    const quiet = { title: `Restarting onto the image you built`, detail: `It reconnects by itself.` };
+    localStorage.setItem(keptKey(slug), JSON.stringify({ sandbox: SANDBOX, id: `sandbox/${slug}/checkout-rebuild`, what: `Rebuilding`, quiet, startedAt: Date.now(), follow }));
+};
+// The page going: what it was following and what it knew of its runs, with this browser's storage left as it was.
+const reload = (): void => {
+    const stored = Object.entries(localStorage);
+    forgetReturns();
+    forgetOperations();
+    for (const [key, value] of stored) {
+        localStorage.setItem(key, String(value));
+    }
 };
 
 // Each test takes a slug of its own: the run is module state on purpose, so it outlives everything a test could unmount.
@@ -75,6 +96,7 @@ const nextPoll = async (times = 1): Promise<void> => {
 };
 
 beforeEach(() => {
+    activeSandboxId.value = SANDBOX;
     scope = effectScope();
     jest.useFakeTimers();
     // The hub row's ledger outlives every test (module state), and while it holds a run (one an earlier test left
@@ -91,6 +113,8 @@ beforeEach(() => {
 
 afterEach(() => {
     scope.stop();
+    forgetReturns();
+    forgetOperations();
     jest.runOnlyPendingTimers();
     jest.useRealTimers();
 });
@@ -183,7 +207,7 @@ it(`puts a run back on its image step when the log after a silence shows no swap
     expect(run.layers).toEqual({ done: 49, total: 80 });
     expect(run.fraction).toBeCloseTo(0.3 + (0.6 * 49) / 80);
     expect(run.swapAssumed).toBe(false);
-    expect(localStorage.getItem(`intentic.devRebuild.${slug}.restart`)).toBeNull();
+    expect(kept(slug)).toBeUndefined();
 });
 
 // The same silence while the build goes on: the card goes back to following the image, and a swap the log does show
@@ -199,7 +223,7 @@ it(`goes back to the image step when the build outlives a silence, and still rea
     await nextPoll(2);
     expect(run.stage).toBe(`swap`);
     // Kept across a reload as what it is, an assumption, so the reloaded page's first log can still undo it.
-    expect(JSON.parse(localStorage.getItem(`intentic.devRebuild.${slug}.restart`) ?? `{}`)).toMatchObject({ assumed: true });
+    expect(kept(slug)).toMatchObject({ restart: { assumed: true } });
 
     runDeviceCommand.mockResolvedValue(log(`2`, `#40 [runtime 30/80] RUN pnpm install`));
     await nextPoll(1);
@@ -398,9 +422,14 @@ it(`lets a probe that answers after the reader started a rebuild leave that run 
 
 // After the swap the page comes back on the new image with its memory wiped; the marker is what says a rebuild was
 // being waited on, and the machine's log says how it went.
-it(`resumes from the marker a reload left behind, and reports the outcome`, async () => {
+it.each([
+    [`the run a reload left behind`, (slug: string) => keep(slug, { startedAt: Date.now() - 300_000 })],
+    [`the marker an editor from before the ledger kept it left behind`, (slug: string) => localStorage.setItem(`intentic.devRebuild.${slug}`, String(Date.now() - 300_000))],
+])(`resumes from %s, and reports the outcome`, async (_what, leave) => {
     const slug = nextSlug();
-    localStorage.setItem(`intentic.devRebuild.${slug}`, String(Date.now() - 300_000));
+    leave(slug);
+    // The sandbox answers before the machine holding the checkout is known, and answering ends no rebuild.
+    restartFinished(SANDBOX);
     runDeviceCommand.mockResolvedValue(log(`4`, `#18 naming to intentic-sandbox:dev`, `${DEV_REBUILD_EXIT_MARK} 0`));
 
     const { run, elapsed } = useDevRebuild(slug);
@@ -410,6 +439,7 @@ it(`resumes from the marker a reload left behind, and reports the outcome`, asyn
     expect(run.phase).toBe(`done`);
     // Dated from the marker, so the reader is told how long the whole rebuild took, not how long since the reload.
     expect(elapsed.value).toBeGreaterThanOrEqual(300);
+    expect(kept(slug)).toBeUndefined();
     expect(localStorage.getItem(`intentic.devRebuild.${slug}`)).toBeNull();
 });
 
@@ -479,7 +509,7 @@ it(`shows the rebuild already running when the guard turns a new one away`, asyn
     await start(HOST);
     expect(run).toMatchObject({ phase: `building`, waiting: true, trouble: undefined, startedAt: undefined });
     expect(runDeviceCommand).toHaveBeenNthCalledWith(2, HOST, `dev-rebuild-log`);
-    expect(localStorage.getItem(`intentic.devRebuild.${slug}`)).toBeNull();
+    expect(kept(slug)).toBeUndefined();
 });
 
 it(`keeps a start's failure when nothing is running there after all`, async () => {
@@ -655,7 +685,7 @@ it(`settles a restart that never answers as lost, and as out of contact`, async 
     expect(run.phase).toBe(`lost`);
     expect(run.unheard).toBe(true);
     expect(outOfContact(run, Date.now())).toBe(true);
-    expect(localStorage.getItem(`intentic.devRebuild.${slug}`)).toBeNull();
+    expect(kept(slug)).toBeUndefined();
 });
 
 // A RELOAD IS NOT A NEW SILENCE. The tab that reloads mid-swap is the one most likely to, and before this it painted a
@@ -671,6 +701,7 @@ it(`resumes a reload in the restart step on the silence it already had, not a fr
     await nextPoll(75);
     const { heardAt, stageAt } = before.run;
 
+    reload();
     const after = inScope(() => reloaded.useDevRebuild(slug));
     expect(after.run.phase).toBe(`idle`);
     after.adopt(HOST);
@@ -699,6 +730,7 @@ it(`lets the first log after a reload undo a restart step it only assumed`, asyn
     runDeviceCommand.mockRejectedValue(severed);
     await nextPoll(5);
 
+    reload();
     const after = inScope(() => reloaded.useDevRebuild(slug));
     after.adopt(HOST);
     expect(after.run.stage).toBe(`swap`);
@@ -722,6 +754,7 @@ it(`dates contact afresh for a reload that comes before the restart step`, async
     runDeviceCommand.mockResolvedValue(killed);
     await nextPoll(75);
 
+    reload();
     const after = inScope(() => reloaded.useDevRebuild(slug));
     after.adopt(HOST);
     expect(after.run.stage).toBe(`compile`);
@@ -1051,8 +1084,8 @@ it(`keeps a finished run's step lengths for the next one`, async () => {
     await nextPoll(1);
 
     expect(run.phase).toBe(`done`);
-    const kept = pastRebuild(slug);
-    expect(kept?.tasks).toBe(48);
-    expect(kept?.ms.compile).toBeGreaterThan(0);
-    expect(kept?.ms.image).toBeGreaterThan(0);
+    const past = pastRebuild(slug);
+    expect(past?.tasks).toBe(48);
+    expect(past?.ms.compile).toBeGreaterThan(0);
+    expect(past?.ms.image).toBeGreaterThan(0);
 });

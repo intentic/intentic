@@ -11,8 +11,9 @@ import {
 } from "./device-resources.js";
 import { PortNumberSchema } from "./device-commands.js";
 import { DeviceSandboxMoveSchema, MovedAwaySchema, DeviceSandboxUsageSchema } from "./device-move.js";
+import { DeviceSyncSchema } from "./device-enrollment.js";
 import { DeviceBridgeHoldSchema, DeviceConflictSchema, DeviceCopySchema, DeviceLowDiskSchema } from "./device-folder.js";
-import { parseHostConnection, type DeviceFacts, DeviceFactsSchema, MachineIdentitySchema, MachineIdSchema, userDistrosOf, WslEnvironmentSchema } from "./hosts.js";
+import { parseHostConnection, type DeviceFacts, DeviceFactsSchema, MachineIdSchema, userDistrosOf, WslEnvironmentSchema } from "./hosts.js";
 import { EgressOwnerKeysSchema, EgressPolicySchema, EgressProofSchema, EgressStatusSchema } from "./egress.js";
 import { RollbackTargetSchema, UpdateOutcomeSchema } from "./updates.js";
 import { DEV_VERSION } from "../state/versions.js";
@@ -212,10 +213,10 @@ export const icPowerArgs = (op: "start" | "stop" | "restart" | "sleep", slug: st
 // its next boot and never forwards it to the machine. A sandbox older than it ignores it, and the cut turns wait.
 export const DeviceSandboxFlowInputSchema = DeviceSandboxFlowSchema.extend({ id: z.string().min(1), resumeTurns: z.boolean().optional() });
 export type DeviceSandboxFlowInput = z.infer<typeof DeviceSandboxFlowInputSchema>;
-// Streamed operation output, matching `IntenticLineSchema`: `line` frames as printed, then one terminal frame, `result`
-// or `error`, carrying the machine's own message rather than a code.
+// Streamed output, as `IntenticLineSchema`: `line` frames, then one `result` or `error` with the machine's own message, not a
+// code. (2026-12-21) `event` is the line as ic's own event (sandbox-run's `IcEvent`, open-ended), absent from an older one.
 export const DeviceFlowLineSchema = z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("line"), text: z.string() }),
+    z.object({ kind: z.literal("line"), text: z.string(), event: z.looseObject({ event: z.string() }).optional() }),
     z.object({ kind: z.literal("result"), message: z.string() }),
     z.object({ kind: z.literal("error"), message: z.string() }),
 ]);
@@ -248,6 +249,7 @@ export type DeviceAgentFlow = z.infer<typeof DeviceAgentFlowSchema>;
 export const DeviceAgentFlowInputSchema = DeviceAgentFlowSchema.extend({ id: z.string().min(1) });
 export type DeviceAgentFlowInput = z.infer<typeof DeviceAgentFlowInputSchema>;
 export * from "./device-commands.js";
+export * from "./device-enrollment.js";
 export * from "./device-move.js";
 
 // What a synced folder reports beyond Mutagen's word, its conflicts and what the device holds back (device-folder.ts).
@@ -399,52 +401,6 @@ export const DeviceGapSchema = z.enum([
     "unreported",
 ]);
 export type DeviceGap = z.infer<typeof DeviceGapSchema>;
-// A machine may be reachable via desktop sync and a host capability at once; the two are one row when both say the same
-// `machineId` and the same environment, and separate rows whenever either has not said (an agent too old to carry it).
-// `machine` is the enrollment's name for the box (the ssh key's comment): what reports are filed under and what the
-// revoke route takes. Two machines sharing a key comment share one enrollment identity.
-export const DeviceSyncSchema = z.object({
-    machine: z.string(),
-    // "sync" is files+ports, single-holder per sandbox; "mirror" is ports only, any number of machines.
-    mode: z.enum(["sync", "mirror"]),
-    // When this machine last used its enrollment; absent means never, not merely unknown, and is not healthy.
-    seenAt: z.number().optional(),
-    // The computer and the environment on it that hold this enrollment, as its agent said when enrolling or in a report
-    // since; absent until an agent new enough to say has done so.
-    machineId: MachineIdSchema.optional(),
-    environment: z.string().optional(),
-});
-export type DeviceSync = z.infer<typeof DeviceSyncSchema>;
-
-// A public host key as a machine pins it in known_hosts: its type and base64 body, no comment and nothing after.
-export const SshHostKeySchema = z
-    .string()
-    .regex(/^(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,2}$/);
-
-// POST /system/authorized-key: a machine's agent enrolling its SSH key for desktop sync, redeeming a pairing token.
-// Every field past `key` is optional: an older agent sends none of them and is still enrolled.
-// The key, and the computer and environment enrolling it (the same identity a device redeem sends), so the
-// enrollment joins that machine's card.
-export const SyncEnrollmentRequestSchema = MachineIdentitySchema.extend({
-    // One authorized_keys line; its comment is the name the enrollment goes by (`DeviceSync.machine`).
-    key: z.string(),
-});
-export type SyncEnrollmentRequest = z.infer<typeof SyncEnrollmentRequestSchema>;
-
-// The daemon's answer to an enrollment. Every field is optional for the agent reading it, since each arrived in a later
-// daemon than the route: without `syncToken` the agent refuses the enrollment, without `mode` it reads "sync", and
-// without `hostKey` it falls back to recording whatever key the sandbox presents first.
-export const SyncEnrollmentAnswerSchema = z.object({
-    ok: z.literal(true).optional(),
-    // Authorizes the ports poll, the machine report and the SSH transport, sent as `x-intentic-sync`.
-    syncToken: z.string().optional(),
-    // What the pairing granted: a member's pairing only ever enrolls "mirror".
-    mode: z.enum(["sync", "mirror"]).optional(),
-    // The public key the sandbox's sshd presents (an SshHostKeySchema line), for the agent to pin under the pairing's
-    // alias. Checked by the agent on its own, so a key it cannot read costs the pin, never the enrollment.
-    hostKey: z.string().optional(),
-});
-export type SyncEnrollmentAnswer = z.infer<typeof SyncEnrollmentAnswerSchema>;
 export const DeviceSchema = z.object({
     // Stable row key: the reported hostname when either door produced one, else the name that door knows it by.
     key: z.string(),

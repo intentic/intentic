@@ -62,7 +62,7 @@ import DesktopTab from "../../features/desktop/DesktopTab.vue";
 import { useDesktopQuery } from "../../features/desktop/desktopQuery";
 import { appAddress, deskEntries, deskWindowOf, desktopAddress, windowLabel } from "../../features/desktop/runnerDesktops";
 import { usePorts } from "../../models/sandbox/environment/usePorts";
-import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { useTier } from "../../client/sandbox/useTier";
 import { runViewLink, useRunReachable } from "../../models/runs/runView";
 import { navigation } from "../../workbench/navigation/navigation";
@@ -163,9 +163,9 @@ const selected = computed<string | undefined>(() => {
 const view = useBrowserView(selected, { visible: computed(() => seen.value && webInFront.value) });
 // Point mode: the person shows the agent an element or an area of the page (pointing/), which takes no input meanwhile.
 const pictureSize = computed(() => ({ width: view.viewWidth.value, height: view.viewHeight.value }));
-// Each window's session is kept beyond this view (windowSteps.ts), under the sandbox this view stands in: popped out or
+// Each window's session is kept beyond this view (windowSteps.ts), under the active sandbox: popped out or
 // docked back, its picks are still there.
-const sandbox = useSandboxScope().id;
+const sandbox = activeSandboxId;
 const pointing = usePointing({
     view: { inspect: view.inspect, capture: view.capture, size: () => pictureSize.value },
     picture: () => shownPicture.value,
@@ -1474,7 +1474,7 @@ const { floats } = useBrowsersFloating();
                     ref="stageEl"
                     tabindex="0"
                     class="absolute inset-0 flex touch-none select-none outline-none"
-                    :style="view.kind.value === 'video' || view.kind.value === 'media' ? { cursor: interactive ? view.cursor.value : 'default' } : undefined"
+                    :style="view.kind.value ? { cursor: interactive ? view.cursor.value : 'default' } : undefined"
                     v-on="stageInput.listeners"
                     @mousemove="pictureEl && view.onMouseMove($event, pictureEl)"
                     @mousedown="onStageDown"
@@ -1488,7 +1488,7 @@ const { floats } = useBrowsersFloating();
                     <PreviewStage :phone="webPhone" :clip-gutter="false" backdrop="bg-terminal">
                         <template #default="{ frame }">
                             <div :ref="stageInput.bindZoom" :style="[frame, gapStyle, view.zoom.value]" class="relative">
-                                <LivePicture :view="view" :box="pictureBox" :interactive="interactive" @picture="shownPicture = $event" />
+                                <LivePicture :view="view" :box="pictureBox" @picture="shownPicture = $event" />
                             </div>
                         </template>
                     </PreviewStage>
@@ -1497,7 +1497,7 @@ const { floats } = useBrowsersFloating();
                     <div v-if="view.status.value" class="absolute inset-0 flex items-center justify-center px-4">
                         <span class="rounded-md bg-card px-2 py-1 text-center text-xs text-muted">{{ view.statusWithElapsed.value }}</span>
                     </div>
-                    <!-- An open drop-down the picture itself can't show; only happens on the frames path, since a native menu on video is already photographed and clickable. -->
+                    <!-- compat(daemon<1.468.0): an open drop-down the picture can't show, from a browser without a display; on a display the native menu is in the picture and clickable. -->
                     <BrowserSelectMenu
                         v-if="view.select.value && interactive"
                         :menu="view.select.value"

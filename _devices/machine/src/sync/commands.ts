@@ -8,11 +8,9 @@ import { explain, type Footnote, homeDir, type Log, type PlanStep, type Ui } fro
 import { environmentKeyOf } from "@intentic/sandbox-contract/schemas/hosts";
 import { projectDirNameOf } from "@intentic/sandbox-contract/ids/project-dir";
 import { sandboxIdFromUrl } from "@intentic/sandbox-contract/ids/hostnames";
-import { type SyncEnrollmentRequest, SyncEnrollmentAnswerSchema } from "@intentic/sandbox-contract/schemas/devices";
 import { buildRouteMap, type CommandContext, type FlagParametersForType } from "@stricli/core";
 import { buildCommand, machineUi, type Narration, sandboxUrlOf } from "../cli-ui.js";
-import { z } from "zod";
-import { postWhileWarming } from "../daemon-base.js";
+import { addLink } from "../device/config.js";
 import { completeSetup, prepareSetup } from "../install.js";
 import { machineId } from "../machine-id.js";
 import { wslEnvironment } from "../environments/wsl.js";
@@ -35,6 +33,7 @@ import {
     upsertPairing,
 } from "./config.js";
 import { type TransportAsk, transportFor } from "./endpoint.js";
+import { enrollKey } from "./setup/enroll-key.js";
 import { canonicalFolder, folderRefusal, overlappingPairing } from "./folders.js";
 import { retireMirroredPort, retirePairingMirror } from "./mirror.js";
 import { projectCommands } from "./project/project-commands.js";
@@ -50,7 +49,6 @@ import { syncSshPort, tunnelReady } from "./tunnel.js";
 import {
     assertSshConfigVisible,
     ensureSshKey,
-    hostKeyOf,
     mutagenSshPath,
     pairingSshConfig,
     probeSshTransport,
@@ -101,86 +99,6 @@ export const selectPairings = (state: SyncState, selector: string | undefined): 
         );
     }
     return state.pairings.filter((pairing) => pairing.sandboxId === matched[0]);
-};
-
-const SYNC_NOT_SET_UP = "Desktop sync was not set up.";
-
-// Enrolls this device's SSH key with the single-use pairing token; a 423 or any other 4xx is the daemon's final answer.
-export const enrollKey = async (
-    sandboxUrl: string,
-    pairToken: string,
-    key: string,
-    {
-        attempts,
-        delayMs,
-        takeover = false,
-        identity,
-        say,
-    }: {
-        attempts?: number;
-        delayMs?: number;
-        takeover?: boolean;
-        // Which computer and which OS install on it is enrolling, so the sandbox joins this enrollment to the same
-        // machine's card; an older sandbox ignores both.
-        identity?: { readonly machineId: string; readonly environment: string };
-        // Where a retry while the sandbox warms up is narrated.
-        say?: Log;
-    } = {},
-): Promise<{ syncToken: string; mode: SyncMode; hostKey: string | undefined }> => {
-    const response = await postWhileWarming(
-        sandboxUrl,
-        "/system/authorized-key",
-        {
-            headers: {
-                "content-type": "application/json",
-                "x-intentic-pair": pairToken,
-                ...(takeover ? { "x-intentic-sync-takeover": "1" } : {}),
-            },
-            body: JSON.stringify({ key, ...identity } satisfies SyncEnrollmentRequest),
-        },
-        {
-            doing: "enrolling the sync key",
-            expired: explain(SYNC_NOT_SET_UP, "the pairing has expired.", "click Enable desktop sync again in your browser for a fresh command."),
-            say,
-            attempts,
-            delayMs,
-        },
-    );
-    // Another machine holds sync for this sandbox, and the daemon moves it only on an explicit takeover.
-    if (response.status === 423) {
-        const held = (await response.json().catch(() => ({}))) as { machine?: string };
-        const from = held.machine !== undefined ? ` from "${held.machine}"` : "";
-        throw new Error(
-            explain(
-                `Desktop sync is already active on this sandbox${from}.`,
-                "one device at a time holds a sandbox's file sync.",
-                "run the same command again with --takeover to move it to this device; the other one stops syncing.",
-            ),
-        );
-    }
-    if (!response.ok) {
-        throw new Error(explain(SYNC_NOT_SET_UP, `enrolling the sync key failed (${response.status}): ${await response.text()}`));
-    }
-    const answer = SyncEnrollmentAnswerSchema.safeParse(await response.json());
-    if (!answer.success) {
-        throw new Error(
-            explain(SYNC_NOT_SET_UP, `the sandbox enrolled this device but its answer could not be read: ${z.prettifyError(answer.error)}`),
-        );
-    }
-    const body = answer.data;
-    // The sync token authorizes the port read, the machine report and the SSH transport: without one, fail here, not as a dead session.
-    if (body.syncToken === undefined) {
-        throw new Error(
-            explain(
-                SYNC_NOT_SET_UP,
-                "the sandbox enrolled this device but returned no sync credential.",
-                "update the sandbox, then enable sync again.",
-            ),
-        );
-    }
-    // What the daemon granted: "sync" is file sync plus mirroring (one holder), "mirror" is ports only (any number). The
-    // sshd host key, when a sandbox hands it over, is what this machine pins for it (ssh.ts, replaceKnownHost).
-    return { syncToken: body.syncToken, mode: body.mode ?? "sync", hostKey: hostKeyOf(body.hostKey) };
 };
 
 interface SetupFlags {
@@ -411,6 +329,7 @@ const runSetup = async (ui: Ui, out: Log, flags: SetupFlags): Promise<void> => {
             takeover: flags.takeover,
             say: out,
             identity: { machineId: machineId(), environment: environmentKeyOf({ wsl: await wslEnvironment() }) },
+            connected: (device) => addLink(flags.url, device, flags.pair),
         }),
         ensureMutagen(),
     ]);

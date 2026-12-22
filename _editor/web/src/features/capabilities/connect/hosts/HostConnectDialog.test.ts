@@ -8,16 +8,16 @@ import { waitFor } from "@intentic/testing/bun";
 import { computed, createApp, h, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import { installI18n } from "@intentic/ui/i18n";
+import { namedSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
 // The composable reads only the sandbox's address and a minted pairing token (and, for the roster read, that the sandbox is
 // answering); everything else in the command is built here.
 jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ daemonUrl: ref(`https://sandbox-abc.intentic.dev`), reachable: ref(true) }) }));
 // The roster a test connects a machine into; the pair route answers a token regardless.
 const roster = ref<unknown[]>([]);
-const sandboxJson = jest.fn(async (path: string) =>
-    path.startsWith(`/system/hosts/pair`) ? { token: `pair-token`, expiresIn: 600 } : { hosts: roster.value },
-);
-jest.doMock(`../../../../client/sandbox/sandboxClient`, () => ({ sandboxJson }));
+const rpc = jest.fn(async (procedure: string) => (procedure === `peers.pairHost` ? { token: `pair-token`, expiresIn: 600 } : { hosts: roster.value }));
+// allow(editor-module-mock): the dialog pairs and reads its roster through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: namedSandboxRpc(rpc) }));
 // Taking the hostname is a rename, which is the capabilities composable's; this spies on the call rather than on the wire.
 const renamed = jest.fn(async (_: { id: string; to: string }) => ({}));
 jest.doMock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ rename: { mutateAsync: renamed } }) }));
@@ -210,7 +210,7 @@ describe(`in the desktop app`, () => {
 // Under its machine's row, the panel exists only while the pairing does: it mints as it appears and forgets as it goes,
 // and opened again under the name it just gave the machine it mints nothing, since the machine reconnects by itself.
 describe(`under the machine's own row`, () => {
-    const pairs = (): number => sandboxJson.mock.calls.filter(([path]) => path.startsWith(`/system/hosts/pair`)).length;
+    const pairs = (): number => rpc.mock.calls.filter(([procedure]) => procedure === `peers.pairHost`).length;
     const inline = (props: { id: string; renamed?: boolean }) => {
         const el = document.createElement(`div`);
         document.body.append(el);

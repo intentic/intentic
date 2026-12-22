@@ -64,11 +64,11 @@ const arrived = (slug: string): boolean => progress.value !== undefined && hostO
 const legMark = (leg: MoveRun, slug: string, to: string): Mark => {
     switch (leg.state) {
         case `running`:
-            return going(leg.progress?.words ?? t(`sandbox.placement.starting`, { to }));
+            return going(leg.progress?.away === undefined ? (leg.progress?.words ?? t(`sandbox.placement.starting`, { to })) : t(`sandbox.placement.comingBack`, { to }));
         case `failed`:
             return stuck(leg.failure?.detail ?? leg.failure?.title ?? ``);
         case `done`:
-            return leg.value?.kind === `handover` && !arrived(slug) ? going(t(`sandbox.placement.comingBack`, { to })) : moved();
+            return leg.value?.kind === `overdue` && !arrived(slug) ? going(t(`sandbox.placement.comingBack`, { to })) : moved();
     }
 };
 

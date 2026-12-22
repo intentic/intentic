@@ -50,10 +50,8 @@ const moduleCycles = files.components.map((component) => {
     return `${files.closes(first)} (${component.length} modules in this cycle)`;
 });
 
-// Each key is one standing `from -> to`, counted in import sites. Any editor source a land changed can lower one.
-const { grown: grownUpward } = ratchet("editor-boundaries", "editor-layers", upward, {
-    touchedBy: (_key, path) => path.startsWith(`${SRC}/`),
-});
+// Each key is one standing `from -> to`, counted in import sites.
+const { grown: grownUpward } = ratchet("editor-boundaries", "editor-layers", upward);
 const addedUpward = grownUpward
     .map(({ key }) => key)
     .sort()
@@ -61,21 +59,15 @@ const addedUpward = grownUpward
 const unplacedDirs = [...unplaced].sort().map((dir) => `src/${dir}/ is in no layer`);
 
 // Each baseline key is one standing edge between units of one layer, its value the reason it stands ("" where none was
-// recorded). An edge stops closing a cycle when any edge on its way back goes, so any editor source a land changed can
-// lower one.
-const { grown } = ratchet("editor-boundaries", "editor-cycles", new Map([...units.cycleEdges.keys()].map((edge) => [edge, 1])), {
-    touchedBy: (_edge, path) => path.startsWith(`${SRC}/`),
-});
+// recorded).
+const { grown } = ratchet("editor-boundaries", "editor-cycles", new Map([...units.cycleEdges.keys()].map((edge) => [edge, 1])));
 const addedCycles = grown
     .map(({ key }) => key)
     .sort()
     .map((edge) => units.closes(units.cycleEdges.get(edge)));
 
-// Each key is one standing edge between two subunits of a unit, which only a change inside that unit can move.
-const unitOfPart = (edge) => EDITOR_SUBUNITS.find((unit) => edge.startsWith(`${unit}/`) || edge.startsWith(`${unit} `));
-const { grown: grownParts } = ratchet("editor-boundaries", "editor-subunits", new Map([...partCycles.cycleEdges.keys()].map((edge) => [edge, 1])), {
-    touchedBy: (edge, path) => path.startsWith(`${SRC}/${unitOfPart(edge)}/`),
-});
+// Each key is one standing edge between two subunits of a unit.
+const { grown: grownParts } = ratchet("editor-boundaries", "editor-subunits", new Map([...partCycles.cycleEdges.keys()].map((edge) => [edge, 1])));
 const addedPartCycles = grownParts
     .map(({ key }) => key)
     .sort()

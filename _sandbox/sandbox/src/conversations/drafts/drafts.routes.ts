@@ -15,7 +15,7 @@ import { adoptDraftMarks, type ComposerDrafts, draftOwnerOf } from "./composer-d
 
 type AgentsImplementer = Implementer<typeof agentsContract, OrpcContext, OrpcContext>;
 
-export const draftRoutes = (i: AgentsImplementer, services: Pick<Services, "agents" | "drafts" | "logger">) => {
+export const draftRoutes = (i: AgentsImplementer, services: Pick<Services, "agents" | "conversations" | "drafts" | "logger">) => {
     const visibleIfKnown = (id: string, context: OrpcContext): void => {
         const entry = services.agents.entry(id);
         if (entry !== undefined) {

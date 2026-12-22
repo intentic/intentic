@@ -8,7 +8,6 @@ import { canSetShape, type ShapeIntent, shapeFlow, shapeSevers, tooOldToSave } f
 import { manageDeviceSandbox, useDevices } from "./useDevices";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useOperation } from "../../../workbench/operations/operations";
-import { expectRestart } from "../live/sandboxRestart";
 
 // THE SANDBOX SERVING THIS PAGE, AS SOMETHING THE PAGE CAN RESIZE. The Devices tab can already reshape any
 // container on any connected machine, but it reaches them through a machine the reader picked; the two surfaces that
@@ -84,53 +83,42 @@ export function useSelfResources(): SelfResources {
         const sendTo = hostId.value;
         const name = slug.value;
         const share = current.value;
-        const sandbox = active.value?.id;
         const what = t(`sandbox.deviceOps.workingResources`, { name: active.value?.name ?? name ?? `` });
         const severs = shapeSevers(intent);
         await reshape.run({
             what,
             tag: severs ? `apply` : `save`,
             failed: t(`sandbox.useSelfResources.didntWork`),
+            // Applying replaces the container serving this page, so the silence it causes is said to be this, by every
+            // surface, rather than read as a fault: from the ask, since the machine can take the sandbox down before the
+            // stream settles, until the sandbox answers again, not when the stream did.
+            endsInRestart: severs
+                ? {
+                      // The reader just pressed Apply: the swap is a fact from the press, though the machine takes its time
+                      // before the sandbox actually goes quiet. A change ic makes in the running sandbox never goes quiet,
+                      // and the card goes with the answer; said as that meanwhile.
+                      fromPress: true,
+                      untilAnswered: true,
+                      quiet: {
+                          title: what,
+                          detail:
+                              `shape` in intent && share !== undefined && liveOnly(runningShape(share), intent.shape)
+                                  ? t(`ui.sandboxResourcesDialog.appliesLive`)
+                                  : t(`ui.sandboxResourcesDialog.applyingRestartsSandboxOnto`),
+                      },
+                  }
+                : undefined,
             task: async () => {
                 if (sendTo === undefined || name === undefined || share === undefined) {
                     throw new Error(t(`sandbox.useSelfResources.notConnected`));
                 }
                 const { op, payload } = shapeFlow(intent, canSave.value, runningShape(share), tooOldToSave(door.value?.facts));
-                // Applying replaces the container serving this page, so the silence it causes is said to be this, by
-                // every surface, rather than read as a fault. Armed before the ask: the machine can take the sandbox
-                // down before the stream settles.
-                const restart =
-                    severs && sandbox !== undefined
-                        ? {
-                              sandbox,
-                              id: `recreate` as const,
-                              what,
-                              // The reader just pressed Apply: the swap is a fact from the press, though the machine
-                              // takes its time before the sandbox actually goes quiet. A change ic makes in the running
-                              // sandbox never goes quiet, and the card goes with the answer; said as that meanwhile.
-                              fromPress: true,
-                              quiet: {
-                                  title: what,
-                                  detail:
-                                      `shape` in intent && liveOnly(runningShape(share), intent.shape)
-                                          ? t(`ui.sandboxResourcesDialog.appliesLive`)
-                                          : t(`ui.sandboxResourcesDialog.applyingRestartsSandboxOnto`),
-                              },
-                          }
-                        : undefined;
-                const settle = restart === undefined ? undefined : expectRestart(restart);
                 try {
                     // `severing`: applying recreates the container, and the daemon relaying this call lives in it, so no
                     // result frame can arrive. Without this the drop reads as a failure on a reshape that worked. A save
                     // touches nothing, so its answer does arrive.
-                    const said = await manageDeviceSandbox(sendTo, name, op, { ...payload, severing: severs });
-                    // The ask went through; the restart ends when the sandbox answers again, not when the stream did.
-                    if (restart !== undefined) {
-                        expectRestart({ ...restart, untilAnswered: true });
-                    }
-                    return said;
+                    return await manageDeviceSandbox(sendTo, name, op, { ...payload, severing: severs });
                 } finally {
-                    settle?.();
                     refetch();
                 }
             },

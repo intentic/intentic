@@ -1,4 +1,6 @@
-import { type ComputedRef, computed, type InjectionKey, inject, nextTick, provide, ref, type Ref, shallowRef, watch } from "vue";
+import { gateAskOn, withGateNeed } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
+import { isOpenNeed } from "@intentic/sandbox-contract/schemas/needs";
+import { type ComputedRef, computed, type InjectionKey, inject, nextTick, provide, ref, type Ref, shallowRef, watch, watchEffect } from "vue";
 import { parentOf } from "../../../../models/agent-status/ownership";
 import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
 import { type ChildStanding, dockedBody, type PendingAsk, pendingAsksReader } from "../../../../models/conversations/panel/pendingAsks";
@@ -114,10 +116,28 @@ const useFold = (asks: ComputedRef<readonly PendingAsk[]>, conversationId: () =>
     return { open: computed(() => (folded.value === undefined ? parked.value : !folded.value)), setFolded };
 };
 
+// A gate's card outlives the turn it was asked in, so one answered in another window once that turn is over settles on no
+// stream this pane follows. Its need moves in every window, and the card is read off it.
+const settleAnsweredElsewhere = (view: ConversationView, gateAsks: ReturnType<typeof useNeeds>["asks"]): void => {
+    watchEffect(() => {
+        if (!view.awaitingDecision.value) {
+            return;
+        }
+        const over = new Map(gateAsks.value.filter((need) => !isOpenNeed(need)).map((need) => [need.id, need]));
+        for (const message of view.messages.value) {
+            const need = over.get(gateAskOn(message) ?? ``);
+            if (need !== undefined) {
+                view.conversation.value.transcript.attachCard(message.id, withGateNeed(message, need));
+            }
+        }
+    });
+};
+
 export const provideAskDock = (host: AskDockHost): AskDock => {
     const { view } = host;
     const conversationId = (): string => view.conversation.value.conversationId;
     const store = useNeeds();
+    settleAnsweredElsewhere(view, store.asks);
     const needs = store.openFor(conversationId);
     const children = useChildren(conversationId);
     const read = pendingAsksReader();

@@ -12,7 +12,8 @@ import type { TurnResumeScheduler } from "../turn-resume.js";
 
 // Whether an event applied to a conversation may have given the pass something to do there: a hold recorded or changed
 // (a new record; one the pass fired, dropped or read is not, so its own acts do not wake it again), words queued or
-// re-timed while the queue holds any, or a land let go, which a send booked after that conversation's work waits for.
+// re-timed while the queue holds any, a land let go, which a send booked after that conversation's work waits for, or a
+// rewind over, which a hold due meanwhile waited out.
 export const wakesResumePass = (event: ConversationEvent, before: ConversationState, after: ConversationState): boolean => {
     const held = after.resume.held;
     if (held !== before.resume.held && held !== undefined && !held.fired && event.kind !== "held-read") {
@@ -21,7 +22,7 @@ export const wakesResumePass = (event: ConversationEvent, before: ConversationSt
     if (after.queue !== before.queue && after.queue.items.length > 0) {
         return true;
     }
-    return event.kind === "land-released";
+    return event.kind === "land-released" || event.kind === "rewind-released";
 };
 
 /* ITS BACKSTOP BEATS ONLY WHILE SOMETHING IS HELD (2026-12-07). What the 30-second backstop catches is a held thing's

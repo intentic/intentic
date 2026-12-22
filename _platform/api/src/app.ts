@@ -188,10 +188,10 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         if (sandboxId !== undefined) {
             lines.push(`LOCAL_PORT=${localDaemonPort(sandboxId)}`);
         }
-        // Single-use desktop-sync pairing token, minted per claim since the sandbox isn't running yet to mint its own.
-        lines.push(`SYNC_PAIR_TOKEN=${randomBytes(32).toString(`base64url`)}`);
-        // Same, for the connected-computer agent installed beside it; unconditional and inert when unused.
-        lines.push(`HOST_PAIR_TOKEN=${randomBytes(32).toString(`base64url`)}`);
+        // This computer's single-use pairing, minted per claim since the sandbox isn't running yet to mint its own. One token
+        // under both names, good for file sync and the device connection: an agent before 1.468.0 redeems each on its own.
+        const pairToken = randomBytes(32).toString(`base64url`);
+        lines.push(`SYNC_PAIR_TOKEN=${pairToken}`, `HOST_PAIR_TOKEN=${pairToken}`);
         // The editor this platform serves, so the sandbox answers it (its CORS allowlist and passkey origin). Without it
         // `ic` assumes the hosted app's origin, and a sandbox set up from any other platform, a dev or a staging one,
         // refuses the editor that made it: a fleet-created sandbox could not be paired from it (2026-10-15).

@@ -3,13 +3,14 @@ import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../composition.js";
 import { sendableAt } from "../../conversations/actor/limit-booking.js";
 import { opt } from "../../opt.js";
-import type { TurnInput } from "../../seams/turn-starter.js";
+import type { ConversationTurn } from "../../seams/turn-starter.js";
 import { judgedAccounts } from "../../usage/serviceability/serviceability.js";
 import { routedTurn } from "../run/frames/limits/limit-cause.js";
 import { type BudgetClaim, claimBudget, dropClaim } from "../run/spend/budget-planner.js";
 import { budgetHeldWords, budgetPlacedWords } from "../run/spend/budget-words.js";
 import type { ChildSpawnResult, ChildSpawnSpec } from "./children.js";
-import { CHILDREN, childRerunHorizonMs, SEATS, SEAT_LINE } from "./child-records.js";
+import { CHILDREN, childRerunHorizonMs, parentOf, SEATS, SEAT_LINE } from "./child-records.js";
+import { runsAs } from "./child-spec.js";
 import { laneHeldNote } from "./child-words.js";
 import { FAN_OUT, type HeldWait, type Lane, siblingNewsWords } from "./fan-out-governor.js";
 import { delegationLimits } from "./starting/limits.js";
@@ -155,34 +156,36 @@ export const moveUndone = (childId: string): void => {
 // its booking, so a group of interrupted siblings cannot all restart on the same fresh allowance.
 export const claimChildResume = async (
     services: Services,
-    turn: TurnInput & { conversationId: string },
+    turn: ConversationTurn,
 ): Promise<{ go: false } | { go: true; account?: string; finish?: (started: boolean) => void }> => {
     const id = turn.conversationId;
     const records = services.conversations.holdings(CHILDREN);
     const kid = records.get(id);
-    if (kid === undefined) {
+    const parent = parentOf(services.conversations, id);
+    if (kid === undefined || parent === undefined) {
         return { go: true };
     }
-    if (kid.running || kid.cancelled) {
+    if (kid.turn !== undefined) {
         return { go: false };
     }
     const { agent: provider, harness } = withRuntimeDefaults(turn);
     // A routed turn carries a label such as "codex-subscription". No individual account has that ID.
+    const runs = runsAs(services.agents, id, kid);
     const account = routedTurn(provider, harness) ? undefined
-        : turn.account ?? (provider === kid.spec.provider ? services.agents.entry(id)?.profile.account ?? kid.spec.account : undefined);
-    const route = { provider, model: turn.model || kid.spec.model, ...opt("account", account) };
+        : turn.account ?? (provider === runs.provider ? services.agents.entry(id)?.profile.account ?? runs.account : undefined);
+    const route = { provider, model: turn.model || runs.model, ...opt("account", account) };
     const claim = await claimFor(services, id, route, false);
     if ("spent" in claim || !claim.go) {
         return { go: false };
     }
     const seats = services.conversations.holdings(SEATS);
-    const ledger = seats.get(kid.parent) ?? { live: 0, total: 0 };
-    if (records.get(id) !== kid || kid.running || kid.cancelled || ledger.live >= delegationLimits(services.conversations).atOnce) {
+    const ledger = seats.get(parent) ?? { live: 0, total: 0 };
+    if (records.get(id) !== kid || kid.turn !== undefined || ledger.live >= delegationLimits(services.conversations).atOnce) {
         dropClaim(id);
         return { go: false };
     }
     // Reserve a live seat only. Adoption takes it over without charging a second lifetime turn.
-    seats.hold(kid.parent, kid.parent, { ...ledger, live: ledger.live + 1 });
+    seats.hold(parent, parent, { ...ledger, live: ledger.live + 1 });
     kid.resumeSeat = true;
     const finish = (started: boolean): void => {
         if (!started) {
@@ -190,10 +193,10 @@ export const claimChildResume = async (
         }
         if (kid.resumeSeat) {
             kid.resumeSeat = false;
-            const current = seats.get(kid.parent);
+            const current = seats.get(parent);
             if (current !== undefined) {
-                seats.hold(kid.parent, kid.parent, { ...current, live: Math.max(0, current.live - 1) });
-                SEAT_LINE.freed(kid.parent);
+                seats.hold(parent, parent, { ...current, live: Math.max(0, current.live - 1) });
+                SEAT_LINE.freed(parent);
             }
         }
     };

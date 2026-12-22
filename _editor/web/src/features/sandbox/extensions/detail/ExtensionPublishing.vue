@@ -4,7 +4,7 @@ import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extens
 import { Button, type IconName, Row, RowGroup, RowNote, type RowTone } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { computed, onMounted, ref } from "vue";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { publishBrief } from "../../../../models/sandbox/extensionBrief";
 import { useT } from "@intentic/ui/i18n";
@@ -19,13 +19,12 @@ const t = useT();
 const { extension } = defineProps<{ extension: ExtensionSummary }>();
 
 // The sandbox this page stands in, named on the call rather than whichever one is active when it lands.
-const scope = useSandboxScope();
 const readiness = ref<{ id: string; label: string; status: string; detail: string }[]>();
 const readinessError = ref<string>();
 onMounted(async () => {
     readinessError.value = undefined;
     try {
-        const result = await scope.rpc.extensions.readiness({ id: extension.id });
+        const result = await sandboxRpc.extensions.readiness({ id: extension.id });
         readiness.value = [...result.checks];
     } catch (failure) {
         readiness.value = undefined;

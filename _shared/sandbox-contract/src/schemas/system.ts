@@ -395,10 +395,9 @@ export interface AuthenticationOptionsJSON {
 }
 
 // The two interfaces above read off the wire with the one check a body needs before the browser's own parser takes it
-// (`parseCreationOptionsFromJSON` rejects the rest): an object with a challenge. Typed, not parsed field by field, since
-// only the daemon writes them.
-const WithChallengeSchema = z.object({ challenge: z.string() });
-const optionsWithChallenge = <Options extends { readonly challenge: string }>() => z.custom<Options>((value) => WithChallengeSchema.safeParse(value).success);
+// (`parseCreationOptionsFromJSON` rejects the rest): an object with a challenge, every other field passed on. Typed, not
+// parsed field by field, since only the daemon writes them.
+const optionsWithChallenge = <Options extends { readonly challenge: string }>() => z.looseObject({ challenge: z.string() }) as z.ZodType<Options>;
 export const RegistrationOptionsSchema = optionsWithChallenge<RegistrationOptionsJSON>();
 export const AuthenticationOptionsSchema = optionsWithChallenge<AuthenticationOptionsJSON>();
 

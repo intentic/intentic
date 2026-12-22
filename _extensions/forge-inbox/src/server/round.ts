@@ -5,8 +5,8 @@ import { batched, batchItems } from "./alerts.js";
 import type { ForgeDaemon, ForgeRepo } from "./daemon.js";
 import { fixedByOf, type Git, readCommits } from "./fixed-by.js";
 import { itemsOf } from "./lanes.js";
+import type { Transition } from "./problems.js";
 import { pruned, type State, type StateDocument } from "./state.js";
-import { type Transition, transitionsOf } from "./wake.js";
 
 /* ONE ROUND: every mapped repository's open issues and pull requests read through the daemon (one read a repository),
    joined with the runs the Pipelines board shows and with the commits in the workspace that say they fix an issue, then
@@ -103,6 +103,19 @@ const settled = (state: State, items: readonly Item[], now: number): Settled => 
     };
     return { items: items.filter((item) => !behind(item)), reopened: items.filter((item) => state.closed[item.id] !== undefined && !behind(item)).map((item) => item.id) };
 };
+
+/** What appeared or turned since the last round. A repository's first round only learns what is there: an install must
+ *  not wake an agent on every issue already open. */
+export const transitionsOf = (items: readonly Item[], seen: Readonly<Record<string, number>>, failing: Readonly<Record<string, string>>, firstRound: boolean): [Item, Transition][] =>
+    firstRound
+        ? []
+        : items.flatMap((item): [Item, Transition][] => {
+              if (seen[item.id] === undefined) {
+                  return [[item, item.kind === `issue` ? `issue_new` : `pull_new`]];
+              }
+              const pull = item.pull;
+              return pull !== undefined && pull.checks === `failure` && failing[item.id] !== pull.headSha ? [[item, `checks_failing`]] : [];
+          });
 
 export interface Kept {
     readonly state: State;

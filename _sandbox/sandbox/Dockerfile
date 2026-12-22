@@ -247,6 +247,16 @@ FROM tools AS runtime
 # COPY'd into /opt/sandbox below merges over it: the workspace's own packages, the .pnpm index and the daemon itself.
 # image-top: /opt/sandbox/node_modules/.pnpm
 COPY --link --from=trees layers/sandbox-deps/ /
+# castd, each browser window's media daemon (_sandbox/castd): its picture, sound and the person's input on a socket of
+# its own that netd relays the editor's media socket to. The tree is castd's own build (build.Dockerfile there, run by
+# _tools/scripts/image/build-castd.sh on the image's Debian release): /opt/castd/bin/castd, its patched Xvfb beside it
+# (XTEST scroll axes, for a trackpad's smooth scrolling) and its patched libx264 in /opt/castd/lib, which castd's rpath
+# names and falls back from to Debian's libx264-164. In every image, the core one included (16 MB; a pack of the standard
+# one until 2026-12-22): it is the one way the daemon shows a window, a browser can be added to any image by an
+# environment's recipe, and a recipe cannot add castd, which is in no registry. The libraries it links, PulseAudio and
+# xsettingsd come with the browser pack. A static layer root, so an update whose castd did not change reuses it.
+# image-top: /opt/castd
+COPY --link --from=trees layers/castd/ /
 # The intentic CLI on PATH — ic runs it via `--entrypoint intentic` for the sandbox's own run command, and
 # the Apps panel shells out to `intentic scaffold add-app`. tsc emits cli.js without the exec bit, so chmod it:
 # runc resolves the entrypoint with Go's exec.LookPath, which reports a non-executable PATH entry as
@@ -324,8 +334,8 @@ COPY _extensions/microsoft-365/intentic-extension.json /opt/extensions/microsoft
 # The web-builtin UI extensions bake their MANIFEST ONLY — their code is compiled into the web bundle
 # (extension-host/builtins.ts), so there is nothing daemon-side to ship. The manifest is what makes them exist
 # for the daemon: `GET /extensions` then enumerates EVERY first-party extension through one enumerator (a count
-# is not written here — it was hand-maintained, and was already wrong by one before anyone noticed; the list in
-# extensions.routes.integration.test.ts is what actually holds the invariant),
+# is not written here — it was hand-maintained, and was already wrong by one before anyone noticed;
+# _extensions/delivery.json marks which ship here, and payload.test.mjs holds these COPYs to it),
 # so the Extensions tab is a complete list with a working on/off switch instead of a view of one load path.
 # The pairing is checked both ways — a manifest here with no compiled-in module shows as "missing" in the tab
 # (image and web bundle built from different commits), and a module with no manifest shows as "unlisted".
@@ -334,7 +344,7 @@ COPY _extensions/microsoft-365/intentic-extension.json /opt/extensions/microsoft
 # data packs above. acceptance, documentation, e-urzad, maintenance, knowledge, deployments, issues, prawo and workflows are first-party
 # too, but a sandbox is itself without them, so they are listed in the registry and installed from Extensions →
 # Browse (each is its own repository, intentic/extension-<name>); nothing of theirs is baked. network, repo-apps,
-# visitor-chat and whatsapp left this image on 2026-12-14 the same way (the workspace's extensions/<name>).
+# visitor-chat and whatsapp left this image on 2026-12-14 the same way; their source is in _extensions, marked `registry`.
 COPY _extensions/activity/intentic-extension.json /opt/extensions/activity/
 COPY _extensions/approvals/intentic-extension.json /opt/extensions/approvals/
 COPY _extensions/automations/intentic-extension.json /opt/extensions/automations/
@@ -344,7 +354,7 @@ COPY _extensions/viewers/intentic-extension.json /opt/extensions/viewers/
 # onlyoffice is both: its viewer is compiled into the web bundle like the rows above, and its dist is what the daemon's
 # extension host runs and serves: the backend (`server.js`: the browser engine's bundle download, the document server's
 # lifecycle, the editor pages, the saves) and the browser engine's editor page (`editor/editor.js`). The dist rides the
-# `trees` context (prepare-image-trees.sh BUNDLES) — a COPY from the repo tree would find nothing, .dockerignore
+# `trees` context (payload.mjs's bundles) — a COPY from the repo tree would find nothing, .dockerignore
 # excludes every dist. A manifest here without the dist shows as `absent` on the Extensions tab.
 COPY _extensions/onlyoffice/intentic-extension.json /opt/extensions/onlyoffice/
 COPY --from=trees extensions/onlyoffice/dist /opt/extensions/onlyoffice/dist

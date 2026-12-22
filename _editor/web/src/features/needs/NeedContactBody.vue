@@ -25,7 +25,7 @@ const props = defineProps<{ need: Need; subject: ContactNeed }>();
 const needs = useNeeds();
 const api = useMessagesApi();
 const { canShip } = useTier();
-const served = computed(() => supportsRoute(props.subject.action === `add` ? `POST /s2s/contacts` : `POST /s2s/contacts/{id}/accept`));
+const served = computed(() => supportsRoute(props.subject.action === `add` ? `contacts.add` : `contacts.accept`));
 
 // The key, once one is known here: the waiting request's, or a contact already filed for the address.
 const { contacts } = useContacts(canShip);

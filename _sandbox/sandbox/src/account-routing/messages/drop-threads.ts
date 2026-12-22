@@ -5,12 +5,13 @@ import { type ReceivedDrop, ReceivedDropSchema } from "@intentic/sandbox-contrac
 import { type Filed, type LegacySender, type NewMessage, s2sThreadsDocument, type StoredFile, type ThreadsStore, type Where } from "../../s2s/messages/threads-store.js";
 import { defineStep } from "../../store/evolution/state-steps.js";
 
+// compat(daemon<1.437.0): fileLegacyDrop; the boot step under it goes with the state floor instead, and the threads it made stay.
 /* A DROP AS A MESSAGE, received the old way (drop.routes.ts): a sandbox whose build still drops through `POST
  * /account/drop` has no key, so it is no contact. Its drops are filed as messages all the same, into one thread per
  * (sending sandbox, person) that names the sender itself (threads-store.ts LegacySender), shown on the Messages tab to
  * that person and to maintainers, as the drops were. A drop's message id is derived from the drop's own id, so a retry
- * of one drop, or moving it twice, files it once. Nothing goes back over such a thread: an answer goes the old way,
- * `contacts send`, as a drop.
+ * of one drop, or moving it twice, files it once. Nothing goes back over such a thread: an answer is a
+ * message to that person's contact there, once the sender is updated.
  *
  * The drops that waited in `account-inbox/` when this build came are moved into those threads once, at boot
  * (dropsIntoThreadsStep): their manifests become messages, their files move under `s2s-files/` as they are, and the
@@ -86,9 +87,9 @@ const threadWith = (held: ThreadBody | undefined, drops: readonly ReceivedDrop[]
 export const dropsIntoThreadsStep = defineStep({
     id: "account-inbox-into-threads",
     describe: "moves the drops waiting in the account inbox into the Messages tab's threads",
-    plan: async ({ roots, kind, list, read }) => {
+    plan: async ({ roots: { history: historyRoot }, kind, list, read }) => {
         // Spelled where it is joined, as every /history path is, so the state table's coverage test sees it built.
-        const inboxRoot = join(roots.history, "account-inbox");
+        const inboxRoot = join(historyRoot, "account-inbox");
         const drops: ReceivedDrop[] = [];
         for (const name of await list(inboxRoot)) {
             const parsed = ReceivedDropSchema.safeParse(parseJsonOr((await read(join(inboxRoot, name, MANIFEST))) ?? "", undefined));
@@ -99,7 +100,7 @@ export const dropsIntoThreadsStep = defineStep({
         if (drops.length === 0) {
             return undefined;
         }
-        const threadsRoot = join(roots.history, s2sThreadsDocument.path);
+        const threadsRoot = join(historyRoot, s2sThreadsDocument.path);
         const held = await legacyThreads(threadsRoot, list, read);
         const bySender = Map.groupBy(drops, (drop) => whereOf(drop).contact);
         const writes = new Map<string, string | undefined>();
@@ -111,7 +112,7 @@ export const dropsIntoThreadsStep = defineStep({
         }
         for (const drop of drops) {
             const files = join(inboxRoot, drop.id, "files");
-            const target = join(roots.history, "s2s-files", legacyMessageIdOf(drop.id));
+            const target = join(historyRoot, "s2s-files", legacyMessageIdOf(drop.id));
             if (drop.files.length > 0 && (await kind(files)) === "directory" && (await kind(target)) === undefined) {
                 renames.set(files, target);
             }

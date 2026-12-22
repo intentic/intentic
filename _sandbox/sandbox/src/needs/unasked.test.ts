@@ -107,6 +107,7 @@ const harness = async (guardrails: Partial<Guardrails>, tainted: boolean | "live
         deploy: unasked,
         contact: unasked,
         queued: unasked,
+        asked: unasked,
     };
     let next = 0;
     const store = memoryNeedsStore();
@@ -120,7 +121,7 @@ const harness = async (guardrails: Partial<Guardrails>, tainted: boolean | "live
         draw: () => undefined,
         show: () => undefined,
         notify: (need) => notified.push(need),
-        withdrawNotification: () => undefined,
+        settled: () => undefined,
         steer: async () => false,
         wake: async (_conversationId, prompt): Promise<NeedTold> => {
             woken.push(prompt);

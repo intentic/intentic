@@ -1,15 +1,16 @@
-import { type FakeExtension, fakeExtensionApi, type FakeManifest, projectedOutsideSubset } from "@intentic/extension-api/testing";
+import type { ProblemAttempt } from "@intentic/extension-api";
+import { type FakeExtension, fakeExtensionApi, type FakeExtensionOptions, type FakeManifest, projectedOutsideSubset } from "@intentic/extension-api/testing";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import manifestFile from "../../intentic-extension.json";
-import { z } from "zod";
 import { SnapshotSchema } from "../wire.js";
+import { PRODUCT_HEALTH_FIX } from "./problems.js";
 import { activateServer } from "./server.js";
 import { fixBase } from "./snapshot.js";
 
 /* The backend as the daemon's extension host runs it, on the real extension api against a fake daemon that judges every
    call by this manifest's reach (`permissions.daemon`), reading a stand-in PostHog over real HTTP: a round's findings
-   served to the view, Fix with agent starting the turn as the presser, a write held to a maintainer and landing in
+   served to the view, Fix with agent asking for an agent as the presser, a write held to a maintainer and landing in
    PostHog, the agent's tools, and the alert door refusing a stranger. */
 
 // SAFETY: the manifest as this extension ships it, which the editor's builtins test parses with the daemon's own schema;
@@ -17,6 +18,7 @@ import { fixBase } from "./snapshot.js";
 const manifest = manifestFile as FakeManifest;
 
 const NO_ATTENTION = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
+const running = (id: string): AgentSummary => ({ id, status: `running`, provider: `claude`, harness: `native`, attention: { ...NO_ATTENTION }, updatedAt: 1 });
 
 interface PostHog {
     readonly server: ReturnType<typeof Bun.serve>;
@@ -67,14 +69,8 @@ const postHog = (): PostHog => {
     return { server, writes, h1 };
 };
 
-// What a test reads of a POST /agent body.
-const TurnSchema = z.looseObject({ conversationId: z.string().optional(), job: z.string().optional(), isolated: z.boolean().optional(), outsideWake: z.string().optional(), prompt: z.string().optional() });
-
 interface Daemon {
-    readonly said: { readonly conversationId?: string; readonly job?: string; readonly isolated?: boolean; readonly outsideWake?: string; readonly prompt?: string }[];
     readonly agents: AgentSummary[];
-    // The setup the `product-health-fix` job is on, as GET /settings/model-roles serves it; undefined is "Not assigned".
-    readonly jobOn: string | undefined;
 }
 
 const daemonOf = (state: Daemon, host: string) => async (request: Request): Promise<Response | undefined> => {
@@ -86,32 +82,17 @@ const daemonOf = (state: Daemon, host: string) => async (request: Request): Prom
             return Response.json({ id: `analytics`, kind: `cli`, config: { provider: `posthog`, host, apiKey: `phx_owner`, projectId: `503597` } });
         case `GET /workspace/repos`:
             return Response.json({ repos: [] });
-        case `GET /settings/model-roles`:
-            return Response.json({
-                roles: [
-                    { id: `product-health-fix`, label: `Product health fixes`, blurb: `Fix with agent.`, kind: `run`, icon: `wrench`, setup: `high`, extension: `intentic.product-health`, enabled: true, ...(state.jobOn === undefined ? {} : { on: state.jobOn }) },
-                ],
-            });
         case `GET /agents`:
             return Response.json({ agents: state.agents, rev: state.agents.length });
-        case `GET /agents/archived`:
-            return Response.json({ agents: [], rev: 1 });
-        case `POST /agent`: {
-            const turn = TurnSchema.parse(await request.json());
-            state.said.push(turn);
-            state.agents.push({ id: turn.conversationId ?? `x`, status: `running`, provider: `claude`, harness: `native`, attention: { ...NO_ATTENTION }, updatedAt: 1 });
-            return Response.json({ delivered: `started`, run: `r1` });
-        }
         default:
             return undefined;
     }
 };
 
-// `jobOn` left out is the job off the ladder, as in every test that is about a press: nothing starts unasked.
-const ready = async (jobOn?: string): Promise<{ readonly fake: FakeExtension; readonly daemon: Daemon; readonly ph: PostHog }> => {
+const ready = async (attempt?: FakeExtensionOptions[`attempt`]): Promise<{ readonly fake: FakeExtension; readonly daemon: Daemon; readonly ph: PostHog }> => {
     const ph = postHog();
-    const daemon: Daemon = { said: [], agents: [], jobOn };
-    const fake = await fakeExtensionApi({ manifest, daemon: daemonOf(daemon, `http://127.0.0.1:${ph.server.port}`) });
+    const daemon: Daemon = { agents: [] };
+    const fake = await fakeExtensionApi({ manifest, daemon: daemonOf(daemon, `http://127.0.0.1:${ph.server.port}`), ...(attempt === undefined ? {} : { attempt }) });
     await fake.activate({ activateServer });
     return { fake, daemon, ph };
 };
@@ -137,17 +118,29 @@ test(`a round's findings reach the view, with PostHog's page on the real host an
     }
 });
 
-test(`Fix with agent starts an isolated turn as the presser, on the derived id, carrying outside words; a second press opens nothing new`, async () => {
-    const world = await ready();
+test(`Fix with agent asks for an agent as the presser, on the derived id, carrying outside words; one in play, or one the sandbox will not start, is said`, async () => {
+    const id = fixBase(`analytics:health:h1`);
+    const answers: ProblemAttempt[] = [
+        { kind: `started`, conversationId: id, attempt: 1 },
+        { kind: `busy`, conversationId: id, reason: `An agent is already working on this failure.` },
+        { kind: `refused`, reason: `no model can serve` },
+    ];
+    const world = await ready(() => answers.shift()!);
     try {
         await world.fake.route(`/refresh`, { method: `POST` });
-        const pressed = await world.fake.route(`/findings/${encodeURIComponent(`analytics:health:h1`)}/fix`, { method: `POST`, body: `{}` }, { caller: { kind: `person`, email: `dev@example.com`, tier: `collaborator` } });
-        expect(await pressed.json()).toEqual({ conversationId: fixBase(`analytics:health:h1`) });
-        expect(world.daemon.said).toMatchObject([{ conversationId: fixBase(`analytics:health:h1`), job: `product-health-fix`, isolated: true, outsideWake: `PostHog` }]);
-        expect(world.daemon.said[0]?.prompt).toContain(`Update the SDK.`);
-        const again = await world.fake.route(`/findings/${encodeURIComponent(`analytics:health:h1`)}/fix`, { method: `POST`, body: `{}` });
+        const fix = (options?: Parameters<FakeExtension[`route`]>[2]) => world.fake.route(`/findings/${encodeURIComponent(`analytics:health:h1`)}/fix`, { method: `POST`, body: `{}` }, options);
+        const pressed = await fix({ caller: { kind: `person`, email: `dev@example.com`, tier: `collaborator` } });
+        expect(await pressed.json()).toEqual({ conversationId: id });
+        expect(world.fake.attempts).toMatchObject([{ job: `product-health-fix`, caller: { kind: `person`, email: `dev@example.com` }, problem: { id, outside: `PostHog` } }]);
+        expect(world.fake.attempts[0]?.problem.brief).toContain(`Update the SDK.`);
+        const again = await fix();
         expect(again.status).toBe(409);
-        expect(world.daemon.said).toHaveLength(1);
+        expect(await again.json()).toEqual({ error: `An agent is already working on this failure.`, conversationId: id });
+        const refused = await fix();
+        expect(refused.status).toBe(424);
+        expect(await refused.json()).toEqual({ error: `no model can serve` });
+        // Joined by the id, whoever started it.
+        world.daemon.agents.push(running(id));
         const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/snapshot`)).json());
         expect(snapshot.findings.find((finding) => finding.id === `analytics:health:h1`)?.agent).toMatchObject({ stance: `working` });
     } finally {
@@ -155,29 +148,37 @@ test(`Fix with agent starts an isolated turn as the presser, on the derived id, 
     }
 });
 
-test(`with the job on a rung, a round starts Fix itself on the error PostHog just saw, once, as the extension; the weeks-old check waits for a press`, async () => {
-    const world = await ready(`high`);
+test(`after a round the sandbox is told what may start an agent without a press, each by when PostHog last saw it, until one is on it`, async () => {
+    const world = await ready();
     try {
         await world.fake.route(`/refresh`, { method: `POST` });
-        await waitFor(() => expect(world.daemon.said).toHaveLength(1), SETTLES);
-        // The press's own turn, under the job; the health check PostHog raised on 2026-11-06 is not news.
-        expect(world.daemon.said).toMatchObject([{ conversationId: fixBase(`analytics:error:e1`), job: `product-health-fix`, isolated: true, outsideWake: `PostHog` }]);
-        // Nothing was written to PostHog for it, and the next round starts nothing more.
+        await waitFor(() => expect(world.fake.owedChanges).toEqual([`product-health-fix`]), SETTLES);
+        const owed = await world.fake.owed(PRODUCT_HEALTH_FIX);
+        expect(owed.map(({ id }) => id)).toEqual([fixBase(`analytics:health:h1`), fixBase(`analytics:error:e1`)]);
+        // The check PostHog raised weeks ago is not news, the error it saw just now is; the sandbox starts by it.
+        expect(owed[0]?.since).toBe(Date.parse(`2026-11-06T08:44:56Z`));
+        expect(owed[1]?.since).toBeGreaterThan(Date.now() - 60_000);
+        expect(await world.fake.openOwed(PRODUCT_HEALTH_FIX, fixBase(`analytics:error:e1`))).toMatchObject({ id: fixBase(`analytics:error:e1`), outside: `PostHog` });
+        world.daemon.agents.push(running(fixBase(`analytics:error:e1`)));
+        expect((await world.fake.owed(PRODUCT_HEALTH_FIX)).map(({ id }) => id)).toEqual([fixBase(`analytics:health:h1`)]);
+        // Nothing was written to PostHog for any of it.
         expect(world.ph.writes).toEqual([]);
-        await world.fake.route(`/refresh`, { method: `POST` });
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(world.daemon.said).toHaveLength(1);
     } finally {
         await done(world);
     }
 });
 
-test(`with the job on no rung nothing starts unasked`, async () => {
+test(`the owner step a fix agent's run ends on is shown with it`, async () => {
     const world = await ready();
     try {
         await world.fake.route(`/refresh`, { method: `POST` });
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(world.daemon.said).toEqual([]);
+        const id = fixBase(`analytics:health:h1`);
+        world.daemon.agents.push({ ...running(id), status: `idle` });
+        world.fake.emit({ kind: `run`, conversationId: id, run: `r1`, outcome: `done`, closing: `Owner step: raise the project's quota in PostHog.` });
+        await waitFor(async () => {
+            const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/snapshot`)).json());
+            expect(snapshot.findings.find((finding) => finding.id === `analytics:health:h1`)?.agent?.ownerStep).toBe(`raise the project's quota in PostHog.`);
+        }, SETTLES);
     } finally {
         await done(world);
     }

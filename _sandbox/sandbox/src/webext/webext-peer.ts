@@ -1,9 +1,8 @@
-import { wrapOutsideContent } from "@intentic/base/outside-text";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { grantSite } from "@intentic/sandbox-contract/schemas/needs";
 import type { webextContract } from "@intentic/sandbox-contract/contracts/webext.contract";
 import { WEBEXT_HEARTBEAT_MS, type WebExtHello, WebExtHelloSchema } from "@intentic/sandbox-contract/protocol/doors/webext-protocol";
-import { WEBEXT_TICKET_TOOL } from "@intentic/sandbox-contract/protocol/doors/webext-links";
+import { isDaemonOnly } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import type { WebExtFacts, WebExtScopes, WebExtSummary } from "@intentic/sandbox-contract/schemas/webext";
 import type { ContractRouterClient } from "@orpc/contract";
 import { z } from "zod";
@@ -14,6 +13,7 @@ import { PEER_BRIDGES, type PeerDoor } from "../peers/peer.js";
 import type { PeerHub } from "../peers/peer-hub.js";
 import { createPeerRoutes } from "../peers/peer-routes.js";
 import type { PeerStore } from "../peers/peer-store.js";
+import { sealAnswer } from "../peers/seal-answer.js";
 import { webextEnrollmentsDocument, webextPairConsumedDocument } from "../peers/enrollment.js";
 import { accountCovering, accountHostsOf, signedInDoor } from "../browser/tools/account-hosts.js";
 import { WEBEXT_CALL_TIMEOUT_MS } from "../peers/webext-call-deadline.js";
@@ -38,7 +38,6 @@ export const DESCRIBE_TIMEOUT_MS = 3_000;
 export const WEBEXT_PEER: PeerDoor<WebExtHello, WebExtAnnounced, Record<never, never>> = {
     slug: PEER_BRIDGES.webext,
     noun: "browser",
-    listKey: "browsers",
     store: {
         documents: { enrollments: webextEnrollmentsDocument, consumed: webextPairConsumedDocument },
         key: "browsers", prefix: "iwx_", extra: {}
@@ -58,46 +57,6 @@ export const WEBEXT_PEER: PeerDoor<WebExtHello, WebExtAnnounced, Record<never, n
     scopesKind: "webext",
     mcp: { serverName: (id) => `intentic-webext:${id}` },
     expired: "that code has expired, click Connect again in your sandbox for a fresh one.",
-};
-
-// Tools whose answer is the extension's own voice, unsealed; everything else is sealed as outside content. An
-// allowlist, fail-closed: notably `tabs` is excluded, since a tab's title/URL are page-controlled strings. The script
-// tools that change a script answer with the extension's words and the agent's own script names. `script_try` and
-// `script_logs` stay sealed (a tab's title, and whatever a script read off a page), and so does `scripts`, which names
-// other sandboxes' scripts too.
-const OWN_VOICE = new Set([
-    "describe",
-    "ask_access",
-    "connect_site",
-    "lend_site",
-    "script_install",
-    "script_update",
-    "script_toggle",
-    "script_remove",
-]);
-
-// One MCP result, sealed. Text blocks only: an image has no marker to forge, and the model reads it as pixels.
-export const sealAnswer = (id: string, tool: string, answer: unknown): unknown => {
-    if (OWN_VOICE.has(tool)) {
-        return answer;
-    }
-    const envelope = answer as { result?: { content?: unknown } };
-    const content = envelope.result?.content;
-    if (!Array.isArray(content)) {
-        return answer;
-    }
-    return {
-        ...envelope,
-        result: {
-            ...envelope.result,
-            content: content.map((block) => {
-                const part = block as { type?: unknown; text?: unknown };
-                return part.type === "text" && typeof part.text === "string"
-                    ? Object.assign({}, part, { text: wrapOutsideContent(part.text, { source: `browser:${id}` }) })
-                    : block;
-            }),
-        },
-    };
 };
 
 // The owner's view of their browsers: manifest capabilities plus whatever the hub can say right now, facts asked fresh.
@@ -175,11 +134,6 @@ export const accessAsked = (payload: unknown): { readonly origin: string; readon
     return { origin: args["origin"], reason: typeof args["reason"] === "string" ? args["reason"] : "" };
 };
 
-// Tools a browser serves to this daemon alone, never to the agent's own mount of it: `type_ticket` takes a ticket only
-// the daemon mints, for a secret the agent must not hold (secret-tickets.ts). A guessed ticket would type nothing, but a
-// tool the model cannot use is one it should not be shown.
-const DAEMON_ONLY = new Set<string>([WEBEXT_TICKET_TOOL]);
-
 // The one field of a tools/call this reads, and the listing it trims; everything else passes as the browser said it.
 const CalledSchema = z.looseObject({ name: z.string() });
 const ListingSchema = z.looseObject({ result: z.looseObject({ tools: z.array(z.looseObject({ name: z.string() })) }) });
@@ -198,13 +152,14 @@ export const fittedToClient =
         return withNote(await mcp(target, fitted.message, call), fitted.note);
     };
 
-// The agent's mount of a browser, minus the daemon's own tools: left out of every listing (a live one, and the one
-// remembered for a browser that is asleep), and answered as the browser answers a tool it does not have.
+// The agent's mount of a browser, minus the tools it serves to this daemon alone (`daemonOnly` in their contract row): left
+// out of every listing (a live one, and the one remembered for a browser that is asleep), and answered as the browser
+// answers a tool it does not have.
 export const withoutDaemonTools =
     (mcp: MountEndpoint): MountEndpoint =>
     async (target, message, call) => {
         const called = message.method === "tools/call" ? CalledSchema.safeParse(message.params) : undefined;
-        if (called?.success === true && DAEMON_ONLY.has(called.data.name)) {
+        if (called?.success === true && isDaemonOnly("webext", called.data.name)) {
             return message.id === undefined
                 ? undefined
                 : { jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: `This browser has no tool called "${called.data.name}".` }], isError: true } };
@@ -215,7 +170,7 @@ export const withoutDaemonTools =
         }
         const listing = ListingSchema.safeParse(answer);
         return listing.success
-            ? { ...answer, result: { ...listing.data.result, tools: listing.data.result.tools.filter((tool) => !DAEMON_ONLY.has(tool.name)) } }
+            ? { ...answer, result: { ...listing.data.result, tools: listing.data.result.tools.filter((tool) => !isDaemonOnly("webext", tool.name)) } }
             : answer;
     };
 
@@ -254,8 +209,7 @@ export const webextPeerRoutes = (services: Services) => {
     const routes = createPeerRoutes(services, WEBEXT_PEER, {
         store: services.webexts,
         hub: services.webextHub,
-        summaries: () => webextSummaries(services),
-        sealAnswer,
+        sealAnswer: sealAnswer("webext", WEBEXT_PEER.noun),
         // An `upload_file` call (or a `chatgpt_send` with files) gets the one-time tickets its files are collected with,
         // or the agent reads why a file may not go to a website (file-tickets.ts); every other message goes on as it came.
         route: async (id, message) =>

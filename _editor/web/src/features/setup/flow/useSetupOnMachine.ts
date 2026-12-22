@@ -1,10 +1,12 @@
+import type { NoticeModel } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, ref, type Ref, watch } from "vue";
 import { track } from "../../../app/analytics";
-import { manageDeviceSandbox } from "../../../models/sandbox/devices/useDevices";
+import { type FlowSink, manageDeviceSandbox } from "../../../models/sandbox/devices/useDevices";
 import { useOperation } from "../../../workbench/operations/operations";
 import { type MachineDoor, setupDoors } from "../../sandbox/live/sandboxDoors";
 import { useDeviceRelays } from "../../sandbox/live/useDeviceRelays";
+import { foldSetupRun, type SetupRun, settleSetupRun, startSetupRun } from "../progress/setupRunProgress";
 
 // WHERE THE READER'S OWN-COMPUTER SETUP RUNS: this computer's own way (the app's button, the installer, the command), or
 // a computer of the owner's that is already connected, set up with a press instead of the command. Any of the owner's
@@ -45,7 +47,7 @@ export const useSetupOnMachine = ({ offered, created, setup, mobile }: SetupOnMa
     );
     const doors = computed<readonly MachineDoor[]>(() => (offered() ? setupDoors(relays.value) : []));
 
-    const run = useOperation<string>(() => `setup/${created.value?.id ?? ``}/on-machine`);
+    const run = useOperation<string, NoticeModel, SetupRun>(() => `setup/${created.value?.id ?? ``}/on-machine`);
     // The machine the running press was sent to: held while it runs, since the reading it was picked from moves under it
     // (the flow drops that machine's cached reading), and the run's own log must not vanish with a re-read.
     const pressed = ref<MachineDoor>();
@@ -88,8 +90,23 @@ export const useSetupOnMachine = ({ offered, created, setup, mobile }: SetupOnMa
         await run.run({
             what: t(`setup.setupOnMachine.settingUpOn`, { machine: on.machineLabel }),
             failed: t(`setup.setupOnMachine.couldntOn`, { machine: on.machineLabel }),
-            task: async (report) =>
-                await manageDeviceSandbox(on.hostId, slug, `create`, { setupCode: minted.code, at: on.relay, onLine: report.line }),
+            progress: startSetupRun(Date.now()),
+            task: async (report) => {
+                const fold = (next: (run: SetupRun, now: number) => SetupRun): void =>
+                    report.progress((previous) => next(previous ?? startSetupRun(Date.now()), Date.now()));
+                const onLine: FlowSink = (text, event) => {
+                    report.line(text);
+                    fold((so, now) => foldSetupRun(so, { text, event }, now));
+                };
+                try {
+                    const said = await manageDeviceSandbox(on.hostId, slug, `create`, { setupCode: minted.code, at: on.relay, onLine });
+                    fold((so, now) => settleSetupRun(so, true, now));
+                    return said;
+                } catch (error) {
+                    fold((so, now) => settleSetupRun(so, false, now));
+                    throw error;
+                }
+            },
         });
     };
 

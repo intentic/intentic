@@ -77,4 +77,16 @@ describe("words waiting behind a turn", () => {
         const { statuses } = await failingWithWordsBehind({ hold: true });
         expect(statuses()).not.toContain("resuming");
     });
+
+    // A rewind holds the conversation as a turn does, but no run ends with it: what was said meanwhile waited for the
+    // next message somebody sent.
+    it("go once a rewind that held the conversation is over", async () => {
+        const { conversations } = memoryFleet();
+        const drains: string[] = [];
+        drainBehindTurns({ conversations, events: createDomainEvents(() => {}), turns: { drain: async (conversationId) => void drains.push(conversationId) } });
+        await conversations.withRewindLease("c1", async () => {
+            expect(drains).toEqual([]);
+        });
+        expect(drains).toEqual(["c1"]);
+    });
 });

@@ -6,7 +6,7 @@ import { accountsLoaded, providerAccounts, translatorAccounts } from "../../../m
 import { acpProviders, endpointProviders, endpointsLoaded } from "../../../models/providers/providerCatalog";
 import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { effectScope, shallowRef } from "vue";
-import type { GpuSettings } from "@intentic/sandbox-contract/schemas/settings";
+import type { ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
@@ -43,7 +43,7 @@ jest.doMock(`../../../models/sandbox/useSandboxVersion`, () => ({
 }));
 
 // The settings' GPU part: nothing paused unless a test says the host reported a GPU reset.
-const gpu: Partial<GpuSettings> = {};
+const gpu: Partial<ServedSettings["gpu"]> = {};
 jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({ settings: { value: { gpu: { shells: `on-request`, ...gpu } } } }),
 }));

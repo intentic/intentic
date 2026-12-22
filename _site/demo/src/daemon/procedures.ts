@@ -2,6 +2,7 @@ import type { FixtureRouter } from "@intentic/contract-serve";
 import { accessDoors } from "../fixture/access";
 import { secretDoors } from "./account/secrets";
 import { skillDoors } from "./extensions/skills";
+import { accountDoors } from "./account/account.handler";
 import { accountsDoors } from "./account/accounts.handler";
 import { activityDoors } from "./board/activity.handler";
 import { agentDoors } from "./board/agent.handler";
@@ -52,6 +53,19 @@ import { settingsDoors } from "./account/settings.handler";
 import { shareDoors } from "./extensions/share.handler";
 import { shareLinksDoors } from "./extensions/share-links.handler";
 import { sealDoors } from "./seal/seal.handler";
+import {
+    arrivalsDoors,
+    bundlesDoors,
+    definitionDoors,
+    desktopSyncDoors,
+    enginesDoors,
+    environmentDoors,
+    peersDoors,
+    speechDoors,
+} from "./machine/machine.handler";
+import { contactsDoors, directoryDoors, identityDoors, messagesDoors } from "./s2s/s2s.handler";
+import { membersDoors } from "./account/members.handler";
+import { controlTokensDoors, passkeysDoors, signInDoors } from "./account/signIn.handler";
 import { systemDoors } from "./machine/system.handler";
 import { translatorDoors } from "./account/translator.handler";
 import { usageDoors } from "./account/usage.handler";
@@ -104,6 +118,7 @@ export const procedures = {
     audit: auditDoors,
     org: orgDoors,
     ...accessDoors,
+    members: membersDoors,
     areas: areasDoors,
     usage: usageDoors,
     // The values a person keeps and the rules on each, answered for real against the fixture store (daemon/secrets.ts).
@@ -137,4 +152,23 @@ export const procedures = {
     // Connections kept on the owner's computer for their other sandboxes, and taken from there (hub.handler.ts).
     hub: hubDoors,
     logs: logsDoors,
+    // The ways in: passkeys, signed-in browsers and programs' tokens (account/signIn.handler.ts).
+    passkeys: passkeysDoors,
+    signIn: signInDoors,
+    controlTokens: controlTokensDoors,
+    // The sandbox's own machine: engines, image, moving out and in, speech (machine/machine.handler.ts).
+    engines: enginesDoors,
+    environment: environmentDoors,
+    bundles: bundlesDoors,
+    definition: definitionDoors,
+    arrivals: arrivalsDoors,
+    speech: speechDoors,
+    peers: peersDoors,
+    desktopSync: desktopSyncDoors,
+    // Contacts and messages between sandboxes (s2s/s2s.handler.ts), and the owner's account across theirs.
+    identity: identityDoors,
+    directory: directoryDoors,
+    contacts: contactsDoors,
+    messages: messagesDoors,
+    account: accountDoors,
 } satisfies FixtureRouter;

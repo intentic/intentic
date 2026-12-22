@@ -16,7 +16,7 @@ import { CHILD_NOTE_HEADER, CHILD_NOTE_TITLE } from "../../../sessions/vocabular
 import { statePath } from "../../../state-paths.js";
 import type { MemoryFiles } from "../../prompt/workspace-memory.js";
 import { opensWithBrief } from "./child-brief.js";
-import { CHILDREN } from "../child-records.js";
+import { CHILDREN, parentOf } from "../child-records.js";
 import type { SubagentRecord } from "../subagents.js";
 
 // Environment and checkout facts attached to a child’s opening turn.
@@ -300,18 +300,19 @@ export const childNoteFor = async (deps: ChildPreambleDeps, turn: ChildTurn): Pr
         return dispatched;
     }
     const kid = childId === undefined ? undefined : deps.conversations.holdings(CHILDREN).get(childId);
-    if (childId === undefined || kid === undefined || !opensWithBrief(kid, turn) || (kid.briefRead === true && turn.sessionId !== undefined)) {
+    const parentId = childId === undefined ? undefined : parentOf(deps.conversations, childId);
+    if (childId === undefined || kid === undefined || parentId === undefined || !opensWithBrief(kid, turn) || (kid.briefRead === true && turn.sessionId !== undefined)) {
         return undefined;
     }
     const kept = deps.memoryFiles({ root: turn.root, cwd: turn.start }).kept;
-    const siblings = siblingsOf(deps, childId, kid.parent);
+    const siblings = siblingsOf(deps, childId, parentId);
     const text = childPreambleText({
         childId,
-        parentId: kid.parent,
+        parentId,
         memory: { kept, notGiven: instructionFilesBelow(turn.root, kept, MEMORY_FILE) },
         claudeMd: turn.runtime === "claude-code" && claudeMdNear(turn.root, turn.start),
         planMode: turn.runtime === "claude-code",
-        landing: landingOf(deps.agents, childId, kid.parent),
+        landing: landingOf(deps.agents, childId, parentId),
         artifacts: asksForEvidence(kid.spec.prompt) ? childArtifactsDir(childId) : undefined,
         siblings: siblings.slice(0, SIBLINGS_NAMED),
         moreSiblings: Math.max(0, siblings.length - SIBLINGS_NAMED),

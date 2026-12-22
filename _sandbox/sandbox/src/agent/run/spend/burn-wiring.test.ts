@@ -1,4 +1,3 @@
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
@@ -21,9 +20,8 @@ it("learns spend from interrupted children but only completed ones teach the tim
         headroom: unstubbed<Services["headroom"]>("headroom", { onChange: () => () => {} }),
     });
     try {
-        const parent = { conversationId: "parent", cwd: WORKSPACE_ROOT };
         for (const id of ["refused", "cancelled", "finished"]) {
-            const kid = childRecordOf(parent, { prompt: "work", provider: "claude", model: "opus" }, 1);
+            const kid = childRecordOf({ prompt: "work", provider: "claude", model: "opus" }, 1);
             conversations.holdings(CHILDREN).hold("parent", id, kid, id);
             beginPulse({ conversationId: id, turnId: id, provider: "claude", harness: "native", model: "opus", startedAt: 0 });
             meterTokens(turnPulseOf(id), { output: 1000 }, 600_000);

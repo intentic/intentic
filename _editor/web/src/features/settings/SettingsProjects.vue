@@ -5,7 +5,7 @@ import { Button, Notice, Row, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
-import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
@@ -27,10 +27,10 @@ const owned = computed(() => sandboxes.value.filter((sandbox) => sandbox.tier ==
 
 // What the open sandbox's repos could claim, from their remotes, less what the account claims already: one press each.
 // Read only from a sandbox the reader owns and whose daemon serves the route; anything else offers none.
-const suggestible = computed(() => active.value?.tier === `owner` && supportsRoute(`GET /account/projects/suggest`));
+const suggestible = computed(() => active.value?.tier === `owner` && supportsRoute(`account.suggestProjects`));
 const { query: suggestionsQuery } = useSandboxQuery({
     queryKey: PROJECT_SUGGESTIONS.of(),
-    queryFn: async () => (await sandboxRaw(`GET /account/projects/suggest`)).projects,
+    queryFn: async () => (await sandboxRpc.account.suggestProjects()).projects,
     enabled: suggestible,
 });
 const suggestions = computed(() => {

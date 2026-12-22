@@ -1,15 +1,15 @@
+import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import type { StopResult, StopTurn } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { expectTurn, type LiveRun, liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { holdOf, waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import type { TurnStarter } from "../../../seams/turn-starter.js";
-import { openingRows, openTurnTranscript, recordTurnTranscript, recordUnrecordedRuns, runLogFor } from "../../../sessions/turn-transcript.js";
 import { createAdmission } from "./turn-admission.js";
 import { applyReply, steerComposed } from "./turn-interactions.js";
+import { conversationRun } from "./conversation-run.js";
 import { fireHeldResume, startConversationTurn } from "./turn-resume.js";
-import { onItsSession, routeTurn } from "./turn-routing.js";
-import { offRefusedKey } from "./holds/key-move.js";
+import { routeTurn } from "./turn-routing.js";
 import { startTurnRun } from "./turn-runs.js";
 import { turnPulseOf } from "./turn-pulse.js";
 
@@ -82,23 +82,7 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
         resume: (conversationId, routing) => fireHeldResume(services(), conversationId, routing),
         run: (sent, options) => {
             const daemon = services();
-            // Opened before the provider runs, matching the send path's own order.
-            const opened = openTurnTranscript(daemon, sent);
-            const run = startTurnRun(daemon, body, sent, {
-                journalled: options?.journalled === true,
-                before: opened,
-                // The run is claimed at once, so its starter follows it from its first frame; the run routes the turn
-                // before the provider is asked.
-                route: async (claimed) => {
-                    const routed = await offRefusedKey(daemon, await routeTurn(daemon, claimed));
-                    return options?.continuing === true ? onItsSession(daemon, routed) : routed;
-                },
-                opening: (startedAt) => openingRows(sent, daemon.workspace.root, startedAt),
-                log: runLogFor(daemon, sent.conversationId),
-                // Whatever an earlier run of this conversation could not write goes first, so the record keeps turns in order.
-                transcript: async (rows, steerRows) =>
-                    (await recordUnrecordedRuns(daemon, sent.conversationId)) && recordTurnTranscript(daemon, sent, rows, steerRows),
-            });
+            const run = startTurnRun(daemon, body, sent, { ...conversationRun(daemon, sent, options), journalled: options?.journalled === true });
             if (run === "archived") {
                 daemon.logger.info({ conversationId: sent.conversationId }, "run not started: the conversation is archived, and only a person reopens it");
             }
@@ -108,7 +92,8 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
             yield* body(await routeTurn(services(), turn), signal);
         },
         steer: (conversationId, steer) => steerComposed(services(), conversationId, steer),
-        reply: (reply) => applyReply(services(), reply),
+        // A person's answer to a gate's ask comes through their own door (agent.routes.ts), never from a runner or a link.
+        reply: async (reply) => (isNeedId(reply.requestId) ? "missing" : applyReply(services(), reply)),
         stop: (target) => stopTurn(services(), target),
         // A person's message, one at a time per conversation.
         ...admission,
@@ -131,6 +116,10 @@ export const drainBehindTurns = (
         if (event.kind === "settle" && before.phase.kind === "running" && holdOf(after.queue) === undefined && waitingOf(after.queue).length > 0) {
             behind.get(conversationId)?.();
             behind.set(conversationId, expectTurn(services.conversations, conversationId, "queued"));
+        }
+        // A rewind holds the conversation with no run whose end would let go what was said meanwhile.
+        if (event.kind === "rewind-released") {
+            void services.turns.drain(conversationId);
         }
     });
     services.events.subscribe("run.settled", ({ conversationId }) => {

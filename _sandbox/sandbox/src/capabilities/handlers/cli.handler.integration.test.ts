@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { CapabilityContributionSchema } from "@intentic/extension-manifest";
@@ -38,31 +38,27 @@ import { cliHandler } from "./cli.handler.js";
 // Real first-party connectors/discord extensions: every provider's fields/env/skill/fragment come from here.
 const EXTENSIONS_DIR = join(repoRoot(import.meta.url), "_extensions");
 
-// The status tests simulate a standard image. Keep the real manifests, skills and fragments, and supply the two
-// server bundles whose presence is checked. The CLI handler never loads those bundles.
+// The status tests simulate a standard image, and an install of the whatsapp extension. Keep the real manifests, skills
+// and fragments, and supply the built files whose presence is checked: the CLI handler never loads them.
+const BUILT = new Map([
+    ["connectors", ["server.js"]],
+    ["discord", ["server.js"]],
+    ["whatsapp", ["gateway.js", "bin/whatsapp"]],
+]);
 const packagedExtensions = mkdtempSync(join(tmpdir(), "cli-cap-extensions-"));
 beforeAll(() => {
     for (const { name } of readdirSync(EXTENSIONS_DIR, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
         const source = join(EXTENSIONS_DIR, name);
         const dir = join(packagedExtensions, name);
-        const stubBundle = name === "connectors" || name === "discord";
+        const built = BUILT.get(name);
         mkdirSync(dir);
-        for (const entry of readdirSync(source).filter((path) => !stubBundle || path !== "dist")) {
+        for (const entry of readdirSync(source).filter((path) => built === undefined || path !== "dist")) {
             symlinkSync(join(source, entry), join(dir, entry));
         }
-        if (stubBundle) {
-            mkdirSync(join(dir, "dist"));
-            writeFileSync(join(dir, "dist", "server.js"), "export {};");
+        for (const file of built ?? []) {
+            mkdirSync(dirname(join(dir, "dist", file)), { recursive: true });
+            writeFileSync(join(dir, "dist", file), "export {};");
         }
-    }
-    // The whatsapp extension installs from the registry since 2026-12-14: its manifest and skill (a copy under
-    // __fixtures__), with the gateway and the bin directory its manifest promises stubbed, as an install holds them.
-    const whatsapp = join(packagedExtensions, "whatsapp");
-    const fixture = join(import.meta.dirname, "..", "__fixtures__", "whatsapp-extension");
-    mkdirSync(join(whatsapp, "dist", "bin"), { recursive: true });
-    writeFileSync(join(whatsapp, "dist", "gateway.js"), "export {};");
-    for (const entry of readdirSync(fixture)) {
-        symlinkSync(join(fixture, entry), join(whatsapp, entry));
     }
 });
 afterAll(() => rmSync(packagedExtensions, { recursive: true, force: true }));

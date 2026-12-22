@@ -5,21 +5,25 @@ import { dirname, join } from "node:path";
 import { mintSandboxPass } from "@intentic/sandbox-contract/sandbox-pass";
 import type { ReceivedDrop } from "@intentic/sandbox-contract/schemas/account-routes";
 import type { AccountProblem, AccountReportFiled } from "@intentic/sandbox-contract/schemas/issues";
+import type { Need } from "@intentic/sandbox-contract/schemas/needs";
+import { unstubbed } from "@intentic/testing";
 import { S2sContactSchema, S2sMessageSendOutcomeSchema, S2sPairingAnswerSchema, S2sThreadSchema, S2sThreadsListSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { createAccountOutbox, reportDeliveryOf } from "../../account-routing/account-outbox.js";
 import { createRouteAdmission } from "../../account-routing/admit-route.js";
 import { contactBootstrapRoute } from "../../account-routing/messages/contact-bootstrap.routes.js";
-import { type DropAsMessageDeps, dropAsMessage } from "../../account-routing/messages/drop-as-message.js";
+import { type DropAsMessageDeps, queuedDropAsMessage, sendDrop } from "../../account-routing/messages/drop-as-message.js";
 import { dropsIntoThreadsStep, fileLegacyDrop, legacyMessageIdOf } from "../../account-routing/messages/drop-threads.js";
 import { filePairingsStore } from "../../account-routing/pairings-store.js";
 import { createReportIntake, type Filing } from "../../account-routing/messages/report-intake.js";
 import { registerReportKind } from "../../account-routing/messages/report-kind.js";
 import { reportOverS2s } from "../../account-routing/messages/report-over-s2s.js";
-import { createRouteClient } from "../../account-routing/route-client.js";
+import { type PersonReach, reachWith } from "../../account-routing/person-contact.js";
+import { createRouteClient, type RouteAnswer } from "../../account-routing/route-client.js";
 import type { Caller } from "../../auth/auth.js";
 import { jsonAnswer } from "../../http/cli-answer.js";
 import type { StepPlan } from "../../store/evolution/state-steps.js";
 import type { S2sAsker } from "../askers.js";
+import type { MessageWake, WakeWords } from "../messages/message-wake.js";
 import { sqliteThreadsStore } from "../messages/threads-store.js";
 import { openS2sDb } from "../store/s2s-db.js";
 import { s2sIntoDatabaseStep } from "../store/s2s-import.js";
@@ -122,7 +126,7 @@ const sender = async (b: S2sDaemon) => {
         dir: join(a.root, "history", "account-outbox"),
         logger: quiet,
         route,
-        deliver: { report: reportDeliveryOf(overS2s) },
+        deliver: { report: reportDeliveryOf(overS2s), drop: async () => ({ status: 0 }) },
         now: () => clock,
     });
     return { a, outbox, introductions, advance: (ms: number) => void (clock += ms) };
@@ -197,7 +201,7 @@ const pairAda = async (a: S2sDaemon, b: S2sDaemon) => {
     return S2sContactSchema.parse((await a.http(ADA, "POST", "/s2s/contacts/paired", { answer, scope: "person", grants: {} })).body);
 };
 
-const adaTurn: S2sAsker = { kind: "turn", conversationId: "ada-talk", people: [ADA], maintainer: false };
+const adaTurn: Extract<S2sAsker, { kind: "turn" }> = { kind: "turn", conversationId: "ada-talk", people: [ADA], maintainer: false };
 const base64 = (bytes: Buffer | string): string => Buffer.from(bytes).toString("base64");
 
 test("a drop to a sandbox held as the person's contact arrives as a message in a thread, its files whole", async () => {
@@ -206,17 +210,39 @@ test("a drop to a sandbox held as the person's contact arrives as a message in a
     open.push(a, b);
     await pairAda(a, b);
     const held: string[] = [];
-    // The platform names b at its address when asked for "b"; for anything else it says nothing.
+    // The platform names b at its address when asked for "b"; for anything else, or while silent, it names nothing.
     const located: string[] = [];
-    const platform = async (person: string, sandbox: string) => {
+    const asked: string[] = [];
+    let silent = false;
+    const locate = async ({ person, sandbox }: { person: string; sandbox: string }): Promise<RouteAnswer> => {
         located.push(`${person}:${sandbox}`);
-        return sandbox === "b" ? { sandboxId: B_ID, name: "b", address: `https://${b.host}`, pass: "", expiresAt: "" } : undefined;
+        return silent
+            ? { ok: false, status: 0, message: "it did not answer" }
+            : sandbox === "b"
+              ? { ok: true, value: { sandboxId: B_ID, name: "b", address: `https://${b.host}`, pass: "", expiresAt: "" } }
+              : { ok: false, status: 404, message: "no such sandbox" };
     };
-    const deps = (refusal?: string, locate = platform): DropAsMessageDeps => ({
+    const reach = (conversationId: string, person: string, sandbox: string): Promise<PersonReach> =>
+        reachWith(
+            {
+                s2s: a.s2s,
+                locate,
+                upgrade: async () => ({ kind: "old", why: "no pairing is held for it" }),
+                needs: {
+                    observe: async (_conversationId, subject) => {
+                        asked.push(subject.kind);
+                        return unstubbed<Need>("need", { id: `need-${asked.length}` });
+                    },
+                },
+                self: A_ID,
+            },
+            { conversationId, person, sandbox, scope: "drop" },
+        );
+    const deps = (refusal?: string): DropAsMessageDeps => ({
         s2s: a.s2s,
         guard: { refusal: async () => refusal, record: (_asker, _row, text) => void held.push(text) },
-        locate,
-        owner: async () => OWNER,
+        reach,
+        locateForOwner: async () => undefined,
         firstTryMs: 5_000,
     });
     const binary = Buffer.from([0, 255, 1, 254, 127, 128, 10, 13]);
@@ -225,7 +251,7 @@ test("a drop to a sandbox held as the person's contact arrives as a message in a
         { name: "core.bin", data: base64(binary) },
     ];
 
-    const outcome = await dropAsMessage(deps(), adaTurn, ADA, { sandbox: "b", note: "the logs you asked for", files });
+    const outcome = await sendDrop(deps(), adaTurn, ADA, { sandbox: "b", note: "the logs you asked for", files });
     expect(outcome).toEqual({ state: "delivered", to: "b", id: expect.any(String) });
     expect(held).toEqual(["the logs you asked for"]);
     const { threads } = S2sThreadsListSchema.parse((await b.http(ADA, "GET", "/s2s/threads")).body);
@@ -253,21 +279,64 @@ test("a drop to a sandbox held as the person's contact arrives as a message in a
     expect(located).toEqual([`${ADA}:b`]);
 
     // With the platform silent, a name the contact goes by finds nothing; the sandbox id the pairing vouched for does.
-    const silent = async (): Promise<undefined> => undefined;
-    expect(await dropAsMessage(deps(undefined, silent), adaTurn, ADA, { sandbox: "b", note: "by name", files: [] })).toBeUndefined();
-    expect(await dropAsMessage(deps(undefined, silent), adaTurn, ADA, { sandbox: B_ID, note: "by id", files: [] })).toEqual({ state: "delivered", to: "b", id: expect.any(String) });
+    silent = true;
+    expect(await sendDrop(deps(), adaTurn, ADA, { sandbox: "b", note: "by name", files: [] })).toMatchObject({ state: "refused", reason: expect.stringContaining("could not be asked") });
+    expect(await sendDrop(deps(), adaTurn, ADA, { sandbox: B_ID, note: "by id", files: [] })).toEqual({ state: "delivered", to: "b", id: expect.any(String) });
+    silent = false;
 
-    // The old way instead: --wake, someone with no contact there, a turn that does not act for the contact's person.
-    expect(await dropAsMessage(deps(), adaTurn, ADA, { sandbox: "b", note: "say it", files: [], wake: "ada-talk" })).toBeUndefined();
-    expect(await dropAsMessage(deps(), { ...adaTurn, people: [GUS] }, GUS, { sandbox: "b", note: "hi", files: [] })).toBeUndefined();
-    expect(await dropAsMessage(deps(), adaTurn, ADA, { sandbox: "elsewhere", note: "hi", files: [] })).toBeUndefined();
+    // Someone with no contact there is asked for one on a card; a name the platform does not know goes nowhere; and a turn
+    // acting for no one person uses only the sandbox's own contacts, of which there is none.
+    expect(await sendDrop(deps(), { ...adaTurn, people: [GUS] }, GUS, { sandbox: "b", note: "hi", files: [] })).toEqual({ state: "asked", needId: "need-1", reason: expect.stringContaining("a card asks them now") });
+    expect(asked).toEqual(["route"]);
+    expect(await sendDrop(deps(), adaTurn, ADA, { sandbox: "elsewhere", note: "hi", files: [] })).toMatchObject({ state: "refused", reason: expect.stringContaining("is not a sandbox") });
+    expect(await sendDrop(deps(), { ...adaTurn, people: [ADA, GUS], maintainer: true }, undefined, { sandbox: "b", note: "hi", files: [] })).toMatchObject({ state: "refused", reason: expect.stringContaining("acts for no one person") });
     // The owner's rules hold it: nothing goes.
-    expect(await dropAsMessage(deps("held: messages need the owner's approval"), adaTurn, ADA, { sandbox: "b", note: "again", files: [] })).toEqual({
+    expect(await sendDrop(deps("held: messages need the owner's approval"), adaTurn, ADA, { sandbox: "b", note: "again", files: [] })).toEqual({
         state: "refused",
         reason: "held: messages need the owner's approval",
     });
     const previews = S2sThreadsListSchema.parse((await b.http(ADA, "GET", "/s2s/threads")).body).threads.map((thread) => thread.last?.preview);
     expect(previews.toSorted()).toEqual(["by id", "the logs you asked for"]);
+
+    // What an earlier build of a left queued for b's account door goes as a message too, its staged files with it, and waits
+    // for a person with no contact there.
+    const staged = join(a.root, "history", "staged");
+    mkdirSync(staged, { recursive: true });
+    writeFileSync(join(staged, "late.log"), "late");
+    const target = { sandboxId: B_ID, name: "b", address: `https://${b.host}`, pass: "", expiresAt: "" };
+    expect(await queuedDropAsMessage({ s2s: a.s2s }, target, { person: ADA, note: "from the outbox" }, staged)).toMatchObject({ status: 200 });
+    await until("the queued drop lands", async () => (await b.s2s.threads.list()).some((thread) => thread.messages.some((message) => message.text === "from the outbox" && message.attachments[0]?.name === "late.log")));
+    expect(await queuedDropAsMessage({ s2s: a.s2s }, target, { person: GUS, note: "hers" }, undefined)).toMatchObject({ status: 0 });
+});
+
+test("a message with --wake is said into the person's own conversation there while it runs, and refused for anyone else's", async () => {
+    const said: { conversationId: string; words: WakeWords }[] = [];
+    const wake: MessageWake = {
+        refusal: (person, conversationId) => (person.email === ADA && conversationId === "ada-home" ? undefined : `${person.email} has no conversation ${conversationId} of their own here`),
+        say: async (conversationId, words) => {
+            said.push({ conversationId, words });
+            return true;
+        },
+    };
+    const a = await s2sDaemon("a", { roster, sandbox: A_ID });
+    const b = await s2sDaemon("b", { roster, sandbox: B_ID, wake });
+    open.push(a, b);
+    const contact = await pairAda(a, b);
+    const send = async (body: object) => S2sMessageSendOutcomeSchema.parse((await a.http(ADA, "POST", "/s2s/messages", { to: contact.id, ...body })).body);
+
+    await send({ text: "the numbers are in", wake: "ada-home" });
+    await until("it is said into her conversation", () => said.length === 1);
+    expect(said).toMatchObject([{ conversationId: "ada-home", words: { sandbox: "a", person: ADA, text: "the numbers are in", files: 0 } }]);
+    const [thread] = await b.s2s.threads.list();
+    expect(thread).toMatchObject({ id: said[0]?.words.thread, messages: [{ id: said[0]?.words.message, text: "the numbers are in" }] });
+
+    // Another's conversation: refused in words, and nothing is filed.
+    await send({ text: "for you", wake: "gus-home" });
+    await until("a hears the refusal", async () =>
+        (await a.s2s.threads.list()).some((held) => held.messages.some((message) => message.delivery?.state === "undelivered" && message.delivery.reason?.includes("no conversation gus-home") === true)),
+    );
+    expect(said).toHaveLength(1);
+    expect((await b.s2s.threads.list()).flatMap((held) => held.messages)).toHaveLength(1);
 });
 
 test("a contact that only says it is the report's target, by its document's sandbox id and the grants it claims, is never sent the report", async () => {
@@ -323,7 +392,7 @@ test("a drop through the old door shows as a thread for its person, once, and no
     const answer = await b.http(ADA, "POST", "/s2s/messages", { to: threads[0]?.contact ?? "", text: "thanks", thread: threads[0]?.id ?? "" });
     expect(S2sMessageSendOutcomeSchema.parse(answer.body)).toEqual({
         state: "refused",
-        reason: `ops runs a build from before contacts, so it takes no messages: answer with \`contacts send ops\` from a conversation acting for ${ADA}, which goes there as a drop`,
+        reason: `ops sent this from a build before contacts, which takes no messages: once it is updated, \`contacts send ops\` from a conversation acting for ${ADA} reaches it`,
     });
 });
 

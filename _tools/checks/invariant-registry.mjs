@@ -19,7 +19,7 @@ const directories = readdirSync(src)
     .sort();
 
 // Subsystems not yet audited are the standing backlog in baselines/invariant-registry.json, one entry each: it only
-// shrinks, and the fixers' `--tighten` drops a subsystem once it has a real or explained invariant.ts.
+// shrinks, and `--tighten` (lib/ratchet.mjs) drops a subsystem once it has a real or explained invariant.ts.
 const keyOf = (directory) => `_sandbox/sandbox/src/${directory}`;
 const unaudited = new Map(
     directories.filter((directory) => !existsSync(join(src, directory, "invariant.ts"))).map((directory) => [keyOf(directory), 1]),

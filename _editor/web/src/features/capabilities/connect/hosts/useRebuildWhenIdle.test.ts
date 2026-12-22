@@ -4,6 +4,7 @@ import "@intentic/testing/dom";
 import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 import { type App, createApp, defineComponent, nextTick, ref } from "vue";
 
 const state = ref<Environment | undefined>(undefined);
@@ -13,8 +14,10 @@ jest.doMock(`../../../../models/sandbox/environment/useEnvironment`, () => ({
     useEnvironment: () => ({ state, query: { refetch } }),
 }));
 const queryClient = new QueryClient();
-const sandboxJson = jest.fn(async (_path: string, _init?: RequestInit): Promise<Environment> => ({ waitsForAgents: true }));
-jest.doMock(`../../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
+const rebuildWhenIdle = jest.fn(async (): Promise<Environment> => ({ waitsForAgents: true }));
+const cancelRebuildWhenIdle = jest.fn(async (): Promise<Environment> => ({}));
+// allow(editor-module-mock): the wait is asked for and called off through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ environment: { rebuildWhenIdle, cancelRebuildWhenIdle } }) }));
 
 const { useRebuildWhenIdle } = await import("./useRebuildWhenIdle");
 
@@ -40,22 +43,18 @@ afterEach(() => {
     app = undefined;
     state.value = undefined;
     refetch.mockClear();
-    sandboxJson.mockClear();
+    rebuildWhenIdle.mockClear();
+    cancelRebuildWhenIdle.mockClear();
     queryClient.clear();
 });
 
 it(`asks the sandbox to hold the rebuild, and withdraws it, taking the environment it answers with`, async () => {
     const idle = use();
     await idle.ask(`rog`, `approved`);
-    expect(sandboxJson).toHaveBeenCalledWith(`/environment/rebuild-when-idle`, {
-        method: `POST`,
-        headers: { "content-type": `application/json` },
-        body: JSON.stringify({ host: `rog`, hash: `approved` }),
-    });
+    expect(rebuildWhenIdle).toHaveBeenCalledWith({ host: `rog`, hash: `approved` });
     expect(queryClient.getQueryData([`environment`])).toEqual({ waitsForAgents: true });
-    sandboxJson.mockResolvedValueOnce({});
     await idle.cancel();
-    expect(sandboxJson).toHaveBeenLastCalledWith(`/environment/rebuild-when-idle`, { method: `DELETE` });
+    expect(cancelRebuildWhenIdle).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryData([`environment`])).toEqual({});
 });
 
@@ -88,9 +87,5 @@ it(`re-reads the environment while a rebuild waits or runs, and stops once it is
 it(`asks for a live apply by the same route, saying so`, async () => {
     const idle = use();
     await idle.ask(`rog`, `approved`, true);
-    expect(sandboxJson).toHaveBeenCalledWith(`/environment/rebuild-when-idle`, {
-        method: `POST`,
-        headers: { "content-type": `application/json` },
-        body: JSON.stringify({ host: `rog`, hash: `approved`, live: true }),
-    });
+    expect(rebuildWhenIdle).toHaveBeenCalledWith({ host: `rog`, hash: `approved`, live: true });
 });

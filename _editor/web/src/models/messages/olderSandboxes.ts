@@ -3,10 +3,11 @@ import type { InboundLinkSummary, InboundLinkTermsUpdate, LinkTerms } from "@int
 import type { S2sGrants, S2sGrantsUpdate } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 
+// compat(daemon<1.437.0): the whole file; every sandbox is a contact then.
 // OLDER SANDBOXES, listed with the contacts on the Messages page (docs/architecture/links.md, "Older sandboxes"): a
 // sandbox on a build from before contacts is still reached by a link, both ways. A link card here hands it tasks; a link
 // minted here lets it hand this sandbox tasks. Neither carries messages, and either retires by itself once both sides
-// speak s2s/1, when the far side becomes a contact. Each is one entry, keyed so the page's address tells the two apart
+// take contacts, when the far side becomes a contact. Each is one entry, keyed so the page's address tells the two apart
 // from each other and from a contact's id.
 
 export type OlderState = `online` | `revoked` | `quiet`;

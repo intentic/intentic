@@ -35,7 +35,7 @@ pub fn requested() {
     }
     std::thread::spawn(|| {
         while ASKED.swap(false, Ordering::SeqCst) {
-            if let Err(error) = crate::scripts::run_ic_quietly(&ARGS, LIMIT) {
+            if let Err(error) = crate::scripts::ic_answer(&ARGS, LIMIT) {
                 eprintln!("ic sandbox wakes: {error}");
             }
         }

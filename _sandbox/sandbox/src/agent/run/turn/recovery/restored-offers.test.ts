@@ -18,31 +18,22 @@ describe("a card put back after a restart", () => {
     it("still always asks when its frame says so: the conversation's standing yes answers only the other", async () => {
         const cards = standingYes();
         const controller = new AbortController();
-        const hard = restoreParkedCard(cards, permission({ requestId: "hard", alwaysAsks: true }), "c-1").wait(controller.signal);
-        const plain = restoreParkedCard(cards, permission({ requestId: "plain" }), "c-1").wait(controller.signal);
+        const hard = restoreParkedCard(cards, permission({ requestId: "hard", alwaysAsks: true }), "c-1", undefined).wait(controller.signal);
+        const plain = restoreParkedCard(cards, permission({ requestId: "plain" }), "c-1", undefined).wait(controller.signal);
         expect((await plain).reply).toMatchObject({ kind: "permission", requestId: "plain", decision: "everything" });
         await new Promise((resolve) => setTimeout(resolve, 5));
         controller.abort();
         expect((await hard).resolved.reply).toBeUndefined();
     });
 
-    it("answers a credential's release only to the approvers it names", async () => {
+    // A build from before a gate's ask was a need parked its card; the current release may leave one behind.
+    it("answers a loosened guard's only to the owner", async () => {
         const cards = standingYes();
-        const card = restoreParkedCard(
-            cards,
-            {
-                kind: "credential_offer",
-                requestId: "cred",
-                offer: { subject: "GitHub", kind: "capability", lane: "gateway", approvers: ["ops@example.com"], scope: "conversation" },
-            },
-            "c-1",
-        );
-        const settled = card.wait(new AbortController().signal);
-        expect(cards.resolve({ kind: "credential_offer", requestId: "cred", approve: true }, { email: "someone@example.com", tier: "collaborator" })).toEqual({
-            refused: 'Only ops@example.com can release "GitHub".',
-        });
-        expect(cards.resolve({ kind: "credential_offer", requestId: "cred", approve: true }, { email: "ops@example.com", tier: "collaborator" })).toBe("settled");
-        expect((await settled).reply).toMatchObject({ approve: true });
+        const settled = restoreParkedCard(cards, permission({ requestId: "guard", toolName: "secrets.hosts" }), "c-1", "owner@example.com").wait(new AbortController().signal);
+        const yes = { kind: "permission", requestId: "guard", decision: "once" } as const;
+        expect(cards.resolve(yes, { email: "someone@example.com", tier: "maintainer" })).toEqual({ refused: "Only the owner (owner@example.com) can loosen a secret's host guard." });
+        expect(cards.resolve(yes, { email: "owner@example.com", tier: "owner" })).toBe("settled");
+        expect((await settled).reply).toMatchObject({ decision: "once" });
     });
 });
 

@@ -28,6 +28,7 @@ export const settingsDoors = {
     // The sandbox's settings as this page load has written them (preferences.ts): a press sticks until a reload.
     get: currentSettings,
     set: (settings) => okAfter(() => writeSettings(settings)),
+    patch: (fields) => okAfter(() => writeSettings({ ...currentSettings(), ...fields })),
     adoptTimezone,
     audience: readAudience,
     setAudience: answerAudience,

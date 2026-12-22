@@ -31,6 +31,25 @@ import { join } from "node:path";
 import { createApprovalsRoutes } from "./approvals/approvals.routes.js";
 import { createExtensionsRoutes } from "./extensions/extensions.routes.js";
 import { createEndpointsRoutes } from "./endpoints/endpoints.routes.js";
+import { createMembersRoutes } from "./auth/members/members.routes.js";
+import { createEnvironmentRoutes } from "./environment/environment.routes.js";
+import { createBundlesRoutes } from "./portability/bundle.routes.js";
+import { createDefinitionRoutes } from "./definition/definition.routes.js";
+import { createArrivalsRoutes } from "./portability/arrival.routes.js";
+import { createSpeechRoutes } from "./speech/speech.routes.js";
+import { createControlTokensRoutes } from "./auth/tokens/control-tokens.routes.js";
+import { createPasskeysRoutes } from "./auth/passkeys/passkeys.routes.js";
+import { createSignInRoutes } from "./auth/access.routes.js";
+import { createPeersRoutes } from "./peers/peers.routes.js";
+import { createDesktopSyncRoutes } from "./hosts/desktop-sync.routes.js";
+import { askerDepsOf } from "./s2s/s2s-wiring.js";
+import { createIdentityRoutes } from "./s2s/identity/identity.routes.js";
+import { createDirectoryRoutes } from "./s2s/directory/directory.routes.js";
+import { createContactsRoutes } from "./s2s/contacts/contacts.routes.js";
+import { contactTasksOf } from "./links/contacts/contact-tasks.routes.js";
+import { createMessagesRoutes, messagesDepsOf } from "./s2s/messages/messages.routes.js";
+import { createAccountRoutes } from "./account-routing/account-send.routes.js";
+import { createEnginesRoutes } from "./engines/engines.routes.js";
 import { createGitRoutes } from "./git/git.routes.js";
 import { createGuardrailsRoutes } from "./guardrails/guardrails.routes.js";
 import { createDeviceBatchRoutes } from "./hosts/batches/device-batches.routes.js";
@@ -222,6 +241,29 @@ const portsRoutes = (services: Services) =>
             ),
     });
 
+// Who this sandbox is to the others, and what it keeps of them: its identity, the directory, its contacts and their
+// messages (s2s/), and the owner's own other sandboxes its account reaches (account-routing/).
+const otherSandboxesRoutes = (services: Services) => {
+    const askers = askerDepsOf(services);
+    return {
+        identity: createIdentityRoutes(services),
+        directory: createDirectoryRoutes(services, askers),
+        contacts: createContactsRoutes(services, askers, contactTasksOf(services)),
+        messages: createMessagesRoutes(services, messagesDepsOf(services)),
+        account: createAccountRoutes(services),
+    };
+};
+
+// What this sandbox is made of, and carrying it elsewhere: which version of each agent engine runs here (engines/), the
+// image it is built from, its definition, and the bundles that leave and arrive (portability/).
+const compositionRoutes = (services: Services) => ({
+    engines: createEnginesRoutes(services),
+    environment: createEnvironmentRoutes(services),
+    bundles: createBundlesRoutes(services),
+    definition: createDefinitionRoutes(services),
+    arrivals: createArrivalsRoutes(services),
+});
+
 export const createRouter = (services: Services): SandboxRouter => ({
     accessProfiles: createAccessProfilesRoutes(services),
     accounts: createAccountsRoutes(services),
@@ -261,6 +303,16 @@ export const createRouter = (services: Services): SandboxRouter => ({
     stackGrants: createStackGrantsRoutes(services),
     areas: createAreasRoutes(services),
     endpoints: createEndpointsRoutes(services),
+    ...compositionRoutes(services),
+    members: createMembersRoutes(services),
+    speech: createSpeechRoutes(services),
+    controlTokens: createControlTokensRoutes(services),
+    passkeys: createPasskeysRoutes(services),
+    signIn: createSignInRoutes(services),
+    // The computers, browsers, phones and runners paired with this sandbox (peers/), and desktop sync to them.
+    peers: createPeersRoutes(services),
+    desktopSync: createDesktopSyncRoutes(services),
+    ...otherSandboxesRoutes(services),
     git: createGitRoutes(services),
     // What the sandbox stops for: the posture, and the owner's answers per use case and per item.
     guardrails: createGuardrailsRoutes(services),

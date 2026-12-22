@@ -79,8 +79,9 @@ test("the leaf slices are composed beside the core, with the stops of those that
     expect(Object.keys(services)).toEqual(
         expect.arrayContaining(["git", "backup", "hostHub", "linkedChildren", "loops", "workflows", "needs", "orgPolicy", "history", "shares", "walletLedger"]),
     );
-    // The git slice's backup engine (its waits and what it hears), history, and the wallet's and cards' reconcilers.
-    expect(leafTeardown(services)).toHaveLength(4);
+    // The alerts' clock, the git slice's backup engine (its waits and what it hears), history, and the wallet's and cards'
+    // reconcilers.
+    expect(leafTeardown(services)).toHaveLength(5);
 });
 
 // The target image's composer composes over read-only mounts of the running sandbox's volumes (compose-overlay.ts): a

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // `intentic-kit-check [dir]`: what an extension must change for the kit and API it builds against (check/extension.mjs),
 // run from the extension's own repository, where the intentic repository's checks never reach. Reads the extension's
-// `src/` and `intentic-extension.json`, and the surface record of the @intentic/extension-api it has installed. Exits 1
-// with one `path:line  why` per finding, so an author's typecheck fails where the host would otherwise refuse or the
-// look would drift. A finding that is right to keep says so in place: `allow(kit-check): <reason>`.
+// `src/` and `intentic-extension.json`, and the surface record and wire list of the @intentic/extension-api it has
+// installed. Exits 1 with one `path:line  why` per finding, so an author's typecheck fails where the host would otherwise
+// refuse or the look would drift. A finding that is right to keep says so in place: `allow(kit-check): <reason>`.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { extensionFindings } from "./extension.mjs";
 
 const root = resolve(process.argv[2] ?? `.`);
@@ -34,23 +35,28 @@ if (!existsSync(manifestPath) || !existsSync(join(root, `src`))) {
 }
 walk(join(root, `src`));
 
-// The API this extension builds against, as installed beside it: its record of every version's surface.
-// Undefined only when no extension-api that exports the record is installed; anything else is a real failure.
+// A file of the API this extension builds against, as installed beside it. Undefined only when no extension-api that
+// exports it is installed; anything else is a real failure.
 const NOT_INSTALLED = new Set([`MODULE_NOT_FOUND`, `ERR_MODULE_NOT_FOUND`, `ERR_PACKAGE_PATH_NOT_EXPORTED`]);
-const surfaceOf = () => {
-    let path;
+const ofApi = (subpath) => {
     try {
-        path = createRequire(join(root, `package.json`)).resolve(`@intentic/extension-api/surface.json`);
+        return createRequire(join(root, `package.json`)).resolve(`@intentic/extension-api/${subpath}`);
     } catch (error) {
         if (NOT_INSTALLED.has(error?.code)) {
             return undefined;
         }
         throw error;
     }
-    return JSON.parse(readFileSync(path, `utf8`));
 };
+const surface = ofApi(`surface.json`);
+const wire = ofApi(`wire`);
 
-const findings = extensionFindings({ files, manifest: JSON.parse(readFileSync(manifestPath, `utf8`)), surface: surfaceOf() });
+const findings = extensionFindings({
+    files,
+    manifest: JSON.parse(readFileSync(manifestPath, `utf8`)),
+    surface: surface === undefined ? undefined : JSON.parse(readFileSync(surface, `utf8`)),
+    wire: wire === undefined ? undefined : (await import(pathToFileURL(wire).href)).EXTENSION_WIRE,
+});
 if (findings.length > 0) {
     for (const { at, why } of findings) {
         console.error(`${at}  ${why}`);

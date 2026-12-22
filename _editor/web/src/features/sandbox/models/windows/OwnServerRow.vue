@@ -6,8 +6,11 @@ import { Button, Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
+import { rpcKey } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { useOperation } from "../../../../workbench/operations/operations";
 import ConnectionRow from "../../secrets/ConnectionRow.vue";
@@ -21,7 +24,6 @@ import { type SmallWindow, smallWindows } from "./smallWindows";
 
 const t = useT();
 // The sandbox this card stands in: its daemon is the one asked what the server lists, and the one that makes the copy.
-const scope = useSandboxScope();
 
 const { provider, ownServer } = defineProps<{
     provider: AgentProvider;
@@ -38,8 +40,8 @@ const emit = defineEmits<{ made: [provider: AgentProvider] }>();
 
 const endpoint = computed(() => endpointIdOf(provider) ?? ``);
 // Asked only of a connected server, on a sandbox that has the press to offer.
-const asks = computed(() => ownServer && endpoint.value !== `` && scope.supportsRoute(`endpoints.largerWindow`));
-const { query } = useSandboxQuery({ ...scope.query(`endpoints.models`, () => ({ id: endpoint.value })), enabled: asks, retry: false }, scope.at);
+const asks = computed(() => ownServer && endpoint.value !== `` && supportsRoute(`endpoints.largerWindow`));
+const { query } = useSandboxQuery({ ...rpcQuery(`endpoints.models`, () => ({ id: endpoint.value })), enabled: asks, retry: false });
 const small = computed(() => (asks.value ? smallWindows(query.data.value?.models ?? []) : []));
 // The ones with no copy yet: the only ones a turn has nowhere to go for.
 const unsolved = computed(() => small.value.filter((model) => model.copies.length === 0).length);
@@ -72,9 +74,9 @@ const make = async (model: SmallWindow, tokens: number): Promise<void> => {
         quiet: true,
         failed: t(`connect.largerWindow.couldntMake`, { model: model.label, size: windowWord(tokens) }),
         task: async () => {
-            const made = await scope.rpc.endpoints.largerWindow({ id: endpoint.value, model: model.id, tokens });
+            const made = await sandboxRpc.endpoints.largerWindow({ id: endpoint.value, model: model.id, tokens });
             // The answer is the server's list read again, so the row redraws on the press and the copy is there to name.
-            queryClient.setQueryData(scope.key(`endpoints.models`, { id: endpoint.value }), made.catalog);
+            queryClient.setQueryData(rpcKey(`endpoints.models`, { id: endpoint.value }), made.catalog);
             emit(`made`, provider);
         },
     });

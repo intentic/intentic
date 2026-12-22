@@ -1,5 +1,5 @@
 import { t } from "@intentic/ui/i18n";
-import { expectRestart, type RestartQuiet } from "../../../../models/sandbox/live/sandboxRestart";
+import { shallowReactive } from "vue";
 import { setSwapPolicy } from "./devRebuildLevers";
 import { type DevRebuildRun, fill, noteWait, reach, rebuildRunning } from "./devRebuildRun";
 import { stageStart } from "./devRebuildStages";
@@ -7,8 +7,8 @@ import { stageStart } from "./devRebuildStages";
 // RESTART NOW, ANSWERED BY THE PRESS. A held gate is let through by removing its hold file; the gate looks for it every
 // two seconds and the log is read every four, and only then did anything on screen move. The toast's button stood
 // unchanged for those seconds and was pressed again and again. So the press is the answer: the hold ends on this page
-// at once, the restart step begins, and the restart is claimed from the press (sandboxRestart.ts `fromPress`), so the
-// lane says the sandbox is restarting before it actually drops (the run's own mark says so only once it is quiet). What
+// at once, the restart step begins, and the run says its restart from the press (`fromPress`), so the lane
+// says the sandbox is restarting before it actually drops (the run's own mark says so only once it is quiet). What
 // the run looked like before is kept, so a refusal puts the held gate and its button back, as a hold is put back
 // (devRebuildLevers.ts setHold).
 
@@ -17,29 +17,15 @@ import { stageStart } from "./devRebuildStages";
 const PRESS_HEARD_WITHIN_MS = 30_000;
 
 // allow(module-state): the press outlives the card or toast it was made on, as the run it moves does (useDevRebuild.ts)
-const presses = new Map<string, () => void>();
+const presses = shallowReactive(new Set<string>());
 // allow(module-state): what each press changed, kept until the gate speaks, for a refusal to put back
 const beforePress = new Map<string, Partial<DevRebuildRun>>();
 
-/** The restart a press claims: the sandbox the run's own mark was laid for, and the words its silence is said in. */
-export interface PressedRestart {
-    readonly sandbox: string | undefined;
-    readonly quiet: RestartQuiet;
-}
+/** Whether this browser let the run's restart through, from the press until the run settles: its restart is said from then. */
+export const pressed = (slug: string): boolean => presses.has(slug);
 
-const claim = (slug: string, { sandbox, quiet }: PressedRestart): void => {
-    if (presses.has(slug) || sandbox === undefined) {
-        return;
-    }
-    presses.set(slug, expectRestart({ sandbox, id: `dev-rebuild`, what: quiet.title, quiet, fromPress: true }));
-};
-
-/** Whether a press's claim on the restart stands, which already says everything the run's own claim would. */
-export const pressClaimed = (slug: string): boolean => presses.has(slug);
-
-/** Ends a press's claim on the restart: the run settled, a new one began, or the press was put back. */
+/** Forgets a press: the run settled, a new one began, or the press was put back. */
 export const unpress = (slug: string): void => {
-    presses.get(slug)?.();
     presses.delete(slug);
     beforePress.delete(slug);
 };
@@ -55,8 +41,8 @@ const unrelease = (run: DevRebuildRun, slug: string): void => {
 
 /**
  * Whether a gate the log reads as holding is one this browser already let through and that has not looked yet. Asked
- * on every read: the gate's own word that it let the swap through ends the press's standing (its claim on the restart
- * stays until the run settles), and a gate still holding past the window undoes the press.
+ * on every read: the gate's own word that it let the swap through ends the press's standing (the restart is said
+ * from it until the run settles), and a gate still holding past the window undoes the press.
  */
 export const pressStands = (run: DevRebuildRun, slug: string, holding: boolean): boolean => {
     if (run.releasedAt === undefined) {
@@ -78,7 +64,7 @@ export const pressStands = (run: DevRebuildRun, slug: string, holding: boolean):
  * Draws a held gate as let through, before its own word says so: by a press here, or by the sandbox itself once no agent
  * is mid-turn (it says so a few seconds before it goes). Nothing for a gate not holding, or let through already.
  */
-export const gateLetThrough = (slug: string, run: DevRebuildRun, restart: PressedRestart): void => {
+export const gateLetThrough = (slug: string, run: DevRebuildRun): void => {
     if (run.releasedAt !== undefined || !rebuildRunning(run.phase) || !run.waiting) {
         return;
     }
@@ -89,7 +75,7 @@ export const gateLetThrough = (slug: string, run: DevRebuildRun, restart: Presse
     if (reach(run, `swap`)) {
         fill(run, stageStart(`swap`));
     }
-    claim(slug, restart);
+    presses.add(slug);
 };
 
 /**
@@ -97,14 +83,14 @@ export const gateLetThrough = (slug: string, run: DevRebuildRun, restart: Presse
  * if it refuses; a gate not holding yet only has its timing changed, as any pick of it does. Answers the refusal's
  * sentence, or undefined when it took.
  */
-export const releaseGate = async (slug: string, run: DevRebuildRun, hostId: string, restart: PressedRestart): Promise<string | undefined> => {
+export const releaseGate = async (slug: string, run: DevRebuildRun, hostId: string): Promise<string | undefined> => {
     if (run.releasedAt !== undefined) {
         return undefined;
     }
     if (!rebuildRunning(run.phase) || !run.waiting) {
         return setSwapPolicy(slug, run, hostId, `built`);
     }
-    gateLetThrough(slug, run, restart);
+    gateLetThrough(slug, run);
     const refused = await setSwapPolicy(slug, run, hostId, `built`, t(`sandbox.useDevRebuild.restartNotLetThrough`));
     // Only while the press still stands: a gate that has spoken since, or a run that ended, said its own word.
     if (refused !== undefined && run.releasedAt !== undefined) {

@@ -1,6 +1,6 @@
 import { advance, startProgress } from "@intentic/sandbox-run/setup-progress";
 import { setupRunView } from "../../../components/progress/phasedRunView";
-import { appendedLines, machinePlan, stagedPlan } from "./setupRunProgress";
+import { foldSetupRun, machinePlan, settleSetupRun, stagedPlan, startSetupRun } from "./setupRunProgress";
 
 // The English catalog is loaded for tests, so the words are asserted as a reader sees them.
 
@@ -57,20 +57,11 @@ describe(`a sandbox being set up on a connected computer`, () => {
     });
 });
 
-describe(`the log's new lines`, () => {
-    it(`are what it grew by`, () => {
-        expect(appendedLines([], [`a`, `b`])).toEqual([`a`, `b`]);
-        expect(appendedLines([`a`, `b`], [`a`, `b`, `c`])).toEqual([`c`]);
-        expect(appendedLines([`a`, `b`], [`a`, `b`])).toEqual([]);
-    });
-
-    it(`are what it slid by, once it is full`, () => {
-        expect(appendedLines([`a`, `b`, `c`], [`b`, `c`, `d`])).toEqual([`d`]);
-        expect(appendedLines([`a`, `b`, `c`], [`c`, `d`, `e`])).toEqual([`d`, `e`]);
-    });
-
-    it(`are none of the old run's, when a new run's log replaces it`, () => {
-        expect(appendedLines([`a`, `b`], [])).toBeUndefined();
-        expect(appendedLines([`a`, `b`], [`x`])).toBeUndefined();
-    });
+it(`times each step from its first line, and keeps the machine's word on how the run went`, () => {
+    const heard = RUN.reduce((run, text, at) => foldSetupRun(run, { text }, (at + 1) * 1_000), startSetupRun(0));
+    expect(heard.stageAt).toEqual({ preflight: 1_000, "claiming-code": 2_000, "pulling-image": 3_000, "starting-sandbox": 6_000, "waiting-health": 8_000 });
+    expect(heard.endedAt).toBeUndefined();
+    const done = settleSetupRun(heard, true, 9_000);
+    expect([done.endedAt, done.progress.ended, done.progress.percent]).toEqual([9_000, `ok`, 100]);
+    expect(settleSetupRun(heard, false, 9_000).progress.ended).toBe(`failed`);
 });

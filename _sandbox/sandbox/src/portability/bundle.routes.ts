@@ -1,65 +1,58 @@
-import type { Context } from "hono";
-import { ownerDenied } from "../auth/owner-gates.js";
+import { bundlesContract } from "@intentic/sandbox-contract/contracts/bundles.contract";
+import { implement, ORPCError } from "@orpc/server";
+import { ensureMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
-import type { AppEnv } from "../app-env.js";
+import type { OrpcContext } from "../app-env.js";
 import { ExportBusyError, isReadyExport, listExports, openExport, removeExport, startExport } from "./exports.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
-// Environment bundle: this sandbox's two volumes packed for a move, and the restore that unpacks one. Raw Hono handles
-// the arbitrary-size streams on both ends; owner-only, since export reads every credential and restore overwrites the
-// workspace. An export is an artifact, not a response: it lands in a directory and survives the tab that asked for it.
+// Environment bundle: this sandbox's two volumes packed for a move, and the restore that unpacks one. The arbitrary-size
+// streams on both ends are raw Hono; owner-only, since export reads every credential and restore overwrites the workspace. An export is an artifact, not a response: it lands in a directory and survives the tab that asked for it.
 
-const createBundleRoutes = (services: Services) => ({
-    /** GET /bundles */
-    list: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await ownerDenied(services, c);
-        if (denied !== undefined) {
-            return denied;
-        }
-        return c.json({ exports: await listExports(services.config.historyRoot) });
-    },
-    // `?secrets=1` changes the bytes, not the framing; the bundle records what it was made with and the restore report
-    // explains the cost. Default off, so the safe bundle is the one you can hand to somebody else.
-    start: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await ownerDenied(services, c);
-        if (denied !== undefined) {
-            return denied;
-        }
-        try {
-            return c.json({ name: await startExport(services, { secrets: c.req.query("secrets") === "1", now: Date.now() }) });
-        } catch (error) {
-            if (error instanceof ExportBusyError) {
-                return c.json({ error: error.message }, 409);
+export const createBundlesRoutes = (services: Services) => {
+    const i = implement(bundlesContract).$context<OrpcContext>();
+    return {
+        list: i.list.handler(async ({ context }) => {
+            await ensureMaintainer(services, context.headers);
+            return { exports: await listExports(services.config.historyRoot) };
+        }),
+        // `?secrets=1` changes the bytes, not the framing; the bundle records what it was made with and the restore report
+        // explains the cost. Default off, so the safe bundle is the one you can hand to somebody else.
+        start: i.start.handler(async ({ input, context }) => {
+            await ensureMaintainer(services, context.headers);
+            try {
+                return { name: await startExport(services, { secrets: input.query.secrets === "1", now: Date.now() }) };
+            } catch (error) {
+                if (error instanceof ExportBusyError) {
+                    throw new ORPCError("CONFLICT", { message: error.message });
+                }
+                throw error;
             }
-            throw error;
-        }
-    },
-    /** DELETE /bundles */
-    remove: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await ownerDenied(services, c);
-        if (denied !== undefined) {
-            return denied;
-        }
-        const removed = await removeExport(services.config.historyRoot, c.req.query("name") ?? "");
-        return removed ? c.json({ ok: true }) : c.json({ error: "no such export" }, 404);
-    },
-    // Mints a ticket for one bundle, since a navigated download carries no Authorization header (same problem as
-    // workspace media). Namespaced `bundle:` so it can't be replayed against another kind of ticket. Carries who minted
-    // it, so signing out everywhere or removing that person drops it too (media-tickets.ts).
-    ticket: async (c: Context<AppEnv>): Promise<Response> => {
-        const denied = await ownerDenied(services, c);
-        if (denied !== undefined) {
-            return denied;
-        }
-        const name = c.req.query("name") ?? "";
-        if (!(await isReadyExport(services.config.historyRoot, name))) {
-            return c.json({ error: "no such export" }, 404);
-        }
-        return c.json(services.mediaTickets.mint(`bundle:${name}`, undefined, c.get("identity")?.email));
-    },
-    // Navigated to, so the browser's own download manager streams to disk; exempt from the bearer middleware since
-    // navigation carries no Authorization header, gated by the ticket instead.
-    download: async (c: Context<AppEnv>): Promise<Response> => {
+        }),
+        remove: i.remove.handler(async ({ input, context }) => {
+            await ensureMaintainer(services, context.headers);
+            if (!(await removeExport(services.config.historyRoot, input.query.name))) {
+                throw new ORPCError("NOT_FOUND", { message: "no such export" });
+            }
+            return { ok: true as const };
+        }),
+        // Mints a ticket for one bundle, since a navigated download carries no Authorization header (same problem as
+        // workspace media). Namespaced `bundle:` so it can't be replayed against another kind of ticket. Carries who minted
+        // it, so signing out everywhere or removing that person drops it too (media-tickets.ts).
+        ticket: i.ticket.handler(async ({ input: { query }, context }) => {
+            await ensureMaintainer(services, context.headers);
+            if (!(await isReadyExport(services.config.historyRoot, query.name))) {
+                throw new ORPCError("NOT_FOUND", { message: "no such export" });
+            }
+            return services.mediaTickets.mint(`bundle:${query.name}`, undefined, context.identity?.email);
+        }),
+    };
+};
+
+// The export's bytes. Navigated to, so the browser's own download manager streams to disk; exempt from the bearer
+// middleware since navigation carries no Authorization header, gated by the ticket instead.
+export const bundleRawRoutes = defineRawRoutes((services: Services) => ({
+    "GET /bundles/download": async (c) => {
         const name = c.req.query("name") ?? "";
         if (services.auth !== undefined && !services.mediaTickets.valid(c.req.query("ticket") ?? "", `bundle:${name}`)) {
             return c.json({ error: "unauthorized" }, 401);
@@ -77,16 +70,4 @@ const createBundleRoutes = (services: Services) => ({
             "Cache-Control": "no-store",
         });
     },
-});
-
-// The environment bundle: owner-only exports, plus the ticketed download the browser navigates to.
-export const bundleRawRoutes = defineRawRoutes((services: Services) => {
-    const bundles = createBundleRoutes(services);
-    return {
-        "GET /bundles": bundles.list,
-        "POST /bundles": bundles.start,
-        "DELETE /bundles": bundles.remove,
-        "POST /bundles/ticket": bundles.ticket,
-        "GET /bundles/download": bundles.download,
-    };
-});
+}));

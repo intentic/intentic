@@ -3,9 +3,11 @@ import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settin
 import { unstubbed } from "@intentic/testing";
 import { ORPCError } from "@orpc/client";
 import { Hono } from "hono";
+import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
+import { serveProcedures } from "../../harness/route-client.testing.js";
+import { createPeersRoutes } from "../../peers/peers.routes.js";
 import { type RunnerClient, runnerSummaries } from "../runner-peer.js";
-import { runnerDefinitionRawRoutes } from "../runner.routes.js";
 import { pushRunnerPresentation } from "./runner-label.js";
 
 // A runner's name for people: kept by the parent beside the enrollment (its id never changes), listed with it, and told
@@ -55,8 +57,7 @@ const fakeServices = (enrolled: Enrolled[], options: { online?: boolean; ownName
 };
 
 const relabel = async (services: Services, id: string, body: unknown): Promise<Response> => {
-    const app = new Hono();
-    app.post("/system/runners/:id/label", runnerDefinitionRawRoutes(services)["POST /system/runners/{id}/label"]);
+    const app = serveProcedures(new Hono<AppEnv>(), createPeersRoutes(services));
     return await app.request(`/system/runners/${id}/label`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 };
 

@@ -3,10 +3,10 @@
 // door itself, in a look-alike, in prose, or at a site that says why.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { doorRule } from "./doors.rules.mjs";
-import { findSites } from "./lib/doors.mjs";
+import { rules } from "./doors.rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
 
-const rule = doorRule(`primitive-tiers`);
+const rule = rules.find((each) => each.id === `primitive-tiers`);
 const sites = (path, text) => findSites(rule, path, text).sites;
 const lines = (path, text) => sites(path, text).map(({ line }) => line);
 

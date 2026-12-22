@@ -210,7 +210,7 @@ const readHeld = async (services: HeldReadDeps, conversationId: string, held: Li
 
 /** A held turn's verdict: the hold as it stands with the reading on it, when it goes by itself, and where. */
 export interface HeldVerdict {
-    // The record a fire names (conversation-decide.ts onHeldFired): the one the reading was put on.
+    // The record a fire names (held-decide.ts onHeldFired): the one the reading was put on.
     readonly held: HeldRecord;
     // When it goes by itself; absent where only a press sends it.
     readonly booking?: LimitBooking;

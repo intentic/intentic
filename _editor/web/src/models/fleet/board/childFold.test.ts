@@ -1,14 +1,13 @@
+import { standsAlone } from "@intentic/sandbox-contract/models/board/places";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import { type FleetAgent, laneGroups } from "../useAgents-fleet";
 import {
-    ARCHIVE_RULES,
     cardKey,
     FINISHED_FOLD,
     foldChildren,
     NEST_DEPTH,
     reportsTo,
-    standsAlone,
     startersIn,
     steadyFold,
     stopOf,
@@ -263,7 +262,7 @@ describe(`which children ride under their parent`, () => {
 
     it(`hangs every filed child under its filed parent in the archive, where nothing asks and nothing moves`, () => {
         const filed = [card(`p`), child(`ready`, `p`, { status: `ready` }), child(`words`, `p`, { unsent: true }), limited(`spent`, `p`)];
-        const fold = foldChildren({ attention: [], active: [], finished: filed }, ARCHIVE_RULES);
+        const fold = foldChildren({ attention: [], active: [], finished: filed.map((agent) => ({ ...agent, archivedAt: 9_000 })) });
         expect(ids(fold.lanes.finished)).toEqual([`p`]);
         expect(ids(fold.children.get(`p`))).toEqual([`ready`, `words`, `spent`]);
         expect(fold.calls.size).toBe(0);
@@ -344,10 +343,8 @@ describe(`an automation's runs`, () => {
     });
 
     it(`stack in the archive too, where nothing calls`, () => {
-        const fold = foldChildren(
-            { attention: [], active: [], finished: [run(`old`, { status: `error`, updatedAt: 1_000 }), run(`new`, { updatedAt: 2_000 })] },
-            ARCHIVE_RULES,
-        );
+        const filed = [run(`old`, { status: `error`, updatedAt: 1_000, archivedAt: 9_000 }), run(`new`, { updatedAt: 2_000, archivedAt: 9_000 })];
+        const fold = foldChildren({ attention: [], active: [], finished: filed });
         expect(ids(fold.lanes.finished)).toEqual([`new`]);
         expect(fold.calls.size).toBe(0);
     });

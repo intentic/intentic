@@ -14,9 +14,9 @@ import {
     DEVICE_FEATURE_SANDBOX_MOVE_WARM,
     deviceSupports,
 } from "@intentic/sandbox-contract/schemas/hosts";
-import { createHeldAsks } from "../guard/held-asks.js";
+import type { AskDeps } from "../guard/ask-person.js";
 import { type CliAnswer, jsonAnswer, refusalAnswer } from "../http/cli-answer.js";
-import { askOwner, type OwnerCard, type OwnerCardDeps, withCase } from "./fleet-gate.js";
+import { askOwner, type OwnerCard, withCase } from "./fleet-gate.js";
 
 /* MOVING ONE SANDBOX TO ANOTHER OF THE OWNER'S COMPUTERS (2026-11-11, `sandboxes move`). The owner moved "translations"
 from rog to z440 by hand: SSH, a tar of each volume, the at-rest key copied across, a Compose file written from memory.
@@ -146,7 +146,7 @@ export interface MoveGateDeps {
 }
 
 /** The CLI's path adds the owner's card. */
-export type MoveCardDeps = MoveGateDeps & OwnerCardDeps;
+export type MoveCardDeps = MoveGateDeps & AskDeps;
 
 /** The one switch or update that would let a refused move go ahead, and on which computer (SandboxMovePlanAnswer). */
 export type MoveFix = NonNullable<Extract<SandboxMovePlanAnswer, { ok: false }>["fix"]>;
@@ -379,9 +379,8 @@ export const planMove = async (deps: Pick<MoveGateDeps, "runFlow">, route: MoveR
     return { plan };
 };
 
-const moves = createHeldAsks<CliAnswer | undefined>();
-
 const moveCard = (ask: MoveAsk, route: MoveRoute, bytes: number, warm: boolean): OwnerCard => ({
+    gate: "sandbox-move",
     key: [route.slug, route.source, route.target, ask.manager ?? "ic"].join("\u0000"),
     question: `Move the sandbox "${route.label}" from ${route.source} to ${route.target}?`,
     header: "Move",
@@ -396,12 +395,7 @@ const moveCard = (ask: MoveAsk, route: MoveRoute, bytes: number, warm: boolean):
         ),
     },
     decline: { label: DECLINE, description: "Nothing is moved; the sandbox keeps running where it is." },
-    waiting:
-        `Still waiting for the owner: a card asks them to move "${route.label}" to ${route.target}, and nothing has been touched yet. The card stays up until they answer. ` +
-        "Exactly the same call made again collects their answer; if they say yes after this turn ends, you are woken to make the call again.",
-    declined: `The owner wants "${route.label}" left on ${route.source}: nothing was moved.`,
-    unanswered: "The turn ended before the owner answered: nothing was moved.",
-    told: {
+    words: {
         doing: `moving the sandbox "${route.label}" from ${route.source} to ${route.target}`,
         notYet: "Nothing has been moved yet",
         again: "Make the same call now, with the same name and computer.",
@@ -424,6 +418,6 @@ export const approveMove = async (
     if (isRefusal(planned)) {
         return refusalCliAnswer(planned);
     }
-    const refused = await askOwner(deps, ask, moves, moveCard(ask, route, planned.plan.bytes, warmBetween(resolved.source, resolved.target)));
+    const refused = await askOwner(deps, ask, moveCard(ask, route, planned.plan.bytes, warmBetween(resolved.source, resolved.target)));
     return refused ?? { route, id, plan: planned.plan };
 };

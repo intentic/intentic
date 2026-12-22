@@ -19,7 +19,8 @@ import type {
 import type { IntenticOsClockStatus } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
 import type { IntenticOsPointerStatus } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
 import { ScopeError } from "../../policy.js";
-import { icInFlight, type IcRun } from "../sandboxes.js";
+import type { IcRun } from "../ic-run.js";
+import { icInFlight } from "../sandboxes.js";
 import { clockStatus, timeZoneSet } from "./clock.js";
 import { driveEject, driveFiles, driveImport, drivesList } from "./drives.js";
 import type { OsDeps } from "./os.js";

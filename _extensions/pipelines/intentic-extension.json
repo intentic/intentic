@@ -6,7 +6,7 @@
     "category": "work",
     "icon": "bolt",
     "engines": {
-        "intentic": "^2.81.0"
+        "intentic": "^2.92.0"
     },
     "server": "dist/server.js",
     "permissions": {
@@ -39,12 +39,10 @@
             "POST /ci/jobs/log",
             "POST /ci/jobs/annotations",
             "POST /agent",
-            "POST /agent/stop",
             "GET /agents",
             "GET /agents/archived",
             "GET /agents/*",
             "GET /agents/*/transcript",
-            "POST /agents/archive",
             "GET /system/devices",
             "GET /system/devices/*/ci-runners",
             "GET /settings/model-roles",

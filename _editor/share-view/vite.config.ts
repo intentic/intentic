@@ -2,8 +2,7 @@ import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { repoRoot } from "@intentic/constants/node";
-import { defineConfig } from "vite";
-import { sourceAliases } from "../web/source-aliases.ts";
+import { defaultClientConditions, defineConfig } from "vite";
 import { SHARE_VIEWER_BASE } from "../../_shared/sandbox-contract/src/ids/share-paths.ts";
 import { sharePageEnvironment } from "./vite.app-environment.ts";
 
@@ -18,12 +17,12 @@ export default defineConfig({
     plugins: [sharePageEnvironment(), vue(), tailwindcss()],
     resolve: {
         alias: {
-            // Listed before the workspace aliases, since a string alias also matches `<key>/…`.
             "@intentic/web": fromRoot("_editor/web/src"),
-            // Design system by file, not its barrel; ordered before @intentic/ui so this deeper key wins.
+            // Design system by file, not its barrel.
             "@intentic/ui/src": fromRoot("_editor/ui/src"),
-            ...sourceAliases(),
         },
+        // Every workspace package at its source, as the app's own build reads them (../web/vite.shared.ts).
+        conditions: [`@intentic/src`, ...defaultClientConditions],
     },
     optimizeDeps: {
         // Un-prebundled, these 504 in dev and code bodies silently fall back to plain text.

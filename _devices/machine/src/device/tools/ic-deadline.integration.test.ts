@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pollUntil } from "@intentic/base/async";
 import { requires } from "@intentic/testing/requires";
-import { runIc } from "./sandboxes.js";
+import { runIc } from "./ic-run.js";
 
 /* A background round's deadline over a real child: an `ic` that never finishes (what a Docker Desktop that never comes
    up looks like from here) is stopped with everything it started, and the run says so. HOME points at a temp dir holding
@@ -13,6 +13,8 @@ import { runIc } from "./sandboxes.js";
    fetched. The same fake reads its stdin back, for the one secret a run hands ic that way (a Wi-Fi password). */
 
 const posix = requires(process.platform !== "win32", "POSIX process groups");
+
+const STOP = String.raw`{"event":"stop","headline":"it stopped","fix":"make room","text":"error: it stopped\n   fix:     make room"}`;
 
 let home: string;
 const HOME_BEFORE = process.env["HOME"];
@@ -28,6 +30,8 @@ beforeAll(async () => {
         'if [ "$1" = "--version" ]; then echo "ic 0.0.0"; exit 0; fi',
         // `cat` returns only once stdin is closed, so an answer at all says the run ended it.
         'if [ "$1" = "stdin" ]; then printf "read %s from stdin, argv %s" "$(cat)" "$*"; exit 0; fi',
+        // Asked for events, a stop is one line of JSON, as ic says it.
+        `if [ "$INTENTIC_EVENTS" = 1 ]; then printf '%s\\n' '${STOP}' 'plain words'; exit 1; fi`,
         'echo \'intentic-fix: {"report":{"stage":"fixing","doing":"Starting Docker Desktop","checks":[]}}\'',
         "sleep 600 &",
         `echo $! > "${join(home, "child.pid")}"`,
@@ -83,4 +87,15 @@ test.skipIf(!posix.runs)(posix.title("a run with no deadline is never stopped by
 test.skipIf(!posix.runs)(posix.title("a run's input reaches ic on its stdin, which is then closed, and stays out of its argv"), async () => {
     const run = await runIc(["stdin", "--password-stdin"], () => undefined, {}, { input: "correct horse", deadlineMs: 10_000 });
     expect(run).toEqual({ code: 0, output: "read correct horse from stdin, argv stdin --password-stdin" });
+});
+
+test.skipIf(!posix.runs)(posix.title("a run asked for events is heard as the lines they stand for, each with what it says"), async () => {
+    const heard: [string, string | undefined][] = [];
+    const run = await runIc(["sandbox", "update", "work"], (line, said) => heard.push([line, said?.event.event]), {}, { events: true });
+    expect(heard).toEqual([
+        ["error: it stopped", "stop"],
+        ["   fix:     make room", undefined],
+        ["plain words", undefined],
+    ]);
+    expect(run).toEqual({ code: 1, output: "error: it stopped\n   fix:     make room\nplain words" });
 });

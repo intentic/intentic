@@ -10,6 +10,7 @@ import { VAULTED } from "@intentic/sandbox-contract/policy/capability-secrets";
 import { gitFullHead, gitHead } from "@intentic/base/git";
 
 import { createApp } from "../../app.js";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { hasSession, markConnected, sessionDir } from "../../browser/sessions/session-store.js";
 
 import { clientFor, collect, errorCode } from "../../harness/route-client.testing.js";
@@ -19,6 +20,7 @@ import { fakeFiles } from "../../workspace/workspace-slice.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { memoryRolesStore } from "../../harness/route-stores.testing.js";
 import { testConfig } from "../../env.config.testing.js";
+import { commitDocumentWrites } from "../../seams/config-commits/config-write-commits.js";
 import { memoryCapabilitiesStore, memoryDismissalsStore } from "../capabilities-slice.testing.js";
 import { capabilitiesDocument, fileCapabilitiesStore } from "../capabilities-store.js";
 import { publicKeyOf } from "../credentials/ssh-keys.js";
@@ -159,8 +161,8 @@ test("capabilities.add refuses an id another tile's connection holds, and still 
     expect((await capabilities.get("notes"))?.config).toEqual({ url: "https://notes.example.org/mcp" });
 });
 
-// The page's own writes are committed as they land (seams/config-commits/settings-versions.ts): left uncommitted, capabilities.json
-// read as the owner's edits and a land touching it was refused.
+// The connection manifest is committed as it is written (seams/config-commits/config-write-commits.ts): left uncommitted,
+// capabilities.json read as the owner's edits and a land touching it was refused.
 test("a connection added or removed on its page is committed on its own, leaving nothing for the owner to save", async () => {
     const workspace = tempWorkspace([]);
     const git = (...args: string[]): string => execFileSync("git", args, { cwd: workspace.root, encoding: "utf8" }).trim();
@@ -168,14 +170,23 @@ test("a connection added or removed on its page is committed on its own, leaving
     git("-c", "user.name=owner", "-c", "user.email=owner@example.com", "commit", "-q", "--allow-empty", "-m", "Initialize workspace");
     const agentWorktrees = { ...services().agentWorktrees, mainDir: () => workspace.root };
     const capabilities = fileCapabilitiesStore(join(workspace.root, capabilitiesDocument.path));
-    const client = clientFor(createApp(services({ workspace, capabilities, agentWorktrees })));
+    const daemon = services({ workspace, capabilities, agentWorktrees });
+    const client = clientFor(createApp(daemon));
+    const stop = commitDocumentWrites(daemon);
+    try {
+        // The add's entry is stored while its answer streams, past the request: its commit follows on its own.
+        await collect(await client.capabilities.add({ id: "notes", kind: "mcp", config: { url: "https://notes.example.com/mcp" } }));
+        await waitFor(
+            async () => expect(git("log", "-1", "--format=%s", "--name-only").split("\n")).toEqual(["Settings: notes in capabilities.json", "", capabilitiesDocument.path]),
+            SETTLES,
+        );
 
-    await collect(await client.capabilities.add({ id: "notes", kind: "mcp", config: { url: "https://notes.example.com/mcp" } }));
-    expect(git("log", "-1", "--format=%s", "--name-only").split("\n")).toEqual(["Settings: connection notes", "", capabilitiesDocument.path]);
-
-    await client.capabilities.remove({ id: "notes" });
-    expect(git("log", "-1", "--format=%s")).toBe("Settings: removed connection notes");
-    expect(git("status", "--porcelain", "--", capabilitiesDocument.path)).toBe("");
+        await client.capabilities.remove({ id: "notes" });
+        expect(git("log", "-1", "--format=%s")).toBe("Settings: notes removed in capabilities.json");
+        expect(git("status", "--porcelain", "--", capabilitiesDocument.path)).toBe("");
+    } finally {
+        stop();
+    }
 });
 
 test("capabilities.add composes the entry's image fragment into the overlay and nags for the rebuild; remove drops it", async () => {

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { Context } from "hono";
 import type { z } from "zod";
 import { bearerFrom } from "../auth/auth.js";
-import { burnsAt, enrollments, pairings, type Presented } from "./enrollment.js";
+import { burnsAt, type Enrollments, enrollments, pairings, type Presented } from "./enrollment.js";
 import type { PeerStoreSpec } from "./peer.js";
 
 // The bearer doors' half of the rule the socket is held to (peer-routes.ts): a token nobody holds is the caller's
@@ -53,8 +53,9 @@ export interface PeerStore<Extra> {
     readonly amend: (id: string, patch: Partial<Extra>) => Promise<void>;
     // Drop a peer's enrollment; its next connect is refused and its live socket is closed by the caller.
     readonly revoke: (id: string) => Promise<boolean>;
-    // A machine agent's loopback challenge answered for the enrollment its key names (Enrollments `prove`).
-    readonly prove: (key: string, sandboxId: string, challenge: string) => Promise<string | undefined>;
+    // Every record as stored, and one write over them, for a door's own rules (Enrollments).
+    readonly records: Enrollments<Extra & object>["records"];
+    readonly update: Enrollments<Extra & object>["update"];
 }
 
 export const filePeerStore = <Shape extends z.ZodRawShape>(
@@ -64,7 +65,15 @@ export const filePeerStore = <Shape extends z.ZodRawShape>(
     type Extra = z.infer<z.ZodObject<Shape>>;
     const { enrollments: document, consumed } = spec.documents;
     const pending = pairings<Pairing<Extra>>(burnsAt(consumed, historyRoot), spec.pairTtlMs);
-    const records = enrollments({ document, path: join(historyRoot, document.path), key: spec.key, prefix: spec.prefix, extra: spec.extra, card: spec.card });
+    const records = enrollments({
+        document,
+        path: join(historyRoot, document.path),
+        key: spec.key,
+        prefix: spec.prefix,
+        extra: spec.extra,
+        card: spec.card,
+        rules: spec.rules?.(historyRoot),
+    });
     const replayable = spec.replayable === true;
     // What a pairing for `id` records beside it: the door's own card rule, under whatever a caller passed explicitly.
     const pairingExtra = (id: string, extra: Extra | undefined): Extra => ({ ...spec.card?.pairing(id), ...extra }) as Extra;
@@ -93,6 +102,7 @@ export const filePeerStore = <Shape extends z.ZodRawShape>(
         revokeCard: records.revokeCard,
         amend: records.amend,
         revoke: records.revoke,
-        prove: records.prove,
+        records: records.records,
+        update: records.update,
     };
 };

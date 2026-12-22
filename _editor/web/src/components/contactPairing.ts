@@ -1,11 +1,9 @@
-import { RAW_JSON_ROUTES, type RawJsonInput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
-import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { LINK_TURNS_PER_HOUR_DEFAULT, type LinkTerms } from "@intentic/sandbox-contract/schemas/links";
 import type { S2sContact, S2sGrantsInput, S2sMe, S2sPairingAnswer, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { hasInjectionContext, inject, type InjectionKey } from "vue";
-import { sandboxJsonAt } from "../client/sandbox/sandboxClient";
 import { SandboxHttpError } from "../client/sandbox/sandboxHttpError";
 import { sandboxRaw } from "../client/sandbox/sandboxRaw";
+import { type ProcedureInput, sandboxRpc } from "../client/sandbox/sandboxRpc";
 
 // PAIRING TWO OF THE READER'S SANDBOXES AS CONTACTS, done by this editor because it is the one party signed in to both.
 // It reads this sandbox's document here, posts it to the other sandbox under the reader's session there (POST
@@ -20,21 +18,16 @@ export interface ContactPairingApi {
     /** The public document alone (GET /s2s/identity), which needs no floor: what a reader below maintainer pairs with. */
     readonly identity: () => Promise<SandboxIdentity>;
     /** POST /s2s/pairings on another of the reader's sandboxes, under their session there. */
-    readonly pairAt: (sandboxId: string, request: RawJsonInput<`POST /s2s/pairings`>) => Promise<S2sPairingAnswer>;
-    readonly paired: (paired: RawJsonInput<`POST /s2s/contacts/paired`>) => Promise<S2sContact>;
+    readonly pairAt: (sandboxId: string, request: ProcedureInput<`contacts.pair`>) => Promise<S2sPairingAnswer>;
+    readonly paired: (paired: ProcedureInput<`contacts.paired`>) => Promise<S2sContact>;
 }
 
-/** The daemon's own: this sandbox through `sandboxRaw`, the other one's half under the reader's session there. */
+/** The daemon's own: this sandbox's calls here, the other one's half under the reader's session there. */
 export const daemonContactPairingApi: ContactPairingApi = {
-    me: () => sandboxRaw(`GET /s2s/me`),
+    me: () => sandboxRpc.identity.view(),
     identity: () => sandboxRaw(`GET /s2s/identity`),
-    pairAt: (sandboxId, request) =>
-        sandboxJsonAt(sandboxId, rawRouteUrl(`POST /s2s/pairings`), RAW_JSON_ROUTES[`POST /s2s/pairings`].output, {
-            method: `POST`,
-            headers: { "content-type": `application/json` },
-            body: JSON.stringify(request),
-        }),
-    paired: (paired) => sandboxRaw(`POST /s2s/contacts/paired`, { input: paired }),
+    pairAt: (sandboxId, request) => sandboxRpc.contacts.pair(request, { context: { at: sandboxId } }),
+    paired: (paired) => sandboxRpc.contacts.paired(paired),
 };
 
 export const CONTACT_PAIRING_API: InjectionKey<ContactPairingApi> = Symbol.for(`intentic.contact-pairing-api`);
@@ -92,16 +85,14 @@ export const pairContact = async (
     return api.paired({ answer, scope: ask.scope, grants: ask.here });
 };
 
-/* THE SENDING PREFERENCE: nothing new is minted as a link token or a route pairing toward a sandbox that speaks s2s/1.
- * The link pairing (components/linkPairing.ts) and the route card (features/needs/routing/NeedRouteBody.vue) make a
- * contact there instead, with the grants the old credential would have carried (the daemon's own upgrade of an existing
- * one files the same, links/upgrade/ and pairing-upgrade.ts), and keep the old way for a daemon from before
- * contacts. */
+/* THE SENDING PREFERENCE: no link is minted toward a sandbox that takes contacts. The link pairing (LinkPairing.vue) makes
+ * a contact there instead, with the grants the link would have carried (the daemon's own upgrade of an existing one files
+ * the same, links/upgrade/), and mints a link only for a daemon from before contacts. */
 
 export type Preferred<Old> = { readonly kind: `contact`; readonly contact: S2sContact } | { readonly kind: `old`; readonly value: Old };
 
 /**
- * A contact where this daemon serves contact pairing and the other answers it, else the old pairing. Only a daemon's
+ * compat(daemon<1.437.0): a contact where this daemon serves contact pairing and the other answers it, else a link. Only a daemon's
  * missing route falls back; a refusal in words (a blocked contact, a tier too low) is passed on, never covered over.
  */
 export const pairPreferringContact = async <Old>(hereServesContacts: boolean, contact: () => Promise<S2sContact>, old: () => Promise<Old>): Promise<Preferred<Old>> => {

@@ -5,7 +5,7 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import { createApp, type EffectScope, effect, effectScope, nextTick, onScopeDispose, ref, stop } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { sandboxWithHello, setDaemonRoutesFor } from "../../client/sandbox/useDaemonRoutes";
-import { forgetHubWork, hubWorkRunning } from "../hub/hubWork";
+import { hubWorkRunning } from "../hub/hubWork";
 import type { NoticeModel } from "@intentic/ui/async";
 import { useNotifications } from "../notifications/notifications";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
@@ -56,7 +56,6 @@ const sandboxBefore = activeSandboxId.value;
 afterEach(() => {
     jest.useRealTimers();
     forgetOperations();
-    forgetHubWork();
     useNotifications().dismissReceipt();
     activeSandboxId.value = sandboxBefore;
 });

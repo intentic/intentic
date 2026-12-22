@@ -1,4 +1,6 @@
-use super::{fetch, record, Kind, Status};
+use intentic_ic_client::engine::{hold_kind, EngineRecord, HoldKind, Mode};
+
+use super::{fetch, Kind, Status};
 use super::{fetch::FetchOutcome, pins};
 use crate::ui;
 use crate::util::{Fail, Result};
@@ -155,7 +157,7 @@ pub fn run_relay() -> Result<()> {
 /// `ic engine mode [always|when-open|off]`: when the engine runs (background.rs), shown, or set and carried out.
 pub fn run_mode(word: Option<&str>, json: bool) -> Result<()> {
     if let Some(word) = word {
-        let mode = super::background::Mode::parse(word)
+        let mode = Mode::parse(word)
             .ok_or_else(|| Fail(format!("{word} is not a mode: always, when-open or off.")))?;
         if !json {
             ui::act(&format!(
@@ -175,7 +177,7 @@ pub fn run_mode(word: Option<&str>, json: bool) -> Result<()> {
         // allow(terminal-output): --json: one document on stdout for the desktop app.
         println!(
             "{}",
-            serde_json::json!({ "mode": mode.id(), "hold": super::hold_kind().map(super::background::HoldKind::id) })
+            serde_json::json!({ "mode": mode.id(), "hold": hold_kind().map(HoldKind::id) })
         );
         return Ok(());
     }
@@ -191,7 +193,7 @@ pub fn run_mode(word: Option<&str>, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// `ic engine stop --until-app-opens`: down until the desktop app's next start (background.rs `HoldKind::Closed`).
+/// `ic engine stop --until-app-opens`: down until the desktop app's next start (`HoldKind::Closed`).
 pub fn run_stop_until_app_opens() -> Result<()> {
     super::stop_until_app_opens().map_err(Fail::from)
 }
@@ -367,7 +369,7 @@ fn print_human_status(kind: Kind, status: &Status) {
                 },
             ));
         }
-        if let Some(record) = record::EngineRecord::load() {
+        if let Some(record) = EngineRecord::load() {
             fields.push(("Endpoint".to_string(), record.host));
         }
         if let Some(pipe) = &status.pipe {

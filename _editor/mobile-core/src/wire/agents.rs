@@ -3,6 +3,7 @@
 //! land's drafting story, delivery, prompt-cache timing, reach, review tallies) is the web's, read by nothing here.
 
 use super::endpoint::Endpoint;
+use super::lanes::Lane;
 use super::lenient::{Millis, Secs, Seq, open_enum};
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +49,9 @@ pub struct AgentSummary {
     /// What carries it on with nobody pressing anything, and when; absent when only a press moves it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<AgentNext>,
+    /// Where its card belongs on the board; absent from a sandbox older than it, and on an archived conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<BoardPlace>,
     /// The model provider, an open string (`claude`, `codex`, an extension's own).
     pub provider: String,
     pub harness: AgentHarness,
@@ -69,9 +73,12 @@ pub struct AgentSummary {
     /// Set when an outside message opened it (a chat mention, a webhook) rather than a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<AgentOrigin>,
-    /// Who asked for the first turn: an email, `token:<label>`, or `agent:<id>` for a child (see `lanes::parent_of`).
+    /// Who asked for the first turn: an email, `token:<label>`, or `agent:<id>` for a child (see `parent` in `lanes.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<String>,
+    /// Set for a session opened on another conversation's finished work; only its presence is read (`lanes::fold`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fresh: Option<serde_json::Value>,
     /// The member answerable for it now; absent until somebody claims it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<SessionOwner>,
@@ -175,6 +182,24 @@ pub struct AgentSummary {
     /// How many turns in a row ended on the same failure before the model answered; absent below two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_repeats: Option<u32>,
+}
+
+/// The daemon's one reading of where a card belongs (`BoardPlaceSchema`), which `lanes.rs` draws the board from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoardPlace {
+    /// The lane its own standing files it in.
+    pub lane: Lane,
+    /// Set when it is drawn in another card's tray.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rides: Option<BoardRide>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoardRide {
+    /// The conversation it rides under, which may ride under another.
+    pub under: String,
+    /// The lane it asks that card to stand in: Attention calls the reader through it.
+    pub asks: Lane,
 }
 
 open_enum! {
@@ -293,6 +318,9 @@ pub struct AgentAttention {
     pub conflict: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub need: Option<bool>,
+    /// Its last turn said it left work undone.
+    #[serde(default, rename = "leftOpen", skip_serializing_if = "Option::is_none")]
+    pub left_open: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

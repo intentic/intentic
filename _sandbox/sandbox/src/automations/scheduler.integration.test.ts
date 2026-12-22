@@ -1,7 +1,8 @@
 import { mkdtempSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { repoRoot } from "@intentic/constants/node";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentOrigin, AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
@@ -1110,30 +1111,12 @@ test("a deny refuses even an approved replay: approve-then-tighten does not exec
     expect((await services.automations.get("revoked"))?.runs[0]?.outcome).toBe("skipped");
 });
 
-// The Visitor chat as an installed extension declares it: a `webchat` listener reached by `strangers: "visitor"`. Written
-// here since 2026-12-14, when the extension left this repository (the workspace's extensions/visitor-chat).
-const VISITOR_CHAT_MANIFEST = {
-    publisher: "intentic",
-    name: "visitor-chat",
-    version: "1.0.0",
-    engines: { intentic: "^2.54.0" },
-    contributes: {
-        listener: {
-            provider: "webchat",
-            strangers: "visitor",
-            events: [{ type: "message", label: "Messages" }],
-            automation: {
-                label: "Visitor chat",
-                channel: { label: "Visitor thread (optional)", placeholder: "every visitor" },
-                starterPrompt: "A website visitor just wrote to you through the chat widget on your site.",
-            },
-        },
-    },
-};
+// The Visitor chat installed: its manifest declares a `webchat` listener reached by `strangers: "visitor"`.
 const bakedVisitorChat = async (): Promise<string> => {
     const baked = mkdtempSync(join(tmpdir(), "sched-baked-"));
     await mkdir(join(baked, "visitor-chat"), { recursive: true });
-    await writeFile(join(baked, "visitor-chat", "intentic-extension.json"), JSON.stringify(VISITOR_CHAT_MANIFEST));
+    const manifest = join("visitor-chat", "intentic-extension.json");
+    await copyFile(join(repoRoot(import.meta.url), "_extensions", manifest), join(baked, manifest));
     return baked;
 };
 

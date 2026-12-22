@@ -1,4 +1,4 @@
-import type { DaemonDoors, ExtensionCaller, ExtensionServerApi } from "@intentic/extension-api";
+import type { ExtensionServerApi } from "@intentic/extension-api";
 import type { MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type {
@@ -15,8 +15,9 @@ import { z } from "zod";
 // WHAT THE BACKEND ASKS THE DAEMON (2026-11-26), each route declared in the manifest's `permissions.daemon`: the forges'
 // word through the core's CI clients and their credentials (CI ingestion stays core), the conversations main's fix
 // agent runs in (and, 2026-12-09, what its latest turn said), the connected computers a CI runner may be on, and
-// (2026-12-21) where its jobs sit on the model ladder, with one of them arranged there once. Main's fix agent, the branches' (branch-fixer.ts) and the
-// Pipelines board read the daemon through this alone, so a test stands one in.
+// (2026-12-21) where its repair job sits on the model ladder, arranged there once. Main's fix agent, the branches'
+// (branch-fixer.ts) and the Pipelines board read the daemon through this alone, save the agents they put on failures
+// (`api.problems`), so a test stands one in.
 
 type Rpc = ExtensionServerApi["daemon"]["rpc"];
 type System = Rpc["system"];
@@ -64,18 +65,14 @@ export interface PipelinesDaemon {
     readonly archivedIds: () => Promise<readonly string[]>;
     // (2026-12-09) The rows of a conversation's latest turn, what its owner step's computers are read from (device-return.ts).
     readonly latestTurn: (id: string) => Promise<readonly TranscriptRow[]>;
-    // (2026-12-21) The jobs, each with the setup it is on now: what says whether main's fix agent (repair-switch.ts) and
-    // a failing branch's (branch-fixer.ts) start without a press.
+    // (2026-12-21) The jobs, each with the setup it is on now: what says whether main's fix agent starts without a press
+    // (repair-switch.ts). The branches' asks nothing here: the sandbox reads its job's place itself (`api.problems`).
     readonly jobs: () => Promise<readonly Job[]>;
     // Arranges one of this extension's own jobs, which the daemon lets only its declarer ask: what carries the
     // `autoRepair` setting onto the repair job, once (repair-switch.ts).
     readonly placeOwnJob: (placement: OwnJobPlacement) => Promise<void>;
-    // Words into a conversation (POST /agent): a turn started, said into the running one, or queued. As the extension, or
-    // as the person a caller assertion names, who then owns the conversation it opens.
-    readonly say: (turn: AgentRun, as?: ExtensionCaller) => Promise<MessageReceipt>;
-    readonly stop: (conversationId: string) => Promise<void>;
-    // Files a conversation away; answers why it would not.
-    readonly archive: (conversationId: string) => Promise<string | undefined>;
+    // Words into a conversation (POST /agent), as this extension: a turn started, said into the running one, or queued.
+    readonly say: (turn: AgentRun) => Promise<MessageReceipt>;
     // The connected computers, and the CI runners one has.
     readonly devices: () => Promise<readonly Device[]>;
     readonly ciFleet: (device: string) => Promise<CiFleet>;
@@ -86,7 +83,6 @@ const AnsweredSchema = z.object({ status: z.number() });
 
 export const daemonOf = (doors: ExtensionServerApi["daemon"]): PipelinesDaemon => {
     const { rpc } = doors;
-    const on = (as: ExtensionCaller | undefined): DaemonDoors => (as === undefined ? doors : doors.asCaller(as));
     return {
         mainLines: async () => (await rpc.ci.mainLines()).lines,
         runs: () => rpc.ci.runs(),
@@ -123,11 +119,7 @@ export const daemonOf = (doors: ExtensionServerApi["daemon"]): PipelinesDaemon =
         placeOwnJob: async (placement) => {
             await rpc.settings.ownJob(placement);
         },
-        say: (turn, as) => on(as).rpc.agent.run(turn),
-        stop: async (conversationId) => {
-            await rpc.agent.stop({ conversationId, live: true });
-        },
-        archive: async (conversationId) => (await rpc.agents.archive({ ids: [conversationId] })).failed[0]?.reason,
+        say: (turn) => rpc.agent.run(turn),
         devices: async () => (await rpc.system.devices()).devices,
         ciFleet: (device) => rpc.system.deviceCiFleet({ id: device }),
     };

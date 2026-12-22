@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createUi, type Ui } from "@intentic/local-agent";
 import type { FixCheck, KeeperSeams, LinkView, ListedSandbox } from "./device/sandbox-rounds/keeper.js";
-import type { IcRun } from "./device/tools/sandboxes.js";
+import type { IcRun } from "./device/tools/ic-run.js";
 import { FETCH_PROGRAM, LISTING_PROGRAM, type ProjectRunner, realProjectRunner, type Spawned } from "./sync/project/project-remote.js";
 
 // The fakes the copy-first project suites share (this repo's `testing.ts` convention, excluded from the build).

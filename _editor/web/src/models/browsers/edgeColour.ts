@@ -1,5 +1,5 @@
 // THE PAGE'S BACKGROUND AS A PICTURE'S EDGES SHOW IT, for what shows beside a picture smaller than its box
-// (pictureFit.ts). Read on the main thread off the legacy video canvas (videoSink.ts) and in the decode worker off the
+// (pictureFit.ts). Read on the main thread off an older daemon's video canvas (videoSink.ts) and in the decode worker off the
 // media path's OffscreenCanvas (media/worker/decodeCore.ts), so it depends on nothing either side lacks.
 
 // How many points along each edge the edge colour is read from, and how far in from the right the column is read: past

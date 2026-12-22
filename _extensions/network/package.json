@@ -1,0 +1,42 @@
+{
+    "name": "@intentic/ext-network",
+    "version": "1.0.0",
+    "description": "Read, verify and curate feeds from the data network: a Feed rail view, a Network settings section, and a backend that reads feeds, Bluesky, Nostr and the intentic network into its own SQLite store",
+    "license": "MIT",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "vite build && vite build --config vite.server.config.ts",
+        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit",
+        "test": "suites"
+    },
+    "dependencies": {
+        "@intentic/extension-api": "workspace:*",
+        "@intentic/extension-manifest": "workspace:*",
+        "@intentic/extension-ui": "workspace:*",
+        "@intentic/network-protocol": "workspace:*",
+        "@intentic/sandbox-contract": "workspace:*",
+        "@noble/curves": "catalog:",
+        "@noble/hashes": "catalog:",
+        "@noble/post-quantum": "catalog:",
+        "@tanstack/vue-query": "catalog:",
+        "htmlparser2": "catalog:",
+        "safe-stable-stringify": "catalog:",
+        "zod": "catalog:"
+    },
+    "devDependencies": {
+        "@intentic/testing": "workspace:*",
+        "@intentic/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "@vitejs/plugin-vue": "catalog:",
+        "primevue": "catalog:",
+        "typescript": "catalog:typescript6",
+        "vite": "catalog:",
+        "vue": "catalog:",
+        "vue-tsc": "catalog:"
+    },
+    "peerDependencies": {
+        "vue": "3"
+    }
+}

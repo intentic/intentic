@@ -1,4 +1,4 @@
-# The Android SDK the workspace's android overlay block installed (_editor/android-native, _devices/android), composed
+# The Android SDK the workspace's android overlay block installed (_editor/android-app, _devices/android), composed
 # with nixpkgs' androidenv: platform-tools, platforms 36 and 37.0, build-tools 36.0.0, NDK 29.0.14206865, the emulator,
 # and API 31's (the Galaxy S10's) default system image. Licensed by Google, not redistributable: nixpkgs refuses to
 # evaluate it until the workspace's config.nix sets `android_sdk.accept_license = true;` (and allowUnfree), and the

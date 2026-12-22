@@ -1,6 +1,3 @@
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { actsForInvitee, rosterHasInvitees } from "../../../access/invitee-turns.js";
 import type { Services } from "../../../composition.js";
@@ -115,17 +112,6 @@ export const placePeopleShells = async (services: ShellServices, wanted?: boolea
     await armShellJail(await peopleShellArgs(services.workspace.root, jail, shellJailFiles().empty));
 };
 
-// The store the jailed turn's runtime writes: the conversation's own, its current session moved in first; a turn with
-// no conversation gets a throwaway one, since it has nothing to resume and nobody to share one with.
-const jailStoreOf = async (services: JailServices, input: RoutedTurn): Promise<string> => {
-    const id = input.conversationId;
-    if (id === undefined) {
-        return mkdtemp(join(tmpdir(), "intentic-jail-sessions-"));
-    }
-    const entry = services.agents.entry(id);
-    return enterJailStore(services.workspace.root, services.config.historyRoot, { id, sessionId: entry?.sessionId, identity: entry?.identity ?? {} });
-};
-
 /**
  * Where an unfenced root-mode turn runs while private conversations need the jail: a placement in it, a refusal, or
  * undefined when the jail is not wanted, for the caller to place the turn as before (once the conversation's sessions
@@ -146,10 +132,10 @@ export const jailedPlacementOf = async (
     if ("refused" in decision) {
         return decision;
     }
+    const id = input.conversationId;
+    const entry = services.agents.entry(id);
     if (!decision.jailed) {
-        const id = input.conversationId;
-        const entry = id === undefined ? undefined : services.agents.entry(id);
-        if (id !== undefined && entry !== undefined) {
+        if (entry !== undefined) {
             await leaveJailStore(services.workspace.root, services.config.historyRoot, { id, identity: entry.identity });
         }
         return undefined;
@@ -157,7 +143,8 @@ export const jailedPlacementOf = async (
     if (decision.reason === "private") {
         void placePeopleShells(services, true).catch((error) => services.logger.warn({ err: error }, "jail: people's shells could not be placed in it"));
     }
-    const sessions = await jailStoreOf(services, input);
+    // The store the jailed turn's runtime writes: the conversation's own, its current session moved in first.
+    const sessions = await enterJailStore(services.workspace.root, services.config.historyRoot, { id, sessionId: entry?.sessionId, identity: entry?.identity ?? {} });
     const base = await services.turnIsolation.planFor(localCwd, undefined);
     const plan = jailPlanOf(base, sessions, { gits: gitsRoot(services.config.historyRoot), ...opt("sshSocket", sshSocket) });
     return { plan, anchor: await startAnchor(plan, notes) };

@@ -13,7 +13,7 @@ import type { VerificationStanding } from "../../verification/agent-verification
 import type { RefreshOptions } from "../../../usage/headroom.js";
 import type { StoredModelRefusal } from "../../../usage/model-refusals.js";
 import { opt } from "../../../opt.js";
-import { remintEarned, type RoutedTurn } from "../../../seams/turn-starter.js";
+import { remintEarned, type RoutedTurn, type TurnInput } from "../../../seams/turn-starter.js";
 import type { HeldTurn } from "../turn/holds/held-turn.js";
 import type { AgentRequest } from "../../providers/agent-request.js";
 import { heldReopensAt } from "../../../conversations/actor/limit-booking.js";
@@ -56,7 +56,8 @@ const ENTITLEMENT_CODES: ReadonlySet<string> = new Set(["claude-not-entitled", "
 
 // Everything classifying one failure frame reads, as it stood when the frame arrived.
 export interface FailureContext {
-    readonly turn: RoutedTurn;
+    // A conversation's turn, or a sealed helper request, which has none and holds nothing (sealed/sealed-request.ts).
+    readonly turn: RoutedTurn<TurnInput>;
     readonly turnId: string;
     // The detached run carrying the turn, whose id the transcript's rows carry; absent for a turn with no run.
     readonly run?: string | undefined;
@@ -114,7 +115,7 @@ export interface FailureQueries {
     // The sign-ins of a routed provider's accounts benched until their owner verifies them on the provider's page.
     readonly awaitingVerification: (provider: AgentProvider) => Promise<readonly string[]>;
     // Whether memory killed a runtime that died under a conversation's turn (memory-death.ts); absent, every death is a stop.
-    readonly memoryDeath?: (conversationId: string, turn: RoutedTurn, now: number) => Promise<MemoryDeath | undefined>;
+    readonly memoryDeath?: (conversationId: string, turn: RoutedTurn<TurnInput>, now: number) => Promise<MemoryDeath | undefined>;
     // What the daemon's translator gateway made of this routed model's refusals since the request began
     // (translator-gateway.ts roundEnd): `spent`, filed under the account that gave it; `throttled`, handed back with nothing
     // filed, since no account's allowance was in question; `benched`, the translator's own bench handed back, every account
@@ -576,9 +577,7 @@ const dress = async (event: ErrorFrame, context: FailureContext, queries: Failur
 // Only a stored Claude account's credential is re-minted; whether a re-mint's own re-run is again is decided once its
 // refusal arrives, by whether it ran first (seams/turn-starter.ts remintEarned).
 export const remintFor = (input: RoutedTurn, account: string | undefined, request: AgentRequest): FailureContext["remint"] =>
-    input.conversationId !== undefined && account !== undefined && request.credential.kind === "claude-oauth"
-        ? { account, refusedToken: request.credential.token }
-        : undefined;
+    account !== undefined && request.credential.kind === "claude-oauth" ? { account, refusedToken: request.credential.token } : undefined;
 
 /* A token this sandbox's own rotation retired under a turn says nothing of its account: filed, it read "blocked (reconnect)"
    while the account held a newer token that served (2026-12-05). The turn is still held for its re-mint, which adopts it. */

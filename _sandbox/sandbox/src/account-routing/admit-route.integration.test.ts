@@ -9,6 +9,7 @@ import type { AppEnv } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
 import { createRouteAdmission, ROUTE_PER_MINUTE } from "./admit-route.js";
 import { filePairingsStore } from "./pairings-store.js";
+import { plantPairing } from "./pairings.testing.js";
 
 // Admission at a door routed as a person: the pass for this sandbox and this door, the person on this roster and above
 // the scope's floor, and the pairing secret they minted here for the sender. The platform's word alone opens no more.
@@ -33,8 +34,9 @@ const pass = (scope: PassScope, over: Partial<Parameters<typeof mintSandboxPass>
 
 // `pinned` stands for an announce having handed this daemon the platform's hybrid key (platform-hybrid-key.ts).
 const setup = async ({ pinned = false }: { pinned?: boolean } = {}) => {
-    const pairings = filePairingsStore(mkdtempSync(join(tmpdir(), "pairings-")));
-    const { secret } = await pairings.mint({ from: OPS, fromName: "ops", person: "Ada@Acme.test" }, Date.now());
+    const historyRoot = mkdtempSync(join(tmpdir(), "pairings-"));
+    const secret = await plantPairing(historyRoot, { from: OPS, fromName: "ops", person: "Ada@Acme.test" });
+    const pairings = filePairingsStore(historyRoot);
     const admit = createRouteAdmission({
         identityKey: async () => publicKey,
         identityKeyPq: async () => hybrid.public,
@@ -95,12 +97,12 @@ test("a missing or wrong pairing secret is refused as the pairing, naming what t
     const { secret, post, pairings } = await setup();
     const missing = await post("read", { [SANDBOX_PASS_HEADER]: pass("read") });
     expect(missing).toMatchObject({ status: 403, code: "pairing" });
-    expect(missing.error).toContain("allow");
+    expect(missing.error).toContain("update ops");
     expect(await post("read", { [SANDBOX_PASS_HEADER]: pass("read"), [ROUTE_SECRET_HEADER]: `${secret}x` })).toMatchObject({ status: 403, code: "pairing" });
     // The secret is the person's for this sender only: the same one from another sandbox opens nothing.
     expect(await post("read", { [SANDBOX_PASS_HEADER]: pass("read", { from: "bbbbbbbbbbbb" }), [ROUTE_SECRET_HEADER]: secret })).toMatchObject({ code: "pairing" });
-    // Revoked, it opens nothing either.
-    await pairings.revoke(OPS, "ada@acme.test");
+    // Upgraded into a contact, it opens nothing either.
+    await pairings.markUpgraded(OPS, "ada@acme.test", { contact: "c-1", at: Date.now() });
     expect(await post("read", { [SANDBOX_PASS_HEADER]: pass("read"), [ROUTE_SECRET_HEADER]: secret })).toMatchObject({ status: 403, code: "pairing" });
 });
 

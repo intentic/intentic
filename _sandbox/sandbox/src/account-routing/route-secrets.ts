@@ -1,15 +1,14 @@
 import { join } from "node:path";
-import type { RouteHeld } from "@intentic/sandbox-contract/schemas/account-routes";
 import { z } from "zod";
 import { authRootOf } from "../state-paths.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 
+// compat(daemon<1.437.0): the whole file; nothing is handed a secret any more (2026-12-21), a person's contact being what one was.
 /* THE PAIRING SECRETS THIS SANDBOX HOLDS FOR ITSELF (2026-11-24, docs/architecture/account-routing.md): what each person
- * minted at another sandbox so this one may route there as them, sent beside the pass on every scope but a report
- * (ROUTE_SECRET_HEADER). Beside the capability vault in the auth root (mode 0600), outside the file routes, the tree walk
- * and the search index, and written only through `POST /account/routes/secret` by that same person signed in here: an
- * agent never reads one, so a turn cannot carry it anywhere the daemon does not send it. */
+ * minted at another sandbox so this one might route there as them. All one does now is become that person's contact, once
+ * its far side has them (messages/pairing-upgrade.ts). Beside the capability vault in the auth root (mode 0600), outside the
+ * file routes, the tree walk and the search index: an agent never reads one. */
 
 const RouteSecretRowSchema = z.object({
     // The target's tunnel id.
@@ -29,11 +28,10 @@ export const routeSecretsDocument = defineDocument({
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 export interface RouteSecretsStore {
-    readonly put: (target: string, person: string, secret: string, now: number) => Promise<void>;
-    // The secret for (target, person), or undefined while that person has not allowed it.
+    // The secret for (target, person), or undefined for a pair never paired this way.
     readonly secretFor: (target: string, person: string) => Promise<string | undefined>;
     // What is held, never a secret.
-    readonly list: () => Promise<RouteHeld[]>;
+    readonly list: () => Promise<readonly { readonly target: string; readonly person: string }[]>;
     readonly remove: (target: string, person: string) => Promise<void>;
 }
 
@@ -47,12 +45,8 @@ export const fileRouteSecrets = (path: string): RouteSecretsStore => {
     });
     const matches = (target: string, person: string) => (row: { readonly target: string; readonly person: string }) => row.target === target && same(row.person, person);
     return {
-        put: async (target, person, secret, now) => {
-            const row = { target, person: person.toLowerCase(), secret, createdAt: now };
-            await file.update((current) => ({ routes: [...current.routes.filter((held) => !matches(target, person)(held)), row] }));
-        },
         secretFor: async (target, person) => (await file.read()).routes.find(matches(target, person))?.secret,
-        list: async () => (await file.read()).routes.map(({ secret: _secret, ...held }) => held),
+        list: async () => (await file.read()).routes.map(({ target, person }) => ({ target, person })),
         remove: async (target, person) => {
             await file.update((current) => {
                 const kept = current.routes.filter((row) => !matches(target, person)(row));

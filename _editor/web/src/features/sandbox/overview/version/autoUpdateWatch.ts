@@ -3,8 +3,8 @@ import { useNow } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, onScopeDispose, watch } from "vue";
 import { hold, useNotifications } from "../../../../workbench/notifications/notifications";
+import { type HeldOperation, holdOperation, RestartUnsettled } from "../../../../workbench/operations/operations";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { expectRestart } from "../../../../models/sandbox/live/sandboxRestart";
 import { autoUpdateNotice } from "./autoUpdate";
 import { useAutoUpdate } from "./useAutoUpdate";
 import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion";
@@ -36,7 +36,7 @@ export const startAutoUpdateWatch = (): void => {
         }
     };
 
-    // Only while the sandbox answers: once it goes quiet, the restart ledger's own card says what the silence is.
+    // Only while the sandbox answers: once it goes quiet, the restart's own card says what the silence is.
     const release = hold(`auto-update`, () => {
         const notice = reachable.value ? autoUpdateNotice(auto.value, clock.value) : undefined;
         if (notice === undefined) {
@@ -61,29 +61,33 @@ export const startAutoUpdateWatch = (): void => {
     });
     onScopeDispose(release);
 
-    // The restart, expected from the moment the daemon hands itself to the machine: the lane and the gate then say
-    // "updating" through the half minute it is down, instead of an outage. Held until the sandbox answers again, or
+    // The restart, a run from the moment the daemon hands itself to the machine: the lane and the gate then say
+    // "updating" through the half minute it is down, instead of an outage. It goes until the sandbox answers again, or
     // until the daemon says it is not restarting after all (the machine answered in words).
-    let settle: (() => void) | undefined;
+    let updating: HeldOperation | undefined;
+    const follow = (): HeldOperation => {
+        const what = t(`sandbox.autoUpdate.updatingTitleUnnamed`);
+        return holdOperation(`sandbox/auto-update`, { what, endsInRestart: { quiet: { title: what, detail: t(`sandbox.autoUpdate.updatingDetail`) } } });
+    };
+    // Another sandbox on screen: this one's restart is still to come, and its answering says so.
+    onScopeDispose(() => updating?.end(new RestartUnsettled()));
     // The version this page saw it leave for, so the one that comes back can be told apart from any other reload.
     let leaving: { readonly from: string | undefined } | undefined;
     watch(
-        () => [auto.value?.phase, activeSandboxId.value] as const,
-        ([phase, sandbox]) => {
+        () => [auto.value?.phase, activeSandboxId.value, reachable.value] as const,
+        ([phase, sandbox, up], before) => {
+            // Back, whatever the last reading still says: kept as it is, so a stale "updating" begins no second run.
+            if (up && before?.[2] === false) {
+                updating?.end();
+            }
             if (phase === `updating` && sandbox !== undefined) {
                 leaving ??= { from: installed.value };
-                settle ??= expectRestart({
-                    sandbox,
-                    id: `update`,
-                    what: t(`sandbox.autoUpdate.updatingTitleUnnamed`),
-                    quiet: { title: t(`sandbox.autoUpdate.updatingTitleUnnamed`), detail: t(`sandbox.autoUpdate.updatingDetail`) },
-                    untilAnswered: true,
-                });
+                updating ??= follow();
                 return;
             }
-            if (phase !== undefined && reachable.value) {
-                settle?.();
-                settle = undefined;
+            if (phase !== undefined && up) {
+                updating?.end();
+                updating = undefined;
                 // Still on the version it left: the machine answered in words, so no update of its own came back.
                 if (leaving !== undefined && installed.value === leaving.from) {
                     leaving = undefined;

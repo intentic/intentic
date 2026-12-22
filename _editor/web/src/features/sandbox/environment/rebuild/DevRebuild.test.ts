@@ -16,7 +16,8 @@ import PrimeVue from "primevue/config";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { type App, createApp, effectScope, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
-import { forgetHubWork, hubWorkKey, hubWorkRunning } from "../../../../workbench/hub/hubWork";
+import { hubWorkKey } from "../../../../workbench/operations/hubSection";
+import { hubWorkRunning } from "../../../../workbench/hub/hubWork";
 import { operationAt } from "../../../../workbench/operations/operations";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 
@@ -58,7 +59,8 @@ jest.doMock(`./useDevSwapWhenIdle`, () => ({
 const { default: DevRebuild } = await import("./DevRebuild.vue");
 // The same module instance the card uses, so a test can put a run in flight without driving the confirm dialog first.
 const { OUT_OF_CONTACT_MS, useDevRebuild: followRebuild } = await import("./useDevRebuild");
-const { forgetRestarts, restartExpected, restartRunning } = await import("../../../../models/sandbox/live/sandboxRestart");
+const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
+const { restartExpected, restartRunning } = await import("../../../../models/sandbox/live/sandboxRestart");
 // Each test's own followers inside its own scope, stopped with the test, as a mounted card's are: the clock a follower
 // counts by is the window's one shared clock, and one left running would tick on the timers of a test long over.
 let scope = effectScope();
@@ -109,7 +111,7 @@ const log = (quiet: string, ...lines: readonly string[]): { ok: true; message: s
 const started = { ok: true, message: `The rebuild is running on that device.` };
 
 const POLL_MS = 4_000;
-// The silence ceiling that ends a follow for good: useDevRebuild.ts ABANDON_S.
+// The silence ceiling that ends a follow for good: useDevRebuild.ts ABANDON_MS.
 const ABANDON_MS = 15 * 60_000;
 const settleUi = async (ms = 0): Promise<void> => {
     await advanceTimersByTimeAsync(ms);
@@ -117,6 +119,7 @@ const settleUi = async (ms = 0): Promise<void> => {
 };
 
 beforeEach(() => {
+    activeSandboxId.value = `sbx-1`;
     scope = effectScope();
     jest.useFakeTimers();
     askedAbout.length = 0;
@@ -142,6 +145,7 @@ beforeEach(() => {
 
 afterEach(async () => {
     scope.stop();
+    activeSandboxId.value = undefined;
     app?.unmount();
     app = undefined;
     // The device follow outlives the card. Give every pending follow an exit mark before restoring real timers.
@@ -153,7 +157,6 @@ afterEach(async () => {
     settings.value = undefined;
     // A run this test left in flight is module state like the run itself, and would be counted by the next test's
     // row.
-    forgetHubWork();
     hostId.value = `host-1`;
     devicesRead.value = { state: `ready` };
     document.body.innerHTML = ``;
@@ -618,10 +621,8 @@ it(`paints a reload in the restart step as the silence it already was, not a fre
     document.body.innerHTML = ``;
 
     const reloadedAs = nextSlug();
-    const own = `intentic.devRebuild.${slug}`;
-    for (const key of Object.keys(localStorage).filter((name) => name === own || name.startsWith(`${own}.`))) {
-        localStorage.setItem(`intentic.devRebuild.${reloadedAs}${key.slice(own.length)}`, localStorage.getItem(key) ?? ``);
-    }
+    const own = `intentic.restart.sbx-1.sandbox/${slug}/checkout-rebuild`;
+    localStorage.setItem(own.replace(slug, reloadedAs), localStorage.getItem(own)?.replaceAll(slug, reloadedAs) ?? ``);
     const el = mount({ slug: reloadedAs, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
     await nextTick();
 
@@ -681,7 +682,6 @@ it(`holds the restart when the owner picks "When I say", and lets it through fro
     expect(el.textContent).toContain(`Restarting onto the new image`);
     // Every surface says the sandbox is restarting from the press, not from when it goes quiet seconds later.
     expect(restartExpected(`sbx-1`)).toMatchObject({ fromPress: true, quiet: { title: `Restarting onto your new build` } });
-    forgetRestarts();
 });
 
 // What the lane, the gate and the recovery panel ask when the sandbox goes quiet, wherever the reader is: whether that is
@@ -723,8 +723,8 @@ it(`says the restart from the moment the sandbox lets its own held gate through,
     expect(restartExpected(`sbx-1`)).toBeUndefined();
 
     follower.letThrough();
+    await nextTick();
     expect(restartExpected(`sbx-1`)).toMatchObject({ fromPress: true, quiet: { title: `Restarting onto your new build` } });
-    forgetRestarts();
 });
 
 it(`hands an idle-wait to the sandbox, and counts who it is waiting on, naming them on hover`, async () => {

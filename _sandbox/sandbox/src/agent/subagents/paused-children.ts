@@ -2,6 +2,7 @@ import type { Services } from "../../composition.js";
 import { sayToParent } from "../../conversations/land/child-lands.js";
 import { liveRunOf, turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import type { ConversationEvent } from "../../conversations/actor/conversation-decide.js";
+import { ROSTER } from "../../conversations/actor/subagent-roster.js";
 import { CHILDREN, keepChild, settleChild } from "./child-records.js";
 import { stoppedWords } from "@intentic/sandbox-contract/events/child-news";
 import { taskLine } from "./child-spec.js";
@@ -11,11 +12,13 @@ import { noteSpawnedChild } from "./subagents.js";
 
 // A paused child: one whose turn ended on a wall the sandbox re-runs it past by itself (a spent allowance, a turn that
 // stopped short). Its parent was told not to send the task again because the re-run is coming, so the pause ends as
-// failed, said to the parent, once the re-run is found gone. The pause is a state of the child's own record
-// (child-records.ts, `paused` on its file), and only there: a restart brings it back with the child, and the boot puts it
-// back on this same watch while its re-run is still booked (child-restore.ts). 2026-10-20: a second ledger of pauses,
-// settled by its own boot pass, told parents "a restart drops that booking" after held turns had become durable, while
-// the child's own restore was waiting for that very booking, and nothing watched the restored pause.
+// failed, said to the parent, once the re-run is found gone. The re-run is the child's conversation's own held turn; that
+// its parent waits on it is the child's roster row reading `paused`, and only that: the row ends the pause by moving on,
+// whatever moved it (its re-run starting, a message from its parent, a cancel, the re-run lapsing). It is kept on the
+// child's file, so a restart brings it back with the child, and the boot puts it back on this same watch while its re-run
+// is still booked (child-restore.ts). 2026-10-20: a second ledger of pauses, settled by its own boot pass, told parents
+// "a restart drops that booking" after held turns had become durable, while the child's own restore was waiting for that
+// very booking, and nothing watched the restored pause.
 
 /**
  * The re-run a renewed sign-in brings, where the child's turn failed on a refused credential the sandbox re-mints and
@@ -42,12 +45,16 @@ const GONE_LOOKS_MS = [1_000, 5_000] as const;
 const SETTLE_LOOKS_MS = [15_000, 30_000] as const;
 
 /**
- * Ends a child's pause, whatever ends it: its re-run starting, a message from its parent, a cancel (its parent's, or its
- * family's as a parent leaves), or the re-run lapsing. Its file says so at the child's next write.
+ * The wall a paused child's turn stopped at, in the provider's words; undefined for a child that is not paused. One whose
+ * row went with its parent's dispose is read off its own conversation, which still holds the re-run nobody waits on now.
  */
-export const endPause = (kid: ChildRecord): void => {
-    kid.paused?.stop();
-    kid.paused = undefined;
+export const pausedOn = (actors: Pick<Services["conversations"], "holdings" | "state">, childId: string): string | undefined => {
+    const row = actors.holdings(ROSTER).get(childId);
+    if (row !== undefined) {
+        return row.status === "paused" ? (row.wall ?? "") : undefined;
+    }
+    const held = actors.state(childId)?.resume.held;
+    return held !== undefined && !held.fired && held.input.speaker?.kind !== "person" ? "" : undefined;
 };
 
 // Whether the re-run a paused child waits for is gone right now: no run of its own, and no hold still to fire.
@@ -57,10 +64,8 @@ const rerunGone = (services: Services, childId: string): boolean => {
 };
 
 // Ends the pause as failed and tells the parent, once the re-run is found gone.
-const lapse = (services: Services, childId: string, parent: string, kid: ChildRecord, failure: string): void => {
-    const ranElsewhere = turnRunOf(services.conversations, childId)?.id !== kid.paused?.run;
-    endPause(kid);
-    const lapsed = `${failure} ${noRerun(ranElsewhere)}`;
+const lapse = (services: Services, childId: string, parent: string, kid: ChildRecord, wall: string, pausedRun: string | undefined): void => {
+    const lapsed = `${wall} ${noRerun(turnRunOf(services.conversations, childId)?.id !== pausedRun)}`;
     // A pause is a wall the sandbox re-runs past (a spent allowance, an outage): its lapse is still that wall's.
     settleChild(services.conversations, childId, { status: "failed", report: kid.report ?? "", error: lapsed, capacity: true });
     keepChild(services, childId);
@@ -70,22 +75,17 @@ const lapse = (services: Services, childId: string, parent: string, kid: ChildRe
 // A turn that ended on a wall the sandbox re-runs it past by itself is paused, not finished: its row stays live so its
 // parent's wait keeps covering it, says when the re-run comes and how to stop it, and ends as failed if it never does.
 // The same watch takes a pause a restart brought back with its child, while its booked re-run came back too.
-export const pauseChild = (services: Services, childId: string, parent: string, kid: ChildRecord, failure: string, error: string): void => {
-    endPause(kid);
-    noteSpawnedChild(services.conversations, childId, { status: "paused", summary: `Paused, not finished. ${error}`, error });
-    // Still this pause, and its record still the one held for the child. Its record went with a dispose (its own
-    // conversation's, or its parent's): nobody is left to tell. The pause itself stands, for the family's cancel that
-    // follows a parent's discard to find and end (cancelFamily).
-    const current = (): boolean => kid.paused?.stop === stop && services.conversations.holdings(CHILDREN).get(childId) === kid;
-    const timers = new Set<ReturnType<typeof setTimeout>>();
-    const after = (ms: number, then: () => void): void => {
-        const timer = setTimeout(() => {
-            timers.delete(timer);
-            then();
-        }, ms);
-        timer.unref();
-        timers.add(timer);
-    };
+export const pauseChild = (services: Services, childId: string, parent: string, kid: ChildRecord, wall: string, error: string): void => {
+    const roster = services.conversations.holdings(ROSTER);
+    noteSpawnedChild(services.conversations, childId, { status: "paused", summary: `Paused, not finished. ${error}`, error, wall });
+    keepChild(services, childId);
+    const row = roster.get(childId);
+    const pausedRun = turnRunOf(services.conversations, childId)?.id;
+    // Still this pause: the turn that moves the child on opens a row of its own (openSpawnedChild), and any other end
+    // settles this one. The row and the record go with a dispose (the child's own conversation's, or its parent's): then
+    // nobody is left to tell.
+    const current = (): boolean => row?.status === "paused" && roster.get(childId) === row && services.conversations.holdings(CHILDREN).get(childId) === kid;
+    const after = (ms: number, then: () => void): void => void setTimeout(then, ms).unref();
     // Two looks that both find the re-run gone end the pause. A slow pair already waiting decides the same question
     // another slow one would, so the child's events arm one at a time.
     let settling = false;
@@ -100,20 +100,21 @@ export const pauseChild = (services: Services, childId: string, parent: string, 
         };
         settling ||= slow;
         after(first, () => {
-            if (!current() || !rerunGone(services, childId)) {
+            if (!watched() || !rerunGone(services, childId)) {
                 settled();
                 return;
             }
             after(second - first, () => {
                 settled();
-                if (current() && rerunGone(services, childId)) {
-                    lapse(services, childId, parent, kid, failure);
+                if (watched() && rerunGone(services, childId)) {
+                    unhear();
+                    lapse(services, childId, parent, kid, wall, pausedRun);
                 }
             });
         });
     };
     const unhear = services.conversations.observe((id, event) => {
-        if (id !== childId) {
+        if (id !== childId || !watched()) {
             return;
         }
         if (RERUN_GONE.has(event.kind)) {
@@ -122,14 +123,13 @@ export const pauseChild = (services: Services, childId: string, parent: string, 
             confirm(SETTLE_LOOKS_MS, true);
         }
     });
-    const stop = (): void => {
-        for (const timer of timers) {
-            clearTimeout(timer);
+    // The watch ends itself at the first thing it hears, or looks at, once the pause is over.
+    const watched = (): boolean => {
+        const still = current();
+        if (!still) {
+            unhear();
         }
-        timers.clear();
-        unhear();
+        return still;
     };
-    kid.paused = { failure, run: turnRunOf(services.conversations, childId)?.id, stop };
-    keepChild(services, childId);
     confirm(SETTLE_LOOKS_MS, true);
 };

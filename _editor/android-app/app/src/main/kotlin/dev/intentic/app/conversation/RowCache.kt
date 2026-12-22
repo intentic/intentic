@@ -71,7 +71,7 @@ class Built(
 )
 
 /**
- * The conversation's laid-out rows, the spike's arm A (`_editor/android-native`, Rows.kt): building a row (the core
+ * The conversation's laid-out rows, the spike's arm A (`_editor/mobile-core/README.md`): building a row (the core
  * renders it, Kotlin styles it, StaticLayout breaks its lines) runs on [WORKERS] background threads ahead of the
  * scroll, so binding is an array read. A row the core changed gets a new version and is rebuilt.
  *

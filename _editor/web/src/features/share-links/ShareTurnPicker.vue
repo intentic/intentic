@@ -9,12 +9,12 @@ import { formatClock, formatDayMonthTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import Checkbox from "primevue/checkbox";
 import { computed, ref } from "vue";
-import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
+import { rpcKey } from "../../lib/queryKeys";
 import { pickedSet, tick, tickAll } from "../../models/share-links/shareTurns";
 
 const t = useT();
-const scope = useSandboxScope();
 
 const { conversationId, invalid = false } = defineProps<{
     conversationId: string;
@@ -26,8 +26,8 @@ const picked = defineModel<readonly string[] | undefined>({ required: true });
 
 // Read when the dialog opens, never kept: the conversation may have moved on since it was last shared.
 const { query } = useSandboxQuery<ShareTurnList>({
-    queryKey: scope.key(`share.turns`, { id: conversationId }),
-    queryFn: () => scope.rpc.share.turns({ id: conversationId }),
+    queryKey: rpcKey(`share.turns`, { id: conversationId }),
+    queryFn: () => sandboxRpc.share.turns({ id: conversationId }),
     staleTime: 0,
     retry: false,
 });

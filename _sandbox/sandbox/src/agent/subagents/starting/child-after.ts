@@ -3,12 +3,12 @@ import type { ChildBlocker } from "@intentic/sandbox-contract/events/transcript"
 import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automations";
 import type { Services } from "../../../composition.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
-import { ROSTER, subagentRunning } from "../../../conversations/actor/subagent-roster.js";
+import { childBusy, ROSTER, subagentRunning } from "../../../conversations/actor/subagent-roster.js";
 import { holdsChildren, recordedTargetOf } from "../../../conversations/land/land-target.js";
 import type { LandStanding } from "../../../conversations/land/standing.js";
 import { conversationProfile, isIsolated, type PersistedAgent } from "../../../conversations/registry/agents-store.js";
 import { deliverWake } from "../../../seams/wake-delivery.js";
-import { CHILDREN, onChildSettled } from "../child-records.js";
+import { CHILDREN, onChildSettled, parentOf } from "../child-records.js";
 import { noteSpawnedChild } from "../subagents.js";
 
 /* A START THAT WAITS FOR ITS SIBLINGS. Parents sequenced their children by hand: one child stopped at its own step 6
@@ -53,7 +53,7 @@ const listed = (ids: readonly string[]): string => ids.map((id) => `\`${id}\``).
 // Whether a parent spawned this id here: its record, or, for a start that never ran and was struck off, its roster row.
 const spawnedBy = (actors: Actors, parentId: string, id: string): boolean => {
     const row = actors.holdings(ROSTER).get(id);
-    return actors.holdings(CHILDREN).get(id)?.parent === parentId || (row?.kind === "spawned" && row.conversationId === parentId);
+    return parentOf(actors, id) === parentId || (row?.kind === "spawned" && row.conversationId === parentId);
 };
 
 // A circle among the waits reachable from `from`: the ids around it, or undefined. A spawn names only children that
@@ -114,7 +114,7 @@ const workIn = (agents: AfterAgents, id: string): boolean => {
 export const prerequisiteOf = (actors: Actors, agents: AfterAgents, id: string): Prerequisite => {
     const kid = actors.holdings(CHILDREN).get(id);
     const row = actors.holdings(ROSTER).get(id);
-    if (kid !== undefined && (kid.running || kid.held !== undefined || kid.paused !== undefined || kid.movingOn !== undefined)) {
+    if (kid !== undefined && childBusy(actors, id, kid)) {
         return { kind: "working" };
     }
     if (row === undefined) {

@@ -4,12 +4,15 @@ import type { RpcMessage } from "../agent/tools/turn-mounts.js";
 import type { Services } from "../composition.js";
 import { createPeerHub } from "../peers/peer-hub.js";
 import { memoryPeerTools } from "../peers/peer-tool-memory.js";
-import { ownBrowserReach, sealAnswer, type WebExtHub, webextPeerRoutes, withoutDaemonTools } from "./webext-peer.js";
+import { sealAnswer } from "../peers/seal-answer.js";
+import { ownBrowserReach, type WebExtHub, webextPeerRoutes, withoutDaemonTools } from "./webext-peer.js";
 
 /* THE SEAL. */
 
+const seal = sealAnswer("webext", "browser");
+
 const text = (tool: string, said: string): string => {
-    const sealed = sealAnswer("my-chrome", tool, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: said }], isError: false } }) as {
+    const sealed = seal("my-chrome", tool, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: said }], isError: false } }) as {
         result: { content: { text: string }[] };
     };
     return sealed.result.content[0]?.text ?? "";
@@ -44,12 +47,12 @@ test("the tab listing is sealed, because a page chooses its own title", () => {
 
 test("an image result passes through untouched: there is no marker to forge in pixels", () => {
     const answer = { jsonrpc: "2.0", id: 1, result: { content: [{ type: "image", data: "iVBOR", mimeType: "image/png" }], isError: false } };
-    expect(sealAnswer("my-chrome", "screenshot", answer)).toEqual(answer);
+    expect(seal("my-chrome", "screenshot", answer)).toEqual(answer);
 });
 
 test("an answer with no content list is returned as it came: an error envelope has nothing to seal", () => {
     const answer = { jsonrpc: "2.0", id: 1, error: { code: -32000, message: "closed" } };
-    expect(sealAnswer("my-chrome", "snapshot", answer)).toEqual(answer);
+    expect(seal("my-chrome", "snapshot", answer)).toEqual(answer);
 });
 
 /* WHAT A TURN MAY BE TOLD ABOUT A BROWSER: only one whose bridge would list tools is called connected. */

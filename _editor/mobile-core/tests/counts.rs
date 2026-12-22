@@ -217,7 +217,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         "/settings",
         named(
             counts,
-            "SandboxSettingsSchema",
+            "ServedSettingsSchema",
             "GPU work paused after a reset",
         ),
     )
@@ -422,7 +422,7 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         .collect();
     let mut whole = named(
         "counts",
-        "SandboxSettingsSchema",
+        "ServedSettingsSchema",
         "GPU work paused after a reset",
     );
     whole["nightHours"]["asleepSince"] = written[0]["nightHours"]["asleepSince"].clone();

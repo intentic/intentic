@@ -18,6 +18,10 @@ export const agentToolSchema = z.object({
 });
 export type AgentTool = z.infer<typeof agentToolSchema>;
 
+/** The name of every server a turn reaches, over http or served by its loop in this process (TurnTools.inProcess). */
+export const mountedServers = (tools: { readonly remote?: readonly AgentTool[]; readonly inProcess?: readonly { readonly name: string }[] }): ReadonlySet<string> =>
+    new Set([...(tools.remote ?? []), ...(tools.inProcess ?? [])].map((server) => server.name));
+
 // Decodes env-injected internal tools; connect.sh / the workspace provider base64-encode the JSON so it rides `docker
 // -e` cleanly. Empty or absent means no internal tools; malformed input throws.
 export const internalTools = (encoded: string | undefined): AgentTool[] => {

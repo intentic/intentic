@@ -2,10 +2,10 @@
 // mock.module) of a relative or `@/` specifier, and never one of a third-party or workspace package, nor a quoted one.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findSites } from "./lib/doors.mjs";
-import { testRule } from "./lib/test-rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
+import { rules } from "./lib/test-rules.mjs";
 
-const rule = testRule(`editor-module-mock`);
+const rule = rules.find((each) => each.id === `editor-module-mock`);
 const SUITE = `_editor/web/src/workbench/window/useLayout.test.ts`;
 const lines = (text) => findSites(rule, SUITE, text).sites.map(({ line }) => line);
 

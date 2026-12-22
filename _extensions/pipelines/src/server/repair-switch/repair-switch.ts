@@ -1,7 +1,7 @@
 import { serialLock } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionServerApi } from "@intentic/extension-api";
-import { jobOnLadder } from "@intentic/sandbox-contract/state/fixes/auto-fix";
+import { jobOnLadder } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { PIPELINE_FIX, PIPELINE_REPAIR } from "../ci-fix.js";
 import type { PipelinesDaemon } from "../daemon.js";
 import type { Logger } from "../log.js";
@@ -9,7 +9,7 @@ import type { RepairStore } from "../repair-store.js";
 
 /* THE OWNER'S SWITCH FOR MAIN'S REPAIR (2026-12-21). Until then main's repair asked this extension's own `autoRepair`
    setting, whatever rung its job was on, while every other source of findings started its fix job unasked only while that
-   job was on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs; the contract's state/fixes/auto-fix.ts). Main's repair is
+   job was on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs; the sandbox's extensions/problems/). Main's repair is
    now a job of its own, `pipeline-repair`, split from `pipeline-fix`, and that job being on a rung is its only switch:
    under "Not assigned" main's failure is only reported. The setting is gone.
 

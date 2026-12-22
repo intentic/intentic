@@ -56,22 +56,15 @@
                 "_tools/scripts/**/*.mjs",
                 "_tools/nav/**/*.mjs",
                 "_tools/oxlint/*.mjs",
-                "_tools/turbo-cache/*.mjs",
                 // netd embeds it (include_str!) and Node loads it with `--import` on a rollback (netd's fallback.rs).
                 "_sandbox/netd/crates/netd/src/fallback-hook.mjs",
                 // Cloudflare runs it by its wrangler.jsonc `main`, outside any import graph (README.md beside it).
                 "_platform/status/worker.ts",
                 ".githooks/*",
-                // The native Android spike is a Gradle, Cargo and Flutter tree with no package.json; its bench and
-                // fixture writer are scripts run by hand with node and bun.
-                "_editor/android-native/bench/bench.ts",
-                "_editor/android-native/bench/*.test.ts",
-                "_editor/android-native/bridge-bench/bench.ts",
-                "_editor/android-native/fixture/make-fixture.ts",
-                // The native app's Rust core has no package.json either: its schema writer and live-frame recorder
-                // are scripts run by hand.
+                // The native app's Rust core has no package.json: its schema writer, live-frame recorder and fixture
+                // writer are scripts run by hand.
                 "_editor/mobile-core/scripts/*.mjs",
-                "_editor/mobile-core/fixtures/*.mjs",
+                "_editor/mobile-core/fixtures/*.{mjs,ts}",
                 // cast-core's WAN bench reads its reports with node, run by its matrix.sh (cast-core's README).
                 "_sandbox/castd/crates/cast-core/examples/wanbench/*.mjs"
             ],
@@ -79,7 +72,6 @@
                 "_tools/extension-example/seed/**",
                 "_editor/ios-app/**",
                 "_editor/android-app/**",
-                "_editor/android-native/**/build/**",
                 "_editor/mobile-core/target/**",
                 // ADEMark C1 grade files: copied into a graded arena and run by path with `node --test` (bench/ademark/
                 // grade.ts); they import that arena's own src/, which exists only in the copy.
@@ -213,6 +205,19 @@
         "_extensions/telegram": {
             "entry": ["src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
+        // The registry's extensions: what each vite.*.config.ts bundles, which nothing imports.
+        "_extensions/network": {
+            "entry": ["src/index.ts", "src/server/server.ts", "src/**/*.test.{ts,mts,mjs}"]
+        },
+        "_extensions/repo-apps": {
+            "entry": ["src/index.ts", "src/server/server.ts", "src/**/*.test.{ts,mts,mjs}"]
+        },
+        "_extensions/visitor-chat": {
+            "entry": ["src/index.ts", "src/server/server.ts", "src/gateway/gateway.ts", "src/widget/main.ts", "src/**/*.test.{ts,mts,mjs}"]
+        },
+        "_extensions/whatsapp": {
+            "entry": ["src/bin.ts", "src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
+        },
         "_extensions/whatsapp-agent": {
             "entry": ["src/cli.ts", "src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
@@ -304,11 +309,6 @@
         // Its scripts are run by hand or by `lock`: the codemod and the aggregate writer, with their suites.
         "_shared/sandbox-contract": {
             "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}", "scripts/*.mjs"]
-        },
-        // As _sandbox/privacy-detect: its suites reach @intentic/testing through `suites` and the globals types only.
-        "_shared/network-ledger": {
-            "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}", "scripts/*.ts"],
-            "ignoreDependencies": ["@intentic/testing"]
         },
         "_shared/*": {
             "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}"]

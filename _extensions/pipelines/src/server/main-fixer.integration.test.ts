@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
-import type { ActivityRow, Disposable } from "@intentic/extension-api";
+import type { ActivityRow, Disposable, ProblemDesk } from "@intentic/extension-api";
 import { fakeExtensionApi } from "@intentic/extension-api/testing";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { fixAttemptId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { type CiFailedStep, type CiMainLine, MAIN_FAILURE_STALE_MS, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import { planFixAttempt } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
+import type { FixJob } from "./ci-fix.js";
 import type { AgentRun, CiFleet, PipelinesDaemon } from "./daemon.js";
 import { ciLogsRoot, jobLogPath } from "./job-logs.js";
 import {
@@ -95,9 +97,9 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
     // The fleet as the fixer sees it: who exists, who runs a turn now, and every word it was sent.
     const agents = new Map<string, AgentSummary>();
     const running = new Set<string>();
-    // Turns a fix attempt opened or continued (isolated, under the job), words said to the agent besides, and a word into
-    // its live turn that it may stop.
-    const started: AgentRun[] = [];
+    // The attempts the sandbox started (`api.problems`), words said to the agent besides, and a word into its live turn that
+    // it may stop.
+    const started: { readonly job: FixJob; readonly conversationId: string; readonly prompt: string }[] = [];
     const said: { readonly turn: AgentRun }[] = [];
     const steered: { readonly conversationId: string; readonly text: string }[] = [];
     const told: string[] = [];
@@ -107,8 +109,8 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
     const forge: Forge = { steps: {}, passed: {}, log: "FAIL src/a.test.ts > adds", annotations: {}, runs: {}, refuseRerun: false };
     const devices = new Map<string, { readonly distro?: string; readonly fleet: CiFleet }>();
     // The owner's two switches: whether the Main CI repair job is on a rung of the model ladder, and the `pushFixes`
-    // setting.
-    const settings = { repairOnLadder, pushFixes: true };
+    // setting. `refuseStarts`: the sandbox starts no agent now (no model can serve, it is full).
+    const settings = { repairOnLadder, pushFixes: true, refuseStarts: false };
     // Conversations that refuse words said into them, as the daemon answers one that will not take a message.
     const refuseWords = new Set<string>();
     const project: CiMainLine = { repo: "web", host: "github", project: "acme/web", branches: ["main", "master"], named: false, concluded: [], ...line };
@@ -152,24 +154,17 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
         roster: async () => [...agents.values()].filter((card) => card.archivedAt === undefined),
         archivedIds: async () => [...agents.values()].filter((card) => card.archivedAt !== undefined).map(({ id }) => id),
         latestTurn: async () => [],
-        // Where the jobs sit is asked by the switch (repair-switch.ts) and the failing branches' fixer (branch-fixer.ts);
-        // here the switch is `settings.repairOnLadder`.
+        // Where the jobs sit is asked by the switch (repair-switch.ts); here the switch is `settings.repairOnLadder`.
         jobs: async () => [],
         placeOwnJob: async () => {},
         say: async (turn) => {
             const id = turn.conversationId ?? "";
-            if (turn.isolated !== true && refuseWords.has(id)) {
+            if (refuseWords.has(id)) {
                 throw refusal(409, "this conversation takes no messages");
             }
             if (turn.prompt?.includes(MAY_STOP) === true) {
                 steered.push({ conversationId: id, text: turn.prompt });
                 return { delivered: "steered" };
-            }
-            if (turn.isolated === true) {
-                started.push(turn);
-                agents.set(id, summary(id));
-                running.add(id);
-                return { delivered: "started", run: `run-${started.length}` };
             }
             said.push({ turn });
             if (running.has(id)) {
@@ -178,10 +173,6 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
             running.add(id);
             return { delivered: "started", run: "run-new" };
         },
-        stop: async (id) => {
-            running.delete(id);
-        },
-        archive: async () => undefined,
         devices: async () =>
             [...devices].map(([id, device]) => ({
                 id,
@@ -198,8 +189,28 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
             return found;
         },
     };
+    // The sandbox's own plan (its extensions/problems/): the attempt in play left alone, the newest one that ended carried
+    // on, a fresh one beside one filed away.
+    const deskOf = (as: FixJob): Pick<ProblemDesk, "start" | "owedChanged"> => ({
+        owedChanged: () => undefined,
+        start: async (problem, press = {}) => {
+            if (settings.refuseStarts) {
+                return { kind: "refused", reason: "no model can serve" };
+            }
+            const plan = planFixAttempt(problem.id, await daemon.roster(), [...agents.keys()], press.mode);
+            if (plan.kind === "busy") {
+                return { kind: "busy", conversationId: plan.conversationId, reason: plan.stance.hint };
+            }
+            const { conversationId, attempt } = plan;
+            started.push({ job: as, conversationId, prompt: plan.kind === "continue" ? problem.nudge : problem.brief });
+            agents.set(conversationId, summary(conversationId));
+            running.add(conversationId);
+            return { kind: "started", conversationId, attempt };
+        },
+    });
     const repair: Repair = {
         daemon,
+        desks: { "pipeline-fix": deskOf("pipeline-fix"), "pipeline-repair": deskOf("pipeline-repair") },
         store: repairStore(fake.api),
         logger: {
             info: (_fields, message) => void logged.push(message),
@@ -262,9 +273,8 @@ test("a run's failed jobs are parked while it goes on, and its finish starts one
     expect(readFileSync(kept, "utf8")).toBe("FAIL src/a.test.ts > adds");
     expect(started[0]!.prompt).toContain("$GITHUB_API_URL_<CONNECTION>");
     expect(started[0]!.job).toBe("pipeline-repair");
-    // The brief is the sandbox's, named so. A row from before the name is read by this opening (the contract's
-    // briefs/ci-fix-prompts.ts), so it stays as it is.
-    expect(started[0]!.errand).toBe("ci-fix");
+    // The brief is the sandbox's, and read as such by this opening (the contract's briefs/ci-fix-prompts.ts), so it stays
+    // as it is.
     expect(started[0]!.prompt.startsWith(`Main's CI is failing: run 41 failed 2 jobs: "verify-core", "lint", on main of "web".`)).toBe(true);
     expect(told).toEqual(["ci.repair_started"]);
     expect(await failure()).toMatchObject({ count: 1, turns: 1, heard: ["41/410", "41/411"] });
@@ -281,6 +291,20 @@ test("a run's failed jobs are parked while it goes on, and its finish starts one
             attempts: 1,
         },
     ]);
+});
+
+test("a fix agent the sandbox will not start leaves main's failure as it was, and the next failed run asks again", async () => {
+    const { settings, started, told, logged, failure, failRun } = await harness();
+    settings.refuseStarts = true;
+    await failRun(41);
+    expect(started).toEqual([]);
+    expect(told).toEqual([]);
+    expect(logged).toContain("ci repair: the fix agent did not start");
+    expect(await failure()).toMatchObject({ turns: 0, heard: [], decisions: [] });
+    settings.refuseStarts = false;
+    await failRun(42);
+    expect(started.map(({ conversationId }) => conversationId)).toEqual([FIXER]);
+    expect(await failure()).toMatchObject({ turns: 1, heard: ["42/420"] });
 });
 
 test("a failed job is handed over while its run goes on, and the rest of the run follows without another turn", async () => {
@@ -455,7 +479,7 @@ test("a person's stop is the one hand-back: nothing more is sent until somebody 
     expect(said).toEqual([]);
 
     // The press starts its turn, which ends like any other.
-    await fixPressed(repair, run(42, "failed"), [{ runId: 42, jobId: 420 }], async () => ({ kind: "started", conversationId: FIXER, attempt: 1, continued: true }));
+    await fixPressed(repair, run(42, "failed"), [{ runId: 42, jobId: 420 }], async () => ({ kind: "started", conversationId: FIXER, attempt: 1 }));
     expect((await failure())?.decisions.at(-1)).toMatchObject({ kind: "fix-up", detail: "A person pressed Fix: the fix agent carries on until main passes." });
     running.add(FIXER);
     await settle(FIXER, { status: "idle" });
@@ -521,7 +545,7 @@ test("Fix now acknowledges its evidence and hands over only jobs that fail later
     await fixPressed(repair, run(42, "running"), [{ runId: 42, jobId: 420 }], async () => {
         agents.set(next, summary(next));
         running.add(next);
-        return { kind: "started", conversationId: next, attempt: 2, continued: false };
+        return { kind: "started", conversationId: next, attempt: 2 };
     });
     expect((await failure())?.heard).toEqual(["41/410", "42/420"]);
     await failRun(42);
@@ -543,7 +567,7 @@ test("a failure outside the manual snapshot remains parked, and completion waits
     let finishing: Promise<void> | undefined;
     await fixPressed(repair, run(42, "running"), [{ runId: 42, jobId: 420 }], async () => {
         finishing = failRun(42, ["verify-core", "verify-platform"]);
-        return { kind: "started", conversationId: FIXER, attempt: 1, continued: true };
+        return { kind: "started", conversationId: FIXER, attempt: 1 };
     });
     await finishing;
     expect(said).toHaveLength(1);

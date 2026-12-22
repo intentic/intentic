@@ -1,5 +1,5 @@
 import { AgentOriginSchema, AgentTurnSchema } from "@intentic/sandbox-contract/schemas/agent";
-import { ParkedRequestSchema } from "@intentic/sandbox-contract/events/requests";
+import { isRestorableRequest, ParkedRequestSchema } from "@intentic/sandbox-contract/events/requests";
 import { RESUME_NOTES, type ResumeReason } from "@intentic/sandbox-contract/events/resume";
 import { TranscriptRowSchema } from "@intentic/sandbox-contract/events/transcript";
 import { z } from "zod";
@@ -227,6 +227,13 @@ const runOf = (row: TurnRow): JournalledRun | undefined => {
     return run;
 };
 
+// compat(state<1.468.0): a gate's offer was parked with its turn until its ask became a need. Nothing puts one back now, so
+// its turn is one a restart cut like any other, and the agent's next try asks again.
+const parkedOf = (stored: string | null): readonly unknown[] | undefined => {
+    const cards = stored === null ? [] : z.array(z.looseObject({ kind: z.string() })).parse(JSON.parse(stored)).filter(isRestorableRequest);
+    return cards.length === 0 ? undefined : cards;
+};
+
 // A row this build can no longer read is skipped, never deleted: nothing here is worth a resume that runs blind.
 const turnOf = (row: TurnRow): JournalledTurn[] => {
     const parsed = JournalledTurnSchema.safeParse({
@@ -235,7 +242,7 @@ const turnOf = (row: TurnRow): JournalledTurn[] => {
         attempts: row.attempts,
         turn: JSON.parse(row.turn),
         ...(row.session_id === null ? {} : { sessionId: row.session_id }),
-        ...(row.parked === null ? {} : { parked: JSON.parse(row.parked) }),
+        ...opt("parked", parkedOf(row.parked)),
         ...opt("run", runOf(row)),
     });
     return parsed.success ? [parsed.data] : [];

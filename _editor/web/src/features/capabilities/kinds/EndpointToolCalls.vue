@@ -8,8 +8,11 @@ import { errorMessage } from "@intentic/base/errors";
 import { Button, Icon, type Tone, toneDot, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { rpcQuery } from "../../../client/sandbox/rpcQuery";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
+import { rpcKey } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import FieldHint from "../../../parts/capabilities/FieldHint.vue";
 import ToolCallsExplainer from "./ToolCallsExplainer.vue";
@@ -29,20 +32,16 @@ const POLL_MS = 2_000;
 // A server with dozens of models (a vendor key) shows this many until asked for the rest.
 const ROWS_SHOWN = 5;
 
-const scope = useSandboxScope();
-const supported = computed(() => scope.supportsRoute(`endpoints.toolCalls`));
+const supported = computed(() => supportsRoute(`endpoints.toolCalls`));
 const input = () => ({ id: endpoint });
 
-const { query: modelsQuery } = useSandboxQuery({ ...scope.query(`endpoints.models`, input), enabled: supported }, scope.at);
-const { query: checksQuery } = useSandboxQuery(
-    {
-        ...scope.query(`endpoints.toolCalls`, input),
-        enabled: supported,
-        // allow(product-polling): only for a daemon that does not push `endpoints` (floorUnlessPushed), and only while a test runs
-        refetchInterval: ({ state }) => (testsUnderWay(state.data?.checks) ? floorUnlessPushed(`endpoints`, POLL_MS) : false),
-    },
-    scope.at,
-);
+const { query: modelsQuery } = useSandboxQuery({ ...rpcQuery(`endpoints.models`, input), enabled: supported });
+const { query: checksQuery } = useSandboxQuery({
+    ...rpcQuery(`endpoints.toolCalls`, input),
+    enabled: supported,
+    // allow(product-polling): only for a daemon that does not push `endpoints` (floorUnlessPushed), and only while a test runs
+    refetchInterval: ({ state }) => (testsUnderWay(state.data?.checks) ? floorUnlessPushed(`endpoints`, POLL_MS) : false),
+});
 
 const rows = computed(() => toolCallRows(modelsQuery.data.value?.models ?? [], checksQuery.data.value?.checks ?? []));
 const showAll = ref(false);
@@ -53,7 +52,7 @@ watch(
     () => testsUnderWay(checksQuery.data.value?.checks),
     (underWay, before) => {
         if (before === true && !underWay) {
-            void queryClient.invalidateQueries({ queryKey: scope.key(`endpoints.models`, input()) });
+            void queryClient.invalidateQueries({ queryKey: rpcKey(`endpoints.models`, input()) });
         }
     },
 );
@@ -65,7 +64,7 @@ const test = async (row: ToolCallRow): Promise<void> => {
     pressing.value = row.id;
     refused.value = undefined;
     try {
-        queryClient.setQueryData(scope.key(`endpoints.toolCalls`, input()), await scope.rpc.endpoints.testToolCalls({ id: endpoint, model: row.id }));
+        queryClient.setQueryData(rpcKey(`endpoints.toolCalls`, input()), await sandboxRpc.endpoints.testToolCalls({ id: endpoint, model: row.id }));
     } catch (error) {
         refused.value = { model: row.id, message: errorMessage(error) };
     } finally {

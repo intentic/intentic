@@ -1,0 +1,27 @@
+{
+    "$schema": "https://intentic.dev/intentic-extension.schema.json",
+    "publisher": "intentic",
+    "name": "repo-apps",
+    "version": "1.2.0",
+    "category": "workspace",
+    "icon": "th-large",
+    "engines": { "intentic": "^2.53.0" },
+    "entry": "dist/extension.js",
+    "server": "dist/server.js",
+    "permissions": {
+        "sandbox": [
+            "GET /workspace/repos/*/apps",
+            "POST /workspace/repos/*/apps",
+            "POST /workspace/repos/*/tests",
+            "GET /workspace/templates",
+            "GET /workspace/tree",
+            "GET /system/terminals"
+        ]
+    },
+    "contributes": {
+        "views": [
+            { "id": "apps", "label": "Tests", "surface": "directory" },
+            { "id": "dependencies", "label": "Dependencies", "surface": "directory" }
+        ]
+    }
+}

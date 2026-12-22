@@ -151,7 +151,7 @@ no_gpu() {
 
 paused() {
     say "GPU work is paused: $1"
-    say "The owner resumes it in the sandbox's Overview (GPU), or by clearing gpu.pausedFor in .intentic/config/settings.json. Until then, run the work without the GPU, or ask the owner."
+    say "The owner resumes it in the sandbox's Overview (GPU). Until then, run the work without the GPU, or ask the owner."
     exit 75
 }
 

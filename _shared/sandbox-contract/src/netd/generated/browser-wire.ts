@@ -40,8 +40,8 @@ export type BrowserViewClientMessage = { "type": "mouse", action: PointerAction,
 button?: number, buttons?: number, clickCount?: number, ctrl?: boolean, shift?: boolean, alt?: boolean, deltaX?: number, deltaY?: number, } | { "type": "text", text: string, raw?: boolean, } | { "type": "key", key: string, ctrl?: boolean, shift?: boolean, alt?: boolean, raw?: boolean, } | { "type": "selection" } | { "type": "selectOption", index: number, } | { "type": "bind", pageId: string, } | { "type": "navigate", url: string, pageId?: string, } | { "type": "back" } | { "type": "forward" } | { "type": "reload" } | { "type": "stop" } | { "type": "newTab", url?: string, } | { "type": "closeTab", pageId: string, } | { "type": "resize", width: number, height: number, } | { "type": "keyframe" } | { "type": "emulate", device?: EmulatedDevice, } | { "type": "dialog", accept: boolean, text?: string, } | { "type": "pause" } | { "type": "resume" } | { "type": "done" } | { "type": "ping" } | { "type": "media" } | { "type": "inspect", id: number, x: number, y: number, picture: PictureSize, } | { "type": "capture", id: number, rect: PictureRect, picture: PictureSize, };
 
 /**
- * What a browser view socket sends as JSON text; the pictures travel as binary messages, each starting with one of
- * [`BROWSER_FRAME_TAGS`].
+ * What a browser view socket sends as JSON text. The pictures are on the media socket `media` names; a sandbox older
+ * than 1.468 may send them here instead, as binary messages each starting with one of [`BROWSER_FRAME_TAGS`].
  */
 export type BrowserViewServerMessage = { "type": "ready", kind: PictureKind, width: number, height: number, scale: number, codec?: string, } | { "type": "state", session: unknown, } | { "type": "cursor", cursor: string, } | { "type": "select", menu: SelectMenu | null, } | { "type": "selection", text: string, } | { "type": "gone", pageId: string, } | { "type": "pong" } | { "type": "error", message: string, } | { "type": "saved" } | { "type": "media", path: string, token: string, 
 /**
@@ -101,7 +101,7 @@ export type MediaCursor = { css?: string, png?: string, hotX?: number, hotY?: nu
 export type NodeLink = "starting" | "up" | "restarting";
 
 /**
- * Which decoder a picture needs.
+ * Which decoder a picture on this socket needs (a sandbox older than 1.468's, or the recorded demo's).
  */
 export type PictureKind = "video" | "frames";
 

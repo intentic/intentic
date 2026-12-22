@@ -1,19 +1,12 @@
 import type { ProgramAsk } from "@intentic/sandbox-contract/events/requests";
-import type { QueuedCall as ShownCall } from "@intentic/sandbox-contract/schemas/needs";
 import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { GuardrailDecision, GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import { classifyCommand, type DeclaredCommand, type OutboundCall } from "../activity/outbound.js";
 import type { GuardrailsService } from "../guardrails/guardrails-service.js";
-import { guardrailSourceWords } from "../guardrails/guardrail-gates.js";
 import { opt } from "../opt.js";
-import { outboundSend } from "./actions.js";
-import { type CardDeps, cardRun, type LiveCard, raiseRequest } from "./card-offers.js";
-import { guard } from "./guard.js";
-import { type HeldAnswer, type HeldAsks, type HoldDeps, createHeldAsks } from "./held-asks.js";
-import { wakeWords } from "./held-cards.js";
-import { createQueuedAsks, type QueuedCall, type QueuedRaise } from "./queue/queued-asks.js";
-import { callWords } from "./queue/queued-words.js";
-import { conversationTaintSource, taintWords } from "./turn-taint.js";
+import { anythingAsked, type AskDeps, askPerson, type Verdict, verdictOf } from "./ask-person.js";
+import { callWords } from "./ask-words.js";
+import { conversationTaintSource } from "./turn-taint.js";
 
 /* THE OWNER'S GUARDRAIL ON AN OUTWARD ACTION (docs/architecture/guardrails.md, `outward.actions`), wherever the sandbox
    sees one: the shared command guard reads a command of an extension's own tool, the credential gateway a request on its
@@ -27,8 +20,8 @@ import { conversationTaintSource, taintWords } from "./turn-taint.js";
    a settings.json `actionRules` key for the same action may only make it stricter (deny is never, hold is queue: the
    workspace is agent-writable, so a looser value there proves nothing about the owner); in a turn that took in outside
    content it answers no looser than `outside.risky`, which Comfort queues. allow sends; never refuses; queue answers at
-   once that the action waits for the owner, as a need their yes wakes the conversation from (guard/queue/queued-asks.ts);
-   ask raises the card and waits. Where neither can be raised (no live conversation, a caller that cannot wait for an
+   once that the action waits for the owner, as a need their yes wakes the conversation from; ask raises the card and waits
+   (guard/ask-person.ts). Where neither can be raised (no live conversation, a caller that cannot wait for an
    ask), a queue or an ask becomes a refusal pointing at the approvals queue, the held form of a send.
 
    (2026-12-02) A declaration's `unruled: "hold"` (the mail senders: held while no rule names them) is no longer read: it
@@ -69,10 +62,7 @@ export interface OutwardGateDeps {
     readonly guardrails: Pick<GuardrailsService, "rule">;
     // settings.json `actionRules` as the daemon reads them, organisation pins applied: tighten only.
     readonly actionRules: () => Promise<Readonly<Record<string, AdmissionRule>>>;
-    // Where the card goes up, where one a call stopped waiting on is held for the turn's close, and where a queued call
-    // waits (`hold.queue`). Absent, nothing can be asked: a queue or an ask is the approvals queue.
-    readonly cards?: CardDeps;
-    readonly hold?: HoldDeps;
+    readonly asks: AskDeps;
     // The service a provider id names, in its own words (a card's catalog name: `slack` is Slack), for what a person is
     // asked; undefined where none is known, and the id stands.
     readonly serviceName?: (provider: string) => Promise<string | undefined>;
@@ -106,7 +96,7 @@ export interface OutwardAsk {
     readonly signal?: AbortSignal;
 }
 
-export type OutwardAnswer = { readonly allow: true; readonly approvedBy?: string } | { readonly allow: false; readonly reason: string };
+export type OutwardAnswer = Verdict;
 
 export interface OutwardGate {
     readonly check: (ask: OutwardAsk) => Promise<OutwardAnswer>;
@@ -124,6 +114,7 @@ const ACTION_WORDS = new Map([
     ["mail.send", "send an e-mail"],
     ["calendar.write", "change the calendar"],
     ["files.upload", "upload files"],
+    ["files.share", "share a file"],
     ["post.create", "publish a post"],
     ["document.register-incoming", "register incoming mail"],
     ["document.register-outgoing", "register outgoing mail"],
@@ -149,61 +140,6 @@ const outwardActionWords = (type: string): string => {
 /** What a person is asked about one outward action: what it does, and through which service. Pure. */
 const outwardQuestion = (type: string, service: string): string => `Let the agent ${outwardActionWords(type)} on ${service}?`;
 
-// What the agent reads for a queued action: why, and that nothing was sent.
-const queuedBecause = (conversationId: string, decision: GuardrailDecision): string => {
-    const source = conversationTaintSource(conversationId);
-    return decision.source === "outside"
-        ? `this turn took in outside content${source === undefined ? "" : ` (${taintWords(source)})`}`
-        : `the owner's guardrails hold outward actions like it for them ${guardrailSourceWords(decision)}`;
-};
-
-// The card: raised, and settled with the person's answer; `ended` settles it unanswered.
-const askPerson = async (
-    deps: Required<Pick<OutwardGateDeps, "cards">>,
-    card: LiveCard,
-    ask: OutwardAsk,
-    title: string,
-    ended: AbortSignal,
-): Promise<HeldAnswer<OutwardAnswer>> => {
-    const what = `${ask.provider} ${ask.type}`;
-    const raised = await raiseRequest(deps.cards, card, {
-        kind: "permission",
-        // `deny` in the abort stand-in reads a stopped turn as "not sent", never as a yes nobody gave.
-        onAbort: { kind: "permission", requestId: "", decision: "deny" },
-        raised: (requestId) => ({
-            kind: "permission",
-            requestId,
-            toolName: `${ask.provider}.${ask.type}`,
-            title,
-            displayName: "Outward action",
-            ...opt("program", ask.program),
-            explain: `The owner's guardrails ask before this outward action: the agent waits for your answer.`,
-        }),
-        approves: (reply) => reply.decision !== "deny",
-        signal: ended,
-    });
-    if (raised.decision === "approved") {
-        return {
-            answer: raised.caller === undefined ? { allow: true } : { allow: true, approvedBy: raised.caller.email },
-            outcome: { decision: "approved" },
-        };
-    }
-    if (raised.decision === "declined") {
-        const feedback = raised.reply.feedback?.trim();
-        return {
-            answer: refused(feedback || `The owner declined ${what}: nothing was sent. Do not look for another way to send it.`),
-            outcome: { decision: "declined", ...opt("feedback", feedback) },
-        };
-    }
-    return {
-        answer: refused(`The turn ended before anyone answered the card for ${what}, so nothing was sent.`),
-        outcome: { decision: "unanswered" },
-    };
-};
-
-const STILL_WAITING =
-    "The card stays up until it is answered. Exactly the same call made again collects the answer; if it is allowed after this turn ends, you are woken to make the call again.";
-
 // What one ask comes to: an action that only reads is not asked of the guardrails, and only a settings.json rule written
 // for it holds it (undefined lets it go); anything else is the owner's guardrail, read against this call's turn.
 const decisionFor = (deps: OutwardGateDeps, ask: OutwardAsk, rules: Readonly<Record<string, AdmissionRule>>): GuardrailDecision | undefined => {
@@ -215,101 +151,57 @@ const decisionFor = (deps: OutwardGateDeps, ask: OutwardAsk, rules: Readonly<Rec
     return outwardRule(deps.guardrails, ask, rules, tainted);
 };
 
-// The action as a queued need shows it, and as its words are built (guard/queue/queued-words.ts): the whole call.
-const outwardCall = (ask: OutwardAsk, shown: string): ShownCall => ({ gate: "outward", provider: ask.provider, type: ask.type, text: shown });
+// A declared action the guardrails weigh: let go, refused, or put to a person.
+const askOutward = async (deps: OutwardGateDeps, ask: OutwardAsk, decision: GuardrailDecision): Promise<OutwardAnswer> => {
+    const { provider, type, conversationId } = ask;
+    const item = `${provider}.${type}`;
+    // Read whole (a request's body buffered) only where the exact call matters: it is about to be held, or one of the
+    // conversation's still waits, which may be this very one.
+    const matters = decision.rule === "queue" || decision.rule === "ask" || (conversationId !== undefined && (await anythingAsked(deps.asks, conversationId, "outward")));
+    const whole = matters && ask.whole !== undefined ? await ask.whole() : { key: ask.call, shown: ask.call };
+    const call = { gate: "outward" as const, provider, type, text: whole.shown };
+    const asked = await askPerson(deps.asks, {
+        gate: "outward",
+        // A caller that cannot wait on a card has nowhere to be asked; a queued call never waits, so it still queues.
+        conversationId: decision.rule === "ask" && ask.canWait === false ? undefined : conversationId,
+        onlyNamed: true,
+        key: `${item}\u0000${whole.key}`,
+        words: callWords(call),
+        standing: "any",
+        wait: { signal: ask.signal },
+        rule: () => decision,
+        judge: async () => {
+            if (decision.rule === "allow") {
+                return { run: true };
+            }
+            const title = ask.title ?? outwardQuestion(type, (await deps.serviceName?.(provider)) ?? provider);
+            return {
+                card: {
+                    kind: "permission",
+                    toolName: item,
+                    title,
+                    displayName: "Outward action",
+                    ...opt("program", ask.program),
+                    explain: `The owner's guardrails ask before this outward action: the agent waits for your answer.`,
+                },
+                need: () => ({ title, call, useCase: "outward.actions", item }),
+            };
+        },
+    });
+    // With nobody to ask, the approvals queue is the held form of a send.
+    return !asked.yes && asked.why === "nowhere" ? refused(`${asked.text} ${DRAFT_REDIRECT}`) : verdictOf(asked);
+};
 
-// The need a queued action raises: the card's title, the call, and why it was queued.
-const outwardNeed = (ask: OutwardAsk, title: string, shown: string, decision: GuardrailDecision, conversationId: string): QueuedRaise => ({
-    title,
-    subject: {
-        call: outwardCall(ask, shown),
-        useCase: "outward.actions",
-        item: `${ask.provider}.${ask.type}`,
-        source: decision.source,
-        because: queuedBecause(conversationId, decision),
+/** The gate every outward action's consult site shares. */
+export const createOutwardGate = (deps: OutwardGateDeps): OutwardGate => ({
+    check: async (ask) => {
+        let rules: Readonly<Record<string, AdmissionRule>>;
+        try {
+            rules = await deps.actionRules();
+        } catch {
+            return refused("The owner's action rules could not be read, so this was not sent.");
+        }
+        const decision = decisionFor(deps, ask, rules);
+        return decision === undefined ? { allow: true } : askOutward(deps, ask, decision);
     },
 });
-
-// A queue or an ask, in the call's live turn: what stands for the same call first (its card up or its answer
-// uncollected; its need waiting, its yes unspent or its decline), else a need the owner answers later (queue) or a card
-// the call waits on (ask). With nowhere to raise either, or a caller that cannot wait on an ask, a refusal pointing at
-// the approvals queue.
-const holdOutward = async (
-    deps: OutwardGateDeps,
-    asked: HeldAsks<OutwardAnswer>,
-    ask: OutwardAsk,
-    decision: GuardrailDecision,
-    reason: string,
-): Promise<OutwardAnswer> => {
-    const cards = deps.cards;
-    const card = cards === undefined || ask.conversationId === undefined ? undefined : cardRun(cards, ask.conversationId);
-    const queued = decision.rule === "queue";
-    const queue = deps.hold?.queue === undefined ? undefined : createQueuedAsks(deps.hold.queue);
-    if (cards === undefined || deps.hold === undefined || card === undefined || (queued ? queue === undefined : ask.canWait === false)) {
-        return refused(`${reason}. ${DRAFT_REDIRECT}`);
-    }
-    // Only a held call is read whole (a request's body buffered), and only then is its service looked up.
-    const whole = ask.whole === undefined ? { key: ask.call, shown: ask.call } : await ask.whole();
-    const title = ask.title ?? outwardQuestion(ask.type, (await deps.serviceName?.(ask.provider)) ?? ask.provider);
-    const key = `${ask.provider}.${ask.type}\u0000${whole.key}`;
-    const what = `${ask.provider} ${ask.type}`;
-    const askedCall = {
-        conversationId: card.conversationId,
-        key,
-        waiting: () => refused(`Still waiting for the owner to answer the card for ${what}: nothing was sent yet. ${STILL_WAITING}`),
-        ...opt("signal", ask.signal),
-    };
-    const queuedCall: QueuedCall<OutwardAnswer> = {
-        conversationId: card.conversationId,
-        gate: "outward",
-        key,
-        standing: "any",
-        refuse: refused,
-        go: (yes) => (yes.by === "owner" && yes.answeredBy !== undefined ? { allow: true, approvedBy: yes.answeredBy } : { allow: true }),
-    };
-    // The same call again: no second card, and no second need.
-    const open = asked.reattach(askedCall);
-    if (open !== undefined) {
-        return open;
-    }
-    const stands = await queue?.reattach(queuedCall);
-    if (stands !== undefined) {
-        return stands.answer;
-    }
-    if (queued && queue !== undefined) {
-        return queue.queue(queuedCall, () => outwardNeed(ask, title, whole.shown, decision, card.conversationId));
-    }
-    return asked.ask(askedCall, {
-        raise: (ended: AbortSignal) => askPerson({ cards }, card, ask, title, ended),
-        told: wakeWords(callWords(outwardCall(ask, whole.shown))),
-        held: deps.hold.held,
-        finished: deps.hold.finished(card.conversationId),
-    });
-};
-
-/** The gate every outward action's consult site shares: one per daemon, since it holds the cards a call left up (a queued call's need is the needs' own). */
-export const createOutwardGate = (deps: OutwardGateDeps): OutwardGate => {
-    const asked = createHeldAsks<OutwardAnswer>();
-    return {
-        check: async (ask) => {
-            let rules: Readonly<Record<string, AdmissionRule>>;
-            try {
-                rules = await deps.actionRules();
-            } catch {
-                return refused("The owner's action rules could not be read, so this was not sent.");
-            }
-            const decision = decisionFor(deps, ask, rules);
-            if (decision === undefined) {
-                return { allow: true };
-            }
-            const verdict = guard(outboundSend, { provider: ask.provider, type: ask.type, rule: decision.rule });
-            if (verdict.effect === "allow") {
-                return { allow: true };
-            }
-            if (verdict.effect === "deny") {
-                return refused(`${verdict.reason} (${guardrailSourceWords(decision)}). Do not look for another way to send it.`);
-            }
-            return holdOutward(deps, asked, ask, decision, verdict.reason);
-        },
-    };
-};

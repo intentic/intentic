@@ -8,9 +8,10 @@ word on the move, the move ledger), which an uninstall does not. `remove` itself
 use std::path::Path;
 
 #[cfg(windows)]
-use super::paths;
+use intentic_ic_client::engine::{self, EngineRecord};
+
 #[cfg(windows)]
-use super::EngineRecord;
+use super::paths;
 
 /// Our engine's distro is registered on this account.
 pub fn installed() -> bool {
@@ -108,8 +109,7 @@ pub fn forget_leftovers() -> Vec<String> {
     #[cfg(windows)]
     {
         let mut stuck = Vec::new();
-        let engine_dir = paths::record_path().and_then(|path| path.parent().map(Path::to_path_buf));
-        for dir in [paths::cache_dir(), engine_dir].into_iter().flatten() {
+        for dir in [paths::cache_dir(), engine::dir()].into_iter().flatten() {
             if dir.exists() {
                 if let Err(error) = std::fs::remove_dir_all(&dir) {
                     stuck.push(format!("{} ({error})", dir.display()));

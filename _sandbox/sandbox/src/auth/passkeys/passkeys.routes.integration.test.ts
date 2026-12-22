@@ -109,7 +109,7 @@ test("a malformed registration body is a 400, and a response for a challenge nob
     const stray = softwareAuthenticator().create({ challenge: "never-issued", origin: ORIGIN, rpId: RP_ID });
     const refused = await json(app, "POST", "/system/passkeys/register", { response: stray });
     expect(refused.status).toBe(400);
-    expect(await refused.json()).toEqual({ error: "this response answers no challenge this sandbox issued; start again" });
+    expect(await refused.json()).toMatchObject({ message: "this response answers no challenge this sandbox issued; start again" });
 });
 
 test("the sign-in doors take no bearer: options list this origin's passkeys, and a valid assertion mints a session", async () => {

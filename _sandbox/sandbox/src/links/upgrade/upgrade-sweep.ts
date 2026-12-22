@@ -1,12 +1,12 @@
 import { LinkConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Logger } from "pino";
-import { upgradeRoutePairing } from "../../account-routing/messages/pairing-upgrade.js";
-import { routeClientOf } from "../../account-routing/route-client.js";
+import { upgradeHeldPairing } from "../../account-routing/messages/pairing-upgrade.js";
 import { routeSecretsOf } from "../../account-routing/route-secrets.js";
 import type { Services } from "../../composition.js";
 import type { UpgradeOutcome } from "../../s2s/contacts/contact-upgrade.js";
 import { type LinkCard, upgradeLinkCard } from "./link-upgrade-out.js";
 
+// compat(daemon<1.437.0): every link and pairing left was made with a daemon from before contacts.
 // THE ASKING SIDES OF BOTH UPGRADES, run by themselves: every `link` card this sandbox holds, and every route pairing
 // secret, is offered to its far side as a contact, at boot and again on a backoff until it is one, a card at once when
 // a turn mounts it (its first use since the last try), and every card when a link card is added or changed. A far side
@@ -118,24 +118,12 @@ export type UpgradeServices = Pick<Services, "capabilities" | "s2s" | "linkedChi
 /** The sweep over this daemon: its link cards and its route secrets. */
 const upgradeSweepOf = (services: UpgradeServices, due: (at: number | undefined) => void): UpgradeSweep => {
     const core = services.s2s.core;
-    const fetcher = async (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
-    const secrets = routeSecretsOf(services);
     return createUpgradeSweep({
         cards: () => linkCardsOf(services),
-        routes: () => secrets.list(),
+        routes: () => routeSecretsOf(services).list(),
         upgradeCard: (card) =>
-            upgradeLinkCard({ core, capabilities: services.capabilities, children: services.linkedChildren, fetch: fetcher, logger: services.logger }, card),
-        upgradeRoute: (held) =>
-            upgradeRoutePairing(
-                {
-                    core,
-                    secrets,
-                    locate: (target, person) => routeClientOf(services).routeTo({ scope: "read", person, sandbox: target }),
-                    fetch: fetcher,
-                    logger: services.logger,
-                },
-                held,
-            ),
+            upgradeLinkCard({ core, capabilities: services.capabilities, children: services.linkedChildren, fetch: async (url, init) => fetch(url, init), logger: services.logger }, card),
+        upgradeRoute: (held) => upgradeHeldPairing(services, held),
         now: Date.now,
         logger: services.logger,
         due,

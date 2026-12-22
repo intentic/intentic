@@ -22,8 +22,6 @@ import type { RunEvent } from "./desktop";
 export {
     approach,
     type PlanInput,
-    parseDownload,
-    parseLayer,
     startProgress,
     tick,
 } from "@intentic/sandbox-run/setup-progress";

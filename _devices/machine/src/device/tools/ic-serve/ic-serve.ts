@@ -288,7 +288,7 @@ const privateCopy = async (path: string, signature: string): Promise<string> => 
 
 export const startIcServe = async (path: string, signature: string): Promise<ServeChild> => {
     const binary = process.platform === "win32" ? await privateCopy(path, signature) : path;
-    // A group of its own on POSIX, as every ic run here has (sandboxes.ts runStreamed): a signal meant for the agent's
+    // A group of its own on POSIX, as every ic run here has (ic-run.ts runStreamed): a signal meant for the agent's
     // group does not end it mid-answer; stdin closing does, which the agent's own end brings.
     const child: ChildProcess = spawn(binary, ["serve", "--stdio"], {
         windowsHide: true,

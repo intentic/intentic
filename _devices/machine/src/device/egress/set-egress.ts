@@ -15,7 +15,8 @@ import { machineId } from "../../machine-id.js";
 import { wslEnvironment } from "../../environments/wsl.js";
 import { audit } from "../audit.js";
 import { assertScope } from "../policy.js";
-import { findIn, fleet, icFlow, runIc } from "../tools/sandboxes.js";
+import { runIc } from "../tools/ic-run.js";
+import { findIn, fleet, icFlow } from "../tools/sandboxes.js";
 import { type EgressPin, type EgressPinStore, egressPinStore, narrowsOwnerKeys, type PinnedSandbox, sameOwnerKeys } from "./pins.js";
 import { EgressRefusal, looseningText, verifyEgressProof } from "./proof.js";
 

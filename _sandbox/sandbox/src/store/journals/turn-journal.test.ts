@@ -93,6 +93,21 @@ describe("sqliteTurnJournal", () => {
         expect(await journal.list()).toEqual([fire()]);
     });
 
+    // The current release parked a gate's offer with its turn, and put it back after a restart.
+    it("a gate's offer an older build parked is left out: its turn is one a restart cut, and what else it waited on is put back", async () => {
+        const { db, journal } = registered("c-1", "c-2");
+        const offer = { kind: "payment_offer", requestId: "r-pay", offer: { url: "https://api.example.com/x", amountUsd: "0.10" } };
+        const plan = { kind: "plan", requestId: "r-plan", text: "1. Ship it" };
+        for (const [id, parked] of [
+            ["c-1", [offer]],
+            ["c-2", [offer, plan]],
+        ] as const) {
+            await journal.recordTurn(turn({ turn: { conversationId: id, prompt: "ship it" } }));
+            db.db.prepare("UPDATE turn_journal SET parked = ? WHERE conversation_id = ?").run(JSON.stringify(parked), id);
+        }
+        expect(await journal.list()).toEqual([turn(), turn({ turn: { conversationId: "c-2", prompt: "ship it" }, parked: [{ kind: "plan", requestId: "r-plan", text: "1. Ship it" }] })]);
+    });
+
     it("a row this build cannot read is skipped and left, and costs no other entry its resume", async () => {
         const { db, journal } = registered("c-1", "c-2");
         db.db.prepare("INSERT INTO turn_journal(conversation_id, started_at, attempts, turn) VALUES ('c-2', 5, 0, '{}')").run();

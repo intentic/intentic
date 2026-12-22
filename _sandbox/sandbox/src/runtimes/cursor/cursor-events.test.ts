@@ -133,6 +133,14 @@ test("an MCP call keeps its arguments as input and its reply as output", () => {
     ).toEqual([{ kind: "tool_call_update", id: "m1", status: "completed", content: [{ type: "text", text: "No lines." }] }]);
 });
 
+// Cursor files the daemon's own tools under one server of its making; the transcript names them as every runtime's does.
+test("one of the daemon's own tools is shown under its own server's name", () => {
+    const call = { type: "mcp", args: { providerIdentifier: "custom-user-tools", toolName: "mcp__subagents__spawn", args: { prompt: "port it" } } };
+    expect(createCursorEventMapper(CWD).map(update({ type: "tool-call-started", callId: "m2", modelCallId: "m2", toolCall: call }))).toEqual([
+        expect.objectContaining({ kind: "tool_call", name: "mcp__subagents__spawn", server: "subagents" }),
+    ]);
+});
+
 test("a start arriving after its own completion is not drawn a second time, nor reopened", () => {
     const mapper = createCursorEventMapper(CWD);
     const call = { type: "glob", args: { globPattern: "*.md" }, result: { status: "success", value: { files: [], totalFiles: 0, clientTruncated: false, ripgrepTruncated: false } } };

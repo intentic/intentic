@@ -10,7 +10,6 @@ import { answerStarted, OTHER_LABEL } from "../../drafts/questionDraft";
 import { claimDrop, type PendingAttachment, useChatAttachments } from "../../drafts/useChatAttachments";
 import ChatAttachmentStrip from "../../composer/ChatAttachmentStrip.vue";
 import { PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import ChatCard, { CARD_ANSWERS_WITHHELD } from "../../../../components/ChatCard.vue";
 import ChatDecisionButton from "../../../../components/ChatDecisionButton.vue";
@@ -48,16 +47,15 @@ const setOtherInput = (index: number, el: Element | ComponentPublicInstance | nu
 };
 
 const pane = inject(PANE_VIEW, undefined);
-const scope = useSandboxScope();
-const { reachable } = useSandbox();
+const { activeSandboxId, reachable } = useSandbox();
 const paneConnected = computed(() => pane?.connected.value === true);
 const canAttach = computed(() => pane !== undefined && reachable.value && paneConnected.value);
-const box = computed(() => pane?.conversation.value.box.value ?? scope.at());
+const box = computed(() => pane?.conversation.value.box.value);
 
 // Cards can be redrawn or reused. Only a pending question the reader can answer borrows its session's draft.
 const answer = shallowRef<QuestionAnswer>();
 watch(
-    [() => card.value.requestId, () => card.value.status, choosing, box, scope.id],
+    [() => card.value.requestId, () => card.value.status, choosing, box, activeSandboxId],
     ([id, status, editing, at, sandboxId], _, onCleanup) => {
         if (!editing) {
             answer.value = undefined;

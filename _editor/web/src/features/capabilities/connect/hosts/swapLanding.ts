@@ -1,8 +1,6 @@
 import type { RunningSandbox, SwapVerdict } from "@intentic/sandbox-contract/state/sandbox-build";
 import { swapVerdict } from "@intentic/sandbox-contract/state/sandbox-build";
-import { sandboxRaw } from "../../../../client/sandbox/sandboxRaw";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
-import type { SwapProgress } from "./swapFollow";
 
 // What the sandbox answering right now runs, read fresh rather than from the page's cached reads, which predate the swap:
 // its build and the moment its daemon started (/info `running`). HostRecreate reads it at the press and again while it
@@ -25,18 +23,18 @@ export interface Answered {
 export const olderAnswer = async (overlay: string | undefined): Promise<Answered> =>
     overlay === undefined
         ? { version: (await sandboxRpc.system.info()).version }
-        : { appliedHash: (await sandboxRaw(`GET /environment`)).appliedHash };
+        : { appliedHash: (await sandboxRpc.environment.view()).appliedHash };
 
 /**
  * Where a swap aimed at `overlay` (a rebuild) or away from what answered at the press (`from`) stands by what answers
- * now. A daemon older than `running` answering is told as before it: a rebuild by the overlay it runs, an update or a
+ * now, `wentDown` where the sandbox has been out of reach since. A daemon older than `running` answering is told as before it: a rebuild by the overlay it runs, an update or a
  * rollback by moving off the version it was pressed on, since its answering again says nothing (a blink mid-download is
  * no landing). Where nothing read at the press can tell, answering again after going quiet is the only sign there is.
  */
 export const swapStanding = (
     aim: { readonly from: Answered | undefined; readonly overlay: string | undefined },
     answered: Answered,
-    now: SwapProgress,
+    wentDown: boolean,
 ): SwapVerdict => {
     const { from, overlay } = aim;
     // compat(daemon<1.346.0): `running` on /info
@@ -50,5 +48,5 @@ export const swapStanding = (
     } else if (overlay !== undefined || from?.running !== undefined) {
         return swapVerdict({ from: from?.running, overlay }, answered.running);
     }
-    return now.wentDown ? `landed` : `waiting`;
+    return wentDown ? `landed` : `waiting`;
 };

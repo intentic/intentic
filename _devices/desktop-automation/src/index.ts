@@ -18,7 +18,7 @@ export { cuaRole, parseCuaElements } from "./cua/cua-elements.js";
 export { CUA_DRIVER_MAC_APP, CUA_DRIVER_SIGNER, CUA_DRIVER_TAG, CUA_DRIVER_VERSION, cuaDriverAsset, type CuaDriverAsset, intenticCuaDriverPath } from "./cua/cua-pin.js";
 export { parseChord, windowsChord, wtypeArgs, xdotoolChord, type Chord, type Modifier } from "./keys.js";
 export { closeRemoteDesktops } from "./linux/portal.js";
-export { focusRefusal, isWindowId, looksLikeUrl, parseSessionJson, parseSwayTree, parseWindowsJson, parseWmctrl } from "./parse.js";
+export { focusRefusal, looksLikeUrl, parseSessionJson, parseSwayTree, parseWindowsJson, parseWmctrl } from "./parse.js";
 export { capture, displays, frame, hasGraphicalSession, isWayland, pngSize } from "./screen.js";
 export { crop, decodePng, downscale, encodePng, type Pixels } from "./png.js";
 export {
@@ -29,42 +29,17 @@ export {
     type ImageLimits,
     MODEL_IMAGE_LIMITS,
     regionOf,
-    type Shot,
     shoot,
     toDesktop,
     toImage,
 } from "./frames.js";
-export {
-    describeInput,
-    type InputAction,
-    type InputCall,
-    keyboardText,
-    MAX_WAIT_MS,
-    perform,
-    SETTLE_MS,
-} from "./actions.js";
-export { DESKTOP_SETTLE, settle, type SettleDeps, type SettleOutcome, type SettleTiming, waitForScreenToSettle } from "./settle.js";
-export {
-    describeDisplays,
-    describeShot,
-    desktopPointing,
-    ElementRefs,
-    elementNow,
-    frameName,
-    type Pointing,
-    pointingFor,
-    regionFor,
-    reshoot,
-    reshootRegion,
-    type ScreenshotTarget,
-    viewFrame,
-} from "./view.js";
+export { DESKTOP_SETTLE, type SettleDeps, type SettleOutcome, type SettleTiming, waitForScreenToSettle } from "./settle.js";
+export { describeDisplays, describeShot, ElementRefs, elementNow, regionFor, reshoot, reshootRegion } from "./view.js";
 export { parseDisplaysJson, parseElementJson, parseElementTreeJson, parseSwayOutputs, parseXrandrMonitors, roleOf } from "./parse.js";
 export {
     DesktopError,
     type Desktop,
     type DisplayInfo,
-    type ElementAction,
     type ElementTree,
     type Rect,
     type UiElement,

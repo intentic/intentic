@@ -37,7 +37,7 @@ test("a guest grant names at least one area, and the areas it names exist", asyn
     expect((await postJson(app, "/members", { email: "dee@example.com", tier: "guest", areas: [] })).status).toBe(400);
     const missing = await postJson(app, "/members", { email: "dee@example.com", tier: "guest", areas: ["support", "sales"] });
     expect(missing.status).toBe(400);
-    expect(await missing.json()).toEqual({ error: "no such area: sales" });
+    expect(await missing.json()).toMatchObject({ message: "no such area: sales" });
     expect(await members.list()).toEqual([]);
 
     const granted = await postJson(app, "/members", { email: "Dee@Example.com", tier: "guest", areas: ["support"] });
@@ -51,7 +51,7 @@ test("a guest fenced to areas no assistant works in is refused; another tier the
     const { app, members } = await ownerApp();
     const stranded = await postJson(app, "/members", { email: "dee@example.com", tier: "guest", areas: ["finance"] });
     expect(stranded.status).toBe(400);
-    expect(await stranded.json()).toEqual({ error: expect.stringContaining("no assistant works in those areas") });
+    expect(await stranded.json()).toMatchObject({ message: expect.stringContaining("no assistant works in those areas") });
     expect(await members.list()).toEqual([]);
 
     expect((await postJson(app, "/members", { email: "fay@example.com", tier: "viewer", areas: ["finance"] })).status).toBe(200);
@@ -70,7 +70,7 @@ test("a home-only grant needs no area, carries its answer to landing, and that a
 
     const elsewhere = await postJson(app, "/members", { email: "cy@example.org", tier: "collaborator", agents: "run", lands: true });
     expect(elsewhere.status).toBe(400);
-    expect(await elsewhere.json()).toEqual({ error: expect.stringContaining("home-only") });
+    expect(await elsewhere.json()).toMatchObject({ message: expect.stringContaining("home-only") });
 });
 
 // Whether the platform's identity assertion opens the sandbox for a person is the owner's call per member, carried on
@@ -125,7 +125,7 @@ test("a grant over a roster that cannot be read answers 503 and leaves the file 
     );
     const granted = await postJson(unreadable, "/members", { email: "fay@example.com", tier: "viewer" });
     expect(granted.status).toBe(503);
-    expect(await granted.json()).toEqual({ error: expect.stringContaining("members.json could not be read by this build") });
+    expect(await granted.json()).toMatchObject({ message: expect.stringContaining("members.json could not be read by this build") });
     expect(await readFile(path, "utf8")).toBe("{ this is not json");
 });
 
@@ -159,10 +159,10 @@ test("a maintainer is refused a tool ceiling and a profile", async () => {
     const { app, members } = await ownerApp();
     const tools = await postJson(app, "/members", { email: "bob@example.com", tier: "maintainer", tools: { shell: false } });
     expect(tools.status).toBe(400);
-    expect(await tools.json()).toEqual({ error: expect.stringContaining("its tools cannot be limited") });
+    expect(await tools.json()).toMatchObject({ message: expect.stringContaining("its tools cannot be limited") });
     const profiled = await postJson(app, "/members", { email: "bob@example.com", tier: "maintainer", profile: "interns" });
     expect(profiled.status).toBe(400);
-    expect(await profiled.json()).toEqual({ error: expect.stringContaining("never through shared access") });
+    expect(await profiled.json()).toMatchObject({ message: expect.stringContaining("never through shared access") });
     expect(await members.list()).toEqual([]);
 });
 
@@ -213,12 +213,12 @@ test("a grant carries agents and edit areas, and its role must be the tier they 
 
     const misnamed = await postJson(app, "/members", { ...editor, tier: "collaborator" });
     expect(misnamed.status).toBe(400);
-    expect(await misnamed.json()).toEqual({ error: "the tier does not match the access granted, which makes a writer" });
+    expect(await misnamed.json()).toMatchObject({ message: "the tier does not match the access granted, which makes a writer" });
 
     // Editing reaches only where they can see, and every area named for editing exists.
     const unseen = await postJson(app, "/members", { ...editor, areas: ["finance"] });
     expect(unseen.status).toBe(400);
-    expect(await unseen.json()).toEqual({ error: expect.stringContaining("support is not among their areas") });
+    expect(await unseen.json()).toMatchObject({ message: expect.stringContaining("support is not among their areas") });
     expect((await postJson(app, "/members", { ...editor, edit: ["sales"] })).status).toBe(400);
     expect((await postJson(app, "/members", { ...editor, areas: ["support"], edit: "all" })).status).toBe(400);
 });

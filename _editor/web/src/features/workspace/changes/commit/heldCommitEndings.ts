@@ -3,7 +3,6 @@ import { t } from "@intentic/ui/i18n";
 import { watch } from "vue";
 import { workspaceView } from "../../../../app/workspaceScope";
 import { useAuth } from "../../../../client/auth/useAuth";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import type { useNotifications } from "../../../../workbench/notifications/notifications";
 import { boxIsYours, commitMessage, nameCommitAfter, namedAfter } from "./commitMessage";
 import { commitEnded, dropHeldCommit, heldCommitsOffered, pressedIn, useHeldCommits } from "./heldCommits";
@@ -28,7 +27,7 @@ export interface EndingTools {
 }
 
 // What one ended commit leaves behind in this window.
-const tell = (at: string | undefined, commit: QueuedCommit, tools: EndingTools): void => {
+const tell = (commit: QueuedCommit, tools: EndingTools): void => {
     switch (commit.state) {
         case `committed`:
             // Only the message it committed: text typed into the box since is the next commit's.
@@ -58,14 +57,12 @@ const tell = (at: string | undefined, commit: QueuedCommit, tools: EndingTools):
             return;
     }
     // Heard: put away, so a window that connects next does not say it again.
-    void dropHeldCommit(at, commit.id);
+    void dropHeldCommit(commit.id);
 };
 
 /** Runs in the queued commit's runner (queuedCommit.ts startQueuedCommits), for as long as it runs. */
 export const followHeldCommits = (tools: EndingTools): void => {
-    // The sandbox this runner was started for, which it follows until the next switch starts it again.
-    const scope = useSandboxScope();
-    const held = useHeldCommits(scope.at);
+    const held = useHeldCommits();
     const mine = (commit: QueuedCommit): boolean => commit.by === undefined || commit.by.toLowerCase() === useAuth().user.value?.email.toLowerCase();
     const heard = new Set<string>();
     watch(
@@ -74,7 +71,7 @@ export const followHeldCommits = (tools: EndingTools): void => {
             for (const commit of commits) {
                 if (commitEnded(commit) && !heard.has(commit.id) && mine(commit)) {
                     heard.add(commit.id);
-                    tell(scope.at(), commit, tools);
+                    tell(commit, tools);
                 }
             }
         },
@@ -82,11 +79,11 @@ export const followHeldCommits = (tools: EndingTools): void => {
     );
 
     const takeBack = (which: (commit: QueuedCommit) => boolean): void => {
-        if (!heldCommitsOffered(scope.at())) {
+        if (!heldCommitsOffered()) {
             return;
         }
         for (const commit of held.value.filter((one) => one.state === `waiting` && mine(one) && which(one))) {
-            void dropHeldCommit(scope.at(), commit.id);
+            void dropHeldCommit(commit.id);
         }
     };
     // Typed over by this reader: the message is theirs now, which they commit themselves.

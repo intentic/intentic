@@ -3,12 +3,12 @@ import type { RouteAnswer } from "../../account-routing/route-client.js";
 import { routeNeed } from "./route-need.js";
 
 // A person's leave for this sandbox to act as them in another: the ask names the target and the daemon names the person
-// (the one the raising conversation acts for), the card is raised only while no secret is held for the pair, only that
-// person may answer, and the answer only confirms the secret their press kept here. A set stands in for the store.
+// (the one the raising conversation acts for), the card is raised only while that person has no contact there, only that
+// person may answer, and the answer only confirms the contact their press made. A set stands in for the contacts.
 
 const TARGET = { sandboxId: "bbbbbbbbbbbb", name: "app", address: "https://sandbox-bbbbbbbbbbbb.sbx.test", pass: "sp1.x", expiresAt: "2026-11-24T12:10:00Z" };
 
-const harness = (options: { readonly person?: string | undefined; readonly located?: RouteAnswer } = {}) => {
+const harness = (options: { readonly person?: string | undefined; readonly located?: RouteAnswer; readonly tooOld?: string } = {}) => {
     const held = new Set<string>();
     const located: string[] = [];
     const kind = routeNeed({
@@ -17,7 +17,8 @@ const harness = (options: { readonly person?: string | undefined; readonly locat
             located.push(`${target}:${person}:${scope}`);
             return options.located ?? { ok: true, value: TARGET };
         },
-        held: async (target, person) => held.has(`${target}:${person}`),
+        held: async ({ target, person }) => held.has(`${target}:${person}`),
+        tooOld: async () => options.tooOld,
         self: () => "aaaaaaaaaaaa",
     });
     return { kind, held, located };
@@ -42,20 +43,22 @@ describe("routeNeed", () => {
         expect(located).toEqual(["app:ada@acme.test:drop"]);
     });
 
-    it("is met at once when the pair is already held, and a report alone needs nothing", async () => {
+    it("is met at once when their contact is already here, and a report alone needs nothing", async () => {
         const { kind, held } = harness({ person: "ada@acme.test" });
         held.add("bbbbbbbbbbbb:ada@acme.test");
         expect(await kind.resolve({ kind: "route", target: "app", scopes: ["task"] }, context)).toMatchObject({ kind: "met" });
         expect(await kind.resolve({ kind: "route", target: "app", scopes: ["report"] }, context)).toMatchObject({ kind: "met" });
     });
 
-    it("refuses to ask for a conversation acting for several people, or a target the platform cannot find", async () => {
+    it("refuses to ask for a conversation acting for several people, or a target the platform cannot find or that is from before contacts", async () => {
         expect(await harness().kind.resolve({ kind: "route", target: "app" }, context)).toMatchObject({ kind: "refused", code: "no_person" });
         const lost = harness({ person: "ada@acme.test", located: { ok: false, status: 404, message: "no sandbox you reach is called app" } });
         expect(await lost.kind.resolve({ kind: "route", target: "app" }, context)).toMatchObject({ kind: "refused", code: "unrouted" });
+        const old = harness({ person: "ada@acme.test", tooOld: "app runs a build from before contacts." });
+        expect(await old.kind.resolve({ kind: "route", target: "app" }, context)).toEqual({ kind: "refused", code: "too_old", message: "Nothing was asked: app runs a build from before contacts." });
     });
 
-    it("is the person's alone to answer, and met only once the secret their press kept is here", async () => {
+    it("is the person's alone to answer, and met only once the contact their press made is here", async () => {
         const { kind, held } = harness({ person: "ada@acme.test" });
         expect(kind.mayAnswer?.(needOf(), { email: "owner@acme.test" })).toContain("Only ada@acme.test");
         expect(kind.mayAnswer?.(needOf(), { email: "Ada@Acme.test" })).toBeUndefined();

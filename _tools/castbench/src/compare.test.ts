@@ -28,7 +28,6 @@ const runOf = (overrides: Partial<RunResult> & Pick<RunResult, "workload" | "lin
     markerErrors: 0,
     decodeErrors: 0,
     keyframes: 1,
-    encoderStarts: 1,
     ...overrides,
 });
 

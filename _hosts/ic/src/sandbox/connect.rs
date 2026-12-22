@@ -1,3 +1,5 @@
+use intentic_ic_client::{setup_plan, SetupInput, SetupPhase};
+
 use crate::checks;
 use crate::contract::{self, RunRequest};
 use crate::docker;
@@ -94,58 +96,24 @@ fn connect(
     let mut definition_seed = env("SANDBOX_DEFINITION_SEED").unwrap_or_default();
     let cf_token = env("CF_TOKEN").unwrap_or_default();
 
-    /* Same idea and the same phase vocabulary as the desktop app's own plan (desktop-app/src/setupPlan.ts). */
-    let mut plan = vec![ui::PlanStep {
-        phase: "preflight",
-        label: "Check this device",
-        weight: 10,
-    }];
-    if setup_code.is_some() {
-        plan.push(ui::PlanStep {
-            phase: "claiming-code",
-            label: "Redeem your setup code",
-            weight: 5,
-        });
+    let mut plan: Vec<ui::PlanStep> = setup_plan(SetupInput {
+        windows: cfg!(windows),
+        docker_ready: true,
+        syncing,
+        image_ready: false,
+    })
+    .into_iter()
+    .filter_map(|step| {
+        Some(ui::PlanStep {
+            phase: step.phase.id(),
+            label: own_step(step.phase)?,
+            weight: step.weight,
+        })
+    })
+    .collect();
+    if setup_code.is_none() {
+        plan.retain(|step| step.phase != SetupPhase::ClaimingCode.id());
     }
-    plan.push(ui::PlanStep {
-        phase: "pulling-image",
-        label: "Download the sandbox image",
-        weight: 240,
-    });
-    plan.extend([
-        ui::PlanStep {
-            phase: "starting-sandbox",
-            label: "Start your sandbox",
-            weight: 25,
-        },
-        ui::PlanStep {
-            phase: "waiting-health",
-            label: "Wait for it to come up",
-            weight: 40,
-        },
-    ]);
-    // The folder's sync starts as soon as the daemon answers here: it needs only this machine's Docker and the daemon's
-    // loopback, never the public address, so a large folder's first copy runs while that is checked (2026-10-21).
-    if syncing {
-        plan.push(ui::PlanStep {
-            phase: "desktop-sync",
-            label: "Set up folder sync",
-            weight: 46,
-        });
-    }
-    plan.extend([
-        ui::PlanStep {
-            phase: "verifying",
-            label: "Check it answers",
-            weight: 8,
-        },
-        ui::PlanStep {
-            phase: "connecting-machine",
-            label: "Connect this device",
-            // The machine agent's download, when it has none, falls in whichever of the two agent steps comes first.
-            weight: if syncing { 13 } else { 20 },
-        },
-    ]);
     let promise = format!(
         "{} One long download in the middle is most of it.",
         ui::plan_summary(plan.len(), plan.iter().map(|step| step.weight).sum())
@@ -178,7 +146,11 @@ fn connect(
             checks::check_cloudflare(&token)
         }));
     }
-    let findings = checks::run("preflight", "preflight — checking this machine…", list);
+    let findings = checks::run(
+        SetupPhase::Preflight,
+        "preflight — checking this machine…",
+        list,
+    );
     if let Some(summary) = checks::failure_summary(&findings) {
         reporter.findings_failed("preflight", checks::wire_failures(&findings));
         bail!("{summary}");
@@ -342,9 +314,22 @@ fn connect(
             .kept_image(env("SANDBOX_IMAGE").as_deref())
             .is_some()
     });
+    // A program drawing this run's bar planned on a whole download; what is here already takes no time.
+    if docker::image_exists(&sandbox_image) {
+        let held = setup_plan(SetupInput {
+            image_ready: true,
+            ..SetupInput::default()
+        });
+        for step in held
+            .iter()
+            .filter(|step| step.phase == SetupPhase::PullingImage)
+        {
+            ui::reweigh(step.phase.id(), step.weight);
+        }
+    }
     if keeps_image && docker::image_exists(&sandbox_image) {
         step(
-            "pulling-image",
+            SetupPhase::PullingImage,
             &format!("using the image this sandbox runs ({sandbox_image})."),
         );
     } else if keeps_image && is_registryless(&sandbox_image) {
@@ -376,7 +361,7 @@ fn connect(
         format!("https://{sandbox_hostname}")
     };
 
-    step("starting-sandbox", "starting sandbox…");
+    step(SetupPhase::StartingSandbox, "starting sandbox…");
     reporter.stage("starting-sandbox");
     // Created first because the container joins it.
     crate::sandbox::ensure_network(&slug)?;
@@ -665,7 +650,7 @@ fn connect(
     // serves its share from inside. One less container per sandbox, and the token never sits beside the box.
 
     step(
-        "waiting-health",
+        SetupPhase::WaitingHealth,
         "waiting for the sandbox daemon to come up…",
     );
     reporter.stage("waiting-health");
@@ -702,14 +687,14 @@ fn connect(
             &placement,
         );
         if !finished {
-            ui::warn(sync_unfinished(&placement));
+            ui::unfinished("folder-sync", sync_unfinished(&placement));
         }
         finished
     };
 
     /* POSTFLIGHT — a daemon answering INSIDE the container proves only half the chain. */
     step(
-        "verifying",
+        SetupPhase::Verifying,
         "verifying the sandbox is reachable end to end…",
     );
     reporter.stage("verifying");
@@ -1113,8 +1098,7 @@ fn ending(slug: &str, container: &str, public_url: &str) {
         ui::finished("Your sandbox is running.", address, instruction, &footnotes);
         return;
     }
-    // Piped: the historical prose, in the historical shape. Nothing parses it (desktop.ts reads only the
-    // `intentic: [phase]` markers and treats everything else as detail), but it IS what a saved install log
+    // Piped: the historical prose, in the historical shape. Nothing parses it, but it IS what a saved install log
     // has always looked like, and a log that reads differently for no reason is a log people re-learn.
     ui::plain("intentic sandbox started.");
     if public_url.is_empty() {
@@ -1156,7 +1140,7 @@ fn fetch_absent_image(image: &str, log: &Log) -> std::result::Result<(), docker:
     match crate::image_cache::load_if_cached(image, log) {
         crate::image_cache::Cached::Loaded => {
             step(
-                "pulling-image",
+                SetupPhase::PullingImage,
                 &format!("loaded the sandbox image downloaded ahead of time ({image})."),
             );
             Ok(())
@@ -1189,7 +1173,7 @@ fn fetch_image(image: &str, log: &Log) -> std::result::Result<(), docker::PullSt
     if is_registryless(image) {
         if docker::image_exists(image) {
             step(
-                "pulling-image",
+                SetupPhase::PullingImage,
                 &format!("using the existing local sandbox image {image}."),
             );
             return Ok(());
@@ -1197,10 +1181,29 @@ fn fetch_image(image: &str, log: &Log) -> std::result::Result<(), docker::PullSt
         return Err(util::Fail(format!("'{image}' is a local dev tag that isn't built — run 'pnpm build:sandbox' in the intentic repo (or its dev-sandbox wrapper), or unset SANDBOX_IMAGE to use the published image.")).into());
     }
     step(
-        "pulling-image",
+        SetupPhase::PullingImage,
         &format!("pulling sandbox image {image} (first run can take a minute)…"),
     );
     docker::pull(image, log).map(|_| ())
+}
+
+/// What a person reads for a step of the setup that is this binary's: none for the ones the script before it does.
+fn own_step(phase: SetupPhase) -> Option<&'static str> {
+    Some(match phase {
+        SetupPhase::Preflight => "Check this device",
+        SetupPhase::ClaimingCode => "Redeem your setup code",
+        SetupPhase::PullingImage => "Download the sandbox image",
+        SetupPhase::StartingSandbox => "Start your sandbox",
+        SetupPhase::WaitingHealth => "Wait for it to come up",
+        SetupPhase::DesktopSync => "Set up folder sync",
+        SetupPhase::Verifying => "Check it answers",
+        SetupPhase::ConnectingMachine => "Connect this device",
+        SetupPhase::FetchingIc
+        | SetupPhase::CheckingDocker
+        | SetupPhase::InstallingDocker
+        | SetupPhase::BuildingEnvironment
+        | SetupPhase::CreatingTunnel => return None,
+    })
 }
 
 /// What a desktop sync that did not finish leaves undone, said in the words of whoever set it up.
@@ -1225,7 +1228,7 @@ fn run_desktop_sync(
     placement: &project_dir::Placement,
 ) -> bool {
     step(
-        "desktop-sync",
+        SetupPhase::DesktopSync,
         "waiting for your sandbox to come online to set up desktop sync…",
     );
     if !wait_local_health(container) {
@@ -1270,7 +1273,7 @@ fn installer_env<'a>(
 /// no screen. Widening it is a switch on the device's own card.
 fn run_host_agent(container: &str, public_url: &str, pair_token: &str) -> bool {
     step(
-        "connecting-machine",
+        SetupPhase::ConnectingMachine,
         "connecting this device so you can manage its sandboxes from your browser…",
     );
     if !wait_local_health(container) {

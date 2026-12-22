@@ -48,8 +48,22 @@ const argumentAt = (args: readonly string[], value: CommandAction["content"]): s
     return value.rest === true ? args.slice(value.arg).join(" ") : args[value.arg];
 };
 
-const startsWith = (words: readonly string[], declared: readonly string[]): boolean =>
-    words[0] !== undefined && programOf(words[0]) === declared[0] && declared.every((word, index) => index === 0 || words[index] === word);
+// Where the arguments of a declared command start in an invocation, or undefined when it is not one. Flags may stand
+// between the program and the words that name what it does, each with a value or without (`gw --account work mail send`).
+const argumentsAt = (words: readonly string[], [program, ...named]: readonly string[]): number | undefined => {
+    if (words[0] === undefined || programOf(words[0]) !== program) {
+        return undefined;
+    }
+    const flag = (at: number): boolean => words[at]?.startsWith("-") === true;
+    let at = 1;
+    while (!named.every((word, index) => words[at + index] === word)) {
+        if (!flag(at) && !(at > 1 && flag(at - 1) && at < words.length)) {
+            return undefined;
+        }
+        at += 1;
+    }
+    return at + named.length;
+};
 
 /**
  * The declared command an invocation in `command` starts with, read with the shell's own quoting (each `;`, `&&` and `|`
@@ -64,11 +78,11 @@ export const classifyCommand = (commands: readonly DeclaredCommand[], command: s
         return undefined;
     }
     for (const words of commandWords(command)) {
-        const match = declared.find((entry) => startsWith(words, entry.command));
+        const match = declared.find((entry) => argumentsAt(words, entry.command) !== undefined);
         if (match === undefined) {
             continue;
         }
-        const args = words.slice(match.command.length);
+        const args = words.slice(argumentsAt(words, match.command));
         return {
             provider: match.provider,
             type: match.action,

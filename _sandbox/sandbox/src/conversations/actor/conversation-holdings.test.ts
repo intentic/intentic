@@ -2,7 +2,7 @@ import { memoryFleet } from "../registry/agents-registry.testing.js";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { BeginTurn } from "./conversation-decide.js";
 import { beginTurn } from "./conversation-actors.testing.js";
-import { awaitBegin, carryingOn, expectTurn, type Holding, turnComing } from "./conversation-holdings.js";
+import { carryingOn, claimRun, expectTurn, freeRun, type Holding, type LiveRun, turnBegun, turnComing, turnRunOf } from "./conversation-holdings.js";
 
 // What a conversation holds beside its state, through the registry every door files into: each item is found by its
 // id alone, sits with its holder, and leaves with the holder's dispose, or with the dispose of the conversation it is
@@ -176,22 +176,82 @@ describe("a turn on its way", () => {
         expect(status()).toBe("error");
     });
 
-    it("holds a claimed run's conversation until the run begins, or until it ends without one", async () => {
+});
+
+describe("a claimed run", () => {
+    // Only what the claim and the fleet's reads ask of one.
+    const run = (id: string): LiveRun => ({ id, expired: () => false }) as unknown as LiveRun;
+
+    it("reads resuming until its turn begins, and its ending again if it ends without one", async () => {
         const { fleet, status } = await atRest();
-        let finish: () => void = () => undefined;
-        const finished = new Promise<void>((resolve) => {
-            finish = resolve;
-        });
-        awaitBegin(fleet.conversations, "c1", { waitUntilFinished: () => finished });
+        const first = run("run-1");
+        expect(claimRun(fleet.conversations, "c1", first)).toBe("claimed");
         expect(status()).toBe("resuming");
-        finish();
-        await finished;
-        await Promise.resolve();
+        freeRun(fleet.conversations, "c1", first);
         expect(status()).toBe("error");
 
-        // A conversation already running is in flight on its own word.
+        expect(claimRun(fleet.conversations, "c1", run("run-2"))).toBe("claimed");
         await beginTurn(fleet.conversations, turn(), 3_000);
-        awaitBegin(fleet.conversations, "c1", { waitUntilFinished: () => new Promise(() => undefined) });
-        expect(turnComing(fleet.conversations, "c1")).toBe(false);
+        expect(status()).toBe("running");
+    });
+
+    it("holds the conversation until it has unwound, after its turn has settled: the next is refused and takes nothing", async () => {
+        const { fleet, status } = await atRest();
+        const first = run("run-1");
+        claimRun(fleet.conversations, "c1", first);
+        await beginTurn(fleet.conversations, turn(), 3_000);
+        await fleet.conversations.send("c1", { kind: "settle" }, 3_100).settled;
+
+        expect(status()).toBe("idle");
+        expect(fleet.conversations.turnInFlight("c1")).toBe(true);
+        expect(claimRun(fleet.conversations, "c1", run("run-2"))).toBe("busy");
+        expect(turnRunOf(fleet.conversations, "c1")).toBe(first);
+
+        freeRun(fleet.conversations, "c1", first);
+        expect(claimRun(fleet.conversations, "c1", run("run-2"))).toBe("claimed");
+    });
+
+    it("lends its turn's stop and steering until it has unwound, and no further", async () => {
+        const { fleet } = await atRest();
+        const first = run("run-1");
+        claimRun(fleet.conversations, "c1", first);
+        await beginTurn(fleet.conversations, turn(), 3_000);
+        fleet.conversations.registerTurn("c1", { abort: () => undefined });
+        await fleet.conversations.send("c1", { kind: "settle" }, 3_100).settled;
+        expect(fleet.conversations.abort("c1")).toBe(true);
+        freeRun(fleet.conversations, "c1", first);
+        expect(fleet.conversations.abort("c1")).toBe(false);
+    });
+
+    it("is waited for until its turn begins, or until it ends without one", async () => {
+        const { fleet } = await atRest();
+        const unwound = Promise.withResolvers<void>();
+        const first = { ...run("run-1"), waitUntilFinished: () => unwound.promise };
+        const heard: string[] = [];
+        await turnBegun(fleet.conversations, "c1");
+        claimRun(fleet.conversations, "c1", first);
+        const begun = turnBegun(fleet.conversations, "c1").then(() => heard.push("begun"));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(heard).toEqual([]);
+        await beginTurn(fleet.conversations, turn(), 3_000);
+        await begun;
+        expect(heard).toEqual(["begun"]);
+
+        await fleet.conversations.send("c1", { kind: "settle" }, 3_100).settled;
+        freeRun(fleet.conversations, "c1", first);
+        claimRun(fleet.conversations, "c1", first);
+        const ended = turnBegun(fleet.conversations, "c1");
+        await fleet.conversations.dispose(["c1"]);
+        unwound.resolve();
+        await ended;
+    });
+
+    it("whose conversation was disposed under it brings no actor back as it ends", async () => {
+        const { fleet } = await atRest();
+        const first = run("run-1");
+        claimRun(fleet.conversations, "c1", first);
+        await fleet.conversations.dispose(["c1"]);
+        freeRun(fleet.conversations, "c1", first);
+        expect(fleet.conversations.state("c1")).toBeUndefined();
     });
 });

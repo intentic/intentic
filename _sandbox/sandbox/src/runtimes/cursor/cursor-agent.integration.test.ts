@@ -13,6 +13,9 @@ import type { CursorGateTurn, CursorHookService } from "./cursor-hooks.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { SteeringQueue } from "../../agent/checkpoints/agent-steering.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
+import { uiServer } from "../../agent/pages/ui-server.js";
+import { sdkServerDoor } from "../daemon-tools/sdk-door.js";
+import { createTurnRelay } from "../daemon-tools/turn-relay.js";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,6 +71,14 @@ const request = (): AgentRequest<CursorCredential> => ({
     hooks: { cards },
     signal: new AbortController().signal,
 });
+
+// The request of a turn planned with the daemon's question server, as daemon-servers.ts hands it to this loop.
+const asking = (): AgentRequest<CursorCredential> => {
+    const relay = createTurnRelay();
+    const { spec, signal, ...rest } = request();
+    const server = sdkServerDoor(uiServer({ pages: undefined, ask: { cards, conversationId: spec.conversationId, signal, cwd: spec.cwd, push: relay.push } }));
+    return { ...rest, spec, signal, tools: { inProcess: [{ name: `ui`, server }] }, hooks: { cards, relay } };
+};
 
 const collect = async (events: AsyncGenerator<AgentEvent>): Promise<AgentEvent[]> => {
     const seen: AgentEvent[] = [];
@@ -408,7 +419,7 @@ test("a question raised inside a tool is streamed while that tool is still waiti
         () => {
             // Cursor invokes a custom tool inside its own loop and deltas nothing until the handler returns.
             const created = create.mock.lastCall?.[0] as AgentOptions;
-            const ask = created.local?.customTools?.[`ask`] as SDKCustomTool;
+            const ask = created.local?.customTools?.[`mcp__ui__ask`] as SDKCustomTool;
             asked = Promise.resolve(ask.execute({ questions: [QUESTION] }, {}));
         },
         () => ran,
@@ -416,7 +427,7 @@ test("a question raised inside a tool is streamed while that tool is still waiti
 
     const seen: AgentEvent[] = [];
     const turn = (async () => {
-        for await (const event of createCursorAgent(deps())(request())) {
+        for await (const event of createCursorAgent(deps())(asking())) {
             seen.push(event);
         }
     })();
@@ -426,7 +437,7 @@ test("a question raised inside a tool is streamed while that tool is still waiti
     expect(card?.questions).toEqual([QUESTION]);
 
     expect(cards.resolve({ kind: `question`, requestId: card?.requestId ?? ``, answers: { [QUESTION.question]: [`Postgres`] } })).toBe(`settled`);
-    expect(await asked).toBe(`The user answered:\n- Store: Postgres`);
+    expect(await asked).toEqual({ content: [{ type: `text`, text: `The user answered:\n- Store: Postgres` }] });
 
     settleRun({ status: `success` });
     await turn;
@@ -766,7 +777,7 @@ test("an isolated turn the container could not anchor runs its agent in this pro
 test("a custom tool the SDK calls in the runtime runs in the daemon, and its answer goes back to the runtime", async () => {
     const fake = fakeRuntime((call, emit) => {
         if (call.method === `send`) {
-            emit({ kind: `tool`, call: 0, name: `ask`, args: { questions: [QUESTION] }, toolCallId: `t1` });
+            emit({ kind: `tool`, call: 0, name: `mcp__ui__ask`, args: { questions: [QUESTION] }, toolCallId: `t1` });
             return { steerable: false };
         }
         // The run holds until the tool has been answered, as Cursor's loop does.
@@ -775,7 +786,7 @@ test("a custom tool the SDK calls in the runtime runs in the daemon, and its ans
 
     const seen: AgentEvent[] = [];
     const turn = (async () => {
-        for await (const event of createCursorAgent({ ...deps(), runtime: fake.runtime })(anchored())) {
+        for await (const event of createCursorAgent({ ...deps(), runtime: fake.runtime })(anchored(asking()))) {
             seen.push(event);
         }
     })();
@@ -786,9 +797,9 @@ test("a custom tool the SDK calls in the runtime runs in the daemon, and its ans
 
     // The open call named the tool without its handler, which stayed here.
     const open = fake.calls.find((call): call is Extract<HostCall, { method: `open` }> => call.method === `open`);
-    expect(open?.tools.map((tool) => tool.name)).toContain(`ask`);
+    expect(open?.tools.map((tool) => tool.name)).toContain(`mcp__ui__ask`);
     expect(open?.tools.every((tool) => !(`execute` in tool))).toBe(true);
-    expect(fake.replies).toEqual([{ kind: `tool-reply`, call: 0, ok: true, value: `The user answered:\n- Store: SQLite` }]);
+    expect(fake.replies).toEqual([{ kind: `tool-reply`, call: 0, ok: true, value: { content: [{ type: `text`, text: `The user answered:\n- Store: SQLite` }] } }]);
     expect(seen.at(-1)).toEqual({ kind: `done` });
 });
 

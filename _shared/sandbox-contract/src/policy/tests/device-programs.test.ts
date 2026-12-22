@@ -1,6 +1,7 @@
-import { commandLineOf, DEVICE_PROGRAM_TOOLS, ProgramArgumentsSchema, programInCall } from "../device-programs.js";
+import { commandLineOf, ProgramArgumentsSchema } from "../device-programs.js";
+import { programInCall } from "../devices/device-tools.js";
 
-// As the bridge hands it over: the arguments of a tools/call, parsed by the table's own schema.
+// As the bridge hands it over: the arguments of a tools/call, parsed by the schema the readers take.
 const read = (tool: string, args: Record<string, unknown>) => programInCall(tool, ProgramArgumentsSchema.parse(args));
 
 describe("the shell tools", () => {
@@ -102,21 +103,8 @@ describe("text put where a terminal could run it", () => {
     });
 });
 
-describe("the table", () => {
-    test("names exactly the tools that carry a program", () => {
-        expect(DEVICE_PROGRAM_TOOLS.map((carrier) => carrier.tool)).toEqual([
-            "run_command",
-            "android_shell",
-            "app_start",
-            "open",
-            "device",
-            "android_act",
-            "clipboard",
-            "ui_act",
-        ]);
-    });
-
-    test("reads no other tool, whatever its arguments", () => {
+describe("a tool that carries no program", () => {
+    test("is read as none, whatever its arguments", () => {
         for (const tool of ["read_file", "write_file", "browser_open", "swap_sandbox", "constructor", "__proto__", "describe"]) {
             expect(read(tool, { command: "rm -rf ~", program: "rm", target: "x y", action: "type", text: "rm -rf ~" }), tool).toBeUndefined();
         }

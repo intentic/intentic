@@ -1,4 +1,3 @@
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import { type Capability, deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
@@ -117,7 +116,7 @@ test("a turn that may not hand work on may not operate another sandbox either, a
 // with the conversation nobody spawned all the same, whichever door the child tries.
 test("a spawned child is refused the card's delegate though its turn armed a supervisor, and is told why", async () => {
     const { conversations } = memoryFleet();
-    conversations.holdings(CHILDREN).hold("conv-lead", "sub-kid", childRecordOf({ conversationId: "conv-lead", cwd: WORKSPACE_ROOT }, { prompt: "Port it", provider: "claude", model: "claude-sonnet-4-6" }, 1), "sub-kid");
+    conversations.holdings(CHILDREN).hold("conv-lead", "sub-kid", childRecordOf({ prompt: "Port it", provider: "claude", model: "claude-sonnet-4-6" }, 1), "sub-kid");
     const asked: DelegateAsk[] = [];
     armSupervisor(
         conversations,

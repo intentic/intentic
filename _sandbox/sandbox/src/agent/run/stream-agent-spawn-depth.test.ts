@@ -1,4 +1,3 @@
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { CHILDREN } from "../subagents/child-records.js";
 import { childRecordOf } from "../subagents/child-spec.js";
@@ -14,7 +13,7 @@ const SPEC = { prompt: "Port the renderer", provider: "claude", model: "claude-o
 const fleetWith = (depths: Readonly<Record<string, number>>) => {
     const { conversations } = memoryFleet();
     for (const [id, depth] of Object.entries(depths)) {
-        conversations.holdings(CHILDREN).hold(LEAD, id, childRecordOf({ conversationId: LEAD, cwd: WORKSPACE_ROOT }, SPEC, depth), id);
+        conversations.holdings(CHILDREN).hold(LEAD, id, childRecordOf(SPEC, depth), id);
     }
     return conversations;
 };
@@ -32,8 +31,7 @@ test("a turn may spawn while a spawn of its own would still be within the delega
     expect(maySpawn(conversations, { conversationId: "sub-1" }, 1)).toBe(false);
 });
 
-test("a turn with no conversation, or one an outside wake started, spawns nothing", () => {
+test("a turn an outside wake started spawns nothing", () => {
     const conversations = fleetWith({});
-    expect(maySpawn(conversations, { conversationId: undefined }, 3)).toBe(false);
     expect(maySpawn(conversations, { conversationId: LEAD, outsideWake: "webchat" }, 3)).toBe(false);
 });

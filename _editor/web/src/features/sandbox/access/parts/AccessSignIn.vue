@@ -4,7 +4,7 @@ import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useAuth } from "../../../../client/auth/useAuth";
-import { sandboxRaw } from "../../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { useSandboxSession } from "../../../../client/session/sandboxSession";
 import { useOperation } from "../../../../workbench/operations/operations";
@@ -52,7 +52,7 @@ const revokeSessions = async (): Promise<void> => {
         // The line under the button says it, where the press was.
         quiet: true,
         task: async () => {
-            await sandboxRaw(`POST /system/sessions/revoke`);
+            await sandboxRpc.signIn.revokeSessions();
         },
     });
     if (outcome?.state === `done`) {

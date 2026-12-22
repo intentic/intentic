@@ -51,23 +51,14 @@ flowchart LR
   payments, passkeys and a withdrawal (`features/wallet/`). A passkey works only on the host it was made on (its
   WebAuthn rpId), which is why each one is listed with that host.
 - **Which sandbox a piece of the editor speaks of.** A window has one active sandbox (`app/storage/activeSandbox.ts`), and
-  every door written before the scope reads it by default: `sandboxRpc` aims there, `rpcKey` keys there, `supportsRoute`
-  answers for its daemon. `client/sandbox/scope/useSandboxScope.ts` names a sandbox once and hands out the same doors aimed
-  at it (`SandboxScope`: `id`, `at()`, `rpc`, `query`, `key`, `supportsRoute`, `summary`, `reachable`). `useSandboxScope()`
-  answers the nearest `<InSandbox :sandbox-id>`'s (`components/InSandbox.vue`), else `activeSandboxScope`;
-  `sandboxScopeOf(id)` is one cached scope per id for module code. A scope of the active id aims nowhere (`at()` is
-  undefined) and keys as `rpcKey` does, so one read stays one entry and one call, and `sandboxRpc` treats a call aimed at
-  the active id as unaimed. Each daemon's hello is held per sandbox (`setDaemonRoutesFor`, `supportsRouteAt`), the
-  exports of `useDaemonRoutes.ts` still speaking of the active one. State kept per id lives in `scope/perSandbox.ts`,
-  dropped when a workspace is replaced, a sandbox leaves the account, or the account leaves the browser. The
-  `sandbox-scope` check ratchets what still reads the active sandbox unnamed above the client (`activeSandboxId`, a
-  `sandboxRpc` call or `rpcQuery` with no `at`; `baselines/sandbox-scope.json`, which may only shrink). To move a
-  composable: take `const scope = useSandboxScope()` and move its reads and its writes together (`scope.query` and
-  `scope.at` into `useSandboxQuery`, `scope.rpc` for calls, `scope.key` for invalidation), since a read moved without the
-  write that invalidates it keeps the active sandbox's entry fresh and the other stale; then run
-  `node _tools/checks/sandbox-scope.mjs --tighten <file>`. A read that names no sandbox inside another sandbox's scope is
-  never moved there by itself: a development build warns. `models/home/useAttentionMine.ts` and
-  `features/home/HomeTileBadge.vue` are the first migrated pair.
+  the plain doors speak of it: `sandboxRpc` aims there, `rpcKey` keys there, `supportsRoute` answers for its daemon.
+  Anything about another sandbox names its id: in the call (`context: { at }` on `sandboxRpc`, `at` on `rpcQuery`), or
+  through `sandboxScopeOf(id)` (`client/sandbox/scope/sandboxScopeOf.ts`), which hands out those doors aimed at it (`at()`,
+  `rpc`, `query`, `key`, `supportsRoute`, `reachable`), one cached set per id. For the active id they aim nowhere (`at()`
+  is undefined) and key as `rpcKey` does, so one read stays one entry and one call, and `sandboxRpc` treats a call aimed at
+  the active id as unaimed. Each daemon's hello is held per sandbox (`setDaemonRoutesFor`, `supportsRouteAt`), the other
+  exports of `useDaemonRoutes.ts` speaking of the active one. State kept per id lives in `scope/perSandbox.ts`, dropped
+  when a workspace is replaced, a sandbox leaves the account, or the account leaves the browser.
 - **Addresses an element loads.** A few sandbox URLs are not fetched by the editor but handed to the browser: a media
   file's `src`, a served page's frame, a running app's preview, a download link. Each passes through one seam last,
   `client/endpoint/elementAddress.ts`, where a host whose sandbox is reached through a channel elements cannot use names a
@@ -366,8 +357,8 @@ flowchart LR
   window on it, which a maintainer can take over) use WebSockets opened with a short-lived ticket (`wsTicket.ts`); a terminal's and a window's media socket are spoken on a stream of the edge's WebTransport session where the sandbox
   row says the edge serves one (`client/transport/`). Each of them, and a connected account's browser window, rides one
   live socket (`client/session/liveSocket.ts`): minted, pinged, closed when silent, and redialled on one
-  ladder that starts over when the sandbox answers again. Where castd serves a window, its socket names castd's media
-  socket instead (`media`), and the picture, sound, pointer, keys and clipboard move there, held by a decode worker off
+  ladder that starts over when the sandbox answers again. A window's socket names castd's media
+  socket (`media`), and the picture, sound, pointer, keys and clipboard are there, held by a decode worker off
   the main thread (`models/browsers/media/`): H.264 stripes drawn 1:1 in device pixels on an OffscreenCanvas and acked
   for castd's bitrate control, Opus played through an AudioWorklet jitter buffer. The socket asks for an exact picture
   (`lossless=1&packed=1`): the worker draws each of castd's frames only inside the rectangles it names, and draws
@@ -375,7 +366,10 @@ flowchart LR
   on the loopback shortcut, PNG tiles across a network (`worker/packedTiles.ts`), each answered so castd learns what the
   link has room for. On the loopback shortcut the jitter buffer's floor drops from 40 to 20 ms. The box castd is asked
   for carries the display's refresh rate, which a castd started with `--local-fps` runs a loopback viewer's screen at. A
-  media socket that never says hello sends the window back to its own socket's picture. Where castd's hello offers one
+  media socket that never says hello, or a stream this browser cannot decode, has the window's socket dialled again
+  without `media=1`, and the daemon answers with why there is no picture. A daemon older than 1.468 may send pictures on
+  the window's own socket, as the demo's recorded windows do: `models/browsers/videoSink.ts` is the one decoder of
+  those. Where castd's hello offers one
   and the socket is not on the loopback shortcut, a peer connection straight to castd (`mediaRtc.ts`, WebRTC
   DataChannels signalled on the media socket) carries the stream and the person's input beside the socket, which stays
   as control and fallback; the worker believes pictures only from the carrier castd said its latest hello on. The
@@ -429,7 +423,19 @@ flowchart LR
   which it was (`ran`, `joined` or `refused`); `startOperation()` keeps its old answer, undefined when refused. An
   outcome read where it ended goes when that view closes, as it always did. One that ended while no view in any window
   watched raises a receipt with a way back, which waits its turn behind a receipt already showing, and the outcome waits
-  in its view until it has been seen. A view inside a hub also marks that hub's row while the work runs. Every window
+  in its view until it has been seen. A view inside a hub also marks that hub's row while the work runs. A run may say
+  two more things of itself (`operationFacts.ts`): the `machines` it works on, which turns their cards, their sandboxes'
+  lines and the Connections tile (`models/sandbox/devices/work/deviceWork.ts`), and that it `endsInRestart`, which is how
+  the sandbox's tile, the notification lane and the gate explain the silence (`models/sandbox/live/sandboxRestart.ts`).
+  Both are read off the ledger, so a press is filed once, and work this window only watches is a held run
+  (`holdOperation()`). A restart is also mirrored to localStorage (`operationRestarts.ts`), since the page can reload
+  while the sandbox serving it is down.
+  Whether a sandbox that went away came back on the new thing is asked by one follower inside the run
+  (`followReturn()` in `followReturn.ts`): given how to read what answers now (`landed`) and how long each phase may
+  last, it follows a rebuild or update of this container, a move to another computer, a hosted build and a rebuild from
+  a checkout. What it needs to go on from after a reload travels with the run's restart (`follow`). (2026-12-21) Before,
+  the hub row, the machines and the restarts had ledgers of their own beside this one, and each of those four a
+  follower of its own. Every window
   has a ledger, and each tells the others what its own runs do (`operationWindows.ts`), so a reply sent from a
   popped-out panel is running in the main window too, and its button is held there. A run has one writer, the window
   that runs it. When that window closes, its running runs pass to a main window, which follows the ones it can find
@@ -467,9 +473,8 @@ flowchart LR
   hides, failures kept per sandbox), and an editor that writes a whole record back moves its draft onto the stored
   record as it changes (`workbench/autosave/rebase.ts`), so a field someone else changed meanwhile is not written back.
   The `view-lifetime` check holds this in components and composables (features, shell, the kit, the extensions): a
-  server write or an `emit` after an `await`, a write a `watch` fires and a write on unmount are findings, what stood
-  when it landed is ratcheted in `baselines/view-lifetime.json` (which may only shrink: `node
-  _tools/checks/view-lifetime.mjs --tighten <file>` once a file is fixed), and a site that must stay says why with
+  server write or an `emit` after an `await`, a write a `watch` fires and a write on unmount are findings, a change is
+  charged with those its base commit did not hold, and a site that must stay says why with
   `// allow(view-lifetime): <reason>`.
 - **A sandbox waking is one change on screen.** Opened on a sandbox that is asleep, a page draws what it knows at once
   from the mirrored cache (the pane's frame says how old it is), holds the place of what it does not with that

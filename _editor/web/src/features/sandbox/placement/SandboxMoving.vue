@@ -8,11 +8,11 @@ import ProgressMeter from "../../../components/progress/ProgressMeter.vue";
 import type { Progress } from "../../../components/progress/progress";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { machineMark } from "../../../models/sandbox/devices/deviceRows";
-import { type Handover, type HandoverEnd, handoverPatienceMs, handoverStages } from "../../../models/sandbox/devices/placement/handover";
+import { type Handover, type HandoverEnd, handoverPatience, handoverStages } from "../../../models/sandbox/devices/placement/handover";
 import { useMachineRows } from "./useMoveTo";
 
 // THE WINDOW WHILE ITS OWN SANDBOX MOVES (2026-12-10): drawn by the gate in place of the page from the daemon's `handover`
-// until the sandbox answers again and where it runs is read (handoverWatch.ts). Calm on purpose: nothing is broken and
+// until the sandbox answers again and where it runs is read (moveReturn.ts). Calm on purpose: nothing is broken and
 // nothing waits on the reader, so it carries no alarm and no button, only the two computers with the sandbox between
 // them, the stretches of the move (what the page last heard as done, what it waits through now), and the clock against
 // the plan's estimate. The lost-connection card and the stale-page frame stand down while it shows.
@@ -38,9 +38,9 @@ const stages = computed(() => handoverStages(handover));
 const now = useNow();
 // The wait is the silence: from the moment it stopped answering, against the plan's estimate of the gap.
 const wait = computed<Progress>(() => ({
-    elapsedMs: Math.max(0, now.value - (handover.quietAt ?? handover.startedAt)),
+    elapsedMs: Math.max(0, now.value - (handover.quietAt ?? handover.at.startedAt)),
     expectedMs: handover.expectedMs,
-    giveUpMs: handoverPatienceMs(handover),
+    giveUpMs: handoverPatience(handover).away,
 }));
 const route = computed(() => t(`sandbox.placement.handover.route`, { from: handover.from.name, to: handover.to.name }));
 </script>
@@ -81,7 +81,7 @@ const route = computed(() => t(`sandbox.placement.handover.route`, { from: hando
                 </li>
             </ol>
 
-            <ProgressMeter v-if="handover.phase !== `checking`" :progress="wait" compact class="max-w-xs" />
+            <ProgressMeter v-if="handover.at.phase !== `back`" :progress="wait" compact class="max-w-xs" />
         </div>
     </section>
 </template>

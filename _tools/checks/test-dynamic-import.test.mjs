@@ -3,10 +3,10 @@
 // helper, nor one quoted in a string.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findSites } from "./lib/doors.mjs";
-import { testRule } from "./lib/test-rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
+import { rules } from "./lib/test-rules.mjs";
 
-const rule = testRule(`test-dynamic-import`);
+const rule = rules.find((each) => each.id === `test-dynamic-import`);
 const lines = (text) => findSites(rule, `src/a.test.ts`, text).sites.map(({ line }) => line);
 
 test("an await import() inside a test's or a hook's callback is a site, however the call is chained", () => {

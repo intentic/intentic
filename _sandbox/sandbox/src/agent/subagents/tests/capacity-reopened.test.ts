@@ -112,7 +112,7 @@ test("says nothing of a failed child a later spawn retried by name, though its t
     parentWith("sub-old", "sub-other");
     const spec = { prompt: "task", provider: "claude", model: "sonnet" } as const;
     // SAFETY: the chain reads only the parent, the spec and when it started.
-    const kid = (fields: Partial<ChildRecord>): ChildRecord => ({ parent: "parent-1", spec, startedAt: 0, ...fields }) as ChildRecord;
+    const kid = (fields: Partial<ChildRecord>): ChildRecord => ({ spec, startedAt: 0, ...fields }) as ChildRecord;
     actors.holdings(CHILDREN).hold("parent-1", "sub-old", kid({}), "sub-old");
     settleChild(actors, "sub-old", { status: "failed", report: "", error: "limit", capacity: true });
     settleChild(actors, "sub-other", { status: "failed", report: "", error: "limit", capacity: true });

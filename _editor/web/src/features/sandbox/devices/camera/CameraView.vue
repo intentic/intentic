@@ -10,14 +10,13 @@ import { noticeOf, useNow } from "@intentic/ui/async";
 import { formatElapsed, formatTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
-import { useCameraApi } from "../../../../models/sandbox/camera/cameraApi";
+import { cameraApi } from "../../../../models/sandbox/camera/cameraApi";
 import { type PreviewView, useCameraPreview } from "../../../../models/sandbox/camera/cameraPreview";
 import CameraControls from "./CameraControls.vue";
 
 const { camera } = defineProps<{ camera: Camera }>();
 
 const t = useT();
-const api = useCameraApi();
 const preview = useCameraPreview(
     () => camera.ref,
     () => camera.label,
@@ -56,7 +55,7 @@ const snapshot = async (): Promise<void> => {
     snapping.value = true;
     failure.value = undefined;
     try {
-        const blob = await api.snapshot(camera.ref);
+        const blob = await cameraApi.snapshot(camera.ref);
         letStillGo();
         const at = Date.now();
         const stamp = new Date(at).toISOString().replaceAll(`:`, `-`).replace(/\.\d+Z$/u, `Z`);

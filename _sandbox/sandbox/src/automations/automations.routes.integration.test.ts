@@ -13,6 +13,7 @@ import type { Services } from "../composition.js";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import type { OrpcContext } from "../app-env.js";
 import { testConfig } from "../env.config.testing.js";
+import { memorySettingsStore } from "../harness/route-stores.testing.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { createAutomationsRoutes } from "./automations.routes.js";
 import { moveOwnListsOntoRungs } from "./automation-save.js";
@@ -36,17 +37,6 @@ const automation = (id: string, trigger: Automation["trigger"]): Automation => (
     prompt: `wake:${id}`,
     enabled: true,
 });
-
-// Settings that keep what is written: a save places its automation's job there (`roleSetups`).
-const heldSettings = (initial: Record<string, unknown> = {}): Services["sandboxSettings"] => {
-    let held = SandboxSettingsSchema.parse(initial);
-    return unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-        get: async () => held,
-        set: async (next) => {
-            held = next;
-        },
-    });
-};
 
 // A schedule's promise is a wall clock, not an epoch: the epoch moves with the date, "20:43 in Warsaw" does not.
 const wallClockIn = (tz: string, at: number): string =>
@@ -78,7 +68,8 @@ const catalogServices = (root: string, overrides: Partial<Services> = {}): Servi
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async (): Promise<Capability[]> => [] }),
         // Read by the cron half of upsert: "has a next run" is only answerable against a clock, so the route resolves
         // the zone the schedule would fire in before judging it.
-        sandboxSettings: heldSettings(),
+        // Kept, since a save places its automation's job there (`roleSetups`).
+        sandboxSettings: memorySettingsStore(),
         guardrails: guardrailsAt(),
         config: { ...testConfig, extensionsDir: join(root, "extensions") },
         // Reached only once a write gets PAST the refusals: a stored automation has its door reconciled, and the
@@ -220,9 +211,7 @@ test("an automation with no zone of its own follows the sandbox's setting", asyn
     const root = mkdtempSync(join(tmpdir(), "routes-"));
     // An override rather than a spread: spreading the unstubbed fake drops every service it would have answered for.
     const services = catalogServices(root, {
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-            get: async () => SandboxSettingsSchema.parse({ timezone: "Asia/Tokyo" }),
-        }),
+        sandboxSettings: memorySettingsStore({ timezone: "Asia/Tokyo" }),
     });
     const routes = createAutomationsRoutes(services);
     await call(routes.upsert, automation("morning", { kind: "schedule", cron: "15 9 * * *" }), { context });
@@ -392,7 +381,7 @@ describe("where a new agent runs", () => {
     });
 
     test("stays on none for one the Jobs page took off every rung, until a save names one", async () => {
-        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), { sandboxSettings: heldSettings({ roleSetups: { "commit-message": "low" } }) });
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), { sandboxSettings: memorySettingsStore({ roleSetups: { "commit-message": "low" } }) });
         const routes = createAutomationsRoutes(services);
         await services.automations.upsert(nightly);
         await call(routes.upsert, { ...nightly, prompt: "sweep twice" }, { context });
@@ -405,7 +394,7 @@ describe("where a new agent runs", () => {
         const opus = { provider: "claude" as const, model: "claude-opus-5-5", effort: "high" };
         const devin = { provider: "devin" as const, model: "swe-2-flash-medium" };
         const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), {
-            sandboxSettings: heldSettings({ modelSetups: [{ id: "high", pins: [opus] }], roleSetups: { "commit-message": "low" } }),
+            sandboxSettings: memorySettingsStore({ modelSetups: [{ id: "high", pins: [opus] }], roleSetups: { "commit-message": "low" } }),
         });
         const routes = createAutomationsRoutes(services);
         await call(routes.upsert, { ...nightly, models: [opus] }, { context });
@@ -422,7 +411,7 @@ describe("where a new agent runs", () => {
         const opus = { provider: "claude" as const, model: "claude-opus-5-5", effort: "high" };
         const devin = { provider: "devin" as const, model: "swe-2-flash-medium" };
         const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), {
-            sandboxSettings: heldSettings({ modelSetups: [{ id: "high", pins: [opus] }] }),
+            sandboxSettings: memorySettingsStore({ modelSetups: [{ id: "high", pins: [opus] }] }),
             logger: unstubbed<Services["logger"]>("logger", { warn: () => {}, info: () => {} }),
         });
         await services.automations.upsert({ ...nightly, models: [opus] });
@@ -448,7 +437,7 @@ describe("where a new agent runs", () => {
         const devin = { provider: "devin" as const, model: "swe-2-flash-medium" };
         const full = Array.from({ length: 20 }, (_, index) => ({ id: `setup-${String(index + 1)}`, pins: [{ ...opus, effort: `e${String(index)}` }] }));
         const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), {
-            sandboxSettings: heldSettings({ modelSetups: full, roleSetups: {} }),
+            sandboxSettings: memorySettingsStore({ modelSetups: full, roleSetups: {} }),
             logger: unstubbed<Services["logger"]>("logger", { warn: () => {}, info: () => {} }),
         });
         await services.automations.upsert({ ...nightly, models: [devin], account: "devin-2" });
@@ -468,7 +457,7 @@ describe("where a new agent runs", () => {
     });
 
     test("is forgotten with the automation", async () => {
-        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), { sandboxSettings: heldSettings({ roleSetups: {} }) });
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), { sandboxSettings: memorySettingsStore({ roleSetups: {} }) });
         const routes = createAutomationsRoutes(services);
         await call(routes.upsert, { ...nightly, setup: "high" }, { context });
         expect((await services.sandboxSettings.get()).roleSetups).toEqual({ "automation-nightly": "high" });

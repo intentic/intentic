@@ -2,10 +2,10 @@
 // a re-export of it, and never an import and call of it, a lookalike name, or a re-export of something else.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findSites } from "./lib/doors.mjs";
-import { testRule, UNSTUBBED_HOME } from "./lib/test-rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
+import { rules, UNSTUBBED_HOME } from "./lib/test-rules.mjs";
 
-const rule = testRule(`unstubbed-home`);
+const rule = rules.find((each) => each.id === `unstubbed-home`);
 const lines = (path, text) => findSites(rule, path, text).sites.map(({ line }) => line);
 
 test("a definition outside the home is a site, as a const, a let or a function", () => {

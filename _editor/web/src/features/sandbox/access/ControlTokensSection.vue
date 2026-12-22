@@ -11,7 +11,7 @@ import { computed, ref } from "vue";
 import ServicePicker from "./profiles/ServicePicker.vue";
 import { useServices } from "./profiles/useServices";
 import { useMintedTokens } from "../../../workbench/operations/useMintedTokens";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useT } from "@intentic/ui/i18n";
@@ -40,7 +40,7 @@ interface MintRequest {
 const { daemonUrl, active } = useSandbox();
 // Unfiltered by scope: hiding tokens minted elsewhere would let a leaked one stay live unnoticed.
 const { tokens, minted, minting, notice, mint, forgetMinted, revoke } = useMintedTokens({
-    list: async () => (await sandboxRaw(`GET /system/control/tokens`)).tokens,
+    list: async () => (await sandboxRpc.controlTokens.list()).tokens,
     mint: async ({ label, scope, expiresAt, runAs }: MintRequest) => {
         const named = label.trim();
         const input: ControlTokenMint = { scope, ...(runAs === undefined ? {} : { runAs }) };
@@ -50,11 +50,11 @@ const { tokens, minted, minting, notice, mint, forgetMinted, revoke } = useMinte
         if (expiresAt !== undefined) {
             input.expiresAt = expiresAt;
         }
-        const { token } = await sandboxRaw(`POST /system/control/tokens`, { input });
+        const { token } = await sandboxRpc.controlTokens.mint(input);
         return { token, label: named === `` ? scope : named, scope };
     },
     revoke: async (id) => {
-        await sandboxRaw(`DELETE /system/control/tokens/{id}`, { params: { id } });
+        await sandboxRpc.controlTokens.revoke({ id });
         return undefined;
     },
     owner: () => active.value?.id,

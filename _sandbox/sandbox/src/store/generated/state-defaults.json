@@ -291,6 +291,14 @@
       }
     ]
   },
+  "history:spawned-children": {
+    "opened": [
+      {
+        "value": false,
+        "since": "unreleased"
+      }
+    ]
+  },
   "workspace:.intentic/config/settings.json": {
     "actionRules": [
       {

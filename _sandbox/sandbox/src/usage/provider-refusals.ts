@@ -1,3 +1,4 @@
+import { timerDelay } from "@intentic/base/timer";
 import { type ProviderRefusal, ProviderRefusalSchema } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
@@ -294,7 +295,7 @@ const horizonWatch = (
     const armNow = async (): Promise<void> => {
         const next = Math.min(...horizonsOf(await read()).flatMap(({ ends }) => (ends > swept ? [ends] : [])));
         clearTimeout(timer);
-        timer = listening() && Number.isFinite(next) ? setTimeout(() => void serially(sweep), Math.max(0, next - Date.now())).unref() : undefined;
+        timer = listening() && Number.isFinite(next) ? setTimeout(() => void serially(sweep), timerDelay(next)).unref() : undefined;
     };
     const sweep = async (): Promise<void> => {
         const now = Date.now();

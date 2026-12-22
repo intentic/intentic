@@ -1,10 +1,10 @@
 import { sandboxValue } from "@intentic/extension-api";
 import type { QueuedServing } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentReaction, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { cardsFor, finishedNeedsReland } from "@intentic/sandbox-contract/models/board/places";
 import { useNow } from "@intentic/ui/async";
 import { computed, effectScope, watch } from "vue";
 import { type FleetLane, laneOf, NO_ATTENTION } from "../agent-status/agentStatus-lanes";
-import { cardsFor } from "../agent-status/notifyAudience";
 import { useAuth } from "../../client/auth/useAuth";
 import { useAccess } from "../../client/sandbox/access/useAccess";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
@@ -56,13 +56,6 @@ export interface FleetAgent extends Omit<AgentSummary, "status"> {
 // lane, so it decides how tall the board reads, and the fold below it is one press away. The number is small on
 // purpose — the lane is a ledger you skim, not the work.
 export const FINISHED_WINDOW = 7;
-
-// Landed work the workspace no longer holds; the card offers Land again, not a receipt. Not when an agent took it out,
-// which was its doing on purpose, so the card offers nothing to put back (agentStatus.landedAway).
-export const finishedNeedsReland = (agent: Pick<FleetAgent, "landedPresence">): boolean =>
-    agent.landedPresence !== undefined &&
-    agent.landedPresence.present < agent.landedPresence.landed &&
-    agent.landedPresence.removedBy?.kind !== `agent`;
 
 // Every finished card that still owes a press or has words at risk; such a card is never done with (doneWith), so
 // the rail keeps its row without a press.
@@ -337,10 +330,10 @@ export const withKeptWords = (agent: FleetAgent): FleetAgent => {
 // Two headline counts, kept apart since the header renders both: blocked-on-user vs. merely unread.
 export const blocking = computed(() => fleet.value.filter(blocked).length);
 export const unread = computed(() => fleet.value.filter((agent) => agent.unread).length);
-// The rail badge names the Attention lane, as the board draws it (agentStatus.attentionCards): unread updates in Active
+// The rail badge names the Attention lane, as the board draws it (board/places.ts attentionCards): unread updates in Active
 // or Finished keep their card chip but do not claim the reader is needed, a child agent counts only through its
 // family's one card, and a held wake has no agent card yet and leads that lane on its own. Narrowed to what waits on the
-// reader (notifyAudience.ts): a card in a conversation they took no part in is somebody else's to answer, and a held wake
+// reader (board/places.ts cardsFor): a card in a conversation they took no part in is somebody else's to answer, and a held wake
 // is for whoever runs the sandbox.
 export const attention = computed(() => {
     const reader = { email: useAuth().user.value?.email, operates: tierAtLeast(useAccess().tier.value ?? `owner`, `maintainer`) };
@@ -462,33 +455,22 @@ export const clearableOf = (grouped: Record<FleetLane, readonly FleetAgent[]>): 
         const parent = byId.get(parentOf(agent.startedBy) ?? ``);
         return parent !== undefined && heardByParent(agent, parent.updatedAt);
     };
-    const liveAgents = [...grouped.attention.filter((agent) => !heard(agent)), ...grouped.active];
-    const live = new Set(liveAgents.map((agent) => agent.id));
-    // Nor a finished parent with anything under it still live: the board draws its card in that live lane, not in
-    // Finished (childFold lifts a family to the lane its children need), and filing it would leave them loose. Walked up
-    // every generation, stopping at an id already met so a record naming its own descendant ends the walk.
-    const startedBy = new Map(everyone.map((agent) => [agent.id, agent.startedBy] as const));
-    const liveFamilies = new Set<string>();
-    for (const agent of liveAgents) {
-        for (let id = parentOf(agent.startedBy); id !== undefined && !liveFamilies.has(id); id = parentOf(startedBy.get(id))) {
-            liveFamilies.add(id);
-        }
-    }
-    // Nor anything riding under a family something live lifted out of Finished: a child rides its eldest ancestor's
-    // card, so one live ancestor, or one with live work under it, puts the whole line in that card's tray.
-    const underLive = (agent: FleetAgent): boolean => {
-        const seen = new Set<string>();
-        for (let id = parentOf(agent.startedBy); id !== undefined && !seen.has(id); id = parentOf(startedBy.get(id))) {
-            if (live.has(id) || liveFamilies.has(id)) {
-                return true;
-            }
+    // Nor anything in a family with something still live in it: the board draws that family's card in the live lane, not in
+    // Finished (childFold deals a family to the lane its children need), a child rides its eldest ancestor's card, and
+    // filing any of them would leave the live one loose or strip its card's tray. Families are told apart by the eldest
+    // ancestor the records name, walked up every generation and stopping at an id already met, so a record naming its own
+    // descendant ends the walk.
+    const eldest = (agent: FleetAgent): string => {
+        const seen = new Set([agent.id]);
+        let top = agent.id;
+        for (let id = parentOf(agent.startedBy); id !== undefined && !seen.has(id); id = parentOf(byId.get(id)?.startedBy)) {
             seen.add(id);
+            top = id;
         }
-        return false;
+        return top;
     };
-    return [...grouped.finished, ...grouped.attention.filter(heard)].filter(
-        (agent) => clearable(agent) && !underLive(agent) && !liveFamilies.has(agent.id),
-    );
+    const live = new Set([...grouped.attention.filter((agent) => !heard(agent)), ...grouped.active].map(eldest));
+    return [...grouped.finished, ...grouped.attention.filter(heard)].filter((agent) => clearable(agent) && !live.has(eldest(agent)));
 };
 
 // Final tiebreaker for Attention's and Finished's sorts (Active's own is board/activePhase.ts): without one, cards with

@@ -103,6 +103,7 @@ const DOOR = new Set([
     "terminal",
     "chatgpt",
     "inbox",
+    "network",
     "product-health",
 ]);
 const own = (request: AgentRequest) => request.tools.remote?.filter((tool) => !DOOR.has(tool.name));

@@ -1,5 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import { sandboxShallowRef } from "@intentic/extension-api";
+import type { sandboxContract } from "@intentic/sandbox-contract";
 import type { Hello } from "@intentic/sandbox-contract/events/system-events";
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -38,10 +39,11 @@ export interface DaemonSurfaceRecord {
     // Per-route shape fingerprint from the daemon's build; undefined (route or whole map) means no evidence, not
     // mismatch.
     readonly shapes: Readonly<Record<string, string>> | undefined;
-    // The daemon's hand-written routes and their fingerprints, advertised on fields of their own since a browser older
-    // than the daemon reads an unfamiliar name in `routes` as evidence about which side is stale. Undefined is a daemon
-    // from before those fields, and reads as assume-supported exactly like an unknown procedure surface. A folder's
-    // sidecar sends neither: it lists what few raw routes it serves among `routes`, and ships in one build with this page.
+    // The addresses the daemon answers (its hand-written routes' alone, from a daemon older than 2026-12-22) and the
+    // hand-written ones' fingerprints, advertised on fields of their own since a browser older than the daemon reads an
+    // unfamiliar name in `routes` as evidence about which side is stale. Undefined is a daemon from before those fields,
+    // and reads as assume-supported exactly like an unknown procedure surface. A folder's sidecar sends neither: it
+    // lists what few raw routes it serves among `routes`, and ships in one build with this page.
     readonly raw: ReadonlySet<string> | undefined;
     readonly rawPrints: Readonly<Record<string, string>> | undefined;
     // Every route's second print, `[wire, core]` (sandbox-contract protocol/routes.ts `RoutePrints`), from a daemon recent
@@ -158,24 +160,76 @@ export const computerAgents = computed(() => {
     return surface === `folder` && routes?.has(`agent.run`) === true;
 });
 
+// This build's own routes: their names, each procedure's address by its name, and every address there is. They come with
+// the contract, which loads beside the start (daemon/contract.ts): until it lands there are none, and every comparison
+// below then answers as it does for a daemon that has said nothing — no evidence either way, never "behind" — and
+// answers again when it lands.
+const ownRoutes = computed(() => {
+    const contract = contractModule.value;
+    return contract === undefined
+        ? undefined
+        : {
+              names: contract.SANDBOX_ROUTE_NAMES,
+              rawNames: contract.RAW_ROUTE_NAMES,
+              addresses: new Map(contract.SANDBOX_ROUTES.map((route) => [route.name, `${route.method} ${route.path}`])),
+              allAddresses: new Set(contract.ROUTE_ADDRESSES),
+          };
+});
+
 // Which set names routes of this one's kind: a folder lists the few raw routes it serves among `routes`, a daemon
 // advertises them apart. Undefined either way means the surface was never stated.
 const advertisedIn = (record: DaemonSurfaceRecord, name: string): ReadonlySet<string> | undefined =>
     isRawRoute(name) && record.surface !== `folder` ? record.raw : record.routes;
 const advertisedFor = (name: string): ReadonlySet<string> | undefined => advertisedIn(activeSurface.value, name);
 
-// An unknown daemon or route answers true; a feature only hides on positive evidence it's missing.
 // A route a daemon from before a rename advertises under its old name, at the same address: personas became roles on
 // 2026-11-18 (roles.contract.ts keeps the paths), so `roles.list` is served by a daemon that says `personas.list`.
 // compat(daemon<1.425.0): the roles.* route names (personas.* before the rename)
 const formerNameOf = (name: string): string | undefined => (name.startsWith(`roles.`) ? `personas.${name.slice(`roles.`.length)}` : undefined);
 
-const supportedIn = (known: ReadonlySet<string> | undefined, name: string): boolean => {
-    const former = formerNameOf(name);
-    return known === undefined || known.has(name) || (former !== undefined && known.has(former));
+// The contract groups a daemon from before 2026-12-22 served by hand, every route of them at the address it has now.
+// compat(daemon<1.338.0): a hello without `rawRoutes`, whose silence on a hand-written route is no evidence
+const ONCE_BY_HAND: ReadonlySet<string> = new Set([
+    `account`,
+    `arrivals`,
+    `bundles`,
+    `contacts`,
+    `controlTokens`,
+    `definition`,
+    `desktopSync`,
+    `directory`,
+    `engines`,
+    `environment`,
+    `identity`,
+    `members`,
+    `messages`,
+    `passkeys`,
+    `peers`,
+    `signIn`,
+    `speech`,
+] satisfies readonly (keyof typeof sandboxContract)[]);
+
+// Whether a daemon that doesn't advertise the procedure's name answers it all the same, by hand, at the same address.
+const servedByHand = (record: DaemonSurfaceRecord, procedure: string): boolean => {
+    if (record.surface === `folder`) {
+        return false;
+    }
+    if (record.raw === undefined) {
+        return ONCE_BY_HAND.has(procedure.slice(0, procedure.indexOf(`.`)));
+    }
+    const address = ownRoutes.value?.addresses.get(procedure);
+    return address !== undefined && record.raw.has(address);
 };
 
-export const supportsRoute = (name: string): boolean => supportedIn(advertisedFor(name), name);
+// Whether the daemon of `record` answers route `name`: under that name, a former one, or at the route's address. An
+// unknown daemon or route answers true; a feature only hides on positive evidence it's missing.
+const supportedIn = (record: DaemonSurfaceRecord, name: string): boolean => {
+    const known = advertisedIn(record, name);
+    const former = formerNameOf(name);
+    return known === undefined || known.has(name) || (former !== undefined && known.has(former)) || (!isRawRoute(name) && servedByHand(record, name));
+};
+
+export const supportsRoute = (name: string): boolean => supportedIn(activeSurface.value, name);
 
 // The same question of sandbox `id`; the active one (or none named) as `supportsRoute`, and a sandbox whose hello this
 // window never read as supported, as an unknown daemon is.
@@ -184,7 +238,7 @@ export const supportsRouteAt = (id: string | undefined, name: string): boolean =
         return supportsRoute(name);
     }
     const record = surfaces.value.get(id);
-    return record === undefined || supportedIn(advertisedIn(record, name), name);
+    return record === undefined || supportedIn(record, name);
 };
 
 // Only on positive evidence: the daemon's hello named the route. For a read that stands in for a judgement this window can
@@ -193,24 +247,13 @@ export const supportsRouteAt = (id: string | undefined, name: string): boolean =
 export const advertisesRoute = (name: string): boolean => advertisedFor(name) !== undefined && supportsRoute(name);
 
 // How many calls each side names, which is what makes a drift count mean anything: "7 disagree" out of a surface
-// neither side's size is stated for is a number with no scale. Undefined for a daemon that never said.
-export const advertisedRouteCount = computed<number | undefined>(() =>
-    advertised.value === undefined ? undefined : advertised.value.size + (advertisedRaw.value?.size ?? 0),
-);
-// This build's own route names, as lists and sets, for the two directions of comparison below. They come with the
-// contract, which loads beside the start (daemon/contract.ts): until it lands there are none, and every comparison below then
-// answers as it does for a daemon that has said nothing — no evidence either way, never "behind" — and answers again
-// when it lands.
-const ownRoutes = computed(() => {
-    const contract = contractModule.value;
-    return contract === undefined
+// neither side's size is stated for is a number with no scale. A procedure advertised by its name and its address is one
+// call. Undefined for a daemon that never said.
+export const advertisedRouteCount = computed<number | undefined>(() => {
+    const addresses = ownRoutes.value?.addresses;
+    return advertised.value === undefined
         ? undefined
-        : {
-              names: contract.SANDBOX_ROUTE_NAMES,
-              rawNames: contract.RAW_ROUTE_NAMES,
-              set: new Set(contract.SANDBOX_ROUTE_NAMES),
-              rawSet: new Set(contract.RAW_ROUTE_NAMES),
-          };
+        : new Set([...[...advertised.value].map((name) => addresses?.get(name) ?? name), ...(advertisedRaw.value ?? [])]).size;
 });
 
 export const ourRouteCount = computed(() => (ownRoutes.value === undefined ? 0 : ownRoutes.value.names.length + ownRoutes.value.rawNames.length));
@@ -226,7 +269,7 @@ export const missingRoutes = computed<string[]>(() => {
     const known = advertised.value;
     const knownRaw = advertisedRaw.value;
     return [
-        ...(known === undefined ? [] : own.names.filter((name) => !known.has(name))),
+        ...(known === undefined ? [] : own.names.filter((name) => !supportsRoute(name))),
         ...(knownRaw === undefined ? [] : own.rawNames.filter((name) => !knownRaw.has(name))),
     ];
 });
@@ -245,8 +288,8 @@ export const unknownDaemonRoutes = computed<string[]>(() => {
     const known = advertised.value;
     const knownRaw = advertisedRaw.value;
     return [
-        ...(known === undefined ? [] : [...known].filter((name) => !own.set.has(name))),
-        ...(knownRaw === undefined ? [] : [...knownRaw].filter((name) => !own.rawSet.has(name))),
+        ...(known === undefined ? [] : [...known].filter((name) => !own.addresses.has(name))),
+        ...(knownRaw === undefined ? [] : [...knownRaw].filter((name) => !own.allAddresses.has(name))),
     ].toSorted();
 });
 

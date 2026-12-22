@@ -5,7 +5,7 @@ import { builtInRole, RolePowersSchema } from "@intentic/sandbox-contract/schema
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../../composition.js";
-import { armPlan, type TurnArmPlan, type TurnContext, type TurnRefusal } from "../../providers/adapter.js";
+import { type ArmPlan, armPlan, type TurnArmPlan, type TurnContext, type TurnRefusal } from "../../providers/adapter.js";
 import type { TurnBriefing } from "../../prompt/turn-briefing.js";
 import type { TurnTrimState } from "../../prompt/window/context-trim.js";
 import { armSupervisor, disarmSupervisor } from "../../subagents/children.js";
@@ -19,7 +19,7 @@ import { gatherTurnFacts } from "../decide/turn-facts.js";
 import { profileSettings } from "../decide/harness-profile.js";
 import { withTurnSafety } from "./turn-safety.js";
 import { opt } from "../../../opt.js";
-import type { TurnInput } from "../../../seams/turn-starter.js";
+import type { ConversationTurn, TurnInput } from "../../../seams/turn-starter.js";
 import { heldAtTheDoor, spentDoor } from "./holds/spent-door.js";
 import { withComposedGuidance } from "../../prompt/guidance/runtime-guidance.js";
 import { pagesOffered } from "../harness/harness-servers.js";
@@ -135,11 +135,31 @@ const peerServersOf = (granted: TurnDecision["granted"]): PeerServers => ({
     ownBrowsers: granted.filter((capability) => capability.kind === "webext").map((capability) => capability.id),
 });
 
+// This product's guidance, from what the arm just mounted, for every runtime but the Claude Code loop, which composes its
+// own from the same request (runtime-guidance.ts). A failure here drops the plan before its loop ever runs, so nothing
+// else would give back what the arm leased for it.
+const guidedPlan = async (services: Services, plan: ArmPlan, { context, provider, harness, granted, input }: TurnDecision): Promise<ArmPlan> => {
+    try {
+        return await withComposedGuidance(services, plan, {
+            capabilities: capabilitiesOf(provider, harness),
+            granted,
+            chatPages: pagesOffered((context.settings ?? (await services.sandboxSettings.get())).chatPages, context),
+            compacted: context.compacted === true,
+            conversationId: input.conversationId,
+            anonymousBrowser: context.role?.powers.browser ?? true,
+        });
+    } catch (error) {
+        plan.release?.();
+        throw error;
+    }
+};
+
 // Facts, then a decision with no I/O, then the arm: dispatched through the adapter table composition wires rather than an
 // if/else chain, so the set of runtimes has one declaration and the picker's health probe sits beside the arm it predicts.
-export const planTurn = async (services: Services, sent: TurnInput, context: TurnContext): Promise<TurnPlan> => {
+export const planTurn = async (services: Services, sent: ConversationTurn, context: TurnContext): Promise<TurnPlan> => {
     // Routed on the way in (idempotent), for a caller that plans without the port: its provider and loop are named once.
     const input = withRuntimeDefaults(sent);
+    const { conversationId } = input;
     const decision = decideTurn(await gatherTurnFacts(services, input, context), input, context);
     for (const { fields, message } of decision.warnings) {
         services.logger.warn(fields, message);
@@ -148,22 +168,20 @@ export const planTurn = async (services: Services, sent: TurnInput, context: Tur
     // records none, and takes back the one an earlier turn on the conversation left. A turn refused before it runs says
     // nothing of what the conversation may do, so it leaves the arming as it was: a background `agents wait` the last
     // turn started keeps its door while the next turn waits on an account or on memory.
-    if (decision.spawn && context.children !== undefined && input.conversationId !== undefined) {
-        armSupervisor(services.conversations, input.conversationId, context.children);
-    } else if (decision.ok && input.conversationId !== undefined) {
-        disarmSupervisor(services.conversations, input.conversationId);
+    if (decision.spawn && context.children !== undefined) {
+        armSupervisor(services.conversations, conversationId, context.children);
+    } else if (decision.ok) {
+        disarmSupervisor(services.conversations, conversationId);
     }
     if (!decision.ok) {
         const { warnings: _logged, spawn: _armed, ...refusal } = decision;
         return refusal;
     }
     // What the turn reaches and why not, for the doors its own CLIs call (needs/): recorded once it is let through.
-    if (input.conversationId !== undefined) {
-        recordTurnStanding(services.conversations, input.conversationId, standingOf(decision, input));
-    }
+    recordTurnStanding(services.conversations, conversationId, standingOf(decision, input));
     const move = decision.accountMove;
-    if (move !== undefined && input.conversationId !== undefined) {
-        await moveConversation(services, input.conversationId, move);
+    if (move !== undefined) {
+        await moveConversation(services, conversationId, move);
     }
     // Nothing is planned for the turn's end: no check runs there and nothing sends the model back. CI checks what the
     // owner pushes, off everyone's clock.
@@ -198,25 +216,14 @@ export const planTurn = async (services: Services, sent: TurnInput, context: Tur
     // request for the Claude Code loop's in-process servers, which never pass the door.
     const profiled = decision.context.harnessProfile;
     const schemaDialect = toolSchemaDialectOf(decision.provider, profiled === undefined ? undefined : profileSettings(profiled).schemaDialect);
-    if (decision.input.conversationId !== undefined) {
-        services.turnMounts.listIn(decision.input.conversationId, schemaDialect);
-    }
+    services.turnMounts.listIn(conversationId, schemaDialect);
     const plan = await services.adapters
         .for(decision.provider, decision.harness)
         .preflight(services, decision.input, { ...decision.context, base: { ...base, tools: { ...base.tools, schemaDialect } } }, decision.granted);
     if (!plan.ok) {
         return plan;
     }
-    // This product's guidance, from what the arm just mounted, for every runtime but the Claude Code loop, which composes
-    // its own from the same request (runtime-guidance.ts).
-    const guided = await withComposedGuidance(services, plan, {
-        capabilities: capabilitiesOf(decision.provider, decision.harness),
-        granted: decision.granted,
-        chatPages: pagesOffered((decision.context.settings ?? (await services.sandboxSettings.get())).chatPages, decision.context),
-        compacted: decision.context.compacted === true,
-        conversationId: decision.input.conversationId,
-        anonymousBrowser: decision.context.role?.powers.browser ?? true,
-    });
+    const guided = await guidedPlan(services, plan, decision);
     // Carried past the arm, so the two notes the route adds after planning face the same card and the same window.
     return {
         ...guided,

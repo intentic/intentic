@@ -12,7 +12,6 @@ import { type Browser, BrowserError, DialogOpenError } from "./types.js";
 import { mainFrameNavigated } from "./watch.js";
 
 export { browserCandidates, ensureBrowser, ownEndpoint, profileDir } from "./launch.js";
-export { SNAPSHOT_SCRIPT } from "./snapshot.js";
 export { renderPage, refIndex, toPageState, type RawSnapshot, type PageElement, type PageState } from "./page.js";
 export { BrowserError, BrowserTimeoutError, DialogOpenError, type Browser, type PageShot } from "./types.js";
 export { CONSOLE_CAP, consoleEntryOf, type ConsoleEntry, type ConsoleLevel, type ConsoleRead } from "./console.js";
@@ -177,7 +176,10 @@ const actions = (tab: Tab): Pick<Browser, "click" | "fill" | "press" | "hover" |
         // With a user gesture, as a person's click has: a page opens a file chooser or a popup only from one.
         await tab.act(clickScript(target), { userGesture: true });
     },
-    fill: async (target, text, submit) => await tab.act(fillScript(target, text, submit === true)),
+    fill: async (target, text, submit) => {
+        const note = await tab.raced(evaluateIn<string>(await tab.page(), fillScript(target, text, submit === true)));
+        return note === DIALOG ? undefined : note?.value;
+    },
     press: async (combo) => await press(tab, combo),
     hover: async (target) => {
         const point = await tab.ask<HoverPoint>(hoverPointScript(target));

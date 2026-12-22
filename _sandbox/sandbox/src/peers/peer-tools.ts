@@ -1,12 +1,10 @@
+import { DEVICES_SERVER } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { AgentTool } from "../agent/tools/agent-tools.js";
 import type { MountSpec, TurnLease } from "../agent/tools/turn-mounts.js";
 import { WEBEXT_CLIENT_TIMEOUT_MS } from "./webext-call-deadline.js";
 import { DEVICE_CLIENT_TIMEOUT_MS } from "./device-call-deadline.js";
 import type { PeerKind } from "./peer.js";
-
-/** The server every granted machine is mounted under: `mcp__devices__run_command` (hosts/devices/devices-server.ts). */
-export const DEVICES_SERVER = "devices";
 
 // How long the agent's MCP client waits on one call, for a kind of peer whose calls run past a client's default.
 const clientTimeoutOf = (kind: PeerKind): number | undefined =>

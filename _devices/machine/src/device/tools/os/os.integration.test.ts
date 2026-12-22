@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { ScopeError } from "../../policy.js";
 import { type OsDeps, osTools, readIntenticOs } from "./os.js";
-import type { IcRun } from "../sandboxes.js";
+import type { IcRun } from "../ic-run.js";
 import { grantWith } from "../../device-testing.js";
 
 // Whether this machine is Intentic OS is whether its release.json exists, and that alone decides whether the os_* tools

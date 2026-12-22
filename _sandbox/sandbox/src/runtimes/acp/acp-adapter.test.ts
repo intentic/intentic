@@ -66,7 +66,7 @@ const turn = (over: Pick<AgentTurn, "model"> = {}): RoutedAgentTurn => ({ prompt
 
 const optionsOf = async (input: RoutedAgentTurn, sealed = false): Promise<AcpTurnOptions | undefined> => {
     const { services, ran } = harness();
-    const plan = await planAcpTurn(services, input, contextOf(sealed), [QWEN], "qwen");
+    const plan = await planAcpTurn(services, input, contextOf(sealed), [QWEN]);
     if (!plan.ok) {
         throw new Error(plan.message);
     }

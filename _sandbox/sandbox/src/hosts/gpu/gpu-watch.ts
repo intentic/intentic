@@ -16,22 +16,21 @@ const CRASH_PASS_MS = 60_000;
 
 // A pause written before the daemon knew who had the GPU, in a sandbox with no GPU of its own, lifted once at boot.
 const liftUnheldPause = async (services: Services, logger: Pick<Logger, "warn">): Promise<void> => {
-    const settings = await services.sandboxSettings.get();
-    if (!liftsUnheldPause(settings.gpu, gpuHere())) {
+    const pausedFor = await services.gpuPause.reason();
+    if (!liftsUnheldPause(pausedFor, gpuHere())) {
         return;
     }
-    const { pausedFor, ...gpu } = settings.gpu;
-    await services.sandboxSettings.set({ ...settings, gpu });
+    await services.gpuPause.set(undefined);
     logger.warn(`gpu: GPU work resumed: it was paused for a GPU reset on the computer this sandbox runs on (${String(pausedFor)}), and this sandbox has no GPU to have caused it`);
 };
 
 /**
- * The host GPU's part of boot (2026-11-03): gpu-run's state file kept in step with the settings, the record of what
+ * The host GPU's part of boot (2026-11-03): gpu-run's state file kept in step with the settings and the pause, the record of what
  * used a GPU from here (gpu-use.ts), and the host's crash reports kept and acted on (host-crashes.ts). Answers the stop.
  * A daemon with no history volume (dev, tests) keeps the state file only.
  */
 export const startGpuWatch = (services: Services, logger: Pick<Logger, "warn">): (() => void) => {
-    const stopState = keepGpuState(services.sandboxSettings, (message) => logger.warn(message));
+    const stopState = keepGpuState(services.sandboxSettings, services.gpuPause, (message) => logger.warn(message));
     if (services.config.historyRoot === "") {
         return stopState;
     }
@@ -66,7 +65,7 @@ export const startGpuWatch = (services: Services, logger: Pick<Logger, "warn">):
         findSelf: () => void devices(services).catch(() => undefined),
         pinged: (door) => services.hostHub.state(door).pinged,
         connected: () => services.hostHub.connected(),
-        settings: services.sandboxSettings,
+        pause: services.gpuPause,
         gpuUse: () => use.spans(),
         log: logger,
     });

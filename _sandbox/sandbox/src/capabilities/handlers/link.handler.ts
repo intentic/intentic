@@ -4,6 +4,7 @@ import { opt } from "../../opt.js";
 import { linkHello } from "../../sandboxes/link-client.js";
 import type { CapabilityHandler } from "../capability.js";
 
+// compat(daemon<1.437.0): the whole card; a sandbox with contacts is one, and its card retires into it (links/upgrade/).
 /* ANOTHER OF THE OWNER'S SANDBOXES, which this one may hand tasks to (links/). The fleet's sibling for work. */
 
 // The token is an inbound link that sandbox's owner minted for this one. Like the fleet's, it never reaches the agent's

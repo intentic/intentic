@@ -268,7 +268,7 @@ const stageGroups = (groups: readonly RepoTarget[], staged: boolean, view: ViewS
 
 // Each embedded repository's gitlink out of the index, its folder kept and left out of saves (GitHub issue #69).
 const stopTracking = (repo: string, paths: readonly string[], view: ViewScope = SHARED_SCOPE): Promise<void> => {
-    // allow(sandbox-scope): acts where the panel's scan read, the active sandbox, as every git verb in this file does.
+    // Acts where the panel's scan read, the active sandbox, as every git verb in this file does.
     const run = (): Promise<void> => sandboxRpc.git.stopTracking({ repo, paths: [...paths] }, { context: { gitView: view } }).then(() => undefined);
     return runBatch([{ scope: repo, action: t(`workspace.useChanges.stopTrackingFailed`), run }], invalidateChanges, view);
 };

@@ -5,8 +5,9 @@ import { z } from "zod";
 import type { Services } from "../../composition.js";
 import { thawClaudeSession } from "../../sessions/session-freeze.js";
 import { sharedClaudeStore } from "../../sessions/session-store.js";
-import { type FleetRecallDeps, type HandleResolution, present, resolveHandle } from "./fleet-recall.js";
+import { type FleetRecallDeps, type HandleResolution, resolveHandle } from "./fleet-recall.js";
 import { parseJsonOr } from "@intentic/base/json";
+import { present } from "../../opt.js";
 
 // The handles `resolveHandle` cannot answer from the registry alone, because they name something a conversation HAD
 // rather than something it is: a runtime session it has since retired, a run or turn of it, an in-process subagent one

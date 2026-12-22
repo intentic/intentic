@@ -1,50 +1,20 @@
-import { laterRunAnswers, movedAt, runStackOf, stackHeads } from "@intentic/sandbox-contract/models/agent-stack";
+import { cardIn, moreUrgent, placesOf } from "@intentic/sandbox-contract/models/board/places";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
-import { callsOwner, type FleetLane, laneOf, runCallsOwner, supervisorIdOf } from "../../agent-status/agentStatus-lanes";
-import { heardByParent, limited, onlyOwnerCanAnswer, turnWorking, unregistered } from "../../agent-status/agentStatus-standing";
+import { type FleetLane, laneOf } from "../../agent-status/agentStatus-lanes";
+import { limited, onlyOwnerCanAnswer, turnWorking } from "../../agent-status/agentStatus-standing";
 import { subagentLive } from "../subagentRoster";
-import { attentionLaneOrder, type FleetAgent, finishedNeedsReland } from "../useAgents-fleet";
+import { attentionLaneOrder, type FleetAgent } from "../useAgents-fleet";
 import { type ActiveReading, activeOrderBy, joinReadings, ownReading } from "./activePhase";
 import { parentOf } from "../../agent-status/ownership";
 
-// Fold spawned conversations under their visible parent; callsOwner promotes only reader-owned stops to the parent's lane.
-// Stack earlier automation runs under the latest; they call the reader until superseded, but work awaiting land keeps a separate card.
-// An extension's runs of one job stack the same way, and call until dealt with, since no later run answers for them.
+// The board's cards and what rides under them, drawn from where each card belongs: which lane, whose card it rides under
+// and what it asks of it is the daemon's word on the card (AgentSummary.board), or the contract's rules for a card it has
+// not said (models/board/places.ts placesOf). Here the riders are hung under their cards, each family's card dealt to the
+// lane it asks for and put in that lane's order, and a card's tray laid out.
 // Archiving a card files its whole stack. Runtime in-process subagents join the same tray from the roster, not as conversation cards.
 // Keep folding pure over lanes so counts, windows and ranges describe the cards actually drawn.
 
-// Most urgent first: a family stands in the most urgent lane any of it asks for.
-const URGENCY = { attention: 0, active: 1, finished: 2 } as const satisfies Record<FleetLane, number>;
-
 const LANES: readonly FleetLane[] = [`attention`, `active`, `finished`];
-
-// A child keeps a card of its own only for a press a row cannot carry: a land owed or under way, landed work the
-// workspace no longer holds, words left in its composer. Whatever it asks of the reader rides up on its parent's card
-// instead (callsOwner), and a draft has no record to ride with. A fresh session does: the work it was opened on, which
-// this browser holds from the press that opened it (useAgents-fleet.linkedDraft). So it rides that work's card from its
-// first draft, through a send the sandbox refused, and with the person's words in its composer, which is its ordinary
-// state rather than a press a row cannot carry; only a land keeps a card of its own.
-export const standsAlone = (agent: FleetAgent): boolean =>
-    agent.status === `ready` ||
-    agent.status === `landing` ||
-    finishedNeedsReland(agent) ||
-    (agent.fresh === undefined && (unregistered(agent.status) || agent.unsent));
-
-// How a fold treats the children it meets: which keep a card wherever their parent is, and which call the reader through
-// their parent's card, given the lanes both were dealt.
-export interface FoldRules {
-    readonly alone: (agent: FleetAgent) => boolean;
-    readonly calls: (child: FleetAgent, family: { readonly child: FleetLane; readonly parent: FleetLane; readonly parentAt: number }) => boolean;
-    // The same question of an automation's or an extension's earlier run, riding the card of its latest; `headAt` is
-    // undefined where no later run answers for an earlier one (agent-stack.ts laterRunAnswers).
-    readonly runCalls: (run: FleetAgent, stack: { readonly run: FleetLane; readonly headAt: number | undefined }) => boolean;
-}
-
-export const BOARD_RULES: FoldRules = { alone: standsAlone, calls: callsOwner, runCalls: runCallsOwner };
-
-// The archive's: every filed child rides under its filed parent, and none calls, since every press there is withheld
-// until a card is restored and so nothing is asking.
-export const ARCHIVE_RULES: FoldRules = { alone: () => false, calls: () => false, runCalls: () => false };
 
 // A card's key across boxes: an id is one daemon's, and a chat placed in another sandbox puts that daemon's card here. A parent
 // always lives in its child's own box, so the child's box is the one its parent's id is read in.
@@ -67,7 +37,7 @@ export interface ChildFold {
     readonly children: ReadonlyMap<string, readonly FleetAgent[]>;
     // The card each riding child is drawn under, by the child's cardKey.
     readonly hosts: ReadonlyMap<string, FleetAgent>;
-    // The children under each card that call the reader through it (callsOwner), by its cardKey, in the same order.
+    // The children under each card that call the reader through it, by its cardKey, in the same order.
     readonly calls: ReadonlyMap<string, readonly FleetAgent[]>;
     // How each Active card a family rides reads there (activePhase.familyReading), by its cardKey: the most urgent work
     // in the family, its own included where its own standing is Active. A card with no riders reads as itself.
@@ -90,9 +60,9 @@ const push = <T>(map: Map<string, T[]>, key: string, value: T): void => {
 // Where a card lifted by its family sits in the lane it was lifted to, read as that lane's own order would read it: in
 // Attention by its children's newest call, in Active by the most urgent work the family holds (joinReadings).
 interface Lift {
-    lane: FleetLane;
-    calledAt: number;
-    family: ActiveReading | undefined;
+    readonly lane: FleetLane;
+    readonly calledAt: number;
+    readonly family: ActiveReading | undefined;
 }
 
 const ordered = (cards: FleetAgent[], order: (a: FleetAgent, b: FleetAgent) => number, probe: (card: FleetAgent) => FleetAgent): FleetAgent[] =>
@@ -101,114 +71,51 @@ const ordered = (cards: FleetAgent[], order: (a: FleetAgent, b: FleetAgent) => n
         .sort((a, b) => order(a.probe, b.probe))
         .map((entry) => entry.card);
 
-// A family's lift once one more of its riding children is read into it. What the child asks of the family's lane: the
-// reader's when it calls them, Active while it is in flight or stopped under a parent still supervising it, nothing
-// more than the ledger once it has settled, or once its parent has moved past its stop (heardByParent), which leaves
-// the card where its own standing puts it. A draft not sent yet (a fresh session being written) asks nothing either:
-// nothing runs, and the card it was opened from stays where it stood rather than jumping lanes under the reader's press.
-const liftWith = (lift: Lift, child: FleetAgent, read: { readonly lane: FleetLane; readonly calling: boolean; readonly heard: boolean }): Lift => {
-    const drafted = child.status === `draft`;
-    const wants: FleetLane = read.calling ? `attention` : read.lane === `finished` || read.heard || drafted ? `finished` : `active`;
-    return {
-        lane: URGENCY[wants] < URGENCY[lift.lane] ? wants : lift.lane,
-        calledAt: read.calling ? Math.max(lift.calledAt, child.updatedAt) : lift.calledAt,
-        family: wants === `active` ? joinReadings(lift.family, ownReading(child)) : lift.family,
-    };
-};
+// A family's lift once one more of its riding children is read into it.
+const liftWith = (lift: Lift, child: FleetAgent, asks: FleetLane): Lift => ({
+    lane: moreUrgent(lift.lane, asks),
+    calledAt: asks === `attention` ? Math.max(lift.calledAt, child.updatedAt) : lift.calledAt,
+    family: asks === `active` ? joinReadings(lift.family, ownReading(child)) : lift.family,
+});
 
-// The key of the card a conversation's parent wears, given every conversation on the board: a child's parent, or for an
-// automation's or an extension's earlier run the latest run of its stack, whose card it rides. Undefined for a
-// conversation that rides nothing. A stack is keyed within its own box, since two sandboxes may name an automation
-// alike, and a conversation another one started rides its parent, never a stack.
-const parentKeys = (agents: readonly FleetAgent[]): ((agent: FleetAgent) => string | undefined) => {
-    const runOf = (agent: FleetAgent): string | undefined => {
-        const stack = parentOf(agent.startedBy) === undefined ? runStackOf(agent) : undefined;
-        return stack === undefined ? undefined : keyOf(stack, agent.sandboxId);
-    };
-    const heads = stackHeads(agents, runOf);
-    return (agent) => {
-        const parentId = parentOf(agent.startedBy);
-        if (parentId !== undefined) {
-            return keyOf(parentId, agent.sandboxId);
-        }
-        const stack = runOf(agent);
-        const head = stack === undefined ? undefined : heads.get(stack);
-        return head === undefined || head === agent ? undefined : cardKey(head);
-    };
-};
-
-// Whether a riding conversation calls the reader through its card, and the moment its card last moved, past which its
-// stop is heard. A child answers to its supervisor first (callsOwner): the conversation that spawned it, or the agent
-// that opened it on another's work with `freshOf` (supervisorIdOf), which may not be the parent whose card it rides. An
-// automation's earlier run answers to nobody but the reader, until a later run moved past it (runCallsOwner), measured
-// from the later run's movedAt; an extension's, until somebody deals with it.
-const riderCall = (
-    rules: FoldRules,
-    agent: FleetAgent,
-    lane: FleetLane,
-    parent: { readonly agent: FleetAgent; readonly lane: FleetLane },
-    supervisor: { readonly agent: FleetAgent; readonly lane: FleetLane } | undefined,
-) => {
-    if (parentOf(agent.startedBy) === undefined) {
-        const headAt = movedAt(parent.agent);
-        return { calling: rules.runCalls(agent, { run: lane, headAt: laterRunAnswers(agent) ? headAt : undefined }), parentAt: headAt };
-    }
-    const over = supervisor ?? parent;
-    const parentAt = over.agent.updatedAt;
-    return { calling: rules.calls(agent, { child: lane, parent: over.lane, parentAt }), parentAt };
-};
-
-export const foldChildren = (lanes: Lanes, rules: FoldRules = BOARD_RULES): ChildFold => {
-    const where = new Map<string, { readonly agent: FleetAgent; readonly lane: FleetLane }>();
-    for (const lane of LANES) {
-        for (const agent of lanes[lane]) {
-            where.set(cardKey(agent), { agent, lane });
+// What each riding conversation asks of the card it is drawn on, by its cardKey. Each box's cards are placed among
+// themselves: two sandboxes may name a conversation or an automation alike.
+const ridersOf = (agents: readonly FleetAgent[]): ReadonlyMap<string, { readonly card: string; readonly asks: FleetLane }> => {
+    const riders = new Map<string, { readonly card: string; readonly asks: FleetLane }>();
+    for (const [box, cards] of Map.groupBy(agents, (agent) => agent.sandboxId)) {
+        const places = placesOf(cards);
+        for (const [id, { rides }] of places) {
+            if (rides !== undefined) {
+                riders.set(keyOf(id, box), { card: keyOf(cardIn(places, id), box), asks: rides.asks });
+            }
         }
     }
-    const parentKeyOf = parentKeys([...where.values()].map((entry) => entry.agent));
-    // The card a conversation rides under, `undefined` for one that is a card itself. Memoised, and walked with the
-    // path it came by, so a record naming its own descendant as its parent ends the walk instead of looping.
-    const hostKeys = new Map<string, string | undefined>();
-    const hostOf = (key: string, path: ReadonlySet<string>): string | undefined => {
-        if (hostKeys.has(key)) {
-            return hostKeys.get(key);
-        }
-        const self = where.get(key);
-        const parentKey = self === undefined ? undefined : parentKeyOf(self.agent);
-        const host =
-            self !== undefined && parentKey !== undefined && where.has(parentKey) && !path.has(parentKey) && !rules.alone(self.agent)
-                ? (hostOf(parentKey, new Set([...path, key])) ?? parentKey)
-                : undefined;
-        hostKeys.set(key, host);
-        return host;
-    };
+    return riders;
+};
+
+export const foldChildren = (lanes: Lanes): ChildFold => {
+    const where = new Map(LANES.flatMap((lane) => lanes[lane].map((agent) => [cardKey(agent), { agent, lane }] as const)));
+    const riders = ridersOf([...where.values()].map((entry) => entry.agent));
+    // Nothing rode anywhere, which is most boards: the lanes go on as they came, so nothing downstream recomputes.
+    if (riders.size === 0) {
+        return { lanes, children: EMPTY, hosts: EMPTY, calls: EMPTY, families: EMPTY };
+    }
     const children = new Map<string, FleetAgent[]>();
     const calls = new Map<string, FleetAgent[]>();
     const hosts = new Map<string, FleetAgent>();
     const lifts = new Map<string, Lift>();
-    for (const lane of LANES) {
-        for (const agent of lanes[lane]) {
-            const key = cardKey(agent);
-            const host = hostOf(key, new Set());
-            const hostEntry = host === undefined ? undefined : where.get(host);
-            // A rider's parent is on the board by construction: a child whose parent is not stands as its own card.
-            const parent = where.get(parentKeyOf(agent) ?? ``);
-            if (host === undefined || hostEntry === undefined || parent === undefined) {
-                continue;
-            }
-            push(children, host, agent);
-            hosts.set(key, hostEntry.agent);
-            const supervisor = where.get(keyOf(supervisorIdOf(agent) ?? ``, agent.sandboxId));
-            const { calling, parentAt } = riderCall(rules, agent, lane, parent, supervisor);
-            if (calling) {
-                push(calls, host, agent);
-            }
-            lifts.set(host, liftWith(lifts.get(host) ?? unlifted(hostEntry), agent, { lane, calling, heard: heardByParent(agent, parentAt) }));
+    for (const [key, { agent }] of where) {
+        const ride = riders.get(key);
+        const host = ride === undefined ? undefined : where.get(ride.card);
+        if (ride === undefined || host === undefined) {
+            continue;
         }
-    }
-    // Nothing rode anywhere, which is most boards: the lanes go on as they came, so nothing downstream recomputes.
-    if (hosts.size === 0) {
-        return { lanes, children: EMPTY, hosts: EMPTY, calls: EMPTY, families: EMPTY };
+        push(children, ride.card, agent);
+        hosts.set(key, host.agent);
+        if (ride.asks === `attention`) {
+            push(calls, ride.card, agent);
+        }
+        lifts.set(ride.card, liftWith(lifts.get(ride.card) ?? unlifted(host), agent, ride.asks));
     }
     return { ...dealFamilies(lanes, hosts, lifts), children, hosts, calls };
 };
@@ -567,7 +474,7 @@ export const trayOf = (
 };
 
 // The riders under a card that are its automation's or extension's earlier runs rather than agents it started: whatever
-// rides with no parent of its own rides as a run of the card's stack (parentKeys).
+// rides with no parent of its own rides as a run of the card's stack (agent-stack.ts).
 export const stackedRuns = (children: readonly FleetAgent[]): readonly FleetAgent[] => children.filter((child) => parentOf(child.startedBy) === undefined);
 
 // How many agents a card started, and how many of them are still at work: what the card itself wears (ChildCount), so

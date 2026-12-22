@@ -9,7 +9,6 @@ import type { CardAnswer } from "../../../../models/conversations/session/cardRe
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import { heardRuntimeDomains } from "../../../../client/sandbox/daemon/runtimePushes";
-import { SANDBOX_SCOPE, sandboxScopeOf } from "../../../../client/sandbox/scope/useSandboxScope";
 import { flushAutosave } from "../../../../workbench/autosave/autosave";
 import { answers, releaseQuestion } from "../../drafts/questionAnswer";
 import { startQuestionDrafts } from "../../session/questionDrafts";
@@ -61,7 +60,7 @@ beforeEach(() => {
     }));
 });
 const sent: CardAnswer[] = [];
-const mount = (message: ChatMessage = CARD, sandbox?: string): HTMLElement => {
+const mount = (message: ChatMessage = CARD): HTMLElement => {
     const element = document.createElement(`div`);
     document.body.append(element);
     app = createApp({
@@ -74,9 +73,6 @@ const mount = (message: ChatMessage = CARD, sandbox?: string): HTMLElement => {
                 },
             }),
     });
-    if (sandbox !== undefined) {
-        app.provide(SANDBOX_SCOPE, sandboxScopeOf(sandbox));
-    }
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.mount(element);
@@ -251,15 +247,6 @@ it(`saves the choice and a file landing after unmount, then restores the sandbox
     await redraw();
     await press(reopened, `Submit`);
     expect(sent).toEqual([{ kind: `question`, answers: { "Which licence?": [`MIT`] } }]);
-});
-
-it(`aims a question drawn outside a pane at the sandbox the card stands in`, async () => {
-    activeSandboxId.value = `sandbox-a`;
-    const card = mount(CARD, `sandbox-b`);
-    await press(card, `MIT`);
-    await flushAutosave();
-    expect([...answers.value.values()].map((answer) => answer.at)).toEqual([`sandbox-b`]);
-    expect(stored.draft?.selections).toEqual({ 0: [`MIT`] });
 });
 
 it(`rebases on a phone's edit and follows a later change without echoing it back`, async () => {

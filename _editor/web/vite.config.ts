@@ -53,7 +53,7 @@ const contractFreshness = (): Plugin => ({
 // OPTIMIZER CACHE").
 const cache = sharedCacheConfig(
     `web`,
-    { files: [here(`./vite.config.ts`), here(`./vite.shared.ts`), here(`./source-aliases.ts`)], optimizeDeps: shared.optimizeDeps, resolve: shared.resolve },
+    { files: [here(`./vite.config.ts`), here(`./vite.shared.ts`)], optimizeDeps: shared.optimizeDeps, resolve: shared.resolve },
     here(`.`),
 );
 

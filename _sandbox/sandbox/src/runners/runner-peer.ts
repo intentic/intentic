@@ -30,7 +30,7 @@ import { followRunnerFeed } from "./live/runner-feed.js";
 
 export type RunnerClient = ContractRouterClient<typeof runnerContract>;
 // What a runner's hello asserts about its build and declared shape, kept beside the live socket for the parity card.
-// `definitionToml` is replaced in place after a successful settings push (runner.routes.ts).
+// `definitionToml` is replaced in place after a successful settings push (peers/peers.routes.ts).
 export type RunnerAnnounced = Pick<RunnerHello, "version" | "image" | "baseImage" | "baseDigest" | "channel" | "overlayHash" | "definitionToml" | "capabilities">;
 export type RunnerHub = PeerHub<RunnerClient, RunnerAnnounced, RunnerFacts, never>;
 export type RunnerStore = PeerStore<{ readonly host?: string | undefined; readonly label?: string | undefined }>;
@@ -42,7 +42,6 @@ export const RUNNER_PAIR_TTL_MS = 60 * 60 * 1000;
 export const RUNNER_PEER: PeerDoor<RunnerHello, RunnerAnnounced, { host: z.ZodOptional<z.ZodString>; label: z.ZodOptional<z.ZodString> }> = {
     slug: "runners",
     noun: "runner",
-    listKey: "runners",
     store: {
         documents: { enrollments: runnerEnrollmentsDocument, consumed: runnerPairConsumedDocument },
         key: "runners",
@@ -178,7 +177,6 @@ export const runnerPeerRoutes = (services: Services) =>
     createPeerRoutes(services, RUNNER_PEER, {
         store: services.runners,
         hub: services.runnerHub,
-        summaries: () => runnerSummaries(services),
         // Fire-and-forget by the door's contract: a connect never waits on a name.
         onConnected: (id) => {
             void pushRunnerPresentation(services, id);

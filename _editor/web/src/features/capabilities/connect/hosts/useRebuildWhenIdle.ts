@@ -3,7 +3,7 @@ import type { Environment } from "@intentic/sandbox-contract/schemas/environment
 import { useQueryClient } from "@tanstack/vue-query";
 import { usePollWhile } from "@intentic/ui/async";
 import { computed } from "vue";
-import { sandboxRaw } from "../../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { ENVIRONMENT_KEY, useEnvironment } from "../../../../models/sandbox/environment/useEnvironment";
 import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
 import { onScreen } from "../../../../workbench/window/onScreen";
@@ -44,8 +44,8 @@ export function useRebuildWhenIdle() {
     // The approved overlay to build, and the device that builds it; `live`, put into the running sandbox at once instead
     // (`ic sandbox apply`), which restarts nothing and so waits for nobody.
     const ask = (host: string, hash: string, live = false): Promise<void> =>
-        send(sandboxRaw(`POST /environment/rebuild-when-idle`, { input: live ? { host, hash, live } : { host, hash } }));
-    const cancel = (): Promise<void> => send(sandboxRaw(`DELETE /environment/rebuild-when-idle`));
+        send(sandboxRpc.environment.rebuildWhenIdle(live ? { host, hash, live } : { host, hash }));
+    const cancel = (): Promise<void> => send(sandboxRpc.environment.cancelRebuildWhenIdle());
 
     return { wait, slug, supported, ask, cancel, followWait };
 }

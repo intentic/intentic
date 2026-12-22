@@ -25,7 +25,7 @@ const request: AgentRequest = {
     hooks: { cards },
     signal: new AbortController().signal,
 };
-const input: RoutedTurn & { conversationId: string } = { agent: "claude", harness: "native", prompt: "ship the parser", conversationId: "c-1" };
+const input: RoutedTurn = { agent: "claude", harness: "native", prompt: "ship the parser", conversationId: "c-1" };
 const noCode = { state: "no-code", paths: [], check: undefined } as const;
 // When each turn here started its runtime, so a settlement handed a later instant has a wall clock to read.
 const STARTED = 1_000_000;
@@ -284,9 +284,8 @@ describe("the resume record", () => {
         expect(settleTurn(ended([{ kind: "error", message: "died" }], {}, held)).hold).toStrictEqual({ kind: "held", held });
     });
 
-    test("is proof the run got somewhere when nothing is held, and nothing at all without a conversation", () => {
+    test("is proof the run got somewhere when nothing is held", () => {
         expect(settleTurn(ended([{ kind: "delta", text: "done" }])).hold).toStrictEqual({ kind: "got-somewhere", conversationId: "c-1" });
-        expect(settleTurn(ended([{ kind: "error", message: "died" }], { input: { agent: "claude", harness: "native", prompt: "p" } })).hold).toBeUndefined();
     });
 });
 
@@ -352,10 +351,6 @@ describe("the proof it records", () => {
         end.frames.verification.noteEdit(`${WORKSPACE_ROOT}/src/parser.ts`);
         expect(end.frames.verification.standing().state).toBe("unproven");
         expect(settleTurn(end).proof).toBeUndefined();
-    });
-
-    test("is nothing without a conversation to record it on", () => {
-        expect(settleTurn(ended([edit], { input: { agent: "claude", harness: "native", prompt: "p" } })).proof).toBeUndefined();
     });
 });
 

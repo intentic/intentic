@@ -690,7 +690,7 @@ pub fn oom_killer_outcome(engine_distro: &str, found: &[(String, Vec<String>)]) 
 /// very distro for a Docker engine installed in it.
 fn engine_distro() -> Option<String> {
     if docker::intentic_engine_in_use() {
-        return Some(crate::engine::DISTRO.to_string());
+        return Some(intentic_ic_client::engine::DISTRO.to_string());
     }
     if cfg!(windows) {
         return (crate::engine::stamp() == "docker-desktop").then(|| "docker-desktop".to_string());

@@ -1,0 +1,16 @@
+[package]
+name = "intentic-ic-client"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "What `ic` says and how it is read: its events, a setup's plan, and one bounded run. Shared by `ic` and the desktop app."
+
+[dependencies]
+intentic-bounded = { path = "../bounded" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The TypeScript of these types, written by this crate's tests. Never in a binary: `ic` is downloaded on every run of a
+# bootstrap shim.
+[dev-dependencies]
+ts-rs = { version = "12", features = ["serde-json-impl"] }

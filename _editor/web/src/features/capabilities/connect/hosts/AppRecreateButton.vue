@@ -7,7 +7,6 @@ import { Button, type IconName, Notice, type NoticeModel, ui } from "@intentic/u
 import { useT } from "@intentic/ui/i18n";
 import { computed, type VNode } from "vue";
 import { useRouter } from "vue-router";
-import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { processOnHome } from "../../../../models/processes/processAddress";
 import { pressAppRecreate, useAppRecreate } from "./appRecreate";
 import { actionOfMode, quietOf, type RecreateAction, verbOf, workingWords } from "./recreateWords";
@@ -31,7 +30,6 @@ defineSlots<{
 
 const t = useT();
 const router = useRouter();
-const { activeSandboxId } = useSandbox();
 const app = useAppRecreate(() => props.slug);
 
 // Which of the three the app runs, by its own word: an update pressed on Overview holds Environment's Rebuild too.
@@ -62,13 +60,7 @@ const press = (): void => {
     }
     // Read at the press: the run outlives this card, and its props with it.
     const { action, hash, slug } = props;
-    const sandbox = activeSandboxId.value;
-    pressAppRecreate({
-        slug,
-        hash,
-        rollback: action === `Roll back`,
-        restart: sandbox === undefined ? undefined : { sandbox, id: `recreate`, what: workingWords(action), quiet: quietOf(action) },
-    });
+    pressAppRecreate({ slug, hash, rollback: action === `Roll back`, what: workingWords(action), quiet: quietOf(action) });
 };
 // The run's own page, on Home in the chat's place, as its tile on the rail opens it.
 const showRun = (): void => {

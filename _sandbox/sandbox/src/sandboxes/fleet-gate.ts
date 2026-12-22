@@ -1,9 +1,8 @@
 import { slugOfHostname } from "@intentic/sandbox-run/slug";
 import type { z } from "zod";
 import type { DeviceFlowLine, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
-import { type CardDeps, cardRun, type LiveCard, raiseRequest, whyOf } from "../guard/card-offers.js";
-import { type HeldAnswer, type HoldDeps, createHeldAsks } from "../guard/held-asks.js";
-import { wakeWords } from "../guard/held-cards.js";
+import { type AskDeps, askPerson, cliRefusalOf, type PersonAsk } from "../guard/ask-person.js";
+import { whyOf } from "../guard/card-offers.js";
 import { type CliAnswer, jsonAnswer, refusalAnswer } from "../http/cli-answer.js";
 import { SANDBOX_RECOVERY_DAYS } from "@intentic/api-contract";
 import { FleetProvisionedSchema, FleetRemovedSchema, FleetSandboxesSchema } from "@intentic/api-contract/ingress";
@@ -18,14 +17,14 @@ import { parseJsonWith } from "@intentic/base/json";
 // The order is the point. The card comes BEFORE the claim is minted, so a declined ask costs the account nothing at
 // all: no row, no code, nothing to expire. A claim is minted only against a yes, and it is spent immediately.
 //
-// The card waits for the owner however long that takes (guard/held-asks.ts): a CLI whose connection goes leaves it up,
+// The card waits for the owner however long that takes (guard/ask-person.ts): a CLI whose connection goes leaves it up,
 // held for the turn's close, and a yes given after that wakes the conversation to make the same create again.
 
 // The words on the card's two buttons. Compared verbatim against what comes back, so they are named once.
 const APPROVE = "Create it";
 const DECLINE = "Not now";
 
-export interface FleetGateDeps extends CardDeps {
+export interface FleetGateDeps extends AskDeps {
     /** The `fleet` capability's provisioning token, read fresh per call so a re-connected token applies at once. */
     readonly token: () => Promise<string | undefined>;
     readonly list: (token: string) => Promise<CliAnswer>;
@@ -33,7 +32,6 @@ export interface FleetGateDeps extends CardDeps {
     /** The machines this sandbox can reach, and which of them runs this sandbox (undefined when unread, not "none"). */
     readonly devices: () => Promise<{ readonly ids: readonly string[]; readonly self: string | undefined }>;
     readonly runFlow: (id: string, flow: DeviceSandboxFlow) => AsyncGenerator<DeviceFlowLine>;
-    readonly hold: HoldDeps;
     /** Moves one of the account's sandboxes to its trash, by the id the list names. */
     readonly remove: (token: string, sandboxId: string) => Promise<CliAnswer>;
     /** The connected machine a sandbox runs on, by its slug, from readings already held; undefined is "not known here". */
@@ -105,100 +103,45 @@ export const withCase = (means: string, why: string | undefined): string => {
 const approveDescription = (machineId: string, why: string | undefined): string =>
     withCase(`Makes it on your intentic account and brings it up on ${machineId}. It is yours, and it outlives this conversation.`, why);
 
-// One card the owner answers before the account is touched: what it asks, its two buttons, and the words for each way
-// of not getting a yes. The create, the removal and the move (move-gate.ts) differ only in these.
-export interface OwnerCard {
-    // The exact ask, so a yes given after the CLI stopped waiting is spent once, on that ask.
-    readonly key: string;
+// One question the owner answers before the account is touched: which exact ask, what it asks, its two buttons and what each
+// means. The create, the removal and the move (move-gate.ts) differ only in these.
+export interface OwnerCard extends Pick<PersonAsk, "gate" | "key" | "words"> {
     readonly question: string;
     readonly header: string;
     readonly approve: { readonly label: string; readonly description: string };
     readonly decline: { readonly label: string; readonly description: string };
-    // The refusal a call that stopped waiting gets while the card stays up.
-    readonly waiting: string;
-    readonly declined: string;
-    readonly unanswered: string;
-    readonly told: Parameters<typeof wakeWords>[0];
 }
 
-// The open cards, by the exact ask, so a yes given after the CLI stopped waiting acts once.
-const creates = createHeldAsks<CliAnswer | undefined>();
-const removals = createHeldAsks<CliAnswer | undefined>();
-
-// The owner's decision, as the only thing standing between an agent and a change to their account. Undefined is a
-// yes; anything else is the refusal to answer with, worded for whichever way it was not a yes.
-export type OwnerCardDeps = CardDeps & { readonly hold: HoldDeps };
+/**
+ * The owner's decision, as the only thing standing between an agent and a change to their account. Undefined is a yes;
+ * anything else is the refusal to answer with. No standing yes answers it: it is a question, not a permission.
+ */
 export const askOwner = async (
-    deps: OwnerCardDeps,
+    deps: AskDeps,
     where: { readonly conversationId: string | undefined; readonly signal: AbortSignal },
-    held: ReturnType<typeof createHeldAsks<CliAnswer | undefined>>,
-    card: OwnerCard,
+    { gate, key, words, question, header, approve, decline }: OwnerCard,
 ): Promise<CliAnswer | undefined> => {
-    const run = cardRun(deps, where.conversationId);
-    if (run === undefined) {
-        return refusalAnswer(
-            409,
-            "no_conversation",
-            "There is no live conversation to raise the card in, and the account is never changed without one.",
-        );
-    }
-    const asked = {
-        conversationId: run.conversationId,
-        key: card.key,
-        waiting: () => refusalAnswer(409, "awaiting_owner", card.waiting),
-        signal: where.signal,
-    };
-    return (
-        held.reattach(asked) ??
-        held.ask(asked, {
-            raise: (ended) => cardFor(deps, run, card, ended),
-            told: wakeWords(card.told),
-            held: deps.hold.held,
-            finished: deps.hold.finished(run.conversationId),
-        })
-    );
-};
-
-// Raises the card and settles with the owner's answer; `ended` settles it unanswered.
-const cardFor = async (deps: OwnerCardDeps, run: LiveCard, card: OwnerCard, ended: AbortSignal): Promise<HeldAnswer<CliAnswer | undefined>> => {
-    const answered = await raiseRequest(deps, run, {
-        kind: "question",
-        onAbort: { kind: "question", requestId: "", cancelled: true },
-        raised: (requestId) => ({
-            kind: "question",
-            requestId,
-            questions: [{ question: card.question, header: card.header, multiSelect: false, options: [card.approve, card.decline] }],
-        }),
-        // Approval is the exact label coming back, never a truthy answer: an unanswered card and a dismissed one both
-        // arrive with no answers at all, and neither is a yes.
-        approves: (reply) =>
-            Object.values(reply.answers ?? {})
-                .flat()
-                .includes(card.approve.label),
-        signal: ended,
+    const asked = await askPerson(deps, {
+        gate,
+        conversationId: where.conversationId,
+        key,
+        words,
+        standing: "none",
+        wait: { signal: where.signal },
+        // The yes is the first option (contract policy/guardrails/gate-card.ts).
+        judge: () => ({ card: { kind: "question", questions: [{ question, header, multiSelect: false, options: [approve, decline] }] } }),
     });
-    switch (answered.decision) {
-        case "approved":
-            return { answer: undefined, outcome: { decision: "approved" } };
-        case "declined":
-            return { answer: refusalAnswer(409, "declined", card.declined), outcome: { decision: "declined" } };
-        case "unanswered":
-            return { answer: refusalAnswer(408, "unanswered", card.unanswered), outcome: { decision: "unanswered" } };
-    }
+    return asked.yes ? undefined : cliRefusalOf(asked);
 };
 
 const createCard = (ask: CreateAsk, machineId: string): OwnerCard => ({
+    gate: "sandbox-create",
     key: [ask.name, machineId, ask.definition ?? ""].join("\u0000"),
     question: `Create a new sandbox "${ask.name}" on ${machineId}?`,
     header: "New sandbox",
     approve: { label: APPROVE, description: approveDescription(machineId, ask.why) },
     decline: { label: DECLINE, description: "Nothing is created and nothing is spent." },
-    waiting:
-        `Still waiting for the owner: a card asks them to create "${ask.name}", and nothing has been created yet. The card stays up until they answer. ` +
-        "Exactly the same call made again collects their answer; if they say yes after this turn ends, you are woken to make the call again.",
-    declined: `The owner did not want that sandbox created: nothing was created.`,
-    unanswered: "The turn ended before the owner answered: nothing was created.",
-    told: {
+    words: {
         doing: `creating the sandbox "${ask.name}" on ${machineId}`,
         notYet: "Nothing has been created yet",
         again: "Make the same call now, with the same name, machine and definition.",
@@ -244,7 +187,7 @@ export const createSandboxThroughFleet = async (deps: FleetGateDeps, ask: Create
     if (!("id" in machine)) {
         return machine;
     }
-    const refused = await askOwner(deps, ask, creates, createCard(ask, machine.id));
+    const refused = await askOwner(deps, ask, createCard(ask, machine.id));
     if (refused !== undefined) {
         return refused;
     }
@@ -311,17 +254,13 @@ const removalMeans = (removal: Removal): string => {
 };
 
 const removeCard = (ask: RemoveAsk, sandbox: FleetSandbox, removal: Removal): OwnerCard => ({
+    gate: "sandbox-remove",
     key: [sandbox.id, removal.kind].join("\u0000"),
     question: `Remove the sandbox "${sandbox.name}"?`,
     header: "Remove",
     approve: { label: REMOVE, description: withCase(removalMeans(removal), ask.why) },
     decline: { label: KEEP, description: "Nothing is removed." },
-    waiting:
-        `Still waiting for the owner: a card asks them to remove "${sandbox.name}", and nothing has been removed yet. The card stays up until they answer. ` +
-        "Exactly the same call made again collects their answer; if they say yes after this turn ends, you are woken to make the call again.",
-    declined: `The owner wants "${sandbox.name}" kept: nothing was removed.`,
-    unanswered: "The turn ended before the owner answered: nothing was removed.",
-    told: {
+    words: {
         doing: `removing the sandbox "${sandbox.name}"`,
         notYet: "Nothing has been removed yet",
         again: "Make the same call now, with the same name.",
@@ -405,7 +344,7 @@ export const removeSandboxThroughFleet = async (deps: FleetGateDeps, ask: Remove
         );
     }
     const removal = await removalOf(deps, sandbox);
-    const refused = await askOwner(deps, ask, removals, removeCard(ask, sandbox, removal));
+    const refused = await askOwner(deps, ask, removeCard(ask, sandbox, removal));
     if (refused !== undefined) {
         return refused;
     }

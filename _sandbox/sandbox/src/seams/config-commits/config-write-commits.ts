@@ -1,58 +1,45 @@
-import { sandboxRouteFor } from "@intentic/sandbox-contract";
-import { VERSIONED_STATE_PATHS } from "@intentic/sandbox-contract/state/workspace-state";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { join, relative } from "node:path";
+import { queueOnFile, readTextIfExists } from "@intentic/base/fs";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { type JsonValue, parseJsonOr } from "@intentic/base/json";
+import { sandboxRouteFor } from "@intentic/sandbox-contract";
+import { isJsonObject } from "@intentic/sandbox-contract/documents";
+import { VERSIONED_STATE_PATHS } from "@intentic/sandbox-contract/state/workspace-state";
 import type { Context, Next } from "hono";
 import type { AppEnv } from "../../app-env.js";
-import type { Services } from "../../composition.js";
-import { versionSettingsWrite } from "./settings-versions.js";
+import { onDocumentWritten } from "../../store/evolution/document-writes.js";
+import { type SettingsVersionHost, withRepoCommit } from "./settings-versions.js";
 
-// Which requests write a tracked workspace config file (.intentic/config/, VERSIONED_STATE_PATHS) as a page's or a card's
-// own write, committed as it lands like the Agent tab's and a role's saves (settings-versions.ts). Named here, by the
-// contract route a request resolves to, as the audit trail names its routes (audit/audit-http.ts), so a page's write is
-// committed by being listed rather than by remembering a wrapper in its handler. Before this table only the pages that
-// wrapped their write committed it; toggling an automation, an extension or a skill left the file dirty in the owner's
-// checkout, where it read as their own edit and waited for a hand commit.
-// The routes that already wrap their write (settings.set, roles.*, safety.setPolicy, capabilities.remove…) need no row;
-// one listed anyway costs a status and commits nothing twice.
+// WHICH WRITES TO THE TRACKED CONFIG FILES (.intentic/config/, VERSIONED_STATE_PATHS) ARE COMMITTED AS THEY LAND
+// (settings-versions.ts says why). Two kinds:
+// - A document's, by its store's own announcement (store/evolution/document-writes.ts), whoever wrote it: until 2026-12-21 each
+//   page wrapped its write or was listed by route, and a writer with no page (an extension updating itself, an account an
+//   agent opened, an automation its own run switched off) left the file dirty in the owner's checkout, where a land
+//   touching it was refused.
+// - A file's that no document describes (a skill, a role's kit, a Dockerfile, an extension's folder, the safety policy),
+//   by the route that writes it, listed below under what its commit is called.
+// A request's writes are one commit, made before it is answered, so the Changes view the page refreshes next is already
+// clean; any other write is committed on its own. A file that already held uncommitted edits stays theirs, uncommitted.
 export const CONFIG_WRITES = new Map<string, string>([
-    ["capabilities.add", "connection added"],
-    ["capabilities.oauthToken", "connection signed in"],
-    ["capabilities.dismiss", "suggestion dismissed"],
     ["skills.save", "skill"],
     ["skills.remove", "skill removed"],
-    ["areas.save", "area"],
-    ["areas.remove", "area removed"],
-    ["loops.saveDesign", "loop design"],
-    ["loops.removeDesign", "loop design removed"],
-    ["workflows.save", "workflow"],
-    ["workflows.remove", "workflow removed"],
-    ["automations.upsert", "automation"],
-    ["automations.setEnabled", "automation switched"],
-    ["automations.remove", "automation removed"],
-    ["automations.run", "automation run"],
-    ["approvals.upsert", "approval"],
-    ["approvals.remove", "approval removed"],
+    ["roles.remove", "role removed"],
+    ["roles.savePrompt", "role prompt"],
+    ["roles.saveSkill", "role skill"],
+    ["roles.removeSkill", "role skill removed"],
+    ["safety.setPolicy", "safety policy"],
     ["extensions.create", "extension created"],
     ["extensions.remove", "extension removed"],
-    ["extensions.setSettings", "extension settings"],
-    ["extensions.setUpdatePolicy", "extension update policy"],
-    ["extensions.setUpdateDefaults", "extension update default"],
-    ["extensions.setEnabled", "extension switched"],
-    ["extensions.applyUpdate", "extension updated"],
-    ["extensions.revert", "extension reverted"],
-    ["extensions.checkUpdates", "extension updates"],
-    // A card answered: an automation or an environment step approved or declined writes its manifest.
+    // A card answered: an environment step approved or declined writes its Dockerfile.
     ["needs.answer", "card answered"],
     // An agent's environment proposal arrives as a draft in environment.d/.
     ["needs.ask", "environment proposal"],
-    ["POST /environment/approve", "environment approved"],
-    ["POST /environment/reject", "environment rejected"],
-    ["POST /environment/runtime-install", "environment runtime install"],
-    ["POST /environment/remove", "environment step removed"],
-    ["POST /engines/channel", "engine channel"],
+    ["environment.approve", "environment approved"],
+    ["environment.reject", "environment rejected"],
+    ["environment.decideRuntimeInstall", "environment runtime install"],
+    ["environment.remove", "environment step removed"],
 ]);
-
-type CommitHost = Pick<Services, "agentWorktrees" | "git" | "logger">;
 
 // The tracked config paths git reports as differing from HEAD in the main checkout (staged, unstaged, untracked, both
 // sides of a rename), or undefined when git cannot say.
@@ -81,29 +68,129 @@ const changedAmong = async (dir: string, git: GitRunner): Promise<ReadonlySet<st
     }
 };
 
-// The middleware: below authentication, so a refused request costs no git call. A listed request notes which tracked
-// config files already differ from HEAD, is served, and on success commits exactly the files that started differing
-// while it ran. A file that differed before may hold the owner's own unsaved edits, so it stays theirs, uncommitted,
-// as versionedRepoWrite leaves it. Awaited before the answer goes back, so the Changes view the page refreshes next is
-// already clean.
+// The texts each document's file has held since the last one git was seen holding, by its path on disk: the text the first
+// of the stores' writes replaced, then what each write left. Git holding any of them says nothing but the stores has
+// touched the file since, so what it holds now is the app's to commit.
+const heldTexts = new Map<string, readonly (string | undefined)[]>();
+
+// The documents a request has written so far; no longer added to once it is answered, though work it left running still
+// carries this context.
+interface RequestWrites {
+    answered: boolean;
+    readonly documents: Set<string>;
+}
+const requests = new AsyncLocalStorage<RequestWrites>();
+
+const headText = async (dir: string, path: string, git: GitRunner): Promise<string | undefined> => {
+    const { stdout: tracked } = await git(dir, ["ls-tree", "--name-only", "HEAD", "--", path]);
+    return tracked === "" ? undefined : (await git(dir, ["cat-file", "blob", `HEAD:${path}`])).stdout;
+};
+
+// What committing the document at `path` would record, in words; undefined where git holds it already, or where the file
+// (or the index) held an edit the stores did not make, which is somebody else's to commit.
+const unrecorded = async (dir: string, path: string, git: GitRunner): Promise<string | undefined> => {
+    const file = join(dir, path);
+    const { stdout: staged } = await git(dir, ["diff", "--cached", "--name-only", "HEAD", "--", path]);
+    const head = await headText(dir, path, git);
+    const texts = heldTexts.get(file) ?? [];
+    const untouched = staged === "" && (await readTextIfExists(file)) === texts.at(-1);
+    const at = untouched ? texts.lastIndexOf(head) : -1;
+    if (at === -1) {
+        heldTexts.delete(file);
+        return undefined;
+    }
+    heldTexts.set(file, texts.slice(at));
+    return at === texts.length - 1 ? undefined : changeIn(path, head, texts.at(-1));
+};
+
+// A stored file's parts by name: a list's entries by their id, an object's values by key.
+const partsOf = (text: string | undefined): ReadonlyMap<string, string> => {
+    const value: JsonValue = parseJsonOr(text ?? "", {});
+    const parts = Array.isArray(value) ? value.map((entry): [string, JsonValue] => [idOf(entry), entry]) : Object.entries(value ?? {});
+    return new Map(parts.map(([name, part]) => [name, JSON.stringify(part)]));
+};
+
+const idOf = (entry: JsonValue): string => (isJsonObject(entry) && typeof entry["id"] === "string" ? entry["id"] : "");
+
+const NAMED_PARTS = 3;
+
+// "nightly-review, weekly removed in automations.json": a commit's own account of itself, read off the file, since the
+// writers that need one most have no page to name it.
+const changeIn = (path: string, before: string | undefined, after: string | undefined): string => {
+    // Below `.intentic/config/`, where every tracked document is.
+    const file = path.split("/").slice(2).join("/");
+    if (after === undefined) {
+        return `${file} removed`;
+    }
+    const was = partsOf(before);
+    const now = partsOf(after);
+    const changed = [...new Set([...was.keys(), ...now.keys()])].filter((name) => name !== "" && was.get(name) !== now.get(name));
+    if (changed.length === 0) {
+        return file;
+    }
+    const named = changed.slice(0, NAMED_PARTS).map((name) => (now.has(name) ? name : `${name} removed`));
+    const more = changed.length > NAMED_PARTS ? ` and ${String(changed.length - NAMED_PARTS)} more` : "";
+    return `${named.join(", ")}${more} in ${file}`;
+};
+
+// One commit of `documents` still unrecorded, and of `files`, under the request's subject or what the documents say. The
+// documents' own queues are held through it: a write between staging a file and committing it would leave the index on
+// the older text, which then reads as somebody's staged edit.
+const commitWrites = (services: SettingsVersionHost, documents: readonly string[], files: readonly string[], subject: string | undefined, git: GitRunner): Promise<boolean> =>
+    withRepoCommit(services, "root", git, (dir, commit) =>
+        documents.reduceRight<() => Promise<boolean>>(
+            (inner, path) => () => queueOnFile(join(dir, path), inner),
+            async () => {
+                const paths = [...files];
+                const changes: string[] = [];
+                for (const path of documents) {
+                    const change = await unrecorded(dir, path, git);
+                    if (change !== undefined) {
+                        paths.push(path);
+                        changes.push(change);
+                    }
+                }
+                return commit(paths, `Settings: ${subject ?? changes.join("; ")}`);
+            },
+        )(),
+    );
+
+/** Commits every tracked document a store writes from now on, until the returned stop. */
+export const commitDocumentWrites = (services: SettingsVersionHost, git: GitRunner = defaultGit): (() => void) =>
+    onDocumentWritten(({ document, path: file, before, after }) => {
+        const path = relative(services.agentWorktrees.mainDir("root"), file);
+        // The same document in another checkout is that conversation's work.
+        if (path !== document.path && !path.startsWith(`${document.path}/`)) {
+            return;
+        }
+        const texts = heldTexts.get(file) ?? [];
+        // A text the last write did not leave is an edit made in between: what stood before it no longer answers for the file.
+        heldTexts.set(file, texts.length > 0 && texts.at(-1) === before ? [...texts, after] : [before, after]);
+        const request = requests.getStore();
+        if (request === undefined || request.answered) {
+            // Never awaited by the write: a writer holding the repo lock would wait for itself.
+            void commitWrites(services, [path], [], undefined, git);
+        } else {
+            request.documents.add(path);
+        }
+    });
+
+// The middleware: below authentication, so a refused request costs no git call. It commits the documents the request
+// wrote and, for a listed route that succeeded, the tracked files that started differing from HEAD while it ran.
 export const commitConfigWrites =
-    (services: CommitHost, routes: ReadonlyMap<string, string> = CONFIG_WRITES, git: GitRunner = defaultGit) =>
+    (services: SettingsVersionHost, routes: ReadonlyMap<string, string> = CONFIG_WRITES, git: GitRunner = defaultGit) =>
     async (c: Context<AppEnv>, next: Next): Promise<void> => {
         const route = sandboxRouteFor(c.req.method, c.req.path);
         const subject = route === undefined ? undefined : routes.get(route.name);
-        if (subject === undefined) {
-            await next();
-            return;
-        }
         const dir = services.agentWorktrees.mainDir("root");
-        const before = await changedAmong(dir, git);
-        await next();
-        if (before === undefined || c.res.status >= 400) {
-            return;
-        }
-        const after = await changedAmong(dir, git);
-        const fresh = [...(after ?? [])].filter((path) => !before.has(path));
-        if (fresh.length > 0) {
-            await versionSettingsWrite(services, fresh, `Settings: ${subject}`, git);
+        const before = subject === undefined ? undefined : await changedAmong(dir, git);
+        const request: RequestWrites = { answered: false, documents: new Set() };
+        await requests.run(request, next);
+        request.answered = true;
+        const after = before === undefined || c.res.status >= 400 ? undefined : await changedAmong(dir, git);
+        // A document answers for itself, above.
+        const files = [...(after ?? [])].filter((path) => before?.has(path) === false && !heldTexts.has(join(dir, path)));
+        if (request.documents.size > 0 || files.length > 0) {
+            await commitWrites(services, [...request.documents], files, subject, git);
         }
     };

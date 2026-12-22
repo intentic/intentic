@@ -13,6 +13,7 @@ export interface RestoredChildRow extends SpawnedChildBirth {
     readonly endedAt?: number;
     readonly summary?: string;
     readonly error?: string;
+    readonly wall?: string;
     readonly verification?: SubagentVerification;
 }
 
@@ -40,6 +41,7 @@ export const restoreSpawnedChild = (turn: SubagentTurn, row: RestoredChildRow): 
         ...opt("summary", row.summary),
         ...opt("summarySource", row.summary === undefined || !ended ? undefined : ("report" as const)),
         ...opt("error", row.error),
+        ...opt("wall", row.wall),
         ...opt("verification", row.verification),
         ...opt("reported", ended ? row.status : undefined),
     });

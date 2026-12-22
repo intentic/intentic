@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Re-execute a deterministic sample of Turbo hits without any cache reads or remote access.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { turboBin } from "../../turbo-cache/dry-run.mjs";
 import { auditMarkdown, sampledTurboHits, summaryAt, writeJson } from "./cache-report.mjs";
 
 export const auditTurboHits = (summary, count, runId, attempt, execute) =>
@@ -23,8 +23,8 @@ const main = (args) => {
     const summary = JSON.parse(readFileSync(summaryPath, "utf8"));
     const count = Number(process.env.TURBO_CACHE_AUDIT ?? 1);
     const root = process.cwd();
-    const bin = turboBin(root);
-    if (bin === undefined) {
+    const bin = join(root, "node_modules", ".bin", "turbo");
+    if (!existsSync(bin)) {
         throw new Error("Turbo is not installed");
     }
     const verification = auditTurboHits(summary, count, process.env.GITHUB_RUN_ID, process.env.GITHUB_RUN_ATTEMPT, (task) => {

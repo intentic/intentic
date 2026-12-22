@@ -1,4 +1,4 @@
-/* Nothing is emitted: Bun runs these files as they are (`pnpm castbench`), since the legacy pipeline loads the daemon's own modules from source. */
+/* Nothing is emitted: Bun runs these files as they are (`pnpm castbench`). */
 {
     "compilerOptions": {
         "types": ["node", "bun"],
@@ -10,6 +10,6 @@
     },
     "include": ["./src/**/*"],
     "exclude": ["./src/**/*.test.ts"],
-    "references": [{ "path": "../base" }, { "path": "../constants" }, { "path": "../../_shared/sandbox-contract" }],
+    "references": [{ "path": "../base" }, { "path": "../../_shared/sandbox-contract" }],
     "extends": "@intentic/tsconfig/tsconfig.base.json"
 }

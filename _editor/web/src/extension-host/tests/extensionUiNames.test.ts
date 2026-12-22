@@ -16,7 +16,6 @@ import { z } from "zod";
 
 const kitDir = join(repoRoot(import.meta.url), "_shared/extension-ui");
 const indexPath = join(kitDir, "src/index.ts");
-const webDir = join(kitDir, "../../_editor/web");
 
 // Runtime exports a subpath file holds back from the bridge on purpose, each with the reason.
 const sourceOnly = new Map([
@@ -92,12 +91,5 @@ describe.each(subpaths)("the %s subpath", (name, source) => {
         const exported = runtimeExportNames(readFileSync(join(kitDir, source), "utf8")).filter((entry) => !held.has(entry));
         const bridged = new Set(runtimeExportNames(barrel, `./${name}.js`));
         expect(exported.filter((entry) => !bridged.has(entry))).toEqual([]);
-    });
-
-    // A subpath missing here makes the web app resolve the published bridge, which asks the app itself for names it
-    // has not provided yet.
-    test("resolves to source in the web app", () => {
-        const aliases = readFileSync(join(webDir, "source-aliases.ts"), "utf8");
-        expect(aliases).toContain(`"@intentic/extension-ui/${name}": fromRoot("_shared/extension-ui/${source.slice("./".length)}")`);
     });
 });

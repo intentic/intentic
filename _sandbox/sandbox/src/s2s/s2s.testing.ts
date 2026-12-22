@@ -9,23 +9,27 @@ import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-a
 import type { RawRouteKey } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import type { TxtAnswer } from "@intentic/sandbox-contract/s2s";
 import type { S2sPublicKeysV2, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import type { AnyRouter } from "@orpc/server";
 import { type Handler, Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
 import type { Services } from "../composition.js";
 import { serveRawRoutes } from "../http/raw-route-server.js";
 import { opt } from "../opt.js";
+import { nobodyToAsk } from "../guard/person-gate.testing.js";
 import { createOutwardGate } from "../guard/outbound-guard.js";
 import { guardrailsFake } from "../guardrails/guardrails.testing.js";
+import { serveProcedures } from "../harness/route-client.testing.js";
+import type { ContactTasks } from "../links/contacts/contact-tasks.routes.js";
 import type { AskerDeps } from "./askers.js";
-import { attestationsRoutesOf } from "./attestations/attestations.routes.js";
 import { callsRoutesOf } from "./calls/calls.routes.js";
-import { contactsRoutesOf } from "./contacts/contacts.routes.js";
+import { createContactsRoutes } from "./contacts/contacts.routes.js";
 import type { S2sHeard } from "./heard.js";
-import { identityRoutesOf } from "./identity/identity.routes.js";
+import { createIdentityRoutes, s2sIdentityRawRoutes } from "./identity/identity.routes.js";
 import { createS2sIdentity, type S2sIdentity } from "./identity/s2s-identity.js";
-import { type MessagesRouteDeps, messagesRoutesOf } from "./messages/messages.routes.js";
+import { createMessagesRoutes, messageDoorsOf, type MessagesRouteDeps } from "./messages/messages.routes.js";
 import { sendAsk } from "./messages/send-guard.js";
+import type { MessageWake } from "./messages/message-wake.js";
 import type { S2sFetch } from "./messages/outbox.js";
 import { createS2s, type S2s } from "./s2s-service.js";
 import { hostUrl, identityFetcher } from "./s2s-wiring.js";
@@ -83,8 +87,12 @@ export interface S2sDaemonOptions {
     readonly sandbox?: string;
     // More routes served beside the contacts' and the messages', built over this daemon's s2s.
     readonly routes?: (s2s: S2s) => Partial<Readonly<Record<RawRouteKey, Handler<AppEnv>>>>;
+    // More procedures, by contract group.
+    readonly procedures?: () => Readonly<Record<string, AnyRouter>>;
     // The contact's task a turn's conversation works on, which its sends are bound to (links/contacts/task-of-turn.ts).
     readonly taskOf?: MessagesRouteDeps["taskOf"];
+    // Says a message into a conversation here (messages/message-wake.ts); absent, a message asking it is refused.
+    readonly wake?: MessageWake;
     // The DNS this daemon's TXT lookups see, both its own domain checks and the addresses it resolves (one fake shared by
     // the suite's daemons, as one internet is); absent, no name has a record.
     readonly txt?: (name: string) => Promise<TxtAnswer>;
@@ -185,6 +193,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
         changed: () => {
             hooks.changes += 1;
         },
+        wake: options.wake,
     });
     announced();
     const heard: S2sHeard[] = [];
@@ -199,17 +208,18 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
         await next();
     });
     const askers = askersFor(options);
-    const outward = createOutwardGate({ guardrails: await guardrailsFake(), actionRules: async () => hooks.rules });
-    serveRawRoutes(app, {
-        // The document of whichever identity is current, as a daemon serves its own, and the attestations it carries.
-        "GET /s2s/identity": async (c) => c.json(await identity.document()),
-        // The identity's own attestation routes, over whichever identity is current when asked.
-        "GET /s2s/me/attestations": async (c) => identityRoutesOf(identity)["GET /s2s/me/attestations"](c),
-        "DELETE /s2s/me/attestations/{id}": async (c) => identityRoutesOf(identity)["DELETE /s2s/me/attestations/{id}"](c),
-        ...attestationsRoutesOf(s2s, () => identity),
-        ...contactsRoutesOf(s2s, askers),
-        ...callsRoutesOf(s2s.calls.door),
-        ...messagesRoutesOf(s2s, {
+    const outward = createOutwardGate({ asks: nobodyToAsk, guardrails: await guardrailsFake(), actionRules: async () => hooks.rules });
+    // Over whichever identity is current when asked.
+    const services = {
+        s2s,
+        get s2sIdentity(): S2sIdentity {
+            return identity;
+        },
+    };
+    serveProcedures(app, {
+        identity: createIdentityRoutes(services),
+        contacts: createContactsRoutes(services, askers, unstubbed<ContactTasks>("contact tasks", {})),
+        messages: createMessagesRoutes(services, {
             askers,
             guard: {
                 // Comfort, with no card to raise: a rule that holds is the approvals queue, one that denies a refusal.
@@ -222,6 +232,12 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
             take: takeInto(join(root, "workspace")),
             ...opt("taskOf", options.taskOf),
         }),
+        ...options.procedures?.(),
+    });
+    serveRawRoutes(app, {
+        ...s2sIdentityRawRoutes(services),
+        ...callsRoutesOf(s2s.calls.door),
+        ...messageDoorsOf(s2s, askers),
         ...options.routes?.(s2s),
     });
     return Object.assign(hooks, {

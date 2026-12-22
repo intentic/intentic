@@ -27,7 +27,7 @@ export const stackNameOf = (card: Pick<AgentSummary, "id" | "origin" | "extensio
  * run and said nothing the stack's name did not ("Execute X growth job" over `x-grow`), so the card goes by what its runs
  * are runs of, and each earlier run keeps its own title as its row in the tray. `jobLabel` answers undefined for a job
  * this sandbox does not serve (its extension removed, or another sandbox's). Undefined for a conversation a person or
- * another agent started, which rides no stack (childFold.parentKeys).
+ * another agent started, which rides no stack (board/places.ts placesOf).
  */
 export const stackTitleOf = (
     card: Pick<AgentSummary, "id" | "origin" | "extension" | "startedBy">,

@@ -1,6 +1,7 @@
 import type { NoticeModel } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import type { Expectation } from "../../components/progress/progress";
+import { RestartUnsettled, type RunFacts } from "./operationFacts";
 import type { RecordBacking } from "./operationRecords";
 import { useNotifications } from "../notifications/notifications";
 
@@ -13,7 +14,7 @@ export type OperationState = `running` | `done` | `failed`;
 /** The app's own sentence for a failure, or a view's richer shape that carries one. */
 export type OperationFailure = NoticeModel | { readonly notice: NoticeModel };
 
-export interface Operation<T = unknown, F extends OperationFailure = NoticeModel, P = string> {
+export interface Operation<T = unknown, F extends OperationFailure = NoticeModel, P = string> extends RunFacts {
     readonly key: string;
     /** Present tense, as a hub row says it: "Adding runner omen". */
     readonly what: string;
@@ -51,6 +52,8 @@ export interface OperationReport<P = string> {
     readonly progress: (next: P | ((previous: P | undefined) => P)) => void;
     /** The lines heard so far. */
     readonly lines: () => readonly string[];
+    /** Replaces what the run says of itself (its `what`, operationFacts.ts), where that changes as it goes: only what is named. */
+    readonly facts: (next: RunFacts & { readonly what?: string }) => void;
     /** Aborted when the ledger gives up on the run (RunOptions.giveUpMs): work that can stop, stops. */
     readonly signal: AbortSignal;
     /**
@@ -74,7 +77,7 @@ export type BusyMode =
      */
     | `coalesce`;
 
-export interface RunOptions<T, F extends OperationFailure, P = string> extends Expectation {
+export interface RunOptions<T, F extends OperationFailure, P = string> extends Expectation, RunFacts {
     /** Present tense, for the hub row while it runs and the receipt after: "Adding runner omen". */
     readonly what: string;
     readonly tag?: string;
@@ -123,6 +126,15 @@ export interface StartContext {
 
 /** How a task ended: its answer, or the failure made of what it threw. */
 export type TaskOutcome<T> = { readonly state: `done`; readonly value: T } | { readonly state: `failed`; readonly failure: OperationFailure };
+
+/**
+ * What a run still says of itself once it has ended: nothing but a restart still to come (operationRestarts.ts), after a
+ * task that ended at the ask (`untilAnswered`) or could not tell whether it happened (`thrown`, RestartUnsettled).
+ */
+export const factsAfter = (facts: RunFacts, thrown: unknown): RunFacts => {
+    const toCome = thrown === undefined ? facts.endsInRestart?.untilAnswered === true : thrown instanceof RestartUnsettled;
+    return { machines: undefined, endsInRestart: toCome ? facts.endsInRestart : undefined };
+};
 
 /** Whether a run says its failure in the app's sentence, rather than in a view's own shape. */
 export const sentence = <F extends OperationFailure>(failed: RunOptions<unknown, F, unknown>[`failed`]): failed is NoticeModel extends F ? string : never =>

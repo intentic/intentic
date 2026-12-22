@@ -6,12 +6,12 @@ import { supervisorOf } from "../../auth/principal.js";
 import { bookedRerunWords, sayToParent } from "../../conversations/land/child-lands.js";
 import { opt } from "../../opt.js";
 import { defineInFlight } from "../../seams/restart/in-flight.js";
-import { bindChildFile, CHILDREN, keepChild, ledgerOf, SEATS, settleChild } from "./child-records.js";
+import { bindChildFile, CHILDREN, keepChild, ledgerOf, parentOf, SEATS, settleChild } from "./child-records.js";
 import { restartedWords, stoppedWords } from "@intentic/sandbox-contract/events/child-news";
 import { childRecordOf, childRouting, taskLine } from "./child-spec.js";
 import { type ChildRecord, followAdopted, resumeHeldChild, rosterHandle, startUnread } from "./children.js";
 import { labelOf } from "./child-gates.js";
-import { endPause, pauseChild } from "./paused-children.js";
+import { pauseChild, pausedOn } from "./paused-children.js";
 import { restoredFate, type SpawnedChild, specFromFile, UNREADABLE } from "./spawned-children.js";
 import { afterSummary } from "./starting/child-after.js";
 import { type RestoredChildRow, restoreSpawnedChild } from "./roster-restore.js";
@@ -33,19 +33,15 @@ const restartCutPause = (failure: string): string =>
 
 // A child's record as its file brings it back: nothing running yet, since a turn that resumes is adopted (adoptChildTurn).
 const restoredRecord = (entry: SpawnedChild): ChildRecord => {
-    const kid = childRecordOf({ conversationId: entry.parent, cwd: entry.cwd }, specFromFile(entry.spec), entry.depth);
-    kid.running = false;
+    const kid = childRecordOf(specFromFile(entry.spec), entry.depth);
     kid.startedAt = entry.startedAt;
-    kid.sessionId = entry.sessionId;
-    kid.briefRead = entry.briefRead ?? entry.sessionId !== undefined;
+    kid.opened = entry.opened;
+    kid.briefRead = entry.briefRead ?? entry.opened;
     kid.report = entry.report;
     kid.result = entry.result;
     kid.turns = entry.turns;
     kid.startHold = entry.startHold;
-    kid.held = entry.startHold?.kind;
     kid.after = entry.startHold?.after;
-    // Still paused, as its file says, until the boot looks whether its re-run came back (settleCutChild): no watch yet.
-    kid.paused = entry.state === "paused" ? { failure: entry.pausedOn ?? "", run: undefined, stop: () => undefined } : undefined;
     return kid;
 };
 
@@ -62,8 +58,9 @@ const restoredRow = (id: string, entry: SpawnedChild): RestoredChildRow => {
     if (entry.state === "running") {
         return { ...birth, status: "pending", summary: RESTARTED_SUMMARY };
     }
+    // Still paused, as its file says, until the boot looks whether its re-run came back (settleCutChild): no watch yet.
     if (entry.state === "paused") {
-        return { ...birth, status: "paused", summary: `Paused, not finished. ${entry.pausedOn ?? ""}`.trim(), ...opt("error", entry.pausedOn) };
+        return { ...birth, status: "paused", summary: `Paused, not finished. ${entry.pausedOn ?? ""}`.trim(), ...opt("error", entry.pausedOn), ...opt("wall", entry.pausedOn) };
     }
     const ending = entry.ending;
     return {
@@ -104,7 +101,7 @@ const restoreOne = (services: Services, entry: SpawnedChild & { readonly id: str
         return;
     }
     const kid = restoredRecord(entry);
-    bindChildFile(services, entry.id, kid);
+    bindChildFile(services, entry.id, entry.parent, kid);
     services.conversations.holdings(CHILDREN).hold(entry.parent, entry.id, kid, entry.id);
     restoreSpawnedChild(rosterHandle(services, entry.parent), restoredRow(entry.id, entry));
     // The parent's lifetime budget counts what it already spent; nothing of it runs until a turn is adopted.
@@ -142,45 +139,46 @@ export const spawnedChildrenInFlight = defineInFlight({
 // stopped, said on their rows and to a parent with a live turn. A held start is left for the second pass below.
 const settleCutChild = (services: Services, childId: string): void => {
     const kid = services.conversations.holdings(CHILDREN).get(childId);
-    if (kid === undefined || kid.running || kid.startHold !== undefined) {
+    const parent = parentOf(services.conversations, childId);
+    if (kid === undefined || parent === undefined || kid.turn !== undefined || kid.startHold !== undefined) {
         return;
     }
     const run = liveRunOf(services.conversations, childId);
     if (run !== undefined) {
-        followAdopted(services, childId, kid, run);
+        followAdopted(services, childId, parent, kid, run);
         return;
     }
-    const failure = kid.paused?.failure ?? RESTARTED;
+    const wall = pausedOn(services.conversations, childId);
+    const failure = wall ?? RESTARTED;
     const held = services.conversations.state(childId)?.resume.held;
     if (held !== undefined && !held.fired) {
         // Put back at boot, the hold has not been read yet: its reopen is the refusal's own word (limit-booking.ts heldReopen).
-        pauseChild(services, childId, kid.parent, kid, failure, `${failure} ${bookedRerunWords({ at: heldReopen(held) }, childId)}`);
+        pauseChild(services, childId, parent, kid, failure, `${failure} ${bookedRerunWords({ at: heldReopen(held) }, childId)}`);
         return;
     }
     // Its brief never reached a model and nothing of it is booked: it spent nothing, so it goes again by itself, from its
     // task, rather than waiting for its parent to send it one (a child waiting for room when the restart came).
-    if (kid.paused === undefined && kid.briefRead !== true) {
-        void startAgain(services, childId, kid);
+    if (wall === undefined && kid.briefRead !== true) {
+        void startAgain(services, childId, parent, kid);
         return;
     }
-    const error = kid.paused === undefined ? RESTART_CUT : restartCutPause(failure);
-    endPause(kid);
+    const error = wall === undefined ? RESTART_CUT : restartCutPause(wall);
     settleChild(services.conversations, childId, { status: "failed", report: kid.report ?? "", error });
     keepChild(services, childId);
-    void sayToParent(services, kid.parent, stoppedWords({ child: childId, title: taskLine(kid.spec) }, error));
+    void sayToParent(services, parent, stoppedWords({ child: childId, title: taskLine(kid.spec) }, error));
 };
 
 // A child a restart cut before any model read its brief, started again on it; one that cannot start stays stopped.
-const startAgain = async (services: Services, childId: string, kid: ChildRecord): Promise<void> => {
-    const started = await startUnread(services, childId, kid).catch((error: Error) => ({ ok: false as const, message: errorMessage(error) }));
+const startAgain = async (services: Services, childId: string, parent: string, kid: ChildRecord): Promise<void> => {
+    const started = await startUnread(services, childId, parent, kid).catch((error: Error) => ({ ok: false as const, message: errorMessage(error) }));
     if (started.ok) {
-        void sayToParent(services, kid.parent, restartedWords({ child: childId, title: taskLine(kid.spec) }));
+        void sayToParent(services, parent, restartedWords({ child: childId, title: taskLine(kid.spec) }));
         return;
     }
     const error = `${RESTART_CUT} ${started.message}`;
     settleChild(services.conversations, childId, { status: "failed", report: kid.report ?? "", error });
     keepChild(services, childId);
-    void sayToParent(services, kid.parent, stoppedWords({ child: childId, title: taskLine(kid.spec) }, error));
+    void sayToParent(services, parent, stoppedWords({ child: childId, title: taskLine(kid.spec) }, error));
 };
 
 /**

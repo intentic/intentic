@@ -4,7 +4,8 @@ import { call } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import { errorCode, proven } from "../../harness/route-client.testing.js";
 import { fakeDevices, fakeKeyring, pointerOf } from "../device/keyring.testing.js";
-import type { ProgramWidenRequest, ProgramWidenVerdict } from "../gates/program-guard-gate.js";
+import type { WidenVerdict } from "../gates/loosen-guard.js";
+import type { ProgramWidenRequest } from "../gates/program-guard-gate.js";
 import { createSecretProgramRoutes, type SecretProgramRoutesDeps } from "./secret-programs.routes.js";
 import { secretsSliceFake } from "../secrets-slice.testing.js";
 import { provenTurnHeaders } from "../../seams/workload-stamp.testing.js";
@@ -21,7 +22,7 @@ interface Setup {
 }
 
 // `manages`: what the signed-in person who is not the owner was given; Secrets lets them widen as the owner does.
-const setup = async (options: { readonly owner: boolean; readonly widen?: ProgramWidenVerdict; readonly manages?: readonly ManageRight[] }): Promise<Setup> => {
+const setup = async (options: { readonly owner: boolean; readonly widen?: WidenVerdict; readonly manages?: readonly ManageRight[] }): Promise<Setup> => {
     const rog = fakeKeyring([pointerOf("VPN_PASSWORD", { programs: ["FortiClient.exe"] })]);
     const slice = secretsSliceFake(fakeDevices({ rog }));
     await slice.keyringLink.refresh();

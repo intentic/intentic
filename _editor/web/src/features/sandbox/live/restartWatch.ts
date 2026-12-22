@@ -16,8 +16,9 @@ import {
 import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
 import { useEnvironment } from "../../../models/sandbox/environment/useEnvironment";
 import { SANDBOX_DEFAULT_SECTION } from "../../../models/sandbox/sandboxNav";
-import { useHostedBuild } from "../secrets/useHostedBuild";
-import { RESTART_STORY, restartAwaits, restartFinished } from "../../../models/sandbox/live/sandboxRestart";
+import { followHostedBuild } from "../secrets/useHostedBuild";
+import { RESTART_STORY } from "../../../models/sandbox/live/sandboxRestart";
+import { restartFinished } from "../../../workbench/operations/operationRestarts";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { turnInFlight } from "../../../models/agent-status/agentStatus-standing";
 import { t } from "@intentic/ui/i18n";
@@ -26,7 +27,7 @@ import { formatElapsed } from "@intentic/ui/format";
 // THE RUNS THAT END IN A RESTART, FOLLOWED FROM THE ROOT. Everything here was already followed — by the Environment
 // card, by the hub — and that was the whole problem: a build takes minutes, and the reader spends them somewhere
 // else, so the one screen watching it was the one screen nobody was on. A runner of the session (shell/editorRunners.ts),
-// this keeps the following alive wherever they went: the ledger armed while the work runs, so the lane and the gate
+// this keeps the following alive wherever they went: the runs going while the work does, so the lane and the gate
 // can name the silence at the end of it, and the outcome delivered to wherever they are when it lands.
 
 // The two sections that draw a rebuild in full — the Environment card and the update card on the default one, which
@@ -145,10 +146,9 @@ export const startRestartWatch = (): void => {
     });
     restartFinished(reachable.value ? activeSandboxId.value : undefined);
 
-    // Keeps a hosted sandbox's build status arriving while the reader is anywhere but the Environment card: the
-    // composable arms the ledger itself, and it cannot do that from a screen nobody has open. Polls only while a
-    // build is in flight, and asks nothing at all on the lane with no hosted machine.
-    useHostedBuild(() => (active.value?.hosted ? active.value.id : undefined));
+    // Keeps a hosted sandbox's build status arriving while the reader is anywhere but the Environment card. Polls only
+    // while a build is in flight, and asks nothing at all on the lane with no hosted machine.
+    followHostedBuild(() => (active.value?.hosted ? active.value.id : undefined));
 
     // The rebuild's own follow. Same adoption the card does — a marker from before a reload, or a log still growing
     // because someone ran the rebuild in a terminal — done from here so it happens whether or not the card is open.
@@ -191,23 +191,6 @@ export const startRestartWatch = (): void => {
             report(receipt);
         }
     });
-
-    // BUILT AND HELD AT THE GATE, on the sandbox's own tile: the rebuild's spinner stops and the corner says it waits on
-    // the owner instead. Said on every page, the card's included, since the tile is not a second copy of the card's
-    // sentence but the one mark that stays in view; it ends with the run's claim, whoever drops it first.
-    watch(
-        [activeSandboxId, () => followed.value !== undefined && rebuildRunning(followed.value.phase) && followed.value.waiting],
-        ([id, waiting], before) => {
-            const previous = before?.[0];
-            if (previous !== undefined && previous !== id) {
-                restartAwaits({ sandbox: previous, id: `dev-rebuild` }, undefined);
-            }
-            if (id !== undefined) {
-                restartAwaits({ sandbox: id, id: `dev-rebuild` }, waiting ? t(`sandbox.sandboxRestart.imageBuiltWaiting`) : undefined);
-            }
-        },
-        { immediate: true },
-    );
 
     // BUILT AND HELD AT THE GATE, said wherever the reader is: a restart held "until I say" is waiting on them, and the
     // one place it says so is a card they may be nowhere near. True for as long as the gate holds, and nowhere on the

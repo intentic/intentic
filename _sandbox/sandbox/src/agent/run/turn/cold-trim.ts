@@ -6,7 +6,7 @@ import type { TurnExperimentStamps } from "./turn-plan.js";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { opt } from "../../../opt.js";
 import type { Services } from "../../../composition.js";
-import type { TurnInput } from "../../../seams/turn-starter.js";
+import type { ConversationTurn, TurnInput } from "../../../seams/turn-starter.js";
 import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import { chainContext, contextOf, estimateCopy, readSessionChain, type SessionLine } from "../../providers/claude/claude-session-copy.js";
 import { trimmedTurn } from "../../providers/limit-handoff.js";
@@ -35,7 +35,6 @@ const coldTrimReaches = (turn: TurnInput, held: boolean): boolean => {
         providerHas(agent, "firstPartyAnthropic") &&
         capabilitiesOf(agent, harness).runtime === "claude-code" &&
         turn.sessionId !== undefined &&
-        turn.conversationId !== undefined &&
         turn.forkOf === undefined &&
         turn.resumeAt === undefined &&
         turn.resume === undefined &&
@@ -109,7 +108,7 @@ const refreshedSince = async (services: Services, conversationId: string, basis:
 
 // Both arms inspect the same session before assignment is stamped. Compacted transcripts stay whole until their
 // boundary/summary ancestry is supported here; a missing file or a copy that would clear nothing is no experiment.
-export const coldTrimTurn = async <T extends TurnInput>(
+export const coldTrimTurn = async <T extends ConversationTurn>(
     services: Services,
     turn: T,
     settings: SandboxSettings,
@@ -125,7 +124,7 @@ export const coldTrimTurn = async <T extends TurnInput>(
         return undefined;
     }
     try {
-        const entry = services.agents.entry(turn.conversationId!);
+        const entry = services.agents.entry(turn.conversationId);
         if (entry?.sessionId !== turn.sessionId) {
             return undefined;
         }
@@ -136,7 +135,7 @@ export const coldTrimTurn = async <T extends TurnInput>(
         }
         // A refresh can only make a cold clock warm, so the ledger is read only for a session that reads cold on its own.
         const fromFile = live ? state : sessionBasis(read.chain);
-        const basis = live || fromFile === undefined || !cold(fromFile) ? fromFile : await refreshedSince(services, turn.conversationId!, fromFile);
+        const basis = live || fromFile === undefined || !cold(fromFile) ? fromFile : await refreshedSince(services, turn.conversationId, fromFile);
         if (!cold(basis) || (estimateCopy(read.chain, basis?.contextTokens)?.cleared ?? 0) === 0) {
             return undefined;
         }
@@ -158,7 +157,7 @@ export const coldTrimTurn = async <T extends TurnInput>(
 // One copy path before the runtime probe: a held hand-off owns its choice, ordinary follow-ups may enter the experiment.
 // `way` is how this turn goes on from the held turn it replaces (handoff-way.ts). A re-run drops the message nobody
 // answered, which it sends again; new words taking the held turn's place keep it, since nothing sends it again.
-export const resumeTrimTurn = async <T extends TurnInput>(
+export const resumeTrimTurn = async <T extends ConversationTurn>(
     services: Services,
     turn: T,
     settings: SandboxSettings,

@@ -1,7 +1,7 @@
 import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { readDesktopEntry } from "../../desktop/desktop-entries.js";
+import { readDesktopEntry } from "@intentic/desktop-automation/desktop-entries";
 import { APPIMAGE_KEY, type AppImagePlaces } from "./installed.js";
 import { JobFailure, type JobContext } from "./jobs.js";
 

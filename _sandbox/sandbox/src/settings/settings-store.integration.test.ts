@@ -1,9 +1,10 @@
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { SandboxSettingsSchema, type SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
+import { ZoneSchema } from "@intentic/sandbox-contract/time/zone";
 import { ManifestUnreadableError } from "../store/json-file.js";
 import { fileSandboxSettingsStore } from "./settings-store.js";
 
@@ -43,6 +44,71 @@ test("a corrupt or schema-invalid manifest reads as the defaults rather than thr
     expect(await store.get()).toEqual(DEFAULTS);
     await writeFile(path, JSON.stringify({ workspaceMap: "yes" }));
     expect(await store.get()).toEqual(DEFAULTS);
+});
+
+// (2026-12-21) The file says what was chosen. Every save wrote all of it before, so a key at its default could be the
+// owner's or nobody's, and a new default reached nobody.
+describe("the file", () => {
+    const onDisk = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, "utf8"));
+
+    test("holds only what differs from the defaults, and a setting put back to its default is no longer named", async () => {
+        const { store, path } = tempStore();
+        // An editor from before `patch` sends every setting back.
+        await store.set({ ...DEFAULTS, chatPages: false, retention: { ...DEFAULTS.retention, transcriptDays: 90 } });
+        // On in a sandbox with no file and off in a file that does not say, so a file always says it is on.
+        expect(await onDisk(path)).toEqual({ workspaceMap: true, chatPages: false, retention: { transcriptDays: 90 } });
+        await store.set({ ...(await store.get()), chatPages: DEFAULTS.chatPages, workspaceMap: false });
+        expect(await onDisk(path)).toEqual({ retention: { transcriptDays: 90 } });
+        expect(await store.get()).toEqual({ ...DEFAULTS, workspaceMap: false, retention: { ...DEFAULTS.retention, transcriptDays: 90 } });
+    });
+
+    test("a file an earlier release wrote whole reads as it did, and the next save keeps what was chosen", async () => {
+        const { store, path } = tempStore();
+        await mkdir(dirname(path), { recursive: true });
+        const whole = { ...DEFAULTS, chatPages: false, gpu: { shells: "all", pausedFor: "rog reported a GPU reset" } };
+        await writeFile(path, JSON.stringify(whole));
+        expect(await store.get()).toEqual({ ...DEFAULTS, chatPages: false, gpu: { shells: "all" } });
+        // Read, never rewritten: the file is tracked, and an edit nobody commits would refuse the next land.
+        expect(await onDisk(path)).toEqual(JSON.parse(JSON.stringify(whole)));
+        await store.patch(() => ({ timezone: ZoneSchema.parse("Europe/Warsaw") }));
+        expect(await onDisk(path)).toEqual({ workspaceMap: true, chatPages: false, gpu: { shells: "all" }, timezone: "Europe/Warsaw" });
+    });
+
+    test("keeps what a newer build wrote, in a group left at its defaults too", async () => {
+        const { store, path } = tempStore();
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, JSON.stringify({ workspaceMap: true, retention: { newerDays: 3 }, newer: { on: true } }));
+        await store.patch(() => ({ chatPages: false }));
+        expect(await onDisk(path)).toEqual({ workspaceMap: true, chatPages: false, retention: { newerDays: 3 }, newer: { on: true } });
+    });
+});
+
+describe("a change to some settings", () => {
+    test("two made at once both stand, where each writing back what it read lost the first", async () => {
+        const { store } = tempStore();
+        const { before, after } = await store.patch(() => ({ chatPages: false }));
+        expect([before, after]).toEqual([DEFAULTS, { ...DEFAULTS, chatPages: false }]);
+        await Promise.all([
+            store.patch(() => ({ agentRetentionDays: 7 })),
+            store.patch(({ retention }) => ({ retention: { ...retention, transcriptDays: 90 } })),
+            store.patch(({ retention }) => ({ retention: { ...retention, cacheKeepDays: 0 } })),
+        ]);
+        expect(await store.get()).toEqual({
+            ...DEFAULTS,
+            chatPages: false,
+            agentRetentionDays: 7,
+            retention: { ...DEFAULTS.retention, transcriptDays: 90, cacheKeepDays: 0 },
+        });
+    });
+
+    test("one that changes nothing writes no file and is heard by nobody", async () => {
+        const { store, path } = tempStore();
+        const heard = jest.fn();
+        store.onSet(heard);
+        expect(await store.patch(() => ({}))).toEqual({ before: DEFAULTS, after: DEFAULTS });
+        expect(existsSync(path)).toBe(false);
+        expect(heard).not.toHaveBeenCalled();
+    });
 });
 
 // The owner's hand-edited manifest: what this build can't parse is theirs to fix; replacing it would lose every pick.
@@ -93,7 +159,7 @@ test("night hours: on with no file, with a file that never named them, and where
     await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { on: false, from: "22:00", to: "07:00", questions: "decide" } }));
     expect((await store.get()).nightHours).toEqual({ daily: true, from: "22:00", to: "07:00", questions: "decide" });
     await store.set({ ...(await store.get()), nightHours: { daily: false, from: "22:00", to: "07:00", questions: "decide" } });
-    expect(JSON.parse(await readFile(path, "utf8")).nightHours).toEqual({ daily: false, from: "22:00", to: "07:00", questions: "decide" });
+    expect(JSON.parse(await readFile(path, "utf8")).nightHours).toEqual({ daily: false, from: "22:00" });
     expect((await store.get()).nightHours.daily).toBe(false);
 });
 

@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# castd for the sandbox image's browser pack, with the two patched libraries it is fastest with, compiled on the
+# castd for the sandbox image, with the two patched libraries it is fastest with, compiled on the
 # image's own Debian release (trixie) and exported as one tree, /opt/castd:
 #   bin/castd, bin/castd-bench   the daemon and its bench client
 #   bin/Xvfb                     Xvfb whose XTEST pointer has scroll axes (patches/xorg-server-xtest-scroll.patch)
@@ -9,7 +9,7 @@
 #   docker buildx build --file _sandbox/castd/build.Dockerfile \
 #     --build-context browser-wire=_sandbox/netd/crates/browser-wire \
 #     --output type=local,dest=.image-out/castd _sandbox/castd
-# The browser pack then copies the tree in and installs image/runtime-packages.txt (the stock libraries castd also
+# The image then copies the tree in, and its browser pack installs image/runtime-packages.txt (the stock libraries castd also
 # links: libyuv, Opus, PulseAudio, and Debian's libx264 as the fallback).
 FROM rust:1.98.1-slim-trixie@sha256:f47a8de237dcbb0b0ce1099901e60a89728e3d51f24e664b40e947171538ade7 AS build
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \

@@ -1,4 +1,4 @@
-import { DeadlineArgumentsSchema, ownDeadlineOf } from "@intentic/sandbox-contract/models/device-deadlines";
+import { DeadlineArgumentsSchema, deviceDeadlineOf } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { z } from "zod";
 import type { RpcMessage } from "../agent/tools/turn-mounts.js";
 import type { CallDeadline } from "./call-failure.js";
@@ -9,7 +9,7 @@ import type { CallDeadline } from "./call-failure.js";
 // HTTP MCP server's request 60 s unless the server is configured with a `timeout`, and device mounts had none. So a
 // `run_command` whose schema promised 120 s by default and 600 s at most was cut at a minute, while the command ran on
 // with nobody to collect it. Three deadlines now nest, innermost first:
-// 1. the call's own, on the device (`timeoutMs`, from the contract's table), which stops the command or ends the wait;
+// 1. the call's own, on the device (`timeoutMs`, from the tool's row in the contract), which stops the command or ends the wait;
 // 2. the bridge's here, that one plus the time the device needs to stop it and answer, or a fixed one for a call with
 //    none of its own; when it passes, the agent reads which deadline it was and what it left running;
 // 3. the agent's MCP client, past the bridge's longest, so it never cuts a call the bridge is still waiting on.
@@ -24,26 +24,11 @@ export const DEVICE_ANSWER_MARGIN_MS = 30_000;
 export const DEVICE_CLIENT_TIMEOUT_MS = DEVICE_CALL_CEILING_MS + 60_000;
 
 /**
- * The tools that answer in seconds on a device that is well: the screen, input, windows, the clipboard. One that has not
+ * How long a tool that answers in seconds on a device that is well (`quick` in its row) is waited on. One that has not
  * answered in this long is wedged on the device (a capture that hung), and the agent is told so instead of waiting out
  * the ceiling; before 2026-10-27 the client's 60 s cut was what caught them, with no word on why.
  */
 export const QUICK_CALL_MS = 2 * 60_000;
-const QUICK_TOOLS = new Set([
-    "describe",
-    "screenshot",
-    "ui_elements",
-    "ui_act",
-    "device",
-    "list_windows",
-    "focus_window",
-    "clipboard",
-    "list_dir",
-    "android_devices",
-    "android_screenshot",
-    "android_ui_elements",
-    "android_act",
-]);
 
 // Whole seconds below two minutes, minutes (and seconds) above: how a person reads a wait.
 const spokenDuration = (ms: number): string => {
@@ -65,8 +50,8 @@ export const deviceCallDeadline = (message: RpcMessage): CallDeadline | undefine
         return undefined;
     }
     const tool = call.data.name;
-    const own = ownDeadlineOf(tool, call.data.arguments);
-    if (own !== undefined) {
+    const own = deviceDeadlineOf(tool, call.data.arguments);
+    if (own !== undefined && own !== "quick") {
         const ms = own.ms + DEVICE_ANSWER_MARGIN_MS;
         const waited = `within ${spokenDuration(ms)}: its own timeoutMs (${spokenDuration(own.ms)}) plus ${spokenDuration(DEVICE_ANSWER_MARGIN_MS)} for the device to answer`;
         return {
@@ -80,7 +65,7 @@ export const deviceCallDeadline = (message: RpcMessage): CallDeadline | undefine
                       `program it was watching keeps running on the device either way. Call app_status to see where it stands.`,
         };
     }
-    const quick = QUICK_TOOLS.has(tool);
+    const quick = own === "quick";
     const ms = quick ? QUICK_CALL_MS : DEVICE_CALL_CEILING_MS;
     const which = quick
         ? `the bridge's deadline for a ${tool} call, which answers in seconds on a device that is well`

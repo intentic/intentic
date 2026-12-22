@@ -22,13 +22,12 @@ pub fn engine_disk_available() -> Option<u64> {
         _ => None,
     }
 }
-mod fetch;
+pub(crate) mod fetch;
 mod install_plan;
 pub mod leave;
 pub mod moves;
 mod paths;
 mod pins;
-mod record;
 #[cfg(windows)]
 mod wsl;
 pub(crate) mod wsl_errors;
@@ -40,6 +39,8 @@ mod windows;
 #[cfg(windows)]
 mod wsl_integration;
 
+use intentic_ic_client::engine::{self as kept, EngineRecord, HoldKind, Mode, DISTRO};
+
 pub use compact::Args as CompactArgs;
 /// What a docker prune says it reclaimed; tidy's build cache step reads its prune by the same rule.
 pub use disk::reclaimed as prune_reclaimed;
@@ -47,12 +48,8 @@ pub use disk::DiskArgs;
 pub use disk::Level as DiskLevel;
 pub use fetch::sweep as sweep_cache;
 pub use moves::CopyArgs;
-pub use record::EngineRecord;
 #[cfg(windows)]
 pub use wsl::skip_welcome as skip_wsl_welcome;
-
-/// The WSL distro our engine runs in, one per Windows account.
-pub const DISTRO: &str = "intentic-engine";
 
 /// The distro a new install imports: `IC_ENGINE_DISTRO` names another one for a test or CI engine that must never
 /// touch a real one; an installed engine's own name is in its record.
@@ -121,9 +118,9 @@ pub struct Status {
     /// The named pipe the relay serves the engine on (engine/relay.rs), when it is there now: docker reaches the
     /// engine through it, and over TLS on TCP without it.
     pub pipe: Option<String>,
-    /// When the engine runs (background.rs `Mode::id`), on a PC with our engine.
+    /// When the engine runs (ic-client's engine.rs `Mode::id`), on a PC with our engine.
     pub mode: Option<&'static str>,
-    /// Which kind of hold keeps it down (background.rs `HoldKind::id`), when one does.
+    /// Which kind of hold keeps it down (ic-client's engine.rs `HoldKind::id`), when one does.
     pub hold: Option<&'static str>,
     /// What starts it at sign-in (`app`, `engine` or `none`) and whether Startup apps switched that off. Read only for
     /// `ic engine status --json`: it costs a few `reg.exe`.
@@ -403,7 +400,7 @@ pub fn start_quiet(app: bool) -> Result<(), String> {
     }
 }
 
-/// The engine down until the desktop app's next start (background.rs `HoldKind::Closed`).
+/// The engine down until the desktop app's next start (`HoldKind::Closed`).
 pub fn stop_until_app_opens() -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -416,7 +413,7 @@ pub fn stop_until_app_opens() -> Result<(), String> {
 }
 
 /// When the engine runs. Windows only: elsewhere sandboxes run on this system's own Docker, which is not ours to start.
-pub fn mode() -> Option<background::Mode> {
+pub fn mode() -> Option<Mode> {
     #[cfg(windows)]
     {
         Some(windows::mode())
@@ -427,7 +424,7 @@ pub fn mode() -> Option<background::Mode> {
     }
 }
 
-pub fn set_mode(mode: background::Mode) -> Result<(), String> {
+pub fn set_mode(mode: Mode) -> Result<(), String> {
     #[cfg(windows)]
     {
         windows::set_mode(mode)
@@ -449,11 +446,6 @@ pub fn sign_in() -> Option<(&'static str, bool)> {
     {
         None
     }
-}
-
-/// Which kind of hold keeps the engine down, when one does.
-pub fn hold_kind() -> Option<background::HoldKind> {
-    record::hold_kind()
 }
 
 pub fn stop() -> Result<(), String> {
@@ -523,7 +515,7 @@ pub fn hold() -> Result<(), String> {
 
 /// Stop the engine and hold it down, saying why: an engine no sandbox runs on gives its memory back.
 pub fn rest(reason: &str) -> Result<(), String> {
-    record::hold_as(reason)?;
+    kept::hold(HoldKind::Stopped, reason)?;
     #[cfg(windows)]
     {
         windows::terminate()

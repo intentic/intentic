@@ -10,12 +10,15 @@ import {
     type NeedSubject,
     type NeedTold,
 } from "@intentic/sandbox-contract/schemas/needs";
+import { DECLINE_NOTE } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
 import { needWakePrompt } from "@intentic/sandbox-contract/events/need-wake";
 import type { Logger } from "pino";
 import type { TurnStanding } from "../conversations/actor/turn-standing.js";
+import { NeedRefusal } from "../seams/gates/need-refusal.js";
 import { agentHears, type Answerer, isGone, type Met, type NeedKinds, type SecretGiven } from "./need-kinds.js";
 import type { NeedsStore } from "./needs-store.js";
 import { unaskedApprovals } from "./unasked.js";
+import { needHolds } from "./need-holds.js";
 import { openNeedsPasses } from "./check-passes.js";
 import { opt } from "../opt.js";
 
@@ -39,13 +42,13 @@ export interface NeedsDeps {
     // Whether a turn is running on the conversation right now.
     readonly isLive: (conversationId: string) => boolean;
     // Draws the need in the running turn's transcript; a no-op when nothing runs.
-    readonly draw: (conversationId: string, need: Need) => void;
+    readonly draw: (need: Need) => void;
     // Tells the conversation's card what it still waits on.
     readonly show: (conversationId: string, needs: readonly AgentNeed[]) => void;
     // The owner's devices, when nobody is looking.
     readonly notify: (need: Need) => void;
-    // Replaces a raised need's lock-screen notification once it stops waiting, on the devices it showed on.
-    readonly withdrawNotification: (need: Need) => void;
+    // A need stopped waiting: its lock-screen notification is replaced on the devices it showed on, and an ask's card settles.
+    readonly settled: (need: Need) => void;
     // Words into the live turn only: false when nothing steerable runs, and then nothing starts.
     readonly steer: (conversationId: string, prompt: string) => Promise<boolean>;
     // Words into the live turn, a turn of their own, or queued behind what runs; undefined when they went nowhere.
@@ -71,6 +74,8 @@ export interface NeedsDeps {
     // world again (a browser's sites over its 3 s describe); a pass an event started reads what that event already
     // brought, so it costs no round-trip (2026-10-20).
     readonly beginCheckPass?: (fresh: boolean) => void;
+    // compat(state<1.468.0): what a need an older build raised still lacks, added before the boot pass reads it.
+    readonly adopt?: () => Promise<void>;
     readonly now?: () => number;
     readonly pollMs?: number;
     readonly newId?: () => string;
@@ -82,16 +87,6 @@ export interface NeedAskInput {
     readonly conversationId: string | undefined;
     // The call's own lifetime; its abort ends the hold, never the need.
     readonly signal: AbortSignal;
-}
-
-export class NeedRefusal extends Error {
-    override name = "NeedRefusal";
-    constructor(
-        readonly code: "not_found" | "not_yours" | "closed" | "invalid" | "forbidden",
-        message: string,
-    ) {
-        super(message);
-    }
 }
 
 export interface Needs {
@@ -113,6 +108,8 @@ export interface Needs {
     // A need the harness saw asked outside the needs door (the person's own browser's `ask_access`): drawn like any
     // other, never held, since the call that asked has its own answer. An open one with the same subject is returned.
     readonly observe: (conversationId: string, subject: NeedSubject, title: string, why?: string) => Promise<Need>;
+    // Holds a call up to `ms`, and no longer than `signal`, for the need to settle; answers the need as it then stands.
+    readonly hold: (need: Need, ms: number, signal: AbortSignal | undefined) => Promise<Need>;
     // Boot: tell every card what it waits on, deliver answers a restart interrupted, start checking. Answers the stop.
     readonly start: () => () => void;
 }
@@ -171,13 +168,6 @@ const openAsk = (need: Need, unattended: boolean, kinds: NeedKinds): string =>
             : []),
     ].join(" ");
 
-// How a person's note on a decline is kept in the need's outcome, and read back (queued/queued-need.ts).
-const DECLINE_NOTE = "They said: ";
-
-/** The person's note on a declined need, where they gave one. Pure. */
-export const declineNoteOf = (need: Pick<Need, "status" | "outcome">): string | undefined =>
-    need.status === "declined" && need.outcome?.startsWith(DECLINE_NOTE) === true ? need.outcome.slice(DECLINE_NOTE.length) : undefined;
-
 // What the kind's own words (`wakeWith`) do with the conversation: wake it where they say something; where they say
 // nothing of a no, a live turn alone hears the general one, as for any kind.
 const ownWake = async (deps: Pick<NeedsDeps, "wake" | "steer">, need: Need, words: string | undefined, general: () => string): Promise<NeedTold | undefined> => {
@@ -233,9 +223,10 @@ const tellDecline = async (deps: Pick<NeedsDeps, "kinds" | "wake" | "steer">, ne
 export const createNeeds = (deps: NeedsDeps): Needs => {
     const now = deps.now ?? Date.now;
     const newId = deps.newId ?? ((): string => `need-${randomInt(ID_SPAN).toString(36).padStart(5, "0")}`);
-    // Raising calls holding for their need's answer, by need id; settling one hands each the need (and, when met, what
-    // the agent can do with it) and tells nobody else.
-    const holding = new Map<string, Set<(need: Need, met: Met | undefined) => void>>();
+    const holds = needHolds();
+
+    // Needs a person's answer is being carried out for: a second answer meanwhile finds the need answered.
+    const answering = new Set<string>();
 
     // Met needs that reach the agent only on a next turn, by conversation, delivered when its current turn ends.
     const afterTurn = new Map<string, Set<string>>();
@@ -320,15 +311,13 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         if (settled === undefined) {
             return need;
         }
+        if (status === "cancelled") {
+            await deps.kinds[need.subject.kind].withdrawn?.(need);
+        }
         // Settled wherever it was answered, so the devices still showing the ask are told it is over.
-        deps.withdrawNotification(need);
+        deps.settled(need);
         await publish(need.conversationId);
-        const waiters = holding.get(id);
-        if (waiters !== undefined && waiters.size > 0) {
-            holding.delete(id);
-            for (const waiter of waiters) {
-                waiter(need, met);
-            }
+        if (holds.settled(need, met)) {
             await told(need, "call");
         } else if (status !== "cancelled" && by?.agent !== true && by?.guardrails !== true) {
             await deliver(need, met).catch((error: unknown) => deps.logger.warn({ err: error, need: id }, "needs: could not tell the conversation"));
@@ -368,27 +357,6 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
     const passes = openNeedsPasses(deps, checkPass);
     const { checkOpen } = passes;
 
-    // Holds a raising call up to `seconds` for the need to settle; answers the need as it then stands, with what a met
-    // one's answer said the agent can do with it.
-    const hold = (need: Need, seconds: number, signal: AbortSignal): Promise<{ readonly need: Need; readonly met?: Met | undefined }> =>
-        seconds === 0
-            ? Promise.resolve({ need })
-            : new Promise((resolve) => {
-                  const waiters = holding.get(need.id) ?? new Set<(settled: Need, met: Met | undefined) => void>();
-                  holding.set(need.id, waiters);
-                  const done = (settled: Need, met: Met | undefined): void => {
-                      clearTimeout(timer);
-                      signal.removeEventListener("abort", letGo);
-                      waiters.delete(done);
-                      resolve({ need: settled, met });
-                  };
-                  // The hold ran out or the call went away: the need stays up, and this call answers it as open.
-                  const letGo = (): void => done(need, undefined);
-                  const timer = setTimeout(letGo, seconds * 1_000);
-                  signal.addEventListener("abort", letGo, { once: true });
-                  waiters.add(done);
-              });
-
     const answered = async (need: Need, given?: Met): Promise<NeedRaised> => {
         if (need.status === "met") {
             const met = given ?? (await metOf(need));
@@ -411,10 +379,10 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         need.status === "open" && deps.approvesUnasked?.(need) === true ? approveUnasked(need) : undefined;
 
     // A need nothing raised yet: stored, drawn, answered by the guardrails where they say yes, else put before its people
-    // and held up to `seconds` for their answer.
-    const raiseNew = async (need: Need, seconds: number, signal: AbortSignal): Promise<NeedRaised> => {
+    // and held up to `ms` for their answer.
+    const raiseNew = async (need: Need, ms: number, signal: AbortSignal): Promise<NeedRaised> => {
         await deps.store.put(need);
-        deps.draw(need.conversationId, need);
+        deps.draw(need);
         await publish(need.conversationId);
         // Nobody's devices are told of a need nobody has to answer.
         const unasked = await unaskedFor(need);
@@ -424,7 +392,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         deps.notify(need);
         // Something may already have met it between resolving and now (the person had the form open).
         void checkOpen();
-        const held = await hold(need, seconds, signal);
+        const held = await holds.hold(need, ms, signal);
         if (!isOpenNeed(held.need)) {
             return answered(held.need, held.met);
         }
@@ -454,19 +422,20 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             return answered(earlier);
         }
         const unattended = standing?.unattended === true;
-        const seconds = unattended ? 0 : (raise.wait ?? NEED_WAIT_DEFAULT_S);
+        const ms = unattended ? 0 : (raise.wait ?? NEED_WAIT_DEFAULT_S) * 1_000;
         const outside = deps.outsideOf?.(conversationId);
         if (earlier !== undefined && isOpenNeed(earlier)) {
             // The same ask again: the first one is still up, so this call waits on it rather than raising a second, unless
             // the guardrails now say yes to what it still waits for (never once a tainted turn asked: stampOutside).
             const asked = await stampOutside(deps.store, earlier, outside);
-            const held = (await unaskedFor(asked)) ?? (await hold(asked, seconds, signal));
+            const held = (await unaskedFor(asked)) ?? (await holds.hold(asked, ms, signal));
             return "state" in held ? held : answered(held.need, held.met);
         }
-        return raiseNew(freshNeed({ id: newId(), at: now(), conversationId, subject: resolved.subject, title: resolved.title, why: raise.why, unattended, outside }), seconds, signal);
+        return raiseNew(freshNeed({ id: newId(), at: now(), conversationId, subject: resolved.subject, title: resolved.title, why: raise.why, unattended, outside }), ms, signal);
     };
 
-    const answer = async (id: string, reply: NeedAnswer, by: Answerer): Promise<Need> => {
+    // A need still waiting, as a person's answer finds it.
+    const waiting = async (id: string): Promise<Need> => {
         const need = await deps.store.get(id);
         if (need === undefined) {
             throw new NeedRefusal("not_found", `No need is named "${id}".`);
@@ -474,10 +443,29 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         if (!isOpenNeed(need)) {
             throw new NeedRefusal("closed", `That need is already ${need.status}: ${need.outcome ?? need.title}.`);
         }
-        const refusedBy = await deps.kinds[need.subject.kind].mayAnswer?.(need, by);
+        return need;
+    };
+
+    const answer = async (id: string, reply: NeedAnswer, by: Answerer): Promise<Need> => {
+        const asked = await waiting(id);
+        const refusedBy = await deps.kinds[asked.subject.kind].mayAnswer?.(asked, by);
         if (refusedBy !== undefined) {
             throw new NeedRefusal("forbidden", refusedBy);
         }
+        if (answering.has(id)) {
+            throw new NeedRefusal("closed", `That need is already answered: ${asked.title}.`);
+        }
+        answering.add(id);
+        try {
+            // Read again: another answer may have landed while this one's giver was checked.
+            return await carriedOut(await waiting(id), reply, by);
+        } finally {
+            answering.delete(id);
+        }
+    };
+
+    const carriedOut = async (need: Need, reply: NeedAnswer, by: Answerer): Promise<Need> => {
+        const { id } = need;
         if (reply.kind === "decline") {
             const handler = deps.kinds[need.subject.kind];
             await handler.declined?.(need);
@@ -532,13 +520,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         get: (id) => deps.store.get(id),
         answer,
         provide: async (id, value, by, given) => {
-            const need = await deps.store.get(id);
-            if (need === undefined) {
-                throw new NeedRefusal("not_found", `No need is named "${id}".`);
-            }
-            if (!isOpenNeed(need)) {
-                throw new NeedRefusal("closed", `That need is already ${need.status}: ${need.outcome ?? need.title}.`);
-            }
+            const need = await waiting(id);
             if (need.subject.kind !== "secret") {
                 throw new NeedRefusal("invalid", "Only a secret need takes a value.");
             }
@@ -548,6 +530,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             });
         },
         recheck: checkOpen,
+        hold: async (need, ms, signal) => (await holds.hold(need, ms, signal)).need,
         observe: async (conversationId, subject, title, why) => {
             const earlier = await raisedBefore(deps, conversationId, subject, isOpenNeed);
             if (earlier !== undefined) {
@@ -555,8 +538,9 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             }
             const unattended = deps.standingOf(conversationId)?.unattended === true;
             const need = freshNeed({ id: newId(), at: now(), conversationId, subject, title, why, unattended, outside: deps.outsideOf?.(conversationId) });
+            await deps.kinds[subject.kind].raised?.(need);
             await deps.store.put(need);
-            deps.draw(conversationId, need);
+            deps.draw(need);
             await publish(conversationId);
             deps.notify(need);
             void checkOpen();
@@ -579,6 +563,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
                 })().catch((error: unknown) => deps.logger.warn({ err: error, conversationId }, "needs: could not continue the conversation"));
             });
             void (async () => {
+                await deps.adopt?.();
                 const needs = await deps.store.all();
                 for (const conversationId of new Set(needs.filter(isOpenNeed).map((need) => need.conversationId))) {
                     await publish(conversationId);

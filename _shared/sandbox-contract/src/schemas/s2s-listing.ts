@@ -14,8 +14,8 @@ import { S2sFingerprintV2Schema, S2sSigV2Schema, SandboxIdentityV2Schema } from 
    the identity document it verifies against are the whole credential, held to the pinned key, the row's address and
    the document's own rotation. Leaving is the same key's signed `withdraw`.
 
-   These shapes are kept out of `schemas/s2s` and `@intentic/sandbox-contract/s2s`, which extensions read: the extension
-   API versions exactly those, and nothing here is an extension's to use. */
+   These shapes are kept out of `schemas/s2s` and `@intentic/sandbox-contract/s2s`, which extensions import
+   (extension-api's EXTENSION_WIRE): nothing here is an extension's to use. */
 
 // How long a listing statement holds: made while the editor attaches the sandbox, or as the daemon withdraws it, and
 // spent at once, so a statement read off the wire is worth little to anyone who replays it.
@@ -65,9 +65,9 @@ export const S2sListingStatementSchema = z
     .describe("A sandbox's signed word to one platform other than its home: list me under this account, or drop my card.");
 export type S2sListingStatement = z.infer<z.ZodObject<typeof statementFields>>;
 
-/* THE DAEMON'S SIDE (raw routes `/s2s/me/listing/platforms`): the platforms this sandbox is listed on besides its home,
-   each with where its card stands there, and the consent an editor on one of them asks for while it attaches the
-   sandbox, which also adds that platform here. */
+/* THE DAEMON'S SIDE (contracts/directory.contract.ts, `/s2s/me/listing/platforms`): the platforms this sandbox is listed
+   on besides its home, each with where its card stands there, and the consent an editor on one of them asks for while it
+   attaches the sandbox, which also adds that platform here. */
 
 // POST /s2s/me/listing/platforms: the platform the asking editor is served by.
 export const S2sListingPlatformInputSchema = z.object({ platform: S2sListingPlatformSchema });

@@ -31,9 +31,7 @@ env:
   PNPM_METADATA: /ci-cache/pnpm-metadata
   TURBO_CACHE_DIR: /ci-cache/turbo
   # A turbo remote cache, when the repository names one: TURBO_API and TURBO_TEAM
-  # are variables, TURBO_TOKEN a secret. Empty, turbo reads them as unset and uses /ci-cache/turbo alone. Never point
-  # them at _tools/turbo-cache's server: it also serves what sandboxes wrote, which CI may take only through that
-  # directory's import.mjs, the step that checks each entry against CI's own dry run.
+  # are variables, TURBO_TOKEN a secret. Empty, turbo reads them as unset and uses /ci-cache/turbo alone.
   TURBO_API: ${{ vars.TURBO_API }}
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -106,12 +104,6 @@ jobs:
       # Run typecheck/build/test in one turbo graph so independent checks overlap; continue tasks whose own dependencies succeeded.
       # Pass flags through env to avoid template injection. Deliberate word splitting supplies multiple turbo flags, not one combined argument.
       # suites uses the shared TEST_SLOTS_DIR pool; do not impose a fixed TEST_WORKERS count that ignores other jobs.
-      # Warm only output-less typecheck tasks whose current dry-run hashes match sandbox proofs; cache warming must not fail the job.
-      - name: Import sandbox results
-        if: ${{ !cancelled() && steps.declarations.outcome == 'success' }}
-        env:
-          FILTERS: ${{ inputs.filters }}
-        run: node _tools/turbo-cache/import.mjs -- run typecheck build test $FILTERS
       # THE GRAPH'S FAILURE IS NOT YET THE JOB'S: the step after it decides. Between 2026-10-23 and 11-05, 136 of the 255
       # distinct tests that failed on main failed in exactly one run, which is a busy box rather than broken code.
       - id: graph

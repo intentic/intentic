@@ -118,11 +118,14 @@ test("settings a withdrawn rule once made unreadable read again, the rule gone a
         { document: settingsDocument.path, change: "keeps the earlier default for workspaceMap" },
         { document: settingsDocument.path, change: "converts personaRouting from its old values", detail: '"suggest" became true' },
     ]);
-    // The boot leaves the bytes to the store, whose next save writes today's shape.
+    // The boot leaves the bytes to the store, whose next save writes today's shape, without what is the default anyway.
     expect(await json(path)).toMatchObject({ personaRouting: "suggest" });
     const store = fileSandboxSettingsStore(path);
     await store.set({ ...(await store.get()), chatPages: false });
-    expect(await json(path)).toMatchObject({ roleRouting: true, rules: [{ id: "land" }], chatPages: false });
+    const saved = await json(path);
+    expect(saved).toMatchObject({ rules: [{ id: "land" }], chatPages: false });
+    expect(saved).not.toHaveProperty("roleRouting");
+    expect((await store.get()).roleRouting).toBe(true);
 });
 
 test("a capability of the kind device was once called becomes a device, and withdrawn connections are retired", async () => {

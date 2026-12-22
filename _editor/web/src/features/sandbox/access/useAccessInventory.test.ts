@@ -16,10 +16,9 @@ jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
         workflows: { list: () => reads.workflows() },
         ci: { runs: () => reads.ci() },
         system: { devices: () => reads.devices() },
+        peers: { runners: () => reads.runners() },
     }),
 }));
-const sandboxJson = jest.fn<(path: string, init?: RequestInit) => Promise<object>>();
-jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
 
 const { useAccessInventory } = await import(`./useAccessInventory`);
 const { signalConnection } = await import(`../../../client/sandbox/useSandbox`);
@@ -39,7 +38,7 @@ const answer = (paired: { devices: number; runners: number }, doors: { webhooks:
     reads.workflows.mockResolvedValue({ workflows: [...Array.from({ length: doors.gates }, () => ({ gate: { token: `t` } })), { gate: undefined }] });
     reads.ci.mockResolvedValue({ repos: [{ hookWarning: undefined }, { hookWarning: `no hook` }], runs: [] });
     reads.devices.mockResolvedValue({ devices: Array.from({ length: paired.devices }, (_, index) => ({ key: `d${index}`, label: `d${index}` })) });
-    sandboxJson.mockImplementation(async () => ({ runners: Array.from({ length: paired.runners }, (_, index) => ({ id: `r${index}`, online: true, parity: `current` })) }));
+    reads.runners.mockResolvedValue({ runners: Array.from({ length: paired.runners }, (_, index) => ({ id: `r${index}`, online: true, parity: `current` })) });
 };
 
 beforeEach(() => {
@@ -47,8 +46,6 @@ beforeEach(() => {
         read.mockReset();
         read.mockImplementation(unread);
     }
-    sandboxJson.mockReset();
-    sandboxJson.mockImplementation(unread);
     signalConnection({ kind: `frame`, at: Date.now() });
     queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
 });

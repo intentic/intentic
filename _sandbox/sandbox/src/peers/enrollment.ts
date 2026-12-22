@@ -1,13 +1,13 @@
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { queueOnFile } from "@intentic/base/fs";
 import { derivedMachineId, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
-import { loopbackProof, proofKeyOf } from "@intentic/sandbox-contract/protocol/doors/loopback-proof";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { z } from "zod";
 import { tokenEquals } from "../auth/auth.js";
 import { at, type Conversion, type JsonObject, transform } from "../store/evolution/conversions.js";
 import { type DocumentSpec, defineDocument } from "../store/evolution/documents.js";
-import { ManifestUnreadableError } from "../store/json-file.js";
+import { type JsonFileState, ManifestUnreadableError } from "../store/json-file.js";
 import { openDocument } from "../store/open-document.js";
 
 // How something outside this sandbox becomes something it trusts, split into two halves by lifetime. A PAIRING is
@@ -227,7 +227,8 @@ export type Presented =
 // enrollments are their own cards (a browser) needs none; the hosts door records `card` beside each OS install's
 // enrollment, so removing or renaming the card is one write over the records that say so.
 export interface CardRule<X extends object> {
-    // The card this record is a connection of.
+    // The card this record is a connection of; "" for a record that holds no card, which is no peer of this door: its token
+    // opens no socket and the roster leaves it out (a computer let at this sandbox's files alone, hosts/enrollment/install-records.ts).
     readonly of: (entry: { readonly id: string } & X) => string;
     // What a pairing for `id` records beside it: parsed once, from the id the owner asked to pair.
     readonly pairing: (id: string) => X;
@@ -241,6 +242,19 @@ const identityRule = <X extends object>(): CardRule<X> => ({
     pairing: () => ({}) as X,
     relabel: (entry, card) => ({ ...entry, id: card }),
 });
+
+// One enrollment as its file holds it, digest included: what a door's own rules over its records read and write.
+export type EnrollmentRecord<X> = { readonly id: string; readonly hash: string; readonly enrolledAt: number } & X;
+type Records<X> = readonly EnrollmentRecord<X>[];
+
+// What a door adds to every write of its records.
+export interface RecordRules<X> {
+    // The records with a newly issued one in them; absent, it replaces the record of its own id and no other.
+    readonly place?: (records: Records<X>, issued: EnrollmentRecord<X>) => Records<X>;
+    // Runs a write, beside whatever else must follow the records (the files derived from them). Serialized with every
+    // other write of the file, so what it derives is never overtaken by an older write's.
+    readonly around?: (next: Records<X>, current: Records<X>, write: () => Promise<void>) => Promise<void>;
+}
 
 export interface Enrollments<X extends object> {
     // Enrolls an id and returns its durable token, the only time this daemon can see it. Re-issuing rotates: the old
@@ -262,12 +276,14 @@ export interface Enrollments<X extends object> {
     readonly amend: (id: string, patch: Partial<X>) => Promise<void>;
     // Drops one enrollment; the next connect is refused. Closing the live socket is the caller's own half.
     readonly revoke: (id: string) => Promise<boolean>;
+    // Every record as stored, those that hold no card included, and whether the file could be read at all.
+    readonly records: () => Promise<JsonFileState<Records<X>>>;
+    // One write over all of them, for a rule of the door's own; answering what it was given, or undefined, writes nothing.
+    // Refused like every other write over a manifest this build cannot read.
+    readonly update: (change: (current: Records<X>) => Records<X> | undefined) => Promise<void>;
     // Throws ManifestUnreadableError when the manifest exists and this build cannot read it: for a caller about to spend
     // something it cannot get back (a pairing) on a write that would then be refused.
     readonly requireReadable: () => Promise<void>;
-    // A machine agent's loopback challenge answered for the enrollment `key` names, or undefined when none does
-    // (sandbox-contract protocol/doors/loopback-proof.ts): the proof is keyed with the digest, which never leaves here.
-    readonly prove: (key: string, sandboxId: string, challenge: string) => Promise<string | undefined>;
 }
 
 // Each door's enrollments file, one family: a top-level key of its own, and each entry the digest plus whatever the door
@@ -284,7 +300,29 @@ const enrollmentsSchema = <const Key extends string, const Extra extends z.ZodRa
 // A host enrollment is one OS install of one computer, lent to this sandbox by one card: `machineId` and `environment`
 // say which install, `card` which grant. `id` is the connection key the hub and the MCP mount address it by, always
 // `hostConnectionKey(card, environment)`, kept by the store on every write that touches either.
-export const HostEnrollmentFieldsSchema = z.object({ card: z.string(), environment: z.string(), machineId: z.string() });
+// (2026-12-21) The same record holds the install's other grant, this sandbox's files, which used to be an enrollment of
+// its own (hosts/enrollment/install-records.ts). An install that holds only that has no card: `card` is "", which a release before it
+// reads as a card that is gone.
+export const HostEnrollmentFieldsSchema = z.object({
+    card: z.string(),
+    environment: z.string(),
+    machineId: z.string(),
+    // When the install last used its enrollment, through either door; absent until it has, or the daily pass has looked.
+    seenAt: z.number().optional(),
+    files: z
+        .object({
+            // The authorized_keys line it syncs with.
+            key: z.string(),
+            // "sync" is files and ports, held by one install at a time; "mirror" is ports alone, all a member may enroll.
+            mode: z.enum(["sync", "mirror"]),
+            // sha256 of the token it presents for this grant, when that is not the record's own (`hash`).
+            tokenDigest: z.string().optional(),
+        })
+        .optional(),
+});
+export type HostEnrollmentFields = z.infer<typeof HostEnrollmentFieldsSchema>;
+export type FileGrant = NonNullable<HostEnrollmentFields["files"]>;
+export type SyncMode = FileGrant["mode"];
 type LegacyHostEnrollment = JsonObject & { readonly id: string; readonly hash: string; readonly enrolledAt: number };
 export const hostEnrollmentsDocument = defineDocument({
     root: "history",
@@ -339,13 +377,6 @@ export const runnerEnrollmentsDocument = defineDocument({
 // Any door's enrollments document.
 export type EnrollmentsDocument = DocumentSpec<z.ZodObject, readonly Conversion[], readonly string[], "object", false>;
 
-// A machine agent's loopback challenge answered with the digest its key names, among a door's records; undefined when
-// none is named so. Shared by every door that keeps `sha256(token)` (desktop-sync.ts keeps it as `tokenDigest`).
-export const answerChallenge = (digests: readonly string[], key: string, sandboxId: string, challenge: string): string | undefined => {
-    const digest = digests.find((held) => tokenEquals(proofKeyOf(held), key));
-    return digest === undefined ? undefined : loopbackProof(digest, sandboxId, challenge);
-};
-
 export const enrollments = <Shape extends z.ZodRawShape>(args: {
     // The door's document (its schema, built by the family above, is the one read with) and the file it opens, on
     // /history or a test's own; each door keeps its own name and top-level key, so this consolidates the mechanic, not
@@ -359,6 +390,7 @@ export const enrollments = <Shape extends z.ZodRawShape>(args: {
     readonly extra: Shape;
     // Which card each record belongs to; absent, every enrollment is its own card.
     readonly card?: CardRule<z.infer<z.ZodObject<Shape>>> | undefined;
+    readonly rules?: RecordRules<z.infer<z.ZodObject<Shape>>> | undefined;
 }): Enrollments<z.infer<z.ZodObject<Shape>>> => {
     type X = z.infer<z.ZodObject<Shape>>;
     const rule = args.card ?? identityRule<X>();
@@ -378,7 +410,7 @@ export const enrollments = <Shape extends z.ZodRawShape>(args: {
         mode: 0o600,
         onUnreadable: "refuse",
     });
-    const read = async (): Promise<Entry[]> => (await file.read())[args.key] ?? [];
+    const read = async (): Promise<readonly Entry[]> => (await file.read())[args.key] ?? [];
     // A record without its digest and date: what a door's own rule and a reader get to see.
     const bare = (held: Entry): { readonly id: string } & X => {
         // TypeScript can't prove this equals `{ id } & Shape` while Shape is still a parameter; it does, by construction.
@@ -395,20 +427,24 @@ export const enrollments = <Shape extends z.ZodRawShape>(args: {
             throw new ManifestUnreadableError(args.path, manifest.detail);
         }
     };
-    const write = async (change: (current: Entry[]) => Entry[] | undefined): Promise<void> => {
-        await requireReadable();
-        await file.update((stored) => {
-            const next = change(stored[args.key] ?? []);
-            return next === undefined ? stored : { [args.key]: next };
+    // On a queue of its own, since a door's `around` writes other files before and after this one.
+    const write = async (change: (current: readonly Entry[]) => readonly Entry[] | undefined): Promise<void> =>
+        queueOnFile(`${args.path}.rules`, async () => {
+            await requireReadable();
+            const current = await read();
+            const next = change(current) ?? current;
+            const store = async (): Promise<void> => void (await file.update(() => ({ [args.key]: [...next] })));
+            await (next === current ? undefined : (args.rules?.around?.(next, current, store) ?? store()));
         });
-    };
+    const carded = (held: Entry): boolean => rule.of(bare(held)) !== "";
 
     return {
         issue: async (id, extra) => {
             const token = `${args.prefix}${randomBytes(32).toString("base64url")}`;
             // `extra` first: a door's own fields must never overwrite `id`, `hash`, or `enrolledAt`.
             const entry = { ...extra, id, hash: sha256Hex(token), enrolledAt: Date.now() } as Entry;
-            await write((current) => [...current.filter((held) => held.id !== id), entry]);
+            // SAFETY: a placed record is one of the current ones or the issued one, reshaped by the door that owns the shape.
+            await write((current) => (args.rules?.place?.(current, entry) as readonly Entry[] | undefined) ?? [...current.filter((held) => held.id !== id), entry]);
             return token;
         },
         verify: async (presented) => {
@@ -423,15 +459,12 @@ export const enrollments = <Shape extends z.ZodRawShape>(args: {
             }
             const hash = sha256Hex(presented);
             // Fixed-length hex digests, so the comparison is timing-safe regardless of the presented token's length.
-            const held = (stored.value[args.key] ?? []).find((entry) => tokenEquals(entry.hash, hash));
+            const held = (stored.value[args.key] ?? []).find((entry) => tokenEquals(entry.hash, hash) && carded(entry));
             return held === undefined ? { kind: "unknown" } : { kind: "enrolled", id: held.id, card: rule.of(bare(held)) };
         },
         enrolled: async (id) => (await read()).some((held) => held.id === id),
         list: async () =>
-            (await read()).map((held) => {
-                const entry = bare(held);
-                return { ...entry, card: rule.of(entry) } as { readonly id: string; readonly card: string } & X;
-            }),
+            (await read()).filter(carded).map((held) => ({ ...bare(held), card: rule.of(bare(held)) }) as { readonly id: string; readonly card: string } & X),
         relabelCard: async (from, to) => {
             const moved: { from: string; to: string }[] = [];
             await write((current) => {
@@ -448,16 +481,10 @@ export const enrollments = <Shape extends z.ZodRawShape>(args: {
             return moved;
         },
         revokeCard: async (card) => {
-            const dropped: string[] = [];
+            let dropped: readonly string[] = [];
             await write((current) => {
-                const next = current.filter((held) => {
-                    const of = rule.of(bare(held)) === card;
-                    if (of) {
-                        dropped.push(held.id);
-                    }
-                    return !of;
-                });
-                return dropped.length === 0 ? undefined : next;
+                dropped = current.filter((held) => rule.of(bare(held)) === card).map(({ id }) => id);
+                return dropped.length === 0 ? undefined : current.filter(({ id }) => !dropped.includes(id));
             });
             return dropped;
         },
@@ -474,13 +501,16 @@ export const enrollments = <Shape extends z.ZodRawShape>(args: {
         revoke: async (id) => {
             let revoked = false;
             await write((current) => {
-                const next = current.filter((held) => held.id !== id);
-                revoked = next.length !== current.length;
-                return revoked ? next : undefined;
+                revoked = current.some((held) => held.id === id);
+                return revoked ? current.filter((held) => held.id !== id) : undefined;
             });
             return revoked;
         },
         requireReadable,
-        prove: async (key, sandboxId, challenge) => answerChallenge((await read()).map((entry) => entry.hash), key, sandboxId, challenge),
+        records: async () => {
+            const stored = await file.state();
+            return { ...stored, value: stored.value[args.key] ?? [] };
+        },
+        update: (change) => write((current) => change(current) as readonly Entry[] | undefined),
     };
 };

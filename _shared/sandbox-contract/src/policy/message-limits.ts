@@ -1,7 +1,7 @@
 // FROZEN (2026-11-26, extension API 2.54.0): a platform's one-message limit is what the card naming it declares
 // (`channel.messageLimit` in its extension's manifest), which the gateways, the approvals inbox and a publishing backend
 // read. Nothing in the repository reads this table except the approvals inbox facing a daemon from before 2.54.0, whose
-// cards declare none. It stays because the extension wire records this subpath (@intentic/extension-api/wire), and
+// cards declare none. It stays because the extension wire lists this subpath (@intentic/extension-api/wire), and
 // leaves at extension API 3.0.0 as a pure delete; never add a platform here.
 //
 // The longest one message may be on each platform, as that daemon knew it. Measured in JavaScript string length (UTF-16

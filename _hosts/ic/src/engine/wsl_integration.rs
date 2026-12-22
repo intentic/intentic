@@ -6,10 +6,10 @@
 use std::time::Duration;
 
 use super::pins;
-use super::record::EngineRecord;
 use super::wsl;
 use super::Kind;
 use crate::ui;
+use intentic_ic_client::engine::EngineRecord;
 
 const INTEGRATE: &str = include_str!("../../engine/rootfs/integrate");
 const INTEGRATE_PATH: &str = "/usr/local/lib/intentic/engine-integration";

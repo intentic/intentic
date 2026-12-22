@@ -18,20 +18,16 @@ import { memoryMembersStore } from "../harness/route-stores.testing.js";
 import { services } from "../harness/route-services.testing.js";
 import { createPlatformIdentityKey } from "../auth/platform/platform-identity-key.js";
 import { runAgentTurn } from "../harness/route-turns.testing.js";
-import { accountOutboxOf } from "./account-outbox.js";
 import { legacyMessageIdOf } from "./messages/drop-threads.js";
 import { turnProof } from "../seams/workload-stamp.js";
-import { filePairingsStore } from "./pairings-store.js";
-import { routeSecretsOf } from "./route-secrets.js";
+import { plantPairing } from "./pairings.testing.js";
 import { openS2sDb } from "../s2s/store/s2s-db.js";
 
-// Routing as a person, both halves over HTTP: a sending sandbox's daemon (its `sandboxes send` door and its `--on`
-// relay) and a receiving one's (the drop door, the Messages tab's threads, the read doors), with the platform's directory
-// faked on a local port and the receiver's address answered by its own app. Neither holds a contact for the other, so
-// the drop goes the old way. What matters: only a person on the receiving roster at the drop floor and paired with the
-// sender gets anything in; a drop lands as a message in its sender's thread and is taken from there; `wake` reaches only
-// that person's own conversation; a target that is down gets the drop later; a read sees only what the person may read
-// there, a private conversation never.
+// Routing as a person, over HTTP. The receiving half is the doors a sandbox from before contacts still calls (the drop door,
+// the read doors), a pass and the person's pairing in hand: only a person on the roster at the drop floor and paired with the
+// sender gets anything in; a drop lands as a message in its sender's thread and is taken from there; `wake` reaches only that
+// person's own conversation; a read sees only what the person may read there, a private conversation never. The sending half
+// sends nothing that way any more: with no contact for the person there it asks them for one, or says the target is too old.
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519", {
     publicKeyEncoding: { type: "spki", format: "pem" },
@@ -106,7 +102,7 @@ const receiving = () => {
         },
     };
     const app = createApp(withSteer);
-    return { app, services: withSteer, historyRoot, steered, live, pairings: filePairingsStore(historyRoot) };
+    return { app, services: withSteer, historyRoot, steered, live };
 };
 
 // The sending sandbox, whose owner is the person every send goes as (a conversation acting for nobody acts for its owner).
@@ -170,40 +166,24 @@ beforeAll(async () => {
 });
 afterAll(() => platform?.close());
 
-// The receiver's address answered by its app; `down` makes it answer nothing at all, as an asleep sandbox does.
-const realFetch = globalThis.fetch;
-let receiver: ReturnType<typeof receiving> | undefined;
-let down = false;
-beforeEach(() => {
-    down = false;
-    const relay = async (input: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
-        const url = new URL(input instanceof Request ? input.url : String(input));
-        if (url.origin !== HOME) {
-            return realFetch(input, init);
-        }
-        if (down || receiver === undefined) {
-            throw new TypeError("fetch failed");
-        }
-        return receiver.app.request(`http://sandbox.test${url.pathname}${url.search}`, {
-            method: init?.method ?? "GET",
-            headers: init?.headers ?? {},
-            body: init?.body ?? null,
-        });
-    };
-    jest.spyOn(globalThis, "fetch").mockImplementation(Object.assign(relay, { preconnect: realFetch.preconnect }));
-});
-afterEach(() => {
-    jest.restoreAllMocks();
-    receiver = undefined;
+// The headers a sandbox from before contacts routes as `person` with: a pass for the scope, and the pairing made there.
+const routedAs = async (to: ReturnType<typeof receiving>, scope: PassScope, person: string): Promise<Record<string, string>> => ({
+    [SANDBOX_PASS_HEADER]: passFor(scope, person),
+    [ROUTE_SECRET_HEADER]: await plantPairing(to.historyRoot, { from: SENDER, fromName: "ops", person }),
+    "content-type": "application/json",
 });
 
-// Pairs `person` from the sender into the receiver: the hash there, the secret here.
-const pair = async (from: ReturnType<typeof sending>, to: ReturnType<typeof receiving>, person: string): Promise<void> => {
-    const { secret } = await to.pairings.mint({ from: SENDER, fromName: "ops", person }, Date.now());
-    await routeSecretsOf(from.services).put(RECEIVER, person, secret, Date.now());
-};
+// One drop at the receiver's door, as a sandbox from before contacts sends it.
+const drop = async (to: ReturnType<typeof receiving>, person: string, body: object, wake?: string) =>
+    json(
+        to.app.request(`http://sandbox.test/account/drop${wake === undefined ? "" : `?wake=${wake}`}`, {
+            method: "POST",
+            headers: await routedAs(to, "drop", person),
+            body: JSON.stringify({ id: crypto.randomUUID(), files: [], ...body }),
+        }),
+    );
 
-// `sandboxes send` as a proven turn of `conversationId` on the sender.
+// `contacts send` as a proven turn of `conversationId` on the sender.
 const send = (from: ReturnType<typeof sending>, body: object, conversationId = "sender-talk") =>
     json(
         from.app.request("http://sandbox.test/account/drops", {
@@ -225,18 +205,8 @@ const threadsOf = async (to: ReturnType<typeof receiving>, headers: Record<strin
     S2sThreadsListSchema.parse(await (await to.app.request("http://sandbox.test/s2s/threads", { headers })).json()).threads;
 const threadOf = async (to: ReturnType<typeof receiving>, id: string) => S2sThreadSchema.parse(await (await to.app.request(`http://sandbox.test/s2s/threads/${id}`)).json());
 
-describe("a drop", () => {
-    test("is refused to a person below the drop floor there, a viewer", async () => {
-        receiver = receiving();
-        const from = sending({ email: "vic@acme.test" });
-        await pair(from, receiver, "vic@acme.test");
-        const answer = await send(from, { sandbox: "home", note: "the logs you asked for" });
-        expect(answer).toMatchObject({ status: 200, body: { state: "refused", reason: expect.stringContaining("may not drop here") } });
-        expect(await receiver.services.s2s.threads.list()).toEqual([]);
-    });
-
-    test("without the person's pairing sends nothing and raises their card in the sending conversation", async () => {
-        receiver = receiving();
+describe("a send to a sandbox the person is in", () => {
+    test("with no contact of theirs there sends nothing and raises their card in the sending conversation", async () => {
         const from = sending({ email: ADA });
         const answer = await send(from, { sandbox: "home", note: "the logs you asked for", files: [file("app.log", "boom")] });
         expect(answer).toMatchObject({
@@ -244,21 +214,45 @@ describe("a drop", () => {
             body: { state: "asked", needId: expect.any(String), reason: expect.stringContaining("a card asks them now") },
         });
         expect(from.raised).toEqual([{ conversationId: "sender-talk", kind: "route" }]);
-        expect(await receiver.services.s2s.threads.list()).toEqual([]);
-        // Nothing staged was left behind.
-        expect(readdirSync(from.historyRoot)).not.toContain("account-outbox-staged");
     });
 
-    test("is delivered as a message in its sender's thread, shown to its person and never to a shell that names no turn, taken, and deleted", async () => {
-        receiver = receiving();
+    test("running a build from before contacts is refused in words, with no card", async () => {
         const from = sending({ email: ADA });
-        await pair(from, receiver, ADA);
-        const answer = await send(from, {
-            sandbox: "home",
-            note: "the logs you asked for",
-            files: [file("app.log", "boom"), file("notes.md", "# why")],
-        });
-        expect(answer).toMatchObject({ status: 200, body: { state: "delivered", to: "home" } });
+        jest.spyOn(from.services.s2s.core.deps, "resolve").mockResolvedValue({ ok: false, code: "too_old", message: "home.sbx.test answers no s2s" });
+        const answer = await send(from, { sandbox: "home", note: "hello" });
+        expect(answer).toMatchObject({ status: 200, body: { state: "refused", reason: expect.stringContaining("home runs a build from before contacts") } });
+        expect(from.raised).toEqual([]);
+        // A read of it says the same.
+        const turn = { ...AGENT, "x-intentic-conversation": "sender-talk", "x-intentic-turn-proof": turnProof("sender-talk") };
+        const roster = await json(from.app.request("http://sandbox.test/fleet?on=home", { headers: turn }));
+        expect(roster).toMatchObject({ status: 502, body: { message: expect.stringContaining("update that sandbox") } });
+    });
+});
+
+describe("a drop from a sandbox before contacts", () => {
+    test("is refused to a person below the drop floor, a viewer", async () => {
+        const to = receiving();
+        expect(await drop(to, "vic@acme.test", { note: "the logs you asked for" })).toMatchObject({ status: 403, body: { code: "floor", error: expect.stringContaining("may not drop here") } });
+        expect(await to.services.s2s.threads.list()).toEqual([]);
+    });
+
+    test("is refused without the person's pairing", async () => {
+        const to = receiving();
+        const unpaired = await json(
+            to.app.request("http://sandbox.test/account/drop", {
+                method: "POST",
+                headers: { [SANDBOX_PASS_HEADER]: passFor("drop", ADA), "content-type": "application/json" },
+                body: JSON.stringify({ id: crypto.randomUUID(), note: "hello", files: [] }),
+            }),
+        );
+        expect(unpaired).toMatchObject({ status: 403, body: { code: "pairing" } });
+        expect(await to.services.s2s.threads.list()).toEqual([]);
+    });
+
+    test("is a message in its sender's thread, shown to its person and never to a shell that names no turn, taken, and deleted", async () => {
+        const receiver = receiving();
+        const answer = await drop(receiver, ADA, { note: "the logs you asked for", files: [file("app.log", "boom"), file("notes.md", "# why")] });
+        expect(answer).toMatchObject({ status: 200, body: { ok: true } });
         const message = legacyMessageIdOf(String(answer.body["id"]));
 
         // Ada's editor lists the sender's thread, hers. A shell naming no conversation is refused the list (403), not shown an
@@ -289,7 +283,7 @@ describe("a drop", () => {
             },
         ]);
         const shell = await receiver.app.request("http://sandbox.test/s2s/threads", { headers: AGENT });
-        expect({ status: shell.status, body: await shell.json() }).toEqual({ status: 403, body: { error: expect.stringContaining("names no conversation") } });
+        expect({ status: shell.status, body: await shell.json() }).toEqual({ status: 403, body: expect.objectContaining({ message: expect.stringContaining("names no conversation") }) });
         // A turn acting for nobody on it (the owner here) is shown none of it.
         const turn = { ...AGENT, "x-intentic-conversation": "owner-talk", "x-intentic-turn-proof": turnProof("owner-talk") };
         expect(await threadsOf(receiver, turn)).toEqual([]);
@@ -299,11 +293,11 @@ describe("a drop", () => {
         // folder of the workspace.
         expect(await (await receiver.app.request(`http://sandbox.test/s2s/messages/${message}/files/app.log`)).text()).toBe("boom");
         const take = () =>
-            receiver?.app.request(`http://sandbox.test/s2s/messages/${message}/take`, {
+            receiver.app.request(`http://sandbox.test/s2s/messages/${message}/take`, {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({ dest: "from-ops" }),
-            }) ?? Promise.reject(new Error("no receiver"));
+            });
         expect(await json(take())).toMatchObject({ status: 200, body: { files: ["app.log", "notes.md"] } });
         expect(readFileSync(join(receiver.services.workspace.root, "from-ops", "app.log"), "utf8")).toBe("boom");
         // A second take onto the same files is refused rather than overwriting them.
@@ -318,42 +312,29 @@ describe("a drop", () => {
 
         expect((await receiver.app.request(`http://sandbox.test/s2s/threads/${id}`, { method: "DELETE" })).status).toBe(200);
         expect(await threadsOf(receiver)).toEqual([]);
-        // It is in s2s.db, sealed, gone with the delete, and never in the old inbox; the sender kept nothing staged.
+        // It is in s2s.db, sealed, gone with the delete, and never in the old inbox.
         expect(existsSync(join(receiver.historyRoot, "s2s-files"))).toBe(false);
         expect(openS2sDb(receiver.historyRoot).db.prepare("SELECT count(*) AS n FROM file").get()?.["n"]).toBe(0);
         expect(readdirSync(receiver.historyRoot)).not.toContain("account-inbox");
-        expect(readdirSync(join(from.historyRoot, "account-outbox-staged"))).toEqual([]);
-    });
-
-    test("whose pairing the person took back over there is refused, and the sender forgets the secret", async () => {
-        receiver = receiving();
-        const from = sending({ email: ADA });
-        await pair(from, receiver, ADA);
-        await receiver.pairings.revoke(SENDER, ADA);
-        const answer = await send(from, { sandbox: "home", note: "hello" });
-        expect(answer.body).toMatchObject({ state: "refused" });
-        expect(await routeSecretsOf(from.services).secretFor(RECEIVER, ADA)).toBeUndefined();
     });
 
     test("with wake reaches only that person's own conversation, and only while a turn of it runs", async () => {
-        receiver = receiving();
+        const receiver = receiving();
         await runAgentTurn(clientFor(receiver.app), { prompt: "plan the release", conversationId: "ada-talk", isolated: true });
-        const from = sending({ email: ADA });
-        await pair(from, receiver, ADA);
 
         // Someone else's conversation, or none at all, is refused before anything lands.
-        const elsewhere = await send(from, { sandbox: "home", note: "for you", wake: "not-hers" });
-        expect(elsewhere.body).toMatchObject({ state: "refused", reason: expect.stringContaining("has no conversation not-hers of their own") });
+        expect(await drop(receiver, ADA, { note: "for you" }, "not-hers")).toMatchObject({
+            status: 403,
+            body: { code: "wake", error: expect.stringContaining("has no conversation not-hers of their own") },
+        });
 
         // Hers, with no turn running: kept in her thread, nothing started.
-        const idle = await send(from, { sandbox: "home", note: "for later", wake: "ada-talk" });
-        expect(idle.body).toMatchObject({ state: "delivered" });
+        expect(await drop(receiver, ADA, { note: "for later" }, "ada-talk")).toMatchObject({ status: 200, body: { woke: false } });
         expect(receiver.steered).toEqual([]);
 
         // Hers, while a turn of it runs: said into it as outside content.
         receiver.live.add("ada-talk");
-        const live = await send(from, { sandbox: "home", note: "the numbers are in", wake: "ada-talk" });
-        expect(live.body).toMatchObject({ state: "delivered" });
+        expect(await drop(receiver, ADA, { note: "the numbers are in" }, "ada-talk")).toMatchObject({ status: 200, body: { woke: true } });
         // Read before the match below, which leaves its matchers in the array it compared.
         const saidText = receiver.steered[0]?.text ?? "";
         expect(receiver.steered).toMatchObject([
@@ -365,35 +346,12 @@ describe("a drop", () => {
         // What the woken turn reads points at where the drop waits.
         expect(saidText).toContain(`messages show ${thread?.id ?? ""}`);
     });
-
-    test("to a sandbox that is down waits in the outbox, and lands once it is back", async () => {
-        receiver = receiving();
-        const from = sending({ email: ADA });
-        await pair(from, receiver, ADA);
-        down = true;
-        const answer = await send(from, { sandbox: "home", note: "when you wake", files: [file("a.txt", "a")] });
-        expect(answer.body).toMatchObject({ state: "queued", to: "home" });
-        expect((await accountOutboxOf(from.services).list()).map((entry) => entry.kind)).toEqual(["drop"]);
-
-        // Its retry comes due, and the sandbox is up again.
-        const dir = join(from.historyRoot, "account-outbox");
-        for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".json"))) {
-            const entry = z.looseObject({}).parse(JSON.parse(readFileSync(join(dir, name), "utf8")));
-            writeFileSync(join(dir, name), JSON.stringify({ ...entry, nextAt: 0 }));
-        }
-        down = false;
-        await accountOutboxOf(from.services).drain();
-        expect(await accountOutboxOf(from.services).list()).toEqual([]);
-        const [thread] = await threadsOf(receiver);
-        expect((await threadOf(receiver, thread?.id ?? "")).messages).toMatchObject([{ text: "when you wake", attachments: [{ name: "a.txt", size: 1 }] }]);
-    });
 });
 
 describe("a read as a person", () => {
     // A read pass for `person` with their pairing, straight at the receiver's door.
     const door = async (to: ReturnType<typeof receiving>, person: string, path: string, body?: object) => {
-        const { secret } = await to.pairings.mint({ from: SENDER, fromName: "ops", person }, Date.now());
-        const headers = { [SANDBOX_PASS_HEADER]: passFor("read", person), [ROUTE_SECRET_HEADER]: secret, "content-type": "application/json" };
+        const headers = await routedAs(to, "read", person);
         return json(
             to.app.request(`http://sandbox.test${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) }),
         );
@@ -436,23 +394,5 @@ describe("a read as a person", () => {
             to.app.request("http://sandbox.test/account/read/agents", { headers: { [SANDBOX_PASS_HEADER]: passFor("read", ADA) } }),
         );
         expect(unpaired).toMatchObject({ status: 403, body: { code: "pairing" } });
-    });
-
-    test("goes from `agents ls --on <sandbox>` when no link has that name, as the asking turn's person", async () => {
-        receiver = await withTalks();
-        const from = sending({ email: "max@acme.test" });
-        await pair(from, receiver, "max@acme.test");
-        const turn = { ...AGENT, "x-intentic-conversation": "sender-talk", "x-intentic-turn-proof": turnProof("sender-talk") };
-        const roster = await json(from.app.request("http://sandbox.test/fleet?on=home", { headers: turn }));
-        expect(roster).toMatchObject({ status: 200, body: { agents: [{ id: "open-talk" }] } });
-        expect(roster.body["agents"]).toHaveLength(1);
-        const diagnostics = await json(
-            from.app.request("http://sandbox.test/diagnostics", {
-                method: "POST",
-                headers: { ...turn, "content-type": "application/json" },
-                body: JSON.stringify({ query: "restarts", on: "home" }),
-            }),
-        );
-        expect(diagnostics).toMatchObject({ status: 200, body: { text: expect.any(String) } });
     });
 });

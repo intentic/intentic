@@ -14,3 +14,12 @@ export const fakeSandboxRpc = (stubs: SandboxRpcStubs = {}): SandboxRpc =>
         `sandboxRpc`,
         Object.fromEntries(Object.entries(stubs).map(([group, procedures]) => [group, unstubbed(`sandboxRpc.${group}`, procedures ?? {})])),
     );
+
+// The same client answered by one function told the procedure by name (`members.list`), for a suite whose page calls many
+// and that asserts on what was sent.
+export const namedSandboxRpc = (answer: (procedure: string, input?: unknown) => Promise<unknown>): SandboxRpc =>
+    // SAFETY: every group and procedure reads as a function forwarding to `answer`, which is all the client's callers use.
+    new Proxy({} as SandboxRpc, {
+        get: (_client, group) =>
+            new Proxy({}, { get: (_group, procedure) => (input?: unknown) => answer(`${String(group)}.${String(procedure)}`, input) }),
+    });

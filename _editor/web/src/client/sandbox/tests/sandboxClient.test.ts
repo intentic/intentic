@@ -115,7 +115,7 @@ it("passes an ordinary 400 through with the daemon's own words", async () => {
     expect(error.message).toBe(`automationFailureLimit must be between 0 and 20`);
 });
 
-// A hand-written route's refusal that carries a record beside its words (the roster's stale grant) keeps it whole.
+// A refusal that carries a record beside its words (the roster's stale grant) keeps it whole.
 it("keeps what a refusal carries under data beside its words", async () => {
     setDaemonRoutes([...SANDBOX_ROUTE_NAMES], { ...sandboxRouteFingerprints() });
     const current = { email: `ada@example.com`, tier: `viewer`, revision: `r2` };

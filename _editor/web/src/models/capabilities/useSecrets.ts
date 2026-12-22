@@ -15,7 +15,6 @@ import { rpcKey } from "../../lib/queryKeys";
 import type { MembersRoster } from "@intentic/sandbox-contract/schemas/members";
 import { useAccess } from "../../client/sandbox/access/useAccess";
 import { useMembers } from "../../client/sandbox/useMembers";
-import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { useSandboxSession } from "../../client/session/sandboxSession";
 
@@ -118,11 +117,10 @@ export function useSecretHosts() {
 // sandbox works out. Display only; the inventory carries it, so an edit writes and refreshes that.
 export function useSecretGroup() {
     const queryClient = useQueryClient();
-    const scope = useSandboxScope();
     const setGroup = useMutation({
         mutationFn: (input: { key: string; group?: string | undefined }) =>
-            scope.rpc.secrets.group(input.group === undefined ? { key: input.key } : { key: input.key, group: input.group }),
-        onSuccess: () => void queryClient.invalidateQueries({ queryKey: scope.key(`secrets.inventory`) }),
+            sandboxRpc.secrets.group(input.group === undefined ? { key: input.key } : { key: input.key, group: input.group }),
+        onSuccess: () => void queryClient.invalidateQueries({ queryKey: rpcKey(`secrets.inventory`) }),
     });
     return { setGroup };
 }

@@ -169,8 +169,9 @@ export class CardReplies {
     // on its way, or the daemon didn't take it (said on the error line, and the card stays answerable).
     async reply(requestId: string, answer: CardAnswer): Promise<boolean> {
         const field = FIELD_OF[answer.kind];
-        const message = this.host.transcript.messages.value.find((row) => row[field]?.status === `pending` && row[field]?.requestId === requestId);
-        if (message === undefined || this.replying.value.has(requestId)) {
+        // More than one where a later turn met a gate's ask still open and drew it again.
+        const holding = this.host.transcript.messages.value.filter((row) => row[field]?.status === `pending` && row[field]?.requestId === requestId);
+        if (holding.length === 0 || this.replying.value.has(requestId)) {
             return false;
         }
         this.host.peek.value = false;
@@ -187,7 +188,9 @@ export class CardReplies {
             }
             // The same derivation the daemon uses for the `resolved` row, applied here so the card reads answered; only
             // this card, since the rule reads every other one it is handed as left unanswered.
-            this.host.transcript.attachCard(message.id, settledRequests(cardOf(message, field), body));
+            for (const message of holding) {
+                this.host.transcript.attachCard(message.id, settledRequests(cardOf(message, field), body));
+            }
             // The board and the rail stop saying it waits on you now, not a roster frame later.
             cardAnswered(this.host.conversationId, parkOf(answer.kind));
         } finally {

@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { fleetAttention } from "@intentic/sandbox-contract/models/agent-lanes";
+import { fleetAttention, placesOf } from "@intentic/sandbox-contract/models/board/places";
 import { DEMO_USER } from "../../platform";
 import type { PresenceUser, SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import { refuse } from "@intentic/contract-serve";
@@ -56,9 +56,13 @@ const withNeeds = (agent: AgentSummary): AgentSummary => {
           };
 };
 // `sandbox` is the one asking (fixture/home/sandboxes.ts): its own home turn shows on its home card (homeCards.ts).
-// Framed for the demo's one person last (seal/sealWorld.ts): a conversation sealed from her goes out as its sealed card.
-export const boardAgents = (sandbox: HomeSandbox = `shop`): AgentSummary[] =>
-    roster.agents.map((agent) => framedForCaller(withNeeds(homeCardOf(agent, sandbox))));
+// Framed for the demo's one person (seal/sealWorld.ts): a conversation sealed from her goes out as its sealed card. Then
+// each card's place on the board, as the daemon says it with the card.
+export const boardAgents = (sandbox: HomeSandbox = `shop`): AgentSummary[] => {
+    const cards = roster.agents.map((agent) => framedForCaller(withNeeds(homeCardOf(agent, sandbox))));
+    const places = placesOf(cards);
+    return cards.map((card) => ({ ...card, board: places.get(card.id) }));
+};
 
 // Held automation approvals project onto the board's attention lane; a desk runs no automations.
 export const heldApprovals = () => (deskEdition || freshEdition ? [] : automationApprovals(Date.now()));

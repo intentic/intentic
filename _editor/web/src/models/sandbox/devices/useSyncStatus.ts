@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { SYNC_HEALTH } from "../../../lib/queryKeys";
 import { floorUnlessPushed } from "../../../client/sandbox/daemon/runtimePushes";
@@ -17,7 +17,7 @@ const REPORT_POLL_MS = 60_000;
 export function useSyncStatus() {
     const { query, error } = useSandboxQuery({
         queryKey: SYNC_HEALTH.of(),
-        queryFn: () => sandboxRaw(`GET /system/sync`),
+        queryFn: () => sandboxRpc.desktopSync.status(),
         // allow(product-polling): only for a daemon that does not push `sync` (floorUnlessPushed); none otherwise
         refetchInterval: computed(() => floorUnlessPushed(`sync`, REPORT_POLL_MS)),
     });

@@ -2,7 +2,6 @@ import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { waitingWords } from "@intentic/sandbox-contract/events/child-news";
 import { unstubbed } from "@intentic/testing";
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +31,7 @@ import { spawnedChildren } from "../spawned-children.js";
 // child's turn starts, which is when its conversation, and so its worktree, is cut.
 
 const actors = memoryFleet().conversations;
-const parent = { conversationId: "conv-parent", cwd: WORKSPACE_ROOT };
+const parent = { conversationId: "conv-parent" };
 const SONNET = { provider: "claude", model: "claude-sonnet-4-6" } as const;
 
 // Every child's turn says it is at work (which proves its lane to the fan-out governor), then waits for its own gate, so
@@ -86,7 +85,7 @@ const idOf = (result: ChildSpawnResult): string => {
 };
 
 const rowOf = (id: string) => listSubagentSessions(actors).find((session) => session.id === id);
-const finished = (id: string) => waitForSubagent(actors, parent.conversationId, { target: id, until: ["finished"], timeoutMs: 5_000 });
+const finished = (id: string) => waitForSubagent(actors, parent.conversationId, { target: id, until: ["finished"], timeoutMs: SETTLES.timeout });
 // Long enough for a sibling's ending to have been looked at by whoever waits after it, which is a microtask away.
 const looked = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 const started = (turns: readonly TurnInput[]): (string | undefined)[] => turns.map((turn) => turn.conversationId);
@@ -144,7 +143,7 @@ describe("a spawn that names siblings in after", () => {
     it("refuses an id that is not a subagent this parent spawned, and starts nothing", async () => {
         const { turns, body } = gatedTurns();
         const { services } = daemonOver(body);
-        const stranger = idOf(await spawnChild(services, { conversationId: "conv-other", cwd: WORKSPACE_ROOT }, { prompt: "Someone else's", ...SONNET }));
+        const stranger = idOf(await spawnChild(services, { conversationId: "conv-other" }, { prompt: "Someone else's", ...SONNET }));
         await waitFor(() => expect(started(turns)).toEqual([stranger]), SETTLES);
         const before = listSubagentSessions(actors).length;
 
@@ -163,8 +162,8 @@ describe("a spawn that names siblings in after", () => {
 
     it("refuses a wait that would go round in a circle", () => {
         const records = actors.holdings(CHILDREN);
-        records.hold(parent.conversationId, "sub-a", { ...childRecordOf(parent, { prompt: "a", ...SONNET }, 1, "after"), after: ["sub-b"] }, "sub-a");
-        records.hold(parent.conversationId, "sub-b", { ...childRecordOf(parent, { prompt: "b", ...SONNET }, 1, "after"), after: ["sub-a"] }, "sub-b");
+        records.hold(parent.conversationId, "sub-a", { ...childRecordOf({ prompt: "a", ...SONNET }, 1), after: ["sub-b"] }, "sub-a");
+        records.hold(parent.conversationId, "sub-b", { ...childRecordOf({ prompt: "b", ...SONNET }, 1), after: ["sub-a"] }, "sub-b");
 
         expect(afterRefusal(actors, parent.conversationId, ["sub-a"])).toBe("Nothing was started: `after` would wait in a circle (`sub-a` waits after `sub-b` waits after `sub-a`), which never starts.");
         expect(afterRefusal(actors, parent.conversationId, undefined)).toBeUndefined();
@@ -272,8 +271,8 @@ describe("a spawn that names siblings in after", () => {
         const files = spawnedChildren(root, { warn: () => {} });
         const spec = (prompt: string) => ({ prompt, description: prompt, ...SONNET });
         const at = Date.now();
-        files.write("sub-parser", { parent: parent.conversationId, spec: spec("Write the parser"), depth: 1, cwd: WORKSPACE_ROOT, sessionId: "s-1", startedAt: at - 2_000, state: "settled", turns: 1, ending: { status: "completed", at: at - 1_000 }, at: at - 1_000 });
-        files.write("sub-lexer", { parent: parent.conversationId, spec: spec("Build the lexer"), depth: 1, cwd: WORKSPACE_ROOT, startedAt: at - 1_500, state: "held", startHold: { kind: "after", order: 1, after: ["sub-parser"] }, turns: 0, at: at - 1_000 });
+        files.write("sub-parser", { parent: parent.conversationId, spec: spec("Write the parser"), depth: 1, cwd: "", opened: true, startedAt: at - 2_000, state: "settled", turns: 1, ending: { status: "completed", at: at - 1_000 }, at: at - 1_000 });
+        files.write("sub-lexer", { parent: parent.conversationId, spec: spec("Build the lexer"), depth: 1, cwd: "", opened: false, startedAt: at - 1_500, state: "held", startHold: { kind: "after", order: 1, after: ["sub-parser"] }, turns: 0, at: at - 1_000 });
         await files.list();
 
         const [restoring, cut] = await readKinds(services, [spawnedChildrenInFlight, cutChildrenInFlight]);
@@ -298,10 +297,10 @@ describe("a spawn that names siblings in after", () => {
         const at = Date.now();
         const held = (order: number, already?: Record<string, "held" | "ended">) =>
             ({ kind: "after" as const, order, after: ["sub-parser"], ...opt("told", already) });
-        files.write("sub-parser", { parent: parent.conversationId, spec: spec("Write the parser"), depth: 1, cwd: WORKSPACE_ROOT, sessionId: "s-1", startedAt: at - 3_000, state: "settled", turns: 1, ending: { status: "failed", at: at - 1_000 }, at: at - 1_000 });
+        files.write("sub-parser", { parent: parent.conversationId, spec: spec("Write the parser"), depth: 1, cwd: "", opened: true, startedAt: at - 3_000, state: "settled", turns: 1, ending: { status: "failed", at: at - 1_000 }, at: at - 1_000 });
         // Told before the restart that the parser failed, and one whose parser failed while the sandbox was down.
-        files.write("sub-lexer", { parent: parent.conversationId, spec: spec("Build the lexer"), depth: 1, cwd: WORKSPACE_ROOT, startedAt: at - 2_000, state: "held", startHold: held(1, { "sub-parser": "ended" }), turns: 0, at: at - 1_000 });
-        files.write("sub-tokens", { parent: parent.conversationId, spec: spec("Name the tokens"), depth: 1, cwd: WORKSPACE_ROOT, startedAt: at - 2_000, state: "held", startHold: held(2), turns: 0, at: at - 1_000 });
+        files.write("sub-lexer", { parent: parent.conversationId, spec: spec("Build the lexer"), depth: 1, cwd: "", opened: false, startedAt: at - 2_000, state: "held", startHold: held(1, { "sub-parser": "ended" }), turns: 0, at: at - 1_000 });
+        files.write("sub-tokens", { parent: parent.conversationId, spec: spec("Name the tokens"), depth: 1, cwd: "", opened: false, startedAt: at - 2_000, state: "held", startHold: held(2), turns: 0, at: at - 1_000 });
         await files.list();
 
         const [restoring, cut] = await readKinds(services, [spawnedChildrenInFlight, cutChildrenInFlight]);

@@ -14,9 +14,9 @@ flowchart LR
 
 - The machine fixers run in the tree a land writes into, on what it landed:
   `node _tools/scripts/verify/fixers.mjs --worktree <dir> --paths a,b` (or `--paths-file <file>`, or `--since <rev>`)
-  runs rustfmt on the touched crates, tightens the baselines the change beat, and writes again every derived file
+  runs rustfmt on the touched crates and writes again every derived file
   whose sources the change reached (its `DERIVED` table: the contract lock, the daemon's indexes, the stored shapes,
-  the layer tables, main's dist and its installed copies of the packages). Each is idempotent. It prints
+  the layer tables, and main's dist). Each is idempotent. It prints
   `{"ran":[…],"wrote":[…]}` and exits 0. What `DERIVED` writes is `merge=derived` in `.gitattributes`, so no land carries it and no rebase stops on it. After a land the
   sandbox runs `--only derived:tracked` under the repo lock and then `--only derived:untracked` (the writers marked
   `tracked: false`, the dist) once the lock is released, so a Stage or Commit waits only for files it will carry.
@@ -30,30 +30,22 @@ flowchart LR
   hand also the manifest/lockfile lockstep and rustfmt on the crates it touched; it exits non-zero on a finding. CI
   passes `--report`: only a check in `CI_BLOCKING` (`_tools/checks/ci-gates.mjs`) fails it, and the rest are annotations and a
   step-summary block (`verify/report-step.mjs` does the same for the crate jobs' fmt and clippy). `fixers.mjs --only
-  format` is the formatters alone, which ci.yml's `autofix` job runs and commits on main. Prettier is not one of
+  format` is the formatters and the whole-tree checks' baselines, lowered to what the tree holds, which ci.yml's
+  `autofix` job runs and commits on main. Prettier is not one of
   them: `.prettierrc.json` and `pnpm format` remain, but nothing runs or checks them, and 1592 of the 4100 files under
   `_editor/web/src` are not prettier-clean (2026-12-09). `prettier --write` on a folder therefore rewrites dozens of
   files a change never touched. Run it on a file you changed only when `prettier --check` passes on that file's HEAD
   version, and leave the rest to `oxlint --fix`.
   `verify/verify-turn.mjs` is the turn check, this repository's `turn` entry in `.intentic/checks.json`: the sandbox runs
   it once as an isolated turn is about to stop and says what it printed back to the model. It asks only the checks the
-  change can move (`checksFor`, since 2026-12-15): the scoped ones about the changed files alone (`run.mjs --paths`),
-  and a whole-tree check when the change touched a path its manifest `reads` pattern matches, or always when it declares
-  none. A change under `_tools/checks/`, to a `.gitignore` or `.gitattributes`, or to more than 500 files, and `--all`,
-  ask every check about the whole tree as before. Measured on three real commits against the run over everything
+  change can move (`checksFor`, since 2026-12-15): the rules over one file about the changed files alone, which
+  answer what those files hold that they did not at the base (`run.mjs --paths --base`), and a whole-tree check when the change touched a path its manifest `reads` pattern matches, or always when it declares
+  none. A change under `_tools/checks/`, to a `.gitignore` or `.gitattributes` asks every whole-tree check, one to more than
+  500 files asks the rules about the whole tree, and `--all` asks everything. Measured on three real commits against the run over everything
   (36 s, 1.8 GB): a docs-only one 2.2 s and 0.4 GB, two `_editor/web` files 8.4 s and 1.15 GB, four `_sandbox/sandbox`
   files 6.3 s and 1.13 GB. The checks read the working tree, files nobody has added to git yet included, and it prints only what the change added
   against where HEAD left `main` (or `--base <sha>`), `code` checks judged that way too, so a failure main already
   carries is charged to no conversation, and neither is a finding that only followed its file to a new path (git's rename detection pairs them). A finding whose count only fell (a directory that went from 32 files to 31) is still the base's. It exits 1 on an added finding, and 0 when there is none or it cannot judge, a fault of its own included. The base is checked out in one of three worktrees each repository keeps under the temp dir (`verify-base-<hash>/slot-N`, held by a lock file while a run uses it), moved to the base with a forced detached checkout and `git clean -ffdx`, so a run writes only the files that changed since the last base: about 2 MB when the base has not moved, against 234 MB for a fresh checkout of this repository (2026-11-24, measured on rog). With all three held, and always on Windows, a throwaway worktree is taken instead; it is taken back however the run ends, and the next run sweeps the ones a killed run left.
-  With `--reach` (off by default since 2026-12-15: two weeks of turns found it never ran), within a 75-second budget, `verify/reach-typecheck.mjs` typechecks the packages that depend on what the change
-  edits, nearest first and fast compilers before vue-tsc. A failure is charged only where CI's record (the turbo-cache
-  card's server) or this machine's turbo cache shows that package typechecked clean before the change; one with no record
-  is never run, since main may fail it already. Without the card it plans nothing and says so.
-  A dependent whose typecheck is vue-tsc is checked over its own files that import what the change edited
-  (`lsp diag --from <package>`, run from source with bun), not its whole source: the editor's full check takes 418-571 s
-  and 6.8 GB, so inside this budget it was always killed unfinished. Where that check cannot vouch for the change (a
-  barrel-exported file most of the editor reaches, a package import it does not trace) the package is left to CI, and
-  the note says why. (2026-10-27)
   What a change brought in is read one way (`verify/measure-change.mjs`: oxlint's lines, and the checks judged against
   the change's base with its `Allow:` trailers, which excuse a tidy finding and never a code one).
 - The root `test`, `typecheck` and `verify` scripts, and the `typecheck` of every package whose check is `vue-tsc`, start
@@ -86,39 +78,15 @@ flowchart LR
 - Versions are stamped in CI only (`release/set-versions.sh`); the repository keeps `0.0.0`. `lib/packages.sh` is the one list of published npm packages.
 - Raising the daemon floor (`OLDEST_SUPPORTED_DAEMON`) is planned with `release/compat-floor-plan.mjs`: for each candidate floor, how many `compat(daemon<x.y.z)` branches it retires and, given what the platform's `GET /rpc/admin/versions` answered (`--versions <file>`), how many active sandboxes it would leave below it. `--floor x.y.z` lists that floor's branches where they live. Set `NEXT_DAEMON_FLOOR` first, so the editor warns those owners and the admin digest counts them, then move the floor once that count is low enough.
 
-## Installed copies of the workspace packages
+## How packages see each other
 
-pnpm installs every workspace dependency as a copy, not a link (`injectWorkspacePackages: true` in
-`pnpm-workspace.yaml`): each lives under `node_modules/.pnpm/<name>@file+<folder>…/node_modules/<name>`, one per set of
-peers it resolved (extension-api has one for each TypeScript major). The copies are there on purpose. `pnpm deploy`
-(without `--legacy`), which builds the image's and the platform's production trees, needs them, and a copy resolves
-vue and typescript from the dependent that installed it.
-
-Every dependent reads the copy, never the folder. A test reads its `src` through the exports' `@intentic/src`
-condition, and a type checker reads `types`, which is the copy's `dist`, or its `src` for a package with no dist (the
-extensions, the UI kit). pnpm fills a copy at install and refreshes it only after a `build` script
-(`syncInjectedDepsAfterScripts`). An edit to the source, a land, a checkout and `tsc -b` leave it as it was. A
-worktree's `node_modules` also overlays main's, so a conversation read main's copies as of their last install: on
-2026-12-20 extension-api's copy said 2.80.0 while its source said 2.83.0, surface-guard failed on it, and scoped
-typechecks counted dozens of errors outside the change.
-
-`build/injected-copies.mjs` brings each copy to what pnpm would pack from the source today: the `files` list with its
-negations, or everything for a package without one. Changed and new files are written and files the source dropped
-are removed. The copy's own `node_modules` and its build caches are left alone. A file is linked where the copy
-shares the source's filesystem and copied where it does not, always under a temporary name renamed into place, so a
-test reading the copy meanwhile never finds a file missing. An unchanged file costs one `stat` a side: once the copies
-are current, the command over all 37 takes under a tenth of a second (2026-12-20, rog). It runs at three points:
-
-- after every declaration build: `build/emit-declarations.mjs` (and so `pnpm test`, `pnpm typecheck`, `verify`, and
-  the rebuild `suites` does of a stale dist) syncs every copy once `tsc -b` is done;
-- before a package's tests: `suites` syncs the copies of what that package reads, and says so when it changed one;
-- after a land: `build/dist-rebuild.mjs`, the fixers' untracked `dist` writer, syncs every copy in main, so a new
-  worktree starts on current copies. It now runs for any landed file under a package's `src/` and for the files at a
-  package's root (its manifest, an extension's manifest).
-
-By hand: `node _tools/scripts/build/injected-copies.mjs [--for <package>]` syncs, and `--check` only reports, exiting 1
-when a copy is stale. `lsp diag` has no step of its own. After editing a shared package, run the dependent's tests or
-`emit-declarations.mjs` before trusting a scoped typecheck of a dependent.
+pnpm links every workspace dependency to its folder, so a dependent reads the source as it stands: tests through the
+exports' `@intentic/src` condition, a type checker through `types`, which is the package's `dist` (rebuilt by
+`build/emit-declarations.mjs`) or its `src` for a package with none (the extensions, the UI kit). A package that peers
+on vue resolves the vue of its own folder, so every package with vue in its manifest takes `catalog:typescript6`: vue
+peers on typescript, and two compilers would make two vues. `pnpm deploy` alone wants copies, and its three callers
+(`image/prepare-image-trees.sh`, `platform/docker-release.sh`, `_tools/onboarding`) ask for them with
+`--config.inject-workspace-packages=true`.
 
 ## The post-quantum release key
 

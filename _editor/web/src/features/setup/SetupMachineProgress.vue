@@ -30,11 +30,7 @@ const {
 
 const t = useT();
 
-const run = useSetupRunProgress({
-    lines: () => machine.run.lines.value,
-    running: () => machine.run.busy.value,
-    failed: () => machine.run.failure.value !== undefined,
-});
+const run = useSetupRunProgress(machine.run);
 const progress = useProgress(
     () => run.value?.startedAt,
     () => ({ endedAt: run.value?.endedAt, measured: run.value?.measured }),

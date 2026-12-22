@@ -1,3 +1,4 @@
+use intentic_ic_client::SetupPhase;
 use serde::Serialize;
 
 use crate::docker;
@@ -65,7 +66,7 @@ pub fn print_row(finding: &Finding) {
 /// rather than staring at a silent pause. Returns ALL findings; nothing short-circuits.
 ///
 /// `phase` names the run for anything counting steps (util::step); the rows under it are that step's detail.
-pub fn run(phase: &str, header: &str, checks: Vec<Check>) -> Vec<Finding> {
+pub fn run(phase: SetupPhase, header: &str, checks: Vec<Check>) -> Vec<Finding> {
     crate::util::step(phase, header);
     let mut findings = Vec::with_capacity(checks.len());
     for check in checks {

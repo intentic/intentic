@@ -3,16 +3,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type BudgetsInput, compareTable, judge, parseBudgets, verdictTable } from "./compare.js";
-import { loadDaemon } from "./daemon.js";
 import { measureEdge, tunnelDoor } from "./edge.js";
 import { parseLink, STANDARD_LINKS } from "./link.js";
 import type { RunFile } from "./results.js";
 import { runMatrix, type Workload, WORKLOADS } from "./run.js";
 import type { Size } from "./stage.js";
-import { startStubCastd } from "./stub-castd.js";
 
-// castbench's command line: `run` a matrix (and `--compare` it), `compare` a saved run, measure the `edge` hairpin, or
-// stand up a `stub-castd`. README.md has every scenario.
+// castbench's command line: `run` a matrix (and `--compare` it), `compare` a saved run, or measure the `edge`
+// hairpin. README.md has every scenario.
 
 const PACKAGE = new URL("../", import.meta.url).pathname;
 
@@ -81,14 +79,12 @@ const run = async (argv: string[]): Promise<number> => {
     const { values } = parseArgs({
         args: argv,
         options: {
-            pipeline: { type: "string", default: "legacy" },
             workload: { type: "string", default: WORKLOADS.join(",") },
             link: { type: "string", default: STANDARD_LINKS.map((link) => link.name).join(",") },
             seconds: { type: "string", default: "12" },
             warmup: { type: "string", default: "3" },
             "queue-ms": { type: "string", default: "200" },
             size: { type: "string", default: "1280x880" },
-            stage: { type: "string" },
             chromium: { type: "string" },
             "no-probe": { type: "boolean", default: false },
             out: { type: "string" },
@@ -106,13 +102,6 @@ const run = async (argv: string[]): Promise<number> => {
             peer: { type: "boolean", default: false },
         },
     });
-    if (values.pipeline !== "legacy" && values.pipeline !== "castd") {
-        throw new Error(`--pipeline is legacy or castd, not "${values.pipeline}"`);
-    }
-    const stage = values.stage ?? (values.pipeline === "legacy" ? "daemon" : "window");
-    if (stage !== "daemon" && stage !== "window") {
-        throw new Error(`--stage is daemon or window, not "${stage}"`);
-    }
     const castd = {
         session: values.session,
         command: values["castd-command"],
@@ -122,14 +111,12 @@ const run = async (argv: string[]): Promise<number> => {
         keyFile: values["castd-key-file"],
     };
     const result = await runMatrix({
-        pipeline: values.pipeline,
         workloads: parseWorkloads(values.workload),
         links: values.link.split(",").map(parseLink),
         seconds: Number(values.seconds),
         warmupSeconds: Number(values.warmup),
         queueMs: values["queue-ms"] === "inf" ? Infinity : Number(values["queue-ms"]),
         size: parseSize(values.size),
-        stage,
         chromium: values.chromium ?? defaultChromium(),
         probe: !values["no-probe"],
         castd,
@@ -190,42 +177,6 @@ const edge = async (argv: string[]): Promise<number> => {
     return 0;
 };
 
-const stubCastd = async (argv: string[]): Promise<number> => {
-    const { values } = parseArgs({ args: argv, options: { display: { type: "string" }, socket: { type: "string" }, region: { type: "string" } } });
-    const [x, y, width, height] = (values.region ?? "").split(",").map(Number);
-    if (values.display === undefined || values.socket === undefined || [x, y, width, height].some((value) => value === undefined || Number.isNaN(value))) {
-        throw new Error("castbench stub-castd --display :N --socket <path> --region x,y,width,height");
-    }
-    const region = { x: x!, y: y!, width: width!, height: height!, scale: 1 };
-    const daemon = await loadDaemon();
-    const display = { name: values.display, width: region.x + region.width, height: region.y + region.height };
-    const input = daemon.xinput.startXInput(display);
-    // Keys go where the pointer is on a display with no window manager: over the page.
-    input.move(region.x + region.width / 2, region.y + region.height / 2);
-    const stub = await startStubCastd({
-        socket: values.socket,
-        width: region.width,
-        height: region.height,
-        input,
-        source: {
-            start: (handlers) =>
-                daemon.videocast.startVideocast(display, region, {
-                    onCodec: handlers.onCodec,
-                    onFrame: (frame) => handlers.onFrame(frame.bytes, frame.key),
-                    onExit: () => undefined,
-                }),
-        },
-    });
-    const stop = (): void => {
-        input.stop();
-        void stub.close().then(() => process.exit(0));
-    };
-    process.once("SIGTERM", stop);
-    process.once("SIGINT", stop);
-    await new Promise(() => undefined);
-    return 0;
-};
-
 const main = async (): Promise<number> => {
     const [command = "run", ...rest] = process.argv.slice(2);
     switch (command) {
@@ -235,8 +186,6 @@ const main = async (): Promise<number> => {
             return compare(rest);
         case "edge":
             return edge(rest);
-        case "stub-castd":
-            return stubCastd(rest);
         default:
             return run([command, ...rest]);
     }

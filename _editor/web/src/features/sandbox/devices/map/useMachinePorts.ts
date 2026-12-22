@@ -1,7 +1,7 @@
 import type { IconName } from "@intentic/ui/icons";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
 import { hearingsOf } from "../../../../models/sandbox/audio/hearing";
@@ -28,7 +28,6 @@ export interface MapPort {
 }
 
 export const useMachinePorts = (machine: () => MachineRow): ComputedRef<MapPort[]> => {
-    const scope = useSandboxScope();
     const { isGuest } = useTier();
     const { capabilities } = useCapabilities();
     const listening = useListening();
@@ -62,7 +61,7 @@ export const useMachinePorts = (machine: () => MachineRow): ComputedRef<MapPort[
         };
     };
     // Sound and cameras for a member of the sandbox, wherever its daemon serves them.
-    const served = (route: string): boolean => !isGuest.value && names.value.size > 0 && scope.supportsRoute(route);
+    const served = (route: string): boolean => !isGuest.value && names.value.size > 0 && supportsRoute(route);
     const soundPort = (): MapPort | undefined => {
         if (!served(`audio.sources`)) {
             return undefined;

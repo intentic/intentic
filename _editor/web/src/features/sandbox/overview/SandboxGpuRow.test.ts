@@ -1,7 +1,7 @@
 // Pins when the host GPU row is drawn, what it says, that its switch writes `gpu.shells`, and that resuming GPU work after
 // a GPU reset clears `gpu.pausedFor` and nothing else. jsdom: mounts the row and reads rendered DOM.
 import "@intentic/testing/dom";
-import { type GpuSettings, GpuSettingsSchema, type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { GpuSettingsSchema, SandboxSettingsSchema, type ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import PrimeVue from "primevue/config";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
 
@@ -13,8 +13,8 @@ jest.doMock(`../../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({ capabilities: computed(() => [{ id: `docker`, kind: `docker`, config: { gpu: dockerGpu.value } }]) }),
 }));
 const defaults = SandboxSettingsSchema.parse({});
-const gpu = ref<GpuSettings | undefined>(GpuSettingsSchema.parse({}));
-const patch = jest.fn<(fields: Partial<SandboxSettings>) => void>();
+const gpu = ref<ServedSettings["gpu"] | undefined>(GpuSettingsSchema.parse({}));
+const patch = jest.fn<(fields: Partial<ServedSettings>) => void>();
 jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({
         settings: computed(() => ({ ...defaults, gpu: gpu.value })),

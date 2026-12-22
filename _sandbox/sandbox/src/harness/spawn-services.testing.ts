@@ -1,9 +1,11 @@
+import { afterEach } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
+import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
 import type { Services } from "../composition.js";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import type { ConversationActors } from "../conversations/actor/conversation-actors.js";
@@ -29,6 +31,9 @@ const scratchHistory = (): string => {
     scratch ??= mkdtempSync(join(tmpdir(), "spawn-history-"));
     return scratch;
 };
+
+// Nothing restores a stubbed var on its own, so the queue's folder below would outlive the test that spawned.
+afterEach(() => unstubAllEnvs());
 
 // The fleet a spawn can be placed onto; empty by default, so a spawn places nothing and runs here.
 export interface FakeRunner {
@@ -58,6 +63,9 @@ export const spawnServices = (
     here: RunnerFacts = HERE_FULL,
 ): Services => {
     measureHereForTest(async () => here);
+    // A spawn's answer names whoever holds this machine's quiet lane (quiet-lane-words.ts), so the queue's folder is the
+    // suite's own: another conversation timing something beside the suite failed the cases that compare an answer whole.
+    stubEnv("INTENTIC_QUEUE_DIR", join(scratchHistory(), "queue"));
     resetChildPlacementForTest();
     narrowDelegationForTest(conversations, () => over);
     return unstubbed<Services>("services", {

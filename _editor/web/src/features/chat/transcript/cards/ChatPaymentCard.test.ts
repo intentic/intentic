@@ -43,7 +43,7 @@ const doors: WalletApprovalDoors = {
     rpId: () => location.hostname,
 };
 
-const { activeSandboxScope, SANDBOX_SCOPE } = await import("../../../../client/sandbox/scope/useSandboxScope");
+const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
 const { WALLET_APPROVAL_DOORS } = await import("../../../wallet/walletApproval");
 const { cosignWithPasskey } = await import("../../../wallet/walletPasskey");
 const { default: ChatPaymentCard } = await import("./ChatPaymentCard.vue");
@@ -89,7 +89,7 @@ const mount = (message: ChatMessage = CARD): HTMLElement => {
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] }));
-    app.provide(SANDBOX_SCOPE, { ...activeSandboxScope, id: ref(`sbx_1`) });
+    activeSandboxId.value = `sbx_1`;
     app.provide(WALLET_APPROVAL_DOORS, doors);
     app.mount(element);
     return element;

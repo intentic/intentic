@@ -321,10 +321,10 @@ describe(`recording`, () => {
     test(`a window the sandbox cannot record says why, in the menu's own words`, async () => {
         const { tools } = stand({
             startRecording: async () => {
-                throw new Error(`This window can't be recorded: the sandbox records only a window it streams the new way.`);
+                throw new Error(`This window can't be recorded: it has no live picture.`);
             },
         });
         await tools.page.toggleRecording();
-        expect(tools.page.error.value).toBe(`This window can't be recorded: the sandbox records only a window it streams the new way.`);
+        expect(tools.page.error.value).toBe(`This window can't be recorded: it has no live picture.`);
     });
 });

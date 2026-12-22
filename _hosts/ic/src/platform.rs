@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use intentic_ic_client::SetupPhase;
+
 use crate::util::{bail, kv_lines, step, Result};
 
 /* The setup-code claim. */
@@ -104,7 +106,7 @@ pub fn refusal_sentence(body: &str) -> Option<String> {
 
 /// POST `<platform>/setup/claim` with the code, naming this machine and its side.
 pub fn claim(platform_url: &str, code: &str) -> Result<Claim> {
-    step("claiming-code", "redeeming the setup code…");
+    step(SetupPhase::ClaimingCode, "redeeming the setup code…");
     // Statuses are answers here: a 409's body is the platform's sentence about where the code was already used.
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))

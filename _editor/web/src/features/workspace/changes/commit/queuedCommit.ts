@@ -8,7 +8,6 @@ import { scopeKey, workspaceView, type ViewScope } from "../../../../app/workspa
 import { draftRunning } from "../../../../models/changes/landedDraft";
 import { COMMIT_SCOPE, useChanges } from "../../../../models/changes/useChanges";
 import { useAgents } from "../../../../models/fleet/useAgents";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 import { commitMessageOf, landedMessage } from "../changeOrigins";
 import { boxIsYours, clearCommittedMessage, commitMessage, fillCommitMessage, nameCommitAfter, namedAfter } from "./commitMessage";
@@ -269,11 +268,10 @@ export interface QueueInputs {
 
 /** The panel's side of a queued commit: whether the press may queue, the press itself, and the line a drop leaves. */
 export const useQueuedCommit = (inputs: QueueInputs) => {
-    const scope = useSandboxScope();
-    const held = useHeldCommits(scope.at);
+    const held = useHeldCommits();
     // The sandbox's own, for the copy on screen; else this page's.
-    const standing = computed(() => (heldCommitsOffered(scope.at()) ? waitingIn(held.value, workspaceView.value) : undefined));
-    const queued = computed(() => (heldCommitsOffered(scope.at()) ? standing.value !== undefined : queuedCommit.value !== undefined));
+    const standing = computed(() => (heldCommitsOffered() ? waitingIn(held.value, workspaceView.value) : undefined));
+    const queued = computed(() => (heldCommitsOffered() ? standing.value !== undefined : queuedCommit.value !== undefined));
     const canQueue = computed(() => inputs.lit() !== undefined && draftRunning(inputs.draft()) && inputs.onlyMessageMissing());
     panelsOpen.value += 1;
     onScopeDispose(() => {
@@ -298,7 +296,7 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
                 queuedCommit.value = undefined;
             } else {
                 // Refused only once it is committing, which is past taking back: its ending says how that went.
-                void dropHeldCommit(scope.at(), taken.id);
+                void dropHeldCommit(taken.id);
             }
             return true;
         }
@@ -307,8 +305,8 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
             if (namedAfter.value !== lit) {
                 nameCommitAfter(lit);
             }
-            if (heldCommitsOffered(scope.at())) {
-                void queueHeldCommit(scope.at(), lit, workspaceView.value, inputs.targets()).catch((error) => inputs.refuse(errorMessage(error)));
+            if (heldCommitsOffered()) {
+                void queueHeldCommit(lit, workspaceView.value, inputs.targets()).catch((error) => inputs.refuse(errorMessage(error)));
             } else {
                 queuedCommit.value = { origin: lit, view: workspaceView.value };
             }

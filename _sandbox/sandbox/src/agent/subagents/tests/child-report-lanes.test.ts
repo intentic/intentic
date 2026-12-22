@@ -1,4 +1,5 @@
-import { attentionCards, laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
+import { attentionCards } from "@intentic/sandbox-contract/models/board/places";
+import { laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { pino } from "pino";
 import { childActor } from "../../../auth/principal.js";

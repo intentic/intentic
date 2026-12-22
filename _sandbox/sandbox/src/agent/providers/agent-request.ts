@@ -29,11 +29,11 @@ import type { OwnPhoneReach } from "../../phones/phone-peer.js";
 import type { DependencyIssue } from "../../workspace/deps/reconcile-deps.js";
 import type { SteeringQueue } from "../checkpoints/agent-steering.js";
 import type { PromptTrim } from "../prompt/system-prompt.js";
-import type { ChildSupervisor } from "../subagents/children.js";
-import type { ChildResultDoor } from "../subagents/child-records.js";
 import type { SecretAccess } from "../../secrets/secret-access.js";
 import type { DirtyFiles } from "../tools/agent-shell-edits.js";
+import type { ChildSupervisor } from "../subagents/children.js";
 import type { AgentTool } from "../tools/agent-tools.js";
+import type { InProcessServer } from "../tools/turn-mounts.js";
 import type { TurnRelay } from "../../runtimes/daemon-tools/turn-relay.js";
 import type { BackgroundJobSeed } from "../tools/jobs/background-jobs.js";
 import type { EditReviewer } from "../verification/agent-diagnostics.js";
@@ -197,6 +197,12 @@ export interface TurnTools {
     // Every MCP server the turn reaches over http, the one list every runtime projects: intent-declared internal
     // services, mcp-kind cards, and the turn's mounts at the daemon's MCP door (browsers, machines, extension cards).
     readonly remote?: readonly AgentTool[];
+    // The daemon's own servers among them, whose results the door already sealed (runtimes/daemon-tools/daemon-servers.ts),
+    // for a loop that seals every other server's itself (runtimes/pi/pi-hooks.ts).
+    readonly sealedAtDoor?: readonly string[];
+    // The daemon's own servers the loop serves in this process instead, since its MCP client would hang up before their
+    // calls answer (runtimes/cursor/cursor-tools.ts); absent where every mount is in `remote`.
+    readonly inProcess?: readonly { readonly name: string; readonly server: InProcessServer }[];
     // In-process SDK MCP servers whose handlers run in the daemon itself, merged into mcpServers alongside `remote`;
     // only the Claude Code loop can reach a live object.
     readonly sdkServers?: Record<string, McpServerConfig>;
@@ -347,6 +353,9 @@ export interface TurnHooks {
     readonly steered?: () => boolean;
     // Takes the permission a card restored after a restart already granted for this tool, once.
     readonly restoredGrant?: (toolName: string) => { readonly always: boolean } | undefined;
+    // Says words into the conversation: into this turn where its runtime takes them mid-turn, else as what comes next. For
+    // an answer the loop cannot hand over itself (person/person.ts `wordless`); absent on a loop that always can.
+    readonly tell?: (words: string) => Promise<void>;
     // Project-scoped dependency answer for the command-failure hook, so one project's error stays its own.
     readonly dependencyIssue?: (command: string) => Promise<DependencyIssue | undefined>;
     // Files the tree says are dirty, by both names, so a Bash edit gets the same diagnostics as a native Edit.
@@ -369,10 +378,8 @@ export interface TurnHooks {
     readonly judge?: CommandGuardOptions["judge"];
     readonly logSafety?: CommandGuardOptions["log"];
     readonly safetyAnswered?: CommandGuardOptions["answered"];
-    readonly rememberSafety?: CommandGuardOptions["remember"];
-    readonly rememberSafetyFailed?: CommandGuardOptions["rememberFailed"];
-    // Where the command gate raises a card its call may stop waiting on, held for the turn's close (guard/command-cards.ts);
-    // absent for a turn with no conversation, whose call waits on its card until it settles.
+    // Where the command gate asks a person, as a need its call may stop waiting on (guard/ask-person.ts); absent for a turn
+    // with no conversation, whose call waits on its card until it settles.
     readonly commandCards?: CommandGuardOptions["held"];
     // The owner's guardrail on a declared outward command (guard/outbound-guard.ts), built above the provider split
     // (run/turn/turn-safety.ts) so every runtime's command gate asks the same gate; absent asks nothing.
@@ -382,11 +389,8 @@ export interface TurnHooks {
     // Keeps the turn on a main line that moves under it: after a tool call where that is clear, and once at its Stop
     // (run/main-catch-up.ts). Absent off-harness or main-tree.
     readonly catchUp?: MainCatchUp;
-    // Supervision surface for runtimes that mount child-agent tools as their own, not through the harness's SDK.
-    readonly children?: ChildSupervisor;
-    // Where a spawned child its parent gave a result schema hands its value, for runtimes that mount the `result` tool as
-    // their own rather than through the daemon's MCP door (children.ts childResultDoor).
-    readonly result?: ChildResultDoor;
+    // What the Claude Code loop's Stop notice reads of the turn's children (subagents/held-children-close.ts).
+    readonly children?: Pick<ChildSupervisor, "held">;
     // The late half of the daemon's own tools served through the MCP door (runtimes/daemon-tools/daemon-servers.ts): the loop
     // attaches its event push, watchdog hold and command gate here when it starts. Absent where none were mounted.
     readonly relay?: TurnRelay;

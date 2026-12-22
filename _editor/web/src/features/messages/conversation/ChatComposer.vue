@@ -4,7 +4,7 @@ import { Button, explorerColorClass, iconForEntry, Notice, type NoticeModel, ui,
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { isDrawnPicture } from "../../../models/messages/messagePictures";
 import ChatImageThumb from "../../chat/transcript/attachments/ChatImageThumb.vue";
 import MessageQuote from "./MessageQuote.vue";
@@ -37,10 +37,10 @@ const emit = defineEmits<{ sent: [] }>();
 
 const t = useT();
 const { mobile } = useDevice();
-const scope = useSandboxScope();
+const { activeSandboxId } = useSandbox();
 const topical = ref(false);
 const target = computed(() => ({ to: props.to, thread: topical.value ? undefined : props.thread }));
-const { text, subject, files, answers, sending, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(target, `${scope.id.value ?? ``}/${props.to}`);
+const { text, subject, files, answers, sending, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(target, `${activeSandboxId.value ?? ``}/${props.to}`);
 // A kept draft that had a topic opens with its subject line.
 topical.value = subject.value !== ``;
 

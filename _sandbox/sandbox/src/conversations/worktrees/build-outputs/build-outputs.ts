@@ -42,7 +42,7 @@ const BUILD_OUTPUTS: readonly BuildOutput[] = [
 // Never descended into: git's own, the overlay mount points, and what is already somebody else's to clean.
 const SKIPPED = new Set([".git", "node_modules", "dist", "refs", ".pnpm-store"]);
 
-// Deep enough for this monorepo's deepest crate (_editor/android-native/core/target is 4 below a repo root) with room.
+// Deep enough for this monorepo's deepest crate (_sandbox/castd/crates/cast-core/target is 4 below a repo root) with room.
 const MAX_DEPTH = 8;
 
 // Cargo's cache directory tag: the signature every CACHEDIR.TAG carries (bford.info/cachedir), and Cargo's own line.

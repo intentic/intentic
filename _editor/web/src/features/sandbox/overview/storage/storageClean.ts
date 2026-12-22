@@ -1,7 +1,7 @@
 import type { StorageCategoryId, StorageCleanResult } from "@intentic/sandbox-contract/schemas/metrics";
 import { t } from "@intentic/ui/i18n";
-import type { SandboxRpc } from "../../../../client/sandbox/sandboxRpc";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { activeSandboxId } from "../../../../app/storage/activeSandbox";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import type { NoticeModel } from "@intentic/ui";
 import { operationKey, type OperationView, useOperation } from "../../../../workbench/operations/operations";
 import { storageCategoryLabel } from "./storageCategories";
@@ -20,12 +20,12 @@ export const PRESSING_MANY = `*`;
 // another shape here no longer compiles.
 const STORAGE_CLEAN = operationKey<readonly StorageCleanResult[]>()(() => `sandbox/storage/clean`);
 
-// Each category in turn, the daemon's own clean for each; the first refusal ends the run, and says why. Aimed through the
-// caller's scope, read at the press, so a clean keeps going to the sandbox it was pressed in.
-const cleanEach = async (rpc: SandboxRpc, categories: readonly StorageCategoryId[]): Promise<StorageCleanResult[]> => {
+// Each category in turn, the daemon's own clean for each; the first refusal ends the run, and says why. Aimed `at` the
+// sandbox on screen at the press, so a clean keeps going to the sandbox it was pressed in.
+const cleanEach = async (at: string | undefined, categories: readonly StorageCategoryId[]): Promise<StorageCleanResult[]> => {
     const results: StorageCleanResult[] = [];
     for (const category of categories) {
-        results.push(await rpc.system.cleanStorage({ category }, { context: { deadline: false } }));
+        results.push(await sandboxRpc.system.cleanStorage({ category }, { context: { at, deadline: false } }));
     }
     return results;
 };
@@ -38,19 +38,18 @@ export interface StorageClean {
 
 export const useStorageClean = (): StorageClean => {
     const cleaning = useOperation(STORAGE_CLEAN());
-    const scope = useSandboxScope();
     const clean = async (categories: readonly StorageCategoryId[]): Promise<boolean> => {
         const [first] = categories;
         if (first === undefined) {
             return false;
         }
-        const { rpc } = scope;
+        const at = activeSandboxId.value;
         const label = categories.length === 1 ? storageCategoryLabel(first) : t(`sandbox.useSandboxStorage.categories`, { count: categories.length }, categories.length);
         const started = await cleaning.start({
             what: t(`sandbox.useSandboxStorage.cleaning`, { category: label }),
             tag: categories.length === 1 ? first : PRESSING_MANY,
             failed: t(`sandbox.useSandboxStorage.couldntClean`, { category: label }),
-            task: () => cleanEach(rpc, categories),
+            task: () => cleanEach(at, categories),
         });
         return started.kind !== `refused`;
     };

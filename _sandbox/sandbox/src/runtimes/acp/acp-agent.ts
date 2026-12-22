@@ -6,6 +6,7 @@ import { agentSessionName } from "@intentic/sandbox-contract/session-names";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
+import { type Person, personOfTurn } from "../../agent/person/person.js";
 import { imageBlock } from "../../agent/prompt/attachment-images.js";
 import { commandFirstTexts } from "../../agent/run/command-turn.js";
 import type { PlanPhaseResult } from "../decorators/plan-mode.js";
@@ -20,7 +21,6 @@ import {
     withTurnCap,
     expiredFrame,
 } from "../decorators/turn-watchdog.js";
-import { workspacePath } from "../../sessions/vocabulary/tool-calls.js";
 import { opt } from "../../opt.js";
 import { answerVendorAsk } from "../decorators/vendor-ask.js";
 import { withStderrTail } from "../../engines/failure-sentences.js";
@@ -30,8 +30,8 @@ import type { AcpLaunch, AcpSessionMeta } from "./acp-spawn.js";
 import { answerElicitation, answerVendorQuestion } from "./acp-elicitation.js";
 import { type ChildSession, childFrame } from "@intentic/acp-events/dialects";
 import { sessionUpdateEvent } from "./acp-events.js";
-import { allowedBy, type PersonDecision, refusePermission } from "@intentic/acp-events/answers";
-import { decidePermission, type PermissionPhase, permissionCommand, permissionProgram, type PersonAsk } from "./acp-permissions.js";
+import { allowedBy, refusePermission } from "@intentic/acp-events/answers";
+import { callAskOf, decidePermission, type PermissionPhase, permissionCommand } from "./acp-permissions.js";
 import { acpTerminalShell, terminalProgram } from "./acp-terminal.js";
 import { promptUsage } from "@intentic/acp-events/usage";
 import { type AcpTimeouts, cancelOnStop, phasePull, sealedWords } from "./acp-prompt.js";
@@ -91,37 +91,8 @@ const admittedPrograms = () => {
     };
 };
 
-// The per-tool card a turn in `default` mode puts each call the agent asks about on, the card the Claude Code loop's
-// manual posture raises: the agent's own title for the call, the command or file it concerns, and an always only where
-// the agent offered one to remember.
-const personAsk =
-    (request: AgentRequest, signal: AbortSignal, push: (event: AgentEvent) => void): PersonAsk =>
-    async (ask: RequestPermissionRequest): Promise<PersonDecision> => {
-        const { id, wait } = request.hooks.cards.create("permission", {
-            kind: "permission",
-            requestId: "",
-            decision: "deny",
-            feedback: "The turn ended before you answered.",
-        });
-        const toolName = ask.toolCall.title ?? ask.toolCall.kind ?? "tool";
-        const program = permissionProgram(ask);
-        const location = ask.toolCall.locations?.[0]?.path;
-        push({
-            kind: "permission",
-            requestId: id,
-            toolName,
-            reason: "You asked to approve each call in this conversation.",
-            ...opt("description", program === toolName ? undefined : program),
-            ...opt("path", location === undefined ? undefined : workspacePath(location, request.spec.cwd)),
-            ...(ask.options.some((option) => option.kind === "allow_always") ? { alwaysLabel: `Don't ask again for ${toolName}` } : {}),
-        });
-        const { reply, resolved } = await wait(signal);
-        push(resolved);
-        return reply.decision === "deny" ? "deny" : reply.decision === "always" ? "always" : "once";
-    };
-
 // What one phase reads of its turn: its phase, the turn's rulebook gate (one for the whole turn, its sink repointed per
-// phase rather than rebuilt), and the signal that ends with the turn, so a card an agent left open is settled then.
+// phase rather than rebuilt), and the person its cards ask.
 interface PhaseTurn {
     readonly phase: PermissionPhase;
     readonly captureText: boolean;
@@ -132,7 +103,8 @@ interface PhaseTurn {
     // The gate's taint bit, which a daemon tool's outside result marks (turn-relay.ts).
     readonly taint: TurnTaint;
     readonly sink: { push: (event: AgentEvent) => void };
-    readonly ended: AbortSignal;
+    // Who answers the turn's cards, one person for every phase of it; a card an agent left open is settled as it ends.
+    readonly person: Person;
 }
 
 // How a phase reads what the agent says: its updates into the queue (a child session's under the call that spawned it,
@@ -165,24 +137,6 @@ const phaseReading = (
     },
 });
 
-// The cards a phase asks a person on: a form the agent asks for (ACP elicitation) and a question it asks through a
-// request of its own (Grok's ask-user tool). Either holds the watchdog while the card is open.
-const cardAsks = (request: AgentRequest, push: (event: AgentEvent) => void, ended: AbortSignal, clock: Pick<TurnWatchdog, "hold">): Pick<TurnHooks, "elicit" | "ask"> => {
-    const held = async <T>(ask: () => Promise<T>): Promise<T> => {
-        const release = clock.hold();
-        try {
-            return await ask();
-        } finally {
-            release();
-        }
-    };
-    const context = { cards: request.hooks.cards, conversationId: request.spec.conversationId, push, signal: ended };
-    return {
-        elicit: (form) => held(() => answerElicitation(form, context)),
-        ask: (question) => held(() => answerVendorQuestion(question, context)),
-    };
-};
-
 // A phase's live half: what the agent sends lands in `queue` (or, while planning, in `text`), and every landing wakes
 // the loop. The gate's sink is repointed here, since the gate outlives a phase and the queue does not. `clock` is the
 // phase's watchdog, held while a permission, a form or a command is decided: the agent is waiting on the daemon then,
@@ -195,9 +149,15 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
         wait.wake();
     };
     const push = (event: AgentEvent): void => turn.sink.push(event);
+    const { person } = turn;
+    // Either card holds the watchdog while it is open. `permission` below holds it for the whole decision.
+    const via = { push, hold: clock.hold };
     // A turn in `default` mode puts every call the agent asks about to a person; planning never does, its mutating calls
     // already refused.
-    const person = turn.phase === "execute" && request.policy.permissionMode === "default" ? personAsk(request, turn.ended, push) : undefined;
+    const approve =
+        turn.phase === "execute" && request.policy.permissionMode === "default"
+            ? (ask: RequestPermissionRequest) => person.approve(callAskOf(ask, request.spec.cwd), { push })
+            : undefined;
     const admitted = admittedPrograms();
     const { onUpdate, onFrames } = phaseReading(connection, request, turn.captureText, { queue, held, wake: wait.wake });
     // terminal/create runs in the conversation's own tmux session; the first one surfaces it in the panel.
@@ -214,7 +174,7 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
         permission: async (permissionRequest) => {
             const release = clock.hold();
             try {
-                const answer = await decidePermission(permissionRequest, turn.phase, request.signal.aborted, turn.gate, push, person);
+                const answer = await decidePermission(permissionRequest, turn.phase, request.signal.aborted, turn.gate, push, approve);
                 const command = permissionCommand(permissionRequest);
                 if (command !== undefined && allowedBy(permissionRequest, answer)) {
                     admitted.add(command);
@@ -224,7 +184,10 @@ const bindPhase = (connection: AcpConnection, request: AgentRequest, session: st
                 release();
             }
         },
-        ...cardAsks(request, push, turn.ended, clock),
+        // A form the agent asks for (ACP elicitation), and a question it asks through a request of its own (Grok's
+        // ask-user tool).
+        elicit: (form) => answerElicitation(form, person, via),
+        ask: (question) => answerVendorQuestion(question, person, via),
         ...(tmuxSession !== undefined
             ? {
                   terminal: {
@@ -395,7 +358,7 @@ export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeout
                     gate,
                     taint,
                     sink,
-                    ended: AbortSignal.any([request.signal, ended.signal]),
+                    person: personOfTurn(request, { signal: AbortSignal.any([request.signal, ended.signal]), keepsAlways: true }),
                     model,
                     sessionMeta: launch.sessionMeta,
                 };

@@ -131,7 +131,7 @@ const holdOf = (end: TurnEnd): TurnHold => {
     if (held !== undefined) {
         return { kind: "held", held };
     }
-    return end.input.conversationId === undefined ? undefined : { kind: "got-somewhere", conversationId: end.input.conversationId };
+    return { kind: "got-somewhere", conversationId: end.input.conversationId };
 };
 
 // How the turn ended beyond its outcome, gated on the provider speaking rather than on being billed.
@@ -238,8 +238,8 @@ const timeOf = (end: TurnEnd, now: number): TurnTime => {
 
 // The row a long turn's transcript ends on: its time split, in English for agents and older apps, by code for the rest.
 const timeNoticeOf = (end: TurnEnd, time: TurnTime): SettlementPlan["timeNotice"] => {
-    const conversationId = end.input.conversationId;
-    if (conversationId === undefined || time.wallMs < TIME_NOTICE_MS || !end.frames.readings().silence.answered) {
+    const { conversationId } = end.input;
+    if (time.wallMs < TIME_NOTICE_MS || !end.frames.readings().silence.answered) {
         return undefined;
     }
     return {
@@ -288,8 +288,8 @@ const usageOf = (end: TurnEnd, outcome: TurnOutcome, now: number, time: TurnTime
 // rendered files it changed without looking at them since. A turn that touched no code and left no surface unlooked
 // says nothing new about the branch, so it records nothing and the last record stands.
 const proofOf = (end: TurnEnd, now: number): ProofNote | undefined => {
-    const conversationId = end.input.conversationId;
-    if (conversationId === undefined || end.spawnedChild || !end.frames.readings().silence.answered) {
+    const { conversationId } = end.input;
+    if (end.spawnedChild || !end.frames.readings().silence.answered) {
         return undefined;
     }
     const proven = end.frames.verification.standing();
@@ -336,7 +336,7 @@ export const settleTurn = (end: TurnEnd, now: number = Date.now()): SettlementPl
         usage: usageOf(end, outcome, now, time),
         proof: proofOf(end, now),
         // Every turn's, a spawned child's too: unlike its proof, where its work went is its own card's to say.
-        reach: end.input.conversationId === undefined ? undefined : end.frames.reach.reading(),
+        reach: end.frames.reach.reading(),
         snapshot: end.isolated ? undefined : end.input.prompt,
         ...opt("settledUsage", settledOf(end)),
         commands: commandRunLines(
@@ -360,7 +360,7 @@ export const settleProvenTurn = async (services: SpentForDeps & Pick<Services, "
     const [, extension] = await Promise.all([end.frames.verification.settled(), extensionSpentFor(services, end.input)]);
     const { conversationId } = end.input;
     // The live run the turn is part of began before the sandbox prepared it: its worktree, its plan.
-    const preparedAt = end.preparedAt ?? (conversationId === undefined ? undefined : liveRunOf(services.conversations, conversationId)?.startedAt);
-    const waits = conversationId === undefined ? undefined : turnWaitsSince(conversationId, preparedAt ?? end.startedAt);
+    const preparedAt = end.preparedAt ?? liveRunOf(services.conversations, conversationId)?.startedAt;
+    const waits = turnWaitsSince(conversationId, preparedAt ?? end.startedAt);
     return settleTurn({ ...end, extension, preparedAt, waits }, now);
 };

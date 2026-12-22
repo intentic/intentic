@@ -50,7 +50,7 @@ export const buildImages = async (): Promise<void> => {
     const pruneRoot = await mkdtemp(join(tmpdir(), `onboarding-api-`));
     const tree = join(pruneRoot, `tree`);
     try {
-        await exec(`pnpm`, [`--filter=@intentic/api`, `deploy`, `--prod`, tree], apiDir, `pruning the api's production tree`);
+        await exec(`pnpm`, [`--config.inject-workspace-packages=true`, `--filter=@intentic/api`, `deploy`, `--prod`, tree], apiDir, `pruning the api's production tree`);
         await exec(`docker`, [`build`, `--provenance=false`, `-f`, `Dockerfile`, `-t`, IMAGES.api, tree], apiDir, `building the api image`);
     } finally {
         await rm(pruneRoot, { recursive: true, force: true });

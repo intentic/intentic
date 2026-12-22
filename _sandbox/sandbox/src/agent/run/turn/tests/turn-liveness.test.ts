@@ -1,3 +1,4 @@
+import { claimRun, freeRun, type LiveRun } from "../../../../conversations/actor/conversation-holdings.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { conversationBusy } from "../turn-liveness.js";
 
@@ -5,11 +6,12 @@ test("a conversation with nothing in flight is not busy", () => {
     expect(conversationBusy(memoryFleet().conversations, "c-idle")).toBe(false);
 });
 
-test("a registered turn keeps its conversation busy", () => {
+test("a claimed run keeps its conversation busy until it has unwound", () => {
     const { conversations } = memoryFleet();
-    const unregister = conversations.registerTurn("c-turn", { abort: () => {} });
+    const run = { id: "run-1", expired: () => false } as unknown as LiveRun;
+    expect(claimRun(conversations, "c-turn", run)).toBe("claimed");
     expect(conversationBusy(conversations, "c-turn")).toBe(true);
-    unregister();
+    freeRun(conversations, "c-turn", run);
     expect(conversationBusy(conversations, "c-turn")).toBe(false);
 });
 

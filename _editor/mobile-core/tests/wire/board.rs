@@ -68,6 +68,13 @@ fn board() {
     assert_eq!(lane("watching a CI run"), Lane::Attention);
     assert_eq!(lane("landed"), Lane::Finished);
     assert_eq!(lane("a land your own edits block"), Lane::Attention);
+    let left = card("work its last turn left undone");
+    assert_eq!(left.lane(), Lane::Attention);
+    let rides = left.board.as_ref().unwrap().rides.as_ref().unwrap();
+    assert_eq!(
+        (rides.under.as_str(), rides.asks),
+        ("cnv_rename", Lane::Attention)
+    );
     let running = card("running");
     assert!(!running.unread() && running.status == AgentStatus::Running);
     assert!(!card("a spent allowance").unread() && card("a child that stopped").unread());

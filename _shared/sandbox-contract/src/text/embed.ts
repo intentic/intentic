@@ -1,7 +1,7 @@
 import { escapeHtml } from "@intentic/base/escape";
 import { FetchJsonError, fetchJson } from "@intentic/base/fetch-json";
 
-// The zod-free half of an embed's wire and look, shared by the two embeds (webchat-widget, issue-sdk) and the doors
+// The zod-free half of an embed's wire and look, shared by the two embeds (the Visitor chat's widget, issue-sdk) and the doors
 // behind them (since 2026-11-26 their extensions' public routes, the visitor-chat and issues extensions'). Nothing imported but base's dependency-free subpaths: this bundles into someone else's page, and
 // the contract's barrel would drag in zod (measured at 1.1 MB for two strings).
 

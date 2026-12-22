@@ -1,5 +1,4 @@
 import { experimentArm } from "@intentic/agent-context/experiments";
-import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { withHoldouts } from "./experiments.testing.js";
@@ -18,11 +17,11 @@ const conversationIn = (salt: string, arm: boolean): string => {
 const RUNTIME: TurnRuntime = { provider: "claude", harness: "claude-code", capabilities: capabilitiesOf("claude", "claude-code"), conversationTurns: 0 };
 
 // Under the shares of conversations held out, as INTENTIC_EXPERIMENT_HOLDOUTS names them (experiments.testing.ts).
-const premise = (settings: object, conversationId: string | undefined, holdouts = "*=0") =>
+const premise = (settings: object, conversationId: string, holdouts = "*=0") =>
     withHoldouts(holdouts, () =>
         premiseOf(
             { entry: undefined, settings: SandboxSettingsSchema.parse(settings), roles: [], areas: [] },
-            { prompt: "hi", ...(conversationId === undefined ? {} : { conversationId }) } as AgentTurn,
+            { prompt: "hi", conversationId },
             RUNTIME,
         ),
     );
@@ -42,7 +41,7 @@ test("with the switch off neither arm is sent a map", () => {
 // A spawned child opens on its parent's long brief and goes unmapped; a fresh session hangs under its origin the same
 // way, but a person wrote its opening, so it is mapped like any person's conversation.
 test("a spawned child is not sent the map, a fresh session on another conversation's work is", () => {
-    const opening: AgentTurn = { prompt: "hi", conversationId: "conversation-0" };
+    const opening = { prompt: "hi", conversationId: "conversation-0" };
     const mapFor = (identity: ConversationEntry["identity"]): boolean =>
         premiseOf(
             {

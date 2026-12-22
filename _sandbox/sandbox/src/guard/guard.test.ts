@@ -1,6 +1,6 @@
 import type { AdmissionPolicy } from "@intentic/sandbox-contract/schemas/command-admission";
 import { COMMAND_CLASS_LABELS } from "@intentic/sandbox-contract/policy/command-classes";
-import { admissionFloorOf, childSpawn, commandRun, credentialRequest, outboundSend, secretSend, sessionStart, wakeSourceOf } from "./actions.js";
+import { admissionFloorOf, childSpawn, commandRun, credentialRequest, outboundSend, sessionStart, wakeSourceOf } from "./actions.js";
 import { defineGuardedAction, guard, type GuardedAction, HOLD, isGuardedAction, listGuardedActions } from "./guard.js";
 
 // Spelled out, not from schema defaults, so a default moving tests policy, not mechanism. Only the owner's own sources:
@@ -39,7 +39,7 @@ describe("guard mechanism", () => {
 
     test("the catalog carries the shipped actions", () => {
         const actions = listGuardedActions();
-        for (const expected of ["session.start", "outbound.send", "command.run", "credential.use", "secret.send", "credential.request"]) {
+        for (const expected of ["session.start", "outbound.send", "command.run", "credential.request"]) {
             expect(actions, `catalog is missing "${expected}"`).toContain(expected);
         }
     });
@@ -231,60 +231,5 @@ describe("agents.spawn", () => {
         expect(reasonFor("agent:clear-marsh-8c46")).toContain("(a message from another conversation, `clear-marsh-8c46`)");
         expect(reasonFor("agent:clear-marsh-8c46")).not.toContain("runtime");
         expect(reasonFor("a fetched page")).toContain("(a fetched page)");
-    });
-});
-
-// The host guard's whole table. No judge in the input, so none can move a row: a judge that allowed, was off, or could
-// not be reached is the same row as no judge at all, for a guard that is on and one that is off.
-describe("secret.send", () => {
-    // A live conversation to raise the card in, whoever started its turn: an unattended one's card waits like any other.
-    const askable = { canPark: true, rule: "ask" as const };
-
-    test("a secret whose guard is off, or a use whose every host is on the list, goes", () => {
-        expect(guard(secretSend, { guarded: false, destination: "outside", ...askable })).toEqual({
-            effect: "allow",
-            reason: "no secret this spends has its host guard on",
-        });
-        expect(guard(secretSend, { guarded: true, destination: "inside", ...askable, rule: "never" })).toEqual({
-            effect: "allow",
-            reason: "every host this names is on the secret's list",
-        });
-    });
-
-    test("off the list, or unreadable, holds for a person where the guardrail asks or queues", () => {
-        expect(guard(secretSend, { guarded: true, destination: "outside", ...askable })).toEqual({
-            effect: "hold",
-            reason: "this sends a host-guarded secret to a host off its list, so a person has to approve it",
-        });
-        expect(guard(secretSend, { guarded: true, destination: "unreadable", ...askable })).toEqual({
-            effect: "hold",
-            reason: "where this sends a host-guarded secret cannot be read from it, so a person has to approve it",
-        });
-        expect(guard(secretSend, { guarded: true, destination: "outside", ...askable, rule: "queue" })).toEqual({
-            effect: "hold",
-            reason: "this sends a host-guarded secret to a host off its list, so it is queued for a person",
-        });
-    });
-
-    test("the guardrail's allow lets it go as if the guard were off, and its never refuses, live conversation or not", () => {
-        expect(guard(secretSend, { guarded: true, destination: "outside", canPark: false, rule: "allow" })).toEqual({
-            effect: "allow",
-            reason: "this sends a host-guarded secret to a host off its list, and the owner's guardrails let it go",
-        });
-        expect(guard(secretSend, { guarded: true, destination: "unreadable", ...askable, rule: "never" })).toEqual({
-            effect: "deny",
-            reason: "where this sends a host-guarded secret cannot be read from it, and the owner's guardrails refuse that",
-        });
-    });
-
-    test("with no conversation to ask in it refuses, never lets it through", () => {
-        expect(guard(secretSend, { guarded: true, destination: "outside", canPark: false, rule: "ask" })).toEqual({
-            effect: "deny",
-            reason: "this sends a host-guarded secret to a host off its list, and there is no live conversation to ask in",
-        });
-        expect(guard(secretSend, { guarded: true, destination: "unreadable", canPark: false, rule: "queue" })).toEqual({
-            effect: "deny",
-            reason: "where this sends a host-guarded secret cannot be read from it, and there is no live conversation to ask in",
-        });
     });
 });

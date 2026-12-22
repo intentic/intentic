@@ -83,7 +83,7 @@ export const strandedBy = (sandboxes: readonly VersionedSandbox[], candidate: st
 };
 
 /** The digest's line while a raise is planned: who it would strand, or that nobody active would be. Pure. */
-export const nextFloorDigestLines = (sandboxes: readonly VersionedSandbox[], next: string | undefined = NEXT_DAEMON_FLOOR): AdminDigestLine[] => {
+export const nextFloorDigestLines = (sandboxes: readonly VersionedSandbox[], next: string | undefined): AdminDigestLine[] => {
     if (next === undefined) {
         return [];
     }

@@ -1,9 +1,9 @@
 import { isRecord } from "@intentic/base/escape";
 import type { McpTool } from "@intentic/sandbox-contract/peer-mcp-server";
+import { auditDetail } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { CI_FLEET_STATUS_COMMAND } from "@intentic/sandbox-contract/schemas/ci-fleet";
 import { grantWith } from "../../device-testing.js";
-import { auditDetail } from "../../audit-detail.js";
 import { ScopeError } from "../../policy.js";
 import { ciRunners, ciRunnerTools, windowsRunnersAnswer } from "./ci-runners.js";
 

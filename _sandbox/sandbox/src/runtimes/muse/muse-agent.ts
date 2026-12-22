@@ -3,6 +3,7 @@ import { whenAborted } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type SteeringChannel, steeringRelay } from "../../agent/checkpoints/agent-steering.js";
+import { personOfTurn } from "../../agent/person/person.js";
 import { loadAttachments } from "../../agent/prompt/attachment-images.js";
 import { withFileNote } from "../../sessions/vocabulary/attachment-note.js";
 import type { AgentRequest, MuseCredential } from "../../agent/providers/agent-request.js";
@@ -466,11 +467,7 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
                     host: live,
                     sessionId: session.sessionId,
                     gate,
-                    cards: request.hooks.cards,
-                    conversationId: request.spec.conversationId,
-                    signal: request.signal,
-                    ...opt("restoredGrant", request.hooks.restoredGrant),
-                    always: new Set(),
+                    person: personOfTurn(request),
                     push: pushFrame,
                     hold: clock.hold,
                     verdicts: new Map(),

@@ -1,8 +1,6 @@
 import { sleep } from "@intentic/base/async";
 import {
-    BROWSER_FRAME_TAGS,
     type BrowserMediaClientMessage,
-    type BrowserViewClientMessage,
     RTC_CHANNELS,
     type RtcChannelLabel,
 } from "@intentic/sandbox-contract/browser-wire";
@@ -15,19 +13,15 @@ import { chunkJoiner, isVideo, mediaPayload, parseMediaHeader } from "../media-w
 // what it times is decode output, never a canvas readback. It logs raw events with their times; the harness (analysis.ts)
 // turns them into numbers.
 //
-// Two wires: `legacy`, the browser view socket as live-view.ts speaks it (a `ready` naming the codec, then one tagged
-// access unit per message); and `media`, browser-wire's media socket as castd speaks it (`hello`, 16-byte headers, a
-// picture possibly cut into stripes with a decoder each, and an `ack` per decoded frame, which castd's rate control reads).
+// The wire is browser-wire's media socket as castd speaks it: `hello`, 16-byte headers, a picture possibly cut into
+// stripes with a decoder each, and an `ack` per decoded frame, which castd's rate control reads.
 //
-// With `peer`, the media wire moves onto a peer connection straight to castd where castd's hello offers one, as the
+// With `peer`, the stream moves onto a peer connection straight to castd where castd's hello offers one, as the
 // editor's mediaRtc.ts does: the offer and answer on the socket, then castd's hello, pictures and JSON on the `media`
 // channel and the viewer's own messages on `input`. Pictures count only from the carrier of the latest hello.
 
-export type Protocol = "legacy" | "media";
-
 export interface DecoderConfig {
     readonly url: string;
-    readonly protocol: Protocol;
     // Move the stream onto a peer connection when castd's hello offers one.
     readonly peer?: boolean;
 }
@@ -72,9 +66,7 @@ export interface TypingPlan {
 
 const now = (): number => performance.timeOrigin + performance.now();
 
-// One access unit's slot on the decoder's clock: the editor's 30 fps step (videoSink.ts); only its order matters.
-const FRAME_US = Math.round(1_000_000 / 30);
-// A stripe's decoder, for the media wire; the legacy wire has one, index 0.
+// A stripe's decoder.
 interface Stripe {
     readonly decoder: VideoDecoder;
     top: number;
@@ -91,10 +83,9 @@ let decodeErrors = 0;
 let keyframes = 0;
 let closed: string | null = null;
 let socket: WebSocket | undefined;
-let protocol: Protocol = "legacy";
 let codec = "";
 const stripes = new Map<number, Stripe>();
-// Media wire: how many stripes of a frame id are still to decode, and when its first was handed to a decoder.
+// How many stripes of a frame id are still to decode, and when its first was handed to a decoder.
 const outstanding = new Map<number, { left: number; submittedAt: number }>();
 // The typing page's length as last decoded, and whoever waits for it to reach a value.
 let shownLength = 0;
@@ -108,7 +99,7 @@ let peerOpenedAt: number | null = null;
 let peerClosed: string | null = null;
 let wantPeer = false;
 
-const sendJson = (message: BrowserMediaClientMessage | BrowserViewClientMessage): void => {
+const sendJson = (message: BrowserMediaClientMessage): void => {
     // Signalling is the socket's; everything else goes on the peer while its `input` is open.
     if (input?.readyState === "open" && !message.type.startsWith("rtc")) {
         input.send(JSON.stringify(message));
@@ -164,14 +155,12 @@ const stripeFor = (index: number, top: number): Stripe => {
                         markerErrors += 1;
                     })
                     .finally(() => frame.close());
-                if (protocol === "media") {
-                    const pending = outstanding.get(id);
-                    if (pending !== undefined) {
-                        pending.left -= 1;
-                        if (pending.left <= 0) {
-                            outstanding.delete(id);
-                            sendJson({ type: "ack", id, decodeMs: Math.round((at - pending.submittedAt) * 10) / 10 });
-                        }
+                const pending = outstanding.get(id);
+                if (pending !== undefined) {
+                    pending.left -= 1;
+                    if (pending.left <= 0) {
+                        outstanding.delete(id);
+                        sendJson({ type: "ack", id, decodeMs: Math.round((at - pending.submittedAt) * 10) / 10 });
                     }
                 }
             },
@@ -186,8 +175,6 @@ const stripeFor = (index: number, top: number): Stripe => {
     stripes.set(index, stripe);
     return stripe;
 };
-
-let legacyStamp = 0;
 
 const decode = (stripe: Stripe, payload: Uint8Array, key: boolean, timestamp: number): void => {
     if (stripe.awaitingKey && !key) {
@@ -233,16 +220,16 @@ const onText = (text: string, from: Carrier = "socket"): void => {
         peerClosed = message.reason ?? "";
         return;
     }
-    // `ready` on the browser view socket, `hello` on the media socket: a fresh stream, whose first frame is a keyframe.
-    if ((message.type === "ready" || message.type === "hello") && message.codec !== undefined) {
+    // A fresh stream, whose first frame is a keyframe.
+    if (message.type === "hello" && message.codec !== undefined) {
         carrier = from;
-        if (message.type === "hello" && message.rtc === true && wantPeer && peer === undefined) {
+        if (message.rtc === true && wantPeer && peer === undefined) {
             void startPeer();
         }
         codec = message.codec;
         resetDecoders();
         picture = message.width === undefined || message.height === undefined ? picture : { width: message.width, height: message.height };
-        if (message.type === "hello" && picture !== null) {
+        if (picture !== null) {
             // The pointer over the picture, as when the person's hand enters it: on a display with no window manager the
             // keyboard goes to the window under the pointer, so keys sent as XTEST reach the page only from here.
             sendJson({ type: "mouse", action: "move", x: picture.width / 2, y: picture.height / 2 });
@@ -252,16 +239,6 @@ const onText = (text: string, from: Carrier = "socket"): void => {
 
 const onBinary = (bytes: Uint8Array, from: Carrier = "socket"): void => {
     if (codec === "" || from !== carrier) {
-        return;
-    }
-    if (protocol === "legacy") {
-        const tag = bytes[0];
-        const key = tag === BROWSER_FRAME_TAGS.h264Key || tag === BROWSER_FRAME_TAGS.h264KeyQuiet;
-        const delta = tag === BROWSER_FRAME_TAGS.h264Delta || tag === BROWSER_FRAME_TAGS.h264DeltaQuiet;
-        if (key || delta) {
-            legacyStamp += FRAME_US;
-            decode(stripeFor(0, 0), bytes.subarray(1), key, legacyStamp);
-        }
         return;
     }
     const header = parseMediaHeader(bytes);
@@ -319,7 +296,6 @@ const startPeer = async (): Promise<void> => {
 };
 
 const start = async (config: DecoderConfig): Promise<void> => {
-    protocol = config.protocol;
     wantPeer = config.peer === true;
     await new Promise<void>((resolve, reject) => {
         const ws = new WebSocket(config.url);
@@ -341,10 +317,8 @@ const start = async (config: DecoderConfig): Promise<void> => {
         });
         socket = ws;
     });
-    if (protocol === "media") {
-        // castd's liveness and round-trip probe; the editor sends one on the same beat.
-        setInterval(() => sendJson({ type: "ping", t: now() }), 5000);
-    }
+    // castd's liveness and round-trip probe; the editor sends one on the same beat.
+    setInterval(() => sendJson({ type: "ping", t: now() }), 5000);
 };
 
 // Sends one input and waits until the typing page's marker shows `expect`, or the deadline passes.
@@ -355,9 +329,7 @@ const typeOnce = async (kind: InputRecord["kind"], text: string, timeoutMs: numb
         setTimeout(() => resolve(null), timeoutMs);
     });
     const at = now();
-    if (protocol === "legacy") {
-        sendJson({ type: "text", text });
-    } else if (kind === "key") {
+    if (kind === "key") {
         sendJson({ type: "key", key: text });
     } else {
         // A paste on the media wire is the clipboard set, then Ctrl+V, in that order (browser-wire's `clipboard`).

@@ -11,7 +11,9 @@ import { IconStub } from "@intentic/ui/testing";
 import { type App, computed, createApp, defineComponent, h, nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { homePath, insidePath, type LinkQuery, page } from "@intentic/sandbox-contract/app-routes";
-import { beginHubWork, forgetHubWork, hubWorkKey, hubWorkRunning, useHubWork } from "./hubWork";
+import { forgetOperations, holdOperation, useOperation } from "../operations/operations";
+import { hubWorkKey } from "../operations/hubSection";
+import { hubWorkRunning } from "./hubWork";
 import HubLayout from "./HubLayout.vue";
 
 const DEVICES = hubWorkKey(`sandbox`, `devices`);
@@ -35,8 +37,9 @@ const at = (tab?: string, query?: LinkQuery): string => insidePath(SANDBOX, page
 const Section = defineComponent({
     name: `Section`,
     setup() {
-        const hubWork = useHubWork();
-        return () => h(`button`, { type: `button`, onClick: () => hubWork.begin(`Updating a container`) }, `Start`);
+        const work = useOperation(`devices/rog/update`);
+        const start = () => void work.run({ what: `Updating a container`, failed: `No`, task: () => new Promise(() => undefined) });
+        return () => h(`button`, { type: `button`, onClick: start }, `Start`);
     },
 });
 
@@ -127,7 +130,7 @@ const settle = async (): Promise<void> => {
 };
 
 afterEach(async () => {
-    forgetHubWork();
+    forgetOperations();
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
@@ -142,7 +145,7 @@ it(`draws no mark on a row whose only news is a count`, async () => {
 
 it(`marks the row a run belongs to, and says what it is where a 14rem row cannot`, async () => {
     const el = await mount(at());
-    beginHubWork(DEVICES, `Updating a container`);
+    holdOperation(`devices/rog/update`, { what: `Updating a container` }, { hub: DEVICES });
     await nextTick();
     expect(spinners(el)).toHaveLength(1);
     expect(el.textContent).toContain(`Updating a container`);

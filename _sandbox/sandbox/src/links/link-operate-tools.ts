@@ -2,6 +2,7 @@ import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities
 import { type FarOperate, farOperateTools } from "../s2s/calls/far-operate-tools.js";
 import { linkExec, linkExecStatus, linkExecStop, linkFileRead, linkFileWrite, type LinkTarget } from "../sandboxes/link-client.js";
 
+// compat(daemon<1.437.0): the whole file; a contact is operated by call (s2s/calls/far-operate-tools.ts).
 // OPERATING A LINKED SANDBOX, the asking side (schemas/links.ts `operate`): `run_command`, `read_file` and `write_file`
 // on the link's tool server, beside `delegate`. The tools are the ones a contact's server carries too
 // (s2s/calls/far-operate-tools.ts); here they reach the far side through the link card's operating doors. The far side

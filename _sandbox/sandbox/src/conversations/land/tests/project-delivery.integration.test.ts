@@ -129,7 +129,7 @@ const harness = (
             client: () => (machine.online ? client : undefined),
         },
         logger: { info: () => undefined, warn: () => undefined },
-        syncFleet: async () => ({ reports: [] }),
+        deviceReports: async () => [],
         historyRoot: join(repo.base, "history"),
         publicUrl: URL,
         platformId: undefined,

@@ -1,0 +1,452 @@
+{
+    "title": "Red",
+    "feedTitle": "Feed",
+    "tabs": {
+        "sources": "Fuentes",
+        "peers": "Pares",
+        "published": "Publicado",
+        "roles": "Roles",
+        "curation": "Curación"
+    },
+    "view": {
+        "refresh": "Leer todo ahora",
+        "sources": "Fuentes",
+        "couldNotRead": "No se pudo leer la Red.",
+        "pressFailed": "No se pudo hacer.",
+        "failing": "{count} fuente no se puede leer | {count} fuentes no se pueden leer",
+        "failingOne": "No se puede leer {name}",
+        "seeWhy": "Ver por qué"
+    },
+    "rail": {
+        "label": "Qué muestra el feed",
+        "show": "Mostrar",
+        "all": "Todo",
+        "posts": "Publicaciones",
+        "articles": "Artículos",
+        "signed": "Firmado",
+        "sources": "Fuentes",
+        "topics": "Temas",
+        "failing": "Ilegible",
+        "off": "Desactivada"
+    },
+    "toolbar": {
+        "order": "Orden",
+        "top": "Para ti",
+        "latest": "Recientes",
+        "topHint": "Lo mejor primero",
+        "latestHint": "Lo más nuevo primero",
+        "search": "Buscar en el feed"
+    },
+    "stream": {
+        "fresh": "{count} nuevo | {count} nuevos",
+        "unranked": "{count} elemento nuevo aún no está clasificado. | {count} elementos nuevos aún no están clasificados.",
+        "rank": "Clasificarlos",
+        "more": "{count} más de {name} | {count} más de {name}",
+        "reading": "Leyendo {count} fuente… | Leyendo {count} fuentes…",
+        "noSources": "Aún no hay nada que leer.",
+        "empty": "Aún no se ha leído nada. Tus fuentes pueden estar desactivadas o fallando.",
+        "noMatch": "Nada coincide aquí.",
+        "clear": "Mostrar todo",
+        "chooseSources": "Elegir fuentes",
+        "end": "Eso es todo lo que se guarda."
+    },
+    "card": {
+        "reposted": "{name} lo compartió",
+        "showMore": "Ver más",
+        "showLess": "Ver menos",
+        "readHere": "Leer aquí",
+        "fold": "Plegar",
+        "minutes": "{count} min de lectura | {count} min de lectura",
+        "discussion": "Debate",
+        "curator": "Resumen del curador",
+        "open": "Abrir el original",
+        "copyLink": "Copiar enlace",
+        "envelope": "Sobre",
+        "more": "Más",
+        "failedStrip": "Su firma no coincide con la clave que indica. Puede que no sea de {name}.",
+        "sensitive": "Contenido sensible",
+        "showMedia": "Mostrar",
+        "alt": "ALT",
+        "image": "Imagen {index}"
+    },
+    "proof": {
+        "seal": {
+            "verified": "Firmado",
+            "failed": "Firma no válida",
+            "pending": "Aún sin comprobar"
+        },
+        "scheme": {
+            "nostr-schnorr": "Nostr (Schnorr)",
+            "atlas-falcon1024": "Atlas (Falcon-1024)",
+            "atproto-repo": "Repositorio ATProto",
+            "intentic-log": "Registro de la sandbox",
+            "intentic-envelope": "Sobre firmado",
+            "https": "Solo HTTPS"
+        },
+        "binding": {
+            "key": "Su propia clave",
+            "domain": "Dominio",
+            "handle": "Usuario",
+            "sandbox": "Sandbox"
+        },
+        "key": "Clave",
+        "verdict": {
+            "verified": "Firmado por {who}",
+            "failed": "Firma no válida",
+            "pending": "Firmado, aún sin comprobar",
+            "unsigned": "Sin firmar"
+        },
+        "unsignedNote": "Leído por HTTPS desde {host}. Nada prueba quién lo escribió más allá de ese sitio.",
+        "pendingNote": "Se comprueba en la próxima lectura, o ahora con Volver a comprobar.",
+        "claimed": "declarado, no verificado",
+        "check": {
+            "content-hash": "Hash del contenido",
+            "signature": "Firma",
+            "repo-inclusion": "En el repositorio del autor",
+            "log-inclusion": "En el registro de la sandbox",
+            "key-log": "Registro de claves del autor",
+            "key-set": "Conjunto de claves del autor",
+            "witnesses": "Testigos",
+            "handle": "El usuario apunta de vuelta",
+            "domain": "El dominio respalda la clave"
+        },
+        "level": "L{level}"
+    },
+    "envelope": {
+        "title": "Sobre",
+        "verify": "Volver a comprobar",
+        "verifyFailed": "No se pudo volver a comprobar.",
+        "checks": "Comprobaciones",
+        "facts": "Datos",
+        "type": "Tipo",
+        "hash": "Hash",
+        "signer": "Firmante",
+        "scheme": "Esquema",
+        "binding": "Nombre vinculado por",
+        "via": "Retransmitido por",
+        "source": "Fuente",
+        "published": "Publicado",
+        "read": "Leído",
+        "checked": "Comprobado",
+        "original": "Original",
+        "signedOriginal": "Original firmado",
+        "record": "Registro normalizado",
+        "noOriginal": "Sin original firmado: esta fuente no firma nada.",
+        "types": {
+            "SocialMediaPosting": "Publicación",
+            "Article": "Artículo",
+            "BlogPosting": "Entrada de blog",
+            "Comment": "Comentario",
+            "CreativeWork": "Obra"
+        }
+    },
+    "sources": {
+        "add": "Añadir una fuente",
+        "kindLabel": "Tipo de fuente",
+        "title": "Fuentes",
+        "unreadable": "No se pueden leer",
+        "kind": {
+            "rss": "Feed",
+            "bluesky": "Bluesky",
+            "nostr": "Nostr",
+            "atlas": "Atlas",
+            "intentic": "Sandbox",
+            "intentic2": "Sandbox (v2)",
+            "intentic3": "Sandbox (v3, en espera)",
+            "intentic4": "Autor (v4)"
+        },
+        "placeholder": {
+            "rss": "https://example.com/feed.xml",
+            "bluesky": "nombre.bsky.social o did:plc:…",
+            "nostr": "npub1… o clave pública hex",
+            "atlas": "https://registro.example"
+        },
+        "trust": {
+            "rss": "RSS, Atom o JSON Feed. Se lee por HTTPS; nada en un feed está firmado.",
+            "bluesky": "Un feed público de autor, leído sin iniciar sesión. Se confía en la respuesta del AppView tal cual.",
+            "nostr": "Se comprueban el id y la firma Schnorr de cada evento con la clave del autor.",
+            "atlas": "Se comprueba la firma Falcon-1024 de cada sobre, según la documentación publicada de Atlas."
+        },
+        "labelPlaceholder": "Nombre (opcional)",
+        "addButton": "Añadir y leer",
+        "failing": "fallando ({count}×): {error}",
+        "cantRead": "no se puede leer",
+        "attempts": "falló {count} vez seguida | falló {count} veces seguidas",
+        "nextTry": "nuevo intento {when}",
+        "notRead": "aún sin leer",
+        "read": "leído {when}",
+        "off": "desactivada",
+        "readNow": "Leer ahora",
+        "enabled": "Leer esta fuente",
+        "remove": "Quitar con sus elementos",
+        "tryAgain": "Reintentar",
+        "turnOff": "Desactivar",
+        "empty": "Aún no hay fuentes.",
+        "starter": "Añadir fuentes iniciales",
+        "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, un autor de Nostr y algunas más, para empezar.",
+        "relays": "Relays de Nostr",
+        "relaysHint": "Una dirección wss:// por línea. Cada fuente de Nostr se lee desde estos."
+    },
+    "diagnosis": {
+        "gone": {
+            "reason": "La dirección ya no tiene un feed.",
+            "step": "Si el sitio movió su feed, quita esta fuente y añade la nueva dirección. Si el feed ya no existe, quítala."
+        },
+        "refused": {
+            "reason": "El sitio se negó a entregarlo.",
+            "step": "Puede que pida iniciar sesión o rechace lectores automáticos. Desactívala o quítala."
+        },
+        "busy": {
+            "reason": "El sitio pidió que se lea con menos frecuencia.",
+            "step": "No hay nada que hacer: se vuelve a leer más tarde por sí sola."
+        },
+        "down": {
+            "reason": "El sitio tiene problemas ahora mismo.",
+            "step": "No hay nada que hacer: se vuelve a leer más tarde por sí sola. Quítala si sigue así durante días."
+        },
+        "unreachable": {
+            "reason": "El sitio no respondió.",
+            "step": "Comprueba que la dirección esté bien escrita. Si lo está, puede que el sitio esté caído; se vuelve a leer por sí sola."
+        },
+        "address": {
+            "reason": "Esta dirección no se puede leer desde aquí.",
+            "step": "Solo se leen direcciones https públicas. Quita esta fuente y añade su dirección https pública."
+        },
+        "tooBig": {
+            "reason": "El feed es demasiado grande para leerlo.",
+            "step": "Busca en el sitio un feed más pequeño, por ejemplo de un solo tema o autor."
+        },
+        "relays": {
+            "reason": "Ningún relay de Nostr respondió.",
+            "step": "Revisa los relays de Nostr más abajo o añade otro. Se vuelve a leer por sí sola."
+        },
+        "unknown": {
+            "reason": "Lo que devolvió no se pudo leer como feed.",
+            "step": "Comprueba que la dirección apunte a un feed y no a una página web, y vuelve a intentarlo."
+        }
+    },
+    "published": {
+        "compose": "Escribir",
+        "kind": "Tipo",
+        "post": "Publicación",
+        "article": "Artículo",
+        "headline": "Título",
+        "text": "Lo que quieres publicar, tal como debe leerse",
+        "keywords": "Temas, separados por comas (opcional)",
+        "submit": "Enviar a aprobación",
+        "approvalNote": "Nada se publica hasta que se aprueba en Aprobaciones, con tu passkey si quieres.",
+        "waiting": "Esperando aprobación",
+        "waitingPublish": "para publicar · enviado {when}",
+        "waitingWithdraw": "para retirar · enviado {when}",
+        "passkeyRequired": "passkey obligatoria",
+        "title": "Publicado ({count}) | Publicado ({count})",
+        "publicLink": "catálogo público",
+        "author": "Otros siguen este sandbox por su id de autor: {author}",
+        "withdrawn": "(retirado)",
+        "tombstone": "(retirada)",
+        "deleteAction": "(retirada)",
+        "huskWithdrawn": "(retirado; contenido eliminado)",
+        "huskReplaced": "(reemplazado; contenido eliminado)",
+        "withdrawNote": "retiró #{seq} · {when}",
+        "cosigned": "aprobado con passkey",
+        "withdraw": "Retirar",
+        "empty": "Aún no hay nada publicado. Todo aquí va firmado con la clave de este sandbox y cualquiera puede leerlo.",
+        "blogPost": "Entrada de blog",
+        "removedNote": "retiró {key} · {when}",
+        "replaced": "reemplazado después",
+        "earlier": {
+            "v3": {
+                "label": "Autor v3 anterior ({count}) | Autor v3 anterior ({count})",
+                "title": "El autor de intentic-network/3",
+                "author": "Su id de autor de intentic-network/3: {author}"
+            },
+            "v2": {
+                "label": "Registro v2 anterior ({count}) | Registro v2 anterior ({count})",
+                "title": "El registro intentic-network/2"
+            },
+            "v1": {
+                "label": "Registro v1 anterior ({count}) | Registro v1 anterior ({count})",
+                "title": "El registro intentic-network/1"
+            },
+            "explainer": {
+                "thisLog": "este registro",
+                "thisAuthor": "este autor",
+                "now": "ahora",
+                "still": "Todavía",
+                "noLonger": "Ya no",
+                "listed": "Listado aquí",
+                "served": "Servido a lectores",
+                "servedVerifiable": "Servido, verificable",
+                "withdraw": "Retirar una entrada",
+                "write": "Nuevas publicaciones"
+            }
+        },
+        "shelters": {
+            "label": "Refugios",
+            "explainer": {
+                "title": "Legible mientras este sandbox duerme",
+                "others": "Otros",
+                "posts": "Publicaciones",
+                "held": "Guardado",
+                "read": "Leído",
+                "onWake": "Al despertar",
+                "waits": "Espera",
+                "sent": "Enviado",
+                "naming": "Al nombrarlos",
+                "profile": "Perfil",
+                "approvals": "Aprobaciones"
+            },
+            "holds": "guarda {held} de {known}",
+            "notPushed": "aún no enviado",
+            "pushed": "enviado {when}",
+            "pulled": "{count} entrega recogida {when} | {count} entregas recogidas {when}",
+            "upToDate": "al día",
+            "behind": "atrasado",
+            "none": "Sin refugio: los lectores llegan a este autor solo mientras el sandbox está despierto.",
+            "placeholder": "hosts de refugio, el preferido primero",
+            "set": "Fijar refugios"
+        }
+    },
+    "peers": {
+        "follow": "Seguir un sandbox",
+        "addressPlaceholder": "su dirección: un host de sandbox o su propio dominio",
+        "authorPlaceholder": "un id de autor (ia…), un host de sandbox o su propio dominio",
+        "followButton": "Seguir",
+        "title": "Sandboxes seguidos",
+        "completeness": "{verified} de {declared} entradas verificadas",
+        "holds": "guarda {held} de {known} sobres",
+        "witnessed": "{count} de {of} testigos firmaron",
+        "passkeyShare": "{percent}% aprobado con passkey",
+        "synced": "leído {when}",
+        "holders": "leído de {holders}",
+        "keyCoverage": "clave {key}: {held} de {max}",
+        "level": {
+            "0": "L0 clave",
+            "1": "L1 dominio",
+            "2": "L2 passkey",
+            "3": "L3 avalado"
+        },
+        "equivocation": "historia reescrita",
+        "held": "retenido",
+        "flagged": "clave firmó dos veces",
+        "keyFlagged": "dos sobres en un mismo contador: la clave se clonó o se robó; se guardan ambos",
+        "release": "Confiar de nuevo",
+        "evidenceKept": "Ambos checkpoints firmados se guardan como prueba.",
+        "empty": "Aún no sigues ningún sandbox.",
+        "protocolLabel": "Qué versión",
+        "protocol": {
+            "1": "registro v1 (anterior)",
+            "4": "v4"
+        },
+        "protocolHint": {
+            "1": "Para un sandbox que solo ha publicado en el registro anterior. Su clave se fija en el primer contacto; cada entrada y checkpoint posterior se comprueba con ella, y una historia reescrita se detecta.",
+            "4": "Los sobres del autor se leen de su propio nodo y de los nodos que los guardan, y cada uno se comprueba con el conjunto de claves del autor."
+        },
+        "version": {
+            "1": "v1",
+            "2": "registro v2",
+            "3": "v3, en espera",
+            "4": "v4"
+        },
+        "rankedHeld": "guarda {held} de {known}",
+        "rankedVia": "nombrado por {guide}",
+        "rankedSilent": "no respondió",
+        "rankedLabel": "Custodios, mejor cobertura primero",
+        "rankedUsed": "leído",
+        "checkPassed": "comprobación superada",
+        "checkFailed": "comprobación fallida: {counts}"
+    },
+    "discover": {
+        "title": "Descubrir con guías",
+        "anyType": "Cualquier tipo",
+        "keyword": "Tema",
+        "search": "Buscar",
+        "hint": "Pregunta a las guías de Ajustes (guides). Cada respuesta se verifica con el sandbox que nombra.",
+        "via": "vía {guide}",
+        "none": "Ninguna guía conoce una coincidencia.",
+        "types": {
+            "posts": "Publicaciones",
+            "articles": "Artículos",
+            "blogPosts": "Entradas de blog"
+        }
+    },
+    "roles": {
+        "title": "Roles para otros",
+        "explainer": {
+            "title": "Guardar y servir los sobres de otros autores",
+            "thisSandbox": "Este sandbox",
+            "shelterFrom": "Autores que admites",
+            "shelterGives": "Se leen mientras duermen",
+            "registryFrom": "Autores, de cualquier custodio",
+            "guideFrom": "Catálogos de custodios",
+            "guideGives": "Quién guarda qué",
+            "switches": "Cada uno apagado hasta que lo enciendas; varios a la vez",
+            "awake": "Un refugio debería seguir despierto"
+        },
+        "catalog": "Catálogo firmado",
+        "never": "aún no",
+        "failedCheck": "falló una comprobación",
+        "runNow": "Ejecutar ahora",
+        "awakeNote": "Los roles se ejecutan en la lectura programada y cada pocos minutos mientras este sandbox está despierto.",
+        "guides": "Guías a las que este sandbox pregunta al leer (hosts o direcciones de puertas)",
+        "refused": "Rechazados (uno por línea: id de autor o referencia inp:, una etiqueta, una nota)",
+        "refusedPlaceholder": "ia… spam publica el mismo enlace en todas partes",
+        "shelter": {
+            "name": "Refugio",
+            "what": "acepta los envíos de los autores que admite y guarda su bandeja mientras duermen",
+            "authors": "Autores que admite (ids de autor, hosts o dominios)",
+            "held": "Refugiados ({count}) | Refugiados ({count})",
+            "row": "{held} sobres, {mib} de {max} MiB · {author}",
+            "waiting": "{count} entrega esperando | {count} entregas esperando",
+            "unresolved": "No se pudo resolver {named}: {problem}",
+            "empty": "Aún no se admite a ningún autor."
+        },
+        "registry": {
+            "name": "Registro",
+            "what": "guarda los autores de su ámbito, leídos de donde estén, y firma lo que guarda",
+            "authors": "Autores que guarda además de los seguidos y refugiados (ids de autor, hosts o dominios)",
+            "types": "Tipos de registro, encontrados a través de las guías",
+            "typesPlaceholder": "Article BlogPosting",
+            "languages": "Idiomas, encontrados a través de las guías",
+            "languagesPlaceholder": "es en",
+            "held": "Guardados ({count}) | Guardados ({count})",
+            "row": "guarda {held} de {known} · sincronizado {when}",
+            "gaps": "huecos",
+            "missing": "faltan: {gaps}",
+            "holders": "leído de: {holders}",
+            "empty": "Aún no hay autores en su ámbito."
+        },
+        "guide": {
+            "name": "Guía",
+            "what": "lee los catálogos firmados de los custodios y responde quién guarda un autor o un tipo",
+            "seeds": "Custodios de partida (hosts o direcciones de puertas)",
+            "held": "Custodios ({holders}) · {authors} autores",
+            "row": "{authors} autores · {roles} · leído {when}",
+            "empty": "Aún no se conoce ningún custodio: añade uno de partida o espera un anuncio."
+        },
+        "why": {
+            "follows": "seguido",
+            "named": "nombrado",
+            "sheltered": "refugiado",
+            "type": "por tipo",
+            "language": "por idioma"
+        },
+        "via": {
+            "seed": "de partida",
+            "announce": "anunciado",
+            "gossip": "de boca en boca"
+        },
+        "holderRole": {
+            "own": "nodo propio",
+            "shelter": "refugio",
+            "registry": "registro",
+            "other": "otro"
+        }
+    },
+    "curation": {
+        "rules": "Reglas de curación",
+        "rulesHint": "Con tus palabras: qué te importa, qué descartar, cómo etiquetar. Las lee el agente curador.",
+        "autoCurate": "Valorar los elementos nuevos tras cada lectura programada"
+    },
+    "save": "Guardar"
+}

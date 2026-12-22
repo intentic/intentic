@@ -4,7 +4,7 @@ import { localFace } from "../app/environments/local";
 import { activeSandboxId } from "../app/storage/activeSandbox";
 import { useAuth } from "../client/auth/useAuth";
 import { useTier } from "../client/sandbox/useTier";
-import { sandboxScopeOf } from "../client/sandbox/scope/useSandboxScope";
+import { sandboxScopeOf } from "../client/sandbox/scope/sandboxScopeOf";
 import { sandboxWithHello } from "../client/sandbox/useDaemonRoutes";
 import { startPresentationSync } from "../client/presentation/presentationSync";
 import { HANDOFF_ROUTE } from "../features/auth/handoffSpent";
@@ -24,7 +24,7 @@ import { startRestartWatch } from "../features/sandbox/live/restartWatch";
 import { declareDeviceBatches } from "../features/sandbox/devices/batch/deviceBatchRun";
 import { startAutoUpdateWatch } from "../features/sandbox/overview/version/autoUpdateWatch";
 import { startBackgroundDownload } from "../features/sandbox/overview/version/download/backgroundDownload";
-import { startHandoverWatch } from "../features/sandbox/placement/handoverWatch";
+import { resumeMove } from "../features/sandbox/placement/useSandboxMove";
 import { startRememberingSandboxes } from "../features/sandbox/recovery/rememberSandboxes";
 import { startDraftingReceipts } from "../features/workspace/changes/commit/draftingReceipts";
 import { startQueuedCommits } from "../features/workspace/changes/commit/queuedCommit";
@@ -92,13 +92,12 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     },
     // Load the device batch family for reattach, whichever screen the editor opens on.
     { name: `device-batches`, lifetime: `session`, start: () => void declareDeviceBatches() },
+    // A move of this sandbox to another computer goes quiet at its handover and comes back on the other one (or on the old
+    // one, if it failed): its run follows it, and a page reloaded meanwhile goes on from where that one was.
+    { name: `move-return`, lifetime: `sandbox`, start: () => resumeMove() },
     // Follows the runs that end in this sandbox being replaced: the restart reaches the reader wherever they are, so what
     // explains it cannot live on the card that started it.
     { name: `restart-watch`, lifetime: `session`, start: () => startRestartWatch() },
-    // A move of this sandbox to another computer goes quiet at its handover and comes back on the other one (or on the old
-    // one, if it failed): followed from here, since the page that pressed it is gone while the gate draws the move. It
-    // follows the move across the sandbox on screen changing, so it is the session's.
-    { name: `handover-watch`, lifetime: `session`, start: () => startHandoverWatch() },
     // The browser tab tells what needs the reader, what finished while they were away and whether work is under way, in
     // its title, its icon and (when they asked for it) a sound. A popped-out window names itself (FloatingSection.vue).
     { name: `browser-tab`, lifetime: `session`, start: () => startBrowserTab() },

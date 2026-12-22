@@ -15,15 +15,15 @@ import { staleDaemonReason } from "./useDaemonRoutes";
 // One of the daemon's plain-JSON raw routes, called by its contract key: the path from the route table (its `{param}`
 // segments filled and encoded), the body from the route's input (JSON, the document a `text` route takes, or the
 // bytes a `bytes` route takes), and the answer parsed with the route's own output schema, so a hand-written route reads
-// as typed as a procedure. The only door to these routes: nothing outside this client spells a daemon path to
-// `sandboxJson` or `sandboxRequest` (_tools/checks/daemon-doors.mjs). Its own module, not sandboxClient, since tests
-// stub that module whole: this goes through its `sandboxJson`, so a stubbed one still sees every call.
+// as typed as a procedure. What is left here takes or answers bytes, or is addressed whole by a linked sandbox too; a
+// new JSON route is a procedure (sandboxRpc.ts). The only door to these routes: nothing outside this client spells a
+// daemon path to `sandboxJson` or `sandboxRequest` (_tools/checks/daemon-doors.mjs). Its own module, not sandboxClient,
+// since tests stub that module whole: this goes through its `sandboxJson`, so a stubbed one still sees every call.
 interface SandboxRawOptions<Key extends RawJsonRouteKey> {
     // The body: JSON, a document, or bytes, as the route's entry in RAW_JSON_ROUTES says. A Blob, an ArrayBuffer and a
     // string need no `duplex`, which only a stream body does.
     readonly input?: RawJsonInput<Key>;
-    // Appended as the query string: `{ refresh: "" }` asks /environment/contents to probe again, `{ id }` names the peer
-    // a pairing is for.
+    // Appended as the query string: `{ path }` names the file an upload writes, `{ lang }` the language of a phrase.
     readonly query?: Readonly<Record<string, string>>;
     // Request headers the daemon reads by name, beside the content type the body brings: a save's base hash.
     readonly headers?: Readonly<Record<string, string>>;

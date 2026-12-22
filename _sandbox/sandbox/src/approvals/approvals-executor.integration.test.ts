@@ -149,6 +149,16 @@ test("the next wake is the soonest approved item, and there is none when nothing
     expect(nextDueAt([action({ id: "act", scheduledAt: NOW + 2_000 })], NOW)).toBe(NOW + 2_000);
 });
 
+test("a post approved for two months ahead is waited for, not looked at in a loop", async () => {
+    const services = await servicesWith(post({ id: "later", status: "approved", scheduledAt: Date.now() + 60 * 86_400_000 }));
+    const listed = jest.spyOn(services.approvals, "list");
+    const executor = createApprovalsExecutor(services);
+    await executor.arm();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    executor.stop();
+    expect(listed).toHaveBeenCalledTimes(1);
+});
+
 test("a due Discord post is published by the discord extension's backend after the yes, and never reaches an agent turn", async () => {
     const services = await servicesWith(post({ id: "d", platform: "discord", target: "123456789", status: "approved", scheduledAt: NOW - 1 }));
     await createApprovalsExecutor(services).runDue(NOW);

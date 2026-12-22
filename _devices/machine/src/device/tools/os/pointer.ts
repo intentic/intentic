@@ -7,8 +7,9 @@ import {
     IntenticOsPointerDeviceSchema,
     IntenticOsPointerStatusSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
-import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
+import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
+import { deviceTool } from "../../device-tool.js";
 import { assertScope } from "../../policy.js";
 import { answerOf, OS_DEPS, type OsDeps } from "./os.js";
 import { answerJson, CHANGE_DEADLINE_MS, icOs, MANAGING, NO_SCREEN, readOs, SEEING } from "./verb.js";
@@ -47,17 +48,15 @@ export const pointerSet = async (
 };
 
 export const pointerTools = (deps: OsDeps): McpTool<DeviceScopes>[] => [
-    tool({
+    deviceTool({
         name: "os_pointer_status",
         description: `How this device's \`touchpad\` and \`mouse\` move its pointer, as JSON from its \`ic os pointer status\`, each null while none is plugged in: \`speed\` (-100 to 100, 0 as the device came), \`naturalScroll\` (the page follows the fingers) and, on a touchpad, \`tap\` (a tap clicks). The server edition has no screen and says so. Changes nothing. ${SEEING}`,
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await pointerStatus(scopes, deps)),
     }),
-    tool({
+    deviceTool({
         name: "os_pointer_set",
         description: `Change this device's touchpad or mouse through its \`ic os pointer set\`, and answer with both as they are after (os_pointer_status's JSON). ${MANAGING}`,
-        effect: "write",
         input: z.object({
             device: IntenticOsPointerDeviceSchema,
             tap: z.boolean().optional().describe("Whether a tap clicks. A touchpad only."),

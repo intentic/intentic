@@ -682,7 +682,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
         hint: "The agent runs `sandboxes create` and every create asks you in chat first, naming the machine it would run on. New sandboxes land on a computer you have connected as a device — this never provisions hosted machines, so it cannot spend your plan.",
     },
     // Another of the owner's sandboxes this one may hand tasks to. The editor pairs the two (components/LinkPairing.vue):
-    // as a contact where both speak s2s/1, else as a link card toward an older one, whose token is minted over there,
+    // as a contact where both take them, else as a link card toward an older one, whose token is minted over there,
     // where the terms live; the folded fields are the way to do that by hand. Not a tile on the Connections page since
     // 2026-12-19: a link card is listed with the contacts on Messages (docs/architecture/links.md), and this entry is
     // what the chat card an agent's `contacts add <sandbox>` raises draws.

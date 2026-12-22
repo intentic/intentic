@@ -6,14 +6,14 @@ import { type DeviceFacts, HOST_NATIVE_ENVIRONMENT, parseHostConnection } from "
 import { DEFAULT_REMOTE_ICE_SERVERS } from "@intentic/sandbox-contract/schemas/remote-access";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import type { CompositionCore } from "../composition.js";
-import { enrolledFleet, type SyncFleet, type SyncMode, syncPairBurns } from "../peers/desktop-sync.js";
-import { type Pairings, pairings } from "../peers/enrollment.js";
+import { burnsAt, syncPairConsumedDocument } from "../peers/enrollment.js";
 import { createPeerHub } from "../peers/peer-hub.js";
 import { whileHostsConnected } from "./connected/while-hosts.js";
 import { filePeerStore } from "../peers/peer-store.js";
 import { type RedeemCodes, redeemCodes } from "../peers/redeem-codes.js";
 import { defineSlice } from "../seams/slice.js";
 import { createRunGrants, type RunGrants } from "./device-door.js";
+import { type SyncPairings, syncPairings } from "./enrollment/file-access.js";
 import { createDeviceTunnels, type DeviceTunnels } from "./device-tunnels.js";
 import { callTool } from "./device-reports.js";
 import { createDeviceRuns, type DeviceRuns } from "./runs/device-runs.js";
@@ -33,9 +33,10 @@ import { createListener } from "@intentic/speech/listen";
 import { type CameraParts, cameraParts } from "./camera/camera-parts.js";
 import { type ComputerAway, createComputerAway } from "./away/computer-away.js";
 import { fileAwayStore } from "./away/away-store.js";
+import { fileGpuPause, type GpuPause } from "./gpu/gpu-pause.js";
 import { tellComputerAway } from "./away/tell-away.js";
 
-// The owner's computers: the device door, its hub and reach, and desktop sync's pairings and fleet; their sound and,
+// The owner's computers: the device door, its hub and reach, and desktop sync's pairings; their sound and,
 // through CameraParts (`camera`, `watching`, `cameraSnapshots`), their cameras.
 export interface HostsSlice extends CameraParts {
     // The user's own computers as a peer door: durable enrollment plus who is holding a socket right now.
@@ -43,14 +44,13 @@ export interface HostsSlice extends CameraParts {
     readonly hostHub: HostHub;
     // Which of those computers went away and stayed away, told to the owner once and cleared on return (away/).
     readonly computersAway: ComputerAway;
+    // Why GPU work here is paused after a GPU reset on the computer running this sandbox (gpu/gpu-pause.ts).
+    readonly gpuPause: GpuPause;
     // Which of those computers a turn may act on, and which one runs this sandbox: composed here rather than reached
     // for, so a turn's prompt says "run it there" without the agent importing the hosts subsystem.
     readonly hostReach: (granted: readonly Capability[]) => Promise<HostDeviceReach | undefined>;
-    // The desktop-sync enrollments, for the same reason and in the same shape: the devices view merges them with host
-    // pulls without the hosts subsystem importing the platform's sync store.
-    readonly syncFleet: () => Promise<SyncFleet>;
-    // Desktop sync's pairing; only the pairing lives here, its SSH-keyed enrollment half stays in peers/desktop-sync.ts.
-    readonly syncPairings: Pairings<SyncMode>;
+    // The pairings that grant this sandbox's files; what redeeming one leaves is on the install's record, in `hosts`.
+    readonly syncPairings: SyncPairings;
     // The short codes a copy-paste command carries instead of a token (peers/redeem-codes.ts).
     readonly redeemCodes: RedeemCodes;
     // A device's own loopback ports, reached from the sandbox (`devices reach`, device-tunnels.ts).
@@ -82,7 +82,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
             hosts: filePeerStore(historyRoot, HOST_PEER.store),
             // Reads only readings already held (hosts/self-host.ts), so composing a turn never waits on a laptop.
             hostReach: (granted) => hostDeviceReach(whole(), granted),
-            syncFleet: () => enrolledFleet(historyRoot),
+            gpuPause: fileGpuPause(historyRoot),
             hostHub: createPeerHub<HostClient, HostAnnounced, DeviceFacts, DeviceScopes>(HOST_PEER.hub, logger, peerTools),
             computersAway: createComputerAway({
                 store: fileAwayStore(historyRoot),
@@ -95,7 +95,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 logger,
                 now: Date.now,
             }),
-            syncPairings: pairings<SyncMode>(syncPairBurns(historyRoot)),
+            syncPairings: syncPairings(burnsAt(syncPairConsumedDocument, historyRoot)),
             redeemCodes: redeemCodes(),
             deviceTunnels: createDeviceTunnels({ hub: () => whole().hostHub, logger }),
             runGrants: createRunGrants(),

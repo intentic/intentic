@@ -1,4 +1,4 @@
-// H.264 AS EVERY BROWSER'S DECODER TAKES IT. castd and the daemon's own videocast send Annex B: start codes, with SPS
+// H.264 AS EVERY BROWSER'S DECODER TAKES IT. castd, and an older daemon's own stream, send Annex B: start codes, with SPS
 // and PPS in band before every IDR. Chromium decodes that as it is, but WebKitGTK (the desktop app on Linux, Intentic
 // OS) decodes WebCodecs through GStreamer, which reads `avc1` without a `description` as AVC with no codec data,
 // refuses it in h264parse, and fails every keyframe with "Decode error". AVCC (each NAL unit behind its four-byte

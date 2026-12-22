@@ -24,8 +24,6 @@ export const vendorTurnGate = (
         ...opt("judge", hooks.judge),
         ...opt("log", hooks.logSafety),
         ...opt("answered", hooks.safetyAnswered),
-        ...opt("remember", hooks.rememberSafety),
-        ...opt("rememberFailed", hooks.rememberSafetyFailed),
         ...opt("steered", hooks.steered),
         ...opt("installs", hooks.projectInstalls),
         ...opt("onImageInstall", hooks.onImageInstall),

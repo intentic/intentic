@@ -20,12 +20,11 @@ import { type CursorHookService, LIST_HOOKS } from "./cursor-hooks.js";
 import { opt } from "../../opt.js";
 import { selectionFor } from "./models/cursor-models.js";
 import { CURSOR_SDK_MISSING, cursorSdk, cursorSdkEntry } from "./cursor-sdk.js";
-import { cursorCustomTools, cursorMcpServers, TOOLS_WITHHELD } from "./cursor-tools.js";
+import { cursorMcpServers, TOOLS_WITHHELD, turnCustomTools } from "./cursor-tools.js";
 import { cursorOwner } from "./turn/cursor-approvals.js";
-import { secretMaskedCustomTools } from "./turn/cursor-secrets.js";
 import { type CursorSkills, NO_SKILLS, projectKit } from "./turn/cursor-skills.js";
 import { hookTurn } from "./turn/cursor-hook-turn.js";
-import { cursorToolsOption, listedCustomTools, listedMcpServers } from "./turn/cursor-tool-list.js";
+import { cursorToolsOption, listedMcpServers } from "./turn/cursor-tool-list.js";
 import { cursorCommands, type CursorCommand, expandCursorCommand } from "./cursor-commands.js";
 import type { TurnShield } from "../../privacy/privacy-shield.js";
 import {
@@ -570,24 +569,21 @@ export const createCursorAgent = (deps: CursorAgentDeps) => {
         const queue = new EventQueue<PhaseItem>();
         const push = (event: AgentEvent): void => queue.push(event);
 
-        // Rulebook axis "hooks" makes a hold park on a card, not refuse, while the hook process waits on the socket.
-        // Built ahead of the options because the JS backend rides a custom tool and consults this gate from inside its
-        // own handler, where no hook can reach it.
-        const { gate, taint, release } = vendorTurnGate(request, { push });
         // Ends with the attempt, so a card a hook or a tool still holds open is settled once the run is gone.
         const ended = new AbortController();
         // Whether the phase now running puts calls to a person (cursor-approvals.ts): a plan's read-only first phase
         // does not. Set by each send below.
         const phase = { asking: true };
         const owner = cursorOwner(request, push, AbortSignal.any([request.signal, ended.signal]), () => phase.asking);
-        const secrets = request.tools.secrets;
+        // Rulebook axis "hooks" makes a hold park on a card, not refuse, while the hook process waits on the socket.
+        // Attached to the relay ahead of the options, because a script the model runs is consulted from inside its tool's
+        // own handler, where no hook can reach it.
+        const { gate, release } = vendorTurnGate(request, { push, ...opt("approve", owner?.approve) });
 
         // While the shield reads the turn the daemon's own tools mask what they answer and every MCP server is reached
         // through the masking proxy; while it masks, the tools that read past it are withheld too. Watching changes
-        // nothing Cursor can do: it only reads what passes. A tool list mounts only what it names; a stored secret's
-        // value is masked out of what the daemon's own tools answer.
-        const listed = listedCustomTools(cursorCustomTools(request, { gate, taint }, push, owner), list);
-        const customTools = secrets === undefined ? listed : secretMaskedCustomTools(listed, secrets);
+        // nothing Cursor can do: it only reads what passes. A tool list mounts only what it names.
+        const customTools = await turnCustomTools(request.tools, owner, list);
         const mcpServers = listedMcpServers(cursorMcpServers(request), list);
         // The worn role's own skills, laid out where Cursor's loader reads them (cursor-skills.ts).
         const kit = request.policy.sealed === true ? { dirs: [], release: async () => {} } : await projectKit(extras.skills ?? NO_SKILLS, request.spec.isolation);

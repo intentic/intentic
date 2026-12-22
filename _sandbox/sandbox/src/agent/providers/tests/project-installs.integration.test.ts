@@ -4,9 +4,13 @@ import { lstat, mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { unstubbed } from "@intentic/testing";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { parkedCards } from "../../../conversations/actor/parked-cards.js";
 import type { IsolationPlan } from "../../../conversations/worktrees/isolation.js";
+import { askInStream } from "../../../guard/ask-person.js";
+import type { PersonAsker } from "../../../guard/command-guard.js";
+import { outcomeOf, permissionAnswered } from "../../../conversations/asks/ask-calls.js";
 import { opt } from "../../../opt.js";
 import { memoryConversationGrants } from "../../../roles/conversation-grants.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
@@ -14,7 +18,6 @@ import type { ProjectInstall } from "../agent-installs.js";
 import {
     consultProjectInstall,
     detachMirrors,
-    type InstallAsking,
     installGrantsOf,
     installRootOf,
     type InstallPlacement,
@@ -57,18 +60,31 @@ const gateOf = (placement: InstallPlacement, over: Partial<ProjectInstallGate> =
     ...over,
 });
 
-const ASKING: InstallAsking = { cards, signal: new AbortController().signal, canPark: true };
+// As a turn's own gate asks (turn-safety.ts), with what an answer keeps left in the store above.
+const askingIn =
+    (conversationId: string | undefined): PersonAsker =>
+    (question) =>
+        askInStream(cards, { ...question, conversationId, wait: {} }, (asked, given, by) =>
+            permissionAnswered(
+                unstubbed<Parameters<typeof permissionAnswered>[0]>("services", { conversationGrants: grantsStore }),
+                asked,
+                outcomeOf(given, by),
+                conversationId,
+            ),
+        );
+const ASKING = askingIn(undefined);
 
 // Drives one consult the way the command gate does: every frame it says, in order, and its verdict once it has one.
 const run = (
     command: string,
     installs: readonly ProjectInstall[],
     gate: ProjectInstallGate,
-    asking: InstallAsking = ASKING,
+    // Null for a runtime that cannot pause to ask.
+    asking: PersonAsker | null = ASKING,
 ): { readonly events: AgentEvent[]; readonly verdict: Promise<ProjectInstallVerdict> } => {
     const events: AgentEvent[] = [];
     const verdict = (async () => {
-        const consulting = consultProjectInstall(command, installs, gate, asking);
+        const consulting = consultProjectInstall(command, installs, gate, asking ?? undefined);
         let step = await consulting.next();
         while (step.done !== true) {
             events.push(step.value);
@@ -230,8 +246,8 @@ describe("the owner's setting", () => {
     });
 
     test("allowing for the conversation is kept, and stops the asking for its later installs", async () => {
-        const gate = gateOf(shared, { mode: "ask" });
-        const first = run("pnpm add zod", ROOT_INSTALL, gate);
+        const gate = gateOf(shared, { mode: "ask", grants: installGrantsOf(grantsStore, "c-always") });
+        const first = run("pnpm add zod", ROOT_INSTALL, gate, askingIn("c-always"));
         await settled();
         expect(answer(first.events, "always")).toBe("settled");
         expect(await first.verdict).toMatchObject({ allow: true });
@@ -245,7 +261,7 @@ describe("the owner's setting", () => {
         const consulted = run("pnpm add left-pad", ROOT_INSTALL, gateOf(shared, { mode: "ask" }));
         await settled();
         expect(answer(consulted.events, "deny", "Use the standard library.")).toBe("settled");
-        expect(await consulted.verdict).toEqual({ allow: false, reason: "Use the standard library." });
+        expect(await consulted.verdict).toEqual({ allow: false, reason: "The owner declined this project install, so it did not run. Their note: Use the standard library. Do not run it another way, unless their note asks for it." });
     });
 
     // Nobody answering yet is not a refusal: the install waits on its card for as long as the answer takes.
@@ -264,7 +280,7 @@ describe("the owner's setting", () => {
     });
 
     test("a runtime that cannot pause is refused rather than asked", async () => {
-        const consulted = run("pnpm add zod", ROOT_INSTALL, gateOf(shared, { mode: "ask" }), { ...ASKING, canPark: false });
+        const consulted = run("pnpm add zod", ROOT_INSTALL, gateOf(shared, { mode: "ask" }), null);
         expect(await consulted.verdict).toMatchObject({ allow: false, reason: expect.stringContaining("cannot pause to ask") });
         expect(consulted.events).toEqual([]);
     });

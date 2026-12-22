@@ -9,7 +9,6 @@ import type {
     RegistrationOptionsJSON,
     SessionRecovered,
 } from "@intentic/sandbox-contract/schemas/system";
-import type { RawJsonOutput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
 import { refuse } from "@intentic/contract-serve";
 import { DEMO_USER } from "../../platform";
 
@@ -87,7 +86,7 @@ export const registerPasskey = (id: string, label: string | undefined, attachmen
     return { passkey, session: session() };
 };
 
-export const removePasskey = (id: string): RawJsonOutput<`DELETE /system/passkeys/{id}`> => {
+export const removePasskey = (id: string): { ok: true } => {
     const at = passkeys.findIndex((passkey) => passkey.id === id);
     if (at === -1) {
         return refuse(`no passkey by that id`, 404);

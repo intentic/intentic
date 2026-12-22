@@ -1,12 +1,10 @@
 import { upgradeWebSocket } from "@hono/node-server";
 import { errorMessage } from "@intentic/base/errors";
 import { binaryFrame } from "@intentic/base/ws-tcp-pump";
-import {
-    MAX_SPEECH_SAMPLES,
-    SpeechClientMessageSchema,
-    type SpeechServerMessage,
-    SpeechWakeClaimSchema,
-} from "@intentic/sandbox-contract/schemas/speech";
+import { speechContract } from "@intentic/sandbox-contract/contracts/speech.contract";
+import { MAX_SPEECH_SAMPLES, SpeechClientMessageSchema, type SpeechServerMessage } from "@intentic/sandbox-contract/schemas/speech";
+import { implement } from "@orpc/server";
+import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { redeemTicket } from "../auth/tokens/ws-tickets.js";
 import { readBoundedBytes } from "../http/bounded-body.js";
@@ -16,7 +14,7 @@ import { pcm16Samples, SPEECH_SAMPLE_RATE, WavFormatError, wavSamples } from "@i
 import { opusAvailable, opusDecoder } from "@intentic/speech/opus";
 import { parseJsonOr } from "@intentic/base/json";
 
-// Audio in, words out, off oRPC since audio doesn't fit its JSON contract.
+// Audio in, words out: the audio off oRPC, since it doesn't fit its JSON contract, and what stands around it on it.
 // - `GET /speech/status?lang=` says where the locale's model stands; asking while it is absent starts fetching it.
 // - `POST /speech/prepare?lang=` fetches and loads it in the background, so the first phrase does not wait on a load. It
 //   is a guess (the composer's hover over the mic), so while memory is short it loads nothing and answers where the model
@@ -56,13 +54,19 @@ export const createWakeClaims = (now: () => number = Date.now) => {
     };
 };
 
-export const createSpeechRoute = (
-    services: SpeechRoutesDeps,
-    wakeClaims = createWakeClaims(),
-): RawRouteTable<"GET /speech/status" | "POST /speech/prepare" | "POST /speech/transcribe" | "POST /speech/wake"> => ({
-    "GET /speech/status": async (c) => c.json(await services.speech.status(c.req.query("lang"))),
-    "POST /speech/prepare": async (c) => c.json(await services.speech.prepare(c.req.query("lang"), "guess")),
+export const createSpeechRoutes = (services: Pick<Services, "speech" | "voice">, wakeClaims = createWakeClaims()) => {
+    const i = implement(speechContract).$context<OrpcContext>();
+    return {
+        status: i.status.handler(({ input }) => services.speech.status(input.lang)),
+        prepare: i.prepare.handler(({ input }) => services.speech.prepare(input.query.lang, "guess")),
+        voices: i.voices.handler(() => services.voice.voices()),
+        claimWake: i.claimWake.handler(({ input, context }) => ({
+            granted: wakeClaims.claim(context.identity?.email.toLowerCase() ?? "", input.device, input.holdMs),
+        })),
+    };
+};
 
+export const createTranscribeRoute = (services: SpeechRoutesDeps): RawRouteTable<"POST /speech/transcribe"> => ({
     "POST /speech/transcribe": async (c) => {
         // Counted as it arrives: a chunked body declares no length, and would otherwise be read whole first.
         const body = await readBoundedBytes(c.req.raw, MAX_UTTERANCE_WAV_BYTES);
@@ -93,16 +97,6 @@ export const createSpeechRoute = (
             }
             throw error;
         }
-    },
-
-    "POST /speech/wake": async (c) => {
-        // allow(silent-catch): a body that is not JSON is a claim that names no device, refused below like one the schema refuses.
-        const claim = SpeechWakeClaimSchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!claim.success) {
-            return c.json({ error: "device must be 8-64 letters, digits, - or _" }, 400);
-        }
-        const person = c.get("identity")?.email.toLowerCase() ?? "";
-        return c.json({ granted: wakeClaims.claim(person, claim.data.device, claim.data.holdMs) });
     },
 });
 
@@ -344,6 +338,6 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
 // Composer voice input, a WAV in, text out; and the composer's live dictation: phrases in as they are spoken, running
 // guesses and finals back.
 export const speechRawRoutes = defineRawRoutes((services: SpeechRoutesDeps & SpeechStreamDeps) => ({
-    ...createSpeechRoute(services),
+    ...createTranscribeRoute(services),
     "GET /speech/stream": createSpeechStreamRoute(services),
 }));

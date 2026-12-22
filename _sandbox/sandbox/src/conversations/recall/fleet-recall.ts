@@ -13,6 +13,7 @@ import { stoppedUnlanded } from "./fleet-left-off.js";
 import { type FleetDriftRow, type FleetOverlap, type FleetRefusedBy, fleetDriftRow, fleetOverlapOf, fleetRefusedBy, TOUCHING_SHOWN } from "./fleet-overlap.js";
 import { type Ending, endingStatus, isIsolated, type PersistedAgent, reposOf } from "../registry/agents-store.js";
 import { oneLine } from "@intentic/base/one-line";
+import { present } from "../../opt.js";
 
 // The join behind `agents ls|show|find`: everything about one conversation in a single answer, from a handle alone.
 // Read-only; steering is `agents send`, landing, archiving and discarding are the board's own actions. Returns data,
@@ -41,13 +42,6 @@ export type HandleResolution =
 const AMBIGUITY_LIMIT = 6;
 
 const foldOf = (text: string): string => text.toLowerCase();
-
-// Keys with a defined value only; `exactOptionalPropertyTypes` makes an explicit `undefined` differ from an absent key,
-// so `Partial` will not do.
-type Present<T> = { [K in keyof T]?: Exclude<T[K], undefined> };
-
-export const present = <T extends object>(fields: T): Present<T> =>
-    Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as Present<T>;
 
 const allEntries = (deps: FleetRecallDeps): PersistedAgent[] =>
     deps.agents.ids().flatMap((id) => {

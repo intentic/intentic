@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // Every extension this workspace builds, in this repository (_extensions/* and the example seed) and beside it (the standalone checkouts under
 // the workspace's extensions/, each its own repository), is judged by the kit's own published checker
-// (_shared/extension-ui/check/extension.mjs, `intentic-kit-check` in each extension's typecheck) against the kit and API
+// (_shared/extension-ui/check/extension.mjs, `intentic-kit-check` in an extension's own repository) against the kit and API
 // as they stand in this tree: no deprecated kit name imported, no retired prop or recipe member used, the kit's decided
-// looks kept, and an `engines.intentic` floor that has every name the extension imports. A kit change that deprecates
-// something the workspace's own shipped extensions still use fails here, rather than in an extension repository nobody
-// reopened. A finding that is right to keep says so in place: `allow(kit-check): <reason>`.
+// looks kept, an `engines.intentic` floor that has every name the extension imports, and no sandbox-contract subpath
+// outside EXTENSION_WIRE. A change that deprecates a kit name, or drops a subpath, which the workspace's own shipped
+// extensions still use fails here, rather than in an extension repository nobody reopened. A finding that is right to
+// keep says so in place: `allow(kit-check): <reason>`.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { extensionFindings } from "../../_shared/extension-ui/check/extension.mjs";
+import { WIRE } from "./lib/extension-deps.mjs";
 import { finish } from "./lib/report.mjs";
-import { root, subjectFiles } from "./lib/repo.mjs";
+import { root, trackedFiles } from "./lib/repo.mjs";
 
 const SOURCE = /\.(?:vue|ts|mts|js|mjs)$/u;
 const SKIPPED = /\.(?:test|spec)\.\w+$|\.d\.m?ts$/u;
@@ -18,7 +20,7 @@ const surface = JSON.parse(readFileSync(join(root, `_shared/extension-api/src/su
 
 // In this repository: the tracked sources git lists. Beside it: every source file on disk, since each is another repo.
 const tracked = (dir) =>
-    subjectFiles(`${dir}/src`)
+    trackedFiles(`${dir}/src`)
         .filter((path) => SOURCE.test(path) && !SKIPPED.test(path))
         .map((path) => ({ path: path.slice(dir.length + 1), text: readFileSync(join(root, path), `utf8`) }));
 const onDisk = (dir) => {
@@ -54,7 +56,7 @@ const judged = [
 ];
 
 const findings = judged.flatMap(({ label, dir, files }) =>
-    extensionFindings({ files, manifest: JSON.parse(readFileSync(join(dir, `intentic-extension.json`), `utf8`)), surface }).map(
+    extensionFindings({ files, manifest: JSON.parse(readFileSync(join(dir, `intentic-extension.json`), `utf8`)), surface, wire: WIRE }).map(
         ({ at, why }) => `${label}/${at}  ${why}`,
     ),
 );

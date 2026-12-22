@@ -168,8 +168,8 @@ flowchart LR
   `schemas/device-apps.ts`, advertised as `apps` on Windows, Linux and macOS): the programs with a window on this
   computer, for the sandbox's Apps view (its dock of this computer and Get apps). `installed_apps` lists them as a
   launcher would: the Start menu's shortcuts matched to the registry's Uninstall entries and winget's list on Windows,
-  the freedesktop desktop entries on Linux (by the same rules as the sandbox's own `desktop/desktop-entries.ts`, which
-  this package cannot import), the bundles in the Applications folders on macOS (untested on a Mac). Each comes with a
+  the freedesktop desktop entries on Linux (read by desktop-automation's `linux/desktop-entries.ts`, as the sandbox reads
+  its own), the bundles in the Applications folders on macOS (untested on a Mac). Each comes with a
   small icon, whether it runs, and its package where known. `launch_app` opens one on this screen; `install_app` and
   `uninstall_app` start a job (`app-jobs.ts`, one at a time, followed with `app_job`, stopped with `cancel_app_job`)
   that runs the computer's own manager (`managers.ts`): winget for this user first, and for every user only when the
@@ -180,14 +180,15 @@ flowchart LR
   install made, and from which package and catalog listing, is remembered in `~/.intentic/machine/apps.json`
   (`app-ledger.ts`), since a Start menu shortcut does not say which winget package put it there. Reading needs "Run
   programs this sandbox sends" or "Run commands"; everything else needs the first and someone signed in.
-- What the agent has been shown of the screen is kept for the process's life
-  ([`tools/view.ts`](src/device/tools/view.ts)): each screenshot is a frame with an id, shrunk to what a model reads
+- The screen tools (`screenshot`, `list_windows`, `focus_window`, `clipboard`, `ui_elements`, `ui_act`, `device`) are
+  desktop-automation's, shared with the sandbox's own desktop; [`tools/device.ts`](src/device/tools/device.ts) holds them to
+  the device's switches, to what may be typed and pressed, and to a pause by the person at the screen.
+- What the agent has been shown of the screen is kept for the process's life: each screenshot is a frame with an id, shrunk to what a model reads
   whole, and a coordinate is read in the newest frame and mapped back to desktop pixels, so one naming an older frame
   is refused. An action's confirming screenshot re-captures the same part of the screen, and up to two identical ones
   in a row come back as a sentence instead of the image. Element refs from `ui_elements`, or from a screenshot taken
   with `marks` (each control numbered on the image, with a legend of refs), hold until the next listing or marked
-  screenshot. The listing, acting and marking are desktop-automation's, shared with the sandbox's own desktop;
-  [`tools/elements.ts`](src/device/tools/elements.ts) holds them to the device's switches.
+  screenshot.
 - (2026-12-04) On a Wayland desktop keys and the pointer go through the desktop's Remote Desktop portal
   (desktop-automation's `linux/portal.ts`): the person approves it once on screen, and the token that lets a later
   session skip the dialog is kept in `~/.intentic/machine/remote-desktop-token.json` (0600), so a restarted agent
@@ -383,7 +384,8 @@ flowchart LR
   network that needs its password, a drive that would not fit. A Wi-Fi password reaches ic on its stdin
   (`--password-stdin`, `runIc`'s `input`), never its argv; it is cut out of whatever ic prints back, and the audit log
   records only its length.
-- **sync** (`src/sync/`): `sync setup` enrolls this machine and runs Mutagen against the sandbox: over ssh to its
+- **sync** (`src/sync/`): `sync setup` enrolls this machine (with setup's pairing for the device connection as well, which
+  `device setup` then finds already made) and runs Mutagen against the sandbox: over ssh to its
   sshd, reached through a loopback port tunnelled over a WebSocket, or, for a project whose sandbox container runs on
   this machine's own Docker engine, through Docker itself (below). It keeps a folder two-way synced (a project
   copy-first, below), forwards every workspace port to the same localhost port (see [Mirrored ports](#mirrored-ports)),
@@ -517,7 +519,7 @@ flowchart LR
   rescanned every 2 s.
 - `setup` replaces what this agent's `known_hosts` holds for the pairing's alias (hashed entries included): with the
   host key the enrollment carries when it carries one (a sandbox reads its sshd's public key off its history volume and
-  answers with it, `SyncEnrollmentAnswerSchema` in the contract), else with nothing, so `accept-new` records the key
+  answers with it, `HostEnrollmentAnswerSchema` in the contract), else with nothing, so `accept-new` records the key
   the sandbox presents now, as it does for an older sandbox. Outside an enrollment a changed key is still refused. A sandbox whose ports poll has failed for ten
   minutes has its forwards taken off localhost, and they come back with its first answer; after an hour its sync holds
   still, an hour counted from `unreachableSince` in `sync.json` (2026-10-05: it was counted in memory, so an agent
@@ -532,11 +534,10 @@ flowchart LR
   Windows PC without Developer Mode refuses every link, and Mutagen would try again on every cycle, so its sessions
   use `--symlink-mode ignore`. Turning Developer Mode on brings them back at the agent's next start.
 - **Which computer this is** ([`machine-id.ts`](src/machine-id.ts)): a `machineId` minted once at install and kept
-  in `~/.intentic/machine/machine-id`, sent in the connect-time facts, the sync report, the sync enrollment and the
-  device enrollment (`device setup` sends it with the environment when it redeems the pairing). The Windows side hands
-  its own to the agent it starts in each distro, so every OS install of one PC answers with one id; a sandbox joins
-  enrollments, sync enrollments and device rows on it, never on a hostname. (2026-10-20: `device setup` used to redeem
-  with no body, so the sandbox learned the id only once the agent connected, and the PC showed as two machine cards
+  in `~/.intentic/machine/machine-id`, sent in the connect-time facts, the sync report and, with the environment, when a
+  pairing is redeemed. The Windows side hands its own to the agent it starts in each distro, so every OS install of one PC
+  answers with one id; a sandbox keeps one enrollment per id and environment, never joining two on a hostname.
+  (2026-10-20: `device setup` used to redeem with no body, so the sandbox learned the id only once the agent connected, and the PC showed as two machine cards
   until then.)
 - (2026-12-09) **The Docker engine's room** ([`device/tools/engine/engine-facts.ts`](src/device/tools/engine/engine-facts.ts)): the
   connect-time facts carry the engine's memory and CPUs (`engine`), the disk it keeps its data on (`disk`: the data root
@@ -566,7 +567,7 @@ flowchart LR
   has no meaning for is still refused. `reshape-later` and the old `reshape` op stay only for pages and daemons from
   before `set-shape` (v1.312.0 and older), and go in v1.314.0.
 - Every path under the user's home goes through `homeDir()` from [local-agent](../local-agent), which follows a `HOME`
-  set after startup; a check holds the sources to it ([home-dir](../../_tools/checks/home-dir.mjs)).
+  set after startup; a check holds the sources to it ([home-dir](../../_tools/checks/doors.rules.mjs)).
 - Scopes are enforced here and nowhere else: the sandbox only asks, and a refusal names the switch that is off. The
   owner sets the switches through the sandbox, which pushes the grant on every connect (`setScopes`), so this agent
   holds every call to the grant as it stands; it cannot tell a grant the owner chose from one a compromised sandbox
@@ -578,14 +579,14 @@ flowchart LR
   (`runAgentFlow`, [`device/tools/agent.ts`](src/device/tools/agent.ts)): no agent tool reaches it, and the sandbox
   admits only a maintainer to it, so the owner's maintenance does not wait on the agents' "Run commands" (2026-09-29;
   it rode that switch before, and an owner had to widen what agents may do to update the agent).
-- Adding a tool: a tool is one `tool({ name, description, effect, input, run })` in the `TOOLS` list of
-  [`device/mcp.ts`](src/device/mcp.ts) (or the list of its own module that `TOOLS` spreads in). One whose arguments
-  carry a program (a command line, a program with arguments, a target `open` may spawn, text typed where a terminal
-  could run it) is built with `programTool` instead, which compiles only for a name in the contract's
-  `DEVICE_PROGRAM_TOOLS` table ([`policy/device-programs.ts`](../../_shared/sandbox-contract/src/policy/device-programs.ts)),
-  so add its row there first: the row says where its program is, and it is what the daemon's gate judges.
-  `mcp.integration.test.ts` holds the tools built with `programTool` equal to that table, and makes a `destructive`
-  tool that carries nothing say why in its list of exceptions.
+- Adding a tool: a tool is one `deviceTool({ name, description, input, run })` in the `TOOLS` list of
+  [`device/mcp.ts`](src/device/mcp.ts) (or the list of its own module that `TOOLS` spreads in). It compiles only for a
+  name in the contract's catalogue
+  ([`policy/devices/device-tools.ts`](../../_shared/sandbox-contract/src/policy/devices/device-tools.ts)), so add its row
+  there first: what the tool does (`effect`), whose words it answers with, how long a call is waited on, which arguments the
+  audit log shows (`shows`; the rest is logged as its size), and for a `destructive` tool where its program is (a command
+  line, a program with arguments, a target `open` may spawn, text typed where a terminal could run it) or why it carries
+  none. The daemon judges calls by the same rows, and `mcp.integration.test.ts` holds the catalogue equal to what is served.
 - Adding a switch: it is one field of `DeviceScopesSchema`
   ([`schemas/capabilities.ts`](../../_shared/sandbox-contract/src/schemas/capabilities.ts)), with its default. Tests
   build a grant with `grantWith(["shell", …], extra)` from [`device/device-testing.ts`](src/device/device-testing.ts)
@@ -1093,7 +1094,7 @@ whose it is.
 - **Keys and enrollments per environment.** A newly made key is commented `<hostname>-<environment>`, so the sandbox
   files a new enrollment under that name. An existing key keeps its comment (a sandbox older than this agent would read
   a changed comment on the same key as a second machine holding sync); the sandbox tells existing ones apart by machine
-  and environment instead (`_sandbox/sandbox/src/peers/desktop-sync.ts`).
+  and environment instead (`_sandbox/sandbox/src/hosts/enrollment/install-records.ts`).
 - **Tunnel ports per environment.** Under WSL's mirrored networking a distro's loopback is the Windows side's, so both
   sides pairing one sandbox derived one port twice. A distro now derives its ports in 20000-23999 from its name and the
   sandbox id; every native environment keeps 24000-27999 exactly as before, so nothing outside WSL moves.

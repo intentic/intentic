@@ -1,7 +1,7 @@
 import { mapLoaded } from "@intentic/extension-api";
 import type { EnvironmentItem } from "@intentic/sandbox-contract/schemas/environment";
 import { computed, ref } from "vue";
-import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { ENVIRONMENT_CONTENTS } from "../../../lib/queryKeys";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
@@ -31,7 +31,7 @@ export function useEnvironmentContents(enabled: () => boolean) {
     const reprobe = ref(0);
     const { query, error, loaded } = useSandboxQuery({
         queryKey: ENVIRONMENT_CONTENTS_KEY,
-        queryFn: () => sandboxRaw(`GET /environment/contents`, reprobe.value > 0 ? { query: { refresh: `` } } : {}),
+        queryFn: () => sandboxRpc.environment.contents(reprobe.value > 0 ? { refresh: `` } : {}),
         enabled: computed(enabled),
         // A 4xx is a verdict, not a hiccup: no extra retries; anything else still gets one.
         retry: (attempts, failure) => !(failure instanceof SandboxHttpError && failure.status >= 400 && failure.status < 500) && attempts < 1,

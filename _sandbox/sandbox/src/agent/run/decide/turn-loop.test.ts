@@ -51,7 +51,7 @@ const depsOf = (facts: { readonly pi?: string; readonly refused?: boolean; reado
     return { deps, piAsked };
 };
 
-const turnOf = (agent: string, harness: RoutedTurn["harness"], extra: Partial<RoutedTurn> = {}): RoutedTurn => ({ prompt: "hi", agent, harness, model: "qwen3.5:9b", ...extra });
+const turnOf = (agent: string, harness: RoutedTurn["harness"], extra: Partial<RoutedTurn> = {}): RoutedTurn => ({ prompt: "hi", conversationId: "c-loop", agent, harness, model: "qwen3.5:9b", ...extra });
 
 test("a local endpoint's turn moves to the image's Pi, asked of what is installed", async () => {
     const { deps, piAsked } = depsOf({ pi: "1.7.0" });

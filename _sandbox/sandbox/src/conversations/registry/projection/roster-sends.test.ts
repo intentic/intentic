@@ -1,17 +1,18 @@
 import { waitFor } from "@intentic/testing/bun";
+import { NO_ATTENTION } from "@intentic/sandbox-contract/models/agent-lanes";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { placedRoster } from "./board-places.js";
 import { rosterSends, type RosterSource } from "./roster-sends.js";
 
 // The registry's projection as a send reads it, counting what each send cost: a whole roster, or the cards asked for.
 const counted = (): RosterSource & { readonly built: () => number; readonly asked: () => string[][] } => {
     let built = 0;
     const asked: string[][] = [];
-    // SAFETY: a send only hands cards on; nothing here reads a field of one but its id.
-    const card = (id: string): AgentSummary => ({ id }) as AgentSummary;
+    const card = (id: string): AgentSummary => ({ id, status: "running", attention: NO_ATTENTION, provider: "claude", harness: "native", updatedAt: 1 });
     return {
         list: () => {
             built += 1;
-            return [card("c1"), card("c2")];
+            return placedRoster([card("c1"), card("c2")]);
         },
         cardsOf: (ids) => {
             asked.push([...ids]);
@@ -66,5 +67,18 @@ describe("roster sends", () => {
         await waitFor(() => expect(changes).toEqual([["c1"], ["c2", "c1"]]));
         expect(sends.revision()).toBe(4);
         unsubscribe();
+    });
+
+    // What a move changed on the board is told against the cards the listeners hold, so none may start out ahead of the others.
+    it("sends what was waiting before a new listener starts", () => {
+        const sends = rosterSends(counted(), 60_000);
+        const first: { readonly ids: string[]; readonly whole: boolean }[] = [];
+        sends.subscribe((agents, _rev, whole) => first.push({ ids: ids(agents), whole }), "changes");
+        sends.progress("c1");
+        sends.progress("c2");
+        expect(first).toHaveLength(2);
+        sends.subscribe(() => {}, "changes");
+        expect(first.at(-1)).toEqual({ ids: ["c2"], whole: false });
+        expect(sends.placeOf("c2")).toEqual({ lane: "active" });
     });
 });

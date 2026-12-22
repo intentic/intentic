@@ -20,8 +20,9 @@ export interface Browser {
     // What the page shows right now, with fresh refs. Call it after anything that might have changed the page.
     readonly snapshot: () => Promise<PageState>;
     readonly click: (target: string) => Promise<void>;
-    // Focus the element and enter text. `submit` presses Enter afterwards, the ordinary end of filling a field.
-    readonly fill: (target: string, text: string, submit?: boolean) => Promise<void>;
+    // Focus the element and enter text. `submit` presses Enter afterwards, the ordinary end of filling a field. Answers what
+    // the page made of the text, when it changed it.
+    readonly fill: (target: string, text: string, submit?: boolean) => Promise<string | undefined>;
     // A key for the page as a whole, in Playwright's vocabulary or @intentic/desktop-automation's (keys.ts).
     readonly press: (combo: string) => Promise<void>;
     // The mouse over the element's centre, as a pointer would be: :hover styles, mouseover and mouseenter all follow.

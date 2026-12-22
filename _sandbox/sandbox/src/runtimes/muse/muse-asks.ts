@@ -1,13 +1,11 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { AskQuestion, ProgramAsk } from "@intentic/sandbox-contract/events/requests";
+import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import { errorMessage } from "@intentic/base/errors";
-import type { TurnHooks } from "../../agent/providers/agent-request.js";
-import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
-import { type CommandGuard, consultWith, type GuardOutcome, vendorSubject } from "../../guard/command-guard.js";
+import type { CallAsk, Person } from "../../agent/person/person.js";
+import type { CommandGuard } from "../../guard/command-guard.js";
 import { opt } from "../../opt.js";
-import { CONSULT_FAILED } from "../decorators/vendor-ask.js";
+import { answerVendorAsk } from "../decorators/vendor-ask.js";
 import type { MuseHost } from "./muse-host.js";
 import {
     AcceptedSchema,
@@ -21,8 +19,8 @@ import {
 // How a Muse turn answers what its host asks while it runs: an approval for a call Muse would not run on its own, and a
 // question for the person. Every session runs under approval mode `promptUnmatched`, so Muse raises an approval for every
 // shell command off its own allow rules, and the owner's rulebook answers each one first:
-// - ask: `default` mode. A command the gate lets through is put to the person on the same per-tool card the Claude loop
-//   raises, unless the gate's own card already put it to them.
+// - ask: `default` mode. A command the gate lets through is put to the person (agent/person/person.ts), unless the gate's
+//   own card already put it to them.
 // - auto: every other mode. The gate's verdict is the answer.
 // - plan: a planning phase, read-only: every approval is refused with a sentence telling the model to plan instead.
 // Answers only ever pick a once-scoped choice, never a standing rule Muse would remember: a rule saved in Muse's own store
@@ -42,12 +40,8 @@ export interface MuseAsks {
     readonly sessionId: string;
     readonly posture: MusePosture;
     readonly gate: CommandGuard;
-    readonly cards: Pick<ParkedCards, "create">;
-    readonly conversationId?: string | undefined;
-    readonly signal: AbortSignal;
-    readonly restoredGrant?: TurnHooks["restoredGrant"];
-    // Tools the person said not to ask about again, for the whole run: a planning phase's answer still holds after it.
-    readonly always: Set<string>;
+    // Who answers the run's cards, one person for every phase of it.
+    readonly person: Person;
     // Where the cards' frames go: the loop's own queue, so they reach the stream while the loop keeps reading.
     readonly push: (event: AgentEvent) => void;
     // The loop's watchdog hold: a card open on a person is not a silent turn.
@@ -60,15 +54,6 @@ type Verdict = { readonly allow: true } | { readonly allow: false; readonly reas
 
 export const PLANNING_REFUSAL =
     "This turn is planning, and planning is read-only: nothing that changes the workspace runs now.";
-
-const SHOWN_PROGRAM = 2_000;
-
-const programOf = (command: string): ProgramAsk => ({
-    text: command.slice(0, SHOWN_PROGRAM),
-    language: "bash",
-    truncated: command.length > SHOWN_PROGRAM,
-    spans: [],
-});
 
 // The once-scoped choice that matches the verdict: an allow is the approval Muse names `approved` once; a refusal is its
 // `denied` where offered, else the abort that rejects just this call (the turn carries on, told why).
@@ -100,99 +85,21 @@ const decide = async (
     );
 };
 
-// The owner's rulebook on the command, noting whether reaching a verdict already put a card in front of a person.
-const consultGate = async (asks: MuseAsks, command: string, cwd: string | undefined): Promise<{ outcome: GuardOutcome; asked: boolean }> => {
-    if (!asks.gate.enforcing) {
-        return { outcome: { allow: true }, asked: false };
-    }
-    let asked = false;
-    const release = asks.hold();
-    try {
-        const outcome = await consultWith(
-            asks.gate,
-            command,
-            vendorSubject("Bash"),
-            (event) => {
-                asked ||= event.kind === "permission";
-                asks.push(event);
-            },
-            { cwd },
-        );
-        return { outcome, asked };
-    } catch {
-        // allow(silent-catch): a consult that threw has no verdict to stand on; the refusal names the failure.
-        return { outcome: { allow: false, reason: CONSULT_FAILED }, asked };
-    } finally {
-        release();
-    }
-};
-
-interface OwnerAsk {
-    readonly toolName: string;
-    readonly displayName: string;
-    readonly title: string;
-    readonly path?: string | undefined;
-    readonly program?: ProgramAsk | undefined;
-}
-
-// The per-tool card, as the Claude loop's askOwner raises it: parked until somebody presses a button, the resolved frame
-// going out before the answer so a replayed transcript freezes the card.
-const askOwner = async (asks: MuseAsks, ask: OwnerAsk): Promise<boolean> => {
-    if (asks.always.has(ask.toolName)) {
-        return true;
-    }
-    const restored = asks.restoredGrant?.(ask.toolName);
-    if (restored !== undefined) {
-        if (restored.always) {
-            asks.always.add(ask.toolName);
-        }
-        return true;
-    }
-    const { id, wait } = asks.cards.create(
-        "permission",
-        { kind: "permission", requestId: "", decision: "deny", feedback: "The turn was cancelled before you answered." },
-        asks.conversationId,
-    );
-    asks.push({
-        kind: "permission",
-        requestId: id,
-        toolName: ask.toolName,
-        title: ask.title,
-        displayName: ask.displayName,
-        ...opt("path", ask.path),
-        ...opt("program", ask.program),
-        alwaysLabel: `Don't ask again for ${ask.displayName}`,
-    });
-    const release = asks.hold();
-    try {
-        const { reply, resolved } = await wait(asks.signal);
-        asks.push(resolved);
-        if (reply.kind !== "permission" || reply.decision === "deny") {
-            return false;
-        }
-        if (reply.decision === "always" || reply.decision === "everything") {
-            asks.always.add(ask.toolName);
-        }
-        return true;
-    } finally {
-        release();
-    }
-};
-
-const PERSON_REFUSED = "The user declined this call.";
-
 // What the person is asked about a call Muse raised that is not a shell command (a write outside the workspace, a new
 // network target): named by Muse's own subject.
-const ownerAskOf = (request: MuseApprovalRequest): OwnerAsk => {
+const callAskOf = (request: MuseApprovalRequest): CallAsk => {
+    // Whether the no Muse offered takes a sentence with it.
+    const wordless = choiceFor(request.availableChoices, { allow: false, reason: "" })?.acceptsFeedback !== true;
     if (request.subject.command !== undefined) {
-        return { toolName: "Bash", displayName: "Run command", title: "Run this command?", program: programOf(request.subject.command) };
+        return { toolName: "Bash", displayName: "Run command", title: "Run this command?", program: { text: request.subject.command, language: "bash" }, wordless };
     }
     const what = request.subject.path ?? request.subject.host ?? request.subject.target;
     return {
         toolName: request.toolName,
         displayName: request.toolName,
         title: what === undefined ? `Let Muse Code use ${request.toolName}?` : `Let Muse Code use ${request.toolName} on ${what}?`,
-        ...opt("path", request.subject.path),
+        path: request.subject.path,
+        wordless,
     };
 };
 
@@ -200,15 +107,10 @@ const verdictOf = async (asks: MuseAsks, request: MuseApprovalRequest): Promise<
     if (asks.posture === "plan") {
         return { allow: false, reason: PLANNING_REFUSAL };
     }
-    const command = request.subject.command;
-    const judged = command === undefined ? { outcome: { allow: true } as const, asked: false } : await consultGate(asks, command, toolArgsOf(request.rawArgs).workdir ?? request.subject.workspaceRoot);
-    if (!judged.outcome.allow) {
-        return { allow: false, reason: judged.outcome.reason };
-    }
-    if (asks.posture !== "ask" || judged.asked) {
-        return { allow: true };
-    }
-    return (await askOwner(asks, ownerAskOf(request))) ? { allow: true } : { allow: false, reason: PERSON_REFUSED };
+    const program = request.subject.command;
+    const cwd = program === undefined ? undefined : (toolArgsOf(request.rawArgs).workdir ?? request.subject.workspaceRoot);
+    const judged = await answerVendorAsk(asks, { tool: "Bash", program, cwd, canRefuse: true });
+    return judged.allow && asks.posture === "ask" && !judged.asked ? asks.person.approve(callAskOf(request), asks) : judged;
 };
 
 /** Answers one approval Muse raised; a failure to answer is said in the stream and leaves Muse's own default-deny. */
@@ -265,22 +167,10 @@ const answerOf = (question: MuseQuestion, picked: readonly string[]) => {
 const QUESTIONS_DISMISSED = "The user dismissed the questions without answering.";
 
 /** The question card the `ask` tool raises, answered back to Muse; a dismissal declines the prompt. */
-export const answerQuestions = async (asks: Omit<MuseAsks, "posture" | "gate" | "verdicts" | "always" | "restoredGrant">, request: MuseUserInputRequest): Promise<void> => {
-    const questions = request.questions.map(askQuestion);
-    // Muse's own clarifying question, so night hours may answer it while the owner sleeps (agent/night).
-    const { id, wait } = asks.cards.create("question", { kind: "question", requestId: "", cancelled: true }, asks.conversationId, { night: { questions } });
-    asks.push({ kind: "question", requestId: id, questions });
-    const release = asks.hold();
-    let reply: AgentReply;
+export const answerQuestions = async (asks: Omit<MuseAsks, "posture" | "gate" | "verdicts">, request: MuseUserInputRequest): Promise<void> => {
+    const reply = await asks.person.ask({ questions: request.questions.map(askQuestion) }, asks);
     try {
-        const answered = await wait(asks.signal);
-        asks.push(answered.resolved);
-        reply = answered.reply;
-    } finally {
-        release();
-    }
-    try {
-        const answers = reply.kind === "question" && reply.cancelled !== true ? reply.answers : undefined;
+        const answers = reply.cancelled === true ? undefined : reply.answers;
         if (answers === undefined) {
             await asks.host.command("userInput/cancel", { sessionId: asks.sessionId, userInputId: request.userInputId, reason: QUESTIONS_DISMISSED }, AcceptedSchema);
             return;

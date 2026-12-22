@@ -1,7 +1,8 @@
 // Pins the optimistic write and rollback the settings page relies on; jsdom mounts a component so vue-query's injection
 // is in place.
 import "@intentic/testing/dom";
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
+import { SandboxSettingsSchema, type ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { waitFor, stubGlobal } from "@intentic/testing/bun";
 import { createApp, defineComponent, h, ref } from "vue";
@@ -12,7 +13,8 @@ import type { SandboxRpc } from "../../client/sandbox/sandboxRpc";
 stubGlobal(`localStorage`, { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 const get = jest.fn<SandboxRpc[`settings`][`get`]>();
 const set = jest.fn<SandboxRpc[`settings`][`set`]>();
-jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ settings: { get, set } }) }));
+const send = jest.fn<SandboxRpc[`settings`][`patch`]>();
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ settings: { get, set, patch: send } }) }));
 jest.doMock("../../client/sandbox/useSandbox", () => ({
     sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
     useSandbox: () => ({ reachable: ref(true) }),
@@ -20,8 +22,9 @@ jest.doMock("../../client/sandbox/useSandbox", () => ({
 
 const { queryClient } = await import("../../lib/queryPersistence");
 const { useSandboxSettings } = await import("./useSandboxSettings");
+const { setDaemonRoutes } = await import("../../client/sandbox/useDaemonRoutes");
 
-const DEFAULTS: SandboxSettings = SandboxSettingsSchema.parse({});
+const DEFAULTS: ServedSettings = SandboxSettingsSchema.parse({});
 const NEVER = new Promise<never>(() => {});
 
 // One read answers with stored settings; every later read hangs, so a failed save's rollback isn't masked by a refetch
@@ -32,7 +35,7 @@ const daemon = (save: () => Promise<{ ok: true }>): void => {
         reads += 1;
         return reads === 1 ? Promise.resolve(DEFAULTS) : NEVER;
     });
-    set.mockImplementation(save);
+    send.mockImplementation(save);
 };
 
 // Mounts a throwaway component so the composable runs with vue-query's injection in place.
@@ -54,6 +57,7 @@ const mounted = <T>(composable: () => T): T => {
 beforeEach(() => {
     queryClient.clear();
     jest.resetAllMocks();
+    setDaemonRoutes([...SANDBOX_ROUTE_NAMES]);
 });
 
 test("a save paints into the cache before the daemon answers, so the control never shows stale state", async () => {
@@ -62,7 +66,7 @@ test("a save paints into the cache before the daemon answers, so the control nev
     const { save, settings } = mounted(() => useSandboxSettings());
     await waitFor(() => expect(settings.value).toEqual(DEFAULTS));
 
-    save.mutate({ ...DEFAULTS, workspaceMap: !DEFAULTS.workspaceMap });
+    save.mutate({ workspaceMap: !DEFAULTS.workspaceMap });
 
     await waitFor(() => expect(settings.value?.workspaceMap).toBe(!DEFAULTS.workspaceMap));
     expect(save.isPending.value).toBe(true);
@@ -76,11 +80,11 @@ test("a field the daemon strips is NAMED, not just snapped back", async () => {
         reads += 1;
         return reads === 1 ? DEFAULTS : SandboxSettingsSchema.parse({ ...DEFAULTS, automationFailureLimit: undefined });
     });
-    set.mockResolvedValue({ ok: true });
+    send.mockResolvedValue({ ok: true });
     const { save, settings, dropped } = mounted(() => useSandboxSettings());
     await waitFor(() => expect(settings.value).toEqual(DEFAULTS));
 
-    save.mutate({ ...DEFAULTS, automationFailureLimit: 5 });
+    save.mutate({ automationFailureLimit: 5 });
 
     await waitFor(() => expect(settings.value?.automationFailureLimit).toBe(0));
     await waitFor(() => expect(dropped.value).toContain(`automationFailureLimit`));
@@ -92,7 +96,7 @@ test("a rejected save rolls back, so a switch never claims a setting the sandbox
     const { save, settings } = mounted(() => useSandboxSettings());
     await waitFor(() => expect(settings.value).toEqual(DEFAULTS));
 
-    save.mutate({ ...DEFAULTS, workspaceMap: !DEFAULTS.workspaceMap });
+    save.mutate({ workspaceMap: !DEFAULTS.workspaceMap });
 
     // Asserted on the rendered value, not mutation status, since onSettled's invalidate keeps it pending until the
     // refetch (which never lands here).
@@ -105,7 +109,7 @@ test("a refused save says why, in the daemon's words, until the next save is tri
     const unreadable = `settings.json could not be read by this build (the file does not match what this build expects); fix or remove the file before anything can be written to it`;
     // Every read lands here, since the refusal is only reported once the reconciling read is back.
     get.mockResolvedValue(DEFAULTS);
-    set.mockRejectedValue(new SandboxHttpError(409, unreadable));
+    send.mockRejectedValue(new SandboxHttpError(409, unreadable));
     const { patch, settings, refusal } = mounted(() => useSandboxSettings());
     await waitFor(() => expect(settings.value).toEqual(DEFAULTS));
     expect(refusal.value).toBeUndefined();
@@ -118,19 +122,34 @@ test("a refused save says why, in the daemon's words, until the next save is tri
     expect(settings.value?.workspaceMap).toBe(DEFAULTS.workspaceMap);
 
     // A second press is a new attempt: the old reason goes while it runs.
-    set.mockImplementation(() => NEVER);
+    send.mockImplementation(() => NEVER);
     patch({ workspaceMap: !DEFAULTS.workspaceMap });
     await waitFor(() => expect(refusal.value).toBeUndefined());
 });
 
-test("patch sends the whole settings object with just the named fields changed", async () => {
+test("patch sends the named fields and no other", async () => {
     daemon(() => NEVER);
     const { patch, settings } = mounted(() => useSandboxSettings());
     await waitFor(() => expect(settings.value).toEqual(DEFAULTS));
 
     patch({ workspaceMap: !DEFAULTS.workspaceMap, automationFailureLimit: 3 });
 
-    await waitFor(() => expect(set).toHaveBeenLastCalledWith({ ...DEFAULTS, workspaceMap: !DEFAULTS.workspaceMap, automationFailureLimit: 3 }));
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith({ workspaceMap: !DEFAULTS.workspaceMap, automationFailureLimit: 3 }));
+    expect(set).not.toHaveBeenCalled();
+});
+
+// compat(daemon<1.468.0): settings.patch
+test("a daemon without the patch route is sent every setting, with the named fields changed", async () => {
+    daemon(() => NEVER);
+    set.mockImplementation(() => NEVER);
+    setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `settings.patch`));
+    const { patch, settings } = mounted(() => useSandboxSettings());
+    await waitFor(() => expect(settings.value).toEqual(DEFAULTS));
+
+    patch({ workspaceMap: !DEFAULTS.workspaceMap });
+
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith({ ...DEFAULTS, workspaceMap: !DEFAULTS.workspaceMap }));
+    expect(send).not.toHaveBeenCalled();
 });
 
 test("patch writes nothing before the settings have loaded", async () => {
@@ -140,5 +159,5 @@ test("patch writes nothing before the settings have loaded", async () => {
 
     patch({ workspaceMap: !DEFAULTS.workspaceMap });
 
-    expect(set).toHaveBeenCalledTimes(0);
+    expect(send).not.toHaveBeenCalled();
 });

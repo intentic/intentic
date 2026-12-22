@@ -59,9 +59,9 @@ describe(`the run after one a reader saw end`, () => {
         await first.waitUntilRecorded();
         // A wait far past the test's own, with no announcement: only the conversation's event can answer it in time.
         const next = nextRunAfter(deps, `c-quiet`, first.id, undefined, { waitMs: 60_000 });
-        // As a child's turn from its parent begins: its stop lent to its conversation's actor, nothing announced.
+        // As a child's turn from its parent begins: on its conversation's actor, nothing announced.
         const begins: TurnStarter["stream"] = async function* () {
-            actors.registerTurn(`c-quiet`, { abort: () => undefined });
+            actors.send(`c-quiet`, { kind: `begin`, turn: { conversationId: `c-quiet`, isolated: false, prompt: `two`, profile: {} } });
             await new Promise(() => {});
             yield { kind: `done` } satisfies AgentEvent;
         };

@@ -26,33 +26,19 @@ const REPORT = {
     needsAction: [],
 };
 
-const calls: { path: string; init?: RequestInit }[] = [];
-// Answers the test holds back, by path, so a read or an apply can be left running while the panel comes and goes.
-const held = new Map<string, Promise<unknown>>();
+const apply = jest.fn(async (_input: unknown) => REPORT);
+// allow(editor-module-mock): the panel applies and puts away a plan through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { arrivals: { hosts: async () => ({ hosts: [] }), apply, abandon: async () => ({ ok: true }) } } }));
+let uploads = 0;
+// The plan a test holds back, so a read can be left running while the panel comes and goes.
+let heldPlan: Promise<unknown> | undefined;
 jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({
-    sandboxJson: (path: string, init?: RequestInit) => {
-        calls.push({ path, init });
-        const answer = held.get(path);
-        if (answer !== undefined) {
-            return answer;
-        }
-        if (path === `/arrivals/hosts`) {
-            return Promise.resolve({ hosts: [] });
-        }
-        if (path === `/arrivals/plan`) {
-            return Promise.resolve(PLAN);
-        }
-        if (path === `/arrivals/apply`) {
-            return Promise.resolve(REPORT);
-        }
-        return Promise.resolve({ ok: true });
-    },
     // A picked bundle goes up over the upload client, which counts what it has sent (`upShare` of the file) and answers
     // the route's own words.
-    sandboxUpload: async (path: string, body: Blob, opts?: { onProgress?: (loaded: number) => void }) => {
-        calls.push({ path });
+    sandboxUpload: async (_path: string, body: Blob, opts?: { onProgress?: (loaded: number) => void }) => {
+        uploads += 1;
         opts?.onProgress?.(Math.round(body.size * upShare));
-        return JSON.stringify(await (held.get(path) ?? Promise.resolve(PLAN)));
+        return JSON.stringify(await (heldPlan ?? PLAN));
     },
 }));
 let upShare = 1;
@@ -100,14 +86,15 @@ const pickFile = async (): Promise<void> => {
 afterEach(() => {
     unmount();
     upShare = 1;
-    calls.length = 0;
-    held.clear();
+    uploads = 0;
+    heldPlan = undefined;
+    apply.mockClear();
     forgetOperations();
 });
 
 it(`keeps reading a bundle across the panel closing, then shows its checklist when opened again`, async () => {
     let answer: (plan: unknown) => void = () => {};
-    held.set(`/arrivals/plan`, new Promise((resolve) => (answer = resolve)));
+    heldPlan = new Promise((resolve) => (answer = resolve));
     await mount();
     await pickFile();
     unmount();
@@ -116,7 +103,7 @@ it(`keeps reading a bundle across the panel closing, then shows its checklist wh
     // Still reading: the button that would start a second upload is drawn waiting, and a second pick sends nothing.
     expect(buttonStarting(`Choose a file`)?.getAttribute(`data-p-disabled`)).toBe(`true`);
     await pickFile();
-    expect(calls.filter((call) => call.path === `/arrivals/plan`)).toHaveLength(1);
+    expect(uploads).toBe(1);
 
     answer(PLAN);
     await settle();
@@ -126,13 +113,13 @@ it(`keeps reading a bundle across the panel closing, then shows its checklist wh
     // Opened once more, the plan the daemon holds is still here to apply; nothing was uploaded twice.
     await mount();
     expect(shown()).toContain(`Repository site`);
-    expect(calls.filter((call) => call.path === `/arrivals/plan`)).toHaveLength(1);
+    expect(uploads).toBe(1);
 });
 
 it(`fills the reading bar by how much of the bundle has gone up`, async () => {
     upShare = 0.5;
     let answer: (plan: unknown) => void = () => {};
-    held.set(`/arrivals/plan`, new Promise((resolve) => (answer = resolve)));
+    heldPlan = new Promise((resolve) => (answer = resolve));
     await mount();
     await pickFile();
 
@@ -147,8 +134,7 @@ it(`applies the ticked rows and keeps the report until it is put away`, async ()
     await pickFile();
     buttonStarting(`Bring in 1 item`)?.click();
     await settle();
-    const sent = calls.find((call) => call.path === `/arrivals/apply`);
-    expect(JSON.parse(String(sent?.init?.body))).toEqual({ token: `tok-1`, items: [`repo:site`], includeSecrets: false });
+    expect(apply).toHaveBeenCalledWith({ token: `tok-1`, items: [`repo:site`], includeSecrets: false });
     expect(shown()).toContain(`the skill folder was empty`);
     unmount();
 

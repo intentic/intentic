@@ -96,7 +96,7 @@ const noteRunnerReach = (deps: Pick<Services, "conversations">, conversationId: 
  *  here once they end. `root` is the tree as the runner's agent saw it, which its tool calls name paths under. */
 async function* settledOnParent(
     services: Services,
-    input: RoutedTurn & { readonly conversationId: string },
+    input: RoutedTurn,
     root: string,
     mirror: MirrorEdits,
     frames: AsyncIterable<AgentEvent>,
@@ -204,7 +204,7 @@ const withRunnerLinks = (services: Services): Services & Required<Pick<DispatchS
  *  the delivered branch is read. */
 export const dispatchSettled = (
     services: Services,
-    input: RoutedTurn & { readonly conversationId: string },
+    input: RoutedTurn,
     runner: string,
     worktree: ConversationWorktree,
     signal: AbortSignal | undefined,

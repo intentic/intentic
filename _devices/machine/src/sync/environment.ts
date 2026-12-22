@@ -85,6 +85,6 @@ export const sessionOwner = (): string => (owner ??= ownerLabel(machineId(), syn
 // authorized_keys token, so whitespace becomes `-`. Only a key made from now on carries it: a key's comment is part of
 // what the sandbox already holds for an existing enrollment, and a sandbox older than this agent reads a changed comment
 // on the same key as a second machine holding sync (a 423 on the next setup). The sandbox now tells enrollments apart by
-// machine and environment instead (`desktop-sync.ts`), which is what keeps the existing ones apart.
+// machine and environment instead (its `hosts/enrollment/install-records.ts`), which is what keeps the existing ones apart.
 export const keyComment = (host: string = hostname(), environment: string = syncEnvironment().name): string =>
     `${host.replaceAll(/\s+/g, "-") || "intentic-machine"}-${environment.replaceAll(/\s+/g, "-")}`;

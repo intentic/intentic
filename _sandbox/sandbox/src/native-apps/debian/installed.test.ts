@@ -1,4 +1,4 @@
-import type { DesktopEntry } from "../../desktop/desktop-entries.js";
+import type { DesktopEntry } from "@intentic/desktop-automation/desktop-entries";
 import type { CatalogApp } from "./linux-catalog.js";
 import { type InstalledInputs, installedApps, listingOfEntry, type ReadApp, runsApp } from "./installed.js";
 

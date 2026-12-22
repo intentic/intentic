@@ -7,10 +7,11 @@ import { spawnBlocked, spawnCatalogText, type SpawnableProvider, spawnableProvid
 import { mentionsSpentAllowance } from "../../engines/failure-sentences.js";
 import { spentRung } from "../models/role-model-quota.js";
 import type { LandResult } from "@intentic/sandbox-contract/schemas/agents";
-import type { ChildActionResult, ChildRecord, ChildSpawnSpec, ChildTurnTally } from "./children.js";
+import type { ChildActionResult, ChildRecord, ChildSpawnSpec, DrivenTurn } from "./children.js";
 import { bookedRerunWords, sayToParent } from "../../conversations/land/child-lands.js";
 import { otherModelWords } from "@intentic/sandbox-contract/events/child-news";
-import { sameModel, taskLine } from "./child-spec.js";
+import { parentOf } from "./child-records.js";
+import { runsAs, sameModel, taskLine } from "./child-spec.js";
 import { CANCELLED } from "./child-words.js";
 import { signInRerunOf } from "./paused-children.js";
 
@@ -171,8 +172,8 @@ export interface ChildEnding {
 export const childEnding = async (
     services: Services,
     childId: string,
-    kid: ChildRecord | undefined,
-    tally: ChildTurnTally,
+    kid: ChildRecord,
+    turn: DrivenTurn,
     outside: { readonly cancelled: boolean; readonly killed: string | undefined },
 ): Promise<ChildEnding> => {
     if (outside.cancelled) {
@@ -181,30 +182,31 @@ export const childEnding = async (
     if (outside.killed !== undefined) {
         return { error: outside.killed, rerun: undefined };
     }
-    const failure = tally.failure;
+    const { failure } = turn;
     if (failure === undefined) {
         return { error: undefined, rerun: undefined };
     }
     // A refused sign-in the sandbox renews and re-runs by itself is booked too, though the frame read here named none.
-    const booked = tally.rerun ?? signInRerunOf(services.conversations, childId);
+    const booked = turn.rerun ?? signInRerunOf(services.conversations, childId);
     const rerun = booked === undefined ? undefined : bookedRerunWords(booked, childId);
     // Only where nothing is bringing it back: with a re-run booked, where else it could go is noise.
-    const elsewhere = rerun !== undefined ? undefined : await elsewhereFor(services, childId, kid?.spec, failure);
+    const elsewhere = rerun !== undefined ? undefined : await elsewhereFor(services, childId, runsAs(services.agents, childId, kid), failure);
     return { error: [failure, rerun, elsewhere].filter((part) => part !== undefined).join(" "), rerun };
 };
 
 // A turn that opens on another model than its child was spawned on is said to the parent at once, never left to the
 // row: a re-run of a Kimi child once ran on kimi-k3 after kimi-k3-256k was taken off the list, and nothing said so
 // (2026-10-17).
-export const takeServedModel = (services: Services, childId: string, kid: ChildRecord | undefined, tally: ChildTurnTally, served: string): void => {
-    const asked = kid?.spec.model;
-    if (kid === undefined || tally.substituted || asked === undefined || asked === "" || sameModel(served, asked)) {
+export const takeServedModel = (services: Services, childId: string, kid: ChildRecord, turn: DrivenTurn, served: string): void => {
+    const asked = kid.spec.model;
+    const parent = parentOf(services.conversations, childId);
+    if (parent === undefined || turn.substituted || asked === "" || sameModel(served, asked)) {
         return;
     }
-    tally.substituted = true;
+    turn.substituted = true;
     void sayToParent(
         services,
-        kid.parent,
+        parent,
         otherModelWords({ child: childId, title: taskLine(kid.spec) }, served, asked),
     );
 };

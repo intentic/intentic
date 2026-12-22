@@ -9,7 +9,7 @@ const delimiter = win32.delimiter;
 
 // INTENTIC'S ENGINE, FOR EVERY `docker` THIS AGENT SPAWNS (2026-10-09). On a Windows PC whose sandboxes run on our
 // engine, `docker` must be the engine's own CLI pointed at its TLS endpoint, which `ic` writes to
-// `~/.intentic/engine/engine.json` (_hosts/ic/src/engine/record.rs). Every spawn here inherits this process's
+// `~/.intentic/engine/engine.json` (_hosts/ic/ic-client/src/engine.rs). Every spawn here inherits this process's
 // environment, so the agent keeps that environment in step with the record once per round: a move between engines
 // (`ic engine move`) switches the record while the agent runs, and a stale DOCKER_HOST would send its port mirror, its
 // sync and its keeper to an engine no sandbox runs on any more.

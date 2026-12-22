@@ -30,6 +30,7 @@ import { gitsRoot } from "../workspace/layout/git-dir-owners.js";
 import type { InboundLinks, ResolvedLink } from "./inbound-links.js";
 import { linkBody, presentedLink } from "./link-door.js";
 
+// compat(daemon<1.437.0): the link doors; the operator under them serves contacts' calls too.
 /* OPERATING THIS SANDBOX OVER A LINK, the taking side (schemas/links.ts `operate`). Another of the owner's sandboxes runs
    commands and reads and writes files here as this sandbox's owner does in their own terminal, while the link's terms
    allow it. A delegated task cannot stand in for this: it is a whole agent turn in a checkout of its own, so a repair to

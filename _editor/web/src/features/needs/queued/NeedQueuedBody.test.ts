@@ -66,7 +66,7 @@ jest.doMock(`../../../components/ChatDecisionButton.vue`, () => ({
     }),
 }));
 
-const { activeSandboxScope, SANDBOX_SCOPE } = await import("../../../client/sandbox/scope/useSandboxScope");
+const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { WALLET_APPROVAL_DOORS } = await import("../../wallet/walletApproval");
 const { default: NeedQueuedBody } = await import("./NeedQueuedBody.vue");
 
@@ -113,7 +113,7 @@ const mount = (subject: QueuedNeed, status: Need[`status`] = `open`) => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] });
     const app = createApp({ render: () => h(NeedQueuedBody, { need: { ...NEED, subject, status }, subject }) });
     app.use(router);
-    app.provide(SANDBOX_SCOPE, { ...activeSandboxScope, id: ref(`sbx_1`) });
+    activeSandboxId.value = `sbx_1`;
     app.provide(WALLET_APPROVAL_DOORS, doors);
     app.mount(el);
     return {

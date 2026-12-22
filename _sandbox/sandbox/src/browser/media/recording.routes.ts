@@ -70,7 +70,7 @@ export const createRecordingRoutes = (deps: RecordingRoutesDeps) => {
             if (record === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "That browser window is no longer open." });
             }
-            // The window's castd, which a view on the media path started: recording is castd's, never the old picture's.
+            // The window's castd, which a view of it started.
             // One per window: a start while one runs or is starting answers that one.
             const castd = castdOf(record.server);
             const started = await startWindowRecording(
@@ -80,7 +80,7 @@ export const createRecordingRoutes = (deps: RecordingRoutesDeps) => {
             );
             if (started === undefined) {
                 throw new ORPCError("PRECONDITION_FAILED", {
-                    message: "This window can't be recorded: the sandbox records only a window it streams the new way, and this one is shown the old way.",
+                    message: "This window can't be recorded: it has no live picture.",
                 });
             }
             windowChanged(record);

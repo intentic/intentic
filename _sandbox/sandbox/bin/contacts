@@ -4,10 +4,11 @@
 // person is that person's own route between two sandboxes they are in (docs/architecture/links.md).
 //
 // - `send`: words and files. To a contact, as a message over the daemon's s2s outbox (`POST /s2s/messages`); to a
-//   sandbox the person this conversation acts for is in and that is no contact here, as them (`POST /account/drops`,
-//   which raises their card the first time and goes over their own contact once there is one). `--wake` is a drop's.
+//   sandbox that is no contact by that name, as the person this conversation acts for (`POST /account/drops`: the
+//   platform says which of the sandboxes they are in is meant, and it goes over their own contact there, or raises
+//   their card asking for one). `--wake` goes over a person's contact alone.
 // - `task`: work over there (`POST /children/delegate`). The daemon picks the carrier: a contact giving this sandbox
-//   tasks, under that grant; else an older sandbox's link card; else the person's own route. The grant over there, never
+//   tasks, under that grant; else an older sandbox's link card; else the person's own contact there. The grant over there, never
 //   this command, decides the role, the approval, the rate, and whether it runs as the person or as a service.
 // - `report`: a problem to whichever of the owner's sandboxes claims a project (`POST /account/outbox`).
 // - `forward`: a person's message that reached the wrong sandbox, offered on to the right one on their card.
@@ -262,6 +263,7 @@ const toContact = async (contact, text, files, flags) => {
         ["subject", "subject"],
         ["thread", "thread"],
         ["reply-to", "replyTo"],
+        ["wake", "wake"],
     ]) {
         if (flags[flag] !== undefined) {
             body[field] = flags[flag];
@@ -274,8 +276,8 @@ const toContact = async (contact, text, files, flags) => {
     messageSent(JSON.parse(answer));
 };
 
-// As the person this conversation acts for, to a sandbox they are in: the daemon sends it over their own contact there
-// when this sandbox holds one, and otherwise as a drop, raising their card the first time.
+// As the person this conversation acts for, to a sandbox they are in: the daemon sends it over their own contact there, or
+// raises their card asking for one.
 const asPerson = async (target, text, files, wake, contacts) => {
     const body = { sandbox: target, files, ...(text === "" ? {} : { note: text }), ...(wake === undefined ? {} : { wake }) };
     const { status, text: answer } = await call(COMMAND, "POST", "/account/drops", JSON.stringify(body));
@@ -307,18 +309,14 @@ const send = async (args) => {
     if (text.length > MAX_TEXT) {
         return die(`the text is ${text.length} characters, over ${MAX_TEXT}: send the rest as a file`);
     }
-    const threaded = ["subject", "thread", "reply-to"].filter((flag) => flags[flag] !== undefined);
-    if (flags.wake !== undefined && threaded.length > 0) {
-        return die(`--wake goes as a drop, which has no --${threaded[0]}: send it without one of them`);
-    }
     const files = filesOf(paths);
     const { contacts } = await getJson("/s2s/contacts");
-    // Only a drop says the words into a running conversation: a message starts and steers no turn over there.
-    const contact = flags.wake === undefined ? contactNamed(contacts, target) : undefined;
+    // Only a person's own contact says the words into a conversation of theirs over there.
+    const contact = contactNamed(flags.wake === undefined ? contacts : contacts.filter(({ scope }) => scope.kind === "person"), target);
     if (contact !== undefined) {
         return toContact(contact, text, files, flags);
     }
-    if (threaded.includes("thread") || threaded.includes("reply-to")) {
+    if (flags.thread !== undefined || flags["reply-to"] !== undefined) {
         return die(`no contact is "${target}", and only a contact's message goes in a thread.\nThe contacts this turn may use:\n${contacts.map(choiceOf).join("\n")}`);
     }
     const words = flags.subject === undefined ? text : `${flags.subject}\n\n${text}`;

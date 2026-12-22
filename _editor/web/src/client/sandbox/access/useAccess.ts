@@ -20,7 +20,7 @@ import { forecastWith } from "./forecast";
 // answers "no reason", which a view reads together with `known` (a gate waits, an action stays out). The fetch layer
 // sends as it always did meanwhile, and the daemon still decides.
 
-/** A route by the name the contract gives it: a procedure (`capabilities.list`) or a raw route (`GET /members`). */
+/** A route by the name the contract gives it: a procedure (`capabilities.list`) or a raw route (`GET /workspace/raw`). */
 export type AccessRoute = ProcedureName | RawRouteKey;
 
 /** The values of the `{param}` segments a route's path names (`{ id }` for `/agents/{id}/land`), where the floor turns on them. */

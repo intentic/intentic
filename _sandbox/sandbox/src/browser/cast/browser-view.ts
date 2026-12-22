@@ -1,5 +1,6 @@
 import { upgradeWebSocket } from "@hono/node-server";
 import type { WSContext } from "hono/ws";
+import type { BrowserContext } from "playwright";
 import {
     answerBrowserDialog,
     browserSessionContext,
@@ -11,29 +12,22 @@ import {
     pickBrowserPage,
 } from "../sessions/browser-sessions.js";
 import { streamWindow, watchWindow } from "../state/window-feed.js";
-import type { BrowserViewServerMessage } from "@intentic/sandbox-contract/browser-wire";
+import type { BrowserViewClientMessage, BrowserViewServerMessage } from "@intentic/sandbox-contract/browser-wire";
 import { OWN_BROWSER_SESSION } from "../sessions/own-browser.js";
-import { startLiveView, type LiveView } from "./live-view.js";
+import { displayOf } from "./display.js";
+import { refuseWithoutMedia, startLiveView, type LiveView } from "./live-view.js";
 import { createPointer, inspectAt, type Pointer } from "../pointing/element-inspect.js";
-import type { ScreencastClientMessage } from "./screencast.js";
 import type { Services } from "../../composition.js";
-import { redeemTicket } from "../../auth/tokens/ws-tickets.js";
+import { admitWindow } from "../../auth/tokens/ws-tickets.js";
 import { parseJsonOr } from "@intentic/base/json";
 
 // The socket the handlers below answer on, named once so each of them does not repeat hono's generic.
 type Socket = WSContext;
 
-
-// The socket as live-view.ts sees it; `backlog` is what it holds unsent, read off the raw ws.
-const sinkOf = (ws: Socket) => ({
-    send: (data: string | Uint8Array<ArrayBuffer>) => ws.send(data),
-    backlog: () => (ws.raw as { bufferedAmount?: number } | undefined)?.bufferedAmount ?? 0,
-});
-
 // The half of a view socket answered by the session rather than the view: a tab and a dialog belong to the browser,
 // which the session tracks (browser-sessions.ts) whether anyone is watching or not. Returns whether it handled the
 // frame.
-const answerSession = async (session: string, message: ScreencastClientMessage): Promise<boolean> => {
+const answerSession = async (session: string, message: BrowserViewClientMessage): Promise<boolean> => {
     switch (message.type) {
         case "closeTab":
             // Closing what is already gone is the outcome asked for; the strip relists either way.
@@ -61,21 +55,17 @@ const answerSession = async (session: string, message: ScreencastClientMessage):
 };
 
 // The half of a view socket that asks the page shown and changes nothing about the view: what it has selected (Ctrl+C
-// over the picture), the entry picked from a drop-down the CLIENT drew (frames path only), and Point mode's element at a
-// point and still of a part. Each asking frame is answered even with nothing found, since the editor waits on it.
-// Returns whether it handled the frame.
+// over the picture), and Point mode's element at a point and still of a part. Each asking frame is answered even with
+// nothing found, since the editor waits on it. Returns whether it handled the frame.
 export const answerView = async (
     view: LiveView | undefined,
     pointer: Pointer | undefined,
-    message: ScreencastClientMessage,
+    message: BrowserViewClientMessage,
     send: (data: string) => void,
 ): Promise<boolean> => {
     switch (message.type) {
         case "selection":
             send(JSON.stringify({ type: "selection", text: (await view?.selection()) ?? "" }));
-            return true;
-        case "selectOption":
-            await view?.chooseOption(message.index);
             return true;
         case "inspect": {
             const page = view?.page();
@@ -119,10 +109,7 @@ export const createBrowserViewRoute = (services: Services) =>
         // client says which tab to show, its box and its device the moment the socket opens: those frames wait for the
         // view here rather than finding none and being dropped, which left the picture on the agent's tab under a strip
         // that showed the one picked.
-        let attachedNow: () => void = () => undefined;
-        const attached = new Promise<void>((resolve) => {
-            attachedNow = resolve;
-        });
+        const { promise: attached, resolve: attachedNow } = Promise.withResolvers<void>();
 
         const openedAt = Date.now();
         // Debug lines naming the session, and whether it is the person's own window or an agent's: which picture a
@@ -165,7 +152,7 @@ export const createBrowserViewRoute = (services: Services) =>
 
         // Conversation-level half of this socket (keepalive, streaming, selection, visibility), split from the input
         // half: this one answers for the view, not the browser. Returns whether it handled the frame.
-        const handleView = async (message: ScreencastClientMessage, ws: Socket): Promise<boolean> => {
+        const handleView = async (message: BrowserViewClientMessage, ws: Socket): Promise<boolean> => {
             switch (message.type) {
                 case "ping":
                     // Keepalive against tunnel idle-reaping, answered before attach so a slow start isn't read as a
@@ -174,11 +161,9 @@ export const createBrowserViewRoute = (services: Services) =>
                     return true;
                 case "pause":
                 case "resume":
-                    // Nobody is looking: video kills the encoder outright; frames just holds the binding, sending
-                    // nothing.
+                    // Nobody is looking, so nothing here keeps the browser open; the media socket pauses castd itself.
                     releaseBrowser?.();
                     releaseBrowser = message.type === "resume" ? holdBrowserSession(session) : undefined;
-                    await view?.setPaused(message.type === "pause");
                     return true;
                 case "bind":
                     await onBind(message.pageId, ws);
@@ -188,25 +173,47 @@ export const createBrowserViewRoute = (services: Services) =>
             }
         };
 
-        const handleControl = async (message: ScreencastClientMessage, ws: Socket): Promise<boolean> =>
+        const handleControl = async (message: BrowserViewClientMessage, ws: Socket): Promise<boolean> =>
             (await handleView(message, ws)) || (await answerView(view, pointer, message, (data) => ws.send(data))) || answerSession(session, message);
+
+        // Says why there is no view, in the owner's words, and lets go of everything held for it.
+        const giveUp = async (ws: Socket, message: string, code: number, closing: string): Promise<void> => {
+            ws.send(JSON.stringify({ type: "error", message } satisfies BrowserViewServerMessage));
+            await cleanup();
+            ws.close(code, closing);
+        };
+
+        // The session's live picture, for as long as the view is open.
+        const show = async (ws: Socket, context: BrowserContext, params: URLSearchParams): Promise<void> => {
+            const key = browserSessionDisplayKey(session) ?? "";
+            const display = displayOf(key);
+            const opened =
+                refuseWithoutMedia(params) ??
+                (await startLiveView(context, key, display, ws, {
+                    front: { page: () => browserSessionFront(session), watch: (changed) => watchWindow(session, changed) },
+                }));
+            if ("refusal" in opened) {
+                services.logger.warn({ session, display: display?.name, reason: opened.refusal }, "browser-view: no live picture");
+                await giveUp(ws, opened.refusal, 1000, "no live picture");
+                return;
+            }
+            view = opened;
+            debug({ display: display?.name }, "browser-view: opened");
+            // Left while castd was starting, when cleanup had no view to stop yet.
+            if (closed) {
+                await view.stop();
+            }
+        };
 
         // Redeems the ticket and attaches the view: onOpen's whole body, apart so onOpen can settle `attached` on every
         // way out of it.
         const attach = async (ws: Socket): Promise<void> => {
-            const url = new URL(c.req.url);
-            try {
-                // The agent's browser may be signed in as the owner; taking the wheel is operating, not watching.
-                const caller = redeemTicket(services, url.searchParams, "maintainer");
-                if (caller !== undefined) {
-                    unregisterAccess = services.auth?.connections.register(caller, () => ws.close(1008, "authorization revoked"));
-                }
-            } catch (err) {
-                services.logger.warn({ err }, "browser-view ticket rejected");
-                ws.close(1008, "unauthorized");
+            const params = new URL(c.req.url).searchParams;
+            unregisterAccess = admitWindow(services, params, ws, "browser-view");
+            if (unregisterAccess === undefined) {
                 return;
             }
-            session = url.searchParams.get("session") ?? "";
+            session = params.get("session") ?? "";
             releaseBrowser = holdBrowserSession(session);
             // Before the attach: the tabs can be drawn while Chromium is still starting.
             stopState = streamWindow(session, () => browserSessionState(session), (window) =>
@@ -225,35 +232,10 @@ export const createBrowserViewRoute = (services: Services) =>
             }
             pointer = createPointer(context);
             try {
-                // Display key decides the picture: castd's media socket where castd serves the display (this socket then
-                // sends `media` and no picture), video off the display otherwise, and frames for a headless session.
-                const display = browserSessionDisplayKey(session);
-                const opened = await startLiveView(
-                    context,
-                    display ?? "",
-                    sinkOf(ws),
-                    (reason) => {
-                        services.logger.warn({ reason }, "browser-view stream failed");
-                    },
-                    {
-                        front: { page: () => browserSessionFront(session), watch: (changed) => watchWindow(session, changed) },
-                        log: debug,
-                        media: url.searchParams.get("media") === "1",
-                    },
-                );
-                // Left while it was still opening, when cleanup had no view to stop yet: left running, its timers and the
-                // window's watchers would go on for the daemon's life.
-                if (closed) {
-                    await opened.stop();
-                    return;
-                }
-                view = opened;
-                debug({ display }, "browser-view: opened");
+                await show(ws, context, params);
             } catch (err) {
                 services.logger.warn({ err }, "browser-view attach failed");
-                ws.send(JSON.stringify({ type: "error", message: "Couldn't attach to that browser." }));
-                await cleanup();
-                ws.close(1011, "attach failed");
+                await giveUp(ws, "Couldn't attach to that browser.", 1011, "attach failed");
             }
         };
 
@@ -269,7 +251,7 @@ export const createBrowserViewRoute = (services: Services) =>
                 if (closed) {
                     return;
                 }
-                const message = parseJsonOr(String(event.data), undefined) as ScreencastClientMessage | undefined;
+                const message = parseJsonOr(String(event.data), undefined) as BrowserViewClientMessage | undefined;
                 if (message === undefined) {
                     return;
                 }
@@ -280,7 +262,7 @@ export const createBrowserViewRoute = (services: Services) =>
                         return;
                     }
                 }
-                // Control first; whatever it does not claim is a pointer or a keystroke for the browser.
+                // Control first; whatever it does not claim is the view's (live-view.ts).
                 if (!(await handleControl(message, ws))) {
                     await view?.input(message);
                 }

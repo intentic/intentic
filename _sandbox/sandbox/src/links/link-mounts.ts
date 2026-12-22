@@ -14,6 +14,7 @@ import { linkRecordsDiagnostics, linkRecordsRead } from "../sandboxes/link-clien
 import { type FarRecords, farRecordsTools } from "../s2s/calls/far-records-tools.js";
 import { operateTools } from "./link-operate-tools.js";
 
+// compat(daemon<1.437.0): the whole file; a contact mounts its own server (s2s/contacts/contact-mounts.ts).
 // EACH LINKED SANDBOX AS A TURN SEES IT: a tool server named after its card, mounted on the turn's lease the way a
 // connected computer's is (peers/peer-tools.ts), so every runtime reaches `mcp__<link>__delegate` and
 // `mcp__<link>__about` beside `mcp__<computer>__run_command`, and a role grants it on the same devices list. What the

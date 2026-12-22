@@ -1,5 +1,4 @@
 import { waitFor } from "@intentic/testing/bun";
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
@@ -24,7 +23,7 @@ import { resetSubagents } from "../subagents.js";
 // cancel their own, and four of the five came back by themselves. A cancel now reaches everything below the conversation
 // it names, from any conversation above it, and what it stops stays stopped until somebody writes to it.
 
-const parent: ChildParent = { conversationId: "conv-orchestrator", cwd: WORKSPACE_ROOT };
+const parent: ChildParent = { conversationId: "conv-orchestrator" };
 
 // A child whose task says "hold" works until its turn is stopped; any other ends at once.
 async function* runtime(prompt: string, signal: AbortSignal): AsyncGenerator<AgentEvent> {
@@ -43,16 +42,12 @@ const fleetBody =
         const conversationId = input.conversationId ?? "";
         await beginTurn(fleet.conversations, conversationIdentity(input, conversationId, { isolated: true, runner: undefined }), Date.now());
         const controller = new AbortController();
-        const unregister = fleet.conversations.registerTurn(conversationId, { abort: () => controller.abort() });
-        try {
-            yield* placedTurn(
-                fleet.conversations,
-                conversationId,
-                mainTreePlacement(() => runtime(input.prompt, controller.signal)),
-            );
-        } finally {
-            unregister();
-        }
+        fleet.conversations.registerTurn(conversationId, { abort: () => controller.abort() });
+        yield* placedTurn(
+            fleet.conversations,
+            conversationId,
+            mainTreePlacement(() => runtime(input.prompt, controller.signal)),
+        );
     };
 
 const setUp = async (): Promise<{ readonly fleet: Fleet; readonly services: Services }> => {
@@ -90,14 +85,17 @@ const working = (services: Services, id: string): Promise<void> => until(`${id} 
 
 // Its turn has stopped and its record says so.
 const stopped = (services: Services, id: string): Promise<void> =>
-    until(`${id} stopped`, () => liveRunOf(services.conversations, id) === undefined && services.conversations.holdings(CHILDREN).get(id)?.running === false);
+    until(`${id} stopped`, () => {
+        const kid = services.conversations.holdings(CHILDREN).get(id);
+        return liveRunOf(services.conversations, id) === undefined && kid !== undefined && kid.turn === undefined;
+    });
 
 describe("a cancel from above", () => {
     it("reaches a subagent a child spawned, which the board draws under the same card", async () => {
         const { services } = await setUp();
         const slice = await spawned(services, parent, "Slice: hold the quaternion benches");
         await working(services, slice);
-        const grandchild = await spawned(services, { conversationId: slice, cwd: WORKSPACE_ROOT }, "Sub-slice: hold the Quat::mul arena");
+        const grandchild = await spawned(services, { conversationId: slice }, "Sub-slice: hold the Quat::mul arena");
         await working(services, grandchild);
 
         expect(descendsFrom(services, grandchild, parent.conversationId)).toBe(true);
@@ -114,7 +112,7 @@ describe("a cancel from above", () => {
         const { services } = await setUp();
         const slice = await spawned(services, parent, "Slice: hold the vectors benches");
         await working(services, slice);
-        const grandchild = await spawned(services, { conversationId: slice, cwd: WORKSPACE_ROOT }, "Sub-slice: hold the colour arena");
+        const grandchild = await spawned(services, { conversationId: slice }, "Sub-slice: hold the colour arena");
         await working(services, grandchild);
 
         expect(await cancelChild(services, parent, slice)).toEqual({
@@ -131,13 +129,13 @@ describe("a cancel from above", () => {
         expect(liveRunOf(services.conversations, grandchild)).toBeUndefined();
 
         // Its parent's words carry it on.
-        expect(await sendToChild(services, { conversationId: slice, cwd: WORKSPACE_ROOT }, grandchild, "Carry on with the colour arena.")).toMatchObject({ ok: true });
+        expect(await sendToChild(services, { conversationId: slice }, grandchild, "Carry on with the colour arena.")).toMatchObject({ ok: true });
         expect(haltOf(services.conversations, grandchild)).toBeUndefined();
     });
 
     it("leaves a conversation outside the caller's subtree out of its reach", async () => {
         const { services } = await setUp();
-        const theirs = await spawned(services, { conversationId: "conv-someone-else", cwd: WORKSPACE_ROOT }, "Audit the trades");
+        const theirs = await spawned(services, { conversationId: "conv-someone-else" }, "Audit the trades");
         expect(descendsFrom(services, theirs, parent.conversationId)).toBe(false);
         expect(await cancelChild(services, parent, theirs)).toEqual({ ok: false, message: "No such child of this conversation. `list` shows yours." });
         expect(haltOf(services.conversations, theirs)).toBeUndefined();

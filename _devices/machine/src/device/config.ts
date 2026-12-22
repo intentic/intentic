@@ -4,8 +4,9 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { queueOnFile, writeFileAtomic } from "@intentic/base/fs";
 import { parseJsonOr } from "@intentic/base/json";
 import { writeSecretFile } from "@intentic/local-agent";
-import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
+import { type DeviceScopes, deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { PeerLinkState, PeerOutage } from "@intentic/sandbox-contract/peer-dial";
+import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { baseDir } from "../config.js";
 
 // Device state lives at ~/.intentic/machine/device.json and audit.jsonl; permissions come from writeSecretFile.
@@ -80,6 +81,9 @@ export interface HostLink {
     readonly id: string;
     readonly token: string;
     readonly scopes: DeviceScopes;
+    // sha256 of the pairing that made this link: a sandbox's setup hands one pairing to `sync setup` and then to `device
+    // setup`, and the second must find it already redeemed rather than expired. Absent on a link made before 1.468.0.
+    readonly pairedWith?: string;
 }
 
 // What setup writes and every command reads back: a list of links, so connecting a second sandbox doesn't overwrite the
@@ -156,6 +160,16 @@ export const upsertLink = async (link: HostLink): Promise<readonly HostLink[]> =
     );
     return updated.links;
 };
+
+// The link a redeemed pairing made. The cached grant starts at nothing; the sandbox pushes real scopes within a second of
+// connecting. Added to the list, not written over it, or connecting a second sandbox silently disconnects the first.
+export const addLink = async (sandboxUrl: string, { id, token }: { readonly id: string; readonly token: string }, pairToken: string): Promise<readonly HostLink[]> =>
+    await upsertLink({ sandboxUrl, id, token, scopes: deviceScopesOn(), pairedWith: sha256Hex(pairToken) });
+
+// The link this very pairing already made here, if it did. A file that cannot be read holds none: adding a link sets it aside.
+export const linkMadeBy = async (sandboxUrl: string, pairToken: string): Promise<HostLink | undefined> =>
+    // allow(silent-catch): said by the write that follows, which is what a reader of this goes on to
+    (await readLinks().catch((): readonly HostLink[] => [])).find((link) => link.sandboxUrl === sandboxUrl && link.pairedWith === sha256Hex(pairToken));
 
 // Forget one sandbox, or all of them. Returns what was actually dropped so the caller can say so by name.
 export const removeLinks = async (sandboxUrl?: string): Promise<readonly HostLink[]> => {

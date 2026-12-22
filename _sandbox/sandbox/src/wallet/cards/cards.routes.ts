@@ -3,10 +3,9 @@ import { z } from "zod";
 import { formatMoney } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
-import { cardDeps } from "../../conversations/actor/card-deps.js";
 import { answerResponse, cliBody, jsonAnswer, refusalAnswer } from "../../http/cli-answer.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
-import { gateHoldOf } from "../../needs/queued/queued-calls.js";
+import { askDepsOf } from "../../conversations/asks/ask-calls.js";
 import { opt } from "../../opt.js";
 import { outOfReachReason, reachAllows } from "../../secrets/credential-reach.js";
 import { turnClaimOf, unprovenTurnWords } from "../../seams/workload-stamp.js";
@@ -48,19 +47,10 @@ const issueDeps = (services: Services): IssueDeps => ({
 
 const gateDeps = (services: Services, entry: Awaited<ReturnType<typeof walletEntry>>): CardGateDeps => ({
     ...issueDeps(services),
-    ...cardDeps(services),
+    ...askDepsOf(() => services),
     wallet: async () => entry?.config,
     guardrails: services.guardrails,
     payments: () => services.walletLedger.all(),
-    hold: gateHoldOf(() => services, services.heldCards, services.conversations),
-    // Only where people sign in: a loopback daemon's replies carry nobody, and its one person answers.
-    ...opt("ownerEmail", services.auth === undefined ? undefined : services.ownerEmail),
-    settledWithout: async (purchase, status, approval) => {
-        await services.cardStore.record(purchase, status);
-        if (status === "declined") {
-            toldCard(issueDeps(services), "declined", { ...purchase, approval });
-        }
-    },
     withheld: async (conversationId) => {
         if (entry === undefined) {
             return undefined;

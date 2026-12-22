@@ -39,8 +39,8 @@ export interface DevRebuildRun {
     // When the log was last READ, which is a fact about this browser's contact with the machine and not about the
     // build: it is what the follow gives up on, since a read that keeps failing leaves `quietFor` frozen at whatever
     // the last good read said. Set when a follow begins as well as on every read, so contact is dated from the moment
-    // this browser started asking rather than from a marker that may be an hour old — except in the restart step,
-    // whose silence is the sandbox's own and is carried across a reload (see `restartKey`).
+    // this browser started asking rather than from a start that may be an hour old — except in the restart step,
+    // whose silence is the sandbox's own and is carried across a reload (useDevRebuild.ts KeptSchema).
     heardAt: number | undefined;
     /** A `lost` run ended by nothing being heard for the silence ceiling, rather than by anything the machine said. */
     unheard: boolean;

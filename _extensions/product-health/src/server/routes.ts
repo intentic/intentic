@@ -2,7 +2,6 @@ import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller } from "@intentic/extension-api";
 import { type Finding, type FindingAction, FindingActionSchema, FixRequestSchema, type Snapshot, WireRequestSchema } from "../wire.js";
 import { ActionRefused } from "./actions.js";
-import { FixRefused } from "./fix.js";
 import { PostHogError } from "./posthog.js";
 import type { Service } from "./service.js";
 
@@ -29,9 +28,6 @@ const refused = (error: Error): Response => {
     if (error instanceof ActionRefused) {
         return json({ error: error.message }, 409);
     }
-    if (error instanceof FixRefused) {
-        return json({ error: error.message }, 424);
-    }
     if (error instanceof PostHogError) {
         const scopes = error.status === 403 ? ` The PostHog key may lack the write scope for this: the card's guide names the preset that covers it.` : ``;
         return json({ error: `${error.message}${scopes}` }, 424);
@@ -49,8 +45,11 @@ export const routesOf = (service: Service, callerOf: (request: Request) => Exten
             if (!input.success) {
                 return json({ error: `a fix names an optional pick, mode and booking` }, 400);
             }
-            const outcome = await service.fix(finding, input.data, caller);
-            return outcome.kind === `busy` ? json({ error: outcome.reason, conversationId: outcome.conversationId }, 409) : json({ conversationId: outcome.conversationId });
+            const attempt = await service.fix(finding, input.data, caller);
+            if (attempt.kind === `refused`) {
+                return json({ error: attempt.reason }, 424);
+            }
+            return attempt.kind === `busy` ? json({ error: attempt.reason, conversationId: attempt.conversationId }, 409) : json({ conversationId: attempt.conversationId });
         }
         await (action === `resolve` ? service.resolve(finding) : action === `dismiss` ? service.dismiss(finding) : service.snooze(finding));
         return json({ ok: true });

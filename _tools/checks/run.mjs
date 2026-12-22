@@ -1,29 +1,32 @@
 #!/usr/bin/env node
-// Runs the checks manifest.mjs lists as concurrent child processes (a `--paths` run: in this one process, below),
-// needing only node and git, no install. Exit code
-// follows each check's `gate`: a `code` failure always fails the run; a `tidy` one does too unless `--tidy=warn`, used
-// where many hands are moving the tree at once.
+// Runs the checks manifest.mjs lists, needing only node and git, no install: the rules that judge one file at a time
+// together (lib/file-rules.mjs), those that parse with an install's parsers in one child and the rest in another, and
+// every other check as a child of its own. Exit code follows each check's `gate`: a `code` failure always fails the
+// run; a `tidy` one does too unless `--tidy=warn`, used where many hands are moving the tree at once.
 //
 // `--report` is what CI runs: only a check ci-gates.mjs lists in CI_BLOCKING fails the run, and every other finding is
 // reported, printed as before and also written as warning annotations on the lines it names and a block in the job's
 // step summary (lib/ci-report.mjs), so a style or wording finding stays visible without failing main.
 //
-// `--paths a,b,c` narrows the run to those files and to the checks that can honestly judge a file on its own
-// (`scoped` in the manifest). That is what the per-edit moment runs: one file, a verdict the model that just wrote the
-// line can still act on. It is a NARROWER question, not a cheaper one — a scoped run vouches for nothing it
-// did not read, and no scoped check may write a baseline, since it knows nothing about the files it skipped.
+// `--base <commit>` charges a file rule only with what the tree added to that commit; a whole-tree check has no such
+// reading, and its caller compares two runs (_tools/scripts/verify/). Without a base, a rule main holds findings of
+// counts them and passes, and `--standing` lists them instead. `--paths a,b,c` asks the file rules alone, about those
+// files: the turn check's question, narrower rather than cheaper, since it vouches for nothing it did not read.
 import { spawn } from "node:child_process";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { repoRoot } from "../constants/src/node.mjs";
 import { blocksCi, CI_REPORTED } from "./ci-gates.mjs";
 import { CHECKS } from "./manifest.mjs";
 import { checkPool, editLane, pooledMap } from "./lib/check-pool.mjs";
 import { createReporter } from "./lib/ci-report.mjs";
 import { cacheCompiles } from "./lib/compile-cache.mjs";
+import { judgeFiles } from "./lib/file-rules.mjs";
 
-// Before the checks load: under `--paths` they are imported into this process, and every run starts its own node.
+// Before the rules load: under `--paths` they are imported into this process, and every run starts its own node.
 cacheCompiles();
 
-const here = dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
+const root = repoRoot(import.meta.url);
 const args = process.argv.slice(2);
 const option = (name) => {
     const at = args.indexOf(name);
@@ -45,9 +48,11 @@ const gate = setting("--gate");
 const tidyWarns = setting("--tidy") === "warn";
 const reportOnly = args.includes("--report");
 const json = args.includes("--json");
+const every = args.includes("--standing");
+const base = option("--base")?.[0];
 // Repo-relative paths to judge. Present and empty is a real answer (nothing this run can judge), not a request for the
 // whole tree, so this keeps `[]` rather than collapsing it to `undefined`.
-const paths = args.includes("--paths") ? (option("--paths") ?? []) : undefined;
+const paths = args.includes("--paths") ? option("--paths").map((path) => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path)) : undefined;
 const unknown = [...(only ?? []), ...skip].filter((id) => !CHECKS.some((check) => check.id === id));
 if (unknown.length > 0) {
     console.error(`checks: no such check ${unknown.join(", ")} (see --list)`);
@@ -62,18 +67,8 @@ const selected = CHECKS.filter(
         (only === undefined || only.includes(check.id)) &&
         !skip.has(check.id) &&
         (gate === undefined || check.gate === gate) &&
-        (paths === undefined || (check.scoped === true && (check.applies === undefined || paths.some((path) => check.applies.test(path))))),
+        (paths === undefined || check.scoped === true),
 );
-// Nothing to say rather than nothing wrong: a per-edit run on a file no scoped check reads must be silent, and it must
-// not print a passing line claiming the tree was measured. Under `--json` the answer is an empty list, which a caller
-// reading verdicts (verify-turn) can tell from a runner that never answered.
-if (paths !== undefined && (paths.length === 0 || selected.length === 0)) {
-    if (json) {
-        await new Promise((resolve) => process.stdout.write("[]\n", resolve));
-    }
-    process.exit(0);
-}
-
 // `measured: false` is exit 2 (lib/report.mjs's cannotMeasure) or a process that never started: the check did not
 // judge the tree, so nothing it printed is a finding about the tree and no caller may treat it as one.
 const resultOf = (check, started, { code, stdout, stderr }) => ({
@@ -89,42 +84,59 @@ const resultOf = (check, started, { code, stdout, stderr }) => ({
 
 // The whole-tree runs' slots; a `--paths` run takes its own lane instead (`scoped`, below).
 const pool = paths === undefined ? checkPool() : undefined;
-const run = (check, slot) =>
+const spawned = (slot, file, argv) =>
     new Promise((resolve) => {
-        const started = Date.now();
-        const [command, argv] = pool.command(slot, process.execPath, [join(here, check.file)]);
-        const child = spawn(command, argv, {
+        const [command, wrapped] = pool.command(slot, process.execPath, [join(here, file), ...argv]);
+        const child = spawn(command, wrapped, {
             stdio: ["ignore", "pipe", "pipe"],
         });
         let stdout = "";
         let stderr = "";
         child.stdout.on("data", (chunk) => (stdout += chunk));
         child.stderr.on("data", (chunk) => (stderr += chunk));
-        child.on("error", (error) => resolve(resultOf(check, started, { code: 2, stdout, stderr: `${stderr}${error.message}\n` })));
-        child.on("close", (code) => resolve(resultOf(check, started, { code, stdout, stderr })));
+        child.on("error", (error) => resolve({ code: 2, stdout, stderr: `${stderr}${error.message}\n` }));
+        child.on("close", (code) => resolve({ code, stdout, stderr }));
     });
+const run = async (check, slot) => {
+    const started = Date.now();
+    return [resultOf(check, started, await spawned(slot, check.file, []))];
+};
 
-// A `--paths` run judges a file or a few, after every edit: every scoped check in this one process, one after another
-// (lib/in-process.mjs), with git's listings asked once (`rememberGit`), in a lane of its own rather than behind the
-// whole-tree runs' slots (`editLane`). Measured on one daemon file: 34 node children and 146 git processes an edit, ~4.7s
-// of CPU, against 23 processes and ~1.4s.
-const scoped = async () => {
-    const [{ runInProcess }, { rememberGit }, release] = await Promise.all([import("./lib/in-process.mjs"), import("./lib/repo.mjs"), editLane()]);
-    rememberGit();
+// Some of the file rules of a whole-tree run, in one child: a rule holds the process it runs in, and the other checks'
+// output has to be read meanwhile. A child that died without its verdicts measured nothing.
+const runRules = async (checks, slot) => {
+    const argv = ["--only", checks.map(({ id }) => id).join(","), ...(base === undefined ? [] : ["--base", base]), ...(every ? ["--standing"] : [])];
+    const started = Date.now();
+    const { stdout, stderr } = await spawned(slot, "file-rules.mjs", argv);
     try {
-        const results = [];
-        for (const check of selected) {
-            const started = Date.now();
-            results.push(resultOf(check, started, await runInProcess(join(here, check.file), ["--paths", paths.join(",")])));
-        }
-        return results;
+        return JSON.parse(stdout);
+    } catch {
+        return checks.map((check) => resultOf(check, started, { code: 2, stdout: "", stderr }));
+    }
+};
+
+const wholeTree = async () => {
+    const rules = [...Map.groupBy(selected.filter((check) => check.scoped === true), ({ needs }) => needs).values()];
+    const others = selected.filter((check) => check.scoped !== true).map((check) => (slot) => run(check, slot));
+    const jobs = [...rules.map((group) => (slot) => runRules(group, slot)), ...others];
+    const verdicts = (await pooledMap(jobs, pool.size, (job, slot) => job(slot))).flat();
+    const place = new Map(selected.map(({ id }, at) => [id, at]));
+    return verdicts.toSorted((a, b) => place.get(a.id) - place.get(b.id));
+};
+
+// A `--paths` run judges a file or a few: in this one process, in a lane of its own rather than behind the whole-tree
+// runs' slots (`editLane`).
+const scoped = async () => {
+    const release = await editLane();
+    try {
+        return await judgeFiles({ checks: selected, root, paths, base, every });
     } finally {
         release();
     }
 };
 
 const started = Date.now();
-const results = paths === undefined ? await pooledMap(selected, pool.size, run) : await scoped();
+const results = paths === undefined ? await wholeTree() : await scoped();
 // A failure that refuses rather than merely reports: every code failure, and a tidy one unless `--tidy=warn`. A check
 // that could not measure refuses where a tidy one does and nowhere else — it is not evidence the tree is broken, so it
 // must not stop a push or a turn, but it cannot be silent either, or the gate quietly stops testing what it was for.
@@ -145,24 +157,6 @@ const seconds = ((Date.now() - started) / 1000).toFixed(1);
 if (json) {
     console.log(JSON.stringify(results));
     process.exitCode = results.some(refuses) ? 1 : 0;
-} else if (paths !== undefined) {
-    // The per-edit voice: only a problem speaks. A check's vouched line counts what it read, and under `--paths` that
-    // is "1 template: every button is <Button>" after every single edit — a sentence that is true, useless, and paid
-    // for out of the model's context. A scoped run that found nothing says nothing and exits 0.
-    // A check that could not measure is dropped here and nowhere else: one edit is the wrong occasion to learn that a
-    // tool moved, it would say so after every edit for the rest of the turn, and the turn and the nightly both still
-    // report it.
-    const failed = results.filter((result) => !result.ok && result.measured);
-    for (const result of failed) {
-        process.stderr.write(`${result.stderr}${result.stdout}`);
-    }
-    if (failed.length > 0) {
-        // Named, because the finding is in the file just edited but not necessarily on the line just written: a
-        // standing violation in a file a turn touches surfaces here too, and that is worth knowing rather than
-        // worth hiding. Fixing either costs a line now and a failed pipeline tomorrow.
-        process.stderr.write(`\nIn the file just edited. Fix it here, or it is found on main by \`nightly.yml\`'s tidy job, where no turn can be sent back for it.\n`);
-        process.exitCode = 1;
-    }
 } else {
     for (const result of results) {
         if (result.ok) {

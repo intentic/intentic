@@ -2,10 +2,10 @@
 // command, and never one that runs it among other steps, a manifest with no test script, or a package OWN_RUNNERS names.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findSites } from "./lib/doors.mjs";
-import { OWN_RUNNERS, testRule } from "./lib/test-rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
+import { OWN_RUNNERS, rules } from "./lib/test-rules.mjs";
 
-const rule = testRule(`suites-script`);
+const rule = rules.find((each) => each.id === `suites-script`);
 const manifest = (scripts) => `${JSON.stringify({ name: "@intentic/x", private: true, scripts }, null, 4)}\n`;
 const sitesOf = (scripts, path = `_tools/x/package.json`) => findSites(rule, path, manifest(scripts)).sites;
 

@@ -1,3 +1,4 @@
+import { SWAP_WINDOW_MS } from "../../../../models/sandbox/environment/hostedBuildKey";
 import type { HostedBuildState } from "@intentic/api-contract";
 
 // Where a hosted sandbox's environment build stands for the recipe waiting to be built, read once for every surface that
@@ -8,10 +9,6 @@ import type { HostedBuildState } from "@intentic/api-contract";
 // for a few minutes: `built` is a resting state, and while the sandbox still reports the old image the card used to say
 // "restarting onto the new image" for as long as anyone looked, with no button, under a banner asking for a rebuild.
 // Past the window the build is `stalled`, and the button comes back.
-
-// How long after a build finishes its swap is still the explanation; the same five minutes the restart ledger gives it
-// (useHostedBuild.ts `SWAP_WINDOW_MS`).
-export const SWAP_WINDOW_MS = 5 * 60_000;
 
 export type HostedBuildPhase =
     // No build of this recipe: the button.

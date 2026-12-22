@@ -12,7 +12,8 @@ const NO_TOOLS: readonly PermissionRule[] = [{ action: "*", resource: "*", effec
 // What of a turn its session's rules read.
 export interface SessionRulesTurn {
     readonly sealed?: true;
-    readonly approve?: unknown;
+    // A turn in `default` mode, whose edits and fetches a person approves.
+    readonly approves?: boolean;
     readonly allowedTools?: readonly string[];
     // A turn on a core-tools profile (lean) is offered the core list below rather than everything OpenCode has.
     readonly harnessProfile?: HarnessProfile;
@@ -40,7 +41,7 @@ export const sessionRulesOf = (turn: SessionRulesTurn, mounts: OpenCodeMounts): 
     if (turn.sealed === true) {
         return [...NO_TOOLS];
     }
-    const asks = turn.approve === undefined ? [] : DEFAULT_MODE_ASKS;
+    const asks = turn.approves === true ? DEFAULT_MODE_ASKS : [];
     const list = turn.allowedTools ?? (profileSettings(turn.harnessProfile).tools === "core" ? coreToolsOf(mounts) : undefined);
     const own =
         list === undefined

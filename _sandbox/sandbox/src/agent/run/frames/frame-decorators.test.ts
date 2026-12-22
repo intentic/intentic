@@ -125,7 +125,6 @@ test.each(suppressions)("abort suppression: %s", (_case, event, aborted, suppres
 
 describe("a silent ending", () => {
     const quiet: TurnSilence = {
-        conversationId: "c",
         aborted: false,
         failed: false,
         answered: true,
@@ -144,7 +143,6 @@ describe("a silent ending", () => {
             { toolCalls: 0 },
             `The turn ended with nothing to show for it: the model started and then stopped, ${tail}`,
         ],
-        ["is none without a conversation", { conversationId: undefined }, undefined],
         ["is none for a stopped turn", { aborted: true }, undefined],
         ["is none for one that already failed", { failed: true }, undefined],
         ["is none for one never answered", { answered: false }, undefined],
@@ -168,8 +166,7 @@ test("a turn's silence is read off its frames, its ledgers and how it ended", ()
     for (const event of stream) {
         frames.note(event);
     }
-    expect(silenceOf(frames, { conversationId: "c", aborted: true })).toStrictEqual({
-        conversationId: "c",
+    expect(silenceOf(frames, true)).toStrictEqual({
         aborted: true,
         failed: true,
         proseChars: 4,
@@ -178,8 +175,7 @@ test("a turn's silence is read off its frames, its ledgers and how it ended", ()
         filesEdited: 1,
         toolCalls: 2,
     });
-    expect(silenceOf(createTurnFrames(WORKSPACE_ROOT, undefined), { conversationId: undefined, aborted: false })).toStrictEqual({
-        conversationId: undefined,
+    expect(silenceOf(createTurnFrames(WORKSPACE_ROOT, undefined), false)).toStrictEqual({
         aborted: false,
         failed: false,
         proseChars: 0,

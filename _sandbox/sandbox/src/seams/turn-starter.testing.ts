@@ -2,7 +2,7 @@ import { unstubbed } from "@intentic/testing";
 import { turnDoors } from "../agent/run/turn/turn-doors.js";
 import type { Services } from "../composition.js";
 import { opt } from "../opt.js";
-import type { Said, Steer, TurnInput, TurnStarter } from "./turn-starter.js";
+import type { ConversationTurn, Said, Steer, TurnStarter } from "./turn-starter.js";
 
 // These services with every TurnStarter door running `body` over them, the way composition binds streamAgent: the
 // engine's own start, resume, run and stop, around a turn the suite scripts.
@@ -17,7 +17,7 @@ export const drivenBy = (services: Services, body: TurnStarter["stream"]): Servi
 export interface FakeTurns {
     readonly turns: Pick<TurnStarter, "say">;
     readonly steers: Steer[];
-    readonly started: (TurnInput & { readonly conversationId: string })[];
+    readonly started: ConversationTurn[];
     readonly queued: Said[];
     live: boolean;
     busy: number;

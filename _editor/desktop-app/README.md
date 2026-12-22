@@ -413,7 +413,8 @@ flowchart LR
   `/work` and `/history` stay recoverable for a week (`ic sandbox restore`), as they do from every other door. The
   confirmation says so, in place of the kit's "cannot be undone". The app reads nothing off `docker inspect`; the
   short children it waits on (Docker probes, the listing, the agent's status) share `ic`'s time-limited capture
-  crate, `_hosts/ic/bounded`, and read docker's refusals and find Docker Desktop with `ic`'s own readings,
+  crate, `_hosts/ic/bounded`, hear what `ic` says as the events of `_hosts/ic/ic-client` (which also reads the engine
+  files `ic` keeps), and read docker's refusals and find Docker Desktop with `ic`'s own readings,
   `_hosts/ic/docker-host`: an engine that answers every request with an error stops a start's wait after 20 seconds
   as `broken` (quit Docker Desktop and open it again) instead of running out the five minutes as `tookTooLong`, and
   a Docker Desktop installed per user or in a folder of its own is found where `ic`'s probe finds it. A removal also has this machine's sync let go of the sandbox: `intentic-machine sync
@@ -786,9 +787,9 @@ flowchart LR
   code with the workspace's session (`account.rs` `platform_post`, fixed paths, never a page's), then runs the connect
   script as the run `folder-setup:<key>` with the folder as its project (`SYNC_DIR`, `SYNC_REMOTE_DIR=/work/<name>`,
   `SYNC_PROJECT=1`, `commands.rs` `setup_script`, which also passes `INTENTIC_PC_READY=1` on a Windows PC its check
-  found ready moments ago, so connect.ps1 does not examine it again). Its `intentic: [phase]` lines are read in Rust
-  into a step, a percent and roughly how many seconds are left by the plan's weights (`setup_progress.rs`, held to
-  sandbox-run's setup-progress.fixture.json): the folder's
+  found ready moments ago, so connect.ps1 does not examine it again). Its events are read in Rust
+  into a step, a percent and roughly how many seconds are left by the plan's weights (`setup_progress.rs`, on
+  ic-client's plan): the folder's
   link comes right after the daemon answers, ahead of the public address's checks, so its first copy runs while they
   wait on the edge. Each folder's record is a line of `folder-setups.json`, written on every change and sent whole to
   every window (`desktop://folder-setups`, and `folder_setups` for a window that opens later), which draws its own

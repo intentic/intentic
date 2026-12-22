@@ -37,6 +37,17 @@ import {
     extensionIdentitySignUrl,
     extensionIdentityUrl,
 } from "@intentic/sandbox-contract/extension-protocol";
+import {
+    type ExtensionAttempt,
+    type ExtensionAttemptAsk,
+    ExtensionAttemptAskSchema,
+    extensionAttemptsUrl,
+    type ExtensionOwedAnswer,
+    type ExtensionOwedAsk,
+    ExtensionOwedChangedSchema,
+    extensionOwedUrl,
+    type ExtensionProblem,
+} from "@intentic/sandbox-contract/protocol/raw/extension-problems";
 import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/headers";
 import {
     canonicalBytes,
@@ -129,11 +140,19 @@ export interface FakeExtensionOptions {
     // (2026-11-26) Answers a call through `api.ownerBrowser.call` the manifest declares and the grants admit; absent, an
     // empty result.
     readonly ownerBrowser?: (call: FakeOwnerBrowserCall) => ToolResult | Promise<ToolResult>;
+    // (2026-12-21) Answers an attempt at a problem (`api.problems`) whose power the manifest declares, as the sandbox's own
+    // plan would; absent, each is started as the problem's first attempt.
+    readonly attempt?: (asked: FakeAttempt) => ExtensionAttempt | Promise<ExtensionAttempt>;
     // Each a fresh temp directory when absent, removed again by `dispose`.
     readonly workspaceRoot?: string;
     readonly extensionDir?: string;
     readonly stateDir?: string;
     readonly cacheDir?: string;
+}
+
+// (2026-12-21) An agent asked for on a problem (`api.problems`), and whoever pressed, as the daemon would believe it.
+export interface FakeAttempt extends ExtensionAttemptAsk {
+    readonly caller?: ExtensionCallerWho | undefined;
 }
 
 // (2026-11-26) A call that reached the turn's browser (`api.browser.call`), as the daemon was asked and admitted it.
@@ -183,6 +202,9 @@ export interface FakeExtension {
     readonly execs: readonly ExtensionExec[];
     // (2026-11-26) Every row it wrote in the activity feed (`api.activity.append`), as the daemon took it.
     readonly activities: readonly ExtensionActivity[];
+    // (2026-12-21) Every agent it asked for on a problem, and the jobs it said the problems owed one moved for.
+    readonly attempts: readonly FakeAttempt[];
+    readonly owedChanges: readonly string[];
     // (2026-11-26) Every call that reached the turn's browser and the owner's, and every job its tools started.
     readonly browserCalls: readonly FakeBrowserCall[];
     readonly ownerBrowserCalls: readonly FakeOwnerBrowserCall[];
@@ -230,6 +252,11 @@ export interface FakeExtension {
     // through the host's door, and its answer as the daemon reads it: `{ error }` for a refusal or a throw. Rejects when
     // the backend serves no apps.
     apps(request: ExtensionAppsRequest, signal?: AbortSignal): Promise<ExtensionAppsAnswer>;
+    // (2026-12-21) The problems its source of this job is owed an agent on (`api.problems.source`), and what the agent about
+    // to start on one is told, as the daemon asks for each through the host's door. Rejects when no source with an `owed`
+    // stands for the job. Which of them start, and when, is the daemon's own rule, which nothing here stands in for.
+    owed(job: string): Promise<NonNullable<ExtensionOwedAnswer["owed"]>>;
+    openOwed(job: string, id: string): Promise<ExtensionProblem | undefined>;
     // The owner changing its settings: stored, and told to the extension over its event stream as the daemon would.
     setSettings(values: ExtensionSettingValues): void;
     // A frame on its event stream, as the daemon sends it (`files`, `refs`, `repos`, `settings`, and `run`, `activity`,
@@ -551,6 +578,8 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
     const holds = new Map<symbol, string>();
     const execs: ExtensionExec[] = [];
     const activities: ExtensionActivity[] = [];
+    const attempts: FakeAttempt[] = [];
+    const owedChanges: string[] = [];
     const turn = fakeTurn(options, declared.turn);
     const sleeping = fakeSleep(id, options.manifest.contributes?.publicRoutes ?? []);
     const identity = fakeIdentity(id, declared);
@@ -594,7 +623,7 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
 
     // The extension's own doors, judged by what its manifest declares as the daemon judges them (own.routes.ts,
     // own-doors.ts); undefined for a request that is for none of them.
-    const ownDoor = async (request: Request, url: URL, signal: AbortSignal | null): Promise<Response | undefined> => {
+    const ownDoor = async (request: Request, url: URL, signal: AbortSignal | null, caller: ExtensionCallerWho | undefined): Promise<Response | undefined> => {
         if (request.method === "GET" && url.pathname === extensionSettingsUrl()) {
             return json({ settings });
         }
@@ -624,6 +653,19 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
                 return json({ error: `not an activity row: ${row.error.issues[0]?.message ?? "the body does not parse"}` }, 400);
             }
             activities.push(row.data);
+            return json({ ok: true });
+        }
+        if (request.method === "POST" && url.pathname === extensionAttemptsUrl()) {
+            const asked = ExtensionAttemptAskSchema.safeParse(await request.json());
+            if (!asked.success || !reach.permissions.includes("POST /agent")) {
+                return json({ error: asked.error?.issues[0]?.message ?? "POST /agent is not declared in permissions.daemon" }, asked.success ? 403 : 400);
+            }
+            const attempt: FakeAttempt = { ...asked.data, caller };
+            attempts.push(attempt);
+            return json((await options.attempt?.(attempt)) ?? { kind: "started", conversationId: asked.data.problem.id, attempt: 1 });
+        }
+        if (request.method === "POST" && url.pathname === extensionOwedUrl()) {
+            owedChanges.push(ExtensionOwedChangedSchema.parse(await request.json()).job);
             return json({ ok: true });
         }
         return (
@@ -682,11 +724,12 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
             calls.push({ line, admitted: false });
             return json({ error: "the caller assertion was not minted for this extension by this daemon, or is past its window" }, 401);
         }
-        calls.push({ line, admitted, caller: callerWho(claim) });
+        const caller = callerWho(claim);
+        calls.push({ line, admitted, caller });
         if (!admitted) {
             return json({ error: "extension token not valid for this route" }, 403);
         }
-        return (await ownDoor(request, url, init?.signal ?? null)) ?? (await options.daemon?.(request)) ?? json({ error: "not found" }, 404);
+        return (await ownDoor(request, url, init?.signal ?? null, caller)) ?? (await options.daemon?.(request)) ?? json({ error: "not found" }, 404);
     };
 
     const slots = createServerApi({
@@ -705,6 +748,13 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
         appSource: options.manifest.contributes?.appSources !== undefined,
     });
     let activation: ServerActivation = {};
+    const askOwed = async (ask: ExtensionOwedAsk): Promise<ExtensionOwedAnswer> => {
+        const answer = slots.owedProblems(ask);
+        if (answer === undefined) {
+            throw new Error(`"${id}" is owed no agent on anything under "${ask.job}"`);
+        }
+        return answer;
+    };
 
     return {
         api: slots.api,
@@ -715,6 +765,8 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
         },
         execs,
         activities,
+        attempts,
+        owedChanges,
         browserCalls: turn.browserCalls,
         ownerBrowserCalls: turn.ownerBrowserCalls,
         get jobs() {
@@ -814,6 +866,8 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
             }
             return answerAppsRequest(handlers, request, signal);
         },
+        owed: async (job) => (await askOwed({ job })).owed ?? [],
+        openOwed: async (job, open) => (await askOwed({ job, open })).problem,
         setSettings: (values) => {
             const keys = changedKeys(settings, values);
             settings = { ...values };

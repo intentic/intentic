@@ -117,8 +117,8 @@ const onRetry = (logger: Pick<Logger, "warn">, pulse: TurnPulse, event: Extract<
 };
 
 /** One frame from the turn's runtime: its clock moves, a retry is noted and logged, an answer after retries says so. */
-export const pulseFrame = (logger: Pick<Logger, "info" | "warn">, conversationId: string | undefined, event: AgentEvent, now: number = Date.now()): void => {
-    const pulse = conversationId === undefined ? undefined : pulses.get(conversationId);
+export const pulseFrame = (logger: Pick<Logger, "info" | "warn">, conversationId: string, event: AgentEvent, now: number = Date.now()): void => {
+    const pulse = pulses.get(conversationId);
     if (pulse === undefined || pulse.endedAt !== undefined) {
         return;
     }
@@ -154,8 +154,8 @@ export const pulseFrame = (logger: Pick<Logger, "info" | "warn">, conversationId
 };
 
 /** The turn's runtime is done; its record stays, marked ended, for whoever asks how it went. */
-export const endPulse = (conversationId: string | undefined, turnId: string, now: number = Date.now()): TurnPulse | undefined => {
-    const pulse = conversationId === undefined ? undefined : pulses.get(conversationId);
+export const endPulse = (conversationId: string, turnId: string, now: number = Date.now()): TurnPulse | undefined => {
+    const pulse = pulses.get(conversationId);
     if (pulse === undefined || pulse.turnId !== turnId) {
         return undefined;
     }

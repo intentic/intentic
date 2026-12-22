@@ -51,7 +51,7 @@ interface Harness {
     readonly drawn: Need[];
     readonly shown: { conversationId: string; needs: readonly AgentNeed[] }[];
     readonly notified: Need[];
-    readonly withdrawn: Need[];
+    readonly settled: Need[];
     readonly steered: { conversationId: string; prompt: string }[];
     readonly woken: { conversationId: string; prompt: string }[];
     readonly settings: { continueWhenMet: boolean; live: boolean; steerable: boolean; standing: TurnStanding | undefined };
@@ -70,7 +70,7 @@ const harness = (): Harness => {
     const drawn: Need[] = [];
     const shown: Harness["shown"] = [];
     const notified: Need[] = [];
-    const withdrawn: Need[] = [];
+    const settled: Need[] = [];
     const steered: Harness["steered"] = [];
     const woken: Harness["woken"] = [];
     const settings: Harness["settings"] = { continueWhenMet: true, live: true, steerable: true, standing: STANDING };
@@ -92,6 +92,7 @@ const harness = (): Harness => {
         deploy: handler,
         contact: handler,
         queued: handler,
+        asked: handler,
     };
     let next = 0;
     const deps: NeedsDeps = {
@@ -101,10 +102,10 @@ const harness = (): Harness => {
         raisingConversation: (named) => named ?? "conv-sole",
         standingOf: () => settings.standing,
         isLive: () => settings.live,
-        draw: (_conversationId, need) => drawn.push(need),
+        draw: (need) => drawn.push(need),
         show: (conversationId, needs) => shown.push({ conversationId, needs }),
         notify: (need) => notified.push(need),
-        withdrawNotification: (need) => withdrawn.push(need),
+        settled: (need) => settled.push(need),
         steer: async (conversationId, prompt) => {
             if (!settings.steerable) {
                 return false;
@@ -131,7 +132,7 @@ const harness = (): Harness => {
         drawn,
         shown,
         notified,
-        withdrawn,
+        settled,
         steered,
         woken,
         settings,
@@ -539,15 +540,15 @@ test("a pass a stored value starts never settles the need being provided, so who
     stop();
 });
 
-test("a need answered is withdrawn from the owner's devices once, as it stops waiting", async () => {
-    const { deps, withdrawn } = harness();
+test("a need answered is said settled once, as it stops waiting", async () => {
+    const { deps, settled } = harness();
     const needs = createNeeds(deps);
     const { state } = await needs.ask({ raise: raise(0), conversationId: "conv-1", signal: signal() });
     expect(state).toBe("open");
-    expect(withdrawn).toEqual([]);
+    expect(settled).toEqual([]);
 
     await needs.answer("need-1", { kind: "accept" }, { email: "user@example.com" });
-    expect(withdrawn.map((need) => [need.id, need.status])).toEqual([["need-1", "met"]]);
+    expect(settled.map((need) => [need.id, need.status])).toEqual([["need-1", "met"]]);
 });
 
 // The failure this guards: a recheck asked for while a pass was reading was dropped, so a card raised after that pass

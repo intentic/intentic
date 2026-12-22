@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { basename } from "node:path";
 
 export const SCREEN_SOCKET = "/run/intentic/screen/wayland-0";
 
@@ -19,3 +20,10 @@ export const onScreenGuidance = (socket: string = SCREEN_SOCKET): string => {
         return "";
     }
 };
+
+// THE BROWSERS `on-screen` STARTS DRIVABLE: the same names as its own `case` (bin/on-screen), by the command's file name.
+// `chrome` is the sandbox's own Chromium (Playwright's build), as Google's binary is also named.
+const CHROMIUM_FAMILY = /^(?:chrome|chromium|chromium-browser|google-chrome(?:-stable|-beta|-unstable)?|brave|brave-browser(?:-stable|-beta|-nightly)?|microsoft-edge(?:-stable|-beta|-dev)?)$/;
+
+/** Whether `on-screen` starts this command with a DevTools port the sandbox's agent can connect to. Pure. */
+export const drivableBrowser = (argv: readonly string[]): boolean => argv[0] !== undefined && CHROMIUM_FAMILY.test(basename(argv[0]));

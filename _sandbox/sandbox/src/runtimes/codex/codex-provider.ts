@@ -2,32 +2,23 @@ import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentProvider, AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { PROVIDER_VENDOR } from "@intentic/sandbox-contract/models/agent-catalog";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Config } from "../../env.config.js";
-import { releasingMounts } from "../../agent/tools/turn-mounts.js";
-import { turnToolsOf, type TurnToolsDeps } from "../../agent/tools/turn-tools.js";
-import { browserFields } from "../../browser/tools/browser-fields.js";
 import {
     type AgentAdapter,
-    armPlan,
     attemptProbe,
     healthReady,
     healthUnavailable,
     healthUnknown,
     privacyTurnRefusal,
-    type TurnArmPlan,
-    type TurnContext,
+    type TurnRefusal,
 } from "../../agent/providers/adapter.js";
 import type { AgentRequest, CodexCredential } from "../../agent/providers/agent-request.js";
 import { opt } from "../../opt.js";
-import { withAttachments } from "../../sessions/vocabulary/attachment-note.js";
 import { type ProviderModule, translatorAccountEntries, translatorReady } from "../../agent/providers/provider-module.js";
 import { type CliProxyClient, connectedTranslatorProviders } from "../../agent/providers/translator.js";
 import type { Services } from "../../composition.js";
-import { turnRole } from "../../roles/roles.js";
 import { engineReady } from "../../engines/engine-resolve.js";
-import { turnSecretAccess } from "../../agent/run/harness/harness-servers.js";
-import { daemonServersFor, type DaemonServersDeps } from "../daemon-tools/daemon-servers.js";
+import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { createCodexAgent } from "./codex-agent.js";
 import { stallGuarded } from "../decorators/stall-guard.js";
 import { type CodexCatalog, createCodexCatalog } from "./codex-catalog.js";
@@ -85,12 +76,8 @@ export const createCodexSlice = (input: {
     };
 };
 
-// What a Codex turn is planned from: the translator's accounts, the catalog, the stores behind another provider's route,
-// and the turn's MCP mounts.
-export type CodexPlanDeps = TurnToolsDeps &
-    DaemonServersDeps &
-    RouteDeps &
-    Pick<Services, "cliProxy" | "codexAgent" | "codexModels" | "config" | "privacyShield" | "workspace" | "sandboxSettings">;
+// What a Codex turn is planned from: the translator's accounts, the catalog, and the stores behind another provider's route.
+export type CodexPlanDeps = DoorToolsDeps & RouteDeps & Pick<Services, "cliProxy" | "codexAgent" | "codexModels" | "config" | "privacyShield">;
 
 // Which credential a Codex turn runs on, the model it names, and whose account the turn is stamped with: the
 // subscription through the translator (behind the privacy shield's gateway where one stands), the container's
@@ -103,7 +90,7 @@ type CodexRoute =
           readonly model?: string;
           readonly attribution?: string;
       }
-    | Extract<TurnArmPlan, { ok: false }>;
+    | TurnRefusal;
 
 const codexRoute = async (services: CodexPlanDeps, input: AgentTurn): Promise<CodexRoute> => {
     // The subscription via the translator is the credential; the container OPENAI_API_KEY is the only fallback.
@@ -185,84 +172,39 @@ const withCodexAllowance = (services: CodexPlanDeps, credential: CodexCredential
         ? credential
         : { ...credential, allowance: { vendor: PROVIDER_VENDOR.codex, capacity: () => fleetCapacityOf(services, "codex", { id: model }) } };
 
-// Native Codex turns ride app-server behind the translator, with the turn's remote MCP servers (browsers, machines,
-// extension cards, mcp cards) and the daemon's own (ui, accounts, secrets, subagents, watch, deps, diagnostics, code, and
-// the `gate` its per-thread hooks call) as http servers in its per-thread config. Mid-turn steering rides a real queue
-// (`turn/steer`), like Pi's.
-export const planCodexTurn = async (
-    services: CodexPlanDeps,
-    input: AgentTurn,
-    context: TurnContext,
-    granted: readonly Capability[],
-): Promise<TurnArmPlan> => {
+// Native Codex turns ride app-server behind the translator, with the turn's MCP servers as http servers in its per-thread
+// config, the `gate` its per-thread PreToolUse, PostToolUse and Stop hooks call among them (codex-hooks.ts). Plan emulation
+// restarts app-server between review and execution; a fresh process rereads the same manifest. Mid-turn steering rides a
+// real queue (`turn/steer`), like Pi's. A sealed request (a helper's one prompt, or a picture asked of the sandbox's
+// `images` tool) runs with every tool of the loop's own off but the picture one where it asked for a picture
+// (turn/codex-sealed.ts `sealedConfig`).
+export const planCodexTurn = doorServed<CodexPlanDeps, CodexCredential, AgentTurn>(async (services, input, context) => {
     // ChatGPT is Codex's own provider; any other rides its route on the Responses wire.
     const provider = input.agent ?? "codex";
     const route = provider === "codex" ? await codexRoute(services, input) : await hostedCodexRoute(services, input, provider);
     if (!route.ok) {
         return route;
     }
-    // A sealed request (a helper's one prompt, or a picture asked of the sandbox's `images` tool) reads nothing past its
-    // prompt and the images it is handed, so nothing is mounted for it; the loop runs it with every tool of its own off
-    // but the picture one where it asked for a picture (turn/codex-sealed.ts `sealedConfig`).
-    if (context.base.policy.sealed === true) {
-        const model = route.model ?? (input.model !== undefined && input.model !== "" ? input.model : (await services.codexModels.models()).default);
-        const request: AgentRequest<CodexCredential> = {
-            ...context.base,
-            spec: { ...context.base.spec, model },
-            credential: withCodexAllowance(services, route.credential, model),
-        };
-        return armPlan(services.codexAgent, withAttachments(request, context.attachmentPaths), route.attribution);
-    }
     // A hosted route named its model already; for ChatGPT an empty model resolves the catalog default (discovery, never
     // empty), and an explicit one rides through as-is.
-    const role = context.role ?? turnRole({ roles: [], actsAs: undefined, unattended: false });
-    const [model, mounted, settings] = await Promise.all([
-        route.model !== undefined
-            ? Promise.resolve(route.model)
-            : input.model !== undefined && input.model !== ""
-              ? Promise.resolve(input.model)
-              : services.codexModels.models().then((catalog) => catalog.default),
-        // Plan emulation restarts app-server between review and execution; a fresh process rereads the same manifest.
-        turnToolsOf(services, granted, {
-            conversationId: input.conversationId,
-            anonymousBrowser: role.powers.browser,
-            shell: role.powers.shell,
-            extensions: role.powers.extensions,
-        }),
-        context.settings === undefined ? services.sandboxSettings.get() : Promise.resolve(context.settings),
-    ]);
-    // One secret seam for the turn: the door's typist and code backend resolve through it, and so do the loop's hooks
-    // when a shell command names a `{{secret:…}}` reference (codex-hooks.ts).
-    const secrets = context.base.tools.secrets ?? turnSecretAccess(services, input, context.base.signal);
-    const withSecrets: TurnContext = { ...context, base: { ...context.base, tools: { ...context.base.tools, secrets } } };
-    // `gate` on: the thread's own PreToolUse, PostToolUse and Stop hooks call it (codex-hooks.ts).
-    const daemon = daemonServersFor(services, { input, context: withSecrets, role, granted, settings, mounted, gate: true });
-    const remote = [...mounted.tools, ...daemon.tools];
-    const request: AgentRequest<CodexCredential> = {
-        ...context.base,
-        spec: { ...context.base.spec, model, ...opt("steering", context.steering) },
-        tools: {
-            ...context.base.tools,
-            secrets,
-            ...(remote.length > 0 ? { remote } : {}),
-            diagnostics: daemon.diagnostics,
-            ...browserFields(services.workspace.root, mounted),
-        },
-        // The `file.edited` checks are asked after each patch (codex-hooks.ts), the turn checks at the gate's stop.
-        hooks: { ...context.base.hooks, ...daemon.hooks },
-        credential: withCodexAllowance(services, route.credential, model),
+    const model = route.model ?? (input.model !== undefined && input.model !== "" ? input.model : (await services.codexModels.models()).default);
+    return {
+        ok: true,
+        loop: services.codexAgent,
+        request: { ...context.base, spec: { ...context.base.spec, model }, credential: withCodexAllowance(services, route.credential, model) },
+        // Attribution key: the shared subscription serving every ChatGPT turn, a hosted route's account where it picked one,
+        // else undefined (the api-key fallback, the translator's pool for another provider).
+        account: route.attribution,
+        mounts: { gate: true },
     };
-    // Attribution key: the shared subscription serving every ChatGPT turn, a hosted route's account where it picked one,
-    // else undefined (the api-key fallback, the translator's pool for another provider).
-    return armPlan(releasingMounts(services.codexAgent, mounted), withAttachments(request, context.attachmentPaths), route.attribution);
-};
+});
 
 // What the Codex adapter reads: its arm's deps, the readiness answer's, and the thread store a resume asks.
 export type CodexAdapterDeps = CodexPlanDeps & Pick<Services, "authRoot" | "codexThreadExists">;
 
 const CODEX_ADAPTER: AgentAdapter<"codex", CodexAdapterDeps> = {
     runtime: "codex",
-    preflight: (services, input, context, granted) => planCodexTurn(services, input, context, granted),
+    preflight: planCodexTurn,
     // Same question planCodexTurn answers, without building a turn: one resolver, so the tooltip and the refusal can't
     // disagree (codex-readiness.ts).
     health: async (services) => {
@@ -291,7 +233,7 @@ const CODEX_ADAPTER: AgentAdapter<"codex", CodexAdapterDeps> = {
         requireRootAgentExecution(execution, "Codex's shared session probe");
         return services.codexThreadExists(sessionId);
     },
-    // Serves helpers too, and the pictures the `images` tool asks for: planCodexTurn and the Codex loop read `policy.sealed`.
+    // Serves helpers too, and the pictures the `images` tool asks for: the Codex loop reads `policy.sealed`.
     sealed: true,
 };
 

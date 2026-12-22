@@ -1,8 +1,8 @@
-import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import type { Problem, ProblemPress } from "@intentic/extension-api";
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { unstubbed } from "@intentic/testing";
-import { fleetReasons, startCiFix } from "./ci-fix.js";
-import type { AgentRun, PipelinesDaemon } from "./daemon.js";
+import { type FixJob, fleetReasons, startCiFix } from "./ci-fix.js";
+import type { PipelinesDaemon } from "./daemon.js";
 import type { Repair } from "./repair.js";
 
 // The refusal names what the fleet did and in which jobs, not the repository steps the jobs happened to be in when it did.
@@ -21,40 +21,39 @@ test("a fleet failure is told by the sign its logs carry, with the jobs that car
     expect(fleetReasons([{ job: "e2e", id: 6, annotations: [lost] }], ["FAIL src/api.test.ts"])).toEqual(["its runner lost its connection to the forge (e2e)"]);
 });
 
-// A fix attempt turned away at the daemon's door (its turn held, never run) is tried again with the failure as it stands
-// now, the whole prompt and not a replay of what was kept. (2026-11-26) Which model a fix opens on is the `pipeline-fix`
-// job's, decided by the daemon at POST /agent; a sandbox with no provider to run it says so there, in its own words.
-test("a retry of a turned-away CI fix sends current evidence, as the job's turn", async () => {
-    const said: AgentRun[] = [];
-    const turnedAway: AgentSummary = {
-        id: "fix-web-7",
-        status: "error",
-        failureCode: "sandbox-memory-low",
-        provider: "claude",
-        harness: "native",
-        attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
-        updatedAt: 0,
-    };
-    // Only what a fix attempt asks of the daemon is answered; anything else throws.
-    const daemon = unstubbed<PipelinesDaemon>("daemon", {
-        roster: async () => [turnedAway],
-        archivedIds: async () => [],
-        say: async (turn: AgentRun) => {
-            said.push(turn);
-            return { delivered: "started" as const, run: "run-retry" };
+// What a press hands the sandbox (`api.problems`): the failure as it stands now, in both the opening and the nudge, so an
+// attempt that carries on hears what failed since. Which job it runs as is the request's, `pipeline-fix` unless it is for
+// main's one fix agent.
+test("a press hands the sandbox the failure as it stands now, under the run's own conversation, with whoever pressed and their pick", async () => {
+    const asked: { readonly job: FixJob; readonly problem: Problem; readonly press: ProblemPress | undefined }[] = [];
+    const deskOf = (job: FixJob): Repair["desks"][FixJob] => ({
+        owedChanged: () => undefined,
+        start: async (problem, press) => {
+            asked.push({ job, problem, press });
+            return { kind: "started", conversationId: problem.id, attempt: 1 };
         },
     });
-    // The fix reads the daemon and nothing else of the repair when the run is handed in.
-    const repair = unstubbed<Repair>("repair", { daemon });
-    const outcome = await startCiFix(repair, {
-        project: { repo: "web", host: "github", project: "acme/web", branches: ["main"], named: true, concluded: [] },
+    const repair = unstubbed<Repair>("repair", {
+        daemon: unstubbed<PipelinesDaemon>("daemon", { roster: async () => [], archivedIds: async () => [] }),
+        desks: { "pipeline-fix": deskOf("pipeline-fix"), "pipeline-repair": deskOf("pipeline-repair") },
+    });
+    const press = { mode: "continue" as const, pick: { agent: "claude", model: "test-model" }, sendAt: 1_900_000_000_000, sendAtReopen: true };
+    const request = {
+        project: { repo: "web", host: "github" as const, project: "acme/web", branches: ["main"], named: true, concluded: [] },
         runId: 7,
         run: unstubbed<PipelineRun>("run", { branch: "main", url: "https://github.com/acme/web/actions/runs/7", title: "Retry" }),
-        turn: { agent: "claude", model: "test-model" },
         evidence: { failedJobs: ["new failure"], failedJobIds: [71], logs: "Error: new failure from the latest snapshot", infra: false, infraReasons: [] },
-    });
-    expect(outcome).toEqual({ kind: "started", conversationId: "fix-web-7", attempt: 1, continued: true });
-    expect(said).toHaveLength(1);
-    expect(said[0]).toMatchObject({ conversationId: "fix-web-7", isolated: true, job: "pipeline-fix", agent: "claude", model: "test-model" });
-    expect(said[0]?.prompt).toContain("Error: new failure from the latest snapshot");
+    };
+    expect(await startCiFix(repair, request, press)).toEqual({ kind: "started", conversationId: "fix-web-7", attempt: 1 });
+    expect(asked).toMatchObject([{ job: "pipeline-fix", problem: { id: "fix-web-7", title: "Fix CI: Retry" }, press }]);
+    const [{ problem } = { problem: undefined }] = asked;
+    expect(problem?.outside).toBeUndefined();
+    for (const words of [problem?.brief, problem?.nudge]) {
+        expect(words).toContain("Error: new failure from the latest snapshot");
+        expect(words).toContain("commit your fix and it goes through review");
+    }
+    expect(problem?.brief).toContain("failed on branch main (https://github.com/acme/web/actions/runs/7)");
+    expect(problem?.nudge).toStartWith(`The CI failure on "web" on branch main (https://github.com/acme/web/actions/runs/7) is still open, and this conversation is the attempt at it.`);
+    await startCiFix(repair, { ...request, job: "pipeline-repair" });
+    expect(asked[1]).toMatchObject({ job: "pipeline-repair", press: undefined });
 });

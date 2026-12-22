@@ -17,10 +17,9 @@ import { checkHostPowerFor } from "../hosts/power/host-power.js";
 import { watchSourceProblem } from "./watch/watch-kinds.js";
 import { opt } from "../opt.js";
 import { servedModelRoles } from "../agent/models/declared-roles.js";
-import { settingsDocument } from "../settings/settings-store.js";
-import { versionedSettingsWrite } from "../seams/config-commits/settings-versions.js";
 import { type RungMove, rungMove } from "./automation-rung.js";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
+import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { setupLadder } from "@intentic/sandbox-contract/models/model-setups";
 import { ladderPinsNow } from "../agent/models/role-model.js";
 import { automationRevision } from "./automations-store.js";
@@ -252,16 +251,14 @@ export const saveAutomation = async (services: Services, sent: Automation, by: s
     return revision;
 };
 
+// What a move changes in the settings: nothing where the job already stands there, or the move was refused.
+const settingsOf = (move: RungMove): Partial<SandboxSettings> => (move.kind === "placed" ? (move.write ?? {}) : {});
+
 // Writes where its job runs, worked out again against the settings as they stand at the write, so a page's edit made
-// meanwhile is not written over; committed as a settings page's own write is (settings-versions.ts).
+// meanwhile is not written over.
 const placeJob = async (services: Services, sent: Automation, stored: Automation | undefined): Promise<void> => {
-    await versionedSettingsWrite(services, [settingsDocument.path], `Settings: automation ${sent.id} placed on a rung`, async () => {
-        const [settings, known] = await Promise.all([services.sandboxSettings.get(), servedModelRoles(services)]);
-        const move = rungMove(settings, known, sent, stored);
-        if (move.kind === "placed" && move.write !== undefined) {
-            await services.sandboxSettings.set({ ...settings, ...move.write });
-        }
-    });
+    const known = await servedModelRoles(services);
+    await services.sandboxSettings.patch((settings) => settingsOf(rungMove(settings, known, sent, stored)));
 };
 
 // (2026-12-20) THE LISTS OF MODELS AUTOMATIONS CARRIED before they ran on rungs, moved onto rungs once as the daemon
@@ -273,23 +270,17 @@ const placeJob = async (services: Services, sent: Automation, stored: Automation
 export const moveOwnListsOntoRungs = async (services: Services): Promise<void> => {
     const holding = (await services.automations.list()).filter((automation) => startsAgent(automation) && (automation.models?.length ?? 0) > 0);
     for (const { runs: _runs, watch: _watch, ...record } of holding) {
-        let stored: Automation | undefined;
-        await versionedSettingsWrite(services, [settingsDocument.path], `Settings: automation ${record.id} moved onto a rung of the model ladder`, async () => {
-            const [settings, known] = await Promise.all([services.sandboxSettings.get(), servedModelRoles(services)]);
-            const move = rungMove(settings, known, record, record);
-            if (move.kind !== "placed" || move.setup === undefined) {
-                services.logger.warn({ automation: record.id }, "automation keeps its own models: the model ladder has no room for them");
-                return;
-            }
-            if (move.write !== undefined) {
-                await services.sandboxSettings.set({ ...settings, ...move.write });
-            }
-            stored = move.automation;
+        const known = await servedModelRoles(services);
+        let move: RungMove | undefined;
+        await services.sandboxSettings.patch((settings) => {
+            move = rungMove(settings, known, record, record);
+            return settingsOf(move);
         });
-        if (stored === undefined) {
+        if (move?.kind !== "placed" || move.setup === undefined) {
+            services.logger.warn({ automation: record.id }, "automation keeps its own models: the model ladder has no room for them");
             continue;
         }
-        await services.automations.upsertAt(stored, automationRevision(record)).catch((error: unknown) => {
+        await services.automations.upsertAt(move.automation, automationRevision(record)).catch((error: unknown) => {
             if (!(error instanceof StaleRevision)) {
                 throw error;
             }

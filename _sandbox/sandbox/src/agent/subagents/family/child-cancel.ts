@@ -4,11 +4,11 @@ import type { ConversationActors } from "../../../conversations/actor/conversati
 import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { stopChildDiskRoomWait } from "../../run/placement/child-disk-room.js";
 import { noSuchChild } from "../child-held.js";
-import { CHILDREN, closeUnstarted, PERSON_RUNS, refundReservedSeat, SEAT_LINE, settleChild } from "../child-records.js";
+import { CHILDREN, closeUnstarted, parentOf, PERSON_RUNS, refundReservedSeat, SEAT_LINE, settleChild } from "../child-records.js";
 import { CANCEL_NOTES, CANCELLED, cancelledWords, NOTHING_TO_CANCEL } from "../child-words.js";
 import type { ChildActionResult, ChildParent, ChildRecord } from "../children.js";
 import { FAN_OUT } from "../fan-out-governor.js";
-import { endPause } from "../paused-children.js";
+import { pausedOn } from "../paused-children.js";
 import { withdrawAfter } from "../starting/child-after.js";
 import { stopRoomWait } from "../starting/child-room.js";
 import { stopRunsOf } from "../workflows/live-runs.js";
@@ -56,51 +56,64 @@ export const endUnstarted = (services: Pick<ChildCancelDeps, "conversations">, i
     closeUnstarted(services.conversations, id);
 };
 
-// The cancel of one child this daemon supervises, whoever asked for it: an agent above it, or the end of its family.
-const cancelRecord = async (services: ChildCancelDeps, childId: string, kid: ChildRecord): Promise<ChildActionResult> => {
+// Whether a child's start, or its parent's last message to it, waits on a card only the owner can answer.
+const onOwnersCard = (kid: ChildRecord): boolean => kid.startHold?.kind === "start" || kid.messageHeld;
+
+// The cancel of a child whose start still waits on the sandbox, which then never starts; undefined for any other.
+const cancelWaiting = (services: ChildCancelDeps, childId: string, parent: string, kid: ChildRecord): ChildActionResult | undefined => {
     // Held by the governor, not by the owner: the parent may take it back, and it never starts. One already off its lane
     // is being started (holdOnLane), which sees the cancel; refused as "on the owner's card", it started anyway.
-    if (kid.held === "lane") {
+    const waits = kid.startHold?.kind;
+    if (waits === "lane") {
         const withdrawn = FAN_OUT.withdraw(childId);
-        if (!withdrawn && !kid.running) {
-            refundReservedSeat(services.conversations, kid.parent);
+        // One a restart brought back whose lane has not been asked again yet: its reservation is the record's own.
+        if (!withdrawn && kid.turn === undefined) {
+            refundReservedSeat(services.conversations, parent);
         }
-        if (withdrawn || !kid.running) {
+        if (withdrawn || kid.turn === undefined) {
             endUnstarted(services, childId);
+        } else {
+            kid.turn.cancelled = true;
         }
-        kid.cancelled = true;
         return { ok: true, note: CANCEL_NOTES.waiting };
     }
     // Waiting for a seat among its parent's children, or for its siblings: taken off the line, it never starts.
-    if (kid.held === "seat" || kid.held === "after") {
-        SEAT_LINE.withdraw(kid.parent, childId);
+    if (waits === "seat" || waits === "after") {
+        SEAT_LINE.withdraw(parent, childId);
         withdrawAfter(childId);
         endUnstarted(services, childId);
-        kid.cancelled = true;
         return { ok: true, note: CANCEL_NOTES.waiting };
     }
-    if (kid.held !== undefined) {
+    return undefined;
+};
+
+// The cancel of one child this daemon supervises, whoever asked for it: an agent above it, or the end of its family.
+const cancelRecord = async (services: ChildCancelDeps, childId: string, parent: string, kid: ChildRecord): Promise<ChildActionResult> => {
+    const waiting = cancelWaiting(services, childId, parent, kid);
+    if (waiting !== undefined) {
+        return waiting;
+    }
+    if (onOwnersCard(kid)) {
         return { ok: false, message: "It waits on the owner's card, which is theirs to answer: it does not go unless they allow it." };
     }
-    if (kid.paused !== undefined) {
-        const { failure } = kid.paused;
-        endPause(kid);
+    const wall = pausedOn(services.conversations, childId);
+    if (kid.turn === undefined && wall !== undefined) {
         const held = services.conversations.state(childId)?.resume.held;
         if (held !== undefined && !held.fired) {
             services.conversations.send(childId, { kind: "resume-dropped", cancelled: true });
         }
-        settleChild(services.conversations, childId, { status: "killed", report: kid.report ?? "", error: `${failure} ${CANCELLED}` });
-        // Its file is the only place the pause lives, and no turn follows to write over it: a boot would put it back.
+        settleChild(services.conversations, childId, { status: "killed", report: kid.report ?? "", error: `${wall} ${CANCELLED}` });
+        // Its file still says paused, and no turn follows to write over it: a boot would put it back.
         kid.persist?.();
         return { ok: true, note: CANCEL_NOTES.paused };
     }
-    if (!kid.running) {
+    if (kid.turn === undefined) {
         return { ok: false, message: NOTHING_TO_CANCEL };
     }
-    kid.cancelled = true;
+    kid.turn.cancelled = true;
     const run = liveRunOf(services.conversations, childId);
     // Still waiting for memory, or for a turn somebody else started on it: its start sees the cancel and does not happen.
-    if (run === undefined || kid.queued || kid.behind) {
+    if (run === undefined || kid.turn.waits !== undefined) {
         stopRoomWait(childId);
         stopChildDiskRoomWait(childId);
         return { ok: true, note: CANCEL_NOTES.waiting };
@@ -122,7 +135,10 @@ const spawnLinks = (deps: Pick<FamilyDeps, "agents" | "conversations">): FamilyL
     const links: FamilyLink[] = deps.conversations
         .holdings(CHILDREN)
         .entries()
-        .map(([child, kid]) => ({ child, parent: kid.parent }));
+        .flatMap(([child]) => {
+            const parent = parentOf(deps.conversations, child);
+            return parent === undefined ? [] : [{ child, parent }];
+        });
     for (const id of deps.agents.ids()) {
         const parent = parentOfActor(deps.agents.entry(id)?.identity.startedBy);
         if (parent !== undefined) {
@@ -155,7 +171,7 @@ export const familyOf = (deps: Pick<FamilyDeps, "agents" | "conversations">, hea
 
 // The conversation that spawned this one, by this daemon's record, else the registry's.
 const parentLinkOf = (deps: Pick<FamilyDeps, "agents" | "conversations">, id: string): string | undefined =>
-    deps.conversations.holdings(CHILDREN).get(id)?.parent ?? parentOfActor(deps.agents.entry(id)?.identity.startedBy);
+    parentOf(deps.conversations, id) ?? parentOfActor(deps.agents.entry(id)?.identity.startedBy);
 
 /** Whether `id` sits anywhere below `ancestor` in the spawn tree; walked up with the path it came by, so a loop ends it. */
 export const descendsFrom = (deps: Pick<FamilyDeps, "agents" | "conversations">, id: string, ancestor: string): boolean => {
@@ -174,7 +190,7 @@ const standingOf = (deps: ChildCancelDeps, family: Family, child: string): Child
     const kid = family.records.get(child) ?? deps.conversations.holdings(CHILDREN).get(child);
     if (kid !== undefined) {
         // Only a card is the owner's to answer; a start held on its lane or waiting for a seat is the sandbox's to withdraw.
-        return { tracked: true, heldForOwner: kid.held === "start" || kid.held === "message", paused: kid.paused !== undefined, running: kid.running };
+        return { tracked: true, heldForOwner: onOwnersCard(kid), paused: pausedOn(deps.conversations, child) !== undefined, running: kid.turn !== undefined };
     }
     const run = liveRunOf(deps.conversations, child);
     const held = deps.conversations.state(child)?.resume.held;
@@ -189,11 +205,11 @@ const standingOf = (deps: ChildCancelDeps, family: Family, child: string): Child
 type StopMove = Extract<CancelMove, { readonly kind: "cancel" | "halt" }>;
 
 // Stops one member as its move says: the cancel tool's own path, or its live turn and its booking directly.
-const stopMember = async (deps: ChildCancelDeps, family: Family, child: string, move: StopMove): Promise<void> => {
+const stopMember = async (deps: ChildCancelDeps, family: Family, { child, parent }: FamilyLink, move: StopMove): Promise<void> => {
     if (move.kind === "cancel") {
         const kid = family.records.get(child) ?? deps.conversations.holdings(CHILDREN).get(child);
         if (kid !== undefined) {
-            await cancelRecord(deps, child, kid);
+            await cancelRecord(deps, child, parent, kid);
         }
         return;
     }
@@ -246,7 +262,7 @@ export const cancelFamily = async (deps: FamilyDeps, family: Family, why: Family
         cancels.map(async (cancel) => {
             try {
                 if (cancel.move.kind !== "quiet") {
-                    await stopMember(deps, family, cancel.child, cancel.move);
+                    await stopMember(deps, family, cancel, cancel.move);
                 }
                 return [cancel];
             } catch (error) {
@@ -323,11 +339,12 @@ export const cancelChild = async (services: FamilyDeps, parent: ChildParent, chi
 const cancelSubtree = async (services: FamilyDeps, childId: string, by: HaltedBy): Promise<ChildActionResult> => {
     const below = familyOf(services, [childId]);
     const kid = services.conversations.holdings(CHILDREN).get(childId);
-    const onCard = kid?.held === "start" || kid?.held === "message";
+    const parent = parentOf(services.conversations, childId);
+    const onCard = kid !== undefined && onOwnersCard(kid);
     if (!onCard) {
         haltConversation(services.conversations, childId, by);
     }
-    const own = kid === undefined ? await cancelUntracked(services, childId) : await cancelRecord(services, childId, kid);
+    const own = kid === undefined || parent === undefined ? await cancelUntracked(services, childId) : await cancelRecord(services, childId, parent, kid);
     const stopped = await cancelFamily(services, below, by === "agent" ? "cancelled" : "stopped");
     const quieted = onCard ? undefined : await quietHalted(services, childId, by);
     const answer = cancelAnswer(own, stopped.length, quieted);
@@ -340,11 +357,12 @@ const cancelSubtree = async (services: FamilyDeps, childId: string, by: HaltedBy
 // A conversation below the caller this daemon keeps no record of (one a restart lost track of): the sandbox's own turn on
 // it stopped and its booked re-run dropped, as a family's end does for such a member.
 const cancelUntracked = async (services: FamilyDeps, childId: string): Promise<ChildActionResult> => {
-    const move = cancelMoveFor(standingOf(services, { heads: [], members: [], records: new Map() }, childId));
+    const nobody: Family = { heads: [], members: [], records: new Map() };
+    const move = cancelMoveFor(standingOf(services, nobody, childId));
     if (move.kind !== "halt") {
         return { ok: false, message: NOTHING_TO_CANCEL };
     }
-    await stopMember(services, { heads: [], members: [], records: new Map() }, childId, move);
+    await stopMember(services, nobody, { child: childId, parent: "" }, move);
     return { ok: true, note: CANCEL_NOTES.running };
 };
 

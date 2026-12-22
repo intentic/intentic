@@ -10,14 +10,18 @@ import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 // the daemon's push of `.intentic/records/needs.json` (the `needs` key). One read serves every card, the conversation's
 // strip, the board and the inbox, so answering a need in any of them moves it in all.
 
-export const needsKey = rpcKey(`needs.list`, {});
+// Asked with the calls a gate asks about, which are drawn as cards of their own in their chats (policy/guardrails/gate-card.ts).
+const QUERY = { asks: true } as const;
+export const needsKey = rpcKey(`needs.list`, QUERY);
 
-const fetchNeeds = async (): Promise<readonly Need[]> => (await sandboxRpc.needs.list({})).needs;
+const fetchNeeds = async (): Promise<readonly Need[]> => (await sandboxRpc.needs.list(QUERY)).needs;
+
+const drawnAsCard = (need: Need): boolean => need.subject.kind === `asked`;
 
 export function useNeeds() {
     const queryClient = useQueryClient();
     const { query, error } = useSandboxQuery({ queryKey: needsKey, queryFn: fetchNeeds });
-    const needs = computed<readonly Need[]>(() => query.data.value ?? []);
+    const needs = computed<readonly Need[]>(() => (query.data.value ?? []).filter((need) => !drawnAsCard(need)));
     // Every answer moves the one list; the card that answered it reads the new state from there.
     const settled = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcPrefix(`needs.list`) });
 
@@ -53,6 +57,8 @@ export function useNeeds() {
 
     return {
         needs,
+        /** What a gate asked on a card of its own, answered there; how each stands, for the card nobody streams any more. */
+        asks: computed(() => (query.data.value ?? []).filter(drawnAsCard)),
         error,
         release,
         isLoading: query.isLoading,

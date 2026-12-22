@@ -2,6 +2,7 @@ import type { OpenCodeClient, OpenCodeEvent, PermissionRule } from "@opencode/cl
 import { type PolicyTurn, roleRefusal } from "../daemon-tools/policy-gate.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { displayNameOf } from "@intentic/agent-context/tool-calls";
+import type { Approval } from "../../agent/person/person.js";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import { opt } from "../../opt.js";
 import { allowlistRefusal, toolAllowed } from "../../agent/tools/tool-allowlist.js";
@@ -12,9 +13,6 @@ import { answerVendorAsk, askCwdOf, askProgramOf, VendorToolInputSchema } from "
 // turn in `default` mode asks about edits and fetches as well (DEFAULT_MODE_ASKS); an ask lands on the server's one
 // event stream, and this answers it.
 
-// What a person said to one ask a `default`-mode turn put on a card: go ahead, or no with the words the model hears.
-export type ApprovalVerdict = { readonly allow: true } | { readonly allow: false; readonly reason: string };
-
 // What answers one session's permission asks: the turn's rulebook gate, where the cards it raises go (the turn's own
 // stream, in order with its events), and the turn watchdog's hold, taken while an ask waits on the daemon's answer so a
 // card open on a person is not read as a stalled turn.
@@ -24,7 +22,7 @@ export interface SessionJudge {
     readonly hold: () => () => void;
     // A turn in `default` mode: the per-tool card an ask the rulebook let through goes to, answered by a person. Absent,
     // the rulebook's yes is the answer.
-    readonly approve?: (ask: PermissionAsk) => Promise<ApprovalVerdict>;
+    readonly approve?: (ask: PermissionAsk) => Promise<Approval>;
     // The turn's tool list. Its session's rules already offer only the listed tools (allowlist/opencode-allowlist.ts); what they
     // cannot read is a shell entry narrowed to a command, so every command is asked about and checked here.
     readonly allowedTools?: readonly string[];
@@ -138,20 +136,8 @@ export const answerPermission = async (client: OpenCodeClient, judge: SessionJud
         await client.permission.reply({ sessionID: ask.sessionID, requestID: ask.id, decision: "reject", message: listed });
         return;
     }
-    // Whether the rulebook already put this call in front of a person: their yes there is the yes, not asked twice.
-    let personAsked = false;
-    const watched =
-        judge === undefined
-            ? undefined
-            : {
-                  ...judge,
-                  push: (event: AgentEvent): void => {
-                      personAsked ||= event.kind === "permission";
-                      judge.push(event);
-                  },
-              };
-    const ruled = await answerVendorAsk(watched, { tool: displayNameOf(ask.kind), program, cwd: ask.cwd, canRefuse: true });
-    const answer = ruled.allow && !personAsked && judge?.approve !== undefined ? await judge.approve(ask) : ruled;
+    const ruled = await answerVendorAsk(judge, { tool: displayNameOf(ask.kind), program, cwd: ask.cwd, canRefuse: true });
+    const answer = ruled.allow && !ruled.asked && judge?.approve !== undefined ? await judge.approve(ask) : ruled;
     const reply: PermissionReply = answer.allow ? { decision: "once" } : { decision: "reject", message: answer.reason };
     await client.permission.reply({ sessionID: ask.sessionID, requestID: ask.id, ...reply });
 };

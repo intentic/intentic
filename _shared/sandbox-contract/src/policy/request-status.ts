@@ -7,6 +7,7 @@ import {
     type TranscriptRequests,
     type TranscriptRow,
 } from "../events/transcript.js";
+import { isNeedId } from "../schemas/needs.js";
 import type { AgentReply } from "../schemas/providers/plan-limits.js";
 import { startedChildCard } from "../events/child-run.js";
 
@@ -112,7 +113,8 @@ export const settledRequests = (cards: TranscriptRequests, reply: AgentReply | u
     return out;
 };
 
-// Freezes every still-pending card as cancelled: the turn ended (stopped, died, failed) before anyone decided. Returns
+// Freezes every still-pending card as cancelled: the turn ended (stopped, died, failed) before anyone decided. A gate's
+// card is its need's (policy/guardrails/gate-card.ts), which no turn's end answers, so it stays up until the need is settled. Returns
 // the same object when nothing was pending, so a caller can tell a changed row from an unchanged one.
 export const cancelledRequests = (cards: TranscriptRequests): TranscriptRequests => {
     const out: Cards = {};
@@ -122,7 +124,7 @@ export const cancelledRequests = (cards: TranscriptRequests): TranscriptRequests
         if (card === undefined) {
             continue;
         }
-        if (card.status === "pending") {
+        if (card.status === "pending" && !isNeedId(card.requestId)) {
             changed = true;
             (out as Record<RequestField, unknown>)[field] = { ...card, status: "cancelled" };
         } else {

@@ -6,7 +6,7 @@ import { ActionRefused, type Service } from "./service.js";
 /* THE VIEW'S DOORS, under /x/<id>: the snapshot and an item read whole are reads anyone who reaches the view may make; a
    press that writes on the forge (comment, close, reopen, merge) is held to a maintainer of this sandbox, since it lands
    in a project other people read, under the owner's own account; Fix or Review with agent starts the turn as whoever
-   pressed, and the daemon holds that to their own access (POST /agent's collaborator floor), as Product health's and the
+   pressed, and the sandbox holds that to their own access (POST /agent's collaborator floor), as Product health's and the
    Pipelines board's Fix do. Nothing else writes: not this backend on a round, not an agent. */
 
 // Everything a door answers.
@@ -71,8 +71,11 @@ export const routesOf = (service: Service, callerOf: (request: Request) => Exten
         if (!input.success) {
             return json({ error: `an agent's start names an optional pick, mode and booking` }, 400);
         }
-        const outcome = await service.fix(item, input.data, caller);
-        return outcome.kind === `busy` ? json({ error: outcome.reason, conversationId: outcome.conversationId }, 409) : json({ conversationId: outcome.conversationId });
+        const attempt = await service.fix(item, input.data, caller);
+        if (attempt.kind === `refused`) {
+            throw new Error(attempt.reason);
+        }
+        return attempt.kind === `busy` ? json({ error: attempt.reason, conversationId: attempt.conversationId }, 409) : json({ conversationId: attempt.conversationId });
     };
 
     const detail = async (id: string): Promise<Response> => {

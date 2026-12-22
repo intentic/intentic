@@ -12,7 +12,7 @@ The native mobile client's Rust core: everything the app does that is not drawin
   `int[]` of `[start, end, kind, arg]` span quads in UTF-16 offsets, the units a Kotlin `String` counts in.
 - 2026-10-20: hand-written JNI, not UniFFI. On a Galaxy S10 UniFFI's calling convention cost a 200-byte string call
   131µs against JNI's 1.1µs, mostly its per-call structs rather than JNA itself, which adds only 6 to 7ms to a cold
-  start (`../android-native/bridge-bench`). A row read per bind cannot pay that; a JSON request per tap could, but one
+  start (measured by the spike below). A row read per bind cannot pay that; a JSON request per tap could, but one
   mechanism is less to keep than two.
 - **Typed views of the wire, not generated ones.** `src/wire/` declares only the fields the app reads. Its tests check
   those types against the contract's JSON Schema in `_shared/sandbox-contract/contract.lock.json`. The contract's
@@ -59,10 +59,11 @@ The native mobile client's Rust core: everything the app does that is not drawin
   holds both rules against a fake platform.
 - **The board's cards say the web's verdicts.** `src/client/board.rs` ports what the web's phone card decides from an
   agent: its standing (`attentionReason`, then Scheduled, then New or Updated), its failure's kind, a broken land in
-  git's words, its progress ring, the child agents folded into a parent's tray, and what its long press may offer. The
-  board's and the conversation's presses act on agents by id (`src/client/act.rs`: archive, restore, rename, land,
-  react, auto-approve, stop the family, stop watching, search, the archive), on the daemon routes `src/wire/act.rs`
-  declares, and patch the kept board with what the daemon answered.
+  git's words, its progress ring, and what its long press may offer. Which lane a card stands in and whose tray it rides
+  in is the daemon's word (`AgentSummary.board`), put together in [lanes.rs](src/wire/lanes.rs). The board's and the
+  conversation's presses act on agents by id (`src/client/act.rs`: archive, restore, rename, land, react, auto-approve,
+  stop the family, stop watching, search, the archive), on the daemon routes `src/wire/act.rs` declares, and patch the
+  kept board with what the daemon answered.
 - **A conversation is rows, not frames.** `src/conversation/` keeps an open conversation's rows: the newest page of
   its record, then its live run over `/agent/attach`, whose patches count rows from the run's first one. Each row is
   rendered once per change and read by the list through `Core.rowCount` and `Core.row`, as `Event::Rows` says what
@@ -167,11 +168,22 @@ The native mobile client's Rust core: everything the app does that is not drawin
 - **The store is SQLite,** in the app's data directory (`src/store/`). Migrations are append-only, numbered by SQLite's
   `user_version`.
 - **Highlighting runs on Oniguruma.** It compiles a grammar's regexes about 15 times faster than the pure-Rust engine,
-  which a Galaxy S10's cold start waited about 110ms for (`../android-native/README.md`, Results). A token is marked
+  which a Galaxy S10's cold start waited about 110ms for. A token is marked
   with its role (keyword, string, function, number or comment: `SPAN_SYNTAX`), not a colour, through a theme whose
   "colours" are those roles; the app colours each role per look, and gives code its grounds.
-- **Measured before it was written.** `../android-native` is the spike that chose this stack. Its own core there is
-  frozen as the decision record; this crate is the one that grows.
+- **Measured before it was written.** A spike (2026-10-19, `_editor/android-native`, out of the tree since 2026-12-21
+  and whole in git) drew a 2,000-row conversation five ways on a Galaxy S10, medians over five starts and three runs:
+
+  | | web editor | Kotlin views over a Rust core (chosen) | Rust draws | Flutter | plain Kotlin |
+  | --- | --- | --- | --- | --- | --- |
+  | Cold start, rows on screen ms | 2,302 | 112 | 202 | 215 | 183 |
+  | Fling: fps, late frames | 29.1, 22.4% | 59.5, 0.4% | 59.7, 0% | 59.6, 0.2% | 59.5, 0.4% |
+  | Fling: CPU ms over 7.1 s | 9,168 | 2,016 | 1,986 | 4,371 | 4,695 |
+  | Stream: CPU ms over 11.5 s | 22,178 | 6,021 | 4,176 | 7,693 | 8,550 |
+
+  Drawing everything from Rust spends the least while streaming, and would still need text selection, IME and
+  accessibility built from scratch. The `jni` crate's `get_string` adds 0.85 µs a call, so a hot function uses
+  `get_string_unchecked`.
 
 ## Key files
 

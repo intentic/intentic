@@ -12,7 +12,6 @@ import { useServingSlug } from "../../../models/sandbox/environment/servingSlug"
 import { manageDeviceSandbox } from "../../../models/sandbox/devices/useDevices";
 import { rowThroughDoor, sandboxDoor } from "../live/sandboxDoors";
 import { useDeviceRelays } from "../live/useDeviceRelays";
-import { expectRestart } from "../../../models/sandbox/live/sandboxRestart";
 import { useOperation } from "../../../workbench/operations/operations";
 import HostedRollbackDialog from "../overview/version/HostedRollbackDialog.vue";
 import DiagnosisChain from "../diagnosis/DiagnosisChain.vue";
@@ -84,9 +83,8 @@ const confirmingRollback = ref(false);
 const pressOnMachine = async (op: MachineOp): Promise<void> => {
     confirmingRollback.value = false;
     const through = door.value;
-    const sandbox = active.value?.id;
     const name = slug.value;
-    if (through === undefined || sandbox === undefined || name === undefined || onMachine.busy.value) {
+    if (through === undefined || active.value === undefined || name === undefined || onMachine.busy.value) {
         return;
     }
     pressing.value = op;
@@ -95,16 +93,9 @@ const pressOnMachine = async (op: MachineOp): Promise<void> => {
     await onMachine.run({
         what,
         failed: t(`sandbox.sandboxRecovery.couldntOn`, { machine: label }),
-        task: async (report) => {
-            // What the coming silence and return are, for every surface; its end is this sandbox answering again.
-            const settled = expectRestart({ sandbox, id: `recovery`, what, quiet: { title: what, detail: t(`sandbox.sandboxRecovery.picksUpByItself`) }, untilAnswered: true });
-            try {
-                return await manageDeviceSandbox(through.hostId, name, op, { at: through.relay, onLine: report.line });
-            } catch (error) {
-                settled();
-                throw error;
-            }
-        },
+        // What the coming silence and return are, for every surface; its end is this sandbox answering again.
+        endsInRestart: { quiet: { title: what, detail: t(`sandbox.sandboxRecovery.picksUpByItself`) }, untilAnswered: true },
+        task: (report) => manageDeviceSandbox(through.hostId, name, op, { at: through.relay, onLine: report.line }),
     });
 };
 
@@ -130,8 +121,8 @@ const rollingBack = ref(false);
 // one opened while the platform is still answering holds the button rather than asking twice.
 const restart = useOperation(`gates/recovery/restart`);
 const restartFailed = computed(() => restart.failure.value !== undefined);
-// A restart the reader asked for is what the next silence is: armed before the ask, since the platform can take the
-// machine down before the promise settles.
+// A restart the reader asked for is what the next silence is (`endsInRestart`): from the ask, since the platform can take
+// the machine down before the promise settles.
 const restartHosted = async (): Promise<void> => {
     const sandbox = active.value?.id;
     if (sandbox === undefined || restart.busy.value) {
@@ -142,20 +133,9 @@ const restartHosted = async (): Promise<void> => {
         failed: t(`sandbox.diagnosis.restartFailed`),
         // Its end is the sandbox answering again, which says so by itself.
         quiet: true,
+        endsInRestart: { quiet: { title: t(`sandbox.diagnosis.restartQuietTitle`), detail: t(`sandbox.diagnosis.restartQuietDetail`) }, untilAnswered: true },
         task: async () => {
-            const settled = expectRestart({
-                sandbox,
-                id: `recovery`,
-                what: t(`sandbox.diagnosis.restartingWhat`),
-                quiet: { title: t(`sandbox.diagnosis.restartQuietTitle`), detail: t(`sandbox.diagnosis.restartQuietDetail`) },
-                untilAnswered: true,
-            });
-            try {
-                await apiClient.sandbox.hostedRestart({ sandboxId: sandbox });
-            } catch (error) {
-                settled();
-                throw error;
-            }
+            await apiClient.sandbox.hostedRestart({ sandboxId: sandbox });
         },
     });
 };

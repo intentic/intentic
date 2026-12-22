@@ -3,7 +3,8 @@ import type { NoticeModel } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { type ComputedRef, type Ref, shallowRef } from "vue";
-import { type SandboxScope, useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { rpcKey } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 import { acquireStreamSlot } from "../../../lib/streamBudget";
 import type { PlacedSandbox } from "../../../models/sandbox/devices/placement/devicePlacement";
@@ -103,7 +104,6 @@ const handoverPlanOf = (plan: SandboxEvacuatePlan, slug: string): HandoverPlan =
 };
 
 const runEvacuation = async (
-    scope: SandboxScope,
     ask: EvacuationAsk,
     plan: SandboxEvacuatePlan,
     report: OperationReport<EvacuationProgress>,
@@ -122,12 +122,12 @@ const runEvacuation = async (
         const card = ask.sandboxes.find((sandbox) => sandbox.slug === slug);
         const move: MoveAsk = { slug, name: card?.name ?? label, running: card?.running ?? false, from: ask.from, to: ask.to };
         startMoveRun(moves, move, (legReport: OperationReport<MoveRunProgress>) =>
-            followMove(scope, move, handoverPlanOf(plan, slug), () => Promise.resolve(queue), legReport, () => moves.dismiss(slug)),
+            followMove(move, handoverPlanOf(plan, slug), () => Promise.resolve(queue), legReport),
         );
         return queue;
     };
     try {
-        const frames = await scope.rpc.sandboxMoves.evacuate({ ...askOf(ask), slugs: goingSlugs(plan) });
+        const frames = await sandboxRpc.sandboxMoves.evacuate({ ...askOf(ask), slugs: goingSlugs(plan) });
         for await (const line of frames) {
             report.progress((previous) => foldEvacuationLine(previous ?? evacuationStarted(ask.from.key, plan), line));
             if (line.kind === `sandbox`) {
@@ -153,7 +153,7 @@ const runEvacuation = async (
         slot?.();
     }
     if (summary !== undefined) {
-        await queryClient.invalidateQueries({ queryKey: scope.key(`system.devices`) });
+        await queryClient.invalidateQueries({ queryKey: rpcKey(`system.devices`) });
         return summary;
     }
     if (handover) {
@@ -178,7 +178,6 @@ export interface Evacuation {
 }
 
 export function useEvacuation(): Evacuation {
-    const scope = useSandboxScope();
     const runs = useOperations<EvacuationOutcome, NoticeModel, EvacuationProgress>(EVACUATIONS_SCOPE);
     const moves = useMoveRuns();
     const staged = shallowRef<EvacuationAsk | undefined>(undefined);
@@ -188,7 +187,7 @@ export function useEvacuation(): Evacuation {
 
     const readPlan = async (ask: EvacuationAsk, mine: number): Promise<void> => {
         try {
-            const answer = await scope.rpc.sandboxMoves.evacuatePlan(askOf(ask));
+            const answer = await sandboxRpc.sandboxMoves.evacuatePlan(askOf(ask));
             if (mine === asked) {
                 plan.value = { state: `ready`, plan: namedAsOnBoard(answer, ask) };
             }
@@ -228,7 +227,7 @@ export function useEvacuation(): Evacuation {
             done: (outcome) =>
                 outcome.kind === `done` ? t(`sandbox.placement.evacuate.ended`, { moved: outcome.moved.length, to: ask.to.name }, outcome.moved.length) : undefined,
             quietWhen: (outcome) => outcome.kind === `handover`,
-            task: (report) => runEvacuation(scope, ask, planned, report, moves),
+            task: (report) => runEvacuation(ask, planned, report, moves),
         });
     };
 

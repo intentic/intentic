@@ -100,10 +100,9 @@ A turn's words carry who spoke them (`TurnSpeaker`, `seams/turn-speaker.ts`) and
 composed them, the errand they are (`TurnErrand`, contract `schemas/speaker.ts`): a push or CI fix attempt and its
 nudge, a land conflict. Both ride the turn input, the conversation's queue and a live steer onto the transcript row, so
 no reader shows the sandbox's words as the owner's. A wake (`seams/wake-delivery.ts`) is the sandbox's by
-construction; a fix attempt (`conversations/fix/fix-attempts.ts`) names its errand for the opening prompt and the nudge,
-and is the sandbox's own when nobody pressed for it. Over HTTP a client may name only `land-conflict`. Rows written
-before rows named an errand are still read by the prompt's opening paragraph (`errandOfRow`, contract
-`events/errands.ts`), which is why every opening stays byte-identical.
+construction. Over HTTP a client may name only `land-conflict`, so a CI fix agent's brief and nudge, which the pipelines
+extension writes (`extensions/problems/`), and rows written before rows named an errand, are read by the prompt's opening
+paragraph (`errandOfRow`, contract `events/errands.ts`), which is why every opening stays byte-identical.
 
 ## A turn's close
 
@@ -165,13 +164,14 @@ the pipeline instead.
 ## Asking a person
 
 Every card a turn can park on is one list, `PARK_KINDS` in the contract, read by the conversation's parked state, the
-push and the silence judge. A gate that asks from outside the turn (a payment, a capability, a credential, a new
-sandbox, a command on the owner's machine, a spawned subagent) raises its card through `raiseRequest`
-(`guard/card-offers.ts`, seams from `cardDeps`), which announces `turn.awaiting` and answers `approved`, `declined` or
-`unanswered`; each gate keeps only its own policy and wording. No clock ends a card: `unanswered` means its turn was
-stopped or is over. A call that stops waiting first leaves its card up through `guard/held-asks.ts`, which holds it for
-the turn's close (`guard/held-cards.ts`), hands the same call again the answer, and wakes the conversation with a yes
-given after the turn ended.
+push and the silence judge. A gate that asks from outside the turn (a payment, a credential, a new sandbox, a command on
+the owner's machine) asks through `askPerson` (`guard/ask-person.ts`), one order of steps for all of them
+([guardrails.md](../../../docs/architecture/guardrails.md), "Asking a person"); each gate keeps only what it judges and its
+wording. What it asks is a need (`needs/queued/queued-need.ts`), drawn as the gate's card, so it outlives the call, the turn
+and a restart, and its answer wakes the conversation where no call was holding for it
+([needs.md](../../../docs/architecture/needs.md), "A call a gate asks about"). A card a turn does park on goes up through
+`raiseRequest` (`guard/card-offers.ts`, seams from `cardDeps`), which announces `turn.awaiting` and answers `approved`,
+`declined` or `unanswered`. No clock ends it: `unanswered` means its turn was stopped or is over.
 
 Nobody is told a card waits until the card registry says it does: what answers a card on its own (night hours, a
 conversation's "allow everything") is asked as the card is raised, and the push announcing it waits for that answer
@@ -186,8 +186,9 @@ MCP bridge. The owner's computers (`hosts/`), the browser extension (`webext/`),
 runners (`runners/`) are its four users; a bearer route admits one through `bearerPeer`. The phone door is the one that
 speaks plain JSON-RPC rather than oRPC frames (`phones/json-rpc-link.ts`, behind the same typed client), and the one
 whose peer can be woken: a tool call to a phone holding no socket pushes it awake through the platform's relay
-(`phones/phone-wake.ts`) and waits for it to dial in. Desktop sync (`peers/desktop-sync.ts`) keeps its own token store,
-but answers a store it cannot read the way the doors do: unavailable, never unauthorized.
+(`phones/phone-wake.ts`) and waits for it to dial in. A computer's record also holds its access to this sandbox's files,
+when it has any (`hosts/enrollment/install-records.ts`); the token that opens them is looked up on the same records, and a store that cannot
+be read answers as it does at the doors: unavailable, never unauthorized.
 
 ## Shared primitives
 

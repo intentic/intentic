@@ -481,6 +481,14 @@ describe(`narrate`, () => {
         ]);
     });
 
+    it(`carries what a line was said with in its frame`, async () => {
+        const stream = narrate(async (onLine) => {
+            onLine(`pulling`, { event: 1 });
+            return `up`;
+        }, end);
+        expect((await stream.next()).value).toEqual({ kind: `line`, text: `pulling`, event: 1 });
+    });
+
     it(`queues lines produced while nothing is reading`, async () => {
         let emit: ((line: string) => void) | undefined;
         const stream = narrate((onLine) => {

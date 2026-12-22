@@ -5,27 +5,33 @@
 // useStorageClean, so the run always holds a result per category; two callers stand for the two surfaces here.
 import type { StorageCategoryId, StorageCleanResult } from "@intentic/sandbox-contract/schemas/metrics";
 import { formatBytes } from "@intentic/ui/format";
-import { activeSandboxScope, SANDBOX_SCOPE } from "../../../../client/sandbox/scope/useSandboxScope";
+import { activeSandboxId } from "../../../../app/storage/activeSandbox";
+import * as actualSandboxRpc from "../../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
-import { inSetup, provided } from "../../../../testing/inSetup";
+import { inSetup } from "../../../../testing/inSetup";
 import { forgetOperations } from "../../../../workbench/operations/operations";
 import { storageCategoryLabel } from "./storageCategories";
-import { useStorageClean } from "./storageClean";
 import { cleanedNotice } from "./storageView";
 
 // The daemon's clean, answered when the test says so, so the run can be watched while it goes.
 let answer: (() => void) | undefined;
 const cleanStorage = jest.fn(
-    ({ category }: { category: StorageCategoryId }): Promise<StorageCleanResult> =>
+    ({ category }: { category: StorageCategoryId }, _options?: { context?: { at?: string | undefined } }): Promise<StorageCleanResult> =>
         new Promise((resolve) => {
             answer = () => resolve({ category, freedBytes: 2048, removed: 3, kept: 0, failed: 0 });
         }),
 );
-const scope = { ...activeSandboxScope, rpc: fakeSandboxRpc({ system: { cleanStorage: (input) => cleanStorage(input) } }) };
+const realSandboxRpc = { ...actualSandboxRpc };
+// allow(editor-module-mock): a clean goes to the sandbox on screen through its plain client; only the daemon stands in.
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
+    ...realSandboxRpc,
+    sandboxRpc: fakeSandboxRpc({ system: { cleanStorage: (input, options) => cleanStorage(input, options) } }),
+}));
+const { useStorageClean } = await import("./storageClean");
 
 const stops: (() => void)[] = [];
 const mount = () => {
-    const { result, stop } = inSetup(() => useStorageClean(), { provides: [provided(SANDBOX_SCOPE, scope)] });
+    const { result, stop } = inSetup(() => useStorageClean());
     stops.push(stop);
     return result;
 };
@@ -37,6 +43,7 @@ afterEach(() => {
     forgetOperations();
     cleanStorage.mockClear();
     answer = undefined;
+    activeSandboxId.value = undefined;
 });
 
 it(`holds a clean pressed on one surface as a result per category, which the other reads and says`, async () => {
@@ -51,9 +58,23 @@ it(`holds a clean pressed on one surface as a result per category, which the oth
 
     answer?.();
     expect(await pressed).toBe(true);
-    expect(cleanStorage).toHaveBeenCalledWith({ category: `buildOutputs` });
+    expect(cleanStorage.mock.calls[0]?.[0]).toEqual({ category: `buildOutputs` });
     // Ended: a list, as the card reads its own, and the sentence it says about it.
     const results = card.cleaning.value.value ?? [];
     expect(results).toEqual([{ category: `buildOutputs`, freedBytes: 2048, removed: 3, kept: 0, failed: 0 }]);
     expect(cleanedNotice(results)).toEqual({ tone: `info`, title: `Freed ${formatBytes(2048)} from ${storageCategoryLabel(`buildOutputs`)}.` });
+});
+
+it(`cleans every category in the sandbox it was pressed on, though the window switches meanwhile`, async () => {
+    activeSandboxId.value = `sbx_1`;
+    const pressed = mount().clean([`buildOutputs`, `logs`]);
+    activeSandboxId.value = `sbx_2`;
+    answer?.();
+    await new Promise((resolve) => setTimeout(resolve));
+    answer?.();
+    await pressed;
+    expect(cleanStorage.mock.calls.map(([input, options]) => [input.category, options?.context?.at])).toEqual([
+        [`buildOutputs`, `sbx_1`],
+        [`logs`, `sbx_1`],
+    ]);
 });

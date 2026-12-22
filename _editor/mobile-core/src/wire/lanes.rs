@@ -1,20 +1,42 @@
-//! Which board lane a card is filed in, and what of a fleet calls the person: a port of sandbox-contract's
-//! `models/agent-lanes.ts` and `models/agent-standing.ts`, which the web board and the daemon's attention count both
-//! read, so a phone that filed a card differently would disagree with every other surface. The web's client-only
-//! statuses (a draft, a send not yet answered) never reach the wire and are left out.
+//! The board put together from where the daemon says each card belongs (`AgentSummary.board`): its lane, whose card it
+//! rides under, and what it asks of that card. The rules behind it are the daemon's (sandbox-contract's
+//! `models/board/places.ts`); the ones here answer only for a sandbox that sends none, and follow no change of theirs.
 
 use super::agents::{AgentStatus, AgentSummary};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", from = "String")]
 pub enum Lane {
     Attention,
     Active,
     Finished,
 }
 
+/// A lane this build does not know is drawn with the settled cards, rather than refusing the roster it came in.
+impl From<String> for Lane {
+    fn from(wire: String) -> Self {
+        match wire.as_str() {
+            "attention" => Self::Attention,
+            "active" => Self::Active,
+            _ => Self::Finished,
+        }
+    }
+}
+
 impl AgentSummary {
+    /// The lane its own standing files it in.
     pub fn lane(&self) -> Lane {
+        self.board
+            .as_ref()
+            .map_or_else(|| self.lane_by_rule(), |place| place.lane)
+    }
+
+    /// compat(daemon<1.468.0): AgentSummary.board. A port of the rules such a sandbox runs, as they stood when the phone
+    /// got them: an automation's earlier runs keep cards of their own, and a session an orchestrator opened on its
+    /// child's work calls the reader as that child's own would.
+    fn lane_by_rule(&self) -> Lane {
         if self.blocked() || matches!(self.status, AgentStatus::Awaiting | AgentStatus::Conflict) {
             return Lane::Attention;
         }
@@ -22,8 +44,13 @@ impl AgentSummary {
         if matches!(self.status, AgentStatus::Dismissing | AgentStatus::Landing) {
             return Lane::Finished;
         }
-        // Each of these restarts by itself later, so filing it Finished would announce as over work that resumes.
-        if self.turn_in_flight() || self.awaiting_wake == Some(true) || self.next.is_some() {
+        // Each of these restarts by itself later, or is woken by the agents it started, so filing it Finished would
+        // announce as over work that resumes.
+        if self.turn_in_flight()
+            || self.awaiting_wake == Some(true)
+            || self.next.is_some()
+            || self.family_going()
+        {
             return Lane::Active;
         }
         Lane::Finished
@@ -59,6 +86,17 @@ impl AgentSummary {
             )
     }
 
+    /// Something below it is at work or will start by itself: a workflow run, or a subagent working.
+    pub(crate) fn family_going(&self) -> bool {
+        self.script_runs
+            .as_ref()
+            .is_some_and(|runs| !runs.is_empty())
+            || self
+                .subagents
+                .as_ref()
+                .is_some_and(|count| count.running > 0.0)
+    }
+
     pub(crate) fn land_broken(&self) -> bool {
         self.land_failure.is_some() && !self.turn_in_flight()
     }
@@ -78,7 +116,7 @@ impl AgentSummary {
             .all(|watch| prompts.contains(watch.id.as_str()))
     }
 
-    pub(crate) fn blocking_ending(&self) -> bool {
+    fn blocking_ending(&self) -> bool {
         matches!(
             self.status,
             AgentStatus::Error
@@ -94,7 +132,7 @@ impl AgentSummary {
         self.status == AgentStatus::Stopping || (self.blocking_ending() && self.next.is_none())
     }
 
-    pub(crate) fn blocked(&self) -> bool {
+    fn blocked(&self) -> bool {
         let ask = &self.attention;
         ask.plan
             || ask.question
@@ -102,6 +140,7 @@ impl AgentSummary {
             || ask.capability
             || ask.conflict
             || (ask.need == Some(true) && self.status != AgentStatus::Running)
+            || (ask.left_open == Some(true) && self.status != AgentStatus::Running)
             || self.land_broken()
             || self.held_by_prompt()
             || self.dead_end()
@@ -134,18 +173,27 @@ impl AgentSummary {
             && self.updated_at.0 < parent_at
     }
 
-    /// Whether what a child stopped on is the reader's to answer rather than its parent's.
-    fn calls_owner(&self, child: Lane, parent: Lane, parent_at: i64) -> bool {
-        self.only_owner_can_answer()
-            || (child == Lane::Attention
-                && parent != Lane::Active
-                && !self.heard_by_parent(parent_at))
+    /// compat(daemon<1.468.0): AgentSummary.board. What a child asks of its parent's card: Attention for what is the
+    /// reader's to answer rather than its parent's; nothing where it keeps a card of its own, for a land owed or under way.
+    fn asks_by_rule(&self, parent: &AgentSummary) -> Option<Lane> {
+        if matches!(self.status, AgentStatus::Ready | AgentStatus::Landing) {
+            return None;
+        }
+        let lane = self.lane();
+        let heard = self.heard_by_parent(parent.updated_at.0);
+        let stopped_unheard = lane == Lane::Attention && parent.lane() != Lane::Active && !heard;
+        Some(if self.only_owner_can_answer() || stopped_unheard {
+            Lane::Attention
+        } else if lane == Lane::Finished || heard {
+            Lane::Finished
+        } else {
+            Lane::Active
+        })
     }
 }
 
-/// How the board folds a family (the web's `childFold.ts`): a child rides in a tray under its eldest ancestor's card,
-/// unless something only its own card carries keeps it alone (a land owed or under way, words left in its composer),
-/// and a family's card stands in the most urgent lane any of it asks for.
+/// How the board draws a family (the web's `childFold.ts`): a child rides in the tray of the card at the top of what it
+/// rides under, and that card stands in the most urgent lane any of its riders ask for.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Fold {
     /// The card each riding child is drawn under, by the child's id.
@@ -156,13 +204,6 @@ pub struct Fold {
     pub lane: HashMap<String, Lane>,
     /// For a card lifted into Attention: its children's newest call, which orders it there.
     pub called_at: HashMap<String, i64>,
-}
-
-impl AgentSummary {
-    /// Keeps a card of its own whoever started it: a press a tray row cannot carry.
-    fn stands_alone(&self) -> bool {
-        matches!(self.status, AgentStatus::Ready | AgentStatus::Landing) || self.unsent_at.is_some()
-    }
 }
 
 fn urgency(lane: Lane) -> u8 {
@@ -178,52 +219,42 @@ pub fn fold(agents: &[AgentSummary]) -> Fold {
         .iter()
         .map(|agent| (agent.id.as_str(), agent))
         .collect();
-    let parent_in = |agent: &AgentSummary| agent.parent().and_then(|id| by_id.get(id).copied());
-    // The card a conversation rides under, walked with the path it came by so a loop in the records ends the walk.
-    let host_of = |agent: &AgentSummary| -> Option<String> {
-        let mut path = HashSet::from([agent.id.as_str()]);
-        let mut current = agent;
-        let mut host = None;
-        while !current.stands_alone() {
-            let Some(parent) = parent_in(current) else {
-                break;
-            };
-            if !path.insert(parent.id.as_str()) {
-                break;
-            }
-            host = Some(parent.id.clone());
-            current = parent;
+    let rides = |agent: &AgentSummary| -> Option<(&AgentSummary, Lane)> {
+        // Words in its composer keep a card of its own, but for a fresh session's, which rides the work it was opened on.
+        if agent.unsent_at.is_some() && agent.fresh.is_none() {
+            return None;
         }
-        host
+        let Some(place) = &agent.board else {
+            let parent = by_id.get(agent.parent()?).copied()?;
+            return Some((parent, agent.asks_by_rule(parent)?));
+        };
+        let ride = place.rides.as_ref()?;
+        Some((by_id.get(ride.under.as_str()).copied()?, ride.asks))
     };
     let mut fold = Fold::default();
     for agent in agents {
-        let (Some(host), Some(parent)) = (host_of(agent), parent_in(agent)) else {
+        let Some((above, asks)) = rides(agent) else {
             continue;
         };
-        let lane = agent.lane();
-        let calling = agent.calls_owner(lane, parent.lane(), parent.updated_at.0);
-        let heard = agent.heard_by_parent(parent.updated_at.0);
-        let wants = if calling {
-            Lane::Attention
-        } else if lane == Lane::Finished || heard {
-            Lane::Finished
-        } else {
-            Lane::Active
-        };
-        if calling {
+        // The card it is drawn on, walked with the path it came by so a loop in the records ends the walk.
+        let mut path = HashSet::from([agent.id.as_str(), above.id.as_str()]);
+        let mut card = above;
+        while let Some((next, _)) = rides(card) {
+            if !path.insert(next.id.as_str()) {
+                break;
+            }
+            card = next;
+        }
+        if asks == Lane::Attention {
             fold.calls.insert(agent.id.clone());
-            let at = fold.called_at.entry(host.clone()).or_default();
+            let at = fold.called_at.entry(card.id.clone()).or_default();
             *at = (*at).max(agent.updated_at.0);
         }
-        let own = by_id
-            .get(host.as_str())
-            .map_or(Lane::Finished, |card| card.lane());
-        let lifted = fold.lane.entry(host.clone()).or_insert(own);
-        if urgency(wants) < urgency(*lifted) {
-            *lifted = wants;
+        let lifted = fold.lane.entry(card.id.clone()).or_insert(card.lane());
+        if urgency(asks) < urgency(*lifted) {
+            *lifted = asks;
         }
-        fold.host.insert(agent.id.clone(), host);
+        fold.host.insert(agent.id.clone(), card.id.clone());
     }
     // A lane no child moved says nothing, and only a card lifted INTO Attention orders there by its children's call.
     fold.lane.retain(|id, lane| {
@@ -234,43 +265,6 @@ pub fn fold(agents: &[AgentSummary]) -> Fold {
     fold.called_at
         .retain(|id, _| fold.lane.get(id) == Some(&Lane::Attention));
     fold
-}
-
-/// How many cards the Attention lane draws: a child rides under its eldest ancestor's one card and lifts it to
-/// Attention only when it calls the reader, and a family counts once. `unsent` names the conversations whose composer
-/// holds words, which keep a card of their own (the web knows that; the wire's `unsentAt` says it for other devices).
-pub fn attention_cards(agents: &[AgentSummary], unsent: &dyn Fn(&AgentSummary) -> bool) -> usize {
-    let by_id: HashMap<&str, &AgentSummary> = agents
-        .iter()
-        .map(|agent| (agent.id.as_str(), agent))
-        .collect();
-    let parent_in = |agent: &AgentSummary| agent.parent().and_then(|id| by_id.get(id).copied());
-    let family_of = |agent: &AgentSummary| -> String {
-        let mut seen = HashSet::from([agent.id.as_str()]);
-        let mut top = agent;
-        while let Some(above) = parent_in(top) {
-            if !seen.insert(above.id.as_str()) {
-                break;
-            }
-            top = above;
-        }
-        top.id.clone()
-    };
-    let mut cards = HashSet::new();
-    for agent in agents {
-        match parent_in(agent) {
-            Some(parent) if !unsent(agent) => {
-                if agent.calls_owner(agent.lane(), parent.lane(), parent.updated_at.0) {
-                    cards.insert(family_of(agent));
-                }
-            }
-            _ if agent.lane() == Lane::Attention => {
-                cards.insert(agent.id.clone());
-            }
-            _ => {}
-        }
-    }
-    cards.len()
 }
 
 #[cfg(test)]
@@ -361,6 +355,79 @@ mod tests {
         let mut grandchild = agent("g", AgentStatus::Running);
         grandchild.started_by = Some("agent:c".into());
         grandchild.attention.plan = true;
-        assert_eq!(attention_cards(&[parent, child, grandchild], &|_| false), 1);
+        let folded = fold(&[parent, child, grandchild]);
+        assert_eq!(
+            (folded.host["c"].as_str(), folded.host["g"].as_str()),
+            ("p", "p")
+        );
+        assert_eq!(folded.calls.len(), 2);
+    }
+
+    fn placed(mut card: AgentSummary, board: serde_json::Value) -> AgentSummary {
+        card.board = Some(serde_json::from_value(board).unwrap());
+        card
+    }
+
+    #[test]
+    fn the_daemons_word_is_drawn_over_the_rules_here() {
+        // Two runs of one automation, which no rule here stacks, and an orchestrator's review, which these would call out.
+        let board = [
+            placed(
+                agent("late", AgentStatus::Idle),
+                serde_json::json!({ "lane": "finished" }),
+            ),
+            placed(
+                agent("early", AgentStatus::Running),
+                serde_json::json!({ "lane": "active", "rides": { "under": "late", "asks": "active" } }),
+            ),
+            placed(
+                agent("review", AgentStatus::Stopped),
+                serde_json::json!({ "lane": "attention", "rides": { "under": "early", "asks": "finished" } }),
+            ),
+        ];
+        let folded = fold(&board);
+        assert_eq!(folded.host["early"], "late");
+        assert_eq!(folded.host["review"], "late");
+        assert_eq!(folded.lane["late"], Lane::Active);
+        assert!(folded.calls.is_empty());
+        // A lane from a daemon newer than this build is drawn, not refused.
+        let later = placed(
+            agent("a", AgentStatus::Running),
+            serde_json::json!({ "lane": "someday" }),
+        );
+        assert_eq!(later.lane(), Lane::Finished);
+    }
+
+    #[test]
+    fn a_card_under_one_this_reader_is_not_shown_stands_alone() {
+        let alone = placed(
+            agent("c", AgentStatus::Error),
+            serde_json::json!({ "lane": "attention", "rides": { "under": "hidden", "asks": "finished" } }),
+        );
+        assert!(fold(std::slice::from_ref(&alone)).host.is_empty());
+        assert_eq!(alone.lane(), Lane::Attention);
+    }
+
+    #[test]
+    fn words_in_its_composer_keep_a_childs_card_but_not_a_fresh_sessions() {
+        let rides = serde_json::json!({ "lane": "finished", "rides": { "under": "p", "asks": "finished" } });
+        let mut child = placed(agent("c", AgentStatus::Idle), rides.clone());
+        child.unsent_at = Some(Millis(1));
+        let mut review = placed(agent("r", AgentStatus::Idle), rides);
+        review.unsent_at = Some(Millis(1));
+        review.fresh = Some(serde_json::json!({ "of": "p", "kind": "review", "at": 1 }));
+        let folded = fold(&[agent("p", AgentStatus::Idle), child, review]);
+        assert_eq!(folded.host.keys().collect::<Vec<_>>(), vec!["r"]);
+    }
+
+    #[test]
+    fn a_sandbox_that_places_no_card_is_read_by_the_rules_here() {
+        let mut left = agent("a", AgentStatus::Landed);
+        left.attention.left_open = Some(true);
+        assert_eq!(left.lane(), Lane::Attention);
+        let mut orchestrator = agent("b", AgentStatus::Idle);
+        orchestrator.subagents =
+            serde_json::from_value(serde_json::json!({ "running": 2, "total": 3 })).unwrap();
+        assert_eq!(orchestrator.lane(), Lane::Active);
     }
 }

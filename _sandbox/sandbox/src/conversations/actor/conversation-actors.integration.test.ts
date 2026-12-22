@@ -9,13 +9,13 @@ import { RETRY_LADDER_TRIES } from "@intentic/sandbox-contract/schemas/turn-brea
 import { pino } from "pino";
 import {
     armSupervisor,
-    childLedger,
     type ChildSupervisor,
     childSupervisor,
     isSpawnedChild,
     spawnChild,
     supervisorFor,
 } from "../../agent/subagents/children.js";
+import { CHILDREN, childrenOf } from "../../agent/subagents/child-records.js";
 import { listSubagentSessions, subagentEndingReported, waitForSubagent } from "../../agent/subagents/subagents.js";
 import {
     type BackgroundJob,
@@ -120,8 +120,8 @@ interface Model {
     supervisor: ChildSupervisor | undefined;
     // Its detached run, as the port's `run` door started it, until a dispose or a restart takes it.
     run: RunModel;
-    // That run was claimed while it was at rest and no turn has begun since: a turn on its way (conversation-holdings.ts).
-    comes: boolean;
+    // How far that run is while it is live: claimed with no turn begun, carrying the running turn, or unwinding after it.
+    runPhase: "starting" | "running" | "closing" | undefined;
 }
 
 type RunModel = "live" | "finished" | undefined;
@@ -148,7 +148,7 @@ const fresh = (): Model => ({
     watches: [],
     supervisor: undefined,
     run: undefined,
-    comes: false,
+    runPhase: undefined,
 });
 
 // A card raised through parked-cards.ts, on a conversation or on none.
@@ -194,7 +194,7 @@ const expectedStatus = (model: Model): AgentStatus => {
     if (model.landingShown) {
         return "landing";
     }
-    if (model.comes) {
+    if (model.runPhase === "starting") {
         return "resuming";
     }
     if (model.entryStatus !== "idle") {
@@ -356,7 +356,7 @@ const walk = async (seed: number, steps: number): Promise<number> => {
             kind: "begin",
             turn: { conversationId: id, isolated, prompt: "go", profile: { agent: "claude", harness: "native" } },
         });
-        const expected = model.archived ? "archived" : model.running || model.rewinds > 0 ? "busy" : "begun";
+        const expected = model.archived ? "archived" : model.running || model.rewinds > 0 || model.runPhase === "closing" ? "busy" : "begun";
         expect(began).toBe(expected);
         if (expected !== "begun") {
             return;
@@ -372,7 +372,7 @@ const walk = async (seed: number, steps: number): Promise<number> => {
             errored: false,
             resuming: false,
             landingShown: false,
-            comes: false,
+            runPhase: model.runPhase === "starting" ? "running" : undefined,
         });
         model.parked = new Map();
         model.entryStatus = "interrupted";
@@ -386,6 +386,9 @@ const walk = async (seed: number, steps: number): Promise<number> => {
             model.entryStatus = model.errored ? "error" : model.running && model.stopping === "stopped" ? "stopped" : "idle";
             model.errored = false;
             model.turns += model.running ? 1 : 0;
+        }
+        if (model.runPhase === "running") {
+            model.runPhase = "closing";
         }
         model.running = false;
         model.stopping = undefined;
@@ -435,7 +438,7 @@ const walk = async (seed: number, steps: number): Promise<number> => {
         await until(
             () =>
                 runOf(fleet, child.id) !== "live" &&
-                (child.forgotten || childLedger(fleet.conversations).some((kid) => kid.conversationId === child.id && !kid.running)),
+                (child.forgotten || childRunning(fleet.conversations, child.id) === false),
             `child ${child.id} ends`,
         );
         await drained();
@@ -454,7 +457,7 @@ const walk = async (seed: number, steps: number): Promise<number> => {
         await until(() => runOf(fleet, id) === "finished", `run ${id} ends`);
         await drained();
         modelOf(id).run = "finished";
-        modelOf(id).comes = false;
+        modelOf(id).runPhase = undefined;
     };
 
     const endJob = (id: Id, entry: JobModel): void => {
@@ -527,7 +530,7 @@ const walk = async (seed: number, steps: number): Promise<number> => {
                 watches: model.exists && check.exitCode === 1 ? model.watches : [],
                 supervisor: undefined,
                 run: undefined,
-                comes: false,
+                runPhase: undefined,
             });
             model.parked = new Map();
             // What the boot does for a turn the journal says was parked: a placeholder begins and raises the same cards.
@@ -638,7 +641,7 @@ const walk = async (seed: number, steps: number): Promise<number> => {
                 const gate = Promise.withResolvers<void>();
                 const model = modelOf(id);
                 const done = fleet.conversations.withRewindLease(id, () => gate.promise);
-                if (model.running) {
+                if (model.running || model.runPhase !== undefined) {
                     expect(await done).toBeUndefined();
                     return;
                 }
@@ -798,7 +801,7 @@ const walk = async (seed: number, steps: number): Promise<number> => {
             name: "supervise",
             weight: 1,
             run: async (id) => {
-                const supervisor = childSupervisor(daemon, { conversationId: id, cwd: WORKSPACE_ROOT });
+                const supervisor = childSupervisor(daemon, { conversationId: id });
                 armSupervisor(fleet.conversations, id, supervisor);
                 modelOf(id).supervisor = supervisor;
             },
@@ -812,7 +815,7 @@ const walk = async (seed: number, steps: number): Promise<number> => {
                 // lifetime budget refuses.
                 const waits = model.seats.live >= AT_ONCE;
                 const allowed = waits || model.seats.total < PER_CONVERSATION;
-                const spawned = await spawnChild(daemon, { conversationId: id, cwd: WORKSPACE_ROOT }, CHILD_SPEC);
+                const spawned = await spawnChild(daemon, { conversationId: id }, CHILD_SPEC);
                 expect(spawned.ok, `a spawn under ${JSON.stringify(model.seats)}`).toBe(allowed);
                 if (!spawned.ok) {
                     return;
@@ -953,15 +956,15 @@ const walk = async (seed: number, steps: number): Promise<number> => {
                     model.archived = false;
                 }
                 const run = daemon.turns.run({ conversationId: id, prompt: "go" });
-                // One run per conversation: refused while one is live, and a finished one is replaced; none at all on an
-                // archived conversation.
-                const expected = model.archived ? "archived" : model.run === "live" ? "busy" : "run";
+                // One turn per conversation: refused while a run is live, a turn runs or a rewind holds it, and a finished
+                // run is replaced; none at all on an archived conversation.
+                const expected = model.archived ? "archived" : model.run === "live" || model.running || model.rewinds > 0 ? "busy" : "run";
                 expect(typeof run === "string" ? run : "run", `a run over a ${String(model.run)} one`).toBe(expected);
                 if (typeof run === "string") {
                     return;
                 }
                 model.run = "live";
-                model.comes = !model.running;
+                model.runPhase = "starting";
                 await until(() => gates.has(id), `run ${id} parks`);
             },
         },
@@ -1069,6 +1072,8 @@ const walk = async (seed: number, steps: number): Promise<number> => {
 const checkInvariants = (fleet: Fleet, id: Id, model: Model, where: string): void => {
     const state = fleet.conversations.state(id);
     expect(fleet.conversations.running(id), where).toBe(model.running);
+    // In flight from the claim until the run has unwound, whichever of them holds it.
+    expect(fleet.conversations.turnInFlight(id), where).toBe(model.running || model.runPhase !== undefined);
     // A card parks only on a live turn; none shows on a resting one.
     if (!model.running) {
         expect(state?.phase.kind === "running" ? state.phase.parked : [], where).toEqual([]);
@@ -1096,6 +1101,12 @@ const checkCard = (fleet: Fleet, id: Id, model: Model, where: string): void => {
     // Exactly one settle per run: the entry counts runs, never a settle that ended none.
     expect(fleet.agents.entry(id)?.totals.turns ?? 0, where).toBe(model.turns);
     expect(summary?.archivedAt !== undefined, where).toBe(model.archived);
+};
+
+// Whether a turn of this child's is under way by its record; undefined for a child no record is held of.
+const childRunning = (actors: Fleet["conversations"], id: string): boolean | undefined => {
+    const kid = actors.holdings(CHILDREN).get(id);
+    return kid === undefined ? undefined : kid.turn !== undefined;
 };
 
 // What the conversation holds, through the doors that file it and on the card its actor keeps.
@@ -1137,14 +1148,13 @@ const checkHeldAcross = (fleet: Fleet, cards: ParkedCards, { raised, children, r
     for (const card of raised) {
         expect(cards.conversationOf(card.requestId), where).toBe(card.holder);
     }
-    const ledger = childLedger(actors);
     for (const child of children) {
         expect(isSpawnedChild(actors, child.id), where).toBe(!child.forgotten);
         // A child's run is its own conversation's, so its parent's dispose leaves it.
         expect(runOf(fleet, child.id), where).toBe(child.held ? (child.running ? "live" : "finished") : undefined);
         if (!child.forgotten) {
             // A waiting start's record reads as running, as it will be once it starts.
-            expect(ledger.find((kid) => kid.conversationId === child.id)?.running, where).toBe(child.running || child.waiting);
+            expect(childRunning(actors, child.id), where).toBe(child.running || child.waiting);
             expect(subagentEndingReported(actors, child.id), where).toBe(child.reported);
         }
     }
@@ -1160,7 +1170,7 @@ const expectGone = (fleet: Fleet, id: string): void => {
     expect(fleet.agents.entry(id)).toBeUndefined();
     expect(fleet.agents.get(id)).toBeUndefined();
     expect(fleet.agents.ids()).not.toContain(id);
-    expect(fleet.conversations.turnActive(id)).toBe(false);
+    expect(fleet.conversations.turnInFlight(id)).toBe(false);
     expect(fleet.conversations.landing(id)).toBe(false);
     expect(fleet.conversations.stranded().map((stranded) => stranded.conversationId)).not.toContain(id);
     expect(fleet.conversations.liveSessionIds()).not.toContain(`s-${id}`);
@@ -1169,7 +1179,7 @@ const expectGone = (fleet: Fleet, id: string): void => {
     expect(isSpawnedChild(fleet.conversations, id)).toBe(false);
     expect(runningJobsOf(fleet.conversations, id)).toEqual([]);
     expect(listWatchers(id)).toEqual([]);
-    expect(childLedger(fleet.conversations).filter((kid) => kid.parent === id || kid.conversationId === id)).toEqual([]);
+    expect(childrenOf(fleet.conversations, id)).toEqual([]);
     expect(listSubagentSessions(fleet.conversations).filter((session) => session.conversationId === id || session.id === id)).toEqual([]);
 };
 
@@ -1190,9 +1200,8 @@ describe("disposal", () => {
         const input = { prompt: "go", conversationId: "c1" };
         await fleet.conversations.send("c1", { kind: "begin", turn: { conversationId: "c1", isolated: true, prompt: "go", profile: {} } }, 1).settled;
         fleet.conversations.send("c1", { kind: "frame", frame: { kind: "session", sessionId: "s-c1" } }, 2);
-        const unregister = fleet.conversations.registerTurn("c1", { abort: () => {} });
+        fleet.conversations.registerTurn("c1", { abort: () => {} });
         await fleet.conversations.send("c1", { kind: "settle" }, 3).settled;
-        unregister();
         fleet.conversations.send("c1", { kind: "turn-held", held: { input, reason: "limit", ran: true } }, 4);
         fleet.conversations.send("c1", { kind: "grant-restored", tool: "Bash", always: false }, 5);
         fleet.conversations.send("c1", { kind: "steer-reserved" }, 6);

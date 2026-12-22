@@ -6,7 +6,7 @@ import { computed, ref } from "vue";
 import { runDeviceCommand, useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { useOperations } from "../../../../workbench/operations/operations";
 import { useDesktopSync } from "../../../../models/sandbox/devices/useDesktopSync";
-import { beginDeviceWork, machineKeyOf } from "../../../../models/sandbox/devices/deviceWork";
+import { machineKeyOf } from "../../../../models/sandbox/devices/work/deviceWork";
 import { desktopVersion, openDesktopLink } from "../../../../app/environments/desktop";
 import RunCommand from "../../../../components/RunCommand.vue";
 import { useT } from "@intentic/ui/i18n";
@@ -77,14 +77,14 @@ const installOn = async (device: Device): Promise<void> => {
         what,
         // Which device, so the button under way is the one that spins.
         tag: id,
+        // The machine's card and the Devices tile carry it while the reader looks elsewhere.
+        machines: { on: [machineKeyOf(devices.value, device)], doing: t(`sandbox.deviceOps.workingInstall`) },
         // The device's own words either way: a refusal names the switch to flip rather than throwing.
         failed: (error): NoticeModel =>
             error instanceof InstallRefused
                 ? { tone: `warning`, title: t(`sandbox.deviceOps.refusedInstall`), detail: error.message }
                 : noticeFrom(error, t(`sandbox.deviceOps.unreachedInstall`), { tone: `warning` }),
         task: async () => {
-            // The machine's card and the Devices tile carry it while the reader looks elsewhere.
-            const endMark = beginDeviceWork({ machine: machineKeyOf(devices.value, device), doing: t(`sandbox.deviceOps.workingInstall`), what });
             try {
                 const result = await runDeviceCommand(id, `sync-install`, { mode, ...(mode === `mirror` ? {} : { localDir }) });
                 if (!result.ok) {
@@ -92,7 +92,6 @@ const installOn = async (device: Device): Promise<void> => {
                 }
                 return result.message;
             } finally {
-                endMark();
                 // The device's row is what confirms an enrollment, so ask for a fresh reading either way.
                 refetch();
             }

@@ -1,10 +1,13 @@
 import type { PhoneSummary, PhoneWakeRegistration } from "@intentic/sandbox-contract/schemas/phone";
 import { effectScope, nextTick, ref } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
+import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
-// The default hand-over is the typed route's: the path, the id in it and the body come from the contract's table.
-const sandboxJson = jest.fn<(path: string, init?: RequestInit) => Promise<object>>();
-jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
+// The default hand-over is the sandbox's own procedure.
+const wakePhone = jest.fn<SandboxRpc[`peers`][`wakePhone`]>();
+// allow(editor-module-mock): the wake goes out through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ peers: { wakePhone } }) }));
 
 const { followPhoneWake, registerPhoneWake, wakeOutcome } = await import(`./phoneWake`);
 
@@ -40,17 +43,17 @@ test(`registers the phone's current token and hands the sandbox the relay channe
     });
 });
 
-test(`hands the sandbox the channel at the phone's own wake route, the relay's grant as the body`, async () => {
-    sandboxJson.mockResolvedValue({ ok: true });
+test(`hands the sandbox the channel for that phone, the relay's grant in it`, async () => {
+    wakePhone.mockResolvedValue({ ok: true });
     expect(await registerPhoneWake(phone(`register`, `fcm-1`), { register: async () => grant })).toBe(`ready`);
-    expect(sandboxJson.mock.calls.at(-1)?.[0]).toBe(`/system/phones/pixel/wake`);
-    expect(JSON.parse(String(sandboxJson.mock.calls.at(-1)?.[1]?.body))).toEqual({
+    expect(wakePhone).toHaveBeenLastCalledWith({
+        id: `pixel`,
         token: `fcm-1`,
         channel: { kind: `relay`, url: grant.url, deviceId: grant.deviceId, secret: grant.secret },
     });
 
-    // A sandbox that answers in some other shape did not take it.
-    sandboxJson.mockResolvedValue({ stored: true });
+    // A sandbox that did not answer as its route does (the client's parse) did not take it.
+    wakePhone.mockRejectedValue(new Error(`not the route's answer`));
     expect(await registerPhoneWake(phone(`register`, `fcm-1`), { register: async () => grant })).toBe(`failed`);
 });
 

@@ -28,6 +28,7 @@ import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/headers";
 import type * as OrpcClient from "@orpc/client";
 import type * as OpenApiFetch from "@orpc/openapi-client/fetch";
 import { createBackendReach } from "./backend-reach.js";
+import { createProblems } from "./problems.js";
 import { createSleepReach } from "./sleep-reach.js";
 import { createTurnReach } from "./turn-reach.js";
 import type { Disposable } from "./disposable.js";
@@ -109,6 +110,7 @@ export type {
 export type { ActivityRow, CiFeedEvent, ExecClass, ExecOptions, ExecResult, RunSettled, SandboxActivity } from "./server-reach.js";
 export { answerAppsRequest } from "./apps.js";
 export type { AppsCallContext, AppsHandlers } from "./apps.js";
+export type { OwedProblem, Problem, ProblemAttempt, ProblemDesk, ProblemPress, ProblemSource } from "./problems.js";
 
 // The backend api, built once for every place an extension's Node code runs: the daemon's backend host, which runs every
 // `server` bundle in one process, and each declared process (`contributes.processes`), which connects itself from the
@@ -373,6 +375,8 @@ export interface ServerApiSlots {
     readonly checkHandler: (kind: string) => WatchCheckHandler | undefined;
     // (2026-12-21) What answers the Apps view for its app source (`api.apps.serve`).
     readonly appsHandlers: () => AppsHandlers | undefined;
+    // (2026-12-21) What answers which problems are owed an agent (`api.problems.source`).
+    readonly owedProblems: ReturnType<typeof createProblems>["owed"];
     close(): void;
 }
 
@@ -432,6 +436,7 @@ export const createServerApi = (options: ExtensionRuntimeOptions): ServerApiSlot
     const fires = createFireHandlers(options.id, (options.declared ?? NO_DECLARED_REACH).fires);
     const checks = createCheckHandlers(options.id, options.watchKinds ?? []);
     const apps = createAppsHandlers(options.id, options.appSource === true);
+    const problems = createProblems(options.id, runtime.api.daemon, options.permissions, runtime.api.log);
     return {
         api: {
             ...runtime.api,
@@ -462,6 +467,7 @@ export const createServerApi = (options: ExtensionRuntimeOptions): ServerApiSlot
             automations: { onFire: fires.onFire },
             checks: { serve: checks.serve },
             apps: { serve: apps.serve },
+            problems: { source: problems.source },
             browser: turn.browser,
             ownerBrowser: turn.ownerBrowser,
             jobs: turn.jobs,
@@ -474,6 +480,7 @@ export const createServerApi = (options: ExtensionRuntimeOptions): ServerApiSlot
         fireHandler: fires.handler,
         checkHandler: checks.handler,
         appsHandlers: apps.handlers,
+        owedProblems: problems.owed,
         close: runtime.close,
     };
 };

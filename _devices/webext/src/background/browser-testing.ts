@@ -1,4 +1,4 @@
-import { collectPage } from "../page/driver.js";
+import { collectPage } from "@intentic/browser/in-page";
 import { askConfirm, dismissConfirm, flashBanner } from "../page/overlay.js";
 
 // A browser of windows and tabs for the tests of the agent's own window (agent-window.test.ts, asking.test.ts) and of

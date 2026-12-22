@@ -24,7 +24,11 @@ const words = computed(() => progress.value?.words ?? t(`sandbox.placement.start
 </script>
 
 <template>
-    <div v-if="run.state === `running`" class="flex min-w-0 flex-col gap-1" role="status">
+    <p v-if="run.state === `running` && progress?.away !== undefined" :class="toneInk(`info`, `flex min-w-0 items-center gap-1.5 text-xs`)" role="status">
+        <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />
+        <span class="min-w-0 truncate">{{ t(`sandbox.placement.comingBack`, { to: progress?.to ?? `` }) }}</span>
+    </p>
+    <div v-else-if="run.state === `running`" class="flex min-w-0 flex-col gap-1" role="status">
         <p :class="toneInk(`info`, `flex min-w-0 items-center gap-1.5 text-xs`)">
             <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />
             <span class="min-w-0 truncate">{{ words }}</span>
@@ -45,8 +49,4 @@ const words = computed(() => progress.value?.words ?? t(`sandbox.placement.start
         <p v-if="run.failure?.detail" class="break-words text-xs text-muted">{{ run.failure.detail }}</p>
         <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs`, flush: true })" @click="emit(`dismiss`)">{{ t(`sandbox.placement.dismiss`) }}</button>
     </div>
-    <p v-else-if="run.value?.kind === `handover`" :class="toneInk(`info`, `flex min-w-0 items-center gap-1.5 text-xs`)" role="status">
-        <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />
-        <span class="min-w-0 truncate">{{ t(`sandbox.placement.comingBack`, { to: progress?.to ?? `` }) }}</span>
-    </p>
 </template>

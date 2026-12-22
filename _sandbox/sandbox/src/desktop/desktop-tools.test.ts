@@ -2,7 +2,7 @@ import { type Desktop, DesktopError, decodePng, ElementRefs, encodePng, FrameLog
 import { MARK_COLOURS } from "@intentic/desktop-automation/marks";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
-import { ownerDriving, ownerHandedBack } from "./agent-desktop.js";
+import { ownerHoldOpen } from "./agent-desktop.js";
 import { desktopRouter, type DesktopSeat } from "./desktop-tools.js";
 
 /* The sandbox desktop's element tools as the daemon's MCP door calls them, over a fake desktop: a marked screenshot
@@ -59,6 +59,8 @@ const fakeScreen = (reader: boolean): FakeScreen => {
             calls.push(`click ${button} ${at.x},${at.y}`);
             shade += 1;
         },
+        readClipboard: async () => "copied here",
+        writeClipboard: async (written) => void calls.push(`clipboard ${written}`),
         elements: reader ? async (window) => ({ window: { id: window ?? "4711:0x400001", title: "Signup", app: "zenity" }, elements: controls, truncated: false }) : noReader,
         element: reader ? async (_window, id) => controls.find((control) => control.id === id) : noReader,
         elementAct: async (window, id, action, value) => {
@@ -95,8 +97,6 @@ const refFor = (legend: string, name: string): string => {
     return ref;
 };
 
-afterEach(() => ownerHandedBack());
-
 test("the element tools are listed beside the others, and input and screenshot take a ref and marks", async () => {
     const answer = await desktopRouter("/nonexistent/wayland-0", seatOn(fakeScreen(true))).handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     const { tools } = z
@@ -105,7 +105,8 @@ test("the element tools are listed beside the others, and input and screenshot t
     expect(tools.map((entry) => entry.name)).toEqual(["screenshot", "list_windows", "ui_elements", "ui_act", "input", "focus_window", "open", "clipboard"]);
     const schema = (name: string): string[] => Object.keys(tools.find((entry) => entry.name === name)?.inputSchema.properties ?? {});
     expect(schema("input")).toContain("element");
-    expect(schema("screenshot")).toContain("marks");
+    // One screen, so no monitor to choose.
+    expect(schema("screenshot")).toEqual(["window", "region", "marks"]);
     expect(tools.find((entry) => entry.name === "screenshot")?.description).toContain("`marks: true`");
 });
 
@@ -149,12 +150,24 @@ test("while the owner drives, ui_act is refused and reading the controls is not"
     const screen = fakeScreen(true);
     const call = caller(seatOn(screen));
     const legend = text(await call("screenshot", { marks: true }));
-    ownerDriving(60_000);
-    const refused = await call("ui_act", { element: refFor(legend, "Save"), action: "invoke" });
-    expect(refused.isError).toBe(true);
-    expect(text(refused)).toMatch(/^Refused: the owner is using this desktop right now/);
-    expect((await call("ui_elements")).isError).toBe(false);
-    expect(screen.calls).toEqual([]);
+    const handBack = ownerHoldOpen();
+    try {
+        const refused = await call("ui_act", { element: refFor(legend, "Save"), action: "invoke" });
+        expect(refused.isError).toBe(true);
+        expect(text(refused)).toMatch(/^Refused: the owner is using this desktop right now/);
+        expect((await call("clipboard", { action: "write", text: "new" })).isError).toBe(true);
+        expect((await call("ui_elements")).isError).toBe(false);
+        // A wait moves nothing, and it is how an agent waits for the owner to be done.
+        expect((await call("input", { action: "wait", ms: 1 })).isError).toBe(false);
+        expect(screen.calls).toEqual([]);
+    } finally {
+        handBack();
+    }
+});
+
+// The desktop is the sandbox's, so what is on its clipboard is the agent's own to read, unlike a person's computer.
+test("the clipboard is read as its text", async () => {
+    expect(text(await caller(seatOn(fakeScreen(true)))("clipboard", { action: "read" }))).toBe("copied here");
 });
 
 test("without an accessibility reader, the element tools say so and the screenshot still comes, unmarked", async () => {

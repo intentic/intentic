@@ -2,8 +2,11 @@
 // library's English labels, and neither once a comment quotes them or the site says why it must stay.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatCalls } from "./lib/format-calls.mjs";
+import { rules } from "./doors.rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
 
+const rule = rules.find((each) => each.id === `format-tiers`);
+const formatCalls = (text) => findSites(rule, `src/a.ts`, text).sites;
 const lines = (text) => formatCalls(text).map(({ line }) => line);
 
 test("the browser's formatters are judged, each on its own line", () => {

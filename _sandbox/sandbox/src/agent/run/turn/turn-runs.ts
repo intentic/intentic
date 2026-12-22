@@ -2,14 +2,15 @@ import { type AgentEvent, isTurnFact, type TurnFact } from "@intentic/sandbox-co
 import { isParkKind, type ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { isRestorableRequest, type ParkedRequest } from "@intentic/sandbox-contract/events/requests";
 import type { TranscriptPatch, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { isNeedId } from "@intentic/sandbox-contract/schemas/needs";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { TranscriptFold, type TurnEnding } from "@intentic/sandbox-contract/transcript-fold";
 import type { Logger } from "pino";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
-import { type AttachedRun, type AttachEntry, type AttachHead, awaitBegin, type LiveRun, RUN_RETAINED_MS, RUNS } from "../../../conversations/actor/conversation-holdings.js";
+import { type AttachedRun, type AttachEntry, type AttachHead, claimRun, freeRun, type LiveRun, RUN_RETAINED_MS, RUNS } from "../../../conversations/actor/conversation-holdings.js";
 import type { BeginRefusal } from "../../../conversations/actor/conversation-decide.js";
 import type { DomainEvents } from "../../../seams/domain-events.js";
-import type { RoutedTurn, TurnInput, TurnStarter } from "../../../seams/turn-starter.js";
+import type { ConversationTurn, RoutedTurn, TurnInput, TurnStarter } from "../../../seams/turn-starter.js";
 import type { JournalledTurn } from "../../../store/journals/turn-journal.js";
 import { opt } from "../../../opt.js";
 import { commandListOf, recordCommands } from "../../providers/agent-commands.js";
@@ -279,18 +280,18 @@ export interface RunOptions {
     // sent after the run is claimed, so the door still answers at once and its starter reads the frames from the first one. The pump waits for
     // it; the provider runs the routed turn, and a journalled run's entry is written again with it. A failure to route is
     // the turn's own failure. Absent, the turn is already as it will run.
-    readonly route?: (turn: TurnInput & { readonly conversationId: string }) => Promise<RoutedTurn & { readonly conversationId: string }>;
+    readonly route?: (turn: ConversationTurn) => Promise<RoutedTurn>;
     // How many boots already re-ran this turn, so a resume that dies again isn't resumed a third time; starts at 0.
     readonly attempts?: number;
     // Keeps a turn turned away at the door when no sender keeps its words: the refusal goes out marked held, so its
     // message stays in the record, and this is handed the turn to hold for a press. Absent, the sender keeps them (the
     // composer behind POST /agent), and the refusal hands them back instead.
-    readonly holdTurnedAway?: (turnedAway: { readonly input: TurnInput & { readonly conversationId: string }; readonly run: string }) => void;
+    readonly holdTurnedAway?: (turnedAway: { readonly input: ConversationTurn; readonly run: string }) => void;
 }
 
 // Where a run is filed and announced: its conversation's actor holds it, and its settle is told to whoever reacts.
 export interface RunDeps {
-    readonly conversations: Pick<ConversationActors, "archived" | "holdings" | "send" | "state">;
+    readonly conversations: Pick<ConversationActors, "holdings" | "send" | "state">;
     readonly events: Pick<DomainEvents, "publish">;
     // Where the run's accepted and ended lines go; a suite with no logger writes none.
     readonly logger?: Pick<Logger, "info">;
@@ -382,22 +383,17 @@ const newRun = (opening: RunOptions["opening"]): TurnRun => {
 export function startTurnRun(
     deps: RunDeps,
     turnFn: TurnStarter["stream"],
-    sent: TurnInput & { readonly conversationId: string },
+    sent: ConversationTurn,
     { observer, journalled = false, opening, continues, transcript, log: openLog, before, route, attempts = 0, holdTurnedAway }: RunOptions = {},
 ): TurnRun | BeginRefusal {
     // Routed on the way in (idempotent), for a caller that starts a run without the port.
-    let input: RoutedTurn & { readonly conversationId: string } = withRuntimeDefaults(sent);
-    if (deps.conversations.archived(input.conversationId)) {
-        return "archived";
-    }
-    const runs = deps.conversations.holdings(RUNS);
-    if (runs.get(input.conversationId)?.done === false) {
-        return "busy";
-    }
+    let input: RoutedTurn = withRuntimeDefaults(sent);
     const run = continues === undefined ? newRun(opening) : new TurnRun(continues.rows, continues.startedAt, continues.id);
     run.journalled = journalled;
-    runs.hold(input.conversationId, input.conversationId, run);
-    awaitBegin(deps.conversations, input.conversationId, run);
+    const claimed = claimRun(deps.conversations, input.conversationId, run);
+    if (claimed !== "claimed") {
+        return claimed;
+    }
     deps.events.publish("run.began", { conversationId: input.conversationId, run: run.id });
     deps.logger?.info(
         {
@@ -449,11 +445,11 @@ export function startTurnRun(
     // No longer in flight, however it ended; only an unseen turn deserves resuming. One whose record did not take it
     // stays journalled as settled, so a boot records it instead of running it again.
     const endJournal = (recorded: boolean): void => (recorded ? journal({ kind: "unjournalled" }) : journalEntry(true));
-    // Restorable cards ride the journal entry while up (handovers excluded) and come off as each resolves, whoever raised
-    // them: the turn itself through its frames, or a gate it called, pushing its card onto the run. Rewritten once the
-    // frame is folded, so the rows it carries already show the card raised or settled.
+    // Restorable cards ride the journal entry while up (handovers excluded) and come off as each resolves, raised by the turn
+    // itself through its frames or pushed onto the run. A gate's card is its need's, which stands without the turn. Rewritten
+    // once the frame is folded, so the rows it carries already show the card raised or settled.
     run.watch = (event) => {
-        if (isRestorableRequest(event)) {
+        if (isRestorableRequest(event) && !isNeedId(event.requestId)) {
             parked.push(event);
             journalEntry();
             return;
@@ -553,6 +549,7 @@ export function startTurnRun(
             run.push({ kind: "done" });
         } finally {
             run.finish(stopped ? "stopped" : "settled");
+            freeRun(deps.conversations, input.conversationId, run);
             expireRetained(deps, input.conversationId, run);
             // Durable transcript, written once the turn is whole, including a settled failure or an abort. Journal deletion
             // is the commit point, so the record goes first and a crash can't lose both. The log then goes, or is kept for

@@ -6,10 +6,11 @@ import { opt } from "../../opt.js";
 import { type ConfirmRefusal, confirmAtAddress, postedDocumentProblem } from "../../s2s/contacts/contact-confirm.js";
 import { fileVouched, repeatedUpgrade } from "../../s2s/contacts/contact-upgrade.js";
 import type { ContactRefusal, ContactsCore } from "../../s2s/contacts/contacts.js";
-import type { ContactTasksStore } from "../contacts/contact-tasks-store.js";
+import type { TaskBook } from "../task-book.js";
 import type { InboundLinks, ResolvedLink } from "../inbound-links.js";
 import { wakeLinkTaskStatus } from "../link-task-status-wait.js";
 
+// compat(daemon<1.437.0): the whole file; no link is left once every asking sandbox has contacts.
 // A LINK BECOMES A CONTACT, ON THE TAKING SIDE (links.md). The sandbox holding the link's card posts its identity
 // document to `POST /link/upgrade` under the link's own token. The token says which sandbox asks; the key is the one
 // its own address serves (contact-confirm.ts, the handshake's rule). This side files an accepted sandbox-scoped contact
@@ -34,7 +35,7 @@ export const grantsOfTerms = (terms: LinkTerms): S2sGrants =>
 export interface LinkUpgradeInDeps {
     readonly core: ContactsCore;
     readonly links: Pick<InboundLinks, "resolve" | "resolveUpgraded" | "upgrade">;
-    readonly book: Pick<ContactTasksStore, "adopt">;
+    readonly book: Pick<TaskBook, "adopt">;
     readonly now?: () => number;
 }
 

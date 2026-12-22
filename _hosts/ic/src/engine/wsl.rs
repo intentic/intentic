@@ -141,6 +141,7 @@ pub fn keeper_argv(distro: &str, port: u16) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use intentic_ic_client::engine::DISTRO;
 
     #[test]
     fn utf16le_decodes_wsl_list_shape() {
@@ -165,12 +166,12 @@ mod tests {
 
     #[test]
     fn keeper_argv_names_distro_and_entry() {
-        let argv = keeper_argv(super::super::DISTRO, 2378);
+        let argv = keeper_argv(DISTRO, 2378);
         assert_eq!(argv[0], "wsl.exe");
         assert!(argv.contains(&"-d".to_string()));
         assert!(argv.contains(&"-u".to_string()));
         assert!(argv.contains(&"root".to_string()));
-        assert!(argv.contains(&super::super::DISTRO.to_string()));
+        assert!(argv.contains(&DISTRO.to_string()));
         assert!(argv.contains(&"/usr/local/bin/intentic-engine".to_string()));
     }
 }

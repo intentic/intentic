@@ -42,7 +42,7 @@ const GRANTS: Readonly<Record<string, ExtensionGrant>> = {
     "slack-token": { id: "intentic.slack", permissions: [], listener: "slack" },
     "impostor-token": { id: "evil.discord-lookalike", permissions: ["GET /listeners/*/state"], listener: "discord" },
     "plain-token": { id: "acme.tool", permissions: ["GET /listeners/*/state", "POST /listeners/*/dispatch"] },
-    // The visitor-chat extension, whose `webchat` listener strangers reach (installed, not shipped, since 2026-12-14).
+    // The visitor-chat extension, whose `webchat` listener strangers reach (installed, not in the image).
     "visitor-chat-token": { id: "intentic.visitor-chat", permissions: ["GET /automations", "POST /listeners/webchat/identity"], listener: "webchat" },
 };
 

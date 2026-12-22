@@ -14,29 +14,14 @@ docker_config_without_missing_helpers
 
 out=.image-out
 
-# Derive build filters from these payload lists: TREE deploys production dependencies; BUNDLE copies self-contained dist output.
+# What the image carries compiled (payload.mjs, which reads each extension's delivery from _extensions/delivery.json):
+# TREES deploy production dependencies, one `<package>:<path under $out>` each; BUNDLES copy an extension's
+# self-contained dist, its backend (dist/server.js, the manifest's `server`) and whatever else it builds, as onlyoffice's
+# editor page (dist/editor/editor.js) is. A `registry` extension is in neither: it installs from its own repository.
 # Both must compile first; stale dist directories on retained runners can hide a missing build until a fresh checkout.
 # lsp/ocr arrive through the sandbox dependency tree and are symlinked there, avoiding duplicate deployments.
-TREES="
-@intentic/sandbox:$out/sandbox
-@intentic/cli:$out/cli
-@intentic/ext-discord:$out/extensions/discord
-@intentic/ext-imap:$out/extensions/imap
-@intentic/ext-slack:$out/extensions/slack
-@intentic/ext-telegram:$out/extensions/telegram
-@intentic/ext-whatsapp-agent:$out/extensions/whatsapp-agent
-@intentic/ext-google-workspace:$out/extensions/google-workspace
-@intentic/ext-microsoft-365:$out/extensions/microsoft-365
-"
-# The extensions whose dist the image needs: onlyoffice's backend bundle (dist/server.js, the manifest's `server`) and
-# the browser engine's editor page it serves (dist/editor/editor.js), connectors' backend bundle (dist/server.js, the
-# npm and GitHub release watch checks), chatgpt's (dist/server.js, the ChatGPT kit's tools), pipelines' (dist/server.js,
-# main's fix agent and the Pipelines board's backend, 2026-11-26), product-health's (dist/server.js, the PostHog
-# poll) and (2026-12-15) forge-inbox's (dist/server.js, the Issues & PRs board's rounds), which the daemon's extension
-# host runs in every sandbox. The feature backends (deployments, knowledge, and
-# since 2026-12-14 network, repo-apps and visitor-chat) are not here: they install from the registry, as e-urzad and
-# prawo do. The copy loop below carries each entry.
-BUNDLES="onlyoffice connectors chatgpt pipelines product-health forge-inbox"
+TREES="$(node _tools/scripts/image/payload.mjs trees)"
+BUNDLES="$(node _tools/scripts/image/payload.mjs bundles)"
 
 filters=()
 for entry in $TREES; do filters+=(--filter="${entry%%:*}"); done
@@ -50,7 +35,7 @@ rm -rf "$out/sandbox" "$out/cli" "$out/extensions" "$out/layers" "$out/editor-co
 # of pipeline 2725042409, and paid again by the release).
 pids=()
 for entry in $TREES; do
-    pnpm --filter "${entry%%:*}" deploy --prod "${entry#*:}" &
+    pnpm --config.inject-workspace-packages=true --filter "${entry%%:*}" deploy --prod "$out/${entry#*:}" &
     pids+=("$!")
 done
 
@@ -204,14 +189,9 @@ cp -R _editor/desktop-app/dist/copy "$out/editor-copy"
 # payload no JS build produces, and whose glibc must be the image's rather than this machine's.
 bash _tools/scripts/image/build-netd.sh "$out/netd"
 
-# castd, each browser window's media daemon, compiled the same way, carried as a static layer root for the castd pack
-# (image-packs/castd.Dockerfile). A tree without castd's sources (a checkout from before it) carries an empty root, so
-# the pack copies nothing and the daemon shows windows the old way.
-mkdir -p "$out/layers/castd"
-if [ -f _sandbox/castd/build.Dockerfile ]; then
-    bash _tools/scripts/image/build-castd.sh "$out/castd"
-    static_layer castd "$out/castd/opt/castd" /opt/castd
-fi
+# castd, each browser window's media daemon, compiled the same way and carried as a static layer root.
+bash _tools/scripts/image/build-castd.sh "$out/castd"
+static_layer castd "$out/castd/opt/castd" /opt/castd
 
 # The baked dictation model (~640 MiB, image-packs/speech.Dockerfile), fetched at the revision and digests the
 # speech package pins. The script skips a file already there at its digest, so a reused trees context fetches nothing.

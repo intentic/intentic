@@ -155,7 +155,7 @@ fn tiles_and_needs_you() {
     // The settings hold a hundred required fields, of which the view keeps the GPU pause and the night hours: each
     // sample is checked whole, read as the view, and the view written over it with its own fields taken out gives the
     // sample back.
-    let settings = samples.checked::<Value>("SandboxSettingsSchema");
+    let settings = samples.checked::<Value>("ServedSettingsSchema");
     for (label, paused, asleep) in [
         ("GPU work paused after a reset", true, None),
         ("GPU free to use", false, Some(1_765_700_000_000)),

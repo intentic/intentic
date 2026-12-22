@@ -3,9 +3,10 @@
 // or a site that says why it must stay.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { daemonDoorCalls } from "./lib/daemon-door-calls.mjs";
+import { rules } from "./daemon-doors.mjs";
+import { findSites } from "./lib/file-rules.mjs";
 
-const lines = (text) => daemonDoorCalls(text).map(({ line }) => line);
+const lines = (text) => findSites(rules[0], `_editor/web/src/a.ts`, text).sites.map(({ line }) => line);
 
 test("a path spelled to sandboxJson or sandboxRequest is judged however the call is written", () => {
     assert.deepEqual(

@@ -68,9 +68,7 @@ import { createSpeech, type Speech } from "@intentic/speech/transcribe";
 import { shortOfMemory } from "./runners/fleet-advice.js";
 import { composeSpokenReply } from "./agent/models/spoken-reply.js";
 import { createVoice, type Voice } from "@intentic/speech/voice/voice";
-import { createHeldCards, type HeldCards } from "./guard/held-cards.js";
-import { gateHoldOf } from "./needs/queued/queued-calls.js";
-import { heldCardWake } from "./agent/run/turn/held-card-wake.js";
+import { askDepsOf } from "./conversations/asks/ask-calls.js";
 import { type SafetyPolicyStore, fileSafetyPolicyStore } from "./safety/safety-policy-store.js";
 import { fileSandboxSettingsStore, type SandboxSettingsStore, settingsDocument } from "./settings/settings-store.js";
 import { agentDomainPolicyDocument, fileAgentDomainPolicy, type AgentDomainPolicyStore } from "./workload/domain/agent-domain-policy.js";
@@ -79,7 +77,6 @@ import { forgetRunDir } from "./conversations/worktrees/domain-anchor.js";
 import { type DriftSweep, createDriftSweep } from "./environment/drift-sweep.js";
 import { fileRuntimeInstallsStore, runtimeInstallsDocument, type RuntimeInstallsStore } from "./environment/runtime-installs.js";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
-import { cardDeps } from "./conversations/actor/card-deps.js";
 import { turnStandingOf } from "./conversations/actor/turn-standing.js";
 import { turnNotice, turnRunOf } from "./conversations/actor/conversation-holdings.js";
 import { dispatchWorkspaceEvent } from "./automations/workspace-events.js";
@@ -112,7 +109,7 @@ import { panePids } from "./terminal/terminal-session.js";
 import { type SandboxInfo, sandboxInfoOf } from "./environment/sandbox-info.js";
 import { internalTools } from "./agent/tools/agent-tools.js";
 import { backgroundJobSessions, keptJobDirs } from "./agent/tools/jobs/background-jobs.js";
-import { conversationBusy, turnInFlight } from "./agent/run/turn/turn-liveness.js";
+import { conversationBusy } from "./agent/run/turn/turn-liveness.js";
 import { createTurnMounts, TURN_MOUNT_BASE, type TurnMounts } from "./agent/tools/turn-mounts.js";
 import type { ExtensionHost } from "./capabilities/extension-inventory/installed-extensions.js";
 
@@ -232,8 +229,6 @@ export interface Services
     readonly agentExecution: AgentExecutionService;
     // Safety policy the judge is handed, a document; what it decided is the log beside it (safety/safety-slice.ts).
     readonly safetyPolicy: SafetyPolicyStore;
-    // Device cards an agent stopped waiting on, held by its turn's close until they settle (guard/held-cards.ts).
-    readonly heldCards: HeldCards;
     // Runtime-install ledger: tools sessions installed at runtime, read by the Environment card and drift sweep.
     readonly runtimeInstalls: RuntimeInstallsStore;
     // Environment drift sweep: probes what the container has beyond the image, drafts steps for recurring installs.
@@ -379,7 +374,7 @@ const createReaper = ({
         },
         ownerLive: (owner) => owner === DAEMON_OWNER || conversationBusy(conversations, owner),
         // A watch keeps the conversation for its wake; its finished turn's processes go regardless (2026-10-05).
-        processOwnerLive: (owner) => owner === DAEMON_OWNER || turnInFlight(conversations, owner),
+        processOwnerLive: (owner) => owner === DAEMON_OWNER || conversations.turnInFlight(owner),
         ownerKnown: (owner) => agents.entry(owner) !== undefined,
         // Gone only on the registry's word: one that lists no conversation at all says nothing about any.
         ownerGone: (owner) => {
@@ -584,6 +579,15 @@ const keyringReach = (whole: () => Services, config: Config) => ({
 const composeBroker = (whole: () => Services, logger: Logger, deps: Omit<BrokerDeps, "outward" | "warn">): BrokerSlice =>
     createBrokerSlice({ ...deps, outward: lateGuardrails(whole), warn: (message, error) => logger.warn({ err: error }, message) });
 
+// A standing yes given on any card, or a mark put on, answers what the conversation's gates already wait on.
+const restandAsks =
+    (whole: () => Pick<Services, "gateNeeds" | "logger">, grants: Pick<Services["conversationGrants"], "of">) =>
+    (conversationId: string): void =>
+        void grants
+            .of(conversationId)
+            .then((grant) => whole().gateNeeds.restand(grant?.by))
+            .catch((err: Error) => whole().logger.warn({ err, conversationId }, "conversation grants: the asks a yes reaches were not answered with it"));
+
 export const createServices = (config: Config, logger: Logger, logFiles = openLogFiles(config)): Services => {
     // These services read the completed graph per call; none runs before composition returns.
     const whole = (): Services => services;
@@ -633,13 +637,12 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     const conversationGrants = fileConversationGrants(join(authRoot, conversationGrantsDocument.path));
     // A yes a card writes mid-turn moves no need, so the Allowed list hears it from the feed instead.
     conversationGrants.onChange(grantsChanged);
+    conversationGrants.onChange(restandAsks(whole, conversationGrants));
     // The owner-wide ones (a line allowed with Always on a command card) move the same list.
     const ownerGrants = fileOwnerGrants(join(authRoot, ownerGrantsDocument.path));
     ownerGrants.onChange(grantsChanged);
-    // A settled card wakes its conversation through the turns composed in this same object, read through `whole`. Made
-    // here, before the gates that hold their cards on it (guard/held-asks.ts).
-    const heldCards = createHeldCards(heldCardWake(whole, logger));
-    const hold = gateHoldOf(whole, heldCards, conversations);
+    // How every gate asks a person (guard/ask-person.ts): the needs and the turns are composed later, and read per call.
+    const asks = askDepsOf(whole);
     const roles = fileRolesStore(join(workspace.root, rolesDocument.path), (id, reason) =>
         logger.warn(`roles: skipping unreadable card "${id}" (${reason}), the rest are unaffected`),
     );
@@ -647,8 +650,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         workspace,
         authRoot,
         secretVault: capabilitiesParts.secretVault,
-        cards: cardDeps({ conversations, cards, events }),
-        hold,
+        asks,
         releasesChanged: grantsChanged,
         conversationGrants,
         // The same host the extension enumerators read, so a connector's hosts come from exactly the installed set.
@@ -661,8 +663,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     });
     const brokerSlice = composeBroker(whole, logger, {
         authRoot,
-        cards: cardDeps({ conversations, cards, events }),
-        hold,
+        asks,
         conversationGrants,
         host: { workspace, files: workspaceSlice.files, capabilities, config },
         credentialGate: secretsSlice.credentialGate,
@@ -809,7 +810,6 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         // A native install's notification passes the privacy shield on its way to Apple; read through `whole` since the
         // shield is composed in this same object. A tap opens this sandbox once its announce has named its platform row (push.ts).
         pushSender: createPushSender(push, logger, rosterReader(whole), (text) => whole().privacyShield.redactForDisplay(text), () => readPlatformRow(config.historyRoot)),
-        heldCards,
         events,
         reaper,
         // Each source reads the finished services per call; none runs before composing returns.

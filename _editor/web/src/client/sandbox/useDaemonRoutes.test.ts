@@ -1,8 +1,18 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
-import { RAW_ROUTE_NAMES, type RoutePrints, rawRouteFingerprints, SANDBOX_ROUTE_NAMES, sandboxRouteFingerprints, sandboxRoutePrints } from "@intentic/sandbox-contract";
+import {
+    RAW_ROUTE_NAMES,
+    ROUTE_ADDRESSES,
+    type RoutePrints,
+    rawRouteFingerprints,
+    SANDBOX_ROUTE_NAMES,
+    SANDBOX_ROUTES,
+    sandboxRouteFingerprints,
+    sandboxRoutePrints,
+} from "@intentic/sandbox-contract";
 import {
     additiveRoutes,
+    advertisedRouteCount,
     appBehind,
     comparedRouteCount,
     computerAgents,
@@ -13,6 +23,7 @@ import {
     driftScope,
     folderSurface,
     missingRoutes,
+    ourRouteCount,
     routeSurfaceOf,
     setDaemonRoutes,
     setDaemonRoutesFor,
@@ -350,6 +361,43 @@ describe(`the hand-written routes`, () => {
     it(`compares them only where both sides published a fingerprint`, () => {
         sandbox(RAW);
         expect([driftedRoutes.value, comparedRouteCount.value]).toEqual([[], Object.keys(SHAPES).length]);
+    });
+});
+
+// A route that was written by hand and became a procedure (2026-12-22) keeps its method and path, so a daemon from before
+// answers the procedure's call: it is known by its address, which that daemon's hello lists among its hand-written routes.
+describe(`a procedure an older daemon serves by hand`, () => {
+    const byHand = SANDBOX_ROUTES.filter(({ name }) => name.startsWith(`engines.`));
+    const NAMES = LEVEL.filter((name) => !name.startsWith(`engines.`));
+    const ADDRESSES = [...RAW_ROUTE_NAMES, ...byHand.map(({ method, path }) => `${method} ${path}`)];
+
+    beforeEach(() => resetSandboxScope());
+
+    it(`is served by a daemon that lists its address, which is neither behind nor ahead of this page`, () => {
+        setDaemonRoutes(NAMES, SHAPES, undefined, { rawRoutes: ADDRESSES });
+        expect(byHand.map(({ name }) => supportsRoute(name))).toEqual(byHand.map(() => true));
+        expect([missingRoutes.value, unknownDaemonRoutes.value]).toEqual([[], []]);
+        expect(staleDaemonReason(`engines.view`)).toBeUndefined();
+    });
+
+    it(`is missing where the daemon lists its hand-written routes without that one`, () => {
+        setDaemonRoutes(NAMES, SHAPES, undefined, { rawRoutes: ADDRESSES.filter((address) => address !== `POST /engines/update-all`) });
+        expect([supportsRoute(`engines.updateAll`), supportsRoute(`engines.update`)]).toEqual([false, true]);
+        expect(missingRoutes.value).toEqual([`engines.updateAll`]);
+    });
+
+    // compat(daemon<1.338.0): a hello without `rawRoutes`
+    it(`is assumed of a daemon from before the list, whose hello says nothing of the routes it serves by hand`, () => {
+        setDaemonRoutes(NAMES, SHAPES);
+        expect([supportsRoute(`engines.view`), missingRoutes.value]).toEqual([true, []]);
+        setDaemonRoutes(NAMES.filter((name) => !name.startsWith(`vpn.`)), SHAPES);
+        expect(supportsRoute(`vpn.list`)).toBe(false);
+    });
+
+    it(`counts a procedure a daemon lists by its name and by its address as the one call it is`, () => {
+        setDaemonRoutes(LEVEL, SHAPES, undefined, { rawRoutes: [...ROUTE_ADDRESSES] });
+        expect([appBehind.value, daemonBehind.value]).toEqual([false, false]);
+        expect(advertisedRouteCount.value).toBe(ourRouteCount.value);
     });
 });
 

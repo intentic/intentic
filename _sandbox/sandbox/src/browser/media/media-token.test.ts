@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { mintMediaToken } from "./media-token.js";
+import { mediaMessage, mintMediaToken } from "./media-token.js";
 
 // The token is checked by castd, in Rust: the only proof the two halves agree is castd's own test vector
 // (_sandbox/castd/src/token.rs), computed there independently with Node's crypto. Both vectors are copied here as castd
@@ -28,5 +28,15 @@ describe("mintMediaToken", () => {
         const token = mintMediaToken(KEY, { session: "cast-_own", expiresAt: 1_700_000_060_000, readOnly: true, issuedAt: 1_700_000_000_000.7 });
         const bytes = Buffer.from(token.split(".")[0] ?? "", "base64url");
         expect(bytes.toString("utf8")).toBe(`{"s":"cast-_own","exp":1700000060000,"ro":true,"iat":1700000000000}`);
+    });
+});
+
+describe("mediaMessage", () => {
+    test("names the window's media path and carries a token for its castd, lapsing a minute on", () => {
+        const message = mediaMessage({ path: "/system/browser-media/cast-_own", castd: { session: "cast-_own" } }, KEY, false, 1_700_000_000_000);
+        expect(message).toMatchObject({ type: "media", path: "/system/browser-media/cast-_own", expiresAt: 1_700_000_060_000 });
+        // Minted now: castd refuses one minted before the window's viewers were last dropped.
+        const claims = { session: "cast-_own", expiresAt: 1_700_000_060_000, readOnly: false, issuedAt: 1_700_000_000_000 };
+        expect(message.type === "media" ? message.token : "").toBe(mintMediaToken(KEY, claims));
     });
 });

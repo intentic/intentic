@@ -5,18 +5,21 @@ import type { Progress } from "../../components/progress/progress";
 import { useProgress } from "../../components/progress/useProgress";
 import { uuid } from "../../lib/uuid";
 import { windowRole } from "../../lib/windows/windowRole";
-import { injectHubSection } from "../hub/hubWork";
+import { injectHubSection } from "./hubSection";
 import { forgetQueuedReceipts } from "../notifications/notifications";
 import { type AnyOperationKey, keyText } from "./operationKeys";
-import { ACCOUNT_SCOPE, OperationLedger, placeOf, within } from "./operationLedger";
-import type { Operation, OperationFailure, OperationStart, RunOptions, StartContext } from "./operationRun";
+import { ACCOUNT_SCOPE, type LedgerEntry, OperationLedger, placeOf, showsOn, within } from "./operationLedger";
+import { forgetRestarts } from "./operationRestarts";
+import type { RunFacts } from "./operationFacts";
+import type { Operation, OperationFailure, OperationReport, OperationStart, RunOptions, StartContext } from "./operationRun";
 import { shareLedgerAcrossWindows } from "./operationWindows";
 import type { RecordDoors } from "./operationRecords";
 import { sandboxRecordDoors } from "./recordDoors";
 
 // Keep long-running work by subject key outside views, sharing progress/logs/results across navigation within its originating sandbox.
 // account/ keys use ACCOUNT_SCOPE across sandboxes. Retain outcomes until seen and left; unseen completions raise receipts linking back.
-// Mounted hub views badge their rows while running. expectedMs/giveUpMs feed the shared progress model.
+// Mounted hub views badge their rows while running; what else a run does (the machines it works on, the restart it ends in:
+// operationFacts.ts) is read off it by the surfaces that say so. expectedMs/giveUpMs feed the shared progress model.
 // At giveUpMs abort the task signal and settle failed with the starter's failure, regardless of later task activity.
 // A key is a string or a typed family's (operationKeys.ts); a start under a busy key does what its BusyMode says, in this
 // window or against a run in another (operationWindows.ts); families that can find their work again are asked to at the
@@ -25,6 +28,7 @@ import { sandboxRecordDoors } from "./recordDoors";
 // (operationRecords.ts).
 
 export { ACCOUNT_SCOPE };
+export { type MachineWork, type RestartEnding, type RestartQuiet, RestartUnsettled } from "./operationFacts";
 export { OperationGaveUp } from "./operationRun";
 export type { BusyMode, Operation, OperationFailure, OperationReport, OperationStart, RunOptions } from "./operationRun";
 export { operationKey } from "./operationKeys";
@@ -54,6 +58,27 @@ export const operationRunning = (scope: string): boolean => {
     return [...ledger.entries.entries()].some(([at, entry]) => entry.state === `running` && within(address, at));
 };
 
+/** A run going, as the surfaces that only mark it read it: what it is and what it does beyond itself, no lines or progress. */
+export type RunGoing = Pick<LedgerEntry, `key` | `what` | `sandboxId` | `startedAt` | `hub` | `machines` | `endsInRestart`>;
+
+const sameGoing = (a: RunGoing, b: RunGoing | undefined): boolean =>
+    b !== undefined &&
+    (a.key === b.key && a.what === b.what && a.sandboxId === b.sandboxId && a.startedAt === b.startedAt) &&
+    (a.hub === b.hub && a.machines === b.machines && a.endsInRestart === b.endsInRestart);
+
+// The runs going, kept the same array while only their lines and progress move, so a build printing a hundred lines a
+// second redraws no rail.
+// allow(module-state): this window's ledger read for its marks, over the ledger's own reactive map
+const going = computed<readonly RunGoing[]>((before) => {
+    const now = [...ledger.entries.values()].filter((entry) => entry.state === `running`).toSorted((a, b) => a.order - b.order);
+    const facts = now.map(({ key, what, sandboxId, startedAt, hub, machines, endsInRestart }) => ({ key, what, sandboxId, startedAt, hub, machines, endsInRestart }));
+    return before !== undefined && before.length === facts.length && facts.every((each, at) => sameGoing(each, before[at])) ? before : facts;
+});
+
+/** Every run going, in whichever window its task runs, oldest first; `sandboxId`'s and the account's alone where one is named. */
+export const operationsGoing = (sandboxId?: string): readonly RunGoing[] =>
+    sandboxId === undefined ? going.value : going.value.filter((run) => showsOn(run.sandboxId, sandboxId));
+
 /** Puts an ended run's outcome away, in every window. A running one stays: the work has not stopped because a notice was closed. */
 export const dismissOperation = <T, F extends OperationFailure, P>(key: AnyOperationKey<T, F, P>): void => ledger.dismiss(placeOf(keyText(key)).address);
 
@@ -78,6 +103,29 @@ export const startOperation = <T, F extends OperationFailure = NoticeModel, P = 
     context: StartContext = {},
 ): Promise<Operation<T, F, P> | undefined> =>
     ledger.start(placeOf(keyText(key)), options, context, (started) => (started.kind === `refused` ? undefined : started.run));
+
+/** A run whose end is something its holder sees happen, not a call answering (holdOperation). */
+export interface HeldOperation {
+    readonly facts: OperationReport[`facts`];
+    /** Ends it, well or with the error it failed with. Ending twice ends it once. */
+    readonly end: (error?: Error) => void;
+}
+
+/**
+ * Files a run that goes until its holder ends it: work somebody else performs (the sandbox updating itself, the platform
+ * building), which this window only watches. Refused where one goes under the key already, and then holds nothing. Its
+ * holder says how it went, so it raises no receipt.
+ */
+export const holdOperation = (key: AnyOperationKey<void>, options: Pick<RunOptions<void, NoticeModel>, `what` | keyof RunFacts>, context: StartContext = {}): HeldOperation => {
+    const over = Promise.withResolvers<void>();
+    let report: OperationReport | undefined;
+    const task = (told: OperationReport): Promise<void> => {
+        report = told;
+        return over.promise;
+    };
+    void runOperation(key, { ...options, failed: options.what, quiet: true, task }, context);
+    return { facts: (next) => report?.facts(next), end: (error) => (error === undefined ? over.resolve() : over.reject(error)) };
+};
 
 /**
  * Asks every family that can find its work again (operationKey's `reattach`) what still goes in the sandbox on screen.
@@ -214,6 +262,7 @@ export const useOperation = <T = void, F extends OperationFailure = NoticeModel,
 /** Test seam: the ledger is module state, and a run left in it would follow one test into the next. */
 export const forgetOperations = (): void => {
     ledger.forget();
+    forgetRestarts();
     ledger.keepRecords(sandboxRecordDoors);
     forgetQueuedReceipts();
 };

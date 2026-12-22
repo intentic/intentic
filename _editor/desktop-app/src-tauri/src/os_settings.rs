@@ -17,12 +17,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use intentic_bounded::{Captured, Reach};
+use intentic_ic_client::{Line, Ran};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
-use crate::os::{self, Image, Reading};
+use crate::os::{self, Image};
 use crate::scripts::{self, Heard, Stream};
 use crate::setup_link::{NoticeArgs, NoticeKind};
 
@@ -764,12 +764,12 @@ fn call<S: AsRef<str>>(
     args: &[S],
     input: Option<&[u8]>,
     limit: Duration,
-) -> Result<Captured, String> {
+) -> Result<Ran, String> {
     let borrowed: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
     let command = os::ic_os_command(image, &borrowed)?;
     let ran = match input {
-        Some(input) => intentic_bounded::capture_with_input(command, input, limit, Reach::Tree),
-        None => intentic_bounded::capture(command, limit, Reach::Tree),
+        Some(input) => intentic_ic_client::ask_with_input(command, input, limit),
+        None => intentic_ic_client::ask(command, limit),
     }
     .map_err(|error| format!("ic os would not run: {error}"))?;
     if ran.timed_out {
@@ -810,21 +810,21 @@ fn read<T: Answer, S: AsRef<str>>(
     }
     let what = said_as(args);
     if !ran.success() {
-        return Err(os::last_words(&ran.stdout, &ran.stderr, &what));
+        return Err(ran.why(&what));
     }
-    answer(&ran.stdout)
+    answer(&ran.answer)
         .map(Some)
         .ok_or_else(|| format!("{what} said nothing this app can read"))
 }
 
 /// A change: what ic printed when it was made, `Err` with ic's words when it was not.
-fn change<S: AsRef<str>>(image: &Image, args: &[S], limit: Duration) -> Result<Captured, String> {
+fn change<S: AsRef<str>>(image: &Image, args: &[S], limit: Duration) -> Result<Ran, String> {
     let ran = call(image, args, None, limit)?;
     match ran.code {
         Some(0) => Ok(ran),
         Some(EXIT_NOT_OS) => Err(NOT_OS.into()),
         Some(EXIT_NO_SCREEN) => Err(NO_SCREEN.into()),
-        _ => Err(os::last_words(&ran.stdout, &ran.stderr, &said_as(args))),
+        _ => Err(ran.why(&said_as(args))),
     }
 }
 
@@ -887,20 +887,13 @@ pub struct WifiJoin {
 }
 
 /// The join's outcome from ic's exit. Pure.
-fn join_from(ran: &Captured, with_password: bool) -> WifiJoin {
+fn join_from(ran: &Ran, with_password: bool) -> WifiJoin {
     let (outcome, reason) = match ran.code {
         Some(0) => ("joined", None),
         Some(EXIT_WIFI_PASSWORD) if with_password => ("wrongPassword", None),
         Some(EXIT_WIFI_PASSWORD) => ("needsPassword", None),
         Some(EXIT_NOT_OS) => ("notOs", None),
-        _ => (
-            "failed",
-            Some(os::last_words(
-                &ran.stdout,
-                &ran.stderr,
-                "ic os network wifi connect",
-            )),
-        ),
+        _ => ("failed", Some(ran.why("ic os network wifi connect"))),
     };
     WifiJoin { outcome, reason }
 }
@@ -960,7 +953,7 @@ pub async fn os_sound_set(
 ) -> Result<Option<SoundStatus>, String> {
     intentic_os()?;
     let args = sound_set_args(volume, muted)?;
-    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.stdout))).await
+    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.answer))).await
 }
 
 /// `ic os sound outputs --json`. Null on a computer that is not Intentic OS.
@@ -1607,14 +1600,12 @@ pub enum Copying {
 #[derive(Debug, Default)]
 struct ImportReading {
     copied: Option<Imported>,
-    words: Reading,
 }
 
 impl ImportReading {
     /// One line of the copy; answers the progress it reports, when it is a progress line. Pure.
     fn hear(&mut self, stream: Stream, line: &str) -> Option<Progress> {
         if stream == Stream::Stderr {
-            self.words.hear(stream, line);
             return None;
         }
         let line = line.trim();
@@ -1627,7 +1618,7 @@ impl ImportReading {
         None
     }
 
-    /// How the copy ended, from ic's exit and what it said on the way. Pure.
+    /// How the copy ended, from ic's exit, what it said on the way and `why` it stopped. Pure.
     fn end(
         &self,
         device: String,
@@ -1635,6 +1626,7 @@ impl ImportReading {
         code: Option<i32>,
         timed_out: bool,
         log: Option<String>,
+        why: Option<String>,
     ) -> ImportEnd {
         let outcome = match code {
             Some(0) if !timed_out => "done",
@@ -1651,9 +1643,7 @@ impl ImportReading {
             copied: (outcome == "done").then(|| self.copied.clone()).flatten(),
             code,
             timed_out,
-            reason: matches!(outcome, "noRoom" | "failed")
-                .then(|| self.words.reason())
-                .flatten(),
+            reason: why.filter(|_| matches!(outcome, "noRoom" | "failed")),
             log,
             ran: true,
         }
@@ -1717,11 +1707,11 @@ fn import(
         let app = app.clone();
         let reading = Arc::clone(&reading);
         let (device, sandbox) = (device.clone(), sandbox.clone());
-        Arc::new(move |stream: Stream, line: &str| {
+        Arc::new(move |stream: Stream, line: &Line| {
             let progress = reading
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .hear(stream, line);
+                .hear(stream, &line.text);
             if let Some(Progress { bytes, total }) = progress {
                 let _ = app.emit(
                     IMPORT_EVENT,
@@ -1763,6 +1753,7 @@ fn import(
         ended.code,
         ended.timed_out,
         ended.log,
+        ended.said.why(),
     );
     let _ = app.emit(IMPORT_EVENT, Copying::Exit(end.clone()));
     if end.outcome == "done" {
@@ -1799,6 +1790,7 @@ pub async fn os_drive_import(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use intentic_bounded::Captured;
     use serde_json::{json, Value};
 
     /// One plug says itself several times over: read once. The followers ending ends the watch, answered true so the
@@ -2321,13 +2313,13 @@ mod tests {
         assert!(!not_here(None, true));
     }
 
-    fn ran(code: Option<i32>, stderr: &str) -> Captured {
-        Captured {
+    fn ran(code: Option<i32>, stderr: &str) -> Ran {
+        Ran::read(Captured {
             code,
             timed_out: false,
             stdout: String::new(),
             stderr: stderr.into(),
-        }
+        })
     }
 
     #[test]
@@ -2577,6 +2569,7 @@ mod tests {
             Some(0),
             false,
             Some("/l".into()),
+            None,
         );
         assert_eq!(end.outcome, "done");
         assert_eq!(end.reason, None);
@@ -2594,12 +2587,9 @@ mod tests {
 
     #[test]
     fn a_copy_that_would_not_fit_says_how_much_it_needs_and_copies_nothing() {
-        let mut reading = ImportReading::default();
-        reading.hear(
-            Stream::Stderr,
-            "error: it needs 12.4 GB and the sandbox has 3.1 GB free",
-        );
-        let end = reading.end("/dev/sdb1".into(), "work".into(), Some(6), false, None);
+        let why = Some("it needs 12.4 GB and the sandbox has 3.1 GB free".to_string());
+        let reading = ImportReading::default();
+        let end = reading.end("/dev/sdb1".into(), "work".into(), Some(6), false, None, why);
         assert_eq!(end.outcome, "noRoom");
         assert_eq!(end.copied, None);
         assert_eq!(
@@ -2608,7 +2598,14 @@ mod tests {
         );
         let ended = |code: Option<i32>, timed_out: bool| {
             ImportReading::default()
-                .end("/dev/sdb1".into(), "work".into(), code, timed_out, None)
+                .end(
+                    "/dev/sdb1".into(),
+                    "work".into(),
+                    code,
+                    timed_out,
+                    None,
+                    None,
+                )
                 .outcome
         };
         assert_eq!(ended(None, false), "stopped");

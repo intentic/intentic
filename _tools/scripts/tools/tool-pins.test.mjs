@@ -37,7 +37,7 @@ test("ripgrep's arm64 checksum is found past the amd64 arm, not on it", () => {
 const IMAGE = `        image: cloudflare/cloudflared:2026.9.3@sha256:${A}\n`;
 
 test("a cloudflared image reference moves its tag and its digest as two values", () => {
-    const file = "_tools/turbo-cache/docker-compose.yml";
+    const file = "_tools/selfhost/platform/docker-compose.yml";
     const tagged = rewrite(IMAGE, patternOf("cloudflared", "version", file), "2026.10.0");
     const digested = rewrite(tagged.text, patternOf("cloudflared", "digest", file), B);
     assert.equal(tagged.count, 1);
@@ -84,7 +84,7 @@ test("a platform's Bun integrity moves on its own line, and its version beside t
 test("a reference with a fake digest is not a pin site", () => {
     const { count } = rewrite(
         `image: "cloudflare/cloudflared:2026.9.3@sha256:aaaa"`,
-        patternOf("cloudflared", "version", "_tools/turbo-cache/docker-compose.yml"),
+        patternOf("cloudflared", "version", "_tools/selfhost/platform/docker-compose.yml"),
         "2026.10.0",
     );
     assert.equal(count, 0);

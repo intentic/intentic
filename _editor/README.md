@@ -28,6 +28,5 @@ flowchart LR
 | [ios-app](ios-app) | Capacitor shell around the hosted editor, adding native push. |
 | [android-app](android-app) | Native Android app: Kotlin views over the Rust core, the web editor in a WebView for the long tail. It also carries the phone's side of a sandbox (`_devices/android/device`), so the agent can use this phone. |
 | [mobile-core](mobile-core) | Rust core of the native app: sessions, the daemon's streams, the local store, rendered rows. |
-| [android-native](android-native) | The spike and bench that chose the native app's stack, measured on a Galaxy S10. |
 | [share-view](share-view) | Read-only page a shared conversation is published as. |
 | [share-viewer](share-viewer) | Page a shared link opens: decrypts the copy in the recipient's browser and shows it. |

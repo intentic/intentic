@@ -2,7 +2,7 @@ import { watch } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { nextRuntimeChange } from "../../client/sandbox/daemon/runtimePushes";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
-import { sandboxScopeOf } from "../../client/sandbox/scope/useSandboxScope";
+import { sandboxScopeOf } from "../../client/sandbox/scope/sandboxScopeOf";
 import { supportsRouteAt } from "../../client/sandbox/useDaemonRoutes";
 import type { RecordAnswer, RecordDoors } from "./operationRecords";
 
@@ -24,7 +24,7 @@ const answered = async <T>(call: Promise<T>): Promise<RecordAnswer> => {
 // No timer: a sandbox off screen is read again once it is on screen again.
 const moved = (sandboxId: string, signal: AbortSignal): Promise<void> =>
     new Promise((resolve) => {
-        // allow(sandbox-scope): only the sandbox on screen pushes to this window, so being on screen says how a move is heard
+        // Only the sandbox on screen pushes to this window, so being on screen says how a move is heard
         const onScreen = activeSandboxId.value === sandboxId;
         const waiting = new AbortController();
         let finished = false;
@@ -38,7 +38,7 @@ const moved = (sandboxId: string, signal: AbortSignal): Promise<void> =>
             signal.removeEventListener(`abort`, finish);
             resolve();
         };
-        // allow(sandbox-scope): a sandbox leaving or coming back on screen is when its records are read again
+        // A sandbox leaving or coming back on screen is when its records are read again
         const stop = watch(activeSandboxId, (id) => {
             if ((id === sandboxId) !== onScreen) {
                 finish();

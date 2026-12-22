@@ -72,6 +72,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     sync: 1000,
     // A run's phases pass in quick succession on a small tree; a reader needs the gist within a quarter second.
     "git-runs": 250,
+    // GPU work paused after a reset or resumed: one move each.
+    "gpu-pause": 250,
     // Whether the work is backed up: a push starting and settling, a problem met or cleared; a burst of repos is one frame.
     backup: 250,
     // A wait's handover, its release, its end: one move each.

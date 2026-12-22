@@ -39,8 +39,9 @@ const harness = (answers: Delivery[], resolved: Resolved = { ok: true, value: TA
         },
         now: () => clock,
     });
+    const dir = join(mkdtempSync(join(tmpdir(), "outbox-")), "outbox");
     const outbox = createAccountOutbox({
-        dir: join(mkdtempSync(join(tmpdir(), "outbox-")), "outbox"),
+        dir,
         logger: { info: () => {}, warn: () => {} },
         route,
         deliver: {
@@ -55,7 +56,7 @@ const harness = (answers: Delivery[], resolved: Resolved = { ok: true, value: TA
         },
         now: () => clock,
     });
-    return { outbox, delivered, drops, asked, advance: (ms: number) => void (clock += ms) };
+    return { outbox, dir, delivered, drops, asked, advance: (ms: number) => void (clock += ms) };
 };
 
 test("a report that lands is delivered and nothing waits", async () => {
@@ -186,12 +187,15 @@ test("several sandboxes claiming the project is a refusal that names them, and n
     expect(await outbox.list()).toHaveLength(0);
 });
 
-test("a drop goes through its own deliverer, as its person, to the sandbox it names", async () => {
-    const { outbox, drops, asked } = harness([]);
-    const draft = { kind: "drop", target: "ops", person: "ada@acme.test", note: "the logs from last night" } as const;
-    expect(await outbox.sendDrop("drop-a", draft)).toMatchObject({ state: "delivered", id: "drop-1" });
+test("a drop an earlier build left waiting goes through its own deliverer, as its person, to the sandbox it names", async () => {
+    const { outbox, drops, asked, dir } = harness([]);
+    const left = { kind: "drop", target: "ops", person: "ada@acme.test", note: "the logs from last night", times: 1, firstAt: 1_799_999_990_000, attempts: 2, nextAt: 0 };
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "drop-a.json"), JSON.stringify(left));
+    await outbox.drain();
     expect(asked[0]).toEqual({ scope: "drop", sandbox: "ops", person: "ada@acme.test" });
-    expect(drops[0]).toMatchObject({ ...draft, times: 1, attempts: 0 });
+    expect(drops).toMatchObject([{ target: "ops", note: "the logs from last night" }]);
+    expect(await outbox.list()).toEqual([]);
 });
 
 test("an outbox from before drops is moved off the workspace and every entry reads as a report", async () => {
@@ -232,7 +236,7 @@ test("an outbox from before drops is moved off the workspace and every entry rea
         dir: target,
         logger: { info: () => {}, warn: () => {} },
         route: createRouteClient({ call: async () => jsonAnswer(502, { error: "down" }) }),
-        deliver: { report: async () => ({ status: 200 }) },
+        deliver: { report: async () => ({ status: 200 }), drop: async () => ({ status: 200 }) },
     });
     expect(await outbox.list()).toEqual([{ id: "f00d", kind: "report", ...old }]);
 });

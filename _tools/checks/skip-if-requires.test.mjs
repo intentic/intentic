@@ -2,10 +2,10 @@
 // requirements' `runs`, and never one built from them, however many are joined, nor a shape quoted in prose.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findSites } from "./lib/doors.mjs";
-import { fromRequirements, testRule } from "./lib/test-rules.mjs";
+import { findSites } from "./lib/file-rules.mjs";
+import { fromRequirements, rules } from "./lib/test-rules.mjs";
 
-const rule = testRule(`skip-if-requires`);
+const rule = rules.find((each) => each.id === `skip-if-requires`);
 const lines = (text) => findSites(rule, `src/a.test.ts`, text).sites.map(({ line }) => line);
 
 test("a stand-down on a bare condition is a site, whichever modifier and whatever it asks", () => {

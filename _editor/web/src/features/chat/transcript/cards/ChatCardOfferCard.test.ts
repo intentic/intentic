@@ -12,7 +12,7 @@ import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { IconStub } from "@intentic/ui/testing";
 import { ORPCError } from "@orpc/client";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
-import { activeSandboxScope, SANDBOX_SCOPE } from "../../../../client/sandbox/scope/useSandboxScope";
+import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { CARD_APPROVER } from "../../../wallet/cards/cardApprover";
@@ -94,7 +94,7 @@ const mount = (message: ChatMessage = CARD): HTMLElement => {
     });
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
-    app.provide(SANDBOX_SCOPE, { ...activeSandboxScope, id: ref(`sbx_1`) });
+    activeSandboxId.value = `sbx_1`;
     app.provide(WALLET_APPROVAL_DOORS, doors);
     app.provide(
         CARD_APPROVER,

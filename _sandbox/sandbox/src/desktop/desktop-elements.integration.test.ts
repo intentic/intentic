@@ -7,7 +7,7 @@ import { waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import { z } from "zod";
 import { releaseDisplay } from "../browser/cast/display.js";
-import { agentDesktop, DESKTOP_KEY, desktopAvailable, ownerHandedBack } from "./agent-desktop.js";
+import { agentDesktop, DESKTOP_KEY, desktopAvailable } from "./agent-desktop.js";
 import { desktopRouter } from "./desktop-tools.js";
 
 /* The sandbox desktop's controls by name, the way an agent reaches them: a marked screenshot, a click aimed by one of
@@ -144,7 +144,6 @@ afterAll(async () => {
         await closeWindowsTitled("Signup page");
         await closeWindowsTitled("Sent Ada");
     }
-    ownerHandedBack();
     releaseDisplay(DESKTOP_KEY);
     rmSync(work, { recursive: true, force: true });
 });

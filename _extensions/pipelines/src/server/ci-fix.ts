@@ -1,19 +1,17 @@
 import { errorMessage } from "@intentic/base/errors";
-import type { ExtensionCaller } from "@intentic/extension-api";
+import type { Problem, ProblemAttempt, ProblemPress } from "@intentic/extension-api";
 import { ciFixBase, ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { CI_OWNER_STEP_MARK, CI_PUSHED_MARK, type CiFailedStep, isCiInfraStep, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import type { AgentRun } from "./daemon.js";
 import { digestOf, excerptOf } from "./failure-digest.js";
-import { extensionFixAttemptDeps, type FixAttemptOutcome, startFixAttempt } from "./fix-attempts.js";
 import { jobVerdict } from "./fleet-verdict.js";
 import { jobLogPath, keepJobLog, keptJobLog } from "./job-logs.js";
 import type { CiProject, Repair } from "./repair.js";
 
-// One way to put an agent on a failed run, whoever asks: the Pipelines board's Fix press, or main's one fix agent with
-// the first run that fails on a main-line branch (main-fixer.ts). (2026-11-26) The daemon's ci/ci-fix.ts until main's
-// fix agent moved into this extension: the forge is read through the core's routes, and the turn starts through
-// POST /agent under one of this extension's two jobs (2026-12-21): `pipeline-repair` for main's fix agent,
-// `pipeline-fix` for every other fix.
+// One way to put an agent on a failed run, whoever asks: the Pipelines board's Fix press, main's one fix agent with the
+// first run that fails on a main-line branch (main-fixer.ts), or the sandbox with nobody pressing
+// (branch-fixer/branch-fixer.ts). What failed is read here, through the core's routes, and said to the sandbox as a problem
+// (`api.problems`), which starts, continues or leaves alone the attempt at it under one of this extension's two jobs
+// (2026-12-21): `pipeline-repair` for main's fix agent, `pipeline-fix` for every other fix.
 
 // How much of a failed job's log end is read for the fleet's signs (fleet-verdict.ts): the runner's death is said last.
 export const FIX_LOG_BYTES = 24_000;
@@ -144,12 +142,6 @@ export interface CiFixRequest {
     // The run, when the caller already read it; looked up otherwise.
     readonly run?: PipelineRun | undefined;
     readonly evidence: CiFailureEvidence;
-    // What the turn carries besides its words: the caret's pick and a booking for a spent allowance's reopen.
-    readonly turn?: Omit<AgentRun, "prompt" | "conversationId" | "title" | "isolated" | "job">;
-    // Whoever pressed Fix, as the daemon vouched for them: the conversation is theirs. Absent: main's fix agent started
-    // by itself, as the extension.
-    readonly pressedBy?: ExtensionCaller | undefined;
-    readonly resume?: Parameters<typeof startFixAttempt>[1]["resume"];
     // Said first in the opening prompt, when whoever started it knows something the logs do not.
     readonly preface?: string;
     // The main-line branch the agent pushes its fix to itself (the `pushFixes` setting), instead of leaving it on its
@@ -245,10 +237,10 @@ export const knownConversationIds = async (repair: Pick<Repair, "daemon">): Prom
     ...(await repair.daemon.archivedIds()),
 ];
 
-// Starts, continues or declines an attempt at a failed run; attempts share an id derived from the run (or the streak it is
-// part of), so the board groups them. The model is the request's job's (the Jobs page's setup for it, this extension's
-// declared suggestion where the owner placed none), unless a pick names one: POST /agent's `job` decides.
-export const startCiFix = async (repair: Repair, request: CiFixRequest): Promise<FixAttemptOutcome> => {
+// A failed run as its agent is handed it. Attempts share an id derived from the run (or the streak it is part of), so the
+// board groups them. The model is the request's job's (the Jobs page's setup for it, this extension's declared suggestion
+// where the owner placed none), unless a person's pick names one.
+export const ciProblem = async (repair: Repair, request: CiFixRequest): Promise<Problem> => {
     const { project, runId } = request;
     const run = request.run ?? (await runOf(repair, project, runId));
     const where = run !== undefined ? `on branch ${run.branch} (${run.url})` : `(run ${runId})`;
@@ -263,15 +255,18 @@ export const startCiFix = async (repair: Repair, request: CiFixRequest): Promise
         ...(request.evidence.failedJobs.length > 0 ? [`Failed jobs: ${request.evidence.failedJobs.join(", ")}.`] : []),
         ...(request.evidence.logs !== "" ? [`--- what failed ---\n${request.evidence.logs}`] : []),
     ].join("\n\n");
-    return startFixAttempt(extensionFixAttemptDeps(repair.daemon, request.pressedBy), {
-        base: request.base ?? ciFixBase(project.repo, runId, await knownConversationIds(repair)),
-        prompt: promptOf(request, where),
-        nudge,
+    return {
+        id: request.base ?? ciFixBase(project.repo, runId, await knownConversationIds(repair)),
         title: ciFixTitle({ title: run?.title, repo: project.repo }),
-        turn: { ...request.turn, isolated: true, job: request.job ?? PIPELINE_FIX },
-        resume: request.resume,
-    });
+        brief: promptOf(request, where),
+        nudge,
+    };
 };
+
+// Starts, continues or declines an attempt at a failed run, at its job's desk: as whoever pressed Fix (`press.as`), else as
+// this extension.
+export const startCiFix = async (repair: Repair, request: CiFixRequest, press?: ProblemPress): Promise<ProblemAttempt> =>
+    repair.desks[request.job ?? PIPELINE_FIX].start(await ciProblem(repair, request), press);
 
 // The jobs its turns run as, this extension's own (`contributes.modelRoles`), each the owner's switch for what starts
 // without a press while it is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs). `pipeline-fix`: a pressed Fix, and

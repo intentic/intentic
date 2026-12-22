@@ -9,22 +9,24 @@ flowchart LR
     end
     platform(["Platform<br/>directory + notary"])
     subgraph B["Receiving sandbox"]
-      door["/account/report<br/>checks the pass"] -->|"fires door"| inbox(["issues inbox<br/>the issues extension"])
+      door["contact with the report grant<br/>made once, under the pass"] -->|"fires door"| inbox(["issues inbox<br/>the issues extension"])
     end
     outbox -->|"connect token:<br/>who claims this project?"| platform
     platform -->|"address + signed pass"| outbox
-    outbox -->|"HTTPS, the pass in a header"| door
+    outbox -->|"a signed message"| door
 ```
 
 A report is keyed on the sending sandbox's owner and the project's claim. Everything else (a drop, a read, a task) is keyed on the person a conversation acts for, by one rule:
 
 > An agent acting for a person may move things between sandboxes only where that person could do it by hand, with their own access in each.
 
-The outbox, the pairings and the inbox are on the history volume, out of the agents' reach.
+The outbox and the pairings are on the history volume, out of the agents' reach.
 
-**Messages first (2026-11-27).** Where both sandboxes speak `s2s/1` (the target answers `GET /s2s/identity`), a report and a drop travel as messages between contacts: the platform still says which sandbox claims a project and where it is, and introduces the two once for reports, and nothing after. A person's route pairing becomes their own person-scoped contact by itself, and a new one is made as a contact. What this page describes stays for a sandbox from before, and its doors keep answering one: the pass-admitted `/account/*` doors are kept only for daemons that do not speak `s2s/1` (2026-11-27). Since 2026-12-19 an agent reaches all of it through one command, `contacts` (`send`, `task`, `report`, `forward`; [links.md](links.md)), the older names running it.
+**Over contacts (2026-11-27, everything this sandbox sends since 2026-12-21).** The platform says which sandbox claims a project or is meant by a name, and where it is; what is sent then goes between contacts ([links.md](links.md)). A report goes over a contact holding only the `report` grant, which the first report makes under the platform's pass (`POST /account/contact-bootstrap`), the one thing a pass still introduces. A note, a task or a read as a person goes over that person's own contact there ([`person-contact.ts`](../../_sandbox/sandbox/src/account-routing/person-contact.ts)); with none, their card asks them for one, and a sandbox from before contacts is refused with the word that it needs an update. Since 2026-12-19 an agent reaches all of it through one command, `contacts` (`send`, `task`, `report`, `forward`), the older names running it.
 
-The daemon's side is [`account-routing/`](../../_sandbox/sandbox/src/account-routing) (the outbox, the pass-admitted doors and the checks they share in [`admit-route.ts`](../../_sandbox/sandbox/src/account-routing/admit-route.ts), the pairings, drops, reads and redirects) and, for a task handed on as a person, [`person-tasks.ts`](../../_sandbox/sandbox/src/links/person-tasks.ts). The platform's directory and route are [`projects/`](../../_platform/api/src/projects), the pass and its scopes [`sandbox-pass.ts`](../../_shared/sandbox-contract/src/protocol/doors/sandbox-pass.ts), and shared run-outs [`pool-signals.ts`](../../_sandbox/sandbox/src/agent/providers/accounts/pool-signals.ts) with the platform's [`pool-signals.routes.ts`](../../_platform/api/src/pool-signals/pool-signals.routes.ts).
+**The doors for older sandboxes.** A sandbox from before contacts still reports, drops, reads and hands tasks here at the pass-admitted `/account/*` doors, the last three beside a pairing its person made before 2026-12-21; no new pairing is made, and one already held becomes that person's contact by itself once both sides can. These doors end when the daemon floor reaches **v1.437.0**, announced on 2026-12-21 for the reason in [links.md](links.md#retiring-links). The raise deletes them with the pairings on both sides, their upgrade, the older sandboxes' own task book and the report's fall back to `POST /account/report`. The report outbox, the project claims, the introduction, the redirect and the run-outs stay.
+
+The daemon's side is [`account-routing/`](../../_sandbox/sandbox/src/account-routing) (the outbox, the pass-admitted doors and the checks they share in [`admit-route.ts`](../../_sandbox/sandbox/src/account-routing/admit-route.ts), and the redirects) and, for a task an older sandbox hands on as a person, [`person-task.routes.ts`](../../_sandbox/sandbox/src/links/person-task.routes.ts). The platform's directory and route are [`projects/`](../../_platform/api/src/projects), the pass and its scopes [`sandbox-pass.ts`](../../_shared/sandbox-contract/src/protocol/doors/sandbox-pass.ts), and shared run-outs [`pool-signals.ts`](../../_sandbox/sandbox/src/agent/providers/accounts/pool-signals.ts) with the platform's [`pool-signals.routes.ts`](../../_platform/api/src/pool-signals/pool-signals.routes.ts).
 
 ## Decisions
 
@@ -45,7 +47,8 @@ The daemon's side is [`account-routing/`](../../_sandbox/sandbox/src/account-rou
   - Forwarding it on the agent's word, as a task routed as the person (`delegate(to)`). It would arrive over there as an agent's words and stay a child of the wrong conversation, with its report coming back here. Making it arrive as the person's words instead would let any agent, a misled one included, speak as them in every sandbox they are in.
   - Prefilling the composer over there and leaving the send to a second press. The card already shows the words verbatim, so a second press adds nothing. The owner chose one press.
 - **Redirect capability.** Turn guidance names `contacts forward` (once `agents redirect`, still an alias), which prepares a card for the person to send their original message on to another of their sandboxes, as them.
-- **No `operate` over a person route.** Operating a sandbox is a link's term, set by that sandbox's owner, so neither a person route nor the contact a pairing becomes carries it.
+- **No `operate` as a person.** Operating a sandbox is a grant to the sandbox itself, set by its owner, so neither an older person route nor a person's contact carries it.
+- **Nothing new on a pairing, even toward an older sandbox** (2026-12-21). Pairings came with v1.431.0 and contacts replaced them two releases later, so keeping the mint, the card's second path and the send over a pass and a secret for that window cost more than asking the owner to update. A pairing already made keeps admitting its sandbox here, so nothing in use stops. Links stay makeable toward an older sandbox, since they are how every sandbox before v1.433.0 is reached at all.
 - **Fleet keeps its own token** (2026-11-24). Moving the `fleet` card to a grant checked with the connect token would let anyone holding that token and the grantor's address make and remove sandboxes, against the deliberate split between the two credentials ([capabilities.md](capabilities.md#credentials)).
 
-- **Reports and drops ride on messages where both sides speak `s2s/1`** (2026-11-27). The platform introduces two of an owner's sandboxes once, for reports, and drops need the person's own contact, which pairing makes. A drop from a sandbox from before is filed as a message in a thread that names its sender, keyless, rather than as a contact row, which pins a key that sender does not have; keeping the Received card beside the Messages tab was the alternative, and the tab is the one place a sandbox's people read what other sandboxes sent.
+- **Reports and drops ride on messages where both sides take contacts** (2026-11-27). The platform introduces two of an owner's sandboxes once, for reports, and drops need the person's own contact, which pairing makes. A drop from a sandbox from before is filed as a message in a thread that names its sender, keyless, rather than as a contact row, which pins a key that sender does not have; keeping the Received card beside the Messages tab was the alternative, and the tab is the one place a sandbox's people read what other sandboxes sent.

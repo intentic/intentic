@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import { parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import { SyncEnrollmentAnswerSchema } from "@intentic/sandbox-contract/schemas/devices";
 import { stubEnv } from "@intentic/testing/bun";
 import { createApp } from "../../app.js";
@@ -16,72 +15,53 @@ import { services } from "../../harness/route-services.testing.js";
 import { memoryCapabilitiesStore } from "../../capabilities/capabilities-slice.testing.js";
 import { rejectForbidden } from "../../harness/route-client.testing.js";
 
-// One machine can hold two doors and only one of them is ever drawn: the ssh key desktop sync rides, and a device
-// enrollment, which no screen lists once its capability card is gone. Revoking a machine's access has to end both, or
-// the removal the owner just pressed leaves a live credential behind that nothing can withdraw.
-
-// Enrollment state as the peer store keeps it, narrowed to the verbs this route reaches for.
-const hostDoor = (enrolled: string[]) => ({
-    ids: enrolled,
-    store: unstubbed<Services["hosts"]>("hosts", {
-        enrolled: async (id: string) => enrolled.includes(id),
-        // A card's enrollments go in one write: every connection whose key names the card.
-        revokeCard: async (card: string) => {
-            const dropped = enrolled.filter((id) => parseHostConnection(id).card === card);
-            enrolled.splice(0, enrolled.length, ...enrolled.filter((id) => parseHostConnection(id).card !== card));
-            return dropped;
-        },
-    }),
-});
+// Revoking a machine's file access ends the device connection too where no card holds it, which no screen lists: left, the
+// removal the owner just pressed leaves a live credential behind that nothing can withdraw.
 
 const linux = (id: string): Capability => ({ id, kind: "device", config: { platform: "linux" } }) as unknown as Capability;
 
-const app = (enrolled: string[], cards: Capability[]) => {
+const app = async (enrolled: string[], cards: Capability[]) => {
     // authorized_keys is derived from the store on every write; HOME stays a temp dir so no suite touches the real one.
     stubEnv("HOME", mkdtempSync(join(tmpdir(), "sync-revoke-")));
     const cut: string[] = [];
-    const door = hostDoor(enrolled);
-    return {
-        cut,
-        app: createApp(
-            services({
-                workspace: tempWorkspace([]),
-                files: fakeFiles(),
-                capabilities: memoryCapabilitiesStore(cards),
-                hosts: door.store,
-                hostHub: unstubbed<Services["hostHub"]>("hostHub", { disconnect: (id: string) => void cut.push(id) }),
-            }),
-        ),
-    };
+    const svc = services({
+        config: { ...testConfig, historyRoot: mkdtempSync(join(tmpdir(), "sync-revoke-history-")) },
+        workspace: tempWorkspace([]),
+        files: fakeFiles(),
+        capabilities: memoryCapabilitiesStore(cards),
+        hostHub: unstubbed<Services["hostHub"]>("hostHub", { disconnect: (id: string) => void cut.push(id) }),
+    });
+    for (const id of enrolled) {
+        // each enrollment rewrites the file whole
+        await svc.hosts.enroll(svc.hosts.mintPairing(id).token);
+    }
+    return { cut, app: createApp(svc), enrolled: async () => (await svc.hosts.list()).map(({ id }) => id) };
 };
 
-const revoke = async (built: ReturnType<typeof app>, machine: string): Promise<Response> =>
+const revoke = async (built: Awaited<ReturnType<typeof app>>, machine: string): Promise<Response> =>
     built.app.request(`/system/authorized-key/${machine}`, { method: "DELETE" });
 
 test("a device enrollment no card holds is dropped with the machine, socket cut, even with no ssh key to revoke", async () => {
-    const enrolled = ["ghost", "ghost::wsl:archlinux"];
-    const built = app(enrolled, []);
+    const built = await app(["ghost", "ghost::wsl:archlinux"], []);
 
     const response = await revoke(built, "ghost");
 
     expect(response.status).toBe(200);
-    expect(enrolled).toEqual([]);
+    expect(await built.enrolled()).toEqual([]);
     expect(built.cut).toEqual(["ghost", "ghost::wsl:archlinux"]);
 });
 
 test("a device its card still grants keeps its enrollment: that grant is the card's to withdraw", async () => {
-    const enrolled = ["laptop"];
-    const built = app(enrolled, [linux("laptop")]);
+    const built = await app(["laptop", "laptop::wsl:archlinux"], [linux("laptop")]);
 
-    const response = await revoke(built, "laptop");
-
-    expect(response.status).toBe(404);
-    expect(enrolled).toEqual(["laptop"]);
+    expect((await revoke(built, "laptop")).status).toBe(404);
+    expect((await revoke(built, "laptop::wsl:archlinux")).status).toBe(404);
+    expect(await built.enrolled()).toEqual(["laptop", "laptop::wsl:archlinux"]);
     expect(built.cut).toEqual([]);
 });
 
 test("a name at neither door is still a 404, so a mistyped machine reads as one", async () => {
-    const built = app(["ghost"], []);
+    const built = await app(["ghost"], []);
 
     expect((await revoke(built, "typo")).status).toBe(404);
 });
@@ -198,7 +178,7 @@ describe("a pairing redeemed once", () => {
     });
 });
 
-// An enrollment store this build cannot read is refused rather than replaced (peers/desktop-sync.ts). The routes say so
+// An enrollment store this build cannot read is refused rather than replaced (hosts/enrollment/older-sync-file.ts). The routes say so
 // as this sandbox's fault, 503, never a 500, and never an answer that reads as done or as a credential nobody holds.
 describe("an enrollment store that cannot be read", () => {
     const LAPTOP = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILaptopLaptopLaptop laptop";
@@ -207,7 +187,7 @@ describe("an enrollment store that cannot be read", () => {
         const historyRoot = mkdtempSync(join(tmpdir(), "sync-unreadable-history-"));
         const store = join(historyRoot, "sync-enrollments.json");
         writeFileSync(store, "{ not json");
-        const svc = services({ config: { ...testConfig, historyRoot }, hosts: hostDoor([]).store });
+        const svc = services({ config: { ...testConfig, historyRoot } });
         return { svc, served: createApp(svc), store };
     };
 

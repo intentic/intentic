@@ -36,7 +36,8 @@ export type { ClientAgentStatus, AgentStanding, EndingByHand } from "@intentic/s
 export const standingFrom = (agent: AgentStanding): AgentStanding => {
     const copied = standingCopy(agent);
     const standing = agent.landFailure === undefined ? copied : { ...copied, landFailure: agent.landFailure };
-    return agent.next === undefined ? standing : { ...standing, next: agent.next };
+    const placed = agent.board === undefined ? standing : { ...standing, board: { lane: agent.board.lane } };
+    return agent.next === undefined ? placed : { ...placed, next: agent.next };
 };
 const standingCopy = (agent: AgentStanding): AgentStanding => {
     const copy: AgentStanding = {

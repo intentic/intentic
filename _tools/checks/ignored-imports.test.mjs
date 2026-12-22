@@ -1,16 +1,19 @@
 // Pins how ignored-imports resolves a relative specifier and what it reads as an import git never lands: against a
-// throwaway repository, since the answer is git's (check-ignore, and which index lists what).
+// throwaway repository, since the answer is git's (check-ignore, and what it lists).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { candidatesOf, ignoredImports, trackedIn } from "./lib/ignored-imports.mjs";
+import { candidatesOf, ignoredImports, SOURCE } from "./lib/ignored-imports.mjs";
+import { workingTree } from "./lib/tree.mjs";
 
 // A git run from inside a hook or the turn check inherits its GIT_DIR and GIT_INDEX_FILE, which would point the scratch
 // repository's git at the real one.
-const ENV = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+for (const name of Object.keys(process.env).filter((each) => each.startsWith("GIT_"))) {
+    delete process.env[name];
+}
 
 test("a compiled name means its source, an extensionless one its implied files, a query is dropped", () => {
     assert.deepEqual(candidatesOf("a/b/x.ts", "./y.js"), ["a/b/y.js", "a/b/y.ts", "a/b/y.tsx", "a/b/y.mts"]);
@@ -24,26 +27,22 @@ test("a compiled name means its source, an extensionless one its implied files, 
 
 const scratch = (files) => {
     const root = mkdtempSync(join(tmpdir(), "ignored-imports-"));
-    const git = (...args) => execFileSync("git", args, { cwd: root, env: ENV, encoding: "utf8" });
+    const git = (...args) => execFileSync("git", args, { cwd: root });
     git("init", "-q");
     for (const [path, text] of Object.entries(files)) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), text);
     }
     git("add", "-A");
-    return { root, git };
+    return { root };
 };
 
-const judge = (root, env = ENV) => {
-    const listed = trackedIn(root, env);
-    return ignoredImports({
-        root,
-        subjects: listed.filter((path) => /\.m?[jt]s$/.test(path)),
-        tracked: new Set(listed),
-        read: (path) => readFileSync(join(root, path), "utf8"),
-        exists: (path) => statSync(join(root, path), { throwIfNoEntry: false })?.isFile() === true,
-        env,
-    }).map(({ file, line, target, rule }) => `${file}:${line} ${target} (${rule})`);
+const judge = (root) => {
+    const tree = workingTree(root);
+    return tree
+        .paths()
+        .filter((path) => SOURCE.test(path))
+        .flatMap((path) => ignoredImports(path, tree.read(path), tree).map(({ line, target, rule }) => `${path}:${line} ${target} (${rule})`));
 };
 
 // The break that shipped: suites.mjs imported dist-staleness.mjs, which `**/dist-*` kept out of the commit.
@@ -93,24 +92,16 @@ test("a tracked target, a new file a `!` exception lets in, a new source beside 
     }
 });
 
-// The turn check's index lists every untracked file git does not ignore, as intent-to-add: a new file that is not
-// ignored lands, one that is ignored does not.
-test("tracked is whatever index GIT_INDEX_FILE names", () => {
-    const { root, git } = scratch({ ".gitignore": "**/dist-*/\n", "src/main.ts": `import { s } from "./dist-staleness.js";\nimport { b } from "./dist-bin/b.js";\n` });
-    const indexes = mkdtempSync(join(tmpdir(), "ignored-imports-index-"));
+// A file a change created is untracked until the work is committed: one git does not ignore lands, one it ignores does not.
+test("a new file answers an import before it is added, unless git ignores it", () => {
+    const { root } = scratch({ ".gitignore": "**/dist-*/\n", "src/main.ts": `import { s } from "./dist-staleness.js";\nimport { b } from "./dist-bin/b.js";\n` });
     try {
         writeFileSync(join(root, "src/dist-staleness.ts"), "export const s = 1;\n");
         mkdirSync(join(root, "src/dist-bin"));
         writeFileSync(join(root, "src/dist-bin/b.ts"), "export const b = 1;\n");
-        const index = join(indexes, "index");
-        copyFileSync(join(root, git("rev-parse", "--git-path", "index").trim()), index);
-        const turn = { ...ENV, GIT_INDEX_FILE: index };
-        execFileSync("git", ["add", "--intent-to-add", "--", "."], { cwd: root, env: turn });
-        assert.ok(trackedIn(root, turn).includes("src/dist-staleness.ts"));
         // Named by the file on disk, which is the one that will not land.
-        assert.deepEqual(judge(root, turn), ["src/main.ts:2 src/dist-bin/b.ts (.gitignore:1 **/dist-*/)"]);
+        assert.deepEqual(judge(root), ["src/main.ts:2 src/dist-bin/b.ts (.gitignore:1 **/dist-*/)"]);
     } finally {
         rmSync(root, { recursive: true, force: true });
-        rmSync(indexes, { recursive: true, force: true });
     }
 });

@@ -3,13 +3,16 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 import { waitFor } from "@intentic/testing/bun";
 import { createApp, defineComponent, h, ref } from "vue";
 import type { SandboxSummary } from "@intentic/api-contract";
+import type { MembersRoster } from "@intentic/sandbox-contract/schemas/members";
+import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 
 const active = ref<SandboxSummary | undefined>({ id: `sbx-1`, name: `Guest`, image: null, lastSeenAt: null, tier: `owner` } as SandboxSummary);
 const reachable = ref(true);
 jest.doMock("../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ active, reachable }) }));
 
-const sandboxJson = jest.fn<(_path: string) => Promise<unknown>>();
-jest.doMock("../../client/sandbox/sandboxClient", () => ({ sandboxJson: (...args: Parameters<typeof sandboxJson>) => sandboxJson(...args) }));
+const roster = jest.fn<() => Promise<MembersRoster>>();
+// allow(editor-module-mock): the member list is read through the plain client of the sandbox on screen; only the daemon stands in.
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ members: { list: () => roster() } }) }));
 
 const { queryClient } = await import("../../lib/queryPersistence");
 const { useSandboxSharedAccess } = await import("./useSandboxSharedAccess");
@@ -39,8 +42,8 @@ beforeEach(() => {
     app = undefined;
     queryClient.clear();
     active.value = { id: `sbx-1`, name: `Guest`, image: null, lastSeenAt: null, tier: `owner` } as SandboxSummary;
-    sandboxJson.mockReset();
-    sandboxJson.mockResolvedValue({ members: [], owner: `owner@example.com` });
+    roster.mockReset();
+    roster.mockResolvedValue({ members: [], owner: `owner@example.com` });
 });
 
 describe("useSandboxSharedAccess", () => {
@@ -50,7 +53,7 @@ describe("useSandboxSharedAccess", () => {
     });
 
     it("is true once the owner has granted someone else access", async () => {
-        sandboxJson.mockResolvedValue({
+        roster.mockResolvedValue({
             members: [{ email: `guest@example.com`, tier: `collaborator` }],
             owner: `owner@example.com`,
         });

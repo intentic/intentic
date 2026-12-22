@@ -8,6 +8,7 @@ import { type Conversion, convertDocument, type Granularity, isJsonObject } from
 import type { DocumentSpec } from "./evolution/documents.js";
 import { idListFile, type RevisedIdListStore } from "./plain-files/id-list-file.js";
 import { type JsonDir, jsonDir } from "./plain-files/json-dir.js";
+import { absentKeys } from "./evolution/absent-keys.js";
 import { type JsonEntriesOptions, type JsonFile, type JsonFileOptions, jsonEntries, jsonFile } from "./json-file.js";
 import type { IdKeys } from "./evolution/passthrough.js";
 import { objectParse } from "./manifest/unknown-keys.js";
@@ -131,6 +132,7 @@ export const openDocument = <D extends AnyDocument<"object" | "record", false>, 
         },
         fallback,
         document: spec,
+        defaults: layout.sparse ? absentKeys(spec) : undefined,
     });
 };
 

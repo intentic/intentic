@@ -1,3 +1,4 @@
+import { EACH_CALL } from "../../agent/person/person.js";
 import { OPENCODE_GEMINI_PROVIDER } from "@intentic/sandbox-contract/models/provider-specs";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -233,7 +234,7 @@ test.skipIf(!cli.runs)(cli.title("in default mode a write goes on a per-tool car
         },
     );
 
-    expect(frames.find((frame) => frame.kind === "permission")).toMatchObject({ toolName: "Edit", reason: "mode" });
+    expect(frames.find((frame) => frame.kind === "permission")).toMatchObject({ toolName: "Edit", reason: EACH_CALL });
     expect(said(model.requests[sent + 1])).toContain("Not that file.");
     expect(existsSync(join(dir, "out.txt"))).toBe(false);
 });

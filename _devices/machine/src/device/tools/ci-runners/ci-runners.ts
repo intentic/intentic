@@ -9,8 +9,9 @@ import {
     CiRunnerRegisterArgsSchema,
     CiRunnerRemoveArgsSchema,
 } from "@intentic/sandbox-contract/schemas/ci-fleet";
-import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
+import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import { toJSONSchema, z } from "zod";
+import { deviceTool } from "../../device-tool.js";
 import { askFleet } from "../../../ci-fleet/client.js";
 import { readFleet } from "../../../ci-fleet/fleet.js";
 import { listDistros } from "../../../environments/wsl.js";
@@ -53,27 +54,24 @@ const said = async (request: Parameters<typeof askFleet>[0], timeoutMs: number, 
 const NAME = CiRunnerNameSchema.describe("The runner's name, from ci_runners.");
 
 const linuxTools = (): McpTool<DeviceScopes>[] => [
-    tool({
+    deviceTool({
         name: "ci_runners",
         description:
             "The self-hosted GitHub Actions runners on this computer, as JSON: each runner's name, systemd unit, folder, account, what it is registered to, version, state (systemd's, or `not-installed` for a runner folder whose unit is gone), whether it is running a job (`busy`, `busySince`, `job`), whether it is held down on purpose (`held`: stopped from here, drained, or paused for a Windows smoke job) or draining; then the fleet service (`service`: running, installed, version, or why it is not answering), the shared cache sizes, the test-memory pool (`slots`) and the last keeper, janitor and host-prune passes. Reads systemd, the process table and the runners' own files; changes nothing. Linux only. Requires the 'Run commands' permission.",
-        effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await ciRunners(scopes)),
     }),
-    tool({
+    deviceTool({
         name: "ci_runner_action",
         description:
             "Start, stop, drain or restart one runner on this computer, through its fleet service, by its name from ci_runners; answers with what was done, in a sentence. `stop` refuses a runner running a job; `drain` stops it the moment its job ends (at once when idle); `restart` is a drain then a start. A runner stopped or drained here stays down (the keeper leaves it) until a `start`. Needs the fleet service (`sudo intentic-machine ci-fleet install`). Requires the 'Run commands' permission.",
-        effect: "write",
         input: z.object({ name: NAME, op: CiRunnerOpSchema.describe("start, stop, drain or restart.") }),
         run: async ({ name, op }, scopes) => textResult(await said({ verb: "unit", name, op }, OP_MS, scopes)),
     }),
-    tool({
+    deviceTool({
         name: "ci_runner_logs",
         description:
             "The end of one runner's journal on this computer (its listener: connecting, jobs taken and finished, updates, errors), by its name from ci_runners. Read-only. Needs the fleet service, which reads the system journal. Requires the 'Run commands' permission.",
-        effect: "read",
         input: z.object({
             name: NAME,
             tail: z
@@ -85,19 +83,17 @@ const linuxTools = (): McpTool<DeviceScopes>[] => [
         }),
         run: async ({ name, tail }, scopes) => textResult(await said({ verb: "logs", name, tail: tail ?? CI_RUNNER_LOG_TAIL_DEFAULT }, LOGS_MS, scopes)),
     }),
-    tool({
+    deviceTool({
         name: "ci_runner_register",
         description:
             "Register a new self-hosted runner on this computer: the fleet service downloads the GitHub Actions runner release this computer's runners already run (else the newest), checks it against the SHA-256 its release notes publish, unpacks it into `<home>/actions-runner-<name>` as the runner's account (`user`, default the account most runners here run as), runs config.sh with `token` (a registration token GitHub minted for `url`, an hour's use; never stored) under `name` and `labels`, then installs and starts its unit. Refuses a name already used here. Requires the 'Run commands' permission.",
-        effect: "write",
         input: CiRunnerRegisterArgsSchema,
         run: async (args, scopes) => textResult(await said({ verb: "register", args }, REGISTER_MS, scopes)),
     }),
-    tool({
+    deviceTool({
         name: "ci_runner_remove",
         description:
             "Remove a runner from this computer and from GitHub, by its name from ci_runners: refused while it runs a job (drain it first); its unit is stopped and uninstalled, config.sh removes its registration with `token` (a removal token GitHub minted for what it is registered to), and its folder goes into the fleet service's trash. Requires the 'Run commands' permission.",
-        effect: "destructive",
         input: CiRunnerRemoveArgsSchema,
         run: async (args, scopes) => textResult(await said({ verb: "deregister", args }, OP_MS, scopes)),
     }),

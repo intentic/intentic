@@ -1,6 +1,6 @@
 import { ACCOUNT_HEADER, apiContract, type SandboxSummary, type User } from "@intentic/api-contract";
 import { isContractProcedure } from "@orpc/contract";
-import { RAW_ROUTE_NAMES, SANDBOX_ROUTE_NAMES, sandboxContract, sandboxRouteFor } from "@intentic/sandbox-contract";
+import { ROUTE_ADDRESSES, SANDBOX_ROUTE_NAMES, sandboxContract, sandboxRouteFor } from "@intentic/sandbox-contract";
 import type { SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import { RAW_JSON_ROUTES } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
 import { DaemonHealthSchema } from "@intentic/sandbox-contract/schemas/system";
@@ -16,7 +16,7 @@ import { sampleAnswer, type Wire } from "./schemaSample";
 // origin is unreachable. For the suites that watch what an editor left alone does (App.idle.integration.test.ts).
 
 export interface Heard {
-    // `<backend> <route>`: `platform sandbox.list`, `daemon system.events`, `daemon GET /members`, `auth get-session`,
+    // `<backend> <route>`: `platform sandbox.list`, `daemon system.events`, `daemon GET /system/links`, `auth get-session`,
     // or `other GET <url>` for an origin neither backend is.
     readonly route: string;
     // The (fake) clock when it was asked.
@@ -74,7 +74,7 @@ const listed = (contract: typeof apiContract | typeof sandboxContract): readonly
 const PLATFORM_ROUTES = new Map(listed(apiContract).map((procedure) => [`${procedure.method} /rpc${procedure.path}`, procedure]));
 
 // Every daemon route by name, with the schema it answers in: a procedure's (`git.log`), or a raw JSON route's
-// (`GET /members`), which declares it as `output` (raw-json-routes.ts).
+// (`GET /system/links`), which declares it as `output` (raw-json-routes.ts).
 const DAEMON_OUTPUTS = new Map([
     ...listed(sandboxContract).map((procedure) => [procedure.name, procedure.output] as const),
     ...Object.entries(RAW_JSON_ROUTES).map(([name, route]) => [name, asZod(route.output)] as const),
@@ -90,7 +90,7 @@ const helloFrame = (): SystemEvent => ({
     kind: `hello`,
     workspaceId: `idle-workspace`,
     routes: [...SANDBOX_ROUTE_NAMES],
-    rawRoutes: [...RAW_ROUTE_NAMES],
+    rawRoutes: [...ROUTE_ADDRESSES],
     build: `0.0.0:1`,
     boot: { ready: true, startedAt: 0, steps: [] },
     recordsSwitches: true,

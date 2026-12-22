@@ -3,7 +3,7 @@ import { SHORT_CODE_ALPHABET } from "@intentic/sandbox-contract/schemas/short-co
 import type { Context } from "hono";
 import type { AppEnv } from "../app-env.js";
 import { remoteIpOf } from "../http/remote-ip.js";
-import type { SyncMode } from "./desktop-sync.js";
+import type { SyncMode } from "./enrollment.js";
 
 // SHORT CODES: what a copy-paste command carries instead of a token. The sandbox mints one beside each device or sync
 // token it hands out, and the install script redeems it here, at POST /system/redeem/<code>, for the

@@ -1,7 +1,7 @@
 import type { EgressOwnerKeysRead, EgressPolicy, EgressStatus } from "@intentic/sandbox-contract/schemas/egress";
 import { t } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
-import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { queryClient } from "../../../lib/queryPersistence";
 import { rpcKey, rpcKeyAt } from "../../../lib/queryKeys";
 import { operationKey, useOperation } from "../../../workbench/operations/operations";
@@ -64,7 +64,6 @@ const FENCE = operationKey<string>()((slug: string) => `sandbox/${slug}/fence`);
 // Both Devices and Overview draw the same result. The host can take a passkey prompt and a network round trip to
 // answer, so the refresh belongs to the send even if both rows have gone away.
 export const useFenceSave = (slug: () => string | undefined) => {
-    const scope = useSandboxScope();
     const run = useOperation(() => FENCE(slug() ?? ``));
     const opened = ref(false);
     const show = (): void => {
@@ -77,7 +76,7 @@ export const useFenceSave = (slug: () => string | undefined) => {
         }
     });
     const submit = (door: Parameters<typeof sendFence>[0], status: EgressStatus | undefined, next: EgressPolicy) => {
-        const at = scope.id.value;
+        const at = activeSandboxId.value;
         return run.run({
             what: t(`sandbox.networkFence.title`),
             failed: t(`sandbox.networkFence.refused`),

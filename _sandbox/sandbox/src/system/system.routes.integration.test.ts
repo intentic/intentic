@@ -10,7 +10,7 @@ import type { Services } from "../composition.js";
 import { daemonVersionOfBuild } from "@intentic/sandbox-contract/state/daemon-floor";
 import type { Hello, SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import { projectRemoteDir } from "@intentic/sandbox-contract/ids/project-dir";
-import { RAW_ROUTE_NAMES } from "@intentic/sandbox-contract";
+import { ROUTE_ADDRESSES } from "@intentic/sandbox-contract";
 import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
 import { createApp } from "../app.js";
 
@@ -27,8 +27,6 @@ import { fakeFiles } from "../workspace/workspace-slice.testing.js";
 import { fakeProcesses } from "../processes/processes-slice.testing.js";
 import { services } from "../harness/route-services.testing.js";
 import { memoryAreasStore } from "../harness/route-stores.testing.js";
-import { HOST_PEER } from "../hosts/host-peer.js";
-import { filePeerStore } from "../peers/peer-store.js";
 import { MAX_BACKLOG_FRAMES } from "../seams/frame-backlog.js";
 import { connectedCount } from "./presence.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -355,7 +353,7 @@ test("events: the first frame is the workspace-identity hello, stable across con
 test("events: the hello names the hand-written routes and their shapes, beside the procedures'", async () => {
     const hello = await helloFrom(clientFor(createApp(services())));
     expect(hello.rawRoutes).toContain("GET /system/links");
-    expect(hello.rawRoutes).toEqual([...RAW_ROUTE_NAMES]);
+    expect(hello.rawRoutes).toEqual([...ROUTE_ADDRESSES]);
     // Named and fingerprinted are separate: a route whose schemas can't be expressed is still advertised, and a
     // fingerprint is only ever published for a route that has one.
     expect(hello.rawFingerprints?.["GET /system/links"]).toEqual(expect.any(String));
@@ -628,9 +626,6 @@ test("DELETE /system/authorized-key: a sync token self-revokes just its own enro
             historyRoot,
             sandbox: { ...testConfig.sandbox, publicUrl: "https://sandbox-abc.example.com" },
         },
-        // The owner's revoke reaches the device door too, so this machine can hold both: the real store over the same
-        // empty history, where nothing is enrolled and the ssh key is all there is to drop.
-        hosts: filePeerStore(historyRoot, HOST_PEER.store),
     });
     const app = createApp(svc);
     const enroll = (key: string) =>

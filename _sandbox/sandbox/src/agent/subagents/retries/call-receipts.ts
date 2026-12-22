@@ -1,6 +1,6 @@
 import type { Logger } from "pino";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
-import { CHILDREN } from "../child-records.js";
+import { childrenOf } from "../child-records.js";
 import type { ChildActionResult, ChildSpawnResult, ChildSupervisor } from "../children.js";
 import { type MutationKey, mutationReceipts, type Receipted, toJson, usableRequestId } from "./mutation-receipts.js";
 
@@ -15,10 +15,7 @@ const REPLAYED = "This call was taken before the link dropped; this is what it d
 // What a restart left of a spawn taken before it: the child of this parent it started, asking what it asked, at or after
 // it was taken; else nothing came of it.
 const recoveredSpawn = (actors: Pick<ConversationActors, "holdings">, parent: string, prompt: string, at: number): ChildSpawnResult => {
-    const started = actors
-        .holdings(CHILDREN)
-        .entries()
-        .find(([, kid]) => kid.parent === parent && kid.spec.prompt === prompt && kid.startedAt >= at);
+    const started = childrenOf(actors, parent).find(([, kid]) => kid.spec.prompt === prompt && kid.startedAt >= at);
     if (started === undefined) {
         return {
             ok: false,

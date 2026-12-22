@@ -7,6 +7,7 @@ import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { ContractRouterClient } from "@orpc/contract";
 import type { AppsHandlers } from "./apps.js";
 import type { Disposable } from "./disposable.js";
+import type { ProblemDesk, ProblemSource } from "./problems.js";
 import type { ActivityRow, ExecOptions, ExecResult, IdentityReach, ServerEvents, SleepBoot, SleepHandler, SleepHeardMessage } from "./server-reach.js";
 
 // The effect vocabulary the daemon's own tools and every device's tools declare, re-exported so a tool here says what it
@@ -542,6 +543,13 @@ export interface ExtensionServerApi {
     readonly apps?: {
         serve(handlers: AppsHandlers): Disposable;
     };
+    // (2026-12-21) The problems this extension finds and the agents on them (problems.ts): a source for each job of its own
+    // that fixes them, which says which are owed an agent nobody pressed for, and hands back the desk its presses go
+    // through. The sandbox plans each attempt, starts the unasked ones within the bounds every source shares, and holds a
+    // press to the access of whoever pressed. A second `source` of the same job replaces the first.
+    readonly problems: {
+        source(source: ProblemSource): ProblemDesk;
+    };
     // Authenticated transport to the daemon's own routes; every call is checked against the manifest's
     // `permissions.daemon` allowlist.
     readonly daemon: {
@@ -570,11 +578,11 @@ export interface ExtensionServerContext {
 // What a declared process (`contributes.processes`) gets, from `connectExtensionProcess` in
 // `@intentic/extension-api/runtime`: the backend's api without the halves only the backend host can serve. A process
 // answers on its own port, so it mounts no routes, serves tools there (`contributes.tools.process`), carries out no
-// approved action, is woken by no automation, answers no watch's check and no public route, hears no `/x` caller, and
-// (serving no tool through the host) reaches no turn; it hears, holds and runs the way the backend does.
+// approved action, is woken by no automation, answers no watch's check and no public route, finds no problems, hears no
+// `/x` caller, and (serving no tool through the host) reaches no turn; it hears, holds and runs the way the backend does.
 export type ExtensionProcessApi = Omit<
     ExtensionServerApi,
-    "routes" | "tools" | "approvals" | "automations" | "checks" | "apps" | "caller" | "publicRoutes" | "browser" | "ownerBrowser" | "jobs"
+    "routes" | "tools" | "approvals" | "automations" | "checks" | "apps" | "problems" | "caller" | "publicRoutes" | "browser" | "ownerBrowser" | "jobs"
 >;
 
 // Shape of the manifest `server` bundle's default (or named) export; `activateServer` runs once per activation, which

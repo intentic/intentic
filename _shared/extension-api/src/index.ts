@@ -27,6 +27,8 @@ export * from "./scope.js";
 export * from "./server.js";
 // (2026-12-21) The app source a backend serves (`api.apps.serve`), beside the rest of the backend half's types.
 export type { AppsCallContext, AppsHandlers } from "./apps.js";
+// (2026-12-21) The problems a backend finds and the agents on them (`api.problems`).
+export type { OwedProblem, Problem, ProblemAttempt, ProblemDesk, ProblemPress, ProblemSource } from "./problems.js";
 export * from "./server-reach.js";
 export * from "./share-links.js";
 export * from "./stream.js";

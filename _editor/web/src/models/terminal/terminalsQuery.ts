@@ -82,7 +82,7 @@ export const closeTerminal = async (name: string): Promise<number> => {
     const { closeAt } = await optimisticUpdate<TerminalsList, { closeAt: number }>(
         terminalsKey,
         (listed) => ({ ...listed, sessions: listed.sessions.filter((session) => session.name !== name) }),
-        // allow(sandbox-scope): the panel's tabs are the active sandbox's sessions; its cache and tabs reset on a switch
+        // The panel's tabs are the active sandbox's sessions; its cache and tabs reset on a switch
         () => sandboxRpc.system.closeTerminal({ name }),
         { settle: true },
     );
@@ -93,7 +93,7 @@ export const closeTerminal = async (name: string): Promise<number> => {
 // re-read either way, so a session that came back is listed again.
 export const reopenTerminal = async (name: string): Promise<boolean> => {
     try {
-        // allow(sandbox-scope): an Undo after a switch finds nothing held (closeLedger.ts is per sandbox), so never gets here
+        // An Undo after a switch finds nothing held (closeLedger.ts is per sandbox), so never gets here
         const { reopened } = await sandboxRpc.system.reopenTerminal({ name });
         return reopened;
     } finally {
@@ -103,7 +103,7 @@ export const reopenTerminal = async (name: string): Promise<boolean> => {
 
 // Kills what a session runs in front, its shell spared; the list follows on the daemon's own push.
 export const forceQuitTerminal = async (name: string): Promise<void> => {
-    // allow(sandbox-scope): pressed on a pill of the panel, whose tabs are the active sandbox's sessions
+    // Pressed on a pill of the panel, whose tabs are the active sandbox's sessions
     await sandboxRpc.system.forceQuitTerminal({ name });
 };
 
