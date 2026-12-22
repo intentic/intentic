@@ -25,6 +25,9 @@ browser:
   answers with whose it is. It passes on once unused for 2 minutes, and at once on that conversation's `browser_close`:
   close an account you are done with, above all before handing its task to a subagent. Never end another conversation's
   browser process.
+- **A browser unused for 10 minutes is closed** (2 when the sandbox is short of memory), and so is one whose window a
+  person closes. The next call opens a new one and says why; an account is still signed in, its open pages and anything
+  typed into them are gone. A page left at work on its own (a long upload, a soak test) needs a call now and then.
 
 A turn with no signed-in account has no `account` parameter. A role without the **Web** shelf has no `web`: every call
 names an account.

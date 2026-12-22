@@ -2,22 +2,12 @@ import { join } from "node:path";
 import { untilReady, watchEntry } from "../../events/until-ready.js";
 import { accountBrowserEnded, accountBrowserInUse } from "../browser-sessions.js";
 import { isProfileOpen, profileHolder } from "../session-store.js";
+import type { AgentBrowser } from "./running-browsers.js";
 
 // The agents' browsers on signed-in profiles, and how one gives its profile up. A profile opens in one Chromium at a
 // time, while an agent's browser lives as long as its turn, idle or not. So an agent that asked its owner to sign in, and
 // waited, kept the owner's window from ever opening; and one that handed its task to a subagent kept the account from
 // that subagent, which ended the other's process to get in (both 2026-12-21).
-
-export interface AgentBrowser {
-    // Whose turn it is; undefined for a turn with no conversation.
-    readonly conversationId: string | undefined;
-    // How long since its agent last used it; undefined while a call runs, and until its first has been answered.
-    readonly idleMs: () => number | undefined;
-    // Calls `answered` after each of its calls; answers how to stop.
-    readonly onAnswered: (answered: () => void) => () => void;
-    // Ends it, resolving once its process is gone. `reason` completes "closed because …", which its agent is told.
-    readonly end: (reason: string) => Promise<void>;
-}
 
 interface Holder {
     readonly browser: AgentBrowser;
@@ -113,7 +103,7 @@ export const claimProfile = async (id: string, dir: string, claimant: string | u
         if (spareIn === 0) {
             await browser.end(`${nameOf(claimant)} needed the account while it was not in use here`);
             await gone;
-            await accountBrowserEnded(id, browser.conversationId);
+            accountBrowserEnded(id, browser.conversationId);
         } else if (left <= 0) {
             return inUseBy(id, browser, spareAfterMs);
         } else {

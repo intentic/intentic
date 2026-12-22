@@ -7,10 +7,10 @@ import { browserAccountPage } from "../../sessions/browser-sessions.js";
 import { profileOwner } from "../../sessions/session-store.js";
 import type { Prepared } from "./browser-backend.js";
 import { type BrowserRouterFactory, createBrowserRouter, type RouterCastd, type RouterDeps } from "../browser-router.js";
-import { displayOf } from "../../cast/display.js";
+import { displayOf, holdDisplay } from "../../cast/display.js";
 import { readRegion } from "../../cast/region.js";
 import { castdControlOf, castdPause, castdScreenshot } from "../../media/agent-capture.js";
-import { type TurnRecordingDeps, turnBrowsed, turnEnded } from "../../media/agent-recording.js";
+import { browserLeft, type TurnRecordingDeps, turnBrowsed, turnEnded } from "../../media/agent-recording.js";
 import { keepRecording, pruneTurnRecordings } from "../../media/recordings.js";
 import { castdOf, ensureCastd } from "../../media/castd.js";
 import { ANONYMOUS_BROWSER_SERVER, browserToolSchemas, prepareAttachedApp, prepareBrowserOwner } from "../browser-tools.js";
@@ -69,6 +69,7 @@ const turnRecording = (services: () => RouterServices): TurnRecordingDeps => ({
             : ensureCastd({ key: owner, display: display.name, framing: { kind: "crop", rect }, maxSize: { width: display.width, height: display.height } });
     },
     display: displayOf,
+    holdDisplay,
     page: browserAccountPage,
     region: async (page, display) => (await readRegion(page, { width: display.width, height: display.height }))?.region,
     now: () => new Date(),
@@ -87,6 +88,11 @@ const routerCastd = (services: () => RouterServices): RouterCastd => {
         browsed: (owner, conversationId) => {
             if (conversationId !== undefined) {
                 void turnBrowsed(owner, conversationId, recording);
+            }
+        },
+        left: (owner, conversationId) => {
+            if (conversationId !== undefined) {
+                void browserLeft(owner, conversationId, recording);
             }
         },
         closed: (conversationId) => {

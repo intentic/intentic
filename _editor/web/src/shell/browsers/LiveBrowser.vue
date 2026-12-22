@@ -1455,7 +1455,7 @@ const { floats } = useBrowsersFloating();
                             <Icon name="times" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1">
                                 <span class="block">{{ t(`browsers.browsers.closeBrowser`) }}</span>
-                                <span v-if="current.own !== true" class="block text-3xs text-muted">{{ t(`browsers.browsers.agentsNextBrowserTool`) }}</span>
+                                <span v-if="current.own !== true" class="block text-3xs text-muted">{{ t(`browsers.browsers.closeBrowserAgent`) }}</span>
                             </span>
                         </button>
                     </template>

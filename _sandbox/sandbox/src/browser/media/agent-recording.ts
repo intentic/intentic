@@ -27,6 +27,8 @@ export interface TurnRecordingDeps {
     // The owner's castd as it runs, else one started cropped to `rect`.
     readonly castd: (owner: string, display: Display, rect: CropRect) => Pick<Castd, "control" | "framing" | "ready" | "moveCrop"> | undefined;
     readonly display: (owner: string) => Display | undefined;
+    // Keeps the owner's display up until the returned release (cast/display.ts): castd's recording is lost with it.
+    readonly holdDisplay: (owner: string) => () => void;
     readonly page: (owner: string) => Page | undefined;
     readonly region: (page: Page, display: Display) => Promise<Region | undefined>;
     readonly now: () => Date;
@@ -40,6 +42,7 @@ interface Take {
     readonly conversationId: string;
     readonly castd: Pick<Castd, "control" | "framing" | "moveCrop">;
     readonly startedAt: Date;
+    readonly unhold: () => void;
     running: Running;
     part: number;
     rect: CropRect;
@@ -94,12 +97,32 @@ const rotate = async (take: Take, deps: TurnRecordingDeps, more: boolean): Promi
     }
     const next = await startRecording(take.castd);
     if (next === undefined) {
-        takes.delete(keyOf(take.conversationId, take.owner));
+        drop(take);
         return;
     }
     take.running = next;
     take.part += 1;
     arm(take, deps);
+};
+
+// A take castd would not go on with: what it recorded is kept already.
+const drop = (take: Take): void => {
+    takes.delete(keyOf(take.conversationId, take.owner));
+    take.unhold();
+};
+
+// Ends a window's take, if it has one, and keeps what it recorded.
+const finish = async (key: string, deps: TurnRecordingDeps): Promise<void> => {
+    const take = takes.get(key);
+    takes.delete(key);
+    if (take === undefined) {
+        return;
+    }
+    try {
+        await rotate(take, deps, false);
+    } finally {
+        take.unhold();
+    }
 };
 
 // The part ends a little before castd's longest, kept, and the next started.
@@ -126,7 +149,7 @@ const begin = async (owner: string, conversationId: string, display: Display, re
         deps.log({ conversationId, owner }, "turn recording: castd would not record");
         return;
     }
-    const take: Take = { owner, conversationId, castd, startedAt: deps.now(), running, part: 1, rect, timer: undefined };
+    const take: Take = { owner, conversationId, castd, startedAt: deps.now(), unhold: deps.holdDisplay(owner), running, part: 1, rect, timer: undefined };
     takes.set(keyOf(conversationId, owner), take);
     arm(take, deps);
     const file = turnRecordingPath(deps.outputDir, conversationId, owner, take.startedAt, 1);
@@ -156,7 +179,7 @@ export const turnBrowsed = (owner: string, conversationId: string, deps: TurnRec
             take.rect = rect;
             const next = await startRecording(take.castd);
             if (next === undefined) {
-                takes.delete(keyOf(conversationId, owner));
+                drop(take);
                 return;
             }
             take.running = next;
@@ -164,6 +187,15 @@ export const turnBrowsed = (owner: string, conversationId: string, deps: TurnRec
             arm(take, deps);
         }
     }, deps);
+
+/**
+ * One browser of the turn ended before it: what was recorded of it is kept now, while its display is still up, and what
+ * comes up there next is not recorded as this turn's. That may be its owner's own window, signing in.
+ */
+export const browserLeft = (owner: string, conversationId: string, deps: TurnRecordingDeps): Promise<void> => {
+    const key = keyOf(conversationId, owner);
+    return serial(key, () => finish(key, deps), deps);
+};
 
 /** The turn ended: every window it recorded is kept, including one whose recording a call still under way starts. */
 export const turnEnded = async (conversationId: string, deps: TurnRecordingDeps): Promise<void> => {
@@ -181,11 +213,7 @@ export const turnEnded = async (conversationId: string, deps: TurnRecordingDeps)
                 async () => {
                     // A start that was under way and could not record said so for this turn only.
                     declined.delete(key);
-                    const take = takes.get(key);
-                    takes.delete(key);
-                    if (take !== undefined) {
-                        await rotate(take, deps, false);
-                    }
+                    await finish(key, deps);
                 },
                 deps,
             ),

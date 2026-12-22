@@ -29,6 +29,7 @@ import type { BrowserRouterFactory } from "./browser/tools/browser-router.js";
 import { desktopServersOf } from "./desktop/desktop-tools.js";
 import { desktopEnv } from "./desktop/program-windows.js";
 import { closeBrowserSession, closeBrowserSessionsFor, idleBrowserSessionNames, runningBrowserOwners } from "./browser/sessions/browser-sessions.js";
+import { endLeftBrowsers } from "./browser/sessions/sharing/running-browsers.js";
 import { environmentSourcesOf } from "./environment-composers.js";
 import type { EnvironmentSources } from "./seams/environment-sources.js";
 
@@ -363,6 +364,7 @@ const createReaper = ({ conversations, agents, events, logger, resources }: Pick
             runningOwners: runningBrowserOwners,
             idleNames: idleBrowserSessionNames,
             close: closeBrowserSession,
+            closeLeft: endLeftBrowsers,
             closeFor: closeBrowserSessionsFor,
         },
         browserUnderPressure: async () => {

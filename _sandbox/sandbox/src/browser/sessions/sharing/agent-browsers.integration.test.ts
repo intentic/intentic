@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { within } from "@intentic/base/async";
-import { type AgentBrowser, claimProfile, type ClaimTiming, endAgentBrowsers, holdProfile } from "./agent-browsers.js";
+import { claimProfile, type ClaimTiming, endAgentBrowsers, holdProfile } from "./agent-browsers.js";
+import type { AgentBrowser } from "./running-browsers.js";
 import { clearBrowserHelp, closeBrowserSession, openBrowserSession, raiseBrowserHelp } from "../browser-sessions.js";
 import { acquireProfileLock, releaseProfileLock } from "../session-store.js";
 

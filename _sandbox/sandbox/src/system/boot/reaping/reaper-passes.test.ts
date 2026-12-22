@@ -49,7 +49,7 @@ const world = () => {
         },
     };
     const deps: ReaperDeps = {
-        browsers: { runningOwners: () => [], idleNames: () => [], close: async () => undefined, closeFor: async () => undefined },
+        browsers: { runningOwners: () => [], idleNames: () => [], close: async () => undefined, closeLeft: async () => 0, closeFor: async () => undefined },
         ownerLive: () => state.live,
         ownerKnown: () => true,
         liveSessionNames: () => new Set(),

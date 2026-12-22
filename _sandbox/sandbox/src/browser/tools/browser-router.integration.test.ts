@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { z } from "zod";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 import { opt } from "../../opt.js";
-import type { AgentBrowser } from "../sessions/sharing/agent-browsers.js";
+import type { AgentBrowser } from "../sessions/sharing/running-browsers.js";
 import type { BackendSupport, Prepared } from "./backend/browser-backend.js";
 import { type BrowserRouter, createBrowserRouter, createSchemaCache, type RoutedScreenshot } from "./browser-router.js";
 import { callWebmcp, WEBMCP_CALL_TOOL, webmcpTargetOf } from "./webmcp-call.js";
@@ -110,6 +110,8 @@ interface Harness {
     readonly refusals: Map<string, string>;
     // Screenshots the router reported, in order.
     readonly screenshots: RoutedScreenshot[];
+    // What the turn's recording was told: a call that answered, a browser that ended before the turn.
+    readonly recording: string[];
 }
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -132,6 +134,7 @@ const startRouter = async (soleOwner?: string, support?: BackendSupport): Promis
     const prepares: string[] = [];
     const refusals = new Map<string, string>();
     const screenshots: RoutedScreenshot[] = [];
+    const recording: string[] = [];
     const schemas = createSchemaCache();
     const router = createBrowserRouter(
         {
@@ -157,6 +160,13 @@ const startRouter = async (soleOwner?: string, support?: BackendSupport): Promis
                     : { refusal };
             },
             screenshotTaken: (shot) => screenshots.push(shot),
+            castd: {
+                screenshot: async () => undefined,
+                pause: async () => undefined,
+                browsed: (owner) => recording.push(`browsed ${owner}`),
+                left: (owner) => recording.push(`left ${owner}`),
+                closed: () => recording.push("closed"),
+            },
             outputDir: join(dir, "artifacts"),
         },
     );
@@ -164,7 +174,7 @@ const startRouter = async (soleOwner?: string, support?: BackendSupport): Promis
         router.close();
         await rm(dir, { recursive: true, force: true });
     });
-    return { dir, markers, schemaCachePath, router, prepares, refusals, screenshots };
+    return { dir, markers, schemaCachePath, router, prepares, refusals, screenshots, recording };
 };
 
 const rpc = async (router: BrowserRouter, message: RpcMessage): Promise<Record<string, unknown>> =>
@@ -676,6 +686,32 @@ test("a backend ended from outside says why to the call it was on, and to the fi
     const textsOf = (answer: Record<string, unknown>): string[] => (answer["result"] as ToolResult).content.map((block) => block.text);
     expect(textsOf(await call(83, "browser_probe", {}))).toEqual([expect.stringContaining("echo:"), expect.stringContaining("its owner took it. This is a new one")]);
     expect(textsOf(await call(84, "browser_probe", {}))).toEqual([expect.stringContaining("echo:")]);
+    // Told once, as it ended; the call cut off by that is no browsing, which would record whoever has the window next.
+    expect(harness.recording).toEqual(["browsed web", "left web", "browsed web", "browsed web"]);
+});
+
+// Both open the turn's one DevTools port for the owner: started beside the last, the next would come up without it.
+test("a call right after its browser was ended waits for that one to be gone before opening another", async () => {
+    const held: AgentBrowser[] = [];
+    const seen: string[] = [];
+    const support: BackendSupport = {
+        hold: (browser) => {
+            held.push(browser);
+            seen.push("opened");
+            return () => seen.push("gone");
+        },
+        standing: async () => true,
+    };
+    const harness = await startRouter("web", support);
+    await handshake(harness);
+    const probe = (id: number): Promise<Record<string, unknown>> =>
+        rpc(harness.router, { jsonrpc: "2.0", id, method: "tools/call", params: { name: "browser_probe", arguments: {} } });
+    await probe(90);
+    const ending = held[0]?.end("a person closed its window");
+    const next = await probe(91);
+    await ending;
+    expect(seen).toEqual(["opened", "gone", "opened"]);
+    expect(JSON.stringify(next)).toContain("a person closed its window. This is a new one");
 });
 
 test("a file:// navigation is refused with the way to serve it, before any backend is started", async () => {

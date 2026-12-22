@@ -1454,7 +1454,7 @@
         "browsers": {
             "account": "Cuenta",
             "addressPlaceholder": "Busca o escribe una URL",
-            "agentsNextBrowserTool": "La próxima llamada del agente a una herramienta de navegador fallará",
+            "closeBrowserAgent": "El agente pierde sus páginas abiertas y se le dice por qué",
             "back": "Atrás",
             "closeBrowser": "Cerrar esta ventana",
             "closeTab": "Cerrar la pestaña",

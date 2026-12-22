@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 import { spawnAs } from "../../../workload/workload-class.js";
-import type { AgentBrowser } from "../../sessions/sharing/agent-browsers.js";
+import { type AgentBrowser, listRunning } from "../../sessions/sharing/running-browsers.js";
 import { onMessages, PROTOCOL_VERSION, ROUTER_CLIENT } from "./browser-schema-cache.js";
 
 // One owner's real @playwright/mcp server, a child of this daemon the router (browser-router.ts) spawns on the first call
@@ -41,12 +41,14 @@ export interface Backend {
     usedAt: number | undefined;
     // Told after each of its calls (AgentBrowser.onAnswered).
     readonly answered: Set<() => void>;
+    // Settles once its process is gone, and its Chromium with it.
+    readonly exited: Promise<void>;
 }
 
 // How long an ended backend gets to close its Chromium, which writes the profile's cookies out, before it is killed.
 const END_TIMEOUT_MS = 10_000;
 
-const endProcess = (child: ChildProcess): Promise<void> =>
+export const endProcess = (child: ChildProcess): Promise<void> =>
     new Promise((resolve) => {
         // No pid is a process that never started.
         if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
@@ -61,8 +63,16 @@ const endProcess = (child: ChildProcess): Promise<void> =>
         child.kill("SIGTERM");
     });
 
-// A backend as others who want its profile see it (agent-browsers.ts). Forgotten before its process is gone, so the next
-// call prepares afresh and hears that the profile is taken.
+// Answers every call a backend still owes with why it is gone.
+const answerOwed = (backend: Backend, why: string): void => {
+    for (const [id, resolve] of backend.pending) {
+        resolve(rpcError(id, -32603, why));
+    }
+    backend.pending.clear();
+};
+
+// A backend as those outside its turn see it, to end it: whoever wants its profile (agent-browsers.ts), and its window's
+// closing (running-browsers.ts). Forgotten before its process is gone, so the next call prepares afresh.
 const heldAs = (owner: string, backend: Backend, host: BackendHost): AgentBrowser => ({
     conversationId: host.conversationId,
     idleMs: () => (backend.usedAt === undefined || backend.pending.size > 0 ? undefined : Date.now() - backend.usedAt),
@@ -71,8 +81,10 @@ const heldAs = (owner: string, backend: Backend, host: BackendHost): AgentBrowse
         return () => backend.answered.delete(answered);
     },
     end: (reason) => {
-        backend.ended ??= `${owner}: this browser was closed because ${reason}. A call opens it again once the account is free.`;
+        backend.ended ??= `${owner}: this browser was closed because ${reason}. Calling again opens a new one, or says why it cannot.`;
         host.forget(backend, backend.usedAt === undefined ? undefined : reason);
+        // Before it is told to go: it answers a call under way itself as it closes, with an error that says nothing of why.
+        answerOwed(backend, backend.ended);
         return endProcess(backend.child);
     },
 });
@@ -109,10 +121,12 @@ export interface BackendHost {
     // Laid over the prepared environment (RouterManifest.backendEnv).
     readonly env: Readonly<Record<string, string>>;
     readonly conversationId: string | undefined;
+    // The DevTools port its Chromium opens; undefined for an attached app, which is not this daemon's to end.
+    readonly port: number | undefined;
     // The client's own initialize params, replayed to the backend; undefined before it sent any.
     readonly initialize: Record<string, unknown> | undefined;
     // The backend is gone, or going: the next call is to prepare afresh. `lost` says why, for one its agent had used that
-    // was closed for somebody else.
+    // was closed from outside its turn.
     readonly forget: (backend: Backend, lost?: string) => void;
 }
 
@@ -122,6 +136,7 @@ export const spawnBackend = (owner: string, spec: BrowserBackendSpec, host: Back
     // A service: the browser it drives is restarted on the next call, and Chromium raises its own renderers above it.
     const child = spawnAs({ class: "service" }, spec.command, [...spec.args], { env: { ...spec.env, ...host.env }, stdio: ["pipe", "pipe", "ignore"] });
     let markReady: () => void = () => undefined;
+    let markExited: () => void = () => undefined;
     const backend: Backend = {
         child,
         support: spec.support,
@@ -131,17 +146,19 @@ export const spawnBackend = (owner: string, spec: BrowserBackendSpec, host: Back
         ended: undefined,
         usedAt: undefined,
         answered: new Set(),
+        exited: new Promise((resolve) => (markExited = resolve)),
     };
-    const unhold = spec.support?.hold(heldAs(owner, backend, host));
+    const seen = heldAs(owner, backend, host);
+    const unlist = host.port === undefined ? undefined : listRunning(host.port, seen);
+    const unhold = spec.support?.hold(seen);
     const gone = (): void => {
+        unlist?.();
         unhold?.();
         host.forget(backend);
         backend.ended ??= `${owner}: the browser exited mid-call`;
         markReady();
-        for (const [id, resolve] of backend.pending) {
-            resolve(rpcError(id, -32603, backend.ended));
-        }
-        backend.pending.clear();
+        markExited();
+        answerOwed(backend, backend.ended);
     };
     child.on("error", gone);
     child.on("exit", gone);

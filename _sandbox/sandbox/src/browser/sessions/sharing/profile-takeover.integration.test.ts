@@ -14,7 +14,7 @@ import { browserSessionContext, browserSessionRunning, closeBrowserSession, open
 import { browserFingerprint } from "../fingerprint.js";
 import { launchOwnerBrowser, type OwnerBrowser } from "../owner-browser.js";
 import { takeProfile } from "./profile-takeover.js";
-import { launchSessionDir } from "../session-store.js";
+import { launchSessionDir, profileHolder } from "../session-store.js";
 
 // The owner opening an account's window while an agent's browser is still on its profile, with the real
 // @playwright/mcp and the real Chromium on both sides: an agent that found the site signed out asks its owner to sign
@@ -59,8 +59,10 @@ beforeAll(async () => {
     port = await freePort();
 });
 
+// A turn's end closes its browsers: one left open would keep the account from the next test's agent.
+afterEach(() => routers.splice(0).forEach((router) => router.close()));
+
 afterAll(() => {
-    routers.forEach((router) => router.close());
     server.close();
     releaseDisplay(ACCOUNT);
     rmSync(root, { recursive: true, force: true });
@@ -143,4 +145,41 @@ test.skipIf(!machine.runs)(machine.title("one agent's account goes to another on
     child.close();
     expect(await within(again, 20_000, "never woken")).toMatchObject({ failed: false, text: expect.stringContaining('conversation "child" needed the account') });
     // Three Chromium starts through @playwright/mcp: a few seconds idle, far longer on a busy machine.
+}, 120_000);
+
+// The clean-up of idle browsers and the editor's Close both end one through its window. Until 2026-12-21 they only let go
+// of the window, and Chromium stayed up, unseen, until the turn ended.
+test.skipIf(!machine.runs)(machine.title("closing an agent's window ends its browser, and its next call opens another and says so"), async () => {
+    const reserved = await freePort();
+    const router = routerOf("closed", reserved);
+    const profile = await launchSessionDir(root, ACCOUNT);
+    const open = async (): Promise<string> => {
+        const session = openBrowserSession({ sessionId: "7a4e0e5e-0000-4000-8000-000000000003", server: ACCOUNT, port: reserved }) ?? "";
+        expect((await browserSessionContext(session))?.pages().map((page) => page.url())).toEqual([`${origin}/`]);
+        return session;
+    };
+    expect(await callOn(router, "browser_navigate", { url: origin })).toMatchObject({ failed: false });
+    const first = await open();
+    expect(await profileHolder(profile)).toEqual(expect.any(Number));
+
+    await closeBrowserSession(first, "it had not been used for 10 minutes");
+    expect(await profileHolder(profile)).toBeUndefined();
+    expect(browserSessionRunning(first)).toBe(false);
+    expect(router.live()).toEqual([]);
+    // Its display goes with it.
+    expect(displayOf(ACCOUNT)).toBeUndefined();
+
+    // Signed in as it was left, on the same port, so its window is watched as before.
+    const next = await callOn(router, "browser_navigate", { url: origin });
+    expect(next).toMatchObject({ failed: false, text: expect.stringContaining("your last browser was closed because it had not been used for 10 minutes. This is a new one") });
+    expect(cookiesSeen.at(-1)).toContain("agent=kept");
+    const second = await open();
+
+    // A call under way is answered rather than left waiting on a browser that has gone.
+    const waiting = callOn(router, "browser_wait_for", { text: "never shown" });
+    expect(await within(waiting, 1_000, "still waiting")).toBe("still waiting");
+    await closeBrowserSession(second);
+    expect(await within(waiting, 5_000, "never answered")).toMatchObject({ failed: true, text: expect.stringContaining("a person closed its window") });
+    router.close();
+    // Two Chromium starts through @playwright/mcp: a couple of seconds idle, far longer on a busy machine.
 }, 120_000);

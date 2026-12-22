@@ -19,7 +19,8 @@ import { type BrowserRouterFactory, createSchemaCache, type McpToolSchema, type 
 import { type ProfileExit, resolveProfileExit } from "../sessions/browser-exit.js";
 import { chromiumWindowArgs, type Display, displayAnswers, ensureDisplay, holdDisplay } from "../cast/display.js";
 import { acceptLanguage, browserFingerprint, type BrowserFingerprint } from "../sessions/fingerprint.js";
-import { type AgentBrowser, claimProfile, holdProfile } from "../sessions/sharing/agent-browsers.js";
+import { claimProfile, holdProfile } from "../sessions/sharing/agent-browsers.js";
+import type { AgentBrowser } from "../sessions/sharing/running-browsers.js";
 import { isProfileOpen, launchSessionDir, passkeyPath, profileOwner } from "../sessions/session-store.js";
 import { ensureStealthScript } from "../sessions/stealth.js";
 import { SOFTWARE_GL_ARGS, SOFTWARE_WEBGPU_ARGS, softwareRenderingEnv } from "../sessions/rendering/software-rendering.js";

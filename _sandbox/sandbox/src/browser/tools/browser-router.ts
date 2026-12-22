@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { errorMessage } from "@intentic/base/errors";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
-import { type Backend, type BrowserBackendSpec, forward, type Inflight, type Prepared, rpcError, sendTo, spawnBackend } from "./backend/browser-backend.js";
+import { type Backend, type BrowserBackendSpec, endProcess, forward, type Inflight, type Prepared, rpcError, sendTo, spawnBackend } from "./backend/browser-backend.js";
 import { PROTOCOL_VERSION } from "./backend/browser-schema-cache.js";
 import { networkCallOf, networkCallRefusal, redactNetworkAnswer } from "./network-redaction.js";
 import { lockedRefusal, maskLocked } from "./page/card-entry-lock.js";
@@ -91,12 +91,14 @@ export interface RouterDeps {
 }
 
 // A screenshot of the viewport and a bare pause, answered off castd when the owner's window has one (undefined sends
-// the call to the backend as before); and the turn's browsing, told of each answered call and of the router's close,
-// for its recording.
+// the call to the backend as before); and the turn's browsing, told of each answered call, of the router's close, and
+// of one of its browsers ending before it, for its recording.
 export interface RouterCastd {
     readonly screenshot: (owner: string, params: NonNullable<RpcMessage["params"]>) => Promise<RpcMessage["result"] | undefined>;
     readonly pause: (owner: string, seconds: number) => Promise<RpcMessage["result"] | undefined>;
     readonly browsed: (owner: string, conversationId: string | undefined) => void;
+    // One owner's browser ended while the turn goes on.
+    readonly left: (owner: string, conversationId: string | undefined) => void;
     readonly closed: (conversationId: string | undefined) => void;
 }
 
@@ -220,8 +222,10 @@ export interface BrowserRouter {
 
 export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps): BrowserRouter => {
     const backends = new Map<string, Backend>();
-    // Owner to why its browser was closed for somebody else, until the call that opens the next one has said so.
+    // Owner to why its browser was closed from outside the turn, until the call that opens the next one has said so.
     const losses = new Map<string, string>();
+    // Owner to its last browser's process going: the next one opens the same DevTools port, which that one still has.
+    const exits = new Map<string, Promise<void>>();
     // Snapshots cut as asked, actions answered with what they changed, a covered element refused at once (page/).
     const pages = createPageFeedback(deps.outputDir);
     // Owner to the bring-up in flight, so two racing first calls prepare, and spawn, once.
@@ -232,15 +236,24 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
     // An app browser_connect attached this server to (apps/app-attach.ts): its backend is one more owner here, under its own key.
     const app = appAttachmentOf(manifest.appAttach === true ? deps.attach : undefined, manifest.conversationId, deps.screenBrowser);
 
+    // No longer the one the owner's calls go to; whether it still was.
+    const letGo = (owner: string, backend: Backend): boolean => {
+        if (backends.get(owner) !== backend) {
+            return false;
+        }
+        deps.castd?.left(owner, manifest.conversationId);
+        return backends.delete(owner);
+    };
+
     const bringUp = (owner: string, spec: BrowserBackendSpec): Backend => {
         const backend = spawnBackend(owner, spec, {
             env: manifest.backendEnv,
             conversationId: manifest.conversationId,
+            port: manifest.owners[owner]?.port,
             initialize: clientInitialize,
             forget: (gone, lost) => {
-                if (backends.get(owner) === gone) {
-                    backends.delete(owner);
-                }
+                letGo(owner, gone);
+                exits.set(owner, gone.exited);
                 if (lost !== undefined) {
                     losses.set(owner, lost);
                 }
@@ -262,9 +275,8 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
                 return { backend: existing };
             }
             // Every browser it launched would die on "Missing X server": ended, and brought up again below.
-            if (backends.get(owner) === existing) {
-                backends.delete(owner);
-                existing.child.kill("SIGTERM");
+            if (letGo(owner, existing)) {
+                exits.set(owner, endProcess(existing.child));
             }
             // A racing call already brought its replacement up while this one was checking.
             const replaced = backends.get(owner);
@@ -276,7 +288,8 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         if (pending !== undefined) {
             return pending;
         }
-        const started = (app.prepare(owner) ?? deps.prepare(owner, port))
+        const started = (exits.get(owner) ?? Promise.resolve())
+            .then(() => app.prepare(owner) ?? deps.prepare(owner, port))
             .catch((error: unknown) => ({ refusal: `${owner}: that browser could not be started (${errorMessage(error)})` }))
             .then((prepared) => {
                 if ("refusal" in prepared) {
@@ -368,7 +381,8 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         if (webmcp === undefined && message.params?.["name"] === SCREENSHOT_VERB && answer.error === undefined) {
             deps.screenshotTaken?.({ owner, conversationId: manifest.conversationId, params: message.params, answer });
         }
-        tellBrowsed(deps.castd, !closed, owner, manifest.conversationId);
+        // One cut off by its browser ending is no browsing: whoever has the window next would be recorded as this turn.
+        tellBrowsed(deps.castd, !closed && answer.error === undefined, owner, manifest.conversationId);
         const steered = withSignedInDoor(route.coveredHosts(owner), message.params, withNote(route.standIn.noted(answer), note));
         return { ...maskLocked(owner, network === undefined ? steered : redactNetworkAnswer(network, steered)), id: message.id ?? null };
     };

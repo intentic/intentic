@@ -20,6 +20,7 @@ import { nextSeq, onWindowWatchers, windowChanged, windowWatched } from "../stat
 import type { BrowserSessionRecord, PageRecord } from "../state/window-record.js";
 import { summarizeWindow } from "../state/window-summary.js";
 import { armPageTools } from "../permissions/arm-page.js";
+import { endRunning, restedOn } from "./sharing/running-browsers.js";
 
 // Makes the agent's browser (launched and owned by @playwright/mcp) visible to the daemon: it attaches over CDP the
 // first time a browser tool is called, without taking over Chromium's lifecycle.
@@ -546,24 +547,24 @@ export const browserSessionMetrics = (): Readonly<Record<string, number>> => {
     return { sessions: sessions.size, running, finished, retainedPages, openPages, attaching };
 };
 
-// Kill route's answer for a `browser-*` name: ends the agent's browsing for that turn, the way killing an `agent-*`
-// session ends its shell.
-// The tool call in flight fails and the agent is told so.
-export const closeBrowserSession = async (name: string): Promise<void> => {
+// Closes a window and its browser with it, resolving once that is gone. An agent's is ended through its server
+// (running-browsers.ts), which answers a call in flight with `reason` and says it on the agent's next one, in a new
+// browser: closing only the connection this module watches over would leave Chromium running, out of sight.
+export const closeBrowserSession = async (name: string, reason = "a person closed its window"): Promise<void> => {
     const record = sessions.get(name);
     if (record === undefined) {
         return;
     }
     const { browser, shutdown } = record;
     finish(record);
-    await (shutdown === undefined ? browser?.close() : shutdown())?.catch(() => undefined);
+    await (shutdown?.() ?? endRunning(record.port, reason) ?? browser?.close())?.catch(() => undefined);
 };
 
 // Closes every running record a conversation owns (platform/reaper.ts): a backstop for a disconnect that never fired,
 // and the hard stop on archive/discard.
 export const closeBrowserSessionsFor = async (owner: string, idleOnly = false): Promise<void> => {
     const mine = [...sessions.values()].filter((record) => record.owner === owner && record.finishedAt === undefined && (!idleOnly || unused(record)));
-    await Promise.all(mine.map((record) => closeBrowserSession(record.name)));
+    await Promise.all(mine.map((record) => closeBrowserSession(record.name, "its conversation had stopped")));
 };
 
 const runningOn = (server: string, owner: string | undefined): BrowserSessionRecord[] =>
@@ -575,9 +576,7 @@ export const accountBrowserInUse = (server: string, owner: string | undefined): 
 
 // Finishes a conversation's session on an account whose browser was just ended, rather than when its connection drops:
 // finishing lets go of the display the account's next browser is about to come up on.
-export const accountBrowserEnded = async (server: string, owner: string | undefined): Promise<void> => {
-    await Promise.all(runningOn(server, owner).map((record) => closeBrowserSession(record.name)));
-};
+export const accountBrowserEnded = (server: string, owner: string | undefined): void => runningOn(server, owner).forEach(finish);
 
 // Owners with a running record; lets the reaper stop-clock a browser whose conversation left no terminal behind.
 export const runningBrowserOwners = (): string[] => [
@@ -590,11 +589,12 @@ export const runningBrowserOwners = (): string[] => [
 // conversation that keeps working never releases a Chromium it has finished with. Measured: a browser left open 21
 // minutes into a session that had moved on to other things, 25 processes for 2 browsers. `activityAt` is stamped by
 // the PostToolUse hook on every browser call, so "idle" here means no browser tool has run, not that the turn is quiet.
+// The browser's own server is asked too: a runtime whose hooks missed a call still under way must not lose it.
 //
 // A session parked on a help request is never idle: the agent is blocked precisely BECAUSE nobody has driven it, and
 // closing it would answer the owner's pending question by destroying what it was about. Nor is the person's own
 // window: a browser left open on a desktop is still open when its owner comes back to it, and theirs is closed by them.
 export const idleBrowserSessionNames = (now: number, idleMs: number): string[] =>
     [...sessions.values()]
-        .filter((record) => !record.own && record.finishedAt === undefined && unused(record) && record.activityAt <= now - idleMs)
+        .filter((record) => !record.own && record.finishedAt === undefined && unused(record) && record.activityAt <= now - idleMs && restedOn(record.port, idleMs))
         .map((record) => record.name);

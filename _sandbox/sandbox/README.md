@@ -1752,10 +1752,13 @@ flowchart LR
   connection (to the assigned port, or, for a dev server that binds its own, to what its preview resolves it to:
   `appInUse`, 2026-12-17), even while editors and agents remain active, and their preview route wakes them with their autostart
   recipe. Unknown socket state preserves the server. Arbitrary shell jobs have no safe replay recipe and retain
-  their existing lifetime. Browser sessions normally rest after ten idle minutes, shortened to two while the
+  their existing lifetime. An agent's browser is ended after ten idle minutes, shortened to two while the
   shared memory budget reports sustained pressure; visible streams, in-flight browser tools, help requests and the
-  person's own window are protected. Paused or closed streams release their hold. Child tools use four libuv workers
-  by default; the daemon retains its own pool and explicit child environment settings still win.
+  person's own window are protected. Paused or closed streams release their hold. (2026-12-21) Ended means its process:
+  until then the clean-up, and the editor's Close, only dropped the daemon's connection, and Chromium stayed up, unseen,
+  until the turn's end. The browser a conversation turned from to another account goes by the same clock. The agent's
+  next call opens a new one and says why. Child tools use four libuv workers by default; the daemon retains its own pool
+  and explicit child environment settings still win.
   (2026-10-26) Explicitly restricted child environments keep their boundary; adding daemon variables to them was
   rejected. Browser calls hold their sessions until completion or failure; Codex stream teardown and aborted Claude
   hooks also release their holds, so an interrupted tool does not retain a browser indefinitely.

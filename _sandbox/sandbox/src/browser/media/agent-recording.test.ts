@@ -3,7 +3,7 @@ import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { Page } from "playwright";
 import type { Display } from "../cast/display.js";
 import type { Region } from "../cast/region.js";
-import { type TurnRecordingDeps, turnBrowsed, turnEnded } from "./agent-recording.js";
+import { browserLeft, type TurnRecordingDeps, turnBrowsed, turnEnded } from "./agent-recording.js";
 import type { CastControl, CropRect } from "./castd-control.js";
 import type { CastFraming } from "./castd-process.js";
 import { castdRecordDir } from "./castd.js";
@@ -24,6 +24,8 @@ interface Seen {
     readonly crops: CropRect[];
     readonly kept: string[];
     readonly notes: string[];
+    // The display held and let go, among what was kept.
+    readonly display: string[];
 }
 
 const depsOf = (enabled: boolean, regions: Region[], seen: Seen, framing: CastFraming["kind"] = "crop"): TurnRecordingDeps => {
@@ -55,16 +57,21 @@ const depsOf = (enabled: boolean, regions: Region[], seen: Seen, framing: CastFr
             },
         }),
         display: () => DISPLAY,
+        holdDisplay: () => {
+            seen.display.push("held");
+            return () => seen.display.push("let go");
+        },
         page: () => PAGE,
         region: async () => regions.shift() ?? { x: 0, y: 0, width: 1280, height: 800, scale: 1 },
         now: () => AT,
         keep: async (file) => {
             seen.kept.push(file);
+            seen.display.push("kept");
         },
     };
 };
 
-const fresh = (): Seen => ({ started: [], stopped: [], crops: [], kept: [], notes: [] });
+const fresh = (): Seen => ({ started: [], stopped: [], crops: [], kept: [], notes: [], display: [] });
 
 describe("a turn's browsing recorded", () => {
     test("off by default: nothing is started, and nothing is kept at the turn's end", async () => {
@@ -95,6 +102,34 @@ describe("a turn's browsing recorded", () => {
         const base = "/out/browser/conv-on/agent@example.com-2027-01-15T08-00-00";
         expect(seen.kept).toEqual([`${base}.mp4`, `${base}-2.mp4`]);
         expect(seen.notes).toEqual([`conv-on: Recording this turn's browsing in agent@example.com's window (recordAgentBrowsing is on): ${base}.mp4 once the turn ends.`]);
+    });
+});
+
+describe("a turn whose browser is closed before it ends", () => {
+    test("keeps what was recorded before the display goes, and records the next browser as a recording of its own", async () => {
+        const seen = fresh();
+        const times = [AT, new Date("2027-01-15T08:20:00.000Z")];
+        const deps: TurnRecordingDeps = { ...depsOf(true, [], seen), now: () => times.shift() ?? AT };
+        const folder = "/out/browser/conv-closed/web-2027-01-15T08";
+        await turnBrowsed("web", "conv-closed", deps);
+        await turnBrowsed("other", "conv-closed", { ...deps, now: () => AT });
+        await browserLeft("web", "conv-closed", deps);
+        expect(seen.stopped).toEqual([1]);
+        expect(seen.kept).toEqual([`${folder}-00-00.mp4`]);
+        // castd goes with the display, and its recording with castd: let go only once the file is kept.
+        expect(seen.display).toEqual(["held", "held", "kept", "let go"]);
+
+        await turnBrowsed("web", "conv-closed", deps);
+        expect(seen.started).toEqual([1, 2, 3]);
+        await turnEnded("conv-closed", deps);
+        expect(seen.kept.toSorted()).toEqual(["/out/browser/conv-closed/other-2027-01-15T08-00-00.mp4", `${folder}-00-00.mp4`, `${folder}-20-00.mp4`]);
+        expect(seen.display.filter((entry) => entry === "let go")).toHaveLength(3);
+    });
+
+    test("has nothing to keep for a browser it never recorded", async () => {
+        const seen = fresh();
+        await browserLeft("web", "conv-unrecorded", depsOf(true, [], seen));
+        expect(seen).toEqual(fresh());
     });
 });
 
