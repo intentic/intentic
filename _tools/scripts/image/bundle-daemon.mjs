@@ -97,12 +97,18 @@ const isCommonJs = async (file) => {
     return esmOrCjs.get(manifest);
 };
 
+// The file the daemon is started from, relative to dist/: the one module of the bundle that is the program.
+const ENTRY = "main.js";
+
 // One module's source with every name for its own location pointing at the file it was read from, relative to dist/.
+// `import.meta.main` stays only in the entry: a bundle is one module to Node, so in every other one it would be true too,
+// and a module that is also a command would run it in place of the daemon (2026-12-22: memory-room.mjs did, and each
+// image's daemon exited 0 as it started).
 export const relocated = (source, { rel, commonJs }) => {
     const file = JSON.stringify(rel.split(sep).join("/"));
     const folder = JSON.stringify(dirname(rel).split(sep).join("/"));
     const url = `__bundleToUrl(__bundleAt(${file})).href`;
-    let out = source
+    let out = (rel === ENTRY ? source : source.replace(/\bimport\.meta\.main\b/g, "false"))
         .replaceAll("import.meta.url", url)
         .replaceAll("import.meta.filename", `__bundleAt(${file})`)
         .replaceAll("import.meta.dirname", `__bundleAt(${folder})`)
@@ -127,7 +133,7 @@ const main = async () => {
     // Loaded here, not at the top: the tests of the helpers above run where no node_modules is installed.
     const { build } = await import("esbuild");
     const dist = join(root, "dist");
-    const entry = join(dist, "main.js");
+    const entry = join(dist, ENTRY);
     const unreviewed = [];
     const result = await build({
         entryPoints: [entry],
