@@ -7,10 +7,12 @@ import { isMissing } from "@intentic/base/errors";
 import { jsonLines } from "@intentic/base/json-lines";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
 import type { SubagentKind, SubagentSession, SubagentStatus, SubagentVerification } from "@intentic/sandbox-contract/schemas/terminal";
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
 import type { Holding } from "../../conversations/actor/conversation-holdings.js";
 import { publishRuntimeChange, publishRuntimeMilestone } from "../../seams/runtime-feed.js";
+import type { SpawnedChildMove } from "./child-move.js";
 import { childVerificationNote, forgetChild, resetChildVerification, settledChildVerification, stampChildVerification } from "./child-verification.js";
 import { LIVE, ROSTER, subagentRunning } from "../../conversations/actor/subagent-roster.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
@@ -61,6 +63,8 @@ export interface SubagentRecord {
     error: string | undefined;
     // On a `paused` spawned child, the wall its turn stopped at; `error` also says when the sandbox runs it again.
     wall?: string | undefined;
+    // On a `pending` one, what it waits on as its row draws it; `summary` is the same for its parent (subagent-wait.ts).
+    waits?: SubagentWait | undefined;
     // Stamped once, when the child ends; a mid-run read would call unfinished work unproven.
     verification: SubagentVerification | undefined;
     // Live reference, not a snapshot: subagentsDir fills in after the record opens.
@@ -157,6 +161,8 @@ export const wire = (record: SubagentRecord): SubagentSession => ({
     ...(record.error !== undefined ? { error: record.error } : {}),
     ...(record.verification !== undefined ? { verification: record.verification } : {}),
     ...opt("linked", record.linked),
+    // Only while it waits: once it moves on, what it waited on is over.
+    ...opt("waits", record.status === "pending" ? record.waits : undefined),
 });
 
 /** Every known subagent, live first then most recently active. */
@@ -794,19 +800,7 @@ export const openLinkedChild = (turn: SubagentTurn, birth: LinkedChildBirth): vo
 export const noteSpawnedChild = (
     actors: ParentActors,
     id: string,
-    move: {
-        // `pending` is a child queued for memory before its turn starts; `paused` one whose turn ended on a wall the
-        // sandbox re-runs it past by itself, still live since its report is still to come.
-        readonly status?: "pending" | "running" | "blocked" | "paused";
-        // On `blocked`, `pending` or `paused`, what it waits on; unset source so the real report replaces it later.
-        readonly summary?: string;
-        // On `paused`, what its parent reads of it, and the wall its turn stopped at alone.
-        readonly error?: string;
-        readonly wall?: string;
-        readonly lastTool?: string;
-        readonly toolUses?: number;
-        readonly tokens?: number;
-    },
+    move: SpawnedChildMove,
 ): void => {
     const record = actors.holdings(ROSTER).get(id);
     if (record === undefined || !subagentRunning(record)) {

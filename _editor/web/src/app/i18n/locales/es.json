@@ -847,6 +847,26 @@
             "kindTip": "Iniciada sin su conversación",
             "freshTitle": "Sesión nueva"
         },
+        "childWait": {
+            "account": "Empieza cuando una cuenta tenga margen",
+            "allowance": "Empieza cuando vuelva el cupo",
+            "siblings": "Empieza después de este | Empieza después de estos",
+            "seat": "Empieza cuando quede un puesto libre",
+            "memory": "Empieza cuando se libere memoria",
+            "disk": "Empieza cuando se libere espacio en disco",
+            "owner": "Empieza cuando lo permitas en el chat de su agente principal",
+            "ownerThere": "Empieza cuando {sandbox} lo permita",
+            "turn": "Empieza cuando termine el turno en curso",
+            "restart": "Sigue tras el reinicio",
+            "inLine": "En la cola",
+            "agents": "{count} en marcha",
+            "running": "En marcha",
+            "atMost": "Al límite",
+            "reopens": "Se reabre",
+            "free": "Libre",
+            "needed": "Necesario",
+            "stuck": "Necesita a su principal"
+        },
         "ownerMark": {
             "controlToken": "Token de control",
             "ownAccount": "El suyo propio",

@@ -211,7 +211,7 @@ const look = (waiting: Waiting): readonly ChildBlocker[] | undefined => {
             : `Waiting after ${listed(waiting.after)}: ${stuck.map((each) => blockerWords(blockerOf(each))).join("; ")}. Send it a message to start it now, or cancel it.`;
     if (summary !== waiting.summary) {
         waiting.summary = summary;
-        noteSpawnedChild(services.conversations, waiting.childId, { status: "pending", summary });
+        noteSpawnedChild(services.conversations, waiting.childId, { status: "pending", summary, waits: { on: "siblings", ids: [...waiting.after], ...(stuck.length === 0 ? {} : { stuck: stuck.map(([id]) => id) }) } });
     }
     return news.length === 0 ? undefined : news;
 };

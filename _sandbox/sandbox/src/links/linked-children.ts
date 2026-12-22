@@ -219,7 +219,7 @@ const take = async (engine: Engine, child: Live, status: LinkTaskStatus): Promis
     const report = status.report ?? "";
     switch (status.state) {
         case "held":
-            noteSpawnedChild(conversations, child.stored.id, { status: "pending", summary: `Waiting for the owner of "${child.stored.sandbox}" to allow it there.` });
+            noteSpawnedChild(conversations, child.stored.id, { status: "pending", summary: `Waiting for the owner of "${child.stored.sandbox}" to allow it there.`, waits: { on: "owner", sandbox: child.stored.sandbox } });
             return false;
         case "running":
             // A fresh run clears what the last parking said; a running one keeps its row as it is.

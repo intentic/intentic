@@ -5,6 +5,7 @@ import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { childLook } from "../../../../models/fleet/board/childLook";
+import ChildWait from "../../../../parts/fleet/ChildWait.vue";
 import RunFacts from "../../../../parts/fleet/RunFacts.vue";
 import { inProcess, startingChild, type TrayChild } from "../../../../models/fleet/board/childFold";
 import { subagentLive } from "../../../../models/fleet/subagentRoster";
@@ -25,8 +26,8 @@ import { useDriveRefusal } from "../../session/driveRefusal";
 // it while it works. Once stopped short (the reader's Stop, most often) it offers Continue in Stop's place, since the
 // strip a chat shows for that is the composer's and gives way here with it: without it, the one way back was "Write to
 // it" and the strip behind it. One its parent's runtime ran in-process has no conversation to send to: its press is the
-// parent's. Nor has a spawned one whose first turn has not begun (childFold.startingChild): its line says what it waits
-// on, in the sandbox's words, and its clock how long it has waited, so a press on its dashed row answers why it sits there.
+// parent's. Nor has a spawned one whose first turn has not begun (childFold.startingChild): its line says what it
+// starts on, drawn (ChildWait), and its clock how long it has waited, so a press on its dashed row answers why it sits there.
 
 const props = defineProps<{
     // The subagent: a conversation the parent spawned, or the roster's record of one its runtime ran in-process.
@@ -55,6 +56,7 @@ const { maker } = useAudience();
 const runner = computed(() => (maker.value ? undefined : look.value.runner));
 const spawned = computed(() => !inProcess(props.child));
 const starting = computed(() => startingChild(props.child));
+const waitsOn = computed(() => (startingChild(props.child) ? props.child.waits : undefined));
 // The clock the pill carries: how long it has worked or waited to start, else when it settled.
 const clock = computed(() =>
     (look.value.working || waiting.value) && look.value.since !== undefined && look.value.since > 0
@@ -114,8 +116,9 @@ const clock = computed(() =>
         </div>
         <!-- What the reader can do instead of typing: why there is no box, and the presses there are. -->
         <!-- A child still waiting has no press here, only its line: its own right edge, and the height a button gave the rest. -->
-        <div class="flex min-w-0 items-center gap-2 border-t border-line pl-3" :class="starting ? `min-h-10 py-1.5 pr-3` : `py-1.5 pr-1.5`">
-            <p class="min-w-0 flex-1 text-2xs text-subtle">
+        <div class="flex min-w-0 items-center gap-2 border-t border-line pl-3" :class="starting ? `min-h-10 py-2 pr-3` : `py-1.5 pr-1.5`">
+            <ChildWait v-if="waitsOn !== undefined" :wait="waitsOn" :provider="look.run?.provider ?? provider" />
+            <p v-else class="min-w-0 flex-1 text-2xs text-subtle">
                 {{
                     starting
                         ? look.hint

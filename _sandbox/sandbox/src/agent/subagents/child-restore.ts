@@ -7,6 +7,7 @@ import { bookedRerunWords, sayToParent } from "../../conversations/land/child-la
 import { opt } from "../../opt.js";
 import { defineInFlight } from "../../seams/restart/in-flight.js";
 import { bindChildFile, CHILDREN, keepChild, ledgerOf, parentOf, SEATS, settleChild } from "./child-records.js";
+import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
 import { restartedWords, stoppedWords } from "@intentic/sandbox-contract/events/child-news";
 import { childRecordOf, childRouting, taskLine } from "./child-spec.js";
 import { type ChildRecord, followAdopted, resumeHeldChild, rosterHandle, startUnread } from "./children.js";
@@ -45,6 +46,20 @@ const restoredRecord = (entry: SpawnedChild): ChildRecord => {
     return kid;
 };
 
+// What a held start waits on, as far as its file says; its hold, armed again, says the figures (resumeHeldChild).
+const restoredWait = (hold: SpawnedChild["startHold"]): SubagentWait => {
+    switch (hold?.kind) {
+        case "after":
+            return { on: "siblings", ids: hold.after ?? [] };
+        case "seat":
+            return { on: "seat" };
+        case "start":
+            return { on: "owner" };
+        default:
+            return { on: "allowance", accounts: [] };
+    }
+};
+
 // Its roster row as its file brings it back. An ending from before the restart counts as handed over, so a wait on "any"
 // does not hand it out again; a wait naming the child still answers with it.
 const restoredRow = (id: string, entry: SpawnedChild): RestoredChildRow => {
@@ -53,10 +68,10 @@ const restoredRow = (id: string, entry: SpawnedChild): RestoredChildRow => {
     const birth = { id, description: taskLine(spec), agentType: labelOf(provider), provider, model, spawnDepth: entry.depth, startedAt: entry.startedAt };
     if (entry.state === "held") {
         const after = entry.startHold?.kind === "after" ? entry.startHold.after : undefined;
-        return { ...birth, status: "pending", summary: after === undefined ? `Waiting to start: ${entry.startHold?.kind ?? "unknown hold"}.` : afterSummary(after) };
+        return { ...birth, status: "pending", summary: after === undefined ? `Waiting to start: ${entry.startHold?.kind ?? "unknown hold"}.` : afterSummary(after), waits: restoredWait(entry.startHold) };
     }
     if (entry.state === "running") {
-        return { ...birth, status: "pending", summary: RESTARTED_SUMMARY };
+        return { ...birth, status: "pending", summary: RESTARTED_SUMMARY, waits: { on: "restart" } };
     }
     // Still paused, as its file says, until the boot looks whether its re-run came back (settleCutChild): no watch yet.
     if (entry.state === "paused") {

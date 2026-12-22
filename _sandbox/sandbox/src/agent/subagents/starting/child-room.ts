@@ -1,9 +1,11 @@
+import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
 import type { RoomJudgement } from "@intentic/constants/memory-room";
 import { notStartedWords } from "@intentic/sandbox-contract/events/child-news";
 import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { turnStandingOf } from "../../../conversations/actor/turn-standing.js";
 import { conversationProfile } from "../../../conversations/registry/agents-store.js";
 import type { Services } from "../../../composition.js";
+import { opt } from "../../../opt.js";
 import { deliverWake } from "../../../seams/wake-delivery.js";
 import type { WorkPlace } from "../../../workload/resource-budget.js";
 import { fairOrder } from "../../../workload/room-wait-queue.js";
@@ -37,7 +39,7 @@ interface Waiting {
     // The first short verdict's figures: free memory (undefined where nothing measures it) and what the child needs.
     readonly freeBytes: number | undefined;
     readonly needBytes: number;
-    readonly note: (summary: string) => void;
+    readonly note: (summary: string, waits: SubagentWait) => void;
 }
 const LINE: Waiting[] = [];
 // What stops each child's wait: its parent's cancel, or its family's as its parent leaves.
@@ -61,7 +63,12 @@ const roomLineWords = (waiting: Pick<Waiting, "since" | "diagnosis" | "freeBytes
 // Every waiting child's row, told where it stands now.
 const renote = (): void => {
     for (const [index, waiting] of fairOrder(LINE, (entry) => entry.parent).entries()) {
-        waiting.note(roomLineWords(waiting, index + 1, LINE.length));
+        waiting.note(roomLineWords(waiting, index + 1, LINE.length), {
+            on: "memory",
+            needBytes: waiting.needBytes,
+            ...opt("freeBytes", waiting.freeBytes),
+            ...opt("place", LINE.length > 1 ? { at: index + 1, of: LINE.length } : undefined),
+        });
     }
 };
 
@@ -129,8 +136,8 @@ export const admitChildRoom = async (
             diagnosis,
             freeBytes: judged.freeBytes,
             needBytes: judged.needBytes,
-            note: (summary) => {
-                noteSpawnedChild(services.conversations, childId, { status: "pending", summary });
+            note: (summary, waits) => {
+                noteSpawnedChild(services.conversations, childId, { status: "pending", summary, waits });
                 onFirst?.({ held: summary });
             },
         });

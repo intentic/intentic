@@ -847,6 +847,26 @@
             "kindTip": "Ohne seine Unterhaltung gestartet",
             "freshTitle": "Frische Sitzung"
         },
+        "childWait": {
+            "account": "Startet, sobald ein Konto Platz hat",
+            "allowance": "Startet, sobald das Kontingent zurück ist",
+            "siblings": "Startet nach diesem | Startet nach diesen",
+            "seat": "Startet, sobald ein Platz frei wird",
+            "memory": "Startet, sobald Arbeitsspeicher frei wird",
+            "disk": "Startet, sobald Speicherplatz frei wird",
+            "owner": "Startet, sobald du es im Chat des Auftraggebers erlaubst",
+            "ownerThere": "Startet, sobald {sandbox} es erlaubt",
+            "turn": "Startet, sobald der laufende Zug endet",
+            "restart": "Geht nach dem Neustart weiter",
+            "inLine": "In der Reihe",
+            "agents": "{count} aktiv",
+            "running": "Gerade aktiv",
+            "atMost": "Am Limit",
+            "reopens": "Öffnet wieder",
+            "free": "Frei",
+            "needed": "Benötigt",
+            "stuck": "Braucht den Auftraggeber"
+        },
         "ownerMark": {
             "controlToken": "Steuertoken",
             "ownAccount": "Das eigene",

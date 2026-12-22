@@ -847,6 +847,26 @@
             "kindTip": "Started without its conversation",
             "freshTitle": "Fresh session"
         },
+        "childWait": {
+            "account": "Starts when an account has room",
+            "allowance": "Starts when the allowance is back",
+            "siblings": "Starts after this one | Starts after these",
+            "seat": "Starts when a seat frees up",
+            "memory": "Starts when memory frees up",
+            "disk": "Starts when disk space frees up",
+            "owner": "Starts when you allow it in its parent's chat",
+            "ownerThere": "Starts when {sandbox} allows it",
+            "turn": "Starts when the running turn ends",
+            "restart": "Picks up after the restart",
+            "inLine": "In line",
+            "agents": "{count} running",
+            "running": "Running now",
+            "atMost": "At limit",
+            "reopens": "Reopens",
+            "free": "Free",
+            "needed": "Needed",
+            "stuck": "Needs its parent"
+        },
         "ownerMark": {
             "controlToken": "Control token",
             "ownAccount": "Their own",

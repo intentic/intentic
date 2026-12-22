@@ -6,7 +6,7 @@ import type { ChildRecord, DrivenTurn } from "../children.js";
 import { spentAsked } from "../child-listing.js";
 import { runsAs } from "../child-spec.js";
 import { CHILDREN } from "../child-records.js";
-import { recheckStart } from "../fan-out-budget.js";
+import { type BudgetHeld, recheckStart } from "../fan-out-budget.js";
 import { admitChildRoom, type FirstRoom } from "./child-room.js";
 import { BEHIND_MAX_MS, NOT_STARTED } from "../child-words.js";
 import { noteSpawnedChild } from "../subagents.js";
@@ -41,7 +41,7 @@ const outlast = async (services: Services, childId: string, turn: DrivenTurn): P
         }
     });
     turn.waits = "turn";
-    noteSpawnedChild(services.conversations, childId, { status: "pending", summary: BEHIND_SUMMARY });
+    noteSpawnedChild(services.conversations, childId, { status: "pending", summary: BEHIND_SUMMARY, waits: { on: "turn" } });
     const ended = await within(free.promise, BEHIND_MAX_MS, false, { unref: true });
     unhear();
     turn.waits = undefined;
@@ -100,7 +100,7 @@ const afterMemoryWait = async (
     kid: ChildRecord,
     turn: DrivenTurn,
     sent: ConversationTurn,
-    holdStart?: (reason: string) => void,
+    holdStart?: (hold: BudgetHeld) => void,
 ): Promise<{ sent: ConversationTurn } | { refused: string } | "held"> => {
     const childId = sent.conversationId;
     if (holdStart === undefined) {
@@ -116,7 +116,7 @@ const afterMemoryWait = async (
     }
     if ("held" in gate) {
         services.resources.release(childId);
-        holdStart(gate.held);
+        holdStart(gate);
         return "held";
     }
     if (gate.spec.account === undefined || sent.account !== undefined) {
@@ -135,7 +135,7 @@ export const admitAndStart = async (
     sent: ConversationTurn,
     where: WorkPlace,
     onFirst: (first: FirstRoom) => void,
-    holdStart?: (reason: string) => void,
+    holdStart?: (hold: BudgetHeld) => void,
 ): Promise<StartedChildTurn | "held" | undefined> => {
     const childId = sent.conversationId;
     const room = await admitChildRoom(services, childId, turn, where, onFirst);

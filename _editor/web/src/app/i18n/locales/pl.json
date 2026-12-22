@@ -743,6 +743,26 @@
             "kindTip": "Zaczęta bez jej rozmowy",
             "freshTitle": "Świeża sesja"
         },
+        "childWait": {
+            "account": "Ruszy, gdy któreś konto będzie miało miejsce",
+            "allowance": "Ruszy, gdy wróci limit",
+            "siblings": "Ruszy po tym | Ruszy po tych | Ruszy po tych",
+            "seat": "Ruszy, gdy zwolni się miejsce",
+            "memory": "Ruszy, gdy zwolni się pamięć",
+            "disk": "Ruszy, gdy zwolni się miejsce na dysku",
+            "owner": "Ruszy, gdy zezwolisz w czacie agenta nadrzędnego",
+            "ownerThere": "Ruszy, gdy {sandbox} zezwoli",
+            "turn": "Ruszy, gdy skończy się bieżąca tura",
+            "restart": "Wznowi po restarcie",
+            "inLine": "W kolejce",
+            "agents": "{count} w toku",
+            "running": "Teraz w toku",
+            "atMost": "Na limicie",
+            "reopens": "Wraca",
+            "free": "Wolne",
+            "needed": "Potrzebne",
+            "stuck": "Czeka na nadrzędnego"
+        },
         "liveMetrics": {
             "coresValue": "{cores} rdzeń | {cores} rdzenie | {cores} rdzeni",
             "cpuNote": "Wszystkie dostępne rdzenie sandboxa; 100% oznacza, że wszystkie są zajęte (ostatnie sekundy).",

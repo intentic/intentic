@@ -9,7 +9,7 @@ import {
 import { opt } from "../../../opt.js";
 import type { RunOut, RunOuts } from "../../../usage/run-outs.js";
 import { beginPulse, endPulse, resetTurnPulses } from "../turn/turn-pulse.js";
-import { budgetHeldWords, budgetPlacedWords, forecastWords } from "./budget-words.js";
+import { budgetHeldWords, budgetPlacedWords, budgetWait, forecastWords } from "./budget-words.js";
 import { claimBudget, dropClaim, forecastBudget, pickAccount, type PlanAccount, type PlannerDeps, PROBE_PATIENCE_MS, resetBudgetPlanner } from "./budget-planner.js";
 import { POOL_ACCOUNT } from "./burn-rates.js";
 
@@ -279,6 +279,7 @@ describe("measured before multiplied", () => {
         // Asked again within a few minutes, by when a reading may have taught the figure.
         expect(held.retryAt).toBe(NOW + 5 * KIMI_MIN);
         expect(budgetHeldWords(held, { provider: "kimi", model: K3 })).toContain("it waits for `sub-0`, the first kimi-k3 child on kimi, to show what one costs of the allowance");
+        expect(budgetWait(held)).toEqual({ on: "siblings", ids: ["sub-0"] });
         // A child moved onto it instead is refused, with what to wait for before moving it again.
         expect(budgetHeldWords(held, { provider: "kimi", model: K3 }, true)).toContain("`sub-0`, the first kimi-k3 child on kimi, has not yet shown what one costs of the allowance");
         const first = claims[0];

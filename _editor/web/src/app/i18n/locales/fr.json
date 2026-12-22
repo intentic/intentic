@@ -847,6 +847,26 @@
             "kindTip": "Démarrée sans sa conversation",
             "freshTitle": "Nouvelle session"
         },
+        "childWait": {
+            "account": "Démarre dès qu'un compte a de la marge",
+            "allowance": "Démarre au retour du quota",
+            "siblings": "Démarre après celui-ci | Démarre après ceux-ci",
+            "seat": "Démarre dès qu'une place se libère",
+            "memory": "Démarre dès que la mémoire se libère",
+            "disk": "Démarre dès que l'espace disque se libère",
+            "owner": "Démarre quand vous l'autorisez dans le chat de son parent",
+            "ownerThere": "Démarre quand {sandbox} l'autorise",
+            "turn": "Démarre à la fin du tour en cours",
+            "restart": "Reprend après le redémarrage",
+            "inLine": "File d'attente",
+            "agents": "{count} en cours",
+            "running": "En cours",
+            "atMost": "Limite atteinte",
+            "reopens": "Rouvre",
+            "free": "Libre",
+            "needed": "Nécessaire",
+            "stuck": "Attend son parent"
+        },
         "ownerMark": {
             "controlToken": "Jeton de contrôle",
             "ownAccount": "Le sien",

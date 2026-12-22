@@ -1,3 +1,4 @@
+import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
 import type { SubagentStatus, SubagentVerification } from "@intentic/sandbox-contract/schemas/terminal";
 import { LIVE, ROSTER } from "../../conversations/actor/subagent-roster.js";
 import { opt } from "../../opt.js";
@@ -14,6 +15,7 @@ export interface RestoredChildRow extends SpawnedChildBirth {
     readonly summary?: string;
     readonly error?: string;
     readonly wall?: string;
+    readonly waits?: SubagentWait;
     readonly verification?: SubagentVerification;
 }
 
@@ -42,6 +44,7 @@ export const restoreSpawnedChild = (turn: SubagentTurn, row: RestoredChildRow): 
         ...opt("summarySource", row.summary === undefined || !ended ? undefined : ("report" as const)),
         ...opt("error", row.error),
         ...opt("wall", row.wall),
+        ...opt("waits", row.waits),
         ...opt("verification", row.verification),
         ...opt("reported", ended ? row.status : undefined),
     });

@@ -50,7 +50,8 @@ export interface HeldStart {
     readonly cancel: () => void;
 }
 
-export type Admission = { readonly go: true } | { readonly go: false; readonly reason: string };
+// `behind`: the canary it waits for.
+export type Admission = { readonly go: true } | { readonly go: false; readonly reason: string; readonly behind: string };
 
 /** One sibling's recent ending that its next sibling's spawn should mention. */
 export interface SiblingNews {
@@ -146,6 +147,7 @@ const decide = (governor: Governor, childId: string, lane: Lane): Admission => {
     if (!proven(governor, lane) && state.canary !== undefined && state.canary.childId !== childId) {
         return {
             go: false,
+            behind: state.canary.childId,
             reason: `it waits for \`${state.canary.childId}\`, the first child on ${keyOf(lane)} since nothing answered on it lately, to be answered: a provider nothing has proven is tried with one child before the rest, so a refusal costs one start instead of all of them`,
         };
     }

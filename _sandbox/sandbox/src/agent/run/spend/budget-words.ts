@@ -1,3 +1,5 @@
+import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
+import { opt } from "../../../opt.js";
 import type { Projection, WindowProjection } from "./budget.js";
 import { type BudgetClaim, type BudgetForecast, PROBE_PATIENCE_MS } from "./budget-planner.js";
 
@@ -76,6 +78,28 @@ export const budgetHeldWords = (claim: Extract<BudgetClaim, { readonly go: false
     return moving
         ? `${why}. Send it again naming ${lane.provider} once one of the running ones ends, a reading shows room again, or the window that holds it reopens (\`agents providers\` says how many fit)`
         : `it waits for room: ${why}. It starts by itself, on the account renewing first of those that can carry it, when one of the running ones ends, a reading shows room again, or the window that holds it reopens`;
+};
+
+/** The same hold as facts, for the child's row to draw (subagent-wait.ts): the child it goes after where every account is
+ *  being measured, else each account's room. */
+export const budgetWait = (claim: Extract<BudgetClaim, { readonly go: false }>, now: number = Date.now()): SubagentWait => {
+    const probes = claim.projections.flatMap((projection) => probeOf(projection) ?? []);
+    if (probes.length > 0 && probes.length === claim.projections.length) {
+        return { on: "siblings", ids: probes };
+    }
+    return {
+        on: "allowance",
+        accounts: claim.projections.map((projection) => {
+            const window = projection.binding?.window;
+            return {
+                name: whose(projection),
+                running: projection.account.load.length,
+                ...opt("leftPercent", window === undefined ? undefined : Math.round(Math.min(100, window.leftPoints))),
+                ...opt("reopensAt", window?.resetsInHours === undefined ? undefined : Math.round(now + window.resetsInHours * 3_600_000)),
+                ...opt("most", projection.binding?.full === true ? window?.maxAgents : undefined),
+            };
+        }),
+    };
 };
 
 // What a probe's siblings do, for the words of the probe itself and of the listing.

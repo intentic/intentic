@@ -158,7 +158,7 @@ const family = (brief = BRIEF) => {
     openSpawnedChild(roster, { id: "sub-old", description: "Asset audit", ...CODEX, spawnDepth: 1 });
     settleSpawnedChild(conversations, "sub-old", { status: "completed", report: "Audited." });
     openSpawnedChild(roster, { id: "sub-ui", description: "Lobby screen", ...CODEX, spawnDepth: 1 });
-    noteSpawnedChild(conversations, "sub-ui", { status: "pending", summary: "Waiting after `sub-kid`." });
+    noteSpawnedChild(conversations, "sub-ui", { status: "pending", summary: "Waiting after `sub-kid`.", waits: { on: "siblings", ids: ["sub-kid"] } });
     conversations
         .holdings(CHILDREN)
         .hold(

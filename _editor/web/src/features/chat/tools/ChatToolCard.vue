@@ -2,6 +2,7 @@
 import { linkedConversationHref, openLinkedSubagent } from "../../../models/fleet/linkedSubagent";
 import { type IconName, formatElapsed, StatusBadge } from "@intentic/ui";
 import { computed, inject, ref, watch } from "vue";
+import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { useChatSurface } from "../../../models/conversations/tools/chatToolSurface";
 import { TRANSCRIPT_HOLD } from "../transcript/useStickToBottom";
@@ -13,6 +14,7 @@ import ChatCommandBody from "./shell/ChatCommandBody.vue";
 import ShellTokens from "./shell/ShellTokens.vue";
 import { present, readableToolName } from "./toolPresentation";
 import { subagentView } from "./subagentCard";
+import ChildWait from "../../../parts/fleet/ChildWait.vue";
 import { useT } from "@intentic/ui/i18n";
 import { useAudience } from "../../../app/useAudience";
 import { plainToolWords } from "../../../lib/toolWords/toolWords";
@@ -62,7 +64,8 @@ const hasDelegation = computed(
         props.tool.thinking !== undefined ||
         (props.tool.children?.length ?? 0) > 0 ||
         (props.tool.nested ?? 0) > 0 ||
-        props.tool.subagent?.summary !== undefined,
+        waits.value !== undefined ||
+        report.value !== undefined,
 );
 
 // A shell call read into its pieces (shell/shellOutput.ts). A developer's row IS its command, coloured and past its
@@ -149,6 +152,9 @@ const agentBrowser = computed(() => (props.tool.name.toLowerCase().startsWith(`b
 const started = computed(() => subagentView(props.tool.id, props.tool.subagent, surface.subagent, props.live));
 const subagent = computed(() => started.value?.subagent);
 const subagentLive = computed(() => started.value?.working === true);
+// What it waits on before it starts, drawn; its summary then is the sandbox's word to the parent agent, not a report.
+const waits = computed(() => started.value?.waits);
+const report = computed(() => (subagent.value?.status === `pending` ? undefined : subagent.value?.summary));
 // A call that starts a subagent is named as the subagent it starts, not as the door it came through (`Agent`, the spawn
 // tool, a shell's `agents spawn`).
 // A maker is told what the call does ("Reading a file"), not which tool it was ("Read"); a command's own text is left for
@@ -396,12 +402,18 @@ const openSubagent = (event: MouseEvent): void => {
         </div>
         <template v-if="isOpen">
             <!-- What the child concluded (its own last words, or the tail of what it printed). -->
+            <ChildWait
+                v-if="waits !== undefined"
+                :wait="waits"
+                :provider="(subagent?.provider as AgentProvider | undefined) ?? `claude`"
+                class="chat-inset ml-[var(--chat-hang)] px-2.5 py-1.5"
+            />
             <p
-                v-if="subagent?.summary"
+                v-if="report"
                 class="chat-inset ml-[var(--chat-hang)] px-2.5 py-1.5 text-2xs leading-relaxed whitespace-pre-wrap"
-                :class="subagent.error ? 'text-danger' : 'text-muted'"
+                :class="subagent?.error ? 'text-danger' : 'text-muted'"
             >
-                {{ subagent.summary }}
+                {{ report }}
             </p>
             <!-- A sub-agent's own thinking, grouped on its card rather than merged into the parent turn's. -->
             <pre

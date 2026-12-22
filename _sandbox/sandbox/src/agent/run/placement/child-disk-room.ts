@@ -1,4 +1,6 @@
+import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
 import type { Services } from "../../../composition.js";
+import { opt } from "../../../opt.js";
 import { ROSTER } from "../../../conversations/actor/subagent-roster.js";
 import { onRuntimeChange } from "../../../seams/runtime-feed.js";
 import { CheckoutSpaceRefused } from "../../../system/resources/storage/checkout-space.js";
@@ -44,13 +46,14 @@ const unhearDiskIfEmpty = (): void => {
 const ordinal = (position: number): string => ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"][position - 1] ?? `number ${position}`;
 const clock = (at: number): string => new Date(at).toISOString().slice(11, 16);
 
-const note = (services: Pick<Services, "conversations">, childId: string, status: "pending" | "running", summary: string): void => {
+const note = (services: Pick<Services, "conversations">, childId: string, status: "pending" | "running", summary: string, waits?: SubagentWait): void => {
     const row = services.conversations.holdings(ROSTER).get(childId);
     if (row === undefined || row.kind !== "spawned") {
         return;
     }
     row.status = status;
     row.summary = summary;
+    row.waits = waits;
     row.activityAt = Date.now();
     void services.conversations.send(row.conversationId, {
         kind: "frame",
@@ -66,6 +69,7 @@ const renote = (services: Pick<Services, "conversations">): void => {
             waiting.childId,
             "pending",
             `Waiting for disk space since ${clock(waiting.since)} UTC${place}: the checkout does not fit on the history volume. It starts by itself when space is available (it gives up after 6 hours).`,
+            { on: "disk", ...opt("place", LINE.length > 1 ? { at: index + 1, of: LINE.length } : undefined) },
         );
     }
 };

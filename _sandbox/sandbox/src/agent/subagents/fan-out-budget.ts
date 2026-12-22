@@ -1,3 +1,4 @@
+import type { SubagentWait } from "@intentic/sandbox-contract/schemas/subagent-wait";
 import { fleetOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../composition.js";
@@ -7,7 +8,7 @@ import type { ConversationTurn } from "../../seams/turn-starter.js";
 import { judgedAccounts } from "../../usage/serviceability/serviceability.js";
 import { routedTurn } from "../run/frames/limits/limit-cause.js";
 import { type BudgetClaim, claimBudget, dropClaim } from "../run/spend/budget-planner.js";
-import { budgetHeldWords, budgetPlacedWords } from "../run/spend/budget-words.js";
+import { budgetHeldWords, budgetPlacedWords, budgetWait } from "../run/spend/budget-words.js";
 import type { ChildSpawnResult, ChildSpawnSpec } from "./children.js";
 import { CHILDREN, childRerunHorizonMs, parentOf, SEATS, SEAT_LINE } from "./child-records.js";
 import { runsAs } from "./child-spec.js";
@@ -69,9 +70,11 @@ export interface Placed {
     readonly note: string | undefined;
 }
 
-/** A start the budget holds: why, in the words its row and its parent read, and when the window that holds it reopens. */
+/** A start the budget or its lane holds: why, in the words its parent reads and as its row draws it, and when the window
+ *  that holds it reopens. */
 export interface BudgetHeld {
     readonly held: string;
+    readonly waits: SubagentWait;
     readonly retryAt: number | undefined;
 }
 
@@ -89,11 +92,11 @@ const budgetGate = async (services: Services, childId: string, spec: ChildSpawnS
             return { refused: claim.spent };
         }
         const retryAt = sendableAt(claim.reopensAt);
-        return { held: `${claim.spent}. It will retry after ${new Date(retryAt).toISOString()}`, retryAt };
+        return { held: `${claim.spent}. It will retry after ${new Date(retryAt).toISOString()}`, waits: { on: "allowance", accounts: [], at: retryAt }, retryAt };
     }
     if (!claim.go) {
         FAN_OUT.retract(childId);
-        return { held: budgetHeldWords(claim, spec), retryAt: claim.retryAt };
+        return { held: budgetHeldWords(claim, spec), waits: budgetWait(claim), retryAt: claim.retryAt };
     }
     const placed = claim.account === undefined || spec.account !== undefined ? spec : { ...spec, account: claim.account };
     return { spec: placed, note: budgetPlacedWords(claim) };
@@ -102,7 +105,7 @@ const budgetGate = async (services: Services, childId: string, spec: ChildSpawnS
 /** A start as it is first asked: by its lane (a canary still unanswered holds it), then by the budget. */
 export const startGate = async (services: Services, childId: string, spec: ChildSpawnSpec, lane: Lane): Promise<Placed | BudgetHeld | Refused> => {
     const admission = FAN_OUT.admit(childId, lane);
-    return admission.go ? budgetGate(services, childId, spec) : { held: admission.reason, retryAt: undefined };
+    return admission.go ? budgetGate(services, childId, spec) : { held: admission.reason, waits: { on: "siblings", ids: [admission.behind] }, retryAt: undefined };
 };
 
 // A long memory wait can outlive both a claim and the allowance it reserved. Replace the old
@@ -118,7 +121,7 @@ export const releasedGate = async (services: Services, childId: string, spec: Ch
     if (!("held" in gate)) {
         return gate;
     }
-    noteSpawnedChild(services.conversations, childId, { status: "pending", summary: `Held: ${gate.held}.` });
+    noteSpawnedChild(services.conversations, childId, { status: "pending", summary: `Held: ${gate.held}.`, waits: gate.waits });
     return { wait: true, retryAt: gate.retryAt };
 };
 

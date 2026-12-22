@@ -353,7 +353,7 @@ test("a subagent that has not started yet is named with where it stands, not as 
         { conversationId: "conv-parent", conversations: built.conversations, subagentsDir: undefined },
         { id: "sub-wait-a1b2", description: "Port the parser", agentType: "Claude Code", provider: "claude", spawnDepth: 1, model: "claude-sonnet-4-6" },
     );
-    noteSpawnedChild(built.conversations, "sub-wait-a1b2", { status: "pending", summary: "Waiting for memory since 10:02 UTC: Sandbox memory is low." });
+    noteSpawnedChild(built.conversations, "sub-wait-a1b2", { status: "pending", summary: "Waiting for memory since 10:02 UTC: Sandbox memory is low.", waits: { on: "memory", needBytes: 1024 ** 3 } });
     const { status, body } = await fleet(app, "/fleet/sub-wait-a1b2");
     expect(status).toBe(404);
     expect(body.message).toBe(
@@ -366,7 +366,7 @@ test("a subagent that has not started yet is named with where it stands, not as 
         { conversationId: "conv-parent", conversations: built.conversations, subagentsDir: undefined },
         { id: "sub-later-c3d4", description: "Port the parser", agentType: "Claude Code", provider: "claude", spawnDepth: 1, model: "claude-sonnet-4-6" },
     );
-    noteSpawnedChild(built.conversations, "sub-later-c3d4", { status: "pending", summary: "Waiting for memory since 10:05 UTC: Sandbox memory is low." });
+    noteSpawnedChild(built.conversations, "sub-later-c3d4", { status: "pending", summary: "Waiting for memory since 10:05 UTC: Sandbox memory is low.", waits: { on: "memory", needBytes: 1024 ** 3 } });
     const again = await fleet(app, "/fleet/sub-later-c3d4");
     expect(again.status).toBe(200);
     expect(again.body.agent?.now?.waiting).toBe("Waiting for memory since 10:05 UTC: Sandbox memory is low.");

@@ -375,7 +375,7 @@ describe("spawned children", () => {
     // 2026-11-24: a start the owner never allowed read "It is failed: Waiting for the owner to allow its start".
     it("drops the line a start that never ran waited under, for what ended it", () => {
         openSpawnedChild(turn(), birth, true);
-        noteSpawnedChild(actors, birth.id, { status: "pending", summary: "Waiting for the owner to allow its start, on the card in your chat." });
+        noteSpawnedChild(actors, birth.id, { status: "pending", summary: "Waiting for the owner to allow its start, on the card in your chat.", waits: { on: "owner" } });
         settleSpawnedChild(actors, birth.id, { status: "failed", report: "", error: "The parent's turn ended before the owner answered." });
         expect(listSubagentSessions(actors)[0]).toMatchObject({ status: "failed", summary: "The parent's turn ended before the owner answered.", error: "The parent's turn ended before the owner answered." });
     });

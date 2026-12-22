@@ -350,7 +350,7 @@ describe("what a wait that ran out says", () => {
 
     it("for a child held for room: what holds it, read off its row", async () => {
         opened("conv-t3", "sub-t3");
-        noteSpawnedChild(actors, "sub-t3", { status: "pending", summary: "Waiting for memory: 1.2 GiB free, it needs 4 GiB." });
+        noteSpawnedChild(actors, "sub-t3", { status: "pending", summary: "Waiting for memory: 1.2 GiB free, it needs 4 GiB.", waits: { on: "memory", needBytes: 4 * 1024 ** 3 } });
         const answered = await waitForWork(actors, "conv-t3", { until: ["blocked", "finished"], timeoutMs: 20 });
         expect(answered.progress).toEqual([expect.stringContaining("pending 0s · held: Waiting for memory: 1.2 GiB free, it needs 4 GiB.")]);
     });

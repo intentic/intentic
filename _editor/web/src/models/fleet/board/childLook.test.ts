@@ -85,9 +85,11 @@ describe(`what a spawned child still waiting for its first turn says`, () => {
         expect(childLook(waiting({ provider: `claude` }), `claude`).titleHint).toBeUndefined();
     });
 
-    it(`says what it waits on in the sandbox's words, else that its turn is about to begin`, () => {
+    it(`says in one line what it starts on, never the sandbox's paragraph, else that its turn is about to begin`, () => {
         const said = `Waiting for a seat: 6 of your children are running, the most that may run at once (6).`;
-        expect(childLook(waiting({ summary: said }), `claude`)).toMatchObject({ hint: said, glyph: { label: `Queued` }, working: false, since: 1_000 });
+        expect(childLook(waiting({ summary: said, waits: { on: `seat`, running: 6, most: 6 } }), `claude`)).toMatchObject({ hint: `Starts when a seat frees up`, glyph: { label: `Queued` }, working: false, since: 1_000 });
+        // A sandbox older than the figures says nothing drawable, and its paragraph still stays off the screen.
+        expect(childLook(waiting({ summary: said }), `claude`).hint).toBe(`Waiting for the sandbox to start its first turn`);
         expect(childLook(waiting({ status: `running`, summary: `` }), `claude`)).toMatchObject({
             hint: `Waiting for the sandbox to start its first turn`,
             glyph: { label: `Starting`, spin: true },

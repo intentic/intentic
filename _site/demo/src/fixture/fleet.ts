@@ -244,6 +244,28 @@ export const inProcessSubagents = (now: number): SubagentSession[] => [
         summary: `Retry 5xx and timeouts with exponential backoff, cap at five attempts, and dead-letter the rest.`,
         verification: { state: `no-code` },
     },
+    // Spawned but not started: no account of the provider carries it now, one nearly empty and one at the most agents it
+    // takes at once.
+    {
+        id: `sub-still-heron-6w1f`,
+        kind: `spawned`,
+        conversationId: FEATURED_AGENT_ID,
+        agentType: `Claude`,
+        description: `Cover the declined-card path with a test`,
+        provider: `claude`,
+        model: `claude-opus-5`,
+        effort: `medium`,
+        status: `pending`,
+        startedAt: now - minutes(12),
+        activityAt: now - minutes(2),
+        waits: {
+            on: `allowance`,
+            accounts: [
+                { name: `work@acme.dev`, leftPercent: 7, reopensAt: now + minutes(137 * 60), running: 2 },
+                { name: `team@acme.dev`, leftPercent: 75, reopensAt: now + minutes(239), running: 2, most: 2 },
+            ],
+        },
+    },
 ];
 
 // Epoch seconds, the unit a limit's reset travels in.

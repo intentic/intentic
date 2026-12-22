@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BrowserDownloadSchema, BrowserFileChooserSchema, BrowserPermissionAskSchema, BrowserRecordingSchema } from "./browser-tools.js";
+import { SubagentWaitSchema } from "./subagent-wait.js";
 // Every live surface the sandbox's one global panel can show: tmux sessions, plus the agent's browser (not a terminal,
 // but the same question, what is running and can I look at it).
 // shell: a session the user opened.
@@ -410,6 +411,10 @@ export const SubagentSessionSchema = z.object({
         .optional()
         .describe("Its report: what it concluded, without opening its record. The question a finished subagent gets read for."),
     error: z.string().optional().describe("Why it failed, when it did."),
+    // A kind of wait a newer daemon names reads as absent, since one unknown word would refuse the whole roster.
+    waits: SubagentWaitSchema.optional()
+        .catch(undefined)
+        .describe("On one that is pending, what it waits on, as figures to draw. Its summary says the same in words, for the agent that started it."),
     // Filled once the subagent ends; a standing read mid-work would judge a job not yet done.
     verification: SubagentVerificationSchema.optional().describe("Whether anything proved the work its report describes."),
     // A `linked` one's far end: where its conversation lives, so a row opens it there rather than here.

@@ -16,6 +16,7 @@ import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
 import { markSegments } from "../../lib/markSegments";
 import { childLook } from "../../models/fleet/board/childLook";
+import { waitTip } from "../../models/fleet/launches/childWait";
 import RunFacts from "./RunFacts.vue";
 
 const props = defineProps<{
@@ -31,6 +32,11 @@ const emit = defineEmits<{ open: [] }>();
 
 const now = useNow(() => true);
 const look = computed(() => childLook(props.child, props.provider));
+const tip = computed(() =>
+    props.child.waits === undefined
+        ? { title: look.value.glyph.label, note: look.value.hint }
+        : waitTip(props.child.waits, look.value.run?.provider ?? props.provider, now.value),
+);
 const titleRuns = computed(() => markSegments(look.value.title, props.matchCase ? props.needle : props.needle.toLowerCase(), props.matchCase));
 </script>
 
@@ -49,8 +55,8 @@ const titleRuns = computed(() => markSegments(look.value.title, props.matchCase 
         <span v-if="look.run !== undefined" class="flex shrink-0 items-center text-2xs text-subtle">
             <RunFacts :run="look.run" columns />
         </span>
-        <!-- What it waits on, in the sandbox's words where the daemon said: the clock's hover, as a working row's says what it does. -->
-        <span v-tooltip.top="{ title: look.glyph.label, note: look.hint }" class="flex shrink-0 items-center gap-1.5 text-2xs text-subtle">
+        <!-- What it starts on, and the figures behind it: the clock's hover, as a working row's says what it does. -->
+        <span v-tooltip.top="tip" class="flex shrink-0 items-center gap-1.5 text-2xs text-subtle">
             <Icon :name="look.glyph.icon" :spin="look.glyph.spin" aria-hidden="true" class="shrink-0" :class="look.glyph.class" />
             <span class="min-w-12 text-right tabular-nums">{{ formatElapsed((now - child.startedAt) / 1000) }}</span>
         </span>

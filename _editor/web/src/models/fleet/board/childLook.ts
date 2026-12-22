@@ -14,6 +14,7 @@ import { modelLabelFor } from "../../providers/providerCatalog";
 import { providerAccounts } from "../../providers/providerAccounts";
 import { clampEffort, effortsFor } from "../../providers/effortScale";
 import { inProcess, startingChild, subagentTitle, type TrayChild, waiting } from "./childFold";
+import { waitLine } from "../launches/childWait";
 import { FRESH_ICONS } from "../freshKinds";
 
 // What a row in a card's tray draws, read the same way off either kind of child: a conversation the card spawned, or a
@@ -184,8 +185,8 @@ const startingLook = (child: SubagentSession, provider: AgentProvider): ChildLoo
         title: subagentTitle(child) ?? t(`shared.subagent`),
         titleHint: own === provider ? undefined : { title: providerLabel(own) },
         glyph,
-        // What it waits on, in the sandbox's words where the daemon said them; once ended, why.
-        hint: live ? (said ?? t(`agents.childRows.startingTip`)) : (child.error ?? said ?? meta.label),
+        // What it starts on, in one short line; once ended, why. Never the summary while it waits: that is the parent agent's.
+        hint: live ? (child.waits === undefined ? t(`agents.childRows.startingTip`) : waitLine(child.waits)) : (child.error ?? said ?? meta.label),
         ask: undefined,
         quiet: true,
         working: false,

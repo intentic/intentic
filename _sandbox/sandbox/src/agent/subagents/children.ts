@@ -32,7 +32,7 @@ import { type KillCause, killNote, runtimeKilled, witnessedKillCause } from "./c
 import { ownKillOf, recentMemoryKills } from "../run/turn/holds/memory-kill.js";
 import { noteChildWork } from "./child-verification.js";
 import { type SpawnableProvider, spawnableProviders, withChildEffort } from "./spawn-catalog.js";
-import { heldResult, moveGate, moveUndone, type Placed, releasedGate, startGate } from "./fan-out-budget.js";
+import { type BudgetHeld, heldResult, moveGate, moveUndone, type Placed, releasedGate, startGate } from "./fan-out-budget.js";
 import {
     blockedMoveReporter,
     markSubagentEndingReported,
@@ -689,7 +689,7 @@ const runChildTurn = (
     turn: DrivenTurn,
     sent: ConversationTurn,
     where: WorkPlace,
-    holdStart?: (reason: string) => void,
+    holdStart?: (hold: BudgetHeld) => void,
 ): Promise<FirstRoom> =>
     new Promise((tell) => {
         void (async () => {
@@ -964,15 +964,15 @@ const governedStart = async (services: Services, parent: ChildParent, start: Gov
     if (!("held" in gate)) {
         return gate;
     }
-    holdOnLane(services, parent, { ...start, seat }, lane, gate.held);
+    holdOnLane(services, parent, { ...start, seat }, lane, gate);
     return heldResult(start.id, gate.held, lane);
 };
 
 // Filed as a waiting child, so `wait` parks on it and `send` says why it has not started; the governor starts it.
-const holdOnLane = (services: Services, parent: ChildParent, start: GovernedStart & { readonly seat: Seat }, lane: Lane, reason: string): void => {
+const holdOnLane = (services: Services, parent: ChildParent, start: GovernedStart & { readonly seat: Seat }, lane: Lane, hold: Pick<BudgetHeld, "held" | "waits">): void => {
     fileHeldStart(services, parent, start, "lane", start.spec);
     openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(start.id, start.spec, start.depth), true);
-    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: `Held: ${reason}.` });
+    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: `Held: ${hold.held}.`, waits: hold.waits });
     keepChild(services, start.id);
     const giveUp = async (why: string): Promise<void> => {
         start.seat.release();
@@ -1032,7 +1032,7 @@ const waitForSeat = (
     fileHeldStart(services, parent, start, "seat", start.spec);
     openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(start.id, start.spec, start.depth), true);
     const reason = `${full.live} of your children are running, the most that may run at once (${full.ceiling}), so it starts by itself when one of them ends`;
-    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: `Waiting for a seat: ${reason}.` });
+    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: `Waiting for a seat: ${reason}.`, waits: { on: "seat", running: full.live, most: full.ceiling } });
     keepChild(services, start.id);
     SEAT_LINE.wait(parent.conversationId, {
         childId: start.id,
@@ -1114,8 +1114,8 @@ const startChild = async (
         // Files under the parent's conversation, what `wait` matches; a held start's waiting row gives way to this one.
         openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(id, governed.spec, depth), true);
         record.turns = (services.conversations.holdings(CHILDREN).get(id)?.turns ?? 0) + 1;
-        const first = runChildTurn(services, id, parent.conversationId, record, turn, sent, dispatchOf(placed), (reason) =>
-            holdOnLane(services, parent, { ...start, seat: admitted }, { provider, model: start.spec.model }, reason));
+        const first = runChildTurn(services, id, parent.conversationId, record, turn, sent, dispatchOf(placed), (hold) =>
+            holdOnLane(services, parent, { ...start, seat: admitted }, { provider, model: start.spec.model }, hold));
         handedOff = true;
         keepChild(services, id);
         const costNote = placed.kind === "here" ? await spawnCheckoutCostNote(services, parent.conversationId, id, governed.spec) : undefined;
@@ -1148,7 +1148,7 @@ const startOrAfter = (services: Services, parent: ChildParent, start: GovernedSt
 const waitAfter = (services: Services, parent: ChildParent, start: GovernedStart, after: readonly string[], answering: boolean): ChildSpawnResult => {
     fileHeldStart(services, parent, start, "after", start.spec);
     openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(start.id, start.spec, start.depth), true);
-    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: afterSummary(after) });
+    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: afterSummary(after), waits: { on: "siblings", ids: [...after] } });
     keepChild(services, start.id);
     const { after: _waited, ...early } = start;
     const stuck = waitForSiblings(
@@ -1182,7 +1182,7 @@ const waitAfter = (services: Services, parent: ChildParent, start: GovernedStart
 const holdChildStart = (services: Services, parent: ChildParent, start: ChildStart, reason: string): void => {
     fileHeldStart(services, parent, start, "start", start.asked, reason);
     openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(start.id, start.asked, start.depth));
-    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: START_SUMMARY });
+    noteSpawnedChild(services.conversations, start.id, { status: "pending", summary: START_SUMMARY, waits: { on: "owner" } });
     keepChild(services, start.id);
 };
 
